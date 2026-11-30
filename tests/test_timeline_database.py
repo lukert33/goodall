@@ -39,7 +39,11 @@ def write(log_directory: Path, entries: list[TimelineEntry], metadata: dict[str,
 
 
 def test_what_is_written_is_read_back_the_same(log_directory: Path) -> None:
-    entries = [focus(NINE, 600.5, 3), dataclasses.replace(prompt(NINE + timedelta(minutes=5), 2), in_subagent=True)]
+    entries = [
+        focus(NINE, 600.5, 3),
+        dataclasses.replace(prompt(NINE + timedelta(minutes=5), 2), in_subagent=True),
+        dataclasses.replace(prompt(NINE + timedelta(minutes=6), 3), kind="tool_call", actor="ai", content_block=1),
+    ]
 
     timeline_file = write(log_directory, entries)
 

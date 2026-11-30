@@ -21,6 +21,7 @@ import sqlite3
 import stat
 import subprocess
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -28,8 +29,9 @@ from urllib.parse import quote
 
 import pytest
 
-from goodall import cli, records, timeline, timeline_activitywatch, timeline_entries
+from goodall import cli, human_actions, records, timeline, timeline_activitywatch, timeline_claude, timeline_entries
 from goodall.fake_runner import FakeRunner, PretendProgram
+from goodall.human_actions import Interruption, ParseResult
 from goodall.terminal import Terminal
 
 PROJECT_FOLDER_NAME = "-Users-ada-work"
@@ -431,6 +433,7 @@ ALLOWED_VALUES: dict[tuple[str, str], str | tuple[str, ...]] = {
     ("entries", "in_subagent"): NUMBERS,
     ("entries", "raw_record_id"): NUMBERS,
     ("entries", "position"): NUMBERS,
+    ("entries", "content_block"): NUMBERS,
 }
 
 # The two columns that are not held to a list, each checked in its own way
@@ -585,8 +588,8 @@ def test_goodall_timeline_json_has_a_stable_shape_with_the_rule_versions_used(ev
     assert sorted(document) == ["entries", "entries_not_shown", "failures", "rule_versions", "warnings", "work_block"]
     assert document["entries_not_shown"] == 1
     assert document["rule_versions"] == {
-        "schema_version": "2",
-        "timeline_rules_version": "1",
+        "schema_version": "3",
+        "timeline_rules_version": "2",
         "actor_label_rules_version": "3",
         "human_action_rules_version": "3",
         "activitywatch_rules_version": "1",
@@ -617,9 +620,97 @@ def test_goodall_timeline_json_has_a_stable_shape_with_the_rule_versions_used(ev
             "kept_in": "log_directory",
             "path": f"transcripts/{PROJECT_FOLDER_NAME}/{CLAUDE_SESSION}.jsonl",
             "position": 2,
+            "content_block": None,
         },
     }
     assert_nothing_private_in(json.dumps(document))
+
+
+TRANSCRIPT_PATH = f"transcripts/{PROJECT_FOLDER_NAME}/{CLAUDE_SESSION}.jsonl"
+
+
+def entries_by_event_address(document: dict[str, object]) -> dict[tuple[object, ...], dict[str, object]]:
+    """Each entry of a `goodall timeline --json` document by its event address.
+
+    The address is (kept_in, path, position, content_block, kind). Fails
+    when two entries share one, which is what the address must never allow.
+    """
+    entries = document["entries"]
+    assert isinstance(entries, list)
+    by_address: dict[tuple[object, ...], dict[str, object]] = {}
+    for entry in entries:
+        raw_record = entry["raw_record"]
+        address = (
+            raw_record["kept_in"],
+            raw_record["path"],
+            raw_record["position"],
+            raw_record["content_block"],
+            entry["kind"],
+        )
+        assert address not in by_address, f"two entries have the address {address}"
+        by_address[address] = entry
+    return by_address
+
+
+def test_every_entry_has_an_event_address_of_its_own_and_a_rebuild_gives_each_the_same_one(
+    eval_account: EvalAccount,
+) -> None:
+    run_a_work_block(eval_account)
+
+    first = entries_by_event_address(timeline_as_json(["--all"], BLOCK_END + timedelta(minutes=1)))
+    rebuilt = entries_by_event_address(timeline_as_json(["--all", "--rebuild"], BLOCK_END + timedelta(minutes=2)))
+
+    assert len(first) == 14
+    assert rebuilt == first
+    # A human action and a whole line are not content blocks; the model's thinking is block 0 of its line.
+    assert ("log_directory", TRANSCRIPT_PATH, 2, None, "typed_prompt") in first
+    assert ("log_directory", TRANSCRIPT_PATH, 3, 0, "thinking") in first
+    assert ("log_directory", TRANSCRIPT_PATH, 9, None, "entry") in first
+
+
+def found_by_the_human_action_rules_and(
+    monkeypatch: pytest.MonkeyPatch, more_actions: Callable[[ParseResult], list[object]]
+) -> None:
+    """Make the timeline find, beside every human action goodall's rules find, the actions `more_actions` gives.
+
+    It stands for a later rules version: the raw records are unchanged, and
+    only what the rules find on them differs.
+    """
+    found_by_the_rules = human_actions.parse_human_actions
+
+    def parse_with_more_rules(transcript: Path) -> ParseResult:
+        result = found_by_the_rules(transcript)
+        result.actions.extend(more_actions(result))  # type: ignore[arg-type]
+        return result
+
+    monkeypatch.setattr(timeline_claude, "parse_human_actions", parse_with_more_rules)
+
+
+def test_a_rule_that_finds_one_more_human_action_on_a_line_leaves_every_earlier_entrys_address_as_it_was(
+    eval_account: EvalAccount, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run_a_work_block(eval_account)
+    before = entries_by_event_address(timeline_as_json(["--all"], BLOCK_END + timedelta(minutes=1)))
+
+    def an_interruption_on_the_reply(result: ParseResult) -> list[object]:
+        # A rule goodall does not have: it finds that the person stopped the reply on line 8.
+        interruption = Interruption(
+            line_number=8,
+            entry_id="a-8",
+            session_id=CLAUDE_SESSION,
+            timestamp=None,
+            rule="interruption_from_marker",
+            interrupted="generate",
+            interrupted_tool_call_id=None,
+        )
+        return [interruption]
+
+    found_by_the_human_action_rules_and(monkeypatch, an_interruption_on_the_reply)
+    after = entries_by_event_address(timeline_as_json(["--all", "--rebuild"], BLOCK_END + timedelta(minutes=2)))
+
+    assert set(after) - set(before) == {("log_directory", TRANSCRIPT_PATH, 8, None, "interruption")}
+    for address, entry in before.items():
+        assert after[address] == entry
 
 
 def everything_in(timeline_file: Path) -> dict[str, list[tuple[object, ...]]]:
@@ -658,7 +749,7 @@ def test_a_timeline_built_by_other_rules_is_built_again_before_it_is_read(eval_a
     timeline_run = run_goodall(["timeline"], BLOCK_END + timedelta(hours=3))
 
     assert len(rows_shown(timeline_run)) == 13
-    assert timeline.read_metadata(eval_account.timeline_file)["timeline_rules_version"] == "1"
+    assert timeline.read_metadata(eval_account.timeline_file)["timeline_rules_version"] == "2"
 
 
 def test_rebuild_takes_in_what_was_written_after_the_work_block_ended(eval_account: EvalAccount) -> None:

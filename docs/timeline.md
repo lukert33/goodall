@@ -1,4 +1,4 @@
-# The timeline: rules version 1, schema version 2
+# The timeline: rules version 2, schema version 3
 
 The timeline is a derived record, one for each eval, that lists in time order
 what happened: what the person did in each application, what they asked an
@@ -44,7 +44,7 @@ at its time of day, with who did it, what it was and where it came from.
 | Option | What it does |
 |---|---|
 | `<work block id>` | Given first, by itself, as for `goodall fixblock`: shows that work block instead of the last. The id is the one `goodall stop` shows. For a deleted work block (`goodall delete`) it says that what the work block captured was deleted, and exits 1. |
-| `--pointers` | Adds where each entry is in a raw record: the folder, the path inside it, and the line or the event. |
+| `--pointers` | Adds where each entry is in a raw record: the folder, the path inside it, the line or the event, and the content block. |
 | `--all` | Shows the bookkeeping lines of a transcript too (kind `entry`). |
 | `--rebuild` | Builds the timeline again from the raw records first. |
 | `--json` | Prints one JSON document with the keys `work_block`, `entries`, `entries_not_shown`, `rule_versions`, `warnings` and `failures`. |
@@ -97,8 +97,19 @@ sorting the text sorts the times.
 
 Every table's `id` is numbered afresh on each build, so an `id` means
 something only inside one file. Anything outside it points at an entry by
-its event address instead (ADR 0026). The names follow the conventions in
-`AGENTS.md`.
+its event address instead. The names follow the conventions in `AGENTS.md`.
+
+### Event addresses
+
+An entry's **event address** is `(kept_in, path, position, content_block,
+kind)`: the raw record's folder and path, the place in it, the content block
+within a transcript line, and the kind of entry (ADR 0026). An analysis layer
+points at an entry by its address, never by its `id`. Every part but `kind` is
+read from the raw record as it was written, so rebuilding gives every entry
+the same address, and so does a new rules version that finds one more entry
+on a line.
+`goodall timeline --json` gives the address as each entry's `raw_record`
+(`kept_in`, `path`, `position`, `content_block`) and `kind`.
 
 **`metadata`**: `id`, `key` and `value`, one row for each fact about the file.
 
@@ -151,6 +162,7 @@ its event address instead (ADR 0026). The names follow the conventions in
 | `outcome` | `ok` or `error` for a tool result; the person's decision for an intervention (`approve`, `modify`, `reject`, `escalate`, `terminate`) |
 | `in_subagent` | 1 for a line of a subagent's transcript, otherwise 0 |
 | `raw_record_id`, `position` | The pointer: the raw record, and the place in it. A transcript line's number, counting from 1; an event's place in its file's list, counting from 0; empty for a record that is one file |
+| `content_block` | For an entry made from one content block of a transcript line (a `tool_call`, `tool_result`, `message_text` or `thinking`), the block's place in the line's `message.content` list, counting from 0 as Claude Code numbered it. Empty for anything else: a human action, a whole line, a line whose content is text, an ActivityWatch event, a record in the record repo |
 
 Which work block an entry belongs to is not stored. An entry with a duration
 can lie across two work blocks, so belonging is a question of overlap:
@@ -183,6 +195,10 @@ transcript and its subagents' transcripts. Earlier copies kept in
 4. A line the person produced gives no entry of its own; its action entries
    stand for it. So a tool result that carries the person's approval or
    refusal appears as that approval or refusal, and not as a tool result too.
+5. An entry made from one content block holds the block's place in the line's
+   `message.content` list in `content_block`. The place counts every item in
+   the raw list, including any goodall does not read, so it is the place
+   Claude Code gave it. A human action has none, even one read from a block.
 
 ### ActivityWatch copies (`src/goodall/timeline_activitywatch.py`)
 

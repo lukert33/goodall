@@ -48,7 +48,7 @@ from goodall.human_actions import claude_code_markers
 from goodall.human_activity import PROVISIONAL_CATEGORIES, UNCATEGORIZED
 
 # The version of the rules that decide what a timeline entry holds.
-TIMELINE_RULES_VERSION = "1"
+TIMELINE_RULES_VERSION = "2"
 
 # Where a raw record is kept: the log directory (copies of each source
 # application's files, and of ActivityWatch's data) or the record repo
@@ -254,6 +254,13 @@ class TimelineEntry:
       for a copy of ActivityWatch's events it is the event's place in the
       file's list, counting from 0; for a record in the record repo, which
       is one file, it is None.
+    - `content_block` is the entry's place in its transcript line's
+      `message.content` list, counting from 0 as Claude Code numbered the
+      list, for an entry that is one content block (a tool call, a tool
+      result, a piece of the model's words or reasoning). It is None for
+      everything else: a human action, a whole line, an ActivityWatch event
+      and a record in the record repo. With the pointer and the kind it
+      makes the entry's event address (event_address).
     - The rest say more where the kind has more to say, and are None
       otherwise: the source application, the type of transcript line, the
       rule that gave the actor label, the tool, the application in front,
@@ -268,6 +275,7 @@ class TimelineEntry:
     actor: str | None
     raw_record: RawRecordPointer
     position: int | None
+    content_block: int | None = None
     source_application: str | None = None
     line_type: str | None = None
     label_rule: str | None = None
@@ -331,6 +339,8 @@ def entry_problems(entry: TimelineEntry, intervention_categories: tuple[str, ...
             problems.append("duration_seconds cannot be added to started_at")
     if entry.position is not None and entry.position < 0:
         problems.append("position is negative")
+    if entry.content_block is not None and entry.content_block < 0:
+        problems.append("content_block is negative")
     if entry.raw_record.kept_in not in KEPT_IN:
         problems.append("raw_record.kept_in is not on its list")
     if entry.raw_record.path.is_absolute() or ".." in entry.raw_record.path.parts:
@@ -361,6 +371,36 @@ def entry_problems(entry: TimelineEntry, intervention_categories: tuple[str, ...
         if value not in allowed_values:
             problems.append(f"{column} is not on its list")
     return problems
+
+
+@dataclass(frozen=True)
+class EventAddress:
+    """Where an event is, said so that it stays the same on every build (ADR 0026).
+
+    Anything outside the timeline, such as an analysis layer, points at an
+    entry by this and never by its `id`, which every build numbers afresh.
+    Every part but `kind` is read from the verbatim raw record, so a rules
+    version that finds one more entry on a line moves no other entry's
+    address. That is also why `content_block` is the place in the raw list,
+    not a count of the entries goodall made from the line.
+    """
+
+    kept_in: str
+    path: PurePosixPath
+    position: int | None
+    content_block: int | None
+    kind: str
+
+
+def event_address(entry: TimelineEntry) -> EventAddress:
+    """The event address of one entry."""
+    return EventAddress(
+        kept_in=entry.raw_record.kept_in,
+        path=entry.raw_record.path,
+        position=entry.position,
+        content_block=entry.content_block,
+        kind=entry.kind,
+    )
 
 
 @dataclass(frozen=True)
