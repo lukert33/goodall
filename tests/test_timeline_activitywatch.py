@@ -139,10 +139,30 @@ def test_one_event_seen_in_two_overlapping_copies_is_one_entry_from_its_earliest
         (NINE + timedelta(minutes=50), 1200.0, "application_focus", "Safari"),
         (NINE + timedelta(minutes=70), 30.0, "application_focus", "Safari"),
     ]
-    # The pointer leads to the longer sighting, in the second copy.
+    # The pointer stays with the earliest copy, though the second holds the longer version.
     merged_entry = sorted(gathered.entries, key=lambda entry: entry.started_at)[0]
-    assert merged_entry.raw_record.path.parts[1] == SECOND_COPY
-    assert merged_entry.position == 1
+    assert merged_entry.raw_record.path.parts[1] == FIRST_COPY
+    assert merged_entry.position == 0
+
+
+def test_a_later_and_longer_copy_does_not_move_the_pointer_of_a_merged_entry(log_directory: Path) -> None:
+    # Analysis layers point at an entry by its event address, which holds the
+    # copy's name and the event's position, so a later copy must not move it.
+    write_copy(log_directory, FIRST_COPY, {WINDOW_BUCKET_ID: [window(7, NINE, 60.0)]})
+    write_copy(log_directory, SECOND_COPY, {WINDOW_BUCKET_ID: [window(7, NINE, 120.0)]})
+    third_copy = "20261116T120000.000000Z"
+    write_copy(
+        log_directory,
+        third_copy,
+        {WINDOW_BUCKET_ID: [window(9, NINE - timedelta(minutes=5), 5.0), window(7, NINE, 300.0)]},
+    )
+
+    gathered = timeline_activitywatch.entries_from_activitywatch_copies(log_directory)
+
+    merged_entry = next(entry for entry in gathered.entries if entry.started_at == NINE)
+    assert merged_entry.duration_seconds == 300.0
+    assert merged_entry.raw_record.path.parts[1] == FIRST_COPY
+    assert merged_entry.position == 0
 
 
 def test_the_same_id_from_another_activitywatch_is_another_event(log_directory: Path) -> None:

@@ -282,11 +282,11 @@ def test_check_counts_and_json_come_from_the_same_results() -> None:
         "summary": "Settings are valid",
         "detail": EXAMPLE_FAILURE.what_happened + " " + SECOND_FAILURE.what_happened,
         "next_step": "Run goodall onboard. Fix both.",
-        "waiting_for": None,
+        "waiting_for_check_id": None,
         "note": None,
         "failures": [EXAMPLE_FAILURE.as_json(), SECOND_FAILURE.as_json()],
     }
-    assert REPORT_RESULTS[2].as_json()["waiting_for"] == "settings.valid"
+    assert REPORT_RESULTS[2].as_json()["waiting_for_check_id"] == "settings.valid"
     assert REPORT_RESULTS[0].as_json()["detail"] is None
     assert REPORT_RESULTS[0].as_json()["next_step"] is None
     # Unverified is its own status, neither a pass nor a failure.
