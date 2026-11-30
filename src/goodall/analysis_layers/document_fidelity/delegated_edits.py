@@ -67,6 +67,35 @@ So the before-state is exact for the first edit of a file in each turn, and
 for later edits in the same turn it is the file as the turn began.
 `before_backup_version` names the backup chosen, and `before_state_found` is
 1 only when that backup is in the log directory's copy.
+
+Then each file's edits are checked against what came after:
+
+(d) **Its replay**: the edits of one file that share a before-state (in one
+    Claude session, with one `before_backup_version`; usually one turn's)
+    are applied in timeline order to that backup, by the text rules in
+    goodall.analysis_layers.document_fidelity.replays, and the result is
+    compared with the file's **next backup**: the earliest backup of the
+    file that a snapshot line names with a `backupTime` after the group's
+    last edit. That is the backup Claude Code took at the first prompt
+    after the file last changed. A snapshot that repeats the before-state
+    keeps that backup's own older `backupTime`, so it is never the next
+    backup, and every agent edit of the file before the next backup is in
+    the group (it would otherwise have had a later before-state). So a
+    difference is a change made by something other than the agent's edit
+    tools between the before-state and the next backup.
+
+    Claude Code also writes an `attachment` line of type `edited_text_file`
+    when it notices that a file it had read changed outside the agent. The
+    timeline lists that line as a plain `entry` with `line_type`
+    `attachment` (docs/human-action-rules.md, "Looked for and not made a
+    kind"), so it is read here from the raw line: its `filename` gives the
+    file's key and its `timestamp` the moment. A notice counts for a group
+    when it falls after the group's first edit and before the agent's first
+    edit of the file in its next group, read from the Claude session's own
+    transcript and from each transcript holding one of the group's edits.
+
+    Every edit in a group gets the same replay columns, since the backups
+    hold the file only at their ends.
 """
 
 import hashlib
@@ -77,6 +106,8 @@ from datetime import datetime
 from pathlib import Path, PurePosixPath
 
 from goodall import claude_family
+from goodall.analysis_layers.document_fidelity import replays
+from goodall.analysis_layers.document_fidelity.replays import ReplayStep
 from goodall.timeline import parse_time
 from goodall.timeline_claude import numbered_content_blocks
 from goodall.timeline_entries import IN_LOG_DIRECTORY, KIND_TOOL_CALL, KIND_TOOL_RESULT
@@ -125,9 +156,20 @@ CREATE TABLE delegated_edits (
     instruction_found INTEGER NOT NULL,
     before_state_found INTEGER NOT NULL,
     result_outcome TEXT NOT NULL,
-    edited_at TEXT NOT NULL
+    edited_at TEXT NOT NULL,
+    after_backup_version INTEGER,
+    after_state_found INTEGER NOT NULL,
+    replay_outcome TEXT NOT NULL,
+    replay_failure_reason TEXT,
+    difference_lines_added INTEGER,
+    difference_lines_removed INTEGER,
+    changed_outside_agent INTEGER NOT NULL,
+    edited_text_file_notices INTEGER NOT NULL
 );
 """
+
+# The attachment Claude Code writes when it notices a file changed outside the agent (rule d).
+EDITED_TEXT_FILE_ATTACHMENT_TYPE = "edited_text_file"
 
 
 @dataclass(frozen=True)
@@ -153,14 +195,15 @@ class EditEntry:
 
 @dataclass(frozen=True)
 class EditCall:
-    """What the raw transcript says about one edit call: its `id`, and the path of the file it edits.
+    """What the raw transcript says about one edit call: its `id`, the path of the file it edits, and its input.
 
-    The path is held only in memory, to compute the file's key; it is never
-    written anywhere.
+    The path and the input are held only in memory, to compute the file's
+    key and to replay the edit (rule d); neither is written anywhere.
     """
 
     tool_use_id: str | None
     file_path: str | None
+    tool_input: object = None
 
 
 @dataclass(frozen=True)
@@ -181,6 +224,14 @@ class NamedBackup:
     backup_at: datetime
 
 
+@dataclass(frozen=True)
+class NoticedChange:
+    """An `edited_text_file` attachment: Claude Code noticed this file changed outside the agent, at this moment."""
+
+    file_key: str
+    noticed_at: datetime
+
+
 @dataclass
 class TranscriptFacts:
     """What this layer reads from one raw transcript, in one pass.
@@ -189,11 +240,47 @@ class TranscriptFacts:
     - `results_by_tool_use_id`: each tool result, by the call it answers;
       the first one when a transcript holds two.
     - `named_backups`: every backup its snapshot lines name.
+    - `edited_text_files`: every change outside the agent it records noticing.
     """
 
     edit_calls: dict[tuple[int, int], EditCall] = field(default_factory=dict)
     results_by_tool_use_id: dict[str, ToolResultBlock] = field(default_factory=dict)
     named_backups: list[NamedBackup] = field(default_factory=list)
+    edited_text_files: list[NoticedChange] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class Replay:
+    """What rule d found for one group of edits; each column of the same name in `delegated_edits`."""
+
+    after_backup_version: int | None
+    after_state_found: bool
+    replay_outcome: str
+    replay_failure_reason: str | None
+    difference_lines_added: int | None
+    difference_lines_removed: int | None
+    changed_outside_agent: bool
+    edited_text_file_notices: int
+
+
+@dataclass
+class FoundEdit:
+    """One delegated edit with what rules a to c found for it, and its replay once rule d has run.
+
+    `claude_session` is the Claude session it belongs to and that session's
+    own transcript, or None for a transcript path of no known shape.
+    """
+
+    entry: EditEntry
+    prompt: EventAddress | None
+    result: EventAddress | None
+    result_outcome: str
+    edit_call: EditCall
+    file_key: str | None
+    claude_session: tuple[str, PurePosixPath] | None
+    before_backup_version: int | None
+    before_state_found: bool
+    replay: Replay | None = None
 
 
 def write_delegated_edits(connection: sqlite3.Connection, log_directory: Path) -> dict[str, int]:
@@ -204,30 +291,85 @@ def write_delegated_edits(connection: sqlite3.Connection, log_directory: Path) -
     """
     connection.executescript(SCHEMA)
     transcripts = TranscriptReader(log_directory)
-    edit_count = 0
-    with_instruction = 0
-    with_before_state = 0
+    found_edits = []
     for edit in read_edit_entries(connection):
-        prompt = find_prompt(connection, edit)
-        edit_call, tool_result = transcripts.edit_call_and_result(edit.address)
-        result = None
-        result_outcome = NO_RESULT
-        if tool_result is not None:
-            result = find_result_entry(connection, edit, tool_result)
-            result_outcome = RESULT_ERROR if tool_result.is_error else RESULT_OK
-        file_key = None
-        if edit_call.file_path is not None:
-            file_key = file_key_for(edit_call.file_path)
-        before_backup_version, before_state_found = transcripts.before_state(edit, file_key)
-        insert_row(
-            connection, edit, prompt, result, file_key, before_backup_version, before_state_found, result_outcome
-        )
-        edit_count += 1
-        if prompt is not None:
-            with_instruction += 1
-        if before_state_found:
-            with_before_state += 1
-    return {"delegated_edits": edit_count, "with_instruction": with_instruction, "with_before_state": with_before_state}
+        found_edits.append(find_edit(connection, transcripts, edit))
+    replay_every_file(found_edits, transcripts)
+    counts = {
+        "delegated_edits": 0,
+        "with_instruction": 0,
+        "with_before_state": 0,
+        "with_after_state": 0,
+    }
+    for outcome in replays.REPLAY_OUTCOMES:
+        counts[f"replay_{outcome}"] = 0
+    counts["changed_outside_agent"] = 0
+    for found_edit in found_edits:
+        replay = insert_row(connection, found_edit)
+        counts["delegated_edits"] += 1
+        if found_edit.prompt is not None:
+            counts["with_instruction"] += 1
+        if found_edit.before_state_found:
+            counts["with_before_state"] += 1
+        if replay.after_state_found:
+            counts["with_after_state"] += 1
+        counts[f"replay_{replay.replay_outcome}"] += 1
+        if replay.changed_outside_agent:
+            counts["changed_outside_agent"] += 1
+    return counts
+
+
+def find_edit(connection: sqlite3.Connection, transcripts: "TranscriptReader", edit: EditEntry) -> FoundEdit:
+    """Join one delegated edit to its instruction, its result and its before-state (rules a to c)."""
+    prompt = find_prompt(connection, edit)
+    edit_call, tool_result = transcripts.edit_call_and_result(edit.address)
+    result = None
+    result_outcome = NO_RESULT
+    if tool_result is not None:
+        result = find_result_entry(connection, edit, tool_result)
+        result_outcome = RESULT_ERROR if tool_result.is_error else RESULT_OK
+    file_key = None
+    if edit_call.file_path is not None:
+        file_key = file_key_for(edit_call.file_path)
+    claude_session = claude_session_transcript(PurePosixPath(edit.address.path))
+    before_backup_version, before_state_found = transcripts.before_state(edit, file_key)
+    return FoundEdit(
+        edit,
+        prompt,
+        result,
+        result_outcome,
+        edit_call,
+        file_key,
+        claude_session,
+        before_backup_version,
+        before_state_found,
+    )
+
+
+def replay_every_file(found_edits: list[FoundEdit], transcripts: "TranscriptReader") -> None:
+    """Give every edit its replay (rule d), replaying together the edits of one file that share a before-state.
+
+    `found_edits` are in timeline order, so each group's edits are in the
+    order they were made, and a file's groups are in the order they began.
+    """
+    groups: dict[tuple[tuple[str, PurePosixPath] | None, str, int | None], list[FoundEdit]] = {}
+    for found_edit in found_edits:
+        if found_edit.file_key is None:
+            found_edit.replay = Replay(None, False, replays.NOT_REPLAYABLE, replays.NO_FILE_PATH, None, None, False, 0)
+            continue
+        group_key = (found_edit.claude_session, found_edit.file_key, found_edit.before_backup_version)
+        groups.setdefault(group_key, []).append(found_edit)
+    group_keys = list(groups)
+    for index, group_key in enumerate(group_keys):
+        claude_session, file_key, _ = group_key
+        notices_until = None
+        for later_key in group_keys[index + 1 :]:
+            if later_key[0] == claude_session and later_key[1] == file_key:
+                notices_until = parse_time(groups[later_key][0].entry.edited_at)
+                break
+        replay = transcripts.replay_group(groups[group_key], notices_until)
+        for found_edit in groups[group_key]:
+            found_edit.replay = replay
 
 
 def read_edit_entries(connection: sqlite3.Connection) -> list[EditEntry]:
@@ -286,29 +428,34 @@ def find_result_entry(
     return EventAddress(edit.address.kept_in, edit.address.path, tool_result.position, content_block, kind)
 
 
-def insert_row(
-    connection: sqlite3.Connection,
-    edit: EditEntry,
-    prompt: EventAddress | None,
-    result: EventAddress | None,
-    file_key: str | None,
-    before_backup_version: int | None,
-    before_state_found: bool,
-    result_outcome: str,
-) -> None:
-    """Write one delegated edit's row; an address that was not found is NULL in every one of its columns."""
-    values: list[object] = list(address_values(edit.address))
-    values.extend(address_values(prompt))
-    values.extend(address_values(result))
+def insert_row(connection: sqlite3.Connection, found_edit: FoundEdit) -> Replay:
+    """Write one delegated edit's row, and return its replay for counting.
+
+    An address that was not found is NULL in every one of its columns.
+    """
+    replay = found_edit.replay
+    if replay is None:
+        raise ValueError("Every delegated edit is replayed before its row is written.")
+    values: list[object] = list(address_values(found_edit.entry.address))
+    values.extend(address_values(found_edit.prompt))
+    values.extend(address_values(found_edit.result))
     values.extend(
         [
-            edit.tool_name,
-            file_key,
-            before_backup_version,
-            1 if prompt is not None else 0,
-            1 if before_state_found else 0,
-            result_outcome,
-            edit.edited_at,
+            found_edit.entry.tool_name,
+            found_edit.file_key,
+            found_edit.before_backup_version,
+            1 if found_edit.prompt is not None else 0,
+            1 if found_edit.before_state_found else 0,
+            found_edit.result_outcome,
+            found_edit.entry.edited_at,
+            replay.after_backup_version,
+            1 if replay.after_state_found else 0,
+            replay.replay_outcome,
+            replay.replay_failure_reason,
+            replay.difference_lines_added,
+            replay.difference_lines_removed,
+            1 if replay.changed_outside_agent else 0,
+            replay.edited_text_file_notices,
         ]
     )
     placeholders = ", ".join("?" for _ in values)
@@ -316,10 +463,13 @@ def insert_row(
         "INSERT INTO delegated_edits (kept_in, path, position, content_block, kind, "
         "prompt_kept_in, prompt_path, prompt_position, prompt_content_block, prompt_kind, "
         "result_kept_in, result_path, result_position, result_content_block, result_kind, "
-        "tool_name, file_key, before_backup_version, instruction_found, before_state_found, result_outcome, edited_at) "
+        "tool_name, file_key, before_backup_version, instruction_found, before_state_found, result_outcome, edited_at, "
+        "after_backup_version, after_state_found, replay_outcome, replay_failure_reason, "
+        "difference_lines_added, difference_lines_removed, changed_outside_agent, edited_text_file_notices) "
         f"VALUES ({placeholders})",
         values,
     )
+    return replay
 
 
 def address_values(address: EventAddress | None) -> tuple[object, ...]:
@@ -363,6 +513,24 @@ def choose_before_backup(
     return None
 
 
+def choose_after_backup(named_backups: list[NamedBackup], file_key: str, last_edited_at: datetime) -> int | None:
+    """The version of the file's next backup (rule d): the earliest named with a time after the last edit; or None.
+
+    A snapshot that names an older backup again keeps that backup's own
+    time, so only a backup taken after the edits can be chosen. Two
+    backups at one moment: the lower version is the earlier.
+    """
+    chosen: NamedBackup | None = None
+    for named_backup in named_backups:
+        if named_backup.file_key != file_key or named_backup.backup_at <= last_edited_at:
+            continue
+        if chosen is None or (named_backup.backup_at, named_backup.version) < (chosen.backup_at, chosen.version):
+            chosen = named_backup
+    if chosen is None:
+        return None
+    return chosen.version
+
+
 def claude_session_transcript(path: PurePosixPath) -> tuple[str, PurePosixPath] | None:
     """The Claude session a copied transcript belongs to, and that session's own transcript, by path in the logs.
 
@@ -404,6 +572,11 @@ def read_transcript_facts(transcript: Path) -> TranscriptFacts:
             if record.get("type") == "file-history-snapshot":
                 facts.named_backups.extend(backups_named_in(record))
                 continue
+            if record.get("type") == "attachment":
+                noticed_change = noticed_change_in(record)
+                if noticed_change is not None:
+                    facts.edited_text_files.append(noticed_change)
+                continue
             for place, block in numbered_content_blocks(record):
                 block_type = block.get("type")
                 if block_type == "tool_use" and block.get("name") in EDIT_TOOLS:
@@ -427,7 +600,30 @@ def edit_call_in(block: dict[str, object]) -> EditCall:
     return EditCall(
         tool_use_id if isinstance(tool_use_id, str) else None,
         file_path if isinstance(file_path, str) else None,
+        tool_input,
     )
+
+
+def noticed_change_in(record: dict[str, object]) -> NoticedChange | None:
+    """The file and moment of an `edited_text_file` attachment line; None for any other line, or one with neither.
+
+    Only the key of the attachment's `filename` is kept; its `snippet`,
+    which quotes the file, is never read.
+    """
+    attachment = record.get("attachment")
+    if not isinstance(attachment, dict) or attachment.get("type") != EDITED_TEXT_FILE_ATTACHMENT_TYPE:
+        return None
+    file_name = attachment.get("filename")
+    timestamp = record.get("timestamp")
+    if not isinstance(file_name, str) or not isinstance(timestamp, str):
+        return None
+    try:
+        noticed_at = datetime.fromisoformat(timestamp)
+    except ValueError:
+        return None
+    if noticed_at.tzinfo is None:
+        return None
+    return NoticedChange(file_key_for(file_name), noticed_at)
 
 
 def backups_named_in(record: dict[str, object]) -> list[NamedBackup]:
@@ -490,15 +686,109 @@ class TranscriptReader:
         session = claude_session_transcript(PurePosixPath(edit.address.path))
         if session is None:
             return None, False
-        claude_session, session_transcript = session
-        named_backups: list[NamedBackup] = []
-        if (self.log_directory / session_transcript).is_file():
-            named_backups = self.facts(session_transcript).named_backups
+        claude_session, _ = session
         first_backup_kept = self.backup_file(claude_session, file_key, 1) is not None
+        named_backups = self.named_backups(session)
         version = choose_before_backup(named_backups, file_key, parse_time(edit.edited_at), first_backup_kept)
         if version is None:
             return None, False
         return version, self.backup_file(claude_session, file_key, version) is not None
+
+    def named_backups(self, session: tuple[str, PurePosixPath]) -> list[NamedBackup]:
+        """Every backup the Claude session's own transcript names; none when that transcript was not copied."""
+        _, session_transcript = session
+        if not (self.log_directory / session_transcript).is_file():
+            return []
+        return self.facts(session_transcript).named_backups
+
+    def replay_group(self, group: list[FoundEdit], notices_until: datetime | None) -> Replay:
+        """Replay one file's edits that share a before-state, and compare the result with the next backup (rule d).
+
+        `group` is in the order the edits were made. `notices_until` is when
+        the agent first edits the file again after a newer backup, or None;
+        an `edited_text_file` notice counts up to then.
+        """
+        first = group[0]
+        claude_session = first.claude_session
+        file_key = first.file_key
+        if file_key is None:
+            raise ValueError("A group of edits always names a file.")
+        first_edited_at = parse_time(first.entry.edited_at)
+        last_edited_at = parse_time(group[-1].entry.edited_at)
+        notices = self.count_notices(group, file_key, first_edited_at, notices_until)
+        after_backup_version = None
+        after_file = None
+        if claude_session is not None:
+            after_backup_version = choose_after_backup(self.named_backups(claude_session), file_key, last_edited_at)
+            if after_backup_version is not None:
+                after_file = self.backup_file(claude_session[0], file_key, after_backup_version)
+        after_state_found = after_file is not None
+
+        def replay_of(outcome: str, failure_reason: str | None, lines: tuple[int, int] | None = None) -> Replay:
+            lines_added, lines_removed = lines if lines is not None else (None, None)
+            changed_outside_agent = outcome == replays.DIFFERS or notices > 0
+            return Replay(
+                after_backup_version,
+                after_state_found,
+                outcome,
+                failure_reason,
+                lines_added,
+                lines_removed,
+                changed_outside_agent,
+                notices,
+            )
+
+        before_text = None
+        if first.before_state_found and claude_session is not None and first.before_backup_version is not None:
+            before_file = self.backup_file(claude_session[0], file_key, first.before_backup_version)
+            if before_file is not None:
+                before_text = replays.decode_text(before_file.read_bytes())
+                if before_text is None:
+                    return replay_of(replays.NOT_REPLAYABLE, replays.NOT_TEXT)
+        steps = []
+        for found_edit in group:
+            result_found = found_edit.result_outcome != NO_RESULT
+            reported_error = found_edit.result_outcome == RESULT_ERROR
+            steps.append(
+                ReplayStep(found_edit.entry.tool_name, found_edit.edit_call.tool_input, result_found, reported_error)
+            )
+        replayed = replays.replay(before_text, steps)
+        if replayed.text is None:
+            return replay_of(replays.NOT_REPLAYABLE, replayed.failure_reason)
+        if after_file is None:
+            return replay_of(replays.NO_AFTER_STATE, None)
+        after_text = replays.decode_text(after_file.read_bytes())
+        if after_text is None:
+            return replay_of(replays.NOT_REPLAYABLE, replays.NOT_TEXT)
+        if after_text == replayed.text:
+            return replay_of(replays.MATCHES, None, (0, 0))
+        return replay_of(replays.DIFFERS, None, replays.count_changed_lines(replayed.text, after_text))
+
+    def count_notices(
+        self, group: list[FoundEdit], file_key: str, first_edited_at: datetime, notices_until: datetime | None
+    ) -> int:
+        """How many `edited_text_file` notices of the file fall after the group's first edit and before `notices_until`.
+
+        Read from the Claude session's own transcript and from each
+        transcript holding one of the group's edits, each counted once.
+        """
+        transcript_paths: list[PurePosixPath] = []
+        claude_session = group[0].claude_session
+        if claude_session is not None and (self.log_directory / claude_session[1]).is_file():
+            transcript_paths.append(claude_session[1])
+        for found_edit in group:
+            edit_transcript = PurePosixPath(found_edit.entry.address.path)
+            if edit_transcript not in transcript_paths:
+                transcript_paths.append(edit_transcript)
+        notices = 0
+        for transcript_path in transcript_paths:
+            for noticed_change in self.facts(transcript_path).edited_text_files:
+                if noticed_change.file_key != file_key or noticed_change.noticed_at <= first_edited_at:
+                    continue
+                if notices_until is not None and noticed_change.noticed_at >= notices_until:
+                    continue
+                notices += 1
+        return notices
 
     def backup_file(self, claude_session: str, file_key: str, version: int) -> Path | None:
         """Where the log directory keeps this backup, in any Claude config folder's copy; None when it is in none."""

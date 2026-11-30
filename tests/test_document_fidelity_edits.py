@@ -18,7 +18,7 @@ import pytest
 from goodall import timeline
 from goodall.analysis_layers import document_fidelity
 from goodall.analysis_layers.document_fidelity import delegated_edits
-from goodall.analysis_layers.document_fidelity.delegated_edits import NamedBackup
+from goodall.analysis_layers.document_fidelity.delegated_edits import NamedBackup, NoticedChange
 from goodall.analysis_layers.layer import LayerInputs
 
 PROJECT_FOLDER_NAME = "-Users-ada-work"
@@ -87,6 +87,16 @@ def tool_result(
         },
         "timestamp": at(seconds),
         **(more or {}),
+    }
+
+
+def edited_text_file(seconds: int, file_path: str = FILE_PATH) -> dict[str, object]:
+    """The attachment Claude Code writes when it notices a file changed outside the agent."""
+    return {
+        "type": "attachment",
+        "uuid": f"t-{seconds}",
+        "attachment": {"type": "edited_text_file", "filename": file_path, "snippet": "SYNTHETIC"},
+        "timestamp": at(seconds),
     }
 
 
@@ -388,14 +398,109 @@ def test_reading_a_transcript_counts_lines_as_the_timeline_does_and_skips_what_i
         json.dumps(edit(1, "toolu_1")),
         json.dumps(tool_result(2, "toolu_1", is_error=True)),
         json.dumps(snapshot({"notes.md": (f"{FILE_KEY}@v2", 2, 0), "gone.md": (None, 3, 0)})),
+        json.dumps(edited_text_file(7)),
     ]
     transcript.write_text("\n".join(lines) + "\n")
 
     facts = delegated_edits.read_transcript_facts(transcript)
 
-    assert facts.edit_calls == {(3, 0): delegated_edits.EditCall("toolu_1", FILE_PATH)}
+    edit_input = {"file_path": FILE_PATH, "old_string": "a", "new_string": "b"}
+    assert facts.edit_calls == {(3, 0): delegated_edits.EditCall("toolu_1", FILE_PATH, edit_input)}
     assert facts.results_by_tool_use_id == {"toolu_1": delegated_edits.ToolResultBlock(4, 0, True)}
     assert facts.named_backups == [NamedBackup(FILE_KEY, 2, STARTED_AT)]
+    assert facts.edited_text_files == [NoticedChange(FILE_KEY, STARTED_AT + timedelta(seconds=7))]
+
+
+def test_choose_after_backup_takes_the_earliest_backup_of_that_file_taken_after_the_turns_last_edit() -> None:
+    def moment(seconds: int) -> datetime:
+        return STARTED_AT + timedelta(seconds=seconds)
+
+    # Each snapshot repeats the latest backup until a newer one is taken, so v2 is named twice.
+    named = [
+        NamedBackup(FILE_KEY, 2, moment(10)),
+        NamedBackup(FILE_KEY, 2, moment(10)),
+        NamedBackup(FILE_KEY, 4, moment(40)),
+        NamedBackup(FILE_KEY, 3, moment(30)),
+        NamedBackup("0123456789abcdef", 5, moment(20)),
+    ]
+
+    assert delegated_edits.choose_after_backup(named, FILE_KEY, moment(5)) == 2
+    assert delegated_edits.choose_after_backup(named, FILE_KEY, moment(10)) == 3
+    assert delegated_edits.choose_after_backup(named, FILE_KEY, moment(35)) == 4
+    assert delegated_edits.choose_after_backup(named, FILE_KEY, moment(40)) is None
+
+
+def test_an_edited_text_file_notice_counts_for_a_files_edits_until_the_agent_next_edits_it_after_a_new_backup(
+    log_directory: Path, tmp_path: Path
+) -> None:
+    write_transcript(
+        log_directory,
+        [
+            typed_prompt(0),
+            edit(10, "toolu_1"),
+            tool_result(11, "toolu_1"),
+            edited_text_file(15),
+            edited_text_file(16, "/Users/ada/work/SYNTHETIC-PATH/other.md"),
+            typed_prompt(20),
+            snapshot({"notes.md": (f"{FILE_KEY}@v2", 2, 20)}),
+            edited_text_file(22),
+            edit(25, "toolu_2"),
+            tool_result(26, "toolu_2"),
+            edited_text_file(30),
+        ],
+    )
+    write_backup(log_directory, 1)
+    write_backup(log_directory, 2)
+
+    counts, rows = analyze(log_directory, tmp_path)
+
+    assert [(row["before_backup_version"], row["edited_text_file_notices"]) for row in rows] == [(1, 2), (2, 1)]
+    assert [row["changed_outside_agent"] for row in rows] == [1, 1]
+    assert counts["changed_outside_agent"] == 2
+
+
+def test_an_edit_that_names_no_file_cannot_be_replayed(log_directory: Path, tmp_path: Path) -> None:
+    write_transcript(
+        log_directory,
+        [typed_prompt(0), tool_call(1, "toolu_1", "Edit", {"old_string": "a"}), tool_result(2, "toolu_1")],
+    )
+
+    _, rows = analyze(log_directory, tmp_path)
+
+    assert (rows[0]["replay_outcome"], rows[0]["replay_failure_reason"]) == ("not_replayable", "no_file_path")
+
+
+def test_a_file_the_agent_created_with_write_replays_from_nothing(log_directory: Path, tmp_path: Path) -> None:
+    write_transcript(
+        log_directory,
+        [
+            typed_prompt(0),
+            tool_call(1, "toolu_1", "Write", {"file_path": FILE_PATH, "content": "SYNTHETIC version 2\n"}),
+            tool_result(2, "toolu_1"),
+            typed_prompt(20),
+            snapshot({"notes.md": (f"{FILE_KEY}@v2", 2, 20)}),
+        ],
+    )
+    write_backup(log_directory, 2)
+
+    _, rows = analyze(log_directory, tmp_path)
+
+    assert (rows[0]["before_backup_version"], rows[0]["after_backup_version"], rows[0]["replay_outcome"]) == (
+        None,
+        2,
+        "matches",
+    )
+
+
+def test_a_backup_that_is_not_utf8_text_cannot_be_replayed(log_directory: Path, tmp_path: Path) -> None:
+    write_transcript(log_directory, [typed_prompt(0), edit(10, "toolu_1"), tool_result(11, "toolu_1")])
+    backups = log_directory / "claude-config" / CONFIG_COPY_FOLDER_NAME / "file-history" / CLAUDE_SESSION
+    backups.mkdir(parents=True)
+    (backups / f"{FILE_KEY}@v1").write_bytes(b"\xff\xfe\x00a")
+
+    _, rows = analyze(log_directory, tmp_path)
+
+    assert (rows[0]["replay_outcome"], rows[0]["replay_failure_reason"]) == ("not_replayable", "not_text")
 
 
 def test_a_subagents_transcript_belongs_to_the_claude_session_whose_folder_holds_it() -> None:
