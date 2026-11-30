@@ -117,6 +117,17 @@ And then each edit is followed into the file's later versions:
     `unknown`. A later version with no group at all was taken because the
     file changed while the agent's edit tools did not touch it, which is
     what a replay of no edits would show, so it is `outside_agent`.
+
+And each edit is described, so outcomes can be read by kind of document:
+
+(f) **Its document**: the five characteristics DELEGATE-52 describes a
+    document by, computed on the before-state's text by
+    goodall.analysis_layers.document_fidelity.characteristics, and the
+    category of the edited file, from its name's extension. The name is
+    read from the call's own path, the one already read for `file_key`,
+    and only the category is kept. Every edit in a group shares one
+    before-state, so they share its characteristics. An edit with no
+    before-state, or one that is not UTF-8 text, has none.
 """
 
 import hashlib
@@ -127,7 +138,8 @@ from datetime import datetime
 from pathlib import Path, PurePosixPath
 
 from goodall import claude_family
-from goodall.analysis_layers.document_fidelity import outcomes, replays
+from goodall.analysis_layers.document_fidelity import characteristics, outcomes, replays
+from goodall.analysis_layers.document_fidelity.characteristics import DocumentCharacteristics
 from goodall.analysis_layers.document_fidelity.outcomes import EditLines, LaterVersion, Outcome
 from goodall.analysis_layers.document_fidelity.replays import ReplayStep
 from goodall.timeline import parse_time
@@ -200,7 +212,13 @@ CREATE TABLE delegated_edits (
     large_rework INTEGER,
     changed_later_by TEXT,
     later_state_observed INTEGER NOT NULL,
-    analyzable INTEGER NOT NULL
+    analyzable INTEGER NOT NULL,
+    file_category TEXT,
+    before_naturalness REAL,
+    before_numeric_fraction REAL,
+    before_vocabulary_richness REAL,
+    before_repetitiveness REAL,
+    before_structural_density REAL
 );
 """
 
@@ -323,6 +341,9 @@ class FoundEdit:
 
     `claude_session` is the Claude session it belongs to and that session's
     own transcript, or None for a transcript path of no known shape.
+    `file_category` is the edited file's category (rule f), or None when the
+    call names no file; `before_characteristics` are its before-state's,
+    once rule e has read that text, or None.
     """
 
     entry: EditEntry
@@ -334,8 +355,10 @@ class FoundEdit:
     claude_session: tuple[str, PurePosixPath] | None
     before_backup_version: int | None
     before_state_found: bool
+    file_category: str | None = None
     replay: Replay | None = None
     outcome: EditOutcome | None = None
+    before_characteristics: DocumentCharacteristics | None = None
 
 
 # How `delegated_edits` groups a file's edits for the replay (rule d): by
@@ -428,8 +451,10 @@ def find_edit(connection: sqlite3.Connection, transcripts: "TranscriptReader", e
         result = find_result_entry(connection, edit, tool_result)
         result_outcome = RESULT_ERROR if tool_result.is_error else RESULT_OK
     file_key = None
+    file_category = None
     if edit_call.file_path is not None:
         file_key = file_key_for(edit_call.file_path)
+        file_category = characteristics.file_category(PurePosixPath(edit_call.file_path).name)
     claude_session = claude_session_transcript(PurePosixPath(edit.address.path))
     before_backup_version, before_state_found = transcripts.before_state(edit, file_key)
     return FoundEdit(
@@ -442,6 +467,7 @@ def find_edit(connection: sqlite3.Connection, transcripts: "TranscriptReader", e
         claude_session,
         before_backup_version,
         before_state_found,
+        file_category,
     )
 
 
@@ -519,6 +545,11 @@ def follow_group(group: list[FoundEdit], file_groups: list[list[FoundEdit]], tra
     before_text = None
     if claude_session is not None and first.before_state_found and first.before_backup_version is not None:
         before_text = transcripts.backup_text(claude_session[0], file_key, first.before_backup_version)
+    if before_text is not None:
+        # Rule f: the group's edits share one before-state.
+        before_characteristics = characteristics.characteristics_of(before_text)
+        for found_edit in group:
+            found_edit.before_characteristics = before_characteristics
     every_edit_lines = find_each_edits_lines(group, replay.replay_outcome, before_text, after_text)
     for found_edit, (lines_basis, edit_lines) in zip(group, every_edit_lines, strict=True):
         if edit_lines is None or after_text is None:
@@ -688,6 +719,15 @@ def insert_row(connection: sqlite3.Connection, found_edit: FoundEdit) -> tuple[R
     large_rework = None
     if outcome.large_rework is not None:
         large_rework = 1 if outcome.large_rework else 0
+    before_characteristics: list[object] = [None, None, None, None, None]
+    if found_edit.before_characteristics is not None:
+        before_characteristics = [
+            found_edit.before_characteristics.naturalness,
+            found_edit.before_characteristics.numeric_fraction,
+            found_edit.before_characteristics.vocabulary_richness,
+            found_edit.before_characteristics.repetitiveness,
+            found_edit.before_characteristics.structural_density,
+        ]
     values: list[object] = list(address_values(found_edit.entry.address))
     values.extend(address_values(found_edit.prompt))
     values.extend(address_values(found_edit.result))
@@ -722,6 +762,8 @@ def insert_row(connection: sqlite3.Connection, found_edit: FoundEdit) -> tuple[R
             outcome.changed_later_by,
             1 if outcome.later_versions_observed > 0 else 0,
             1 if is_analyzable(found_edit) else 0,
+            found_edit.file_category,
+            *before_characteristics,
         ]
     )
     placeholders = ", ".join("?" for _ in values)
@@ -734,7 +776,8 @@ def insert_row(connection: sqlite3.Connection, found_edit: FoundEdit) -> tuple[R
         "difference_lines_added, difference_lines_removed, changed_outside_agent, edited_text_file_notices, "
         "lines_basis, lines_written, lines_removed, later_versions_observed, lines_surviving, lines_reworked, "
         "lines_restored, survival, rework, restoration, large_rework, changed_later_by, later_state_observed, "
-        "analyzable) "
+        "analyzable, file_category, before_naturalness, before_numeric_fraction, before_vocabulary_richness, "
+        "before_repetitiveness, before_structural_density) "
         f"VALUES ({placeholders})",
         values,
     )

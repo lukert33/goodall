@@ -13,7 +13,10 @@ compares the result with the copy Claude Code kept next, which shows when
 something other than the agent's edit tools changed the file. Last, it
 follows the lines each edit wrote and removed into the file's later copies:
 how many survive, how many a later version reworked, and how many removed
-lines a later version restored, DELEGATE-52's corruption and deletion.
+lines a later version restored, DELEGATE-52's corruption and deletion. It
+describes each edit's before-state by DELEGATE-52's five document
+characteristics, and the edited file by its category, so outcomes can be
+read by kind of document.
 
 It is factual: two analysts with different theories of good oversight would
 both accept that an edit happened, which prompt came before it, which

@@ -16,7 +16,9 @@ and reports how many survive, how many were reworked and how many removed
 lines came back (rule 5). Version 4 adds the sufficiency report: which
 edits have everything an outcome needs (`analyzable`), and how much of the
 agent's other delegation, such as web research, shell commands and
-subagents, the layer counts but does not tie to an outcome.
+subagents, the layer counts but does not tie to an outcome. It also
+describes each edit's before-state by DELEGATE-52's five characteristics,
+and the edited file by its category (rule 6).
 
 It is **factual**: two analysts with different theories of good oversight would
 both accept that an edit happened, which prompt came before it, which backup
@@ -81,7 +83,8 @@ Raw records are opened read-only, and the path is used only to compute
 ## Rules
 
 Each edit is joined to three things, then replayed (rule 4), then followed
-into the file's later versions (rule 5).
+into the file's later versions (rule 5), and its document is described
+(rule 6).
 
 1. **Its instruction.** The last entry before it in the same transcript, by
    line number, whose actor is `human` and whose kind is `typed_prompt` or
@@ -246,6 +249,35 @@ into the file's later versions (rule 5).
      has looked at since is not an edit that survived, so the row does not
      report full survival. `lines_written` and `lines_removed` are still
      given when they could be found.
+6. **Its document.** DELEGATE-52 (Appendix G.1) relates how much of a
+   document survives to five characteristics of the document. The layer
+   computes the same five on the edit's before-state, by
+   `characteristics.py`, so real outcomes can be read against them:
+   - `before_naturalness`: the share of words that are function words
+     (from a short fixed English list), over 0.45, so typical prose is
+     near 1 and code or data near 0;
+   - `before_numeric_fraction`: the share of whitespace-separated tokens
+     holding a digit;
+   - `before_vocabulary_richness`: distinct words over all words, with no
+     correction for length, so it falls as a document grows;
+   - `before_repetitiveness`: the share of word 5-gram positions whose
+     5-gram occurs more than once;
+   - `before_structural_density`: the share of characters that are neither
+     letters nor whitespace.
+
+   Words are runs of letters and digits, lowercased. The edits of one group
+   share a before-state, so they share its characteristics. An edit with
+   no before-state in the copy, or one that is not UTF-8, has none: the
+   five columns are empty.
+
+   `file_category` is the category of the edited file, from its name's
+   extension, by a fixed table that maps extensions to DELEGATE-52's five
+   domains (`science_and_engineering`, `code_and_configuration`,
+   `creative_and_media`, `structured_records`, `everyday`), or `unknown`.
+   The name is read from the call's own path, the one read for `file_key`,
+   and only the category is kept. It is given for every edit whose call
+   names a file, with or without a before-state, and is empty only when
+   the call names none.
 
 These facts about snapshots and backups were worked out on 2026-11-30 from
 the development account's own Claude Code 2.1 transcripts and file-history
@@ -296,6 +328,8 @@ text, so the file is named by `file_key`.
 | `changed_later_by` | Who made the first later version that reworked or restored any of the edit's lines: `outside_agent`, `agent_after_human_prompt`, `agent_unprompted` or `unknown`. Empty when no later version did |
 | `later_state_observed` | 1 when `later_versions_observed` is above 0, otherwise 0 |
 | `analyzable` | 1 when the edit has every ingredient an outcome needs (see "Sufficiency report"), otherwise 0 |
+| `file_category` | The edited file's category (rule 6): `science_and_engineering`, `code_and_configuration`, `creative_and_media`, `structured_records`, `everyday` or `unknown`. Empty when the call names no file |
+| `before_naturalness`, `before_numeric_fraction`, `before_vocabulary_richness`, `before_repetitiveness`, `before_structural_density` | The before-state's five characteristics (rule 6), each a number from 0 (naturalness can exceed 1). Empty when the before-state is not in the copy or is not text |
 
 The replay and outcome columns live on `delegated_edits`, not in tables of
 their own, because there is exactly one replay result and one outcome for
@@ -461,6 +495,16 @@ out rather than read from raw records:
   groups, but the subagent's work is not tied to the call that started it.
 - **Delegation that is not a tool call.** An answer the agent gave in words,
   which the person then acted on, is not counted as a delegation event.
+- **Survival, rework and restoration by file category.** Left out to keep
+  the counts small: it would add five line totals for each of six
+  categories. A follow-up. Until then, the column `file_category` gives it
+  in one query:
+
+  ```
+  SELECT file_category, COUNT(*), SUM(lines_written), SUM(lines_surviving),
+         SUM(lines_reworked), SUM(lines_removed), SUM(lines_restored)
+  FROM delegated_edits WHERE analyzable = 1 GROUP BY file_category;
+  ```
 
 ## Limits
 
@@ -556,6 +600,13 @@ out rather than read from raw records:
   that something else wrote with that text is taken as the agent's, and a
   line the agent wrote that something else then changed before the backup
   is missed.
+- **The characteristics are DELEGATE-52's in spirit, not in number.** The
+  paper does not publish its function-word list or its tokenizer, so
+  `before_naturalness` and the word-based measures will not match its
+  scores, and the function words are English only. `file_category` goes
+  by extension, so a file with none, such as a `Makefile`, is `unknown`.
+  The characteristics describe the file before the edit's turn began
+  (rule 3), not just before the edit.
 - **Rework is not a mistake.** A reworked line was changed later; it may
   have been wrong, or the person's plans may have changed, or the agent may
   have refined its own work. Telling those apart is a judgment (ADR 0018).

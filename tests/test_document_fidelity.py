@@ -352,6 +352,18 @@ NOTHING_FOLLOWED = {
 # The sufficiency columns of an edit with no later version: it cannot be analyzed.
 NOT_ANALYZABLE = {"later_state_observed": 0, "analyzable": 0}
 
+# SESSION_BACKUPS' two versions, as the before-states of session_lines' two edits. Each is 34 characters, two of
+# them hyphens, and four words (synthetic, shortlist, synthetic, then old or new): three distinct, no function
+# word, no digit, and too few for a 5-gram.
+SHORTLIST_DOCUMENT = {
+    "file_category": "everyday",
+    "before_naturalness": 0.0,
+    "before_numeric_fraction": 0.0,
+    "before_vocabulary_richness": 0.75,
+    "before_repetitiveness": 0.0,
+    "before_structural_density": 2 / 34,
+}
+
 
 def test_goodall_analyze_document_fidelity_finds_each_delegated_edit_with_its_prompt_result_and_before_state(
     eval_account: EvalAccount,
@@ -440,6 +452,7 @@ def test_goodall_analyze_document_fidelity_finds_each_delegated_edit_with_its_pr
             "later_versions_observed": 0,
             **NOTHING_FOLLOWED,
             **NOT_ANALYZABLE,
+            **SHORTLIST_DOCUMENT,
         },
         {
             "id": 2,
@@ -472,6 +485,7 @@ def test_goodall_analyze_document_fidelity_finds_each_delegated_edit_with_its_pr
             "later_versions_observed": 0,
             **NOTHING_FOLLOWED,
             **NOT_ANALYZABLE,
+            **SHORTLIST_DOCUMENT,
         },
     ]
     # The raw records, the timeline and the record repo are as they were.
@@ -1049,3 +1063,41 @@ def test_an_edit_missing_its_before_state_is_not_analyzable_and_its_shares_are_n
         "1 delegated edit; 0% analyzable; of those, survival of agent-written lines is not measurable, rework is "
         "not measurable, restoration of removed lines is not measurable." in printed
     )
+    # With no before-state there is nothing to describe, but the file's name still gives its category.
+    for column in CHARACTERISTIC_COLUMNS:
+        assert (column, row[column]) == (column, None)
+    assert row["file_category"] == "everyday"
+
+
+# ---------------------------------------------------------------------------
+# The before-state's characteristics, as DELEGATE-52 describes a document, and
+# the edited file's category, so outcomes can be read by kind of document.
+
+CHARACTERISTIC_COLUMNS = (
+    "before_naturalness",
+    "before_numeric_fraction",
+    "before_vocabulary_richness",
+    "before_repetitiveness",
+    "before_structural_density",
+)
+
+
+def test_each_edit_with_a_before_state_records_its_characteristics_and_the_files_category(
+    eval_account: EvalAccount,
+) -> None:
+    run_a_work_block(eval_account, mixed_session_lines(), MIXED_SESSION_BACKUPS)
+
+    analyze = run_goodall(["analyze", "document_fidelity", "--json"], ANALYZED_AT)
+
+    assert analyze.exit_code == exit_codes.SUCCESS, analyze.everything_printed
+    [row] = read_rows(Path(str(analyze.json_document()["output"])), "delegated_edits")
+    # The before-state, "SYNTHETIC-TITLE\nSYNTHETIC-OLD-A\nSYNTHETIC-OLD-B\n", is 48 characters. Its eight
+    # words are synthetic, title, synthetic, old, a, synthetic, old, b: five distinct, one ("a") a function
+    # word, and their four 5-grams all differ. Five characters are hyphens; none is a digit.
+    assert row["before_naturalness"] == pytest.approx((1 / 8) / 0.45)
+    assert row["before_numeric_fraction"] == 0.0
+    assert row["before_vocabulary_richness"] == pytest.approx(5 / 8)
+    assert row["before_repetitiveness"] == 0.0
+    assert row["before_structural_density"] == pytest.approx(5 / 48)
+    # shortlist.md: Markdown is in DELEGATE-52's everyday category. Only the category is kept, never the name.
+    assert row["file_category"] == "everyday"

@@ -28,6 +28,11 @@ or this module departs from it:
 
 Empty text, or text with too few words, gives 0.0 for the measures that need
 words, never an exception.
+
+Who calls it: goodall.analysis_layers.document_fidelity.delegated_edits
+(rule f), which computes the characteristics of each edit's before-state
+and the category of the edited file's name, and writes only the numbers
+and the category.
 """
 
 import re
