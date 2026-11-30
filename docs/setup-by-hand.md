@@ -439,15 +439,15 @@ sessions yet (issues goodall-fs9.24 and goodall-fs9.25).
       cd ~/evals/domain-test-logs.noindex
       ls -l activitywatch/*/ activitywatch/*/events/
       for f in activitywatch/*/events/*.json; do jq length "$f"; done
-      jq '.buckets[] | {start, end}' activitywatch-sync/copies/*.json
+      jq '.buckets[] | {start_at, end_at}' activitywatch-sync/copies/*.json
       ```
 
       Expect one folder named after the moment of the stop, holding
       `info.json`, `buckets.json` and one events file for each bucket; every
-      file `-rw-------`; a count of events above zero for each; and `start`
-      and `end` both `null`, because a bucket's first copy holds everything.
-      After a second work block, a second folder appears, and its `start` is
-      ten minutes before the first copy's moment.
+      file `-rw-------`; a count of events above zero for each; and `start_at`
+      and `end_at` both `null`, because a bucket's first copy holds everything.
+      After a second work block, a second folder appears, and its `start_at`
+      is ten minutes before the first copy's moment.
 - [ ] See for yourself what ActivityWatch recorded of your browsing. This
       prints, for each window that had a page address, the time (in UTC), how many
       seconds it was in front, the app, the window title and the address.

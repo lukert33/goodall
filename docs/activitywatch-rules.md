@@ -128,9 +128,11 @@ What a reader of the copies needs to know:
 - **A bucket's first copy holds everything the bucket has**, including events
   from before the eval's first work block. A later copy holds the events from
   ten minutes before the bucket's last copy to the moment of this one. The
-  note in `activitywatch-sync/copies/` gives, for each bucket, the `start` and
-  `end` goodall asked for (both null for a first copy), the events `file`, and
-  the `device_id` the copy came from.
+  note in `activitywatch-sync/copies/` gives, for each bucket, the `start_at`
+  and `end_at` goodall asked for (both null for a first copy), the events
+  `file`, and the `device_id` the copy came from. A note is kept as written:
+  one with `schema_version` 1 names the range `start` and `end`, and goodall
+  reads it as version 2 without rewriting it (ADR 0028).
 - **Copies overlap, so the same event can be in two of them.** ActivityWatch
   lengthens its newest event while the same window stays in front, and the
   server cuts an event that crosses the start of a range to fit, keeping its

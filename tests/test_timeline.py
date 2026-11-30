@@ -586,7 +586,7 @@ def test_goodall_timeline_json_has_a_stable_shape_with_the_rule_versions_used(ev
     assert document["entries_not_shown"] == 1
     assert document["rule_versions"] == {
         "schema_version": "2",
-        "timeline_rules_version": "1",
+        "timeline_rules_version": timeline_entries.TIMELINE_RULES_VERSION,
         "actor_label_rules_version": "3",
         "human_action_rules_version": "3",
         "activitywatch_rules_version": "1",
@@ -658,7 +658,10 @@ def test_a_timeline_built_by_other_rules_is_built_again_before_it_is_read(eval_a
     timeline_run = run_goodall(["timeline"], BLOCK_END + timedelta(hours=3))
 
     assert len(rows_shown(timeline_run)) == 13
-    assert timeline.read_metadata(eval_account.timeline_file)["timeline_rules_version"] == "1"
+    assert (
+        timeline.read_metadata(eval_account.timeline_file)["timeline_rules_version"]
+        == timeline_entries.TIMELINE_RULES_VERSION
+    )
 
 
 def test_rebuild_takes_in_what_was_written_after_the_work_block_ended(eval_account: EvalAccount) -> None:

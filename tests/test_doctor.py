@@ -548,7 +548,7 @@ def test_healthy_setup_as_json_gives_the_same_results(healthy_account: EvalAccou
     exit_code, document = doctor_json()
 
     assert exit_code == exit_codes.SUCCESS
-    assert document["schema_version"] == 1
+    assert document["schema_version"] == 2
     assert document["summary"] == {"passed": 30, "warned": 0, "failed": 0, "skipped": 0, "unverified": 1}
     checks = document["checks"]
     assert isinstance(checks, list)
@@ -559,7 +559,7 @@ def test_healthy_setup_as_json_gives_the_same_results(healthy_account: EvalAccou
         "summary": "Local settings are found",
         "detail": None,
         "next_step": None,
-        "waiting_for": None,
+        "waiting_for_check_id": None,
         "note": None,
         "failures": [],
     }
@@ -592,7 +592,7 @@ def test_missing_local_settings_as_json_names_what_each_skip_waited_for(settings
             assert check["status"] == "pass"
             continue
         assert check["status"] == "skip"
-        assert check["waiting_for"] == "settings.local_settings_found"
+        assert check["waiting_for_check_id"] == "settings.local_settings_found"
         assert check["failures"] == []
 
 
@@ -694,7 +694,7 @@ def test_missing_record_repo_skips_the_eval_config_but_still_checks_the_log_dire
     # the eval config check they depend on directly.
     for check in checks:
         if check["status"] == "skip":
-            assert check["waiting_for"] == "settings.record_repo_found"
+            assert check["waiting_for_check_id"] == "settings.record_repo_found"
 
 
 def test_a_log_directory_whose_files_spotlight_can_find_warns_to_rename_it_and_changes_nothing(
@@ -921,9 +921,9 @@ def test_every_failure_and_warning_has_a_next_step_and_exit_codes_agree(
         else:
             assert check["next_step"] is None
         if check["status"] == "skip":
-            assert check["waiting_for"] in ALL_CHECK_IDS
+            assert check["waiting_for_check_id"] in ALL_CHECK_IDS
         else:
-            assert check["waiting_for"] is None
+            assert check["waiting_for_check_id"] is None
 
 
 def snapshot_of_every_file(folder: Path) -> dict[Path, tuple[int, int, bytes | None]]:
@@ -1010,7 +1010,7 @@ def test_missing_git_is_one_failure_and_the_record_repo_check_waits_for_it(healt
     assert git_check["status"] == "fail"
     assert isinstance(git_check["next_step"], str)
     assert "xcode-select --install" in git_check["next_step"]
-    assert check_document(document, "record_repo.is_git_repository")["waiting_for"] == "tools.git_installed"
+    assert check_document(document, "record_repo.is_git_repository")["waiting_for_check_id"] == "tools.git_installed"
 
 
 def test_missing_op_fails_the_secrets_manager_check_naming_1password(healthy_account: EvalAccount) -> None:
@@ -1712,7 +1712,7 @@ def test_the_check_for_a_variable_in_both_files_waits_for_a_broken_env_file(heal
 
     both_check = check_document(json.loads(standard_output), "secrets.no_variable_in_both_env_files")
     assert both_check["status"] == "skip"
-    assert both_check["waiting_for"] == "secrets.env_file_holds_only_references"
+    assert both_check["waiting_for_check_id"] == "secrets.env_file_holds_only_references"
 
 
 def test_a_signed_out_secrets_manager_is_one_failure_with_the_sign_in_step(healthy_account: EvalAccount) -> None:
@@ -1917,7 +1917,7 @@ def test_signed_out_skips_the_item_and_field_checks_naming_the_sign_in_check(hea
     for check_id in ["secrets.referenced_items_exist", "secrets.referenced_fields_exist"]:
         check = check_document(document, check_id)
         assert check["status"] == "skip"
-        assert check["waiting_for"] == "secrets.secrets_manager_signed_in"
+        assert check["waiting_for_check_id"] == "secrets.secrets_manager_signed_in"
     # Only the sign-in question was asked.
     op_commands = []
     for command in runner.calls:
@@ -2464,7 +2464,7 @@ def test_missing_claude_code_settings_fail_saying_how_to_add_the_hooks_and_skip_
     assert "docs/claude-code-hooks.md" in hooks_check["next_step"]
     goodall_check = check_document(document, "claude_code.hooks_run_goodall")
     assert goodall_check["status"] == "skip"
-    assert goodall_check["waiting_for"] == "claude_code.hooks_installed"
+    assert goodall_check["waiting_for_check_id"] == "claude_code.hooks_installed"
 
 
 def test_claude_code_settings_that_are_not_json_fail_by_line_number_without_showing_the_line(
@@ -3209,7 +3209,7 @@ def test_an_activitywatch_that_does_not_answer_fails_with_a_next_step_and_skips_
     assert "Start ActivityWatch" in message
     assert str(healthy_account.settings_file) in message
     assert "activitywatch_port" in message
-    assert check_document(document, BUCKETS_CHECK)["waiting_for"] == SERVER_CHECK
+    assert check_document(document, BUCKETS_CHECK)["waiting_for_check_id"] == SERVER_CHECK
 
 
 def test_an_activitywatch_that_times_out_fails_like_one_that_does_not_answer(healthy_account: EvalAccount) -> None:
@@ -3418,4 +3418,4 @@ def test_the_activitywatch_checks_wait_for_the_port_and_identifier_to_be_recorde
     assert exit_code == exit_codes.ERROR
     assert statuses(document)[ACTIVITYWATCH_CHECK] == "fail"
     assert activitywatch_statuses(document) == ["skip", "skip", "skip", "skip"]
-    assert check_document(document, SERVER_CHECK)["waiting_for"] == ACTIVITYWATCH_CHECK
+    assert check_document(document, SERVER_CHECK)["waiting_for_check_id"] == ACTIVITYWATCH_CHECK

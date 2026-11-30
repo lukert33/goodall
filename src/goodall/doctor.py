@@ -31,7 +31,7 @@ something seems wrong.
 The JSON document, whose shape agents rely on:
 
     {
-      "schema_version": 1,
+      "schema_version": 2,
       "summary": {"passed": 7, "warned": 0, "failed": 0, "skipped": 0, "unverified": 0},
       "checks": [CheckResult.as_json(), ...]
     }
@@ -55,8 +55,10 @@ from goodall.telemetry_checks import TELEMETRY_CHECKS
 from goodall.terminal import CheckResult, CheckStatus, Terminal, count_checks
 from goodall.work_block_commands import Clock
 
-# The layout of `goodall doctor --json`.
-DOCTOR_JSON_SCHEMA_VERSION = 1
+# The layout of `goodall doctor --json`. Version 2 renamed a check's
+# `waiting_for` to `waiting_for_check_id`, because its value is the id of
+# another check (AGENTS.md, "Conventions from Rails").
+DOCTOR_JSON_SCHEMA_VERSION = 2
 
 # Every check doctor runs, in order. The settings checks come first, because
 # they say which eval this account belongs to; then the checks that run
