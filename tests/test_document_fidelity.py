@@ -337,6 +337,19 @@ def read_rows(database_file: Path, table_name: str) -> list[dict[str, object]]:
         connection.close()
 
 
+# The outcome columns of an edit with no later version to follow it into.
+NOTHING_FOLLOWED = {
+    "lines_surviving": None,
+    "lines_reworked": None,
+    "lines_restored": None,
+    "survival": None,
+    "rework": None,
+    "restoration": None,
+    "large_rework": None,
+    "changed_later_by": None,
+}
+
+
 def test_goodall_analyze_document_fidelity_finds_each_delegated_edit_with_its_prompt_result_and_before_state(
     eval_account: EvalAccount,
 ) -> None:
@@ -349,7 +362,7 @@ def test_goodall_analyze_document_fidelity_finds_each_delegated_edit_with_its_pr
     document = analyze.json_document()
     assert document["layer"] == "document_fidelity"
     assert document["kind"] == "factual"
-    assert document["rules_version"] == "2"
+    assert document["rules_version"] == "3"
     assert document["counts"] == {
         "delegated_edits": 2,
         "with_instruction": 2,
@@ -360,6 +373,22 @@ def test_goodall_analyze_document_fidelity_finds_each_delegated_edit_with_its_pr
         "replay_not_replayable": 0,
         "replay_no_after_state": 1,
         "changed_outside_agent": 0,
+        "with_later_versions": 0,
+        "lines_basis_replay": 1,
+        "lines_basis_replay_and_after_backup": 0,
+        "lines_basis_backups_and_edit_input": 0,
+        "lines_basis_not_measured": 1,
+        "lines_written": 0,
+        "lines_surviving": 0,
+        "lines_reworked": 0,
+        "lines_removed": 0,
+        "lines_restored": 0,
+        "large_rework": 0,
+        "lines_reworked_in_large_rework": 0,
+        "changed_later_by_outside_agent": 0,
+        "changed_later_by_agent_after_human_prompt": 0,
+        "changed_later_by_agent_unprompted": 0,
+        "changed_later_by_unknown": 0,
     }
     output = document["output"]
     assert output == str(eval_account.analyses_folder / "document_fidelity" / "document_fidelity.sqlite3")
@@ -393,6 +422,12 @@ def test_goodall_analyze_document_fidelity_finds_each_delegated_edit_with_its_pr
             "difference_lines_removed": 0,
             "changed_outside_agent": 0,
             "edited_text_file_notices": 0,
+            # No backup after the after-state, so nothing is said of what became of the edit.
+            "lines_basis": "replay",
+            "lines_written": 1,
+            "lines_removed": 1,
+            "later_versions_observed": 0,
+            **NOTHING_FOLLOWED,
         },
         {
             "id": 2,
@@ -419,6 +454,11 @@ def test_goodall_analyze_document_fidelity_finds_each_delegated_edit_with_its_pr
             "difference_lines_removed": None,
             "changed_outside_agent": 0,
             "edited_text_file_notices": 0,
+            "lines_basis": "not_measured",
+            "lines_written": None,
+            "lines_removed": None,
+            "later_versions_observed": 0,
+            **NOTHING_FOLLOWED,
         },
     ]
     # The raw records, the timeline and the record repo are as they were.
@@ -576,3 +616,224 @@ def test_an_edit_with_no_later_backup_has_no_after_state(eval_account: EvalAccou
     run_a_work_block(eval_account, lines, {1: "SYNTHETIC-OLD\n"})
 
     assert analyze_replays(eval_account) == [(3, 1, None, 0, "no_after_state", None, None, None, 0, 0)]
+
+
+# ---------------------------------------------------------------------------
+# What became of each edit: its lines followed through the file's later
+# backups, the ones Claude Code took after the edit's after-state.
+
+OUTCOME_COLUMNS = (
+    "position",
+    "lines_basis",
+    "lines_written",
+    "lines_removed",
+    "later_versions_observed",
+    "lines_surviving",
+    "lines_reworked",
+    "lines_restored",
+    "survival",
+    "rework",
+    "restoration",
+    "large_rework",
+    "changed_later_by",
+)
+
+THIRD_PROMPT = "SYNTHETIC-PROMPT put the first domain back"
+THIRD_PROMPT_AT = SESSION_START + timedelta(minutes=4)
+
+
+def analyze_outcomes(eval_account: EvalAccount) -> tuple[dict[str, object], list[tuple[object, ...]]]:
+    """Run `goodall analyze document_fidelity --json`; return its counts and each edit's OUTCOME_COLUMNS, in order."""
+    analyze = run_goodall(["analyze", "document_fidelity", "--json"], ANALYZED_AT)
+    assert analyze.exit_code == exit_codes.SUCCESS, analyze.everything_printed
+    document = analyze.json_document()
+    rows = read_rows(Path(str(document["output"])), "delegated_edits")
+    outcomes = []
+    for row in rows:
+        outcomes.append(tuple(row[column] for column in OUTCOME_COLUMNS))
+    counts = document["counts"]
+    assert isinstance(counts, dict)
+    return counts, outcomes
+
+
+def prompt_and_backup(uuid: str, text: str, at: datetime, version: int) -> list[dict[str, object]]:
+    """A prompt, and the snapshot after it naming FILE_PATH's backup `version`, taken as the prompt was sent."""
+    return [prompt_line(uuid, text, at), snapshot_line(uuid, at, {version: at})]
+
+
+def one_edit_then_two_backups(old_string: str, new_string: str) -> list[dict[str, object]]:
+    """The agent edits FILE_PATH after the first prompt; the second and third prompts find backups 2 and 3."""
+    return [
+        prompt_line("u-1", FIRST_PROMPT, SESSION_START),  # line 1
+        snapshot_line("u-1", SESSION_START, {}),  # line 2
+        edit_line("a-3", "toolu_1", old_string, new_string, seconds_in(10)),  # line 3
+        tool_result_line("u-4", "toolu_1", False, seconds_in(11)),  # line 4
+        *prompt_and_backup("u-5", SECOND_PROMPT, SECOND_PROMPT_AT, 2),  # lines 5 and 6
+        *prompt_and_backup("u-7", THIRD_PROMPT, THIRD_PROMPT_AT, 3),  # lines 7 and 8
+    ]
+
+
+def test_an_edit_kept_untouched_in_a_later_version_fully_survives(eval_account: EvalAccount) -> None:
+    lines = one_edit_then_two_backups("SYNTHETIC-OLD", "SYNTHETIC-NEW")
+    backups = {
+        1: "SYNTHETIC-TITLE\nSYNTHETIC-OLD\n",
+        2: "SYNTHETIC-TITLE\nSYNTHETIC-NEW\n",
+        # The person added a line of their own. Their editor also left trailing
+        # spaces and a Windows line ending on the agent's line, which is not rework.
+        3: "SYNTHETIC-TITLE\nSYNTHETIC-NEW  \r\nSYNTHETIC-PERSON-LINE\n",
+    }
+    run_a_work_block(eval_account, lines, backups)
+    log_directory_before = fingerprint(eval_account.log_directory, leave_out=eval_account.analyses_folder)
+
+    counts, outcomes = analyze_outcomes(eval_account)
+
+    assert outcomes == [(3, "replay", 1, 1, 1, 1, 0, 0, 1.0, 0.0, 0.0, 0, None)]
+    assert counts["with_later_versions"] == 1
+    assert (counts["lines_written"], counts["lines_surviving"], counts["lines_reworked"]) == (1, 1, 0)
+    # Following the edit read the backups and changed none of them.
+    assert fingerprint(eval_account.log_directory, leave_out=eval_account.analyses_folder) == log_directory_before
+
+
+def test_an_edit_whose_lines_a_person_later_rewrote_is_reworked_outside_the_agent(eval_account: EvalAccount) -> None:
+    lines = one_edit_then_two_backups("SYNTHETIC-OLD", "SYNTHETIC-NEW")
+    # Between the second and third prompts the person rewrote the agent's line;
+    # the agent made no edit of the file in between.
+    backups = {
+        1: "SYNTHETIC-TITLE\nSYNTHETIC-OLD\n",
+        2: "SYNTHETIC-TITLE\nSYNTHETIC-NEW\n",
+        3: "SYNTHETIC-TITLE\nSYNTHETIC-PERSON-REWRITE\n",
+    }
+    run_a_work_block(eval_account, lines, backups)
+
+    counts, outcomes = analyze_outcomes(eval_account)
+
+    assert outcomes == [(3, "replay", 1, 1, 1, 0, 1, 0, 0.0, 1.0, 0.0, 1, "outside_agent")]
+    assert counts["changed_later_by_outside_agent"] == 1
+
+
+def test_an_edit_a_later_prompted_agent_edit_partly_reverted_is_partly_restored(eval_account: EvalAccount) -> None:
+    lines = [
+        prompt_line("u-1", FIRST_PROMPT, SESSION_START),
+        snapshot_line("u-1", SESSION_START, {}),
+        edit_line(  # line 3
+            "a-3",
+            "toolu_1",
+            "SYNTHETIC-OLD-A\nSYNTHETIC-OLD-B",
+            "SYNTHETIC-NEW-A\nSYNTHETIC-NEW-B",
+            seconds_in(10),
+        ),
+        tool_result_line("u-4", "toolu_1", False, seconds_in(11)),
+        *prompt_and_backup("u-5", SECOND_PROMPT, SECOND_PROMPT_AT, 2),
+        # The person asked for the first line back, and the agent put it back.
+        edit_line("a-7", "toolu_2", "SYNTHETIC-NEW-A", "SYNTHETIC-OLD-A", SECOND_PROMPT_AT + timedelta(seconds=10)),
+        tool_result_line("u-8", "toolu_2", False, SECOND_PROMPT_AT + timedelta(seconds=11)),
+        *prompt_and_backup("u-9", THIRD_PROMPT, THIRD_PROMPT_AT, 3),
+    ]
+    backups = {
+        1: "SYNTHETIC-TITLE\nSYNTHETIC-OLD-A\nSYNTHETIC-OLD-B\n",
+        2: "SYNTHETIC-TITLE\nSYNTHETIC-NEW-A\nSYNTHETIC-NEW-B\n",
+        3: "SYNTHETIC-TITLE\nSYNTHETIC-OLD-A\nSYNTHETIC-NEW-B\n",
+    }
+    run_a_work_block(eval_account, lines, backups)
+
+    counts, outcomes = analyze_outcomes(eval_account)
+
+    assert outcomes == [
+        (3, "replay", 2, 2, 1, 1, 1, 1, 0.5, 0.5, 0.5, 1, "agent_after_human_prompt"),
+        # The reverting edit has no backup after its own, so nothing is said of it.
+        (7, "replay", 1, 1, 0, None, None, None, None, None, None, None, None),
+    ]
+    assert (counts["lines_removed"], counts["lines_restored"]) == (2, 1)
+    assert counts["changed_later_by_agent_after_human_prompt"] == 1
+
+
+def test_rework_above_a_tenth_of_an_edits_lines_is_large_and_the_counts_say_how_much_rework_was_large(
+    eval_account: EvalAccount,
+) -> None:
+    ten_lines = "".join(f"SYNTHETIC-A{number}\n" for number in range(10))
+    twenty_lines = "".join(f"SYNTHETIC-B{number}\n" for number in range(20))
+    lines = [
+        prompt_line("u-1", FIRST_PROMPT, SESSION_START),
+        snapshot_line("u-1", SESSION_START, {}),
+        edit_line("a-3", "toolu_1", "SYNTHETIC-OLD-A\n", ten_lines, seconds_in(10)),  # line 3
+        tool_result_line("u-4", "toolu_1", False, seconds_in(11)),
+        edit_line("a-5", "toolu_2", "SYNTHETIC-OLD-B\n", twenty_lines, seconds_in(20)),  # line 5
+        tool_result_line("u-6", "toolu_2", False, seconds_in(21)),
+        *prompt_and_backup("u-7", SECOND_PROMPT, SECOND_PROMPT_AT, 2),
+        *prompt_and_backup("u-9", THIRD_PROMPT, THIRD_PROMPT_AT, 3),
+    ]
+    # The person rewrote two of the first edit's ten lines (20%) and one of the second's twenty (5%).
+    reworked_ten = ten_lines.replace("SYNTHETIC-A0\nSYNTHETIC-A1\n", "SYNTHETIC-P0\nSYNTHETIC-P1\n")
+    reworked_twenty = twenty_lines.replace("SYNTHETIC-B0\n", "SYNTHETIC-P2\n")
+    backups = {
+        1: "SYNTHETIC-OLD-A\nSYNTHETIC-OLD-B\n",
+        2: ten_lines + twenty_lines,
+        3: reworked_ten + reworked_twenty,
+    }
+    run_a_work_block(eval_account, lines, backups)
+
+    counts, outcomes = analyze_outcomes(eval_account)
+
+    assert outcomes == [
+        (3, "replay", 10, 1, 1, 8, 2, 0, 0.8, 0.2, 0.0, 1, "outside_agent"),
+        (5, "replay", 20, 1, 1, 19, 1, 0, 0.95, 0.05, 0.0, 0, "outside_agent"),
+    ]
+    assert counts["large_rework"] == 1
+    assert (counts["lines_reworked"], counts["lines_reworked_in_large_rework"]) == (3, 2)
+
+
+def test_an_edit_with_no_later_versions_reports_nothing_about_survival_rather_than_full_survival(
+    eval_account: EvalAccount,
+) -> None:
+    lines = one_turn_then_a_prompt(
+        [
+            edit_line("a-3", "toolu_1", "SYNTHETIC-OLD", "SYNTHETIC-NEW", seconds_in(10)),
+            tool_result_line("u-4", "toolu_1", False, seconds_in(11)),
+        ]
+    )
+    run_a_work_block(eval_account, lines, {1: "SYNTHETIC-OLD\n", 2: "SYNTHETIC-NEW\n"})
+
+    counts, outcomes = analyze_outcomes(eval_account)
+
+    assert outcomes == [(3, "replay", 1, 1, 0, None, None, None, None, None, None, None, None)]
+    assert counts["with_later_versions"] == 0
+    assert counts["lines_written"] == 0
+
+
+def test_when_the_replay_differs_only_the_agents_lines_that_reached_the_after_backup_are_followed(
+    eval_account: EvalAccount,
+) -> None:
+    lines = one_edit_then_two_backups("SYNTHETIC-OLD", "SYNTHETIC-NEW-1\nSYNTHETIC-NEW-2")
+    backups = {
+        1: "SYNTHETIC-TITLE\nSYNTHETIC-OLD\n",
+        # Before the next prompt the person rewrote the agent's second line, so
+        # it never reached a backup as the agent wrote it.
+        2: "SYNTHETIC-TITLE\nSYNTHETIC-NEW-1\nSYNTHETIC-PERSON\n",
+        3: "SYNTHETIC-TITLE\nSYNTHETIC-NEW-1\nSYNTHETIC-PERSON\nSYNTHETIC-MORE\n",
+    }
+    run_a_work_block(eval_account, lines, backups)
+
+    counts, outcomes = analyze_outcomes(eval_account)
+
+    assert outcomes == [(3, "replay_and_after_backup", 1, 1, 1, 1, 0, 0, 1.0, 0.0, 0.0, 0, None)]
+    assert counts["lines_basis_replay_and_after_backup"] == 1
+
+
+def test_an_edit_that_cannot_be_replayed_is_measured_from_its_backups_and_its_own_input(
+    eval_account: EvalAccount,
+) -> None:
+    lines = one_edit_then_two_backups("SYNTHETIC-OLD", "SYNTHETIC-NEW")
+    backups = {
+        # The person changed DRAFT to OLD after the backup and before the agent's
+        # edit, so the edit's old string is not in the before-state.
+        1: "SYNTHETIC-TITLE\nSYNTHETIC-DRAFT\n",
+        2: "SYNTHETIC-TITLE\nSYNTHETIC-NEW\n",
+        3: "SYNTHETIC-TITLE\nSYNTHETIC-NEW\nSYNTHETIC-MORE\n",
+    }
+    run_a_work_block(eval_account, lines, backups)
+
+    counts, outcomes = analyze_outcomes(eval_account)
+
+    # DRAFT was removed between the backups, but the edit's input never named it.
+    assert outcomes == [(3, "backups_and_edit_input", 1, 0, 1, 1, 0, 0, 1.0, 0.0, None, 0, None)]
+    assert counts["lines_basis_backups_and_edit_input"] == 1
