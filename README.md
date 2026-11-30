@@ -1,214 +1,212 @@
 # Goodall
 
-Goodall records what a person and their AI agents each did while doing real
-work together, over weeks or months. It keeps that record private on the
-person's own Mac, and lets them share a redacted or derived version of it with
+Goodall records what a person and their AI agents each do while working
+together on real tasks, over weeks or months. The record stays on the
+person's Mac. They can share redacted or derived versions of it with
 researchers.
 
-This version of the repository is for two groups of readers:
+This version of the repository is written for AI safety and evaluation
+researchers, and for software and product people who already work with
+agents every day. It is an early prototype, rebuilt in the open after a
+closed first version.
 
-- **AI safety and evaluation researchers**, who want evidence about how people
-  really delegate work to AI, and what comes of it.
-- **Software and product practitioners**, who already work alongside agents
-  every day and might record some of that work.
+## The gap goodall fills
 
-It is an early, working prototype, rebuilt in the open after a closed one.
-Read it as a proposal with running code, not a product.
+> "it is extremely hard for someone to make a reasonable forecast based on
+> public information"
+>
+> Christiano, November 2026, [*The Hinton Lectures 2026, Night 2: Oversight*](https://aisfoundation.ai/hinton-lectures-2026), at 25:06
 
-## The question
+> "taken together, the decisions [to delegate] could produce a world in which
+> people have forfeited effective authority"
+>
+> Ball, OpenAI, November 2026, [*The Silent Consensus*](https://openai.com/index/the-silent-consensus/)
 
-> How can we crowdsource the secure gathering of real-world data about how
-> people delegate work to AI?
+> "How can independent evaluators gain access to this [real-world usage] data
+> at scale, or devise new crowdsourced alternatives, in a privacy-preserving
+> manner?"
+>
+> Chen et al., October 2026, [*Emerging Trends in AI Agent Evaluation*](https://rabanser.dev/assets/papers/emerging-trends-paper.pdf), Section 2d
 
-Several research groups have asked for this kind of data:
+> "an agent is able to identify its presence in an evaluation context"
+>
+> Chen et al., October 2026, [*Emerging Trends in AI Agent Evaluation*](https://rabanser.dev/assets/papers/emerging-trends-paper.pdf), Section 2g
 
-- **Independent access to real usage.** *Emerging Trends in AI Agent
-  Evaluation* (Chen et al., 2026) lists, as an open research direction, how to
-  "devise new crowdsourced alternatives, in a privacy-preserving manner" to
-  developers' private usage data.
-- **Open-world evaluations.** Kapoor et al. (2026) call for evaluations of
-  long, messy, real-world tasks with a person involved. They ask that every
-  human intervention be recorded, so that an agent's autonomy can be judged
-  apart from the help it got.
-- **Augmentation or displacement.** Kulveit et al. (2025), in *Gradual
-  Disempowerment*, ask how to tell "beneficial AI augmentation of human
-  capabilities" from "problematic displacement of human influence".
-- **Data about real use is thin and partial.** SWE-chat (Baumann et al., 2026)
-  and Anthropic's study of agent autonomy (2026) measure oversight in real use
-  at scale. Both are about code. SWE-chat's data was captured only around
-  commits, and the paper notes that sessions a person abandoned are likely
-  missing from it.
+> "Collecting real usage data in the wild is the only way to close this gap."
+>
+> Baumann et al., October 2026, [*SWE-chat*](https://arxiv.org/abs/2604.20779), Section 1
 
-Goodall's contribution is narrower than any of these. It is an **instrument**
-for one person, or a small team, to keep a faithful record of their own work
-with agents. That record covers all of the work, not only coding. It shows
-who did what, which delegations led where, and where each mistake was caught.
-What is checked and what is still unread in this literature is in
-[docs/related-work.md](docs/related-work.md).
+> "a broader research agenda around in-the-wild agent evaluation and
+> human-agent interaction studies"
+>
+> Baumann et al., October 2026, [*SWE-chat*](https://arxiv.org/abs/2604.20779), Section 5
 
-## What goodall records
+> "If the user abandons the agent's output entirely, session logs are not
+> committed and thus not captured by our data."
+>
+> Baumann et al., October 2026, [*SWE-chat*](https://arxiv.org/abs/2604.20779), Appendix A
 
-A person runs an **eval**: a stretch of their real work, studied with a
-**construct** written down beforehand. That is the question the eval is
-meant to answer. They do the work in **work blocks**, each started and
-stopped like a timer. Inside a work block, goodall keeps:
+> "both overreliance and underreliance degrade team performance"
+>
+> Jain et al., June 2026, [*Human-AI Complementarity*](https://arxiv.org/abs/2510.26518), Section 2.2
 
-- **Each agent's own session files**, copied byte for byte. Today that is
-  Claude Code, in a terminal or in the Claude desktop app's Code tab,
-  including subagents and the backups Claude Code keeps of every file it
-  edits.
-- **What the person did outside any agent**: which app and window were in
-  front, and which pages they read, through ActivityWatch.
-- **What the person writes down**: **journal entries** (what was decided and
-  why) and **interventions** (when they overrode, corrected or rescued an
-  agent).
+> "it will be increasingly difficult to conduct realistic hybridization and
+> rater assistant research"
+>
+> Jain et al., June 2026, [*Human-AI Complementarity*](https://arxiv.org/abs/2510.26518), Section 4.2
 
-Outside a work block, nothing is recorded. In the recommended setup, an agent
-refuses prompts until a work block starts, because unrecorded work is the
-worse failure.
+> "We advocate for a complementary class of evaluations, which we term
+> open-world evaluations: long-horizon, messy, real-world tasks assessed
+> through small-sample qualitative analysis"
+>
+> Kapoor et al., May 2026, [*Open-World Evaluations for Measuring Frontier AI Capabilities*](https://arxiv.org/abs/2605.20520), Abstract
 
-## How it is built
+> "Releasing logs publicly, such that a broader community can examine them"
+>
+> Kapoor et al., May 2026, [*Open-World Evaluations for Measuring Frontier AI Capabilities*](https://arxiv.org/abs/2605.20520), Section 2.4
 
-```
- the Mac, in an eval account                                 shared, later
-┌──────────────────────────────────────────────────────┐
-│ raw records          verbatim copies, never edited   │
-│   └─ timeline        who did what and when; derived, │
-│                      rebuilt at will, no private text│
-│        └─ analysis   named layers that point into    │
-│           layers     the timeline and never change it│──▶ redacted or
-│                                                      │    derived exports,
-│ record repo          eval config, construct, journal,│    stamped with
-│                      interventions; a local git repo │    every rule version
-└──────────────────────────────────────────────────────┘
-```
+> "record precisely when, why, and how humans step in. [...] the degree of
+> agent autonomy must be assessable independent of interventions."
+>
+> Kapoor et al., May 2026, [*Open-World Evaluations for Measuring Frontier AI Capabilities*](https://arxiv.org/abs/2605.20520), Section 4, Recommendation 2
 
-- **Three layers of record** ([ADR 0003](docs/adr/0003-three-record-layers-with-raw-kept-verbatim.md)).
-  - **Raw records** are copied as their source wrote them, and kept that
-    way.
-  - **Derived records** are computed from the raw records by documented,
-    versioned rules, and can always be rebuilt. For example, whether an entry
-    was written by the `human`, the `ai`, or the `harness` around the model.
-  - **Redacted** exports are the only form that leaves the Mac.
-- **The timeline**
-  ([ADR 0019](docs/adr/0019-goodall-copies-each-source-applications-own-records-and-navigates-them-with-a-timeline.md))
-  is a SQLite database listing every event in time order. It holds only
-  times, counts, values from fixed lists and pointers back into the raw
-  records, never a prompt, a window title or a page address.
-- **Analysis layers**
-  ([ADR 0026](docs/adr/0026-analysis-layers-are-named-overlays-that-point-into-the-timeline-and-never-change-it.md))
-  are separate, swappable lenses on the same record. Each is named after its
-  style of analysis and writes only to its own database. Each points at
-  events by an address that survives rebuilds, so two layers that disagree
-  can both be kept.
-  - A **factual** layer measures things analysts with different views would
-    all accept, and is rebuilt on every run.
-  - A **judgmental** layer, including any that asks a model, keeps every run.
-    It may be published, provided others can contest it
-    ([ADR 0027](docs/adr/0027-judgmental-analysis-layers-may-be-published-and-are-kept-honest-by-contestability.md)).
-- **Where mistakes are caught**
-  ([ADR 0018](docs/adr/0018-goodall-records-where-mistakes-are-caught.md)) is
-  the first analytic priority: at review, before the work left the person's
-  hands, or downstream, after it had effects. Goodall's own output carries no
-  "oversight score". Judging good and bad delegation is left to the
-  researchers who use the data.
+> "Developing these methods in a privacy-preserving way is an important area
+> for cross-industry research and collaboration."
+>
+> McCain et al., Anthropic, February 2026, [*Measuring AI agent autonomy in practice*](https://www.anthropic.com/research/measuring-agent-autonomy)
 
-### Privacy is the precondition
+> "We need metrics capturing human control over economic decisions."
+>
+> Kulveit et al., January 2025, [*Gradual Disempowerment*](https://arxiv.org/abs/2501.16946), Section 6.2.1
 
-People will share a record of their working life with researchers they have
-never met only if they can verify what leaves their Mac. That record covers
-their clients, their payment details, what they typed into web forms and
-their trade secrets. So:
+> "How can we distinguish between beneficial AI augmentation of human
+> capabilities and problematic displacement of human influence?"
+>
+> Kulveit et al., January 2025, [*Gradual Disempowerment*](https://arxiv.org/abs/2501.16946), Section 6.2.3
 
-- **An eval account is the boundary.** The eval runs in a standard macOS user
-  account used only for it. Nothing outside that account is recorded.
-- **Raw records stay on the Mac.** The record repo is a local git repository
-  that goodall never pushes
-  ([ADR 0023](docs/adr/0023-the-record-repo-is-local-and-never-pushed.md)).
-  Goodall makes no network calls of its own.
-- **Only a redacted or derived layer is shared.** It is stamped with the
-  version of every rule that produced it, so two people's exports can be
-  compared, or refused as not comparable, without anyone seeing raw data
+## What it records
+
+An eval is a stretch of someone's real work. Before it starts, they write
+down a construct: the question the eval should answer. The work happens in
+work blocks, started and stopped like a timer. During a work block goodall
+keeps:
+
+- Claude Code's session files, copied byte for byte, from the terminal or
+  the desktop app's Code tab. This includes subagents and the backups Claude
+  Code makes of files it edits.
+- Which app and window were in front and which pages were open, from
+  ActivityWatch.
+- Journal entries about decisions, and interventions, the times the person
+  stepped in on an agent's work.
+
+Nothing is recorded outside a work block. In the recommended setup, Claude
+Code refuses prompts until one is running.
+
+## How it's built
+
+Raw records are kept exactly as their source wrote them
+([ADR 0003](docs/adr/0003-three-record-layers-with-raw-kept-verbatim.md)).
+Everything else is derived from them by versioned rules and can be rebuilt.
+
+The timeline
+([ADR 0019](docs/adr/0019-goodall-copies-each-source-applications-own-records-and-navigates-them-with-a-timeline.md))
+is a SQLite database of every event in order. It holds times, counts, labels
+from fixed lists and pointers into the raw records, and no prompt text,
+window titles or URLs. Each entry is labeled `human`, `ai` or `harness`.
+
+Each analysis layer
+([ADR 0026](docs/adr/0026-analysis-layers-are-named-overlays-that-point-into-the-timeline-and-never-change-it.md))
+reads the timeline and writes to its own database, pointing at events by
+addresses that survive rebuilds. Factual layers are rebuilt on every run.
+Judgmental ones, including any that call a model, keep every run and can be
+published if others can contest them
+([ADR 0027](docs/adr/0027-judgmental-analysis-layers-may-be-published-and-are-kept-honest-by-contestability.md)).
+
+The first thing to analyze is where mistakes get caught: in review, before
+the work leaves the person, or downstream after it has had effects
+([ADR 0018](docs/adr/0018-goodall-records-where-mistakes-are-caught.md)).
+Goodall doesn't score oversight. Researchers using the data make that call.
+
+## Privacy
+
+People won't share a record of their working life unless they can check
+what leaves their Mac. That record will include clients, payment details and
+trade secrets.
+
+- Each eval runs in its own standard macOS account, and nothing outside it
+  is recorded.
+- Raw records stay on the Mac. The record repo is a local git repo that
+  goodall never pushes
+  ([ADR 0023](docs/adr/0023-the-record-repo-is-local-and-never-pushed.md)),
+  and goodall makes no network calls.
+- Only redacted or derived data is shared. It is stamped with the version of
+  every rule that produced it, so anyone can check whether two exports are
+  comparable
   ([ADR 0017](docs/adr/0017-raw-records-stay-local-and-every-export-carries-its-rule-versions.md)).
-- **Secrets stay in the secrets manager.** Files hold only references into
-  1Password.
+- Secrets stay in 1Password. Files hold only references to them.
 
-The aim is data that is GDPR-compliant and would pass an ethics review. That
-review includes what the record says about people and firms who never opted
-in, such as a contributor's clients.
+The goal is data that is GDPR-compliant and would pass an ethics review,
+including review of what it reveals about people who never opted in, such as
+a contributor's clients.
 
 ## Status
 
-Goodall is not ready for a real eval. The first hand test is a single work
-block: choosing and buying a domain name with Claude Code.
+Goodall isn't ready for a real eval yet. The first hand test is one work
+block: picking and buying a domain name with Claude Code.
 
-**Works today**, in a macOS account, with Claude Code:
+Working now, in a macOS account with Claude Code:
 
-- `goodall start`, `pause` and `stop` run work blocks. A menu bar icon,
-  built and tried by hand but not yet installed by goodall, does the same
-  and shows the state.
-- Claude Code sessions are copied when a work block ends, and so is
-  ActivityWatch's data.
-- `goodall journal` and `goodall intervene` record the person's own notes.
-- `goodall timeline` shows one work block in time order, with no private
-  text.
-- `goodall onboard` and `goodall settings` set up and change an eval account
-  through a local setup page. `goodall doctor` checks the setup and changes
-  nothing.
-- A prompt gate in Claude Code's hooks refuses prompts while no work block is
-  active.
+- `goodall start`, `pause` and `stop`. A menu bar icon does the same and has
+  been tried by hand, but goodall doesn't install it yet.
+- Copying Claude Code sessions and ActivityWatch data when a work block ends.
+- `goodall journal` and `goodall intervene`.
+- `goodall timeline`, which lists a work block's events with no private text.
+- `goodall onboard` and `goodall settings`, which set up an eval account
+  through a local setup page, and `goodall doctor`, which checks the setup
+  without changing anything.
+- A prompt gate in Claude Code's hooks.
 
-**In review:** the first analysis layer, `document_fidelity`. It adapts
-DELEGATE-52 (Laban, Schnabel and Neville, 2026), a benchmark of how much of a
-document survives when work is delegated to a model, to real work, where
-there is no correct answer to score against. For each file edit an agent
-makes, it records:
+In review: `document_fidelity`, the first analysis layer. It adapts
+DELEGATE-52 (Laban, Schnabel and Neville, 2026), which measures how much of a
+document survives delegation to a model, to real work where there is no
+answer key. For each file edit an agent makes, it records the instruction
+behind it, whether the edit replays exactly against Claude Code's backups,
+and how much of the agent's text later survived, got reworked or got put
+back. A summary says how much of the delegation the data can tie to an
+outcome. Web research, shell commands and subagents can't be tied yet. The
+layer exists to find out whether the data supports opinionated analysis
+before more is built on it.
 
-- the instruction before it;
-- whether the edit replays exactly against Claude Code's backups, or the file
-  was also changed outside the agent;
-- how much of the agent's writing later survived, was reworked, or was put
-  back after the agent removed it.
+Next:
 
-It ends with a short sufficiency report. The report says how much of the
-work's delegation the data can tie to an outcome, and how much it cannot,
-such as web research, shell commands and subagents. Its purpose is to test
-whether the data supports any opinionated analysis at all, before anything
-more ambitious is built on it.
+- Run the hand test and harvest scrubbed test fixtures from it.
+- Copy Codex and Antigravity transcripts.
+- Write the redaction policy and the export to Inspect Scout.
+- Draft a report at the end of each work block listing the questions raised
+  and decisions made, for the person to correct.
 
-**Next:**
+Longer term, goodall could become a pipeline for individuals and firms to
+give safety researchers detailed usage data with little friction or risk.
+Sharing could mean redacted timelines for anyone, or fuller access under
+NDAs or data enclaves. Fuller access would need a new decision, since raw
+records don't leave the Mac today. If goodall never catches on, the work
+still feeds back into Inspect, Inspect Scout and ActivityWatch.
 
-- Run the hand test, and harvest scrubbed test fixtures from it.
-- Capture more agents: Codex and Antigravity keep transcripts goodall could
-  copy as it does Claude Code's.
-- The redaction policy and the export to Inspect Scout.
-- A report at the end of each work block that drafts the questions raised and
-  the decisions made, for the person to correct. A correction is itself a
-  testimonial worth keeping.
+## Feedback wanted
 
-**Where this could go.** At best, goodall becomes a trusted pipeline that
-lets individuals and firms give AI safety researchers detailed usage data
-without undue friction or risk. Sharing could take two forms: redacted
-metadata timelines for anyone, and fuller access under agreements such as
-NDAs or data enclaves. The second form would need a new decision, because
-today raw records never leave the Mac. At the least, building it means
-contributing upstream to the tools it stands on: Inspect, Inspect Scout and
-ActivityWatch.
+Researchers: what would you ask of a record like this, and what would make it
+unusable to you?
 
-## What would help
+Practitioners: would you record a few weeks of your own work this way? What
+would you need to see before sharing any of it?
 
-- **Researchers:** which questions would you ask of a record like this? What
-  would make a shared timeline usable in your work, or disqualify it?
-- **Practitioners:** would you record a few weeks of your own work this way?
-  What would you need to see before sharing any of it?
-- **Everyone:** gaps in [docs/related-work.md](docs/related-work.md). These
-  are studies or tools that already do part of this, or that argue against
-  it.
+Anyone: related work missing from
+[docs/related-work.md](docs/related-work.md).
 
 ## Trying it
 
-Goodall runs on macOS with Python 3.12 or newer, installed with
-[uv](https://docs.astral.sh/uv/), version 0.13.4 or newer:
+Needs macOS, Python 3.12 or newer, and [uv](https://docs.astral.sh/uv/)
+0.13.4 or newer:
 
 ```
 git clone https://github.com/lukert33/goodall.git
@@ -216,24 +214,23 @@ uv tool install ./goodall
 goodall status
 ```
 
-Setting up an eval account is still partly by hand:
-[docs/setup-by-hand.md](docs/setup-by-hand.md) is the checklist, and
-[docs/administrator-install.md](docs/administrator-install.md) covers
-creating the account from an administrator account. Check the setup with
-`goodall doctor`.
+Setting up an eval account is still partly manual. Follow
+[docs/setup-by-hand.md](docs/setup-by-hand.md), and
+[docs/administrator-install.md](docs/administrator-install.md) to create the
+account. `goodall doctor` checks the result.
 
-## Reading further
+## Docs
 
-| To learn | Read |
+| Topic | File |
 |---|---|
-| The words used here | [GLOSSARY.md](GLOSSARY.md) |
-| Every decision and why it was made | [docs/adr/](docs/adr/) |
-| What the timeline holds | [docs/timeline.md](docs/timeline.md) |
+| Vocabulary | [GLOSSARY.md](GLOSSARY.md) |
+| Decisions | [docs/adr/](docs/adr/) |
+| The timeline | [docs/timeline.md](docs/timeline.md) |
 | How each source is copied | [docs/source-applications.md](docs/source-applications.md) |
-| How `human`, `ai` and `harness` are decided | [docs/actor-label-rules.md](docs/actor-label-rules.md), [docs/human-action-rules.md](docs/human-action-rules.md) |
-| The formats of records goodall writes | [docs/record-schemas.md](docs/record-schemas.md) |
-| Prior work, and what is checked | [docs/related-work.md](docs/related-work.md) |
-| How to work on goodall, for people and agents | [AGENTS.md](AGENTS.md) |
-| Each dependency and its checked facts | [docs/DEPENDENCIES.md](docs/DEPENDENCIES.md) |
+| Actor labels | [docs/actor-label-rules.md](docs/actor-label-rules.md), [docs/human-action-rules.md](docs/human-action-rules.md) |
+| Record formats | [docs/record-schemas.md](docs/record-schemas.md) |
+| Related work | [docs/related-work.md](docs/related-work.md) |
+| Contributing | [AGENTS.md](AGENTS.md) |
+| Dependencies | [docs/DEPENDENCIES.md](docs/DEPENDENCIES.md) |
 
-Goodall is released under the MIT license ([LICENSE](LICENSE)).
+MIT licensed ([LICENSE](LICENSE)).
