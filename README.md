@@ -58,6 +58,21 @@ Code refuses prompts until one is running.
 
 ## The layers
 
+```mermaid
+flowchart LR
+    subgraph mac["The person's Mac, in an eval account"]
+        raw["Raw records<br/>agent sessions and ActivityWatch data,<br/>copied verbatim"]
+        repo["Record repo<br/>construct, journal, interventions"]
+        timeline["Timeline<br/>every event in order,<br/>no private text"]
+        layers["Analysis layers<br/>one database each"]
+        raw --> timeline
+        repo --> timeline
+        timeline --> layers
+    end
+    timeline --> export["Redacted or derived export,<br/>stamped with rule versions"]
+    layers --> export
+```
+
 Raw records are kept exactly as their source wrote them
 ([ADR 0003](docs/adr/0003-three-record-layers-with-raw-kept-verbatim.md)).
 Everything else is derived from them by versioned rules and can be rebuilt.
@@ -102,49 +117,6 @@ trade secrets.
 The goal is data that is GDPR-compliant and would pass an ethics review,
 including review of what it reveals about people who never opted in, such as
 a contributor's clients.
-
-## Status
-
-Goodall isn't ready for a real eval yet. The first hand test is one work
-block: picking and buying a domain name with Claude Code.
-
-Working now, in a macOS account with Claude Code:
-
-- `goodall start`, `pause` and `stop`. A menu bar icon does the same and has
-  been tried by hand, but goodall doesn't install it yet.
-- Copying Claude Code sessions and ActivityWatch data when a work block ends.
-- `goodall journal` and `goodall intervene`.
-- `goodall timeline`, which lists a work block's events with no private text.
-- `goodall onboard` and `goodall settings`, which set up an eval account
-  through a local setup page, and `goodall doctor`, which checks the setup
-  without changing anything.
-- A prompt gate in Claude Code's hooks.
-
-In review: `document_fidelity`, the first analysis layer. It adapts
-DELEGATE-52 (Laban, Schnabel and Neville, 2026), which measures how much of a
-document survives delegation to a model, to real work where there is no
-answer key. For each file edit an agent makes, it records the instruction
-behind it, whether the edit replays exactly against Claude Code's backups,
-and how much of the agent's text later survived, got reworked or got put
-back. A summary says how much of the delegation the data can tie to an
-outcome. Web research, shell commands and subagents can't be tied yet. The
-layer exists to find out whether the data supports opinionated analysis
-before more is built on it.
-
-Next:
-
-- Run the hand test and harvest scrubbed test fixtures from it.
-- Copy Codex and Antigravity transcripts.
-- Write the redaction policy and the export to Inspect Scout.
-- Draft a report at the end of each work block listing the questions raised
-  and decisions made, for the person to correct.
-
-Longer term, goodall could become a pipeline for individuals and firms to
-give safety researchers detailed usage data with little friction or risk.
-Sharing could mean redacted timelines for anyone, or fuller access under
-NDAs or data enclaves. Fuller access would need a new decision, since raw
-records don't leave the Mac today. If goodall never catches on, the work
-still feeds back into Inspect, Inspect Scout and ActivityWatch.
 
 ## Feedback wanted
 
