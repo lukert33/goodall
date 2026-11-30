@@ -10,7 +10,7 @@ exit code, so `main` returns a number instead of calling `sys.exit` itself.
 `goodall journal` and `goodall intervene` (goodall.entries),
 `goodall start`, `goodall pause` and `goodall stop` (goodall.work_block_commands),
 `goodall fixblock` (goodall.fixblock), `goodall sign-in` (goodall.sign_in), `goodall timeline`
-(goodall.timeline_command), `goodall export scout`
+(goodall.timeline_command), `goodall analyze` (goodall.analyze_command), `goodall export scout`
 (goodall.scout_export), and `goodall hook` (goodall.hook) are built. The `goodall` command itself starts
 in goodall.entry_point, which sends `goodall hook` to goodall.hook without
 loading this module, for speed; `main` routes it there too, so both agree.
@@ -41,6 +41,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from goodall import __version__, exit_codes, notifications, records
+from goodall.analyze_command import AnalyzeRequest, run_analyze
 from goodall.delete_command import run_delete
 from goodall.doctor import run_doctor
 from goodall.entries import DECISION_MEANINGS, EntryRequest, InterventionDetails, run_intervene, run_journal
@@ -331,6 +332,18 @@ def build_parser() -> argparse.ArgumentParser:
     timeline.add_argument("--json", action="store_true", help="Print the entries as one JSON document.")
     timeline.set_defaults(command_name="timeline")
 
+    analyze = commands.add_parser(
+        "analyze",
+        help="Run one analysis layer over the eval's timeline, into a database of its own.",
+        description=(
+            "Run one analysis layer over the eval's timeline, into a database of its own under analyses/ in the "
+            "log directory, changing nothing it reads (docs/analysis-layers.md)."
+        ),
+    )
+    analyze.add_argument("layer_name", metavar="<layer>", help="The analysis layer's name, such as document_fidelity.")
+    analyze.add_argument("--json", action="store_true", help="Print what was built as one JSON document.")
+    analyze.set_defaults(command_name="analyze")
+
     hook = commands.add_parser("hook", help="Handle a Claude Code hook event (called by Claude Code, not by people).")
     # Optional to argparse so a missing event name is reported by
     # goodall.hook, which exits 1 rather than argparse's 2: Claude Code reads
@@ -573,6 +586,9 @@ def main(
             as_json=arguments.json,
         )
         return run_timeline(terminal, clock, timeline_request)
+
+    if command_name == "analyze":
+        return run_analyze(terminal, clock, AnalyzeRequest(layer_name=arguments.layer_name, as_json=arguments.json))
 
     if command_name == "hook":
         return run_hook(arguments.event_name, terminal, clock)

@@ -21,7 +21,8 @@ from goodall.fake_runner import FakeRunner
 from goodall.terminal import Terminal
 
 # Each entry is the words a user types after `goodall`. The hook command also
-# needs an event name, which `arguments_for` supplies.
+# needs an event name, and the analyze command a layer's name, which
+# `arguments_for` supplies.
 PLANNED_COMMANDS = [
     "onboard",
     "doctor",
@@ -36,6 +37,7 @@ PLANNED_COMMANDS = [
     "journal",
     "intervene",
     "timeline",
+    "analyze",
     "hook",
     "sign-in",
     "sync",
@@ -52,6 +54,8 @@ def arguments_for(command_name: str) -> list[str]:
     arguments = command_name.split(" ")
     if command_name == "hook":
         arguments.append("UserPromptSubmit")
+    if command_name == "analyze":
+        arguments.append("document_fidelity")
     return arguments
 
 
@@ -160,6 +164,7 @@ BUILT_COMMANDS = [
     "fixblock",
     "delete",
     "timeline",
+    "analyze",
     "hook",
     "sign-in",
     "export scout",
