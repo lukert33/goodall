@@ -211,6 +211,14 @@ facts are the provenance.
   merged with merge commits so authorship survives.
 - Pull request descriptions fill in every heading of
   `.github/pull_request_template.md`.
+- Wherever a person will read it (a message, a pull request description, a
+  comment, a hand-off), a pull request or GitHub issue is a full link,
+  `[lukert33/goodall#93](https://github.com/lukert33/goodall/pull/93)`,
+  never a bare `#93`. A Beads issue is named by its id, such as
+  `goodall-acp.11`.
+- A list of pull requests that depend on one another gives them in the
+  order they must merge, oldest base first, and says which of them can
+  merge in any order.
 
 ## Beads sync
 
