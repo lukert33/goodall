@@ -41,6 +41,7 @@ These commands work today:
 | `goodall journal` | Adds a **journal entry**: your written note about what was decided or done. |
 | `goodall intervene` | Records an **intervention**: a moment you overrode, corrected or rescued an agent. |
 | `goodall timeline` | Shows one ended work block in time order: who did what and when, with no private text ([docs/timeline.md](docs/timeline.md)). |
+| `goodall analyze` | Runs one **analysis layer** over the timeline, into a database of its own under `analyses/` in the log directory, changing nothing it reads. No layer is built yet ([docs/analysis-layers.md](docs/analysis-layers.md)). |
 | `goodall onboard` | Sets up this macOS user account for an eval: the record repo, the log directory, local settings, the env file and the Claude Code hooks. It opens the **setup page** in your browser, waits for the answers file its Finish setup button saves, shows every change first and then makes them ([docs/setup-page.md](docs/setup-page.md)). With `--answers <file>` it sets up from an **answers file** you wrote instead ([docs/answers-file.md](docs/answers-file.md)); `--plan` shows the changes without making any. |
 | `goodall settings` | Opens the setup page in your browser with this account's current answers filled in, waits for the file its Save settings button saves, and applies what changed. Its first use is adding a workstream: it adds the name to `eval.toml`'s workstreams, commits that in the record repo, and changes nothing else in `eval.toml` ([docs/setup-page.md](docs/setup-page.md)). The menu bar icon's Settings… item runs it, and the rest of the menu goes on working while the page is open. `--plan` shows the changes without making any. |
 | `goodall doctor` | Checks the account and setup, and changes nothing. |
@@ -200,7 +201,9 @@ one of three places.
    own working notes sit beside them in separate folders, and so does the
    timeline, in `timeline/`: a derived database that lists what happened in
    time order and holds no private text, only pointers into the raw records
-   (`docs/timeline.md`). It can be deleted and built again at any time.
+   (`docs/timeline.md`). It can be deleted and built again at any time. Analysis
+   layers keep their databases beside it, in `analyses/`
+   (`docs/analysis-layers.md`).
 
 Two small files sit in the eval account's home folder and belong to neither
 place: the local settings (`~/.config/goodall/local-settings.toml`: where the
