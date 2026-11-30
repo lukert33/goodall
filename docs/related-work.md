@@ -121,6 +121,34 @@ things. Do not quote the comparison until the paper has been read in full.
 The part read is entirely about code. Whether it says anything about prose or
 business documents kept in git was not found.
 
+## DELEGATE-52: LLMs corrupt documents when you delegate
+
+[LLMs Corrupt Your Documents When You Delegate](https://arxiv.org/abs/2604.15597)
+(Laban, Schnabel and Neville, Microsoft Research, 17 April 2026) is a
+synthetic benchmark, not a study of real work. A model makes a reversible
+edit to a real document in one of 52 professional domains, a second call
+undoes it, and a domain-aware parser scores how much of the original came
+back. Up to 20 interactions are chained. Code (MIT):
+<https://github.com/microsoft/DELEGATE52>; data: `microsoft/delegate52` on
+Hugging Face.
+
+Read from the HTML version on 2026-11-30, apart from its last appendix
+sections and references:
+
+- Frontier models lose about 25% of a document over 20 interactions; across
+  the 19 models tested, about 50%.
+- The loss comes in rare, large drops: drops of 10 or more account for
+  80–98% of it. The paper says "10%" in one place and "10 points" in another.
+- Weaker models mostly delete content; frontier models mostly corrupt it,
+  keeping about the right amount while changing what it says.
+- Prose degrades more than repetitive, numeric or structured documents.
+- A basic tool-using harness made the loss slightly worse.
+
+Goodall's first analysis layer, `document_fidelity` (ADR 0026), adapts these
+measures to real work. There is no ground-truth target in real work, so it
+measures what became of an agent's edits instead: whether later versions
+keep them, restore what they removed, or rework what they wrote.
+
 ## Anthropic: measuring agent autonomy in practice
 
 [Measuring AI agent autonomy in practice](https://www.anthropic.com/research/measuring-agent-autonomy)

@@ -2,6 +2,8 @@
 
 Goodall is an instrument first: it records who did what and where each mistake was caught. The first thing its derived layers must answer is where a mistake was caught: at review, before the work left the person's hands, or downstream, after it had effects. Goodall may also offer the person using it judgments about their own work, because a tool that only lists facts is hard to use. Those judgments are an aid to that person and are not presented as research findings. What goodall publishes as research labels nothing amplification, disempowerment, over-reliance or good oversight, and carries no oversight score: any such score needs a theory of what good oversight is, and the subject of the first eval is also the toolmaker, so a framework of their own would be marking their own work. Where a mistake was caught is a fact about the record that two analysts with different theories can both use.
 
+Amended 2026-11-30 (owner): judgmental analysis layers, which may use the labels this ADR keeps out of goodall's own output, may be published under their own names and authors, kept honest by contestability rather than by a rule against the subject marking their own work. Goodall's own output stays factual, and where mistakes are caught is still the first analysis (ADR 0026, ADR 0027).
+
 ## Consequences
 
 - Where mistakes are caught comes before every other analysis in priority, including the cost-of-labor layer.

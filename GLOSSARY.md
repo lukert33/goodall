@@ -139,6 +139,22 @@ _Avoid_: Processed data, output
 The derived record, one per eval, that lists in time order every entry from every source application's transcripts, from ActivityWatch, and from journal entries and interventions. Each entry holds only times, numbers and values from fixed lists, plus a pointer to its place in a raw record; anything a person or a website could have written stays in the raw record.
 _Avoid_: Rich local log, local log, event log, index
 
+**Analysis layer**:
+One style of analysis run over an eval's record, named after that style (such as `document_fidelity`). It keeps its conclusions in its own database, pointing at events by their event address, and never changes the records it reads (ADR 0026).
+_Avoid_: Plugin, lens, analyzer, module
+
+**Event address**:
+Where an event sits in a raw record: the record's place (`kept_in`, `path`), the line or position in it, and which part of that line. Unlike a timeline entry's number, it stays the same when the timeline is rebuilt.
+_Avoid_: Entry id, row id
+
+**Factual layer**:
+An analysis layer whose values two analysts with different theories of good oversight would both accept as true of the record. Regenerable: deleted and rebuilt on every run.
+_Avoid_: Objective layer, neutral layer
+
+**Judgmental layer**:
+An analysis layer whose values depend on a theory or come from a model. Each run is kept, because it cannot be rebuilt byte for byte; a published one names its theory and author (ADR 0027).
+_Avoid_: Subjective layer, opinion layer, classifier
+
 **Transcript**:
 A source application's own file, or files, recording one agent session.
 _Avoid_: Log, conversation log, chat history

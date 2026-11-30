@@ -61,7 +61,10 @@ first.
    log directory.
 2. **Raw records stay verbatim.** Captured transcripts and collector output
    are copied, kept in their original layout, and left unmodified. Everything
-   computed from them (labels, a Scout database) is derived and regenerable.
+   computed from them (labels, a Scout database) is derived and regenerable,
+   except a judgmental analysis layer's runs, which are kept because they
+   cannot be rebuilt byte for byte (ADR 0026). No analysis layer changes
+   what it reads.
 3. **Labels come from versioned rules.** Actor labels (`human`, `ai`,
    `harness`) are computed from raw data by documented rules that carry a
    version.

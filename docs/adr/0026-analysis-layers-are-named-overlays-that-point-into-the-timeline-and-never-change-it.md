@@ -1,0 +1,18 @@
+# Analysis layers are named overlays that point into the timeline and never change it
+
+An analysis layer is one style of analysis, named after that style, not after its source (the first is `document_fidelity`). Its code lives in `src/goodall/analysis_layers/<name>/`, it runs as `goodall analyze <name>`, and it writes only to `<log directory>/analyses/<name>/` under a rules version of its own. Two layers may disagree or not fit together at all, so no layer changes what it reads. Raw records, the record repo, the timeline and other layers' output are all left as they are. A layer's conclusions go into its own SQLite database. Each row there points at an event by its **event address**, `(kept_in, path, position, part)`: where the event sits in a raw record, plus `part` to tell apart the entries one line gives. The timeline's own entry number cannot be used, because every rebuild renumbers it. Raw records are kept verbatim, so an event address holds across rebuilds and across timeline rule versions. A reader joins a layer to the timeline when reading, with SQLite's `ATTACH`.
+
+A layer may build on a lower layer. It names that layer and the rules version it was written against, and refuses to run when the version differs. Each layer is either **factual** or **judgmental**, decided by one test: would two analysts with different theories of good oversight both accept its values as true of the record? A factual layer is regenerable derived data, deleted and rebuilt on every run. A judgmental layer, which includes any layer whose values come from a model, cannot be rebuilt byte for byte: models change, their outputs vary, and old versions are withdrawn. So each run of a judgmental layer is kept, dated and stamped, and running it again adds a run.
+
+We rejected writing layers' labels into the timeline as columns. One layer's change would then rebuild and re-version everyone's data, and two layers that disagree could not both be held. We also rejected separately installed layer packages found through Python entry points: there is no second layer yet, and a subpackage can be split out later.
+
+## Consequences
+
+- The timeline gains a `part` column and raises its schema and rules versions. An event with no timeline entry, such as a file-history backup, is addressed the same way, with `position` and `part` empty.
+- `src/goodall/analysis_layers/__init__.py` lists every layer with its kind and its dependencies. Removing a layer means deleting its folder and its entry there. Dependencies form no cycle, and a factual layer may not depend on a judgmental one.
+- A layer's database follows the timeline's column rule (ADR 0019). It holds numbers, values from fixed lists and event addresses, and nothing a person or a website wrote.
+- A layer's default path uses only the standard library and makes no network calls (invariants 8 and 9). A judgmental layer that needs a model gets the model's answers from a tool the person runs themselves, such as an Inspect Scout scan in the optional `scout` extra. Goodall imports those answers and makes no model call of its own.
+- `goodall delete --delete-captured-data` also removes, from every layer's database, every row that points into the deleted raw records, including rows in kept judgmental runs.
+- An export that includes a layer is stamped with the layer's name, kind and rules version, and with the run it used if the layer is judgmental (ADR 0017). The Scout export adds a layer's values when it builds, as metadata keys prefixed with the layer's name.
+- Invariant 2 in `AGENTS.md` now says that kept judgmental runs are derived but not regenerable.
+- Whether a layer's values may be published as research is ADR 0027.
