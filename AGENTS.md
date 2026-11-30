@@ -186,6 +186,9 @@ facts are the provenance.
   `[lukert33/goodall#93](https://github.com/lukert33/goodall/pull/93)`,
   never a bare `#93`. A Beads issue is named by its id, such as
   `goodall-acp.11`.
+- A list of pull requests that depend on one another gives them in the
+  order they must merge, oldest base first, and says which of them can
+  merge in any order.
 
 ## Beads sync
 
