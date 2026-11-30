@@ -20,7 +20,9 @@ How events become entries:
    a range while keeping its `id`. So events with one `id`, in one bucket,
    from one ActivityWatch (one `device_id`) are one entry, running from
    the earliest start seen to the latest end seen. Its pointer leads to
-   the longest of them, the later copy's when two are as long.
+   the earliest copy that holds the event, however much longer a later
+   copy's version is, so that the entry's event address never moves
+   when a later work block copies a longer version (ADR 0026).
 3. An event without an `id` is an entry of its own.
 4. An event no rule can read is in no entry and is counted: one in a
    bucket of an unknown type, one with no time, and one whose duration
@@ -58,12 +60,11 @@ from goodall.verbatim_copies import describe_error, list_folders
 
 @dataclass
 class SeenEvent:
-    """One event as seen so far across the copies: its widest reach, and the pointer to its longest sighting."""
+    """One event as seen so far across the copies: its widest reach, and the pointer to its earliest sighting."""
 
     started_at: datetime
     ended_at: datetime
     has_duration: bool
-    longest_seconds: float
     action: ActivityWatchAction
     raw_record: RawRecordPointer
     position: int
@@ -87,7 +88,10 @@ def entries_from_activitywatch_copies(log_directory: Path) -> SourceEntries:
     seen_by_identity: dict[tuple[str, str, int], SeenEvent] = {}
     # Events that carry none: rule 3.
     seen_without_id: list[SeenEvent] = []
-    # Oldest copy first, so that of two sightings as long as each other the later copy's is kept.
+    # Oldest copy first. A copy's folder is named after the moment it was taken
+    # (a fixed-width UTC time), so sorted names run in the order the copies were
+    # made, and the first sighting of an event is the earliest copy's. The name,
+    # not the work block's start, is what decides: it is what the pointer holds.
     for copy_name in copy_names:
         try:
             read_copy(log_directory, copy_name, seen_by_identity, seen_without_id, gathered)
@@ -190,7 +194,6 @@ def sighting_of(started_at: datetime, action: ActivityWatchAction, raw_record: R
         started_at=started_at,
         ended_at=ended_at,
         has_duration=action.duration_seconds is not None,
-        longest_seconds=seconds,
         action=action,
         raw_record=raw_record,
         position=action.event_index,
@@ -200,20 +203,19 @@ def sighting_of(started_at: datetime, action: ActivityWatchAction, raw_record: R
 def merged(earlier: SeenEvent, later: SeenEvent) -> SeenEvent:
     """Two sightings of one event as one: from the earliest start to the latest end (rule 2).
 
-    The pointer, and the action read from it, stay with the longer
-    sighting, or with the later copy's when both are as long.
+    The pointer, and the action read from it, stay with the earlier copy's
+    sighting, which is the one `earlier` holds: copies are read oldest
+    first. A later copy may hold a longer version, and the entry's
+    duration shows it, but the pointer is part of the entry's event
+    address, which an analysis layer keeps, so it must not move.
     """
-    longest = earlier
-    if later.longest_seconds >= earlier.longest_seconds:
-        longest = later
     return SeenEvent(
         started_at=min(earlier.started_at, later.started_at),
         ended_at=max(earlier.ended_at, later.ended_at),
         has_duration=earlier.has_duration or later.has_duration,
-        longest_seconds=longest.longest_seconds,
-        action=longest.action,
-        raw_record=longest.raw_record,
-        position=longest.position,
+        action=earlier.action,
+        raw_record=earlier.raw_record,
+        position=earlier.position,
     )
 
 

@@ -194,7 +194,9 @@ Read from `activitywatch/` in the log directory (`docs/activitywatch-rules.md`,
    `human`.
 2. Events with one `id`, in one bucket, from one ActivityWatch (one
    `device_id`) are one entry, from the earliest start seen to the latest end
-   seen, because copies overlap. Its pointer leads to the longest of them.
+   seen, because copies overlap. Its pointer leads to the earliest copy that holds
+   the event (copies are ordered by the moment in their folder's name), so a
+   later, longer copy never moves the entry's event address.
 3. An event without an `id` is an entry of its own.
 4. An event no rule can read is in no entry and is counted: one in a bucket
    of an unknown type, one with no time, and one whose duration cannot be
