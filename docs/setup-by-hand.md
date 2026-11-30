@@ -1,10 +1,11 @@
 # Setting up an eval account by hand
 
 This checklist is how to set up an eval account for the first eval on a real
-Mac. **Parts 4 and 5 can now be done for you** by
-`goodall onboard --answers <file>`, from an answers file you write
-([answers-file.md](answers-file.md)); the setup page that will ask the
-questions is not built yet. Everything else here is still by hand. It was
+Mac. **Parts 4 and 5 can now be done for you** by `goodall onboard`, which
+asks its questions on a setup page in your browser
+([setup-page.md](setup-page.md)), or by `goodall onboard --answers <file>`,
+from an answers file you write ([answers-file.md](answers-file.md)).
+Everything else here is still by hand. It was
 written on 2026-11-26 from
 goodall's code and documents, and **has not yet been followed from start to
 finish on a real Mac**. On 2026-11-27 Parts 4 and 6 were rehearsed in a
@@ -247,11 +248,13 @@ your first `goodall stop`.
 
 ## Part 4: The record repo, the log directory and local settings
 
-**Or let goodall do Parts 4 and 5.** Write an answers file as
+**Or let goodall do Parts 4 and 5.** Run `goodall onboard`, answer the
+questions on the setup page it opens, and press Finish setup
+([setup-page.md](setup-page.md)). Or write an answers file as
 [answers-file.md](answers-file.md) shows, with the values below, then run
 `goodall onboard --answers <file> --plan` to see every change, and the same
-command without `--plan` to make them. It writes the record repo with its
-first commit, `eval.toml`, `CONSTRUCT.md`, the log directory, the env file,
+command without `--plan` to make them. Either way, goodall writes the
+record repo with its first commit, `eval.toml`, `CONSTRUCT.md`, the log directory, the env file,
 local settings and the Claude Code hooks, and running it again changes
 nothing. **Not yet confirmed** on a real Mac in an eval account. Then go on
 to Part 6. The steps below are what it does, for doing them by hand.
@@ -295,10 +298,18 @@ to Part 6. The steps below are what it does, for doing them by hand.
       measure, in a sentence or two.
 - [ ] Commit both files.
 - [ ] Create the log directory, outside any repository, with a name ending
-      in `.noindex` so Spotlight leaves it alone (ADR 0019). **Not yet
-      confirmed:** that the `.noindex` name works on the current macOS. To
-      check, put a file with an unusual name inside it, wait a minute, and
-      search for that name in Spotlight; it should not be found.
+      in `.noindex` so Spotlight leaves it alone (ADR 0019). **Still
+      unconfirmed on a real Mac:** that the `.noindex` name works on the
+      current macOS (the one attempt, on macOS 26.6, could not run: see
+      goodall-ayy.8). `goodall doctor` now asks Spotlight, with `mdfind`,
+      whether it can find anything inside the log directory, and warns if it
+      can. If it warns about a folder that already ends in `.noindex`, add the
+      folder to Spotlight's Search Privacy list (System Settings, then
+      Spotlight) instead. To check by hand, put a file with an unusual name
+      inside it, wait a minute, and search for that name in Spotlight; it
+      should not be found. Test in a folder Spotlight indexes: it skips
+      folders whose path has a hidden part, such as `.claude`, and the system
+      temporary folder.
 
       ```
       mkdir -p ~/evals/domain-test-logs.noindex
@@ -374,7 +385,7 @@ unsure.
 ## Part 5: The Claude Code hooks
 
 The prompt gate and transcript copying run from Claude Code's hooks.
-`goodall onboard --answers` adds them for you; by hand:
+`goodall onboard` adds them for you; by hand:
 
 - [ ] Add the `hooks` block shown in
       [claude-code-hooks.md](claude-code-hooks.md) to
