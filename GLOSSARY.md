@@ -233,6 +233,10 @@ _Avoid_: Verification, validation, audit
 Handing a piece of work to an AI agent.
 _Avoid_: Amplification, disempowerment, automation rate
 
+**Delegated edit**:
+A change an AI agent made to a file through one of its file-editing tools (in the Claude family: Edit, MultiEdit, Write and NotebookEdit). The `document_fidelity` analysis layer follows what became of each one.
+_Avoid_: AI edit, agent write
+
 **Mistake**:
 Something wrong in the work that was later noticed. Each mistake is recorded with where it was caught, as one of two values: **caught at review**, before the work left the person's hands, or **caught downstream**, after it had effects. It has three subtypes, by who made it.
 _Avoid_: Error, error catch, bug, failure, oversight score, over-reliance, quality of review
