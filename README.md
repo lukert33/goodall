@@ -152,6 +152,7 @@ account. `goodall doctor` checks the result.
 | Vocabulary | [GLOSSARY.md](GLOSSARY.md) |
 | Decisions | [docs/adr/](docs/adr/) |
 | The timeline | [docs/timeline.md](docs/timeline.md) |
+| Analysis layers and `goodall analyze` | [docs/analysis-layers.md](docs/analysis-layers.md) |
 | How each source is copied | [docs/source-applications.md](docs/source-applications.md) |
 | Actor labels | [docs/actor-label-rules.md](docs/actor-label-rules.md), [docs/human-action-rules.md](docs/human-action-rules.md) |
 | Record formats | [docs/record-schemas.md](docs/record-schemas.md) |
