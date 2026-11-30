@@ -160,118 +160,159 @@ def claude_timestamp(moment: datetime) -> str:
     return moment.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.") + f"{moment.microsecond // 1000:03d}Z"
 
 
+SHARED_FIELDS: dict[str, object] = {
+    "sessionId": CLAUDE_SESSION,
+    "entrypoint": "cli",
+    "version": "2.1.274",
+    "cwd": "/Users/ada/work",
+}
+
+
+def prompt_line(uuid: str, text: str, at: datetime) -> dict[str, object]:
+    """A prompt the person typed."""
+    return {
+        **SHARED_FIELDS,
+        "type": "user",
+        "uuid": uuid,
+        "origin": {"kind": "human"},
+        "message": {"role": "user", "content": text},
+        "timestamp": claude_timestamp(at),
+    }
+
+
+def snapshot_line(prompt_uuid: str, at: datetime, backed_up_versions: dict[int, datetime]) -> dict[str, object]:
+    """The file-history snapshot after a prompt, naming FILE_PATH's latest backup when one is given.
+
+    `backed_up_versions` maps the version named to when it was taken; it
+    holds at most one entry, since a snapshot names one backup of a file.
+    """
+    backups: dict[str, object] = {}
+    for version, backed_up_at in backed_up_versions.items():
+        backups["SYNTHETIC-PATH/shortlist.md"] = {
+            "backupFileName": f"{FILE_KEY}@v{version}",
+            "version": version,
+            "backupTime": claude_timestamp(backed_up_at),
+        }
+    return {
+        "type": "file-history-snapshot",
+        "messageId": prompt_uuid,
+        "isSnapshotUpdate": False,
+        "snapshot": {"messageId": prompt_uuid, "trackedFileBackups": backups, "timestamp": claude_timestamp(at)},
+    }
+
+
+def tool_call_line(
+    uuid: str, tool_use_id: str, name: str, tool_input: dict[str, object], at: datetime
+) -> dict[str, object]:
+    """The agent's call to a tool, after a line of its own words."""
+    return {
+        **SHARED_FIELDS,
+        "type": "assistant",
+        "uuid": uuid,
+        "message": {
+            "role": "assistant",
+            "model": "example-model",
+            "content": [
+                {"type": "text", "text": "SYNTHETIC-REPLY editing the shortlist"},
+                {"type": "tool_use", "id": tool_use_id, "name": name, "input": tool_input},
+            ],
+        },
+        "timestamp": claude_timestamp(at),
+    }
+
+
+def edit_line(uuid: str, tool_use_id: str, old_string: str, new_string: str, at: datetime) -> dict[str, object]:
+    """The agent's call to Edit on FILE_PATH."""
+    tool_input: dict[str, object] = {"file_path": FILE_PATH, "old_string": old_string, "new_string": new_string}
+    return tool_call_line(uuid, tool_use_id, "Edit", tool_input, at)
+
+
+def tool_result_line(uuid: str, tool_use_id: str, is_error: bool, at: datetime) -> dict[str, object]:
+    """What a tool reported back."""
+    return {
+        **SHARED_FIELDS,
+        "type": "user",
+        "uuid": uuid,
+        "message": {
+            "role": "user",
+            "content": [
+                {"type": "tool_result", "tool_use_id": tool_use_id, "content": "SYNTHETIC-RESULT", "is_error": is_error}
+            ],
+        },
+        "timestamp": claude_timestamp(at),
+    }
+
+
+def edited_text_file_line(uuid: str, at: datetime) -> dict[str, object]:
+    """The attachment Claude Code writes when it notices FILE_PATH changed outside the agent."""
+    return {
+        **SHARED_FIELDS,
+        "type": "attachment",
+        "uuid": uuid,
+        "attachment": {"type": "edited_text_file", "filename": FILE_PATH, "snippet": "SYNTHETIC-SNIPPET"},
+        "timestamp": claude_timestamp(at),
+    }
+
+
+SECOND_PROMPT_AT = SESSION_START + timedelta(minutes=2)
+
+
 def session_lines() -> list[dict[str, object]]:
     """Two turns: the agent edits the file after the first prompt, and rewrites it, failing, after the second."""
-    shared = {"sessionId": CLAUDE_SESSION, "entrypoint": "cli", "version": "2.1.274", "cwd": "/Users/ada/work"}
-
-    def prompt(uuid: str, text: str, at: datetime) -> dict[str, object]:
-        return {
-            **shared,
-            "type": "user",
-            "uuid": uuid,
-            "origin": {"kind": "human"},
-            "message": {"role": "user", "content": text},
-            "timestamp": claude_timestamp(at),
-        }
-
-    def snapshot(prompt_uuid: str, at: datetime, backups: dict[str, object]) -> dict[str, object]:
-        return {
-            "type": "file-history-snapshot",
-            "messageId": prompt_uuid,
-            "isSnapshotUpdate": False,
-            "snapshot": {"messageId": prompt_uuid, "trackedFileBackups": backups, "timestamp": claude_timestamp(at)},
-        }
-
-    def tool_call(
-        uuid: str, tool_use_id: str, name: str, tool_input: dict[str, object], at: datetime
-    ) -> dict[str, object]:
-        return {
-            **shared,
-            "type": "assistant",
-            "uuid": uuid,
-            "message": {
-                "role": "assistant",
-                "model": "example-model",
-                "content": [
-                    {"type": "text", "text": "SYNTHETIC-REPLY editing the shortlist"},
-                    {"type": "tool_use", "id": tool_use_id, "name": name, "input": tool_input},
-                ],
-            },
-            "timestamp": claude_timestamp(at),
-        }
-
-    def tool_result(uuid: str, tool_use_id: str, is_error: bool, at: datetime) -> dict[str, object]:
-        return {
-            **shared,
-            "type": "user",
-            "uuid": uuid,
-            "message": {
-                "role": "user",
-                "content": [
-                    {
-                        "type": "tool_result",
-                        "tool_use_id": tool_use_id,
-                        "content": "SYNTHETIC-RESULT",
-                        "is_error": is_error,
-                    }
-                ],
-            },
-            "timestamp": claude_timestamp(at),
-        }
-
-    second_prompt_at = SESSION_START + timedelta(minutes=2)
     return [
-        prompt("u-1", FIRST_PROMPT, SESSION_START),  # line 1
-        snapshot("u-1", SESSION_START, {}),  # line 2
-        tool_call(  # line 3
-            "a-3",
-            "toolu_edit",
-            "Edit",
-            {"file_path": FILE_PATH, "old_string": "SYNTHETIC-OLD", "new_string": "SYNTHETIC-NEW"},
-            SESSION_START + timedelta(seconds=10),
-        ),
-        tool_result("u-4", "toolu_edit", False, SESSION_START + timedelta(seconds=11)),  # line 4
-        prompt("u-5", SECOND_PROMPT, second_prompt_at),  # line 5
-        snapshot(  # line 6
-            "u-5",
-            second_prompt_at,
-            {
-                "SYNTHETIC-PATH/shortlist.md": {
-                    "backupFileName": f"{FILE_KEY}@v2",
-                    "version": 2,
-                    "backupTime": claude_timestamp(second_prompt_at),
-                }
-            },
-        ),
-        tool_call(  # line 7
+        prompt_line("u-1", FIRST_PROMPT, SESSION_START),  # line 1
+        snapshot_line("u-1", SESSION_START, {}),  # line 2
+        edit_line("a-3", "toolu_edit", "SYNTHETIC-OLD", "SYNTHETIC-NEW", SESSION_START + timedelta(seconds=10)),
+        tool_result_line("u-4", "toolu_edit", False, SESSION_START + timedelta(seconds=11)),  # line 4
+        prompt_line("u-5", SECOND_PROMPT, SECOND_PROMPT_AT),  # line 5
+        snapshot_line("u-5", SECOND_PROMPT_AT, {2: SECOND_PROMPT_AT}),  # line 6
+        tool_call_line(  # line 7
             "a-7",
             "toolu_write",
             "Write",
             {"file_path": FILE_PATH, "content": "SYNTHETIC-CONTENT"},
-            second_prompt_at + timedelta(seconds=10),
+            SECOND_PROMPT_AT + timedelta(seconds=10),
         ),
-        tool_result("u-8", "toolu_write", True, second_prompt_at + timedelta(seconds=11)),  # line 8
+        tool_result_line("u-8", "toolu_write", True, SECOND_PROMPT_AT + timedelta(seconds=11)),  # line 8
     ]
 
 
-def write_claude_session(eval_account: EvalAccount) -> None:
-    """Write the Claude session, and its file-history backups, where Claude Code would."""
+# FILE_PATH's backups in session_lines, by version: before the agent's first edit, and as the first turn left it.
+SESSION_BACKUPS = {
+    1: "SYNTHETIC-SHORTLIST\nSYNTHETIC-OLD\n",
+    2: "SYNTHETIC-SHORTLIST\nSYNTHETIC-NEW\n",
+}
+
+
+def write_claude_session(
+    eval_account: EvalAccount, lines: list[dict[str, object]] | None = None, backups: dict[int, str] | None = None
+) -> None:
+    """Write a Claude session, and FILE_PATH's file-history backups by version, where Claude Code would.
+
+    By default, session_lines and SESSION_BACKUPS.
+    """
+    if lines is None:
+        lines = session_lines()
+    if backups is None:
+        backups = SESSION_BACKUPS
     transcript = eval_account.claude_config_directory / "projects" / PROJECT_FOLDER_NAME / f"{CLAUDE_SESSION}.jsonl"
     transcript.parent.mkdir(parents=True, exist_ok=True)
-    transcript.write_text("".join(json.dumps(line) + "\n" for line in session_lines()))
-    backups = eval_account.claude_config_directory / "file-history" / CLAUDE_SESSION
-    backups.mkdir(parents=True)
-    (backups / f"{FILE_KEY}@v1").write_text("SYNTHETIC-SHORTLIST before the agent's first edit\n")
-    (backups / f"{FILE_KEY}@v2").write_text("SYNTHETIC-SHORTLIST as the first turn left it\n")
+    transcript.write_text("".join(json.dumps(line) + "\n" for line in lines))
+    backups_folder = eval_account.claude_config_directory / "file-history" / CLAUDE_SESSION
+    backups_folder.mkdir(parents=True)
+    for version, text in backups.items():
+        (backups_folder / f"{FILE_KEY}@v{version}").write_text(text)
     last_written_at = (SESSION_START + timedelta(minutes=3)).timestamp()
     os.utime(transcript, (last_written_at, last_written_at))
 
 
-def run_a_work_block(eval_account: EvalAccount) -> None:
-    """Start a work block, hold the Claude session in it, and stop it, which copies it and builds the timeline."""
+def run_a_work_block(
+    eval_account: EvalAccount, lines: list[dict[str, object]] | None = None, backups: dict[int, str] | None = None
+) -> None:
+    """Start a work block, hold a Claude session in it, and stop it, which copies it and builds the timeline."""
     start = run_goodall(["start"], BLOCK_START)
     assert start.exit_code == 0, start.standard_error
-    write_claude_session(eval_account)
+    write_claude_session(eval_account, lines, backups)
     stop = run_goodall(["stop"], BLOCK_END)
     assert stop.exit_code == 0, stop.standard_error
 
@@ -308,8 +349,18 @@ def test_goodall_analyze_document_fidelity_finds_each_delegated_edit_with_its_pr
     document = analyze.json_document()
     assert document["layer"] == "document_fidelity"
     assert document["kind"] == "factual"
-    assert document["rules_version"] == "1"
-    assert document["counts"] == {"delegated_edits": 2, "with_instruction": 2, "with_before_state": 2}
+    assert document["rules_version"] == "2"
+    assert document["counts"] == {
+        "delegated_edits": 2,
+        "with_instruction": 2,
+        "with_before_state": 2,
+        "with_after_state": 1,
+        "replay_matches": 1,
+        "replay_differs": 0,
+        "replay_not_replayable": 0,
+        "replay_no_after_state": 1,
+        "changed_outside_agent": 0,
+    }
     output = document["output"]
     assert output == str(eval_account.analyses_folder / "document_fidelity" / "document_fidelity.sqlite3")
     transcript_path = f"transcripts/{PROJECT_FOLDER_NAME}/{CLAUDE_SESSION}.jsonl"
@@ -334,6 +385,14 @@ def test_goodall_analyze_document_fidelity_finds_each_delegated_edit_with_its_pr
             "before_state_found": 1,
             "result_outcome": "ok",
             "edited_at": "2026-11-16T09:35:10.000000Z",
+            "after_backup_version": 2,
+            "after_state_found": 1,
+            "replay_outcome": "matches",
+            "replay_failure_reason": None,
+            "difference_lines_added": 0,
+            "difference_lines_removed": 0,
+            "changed_outside_agent": 0,
+            "edited_text_file_notices": 0,
         },
         {
             "id": 2,
@@ -352,6 +411,14 @@ def test_goodall_analyze_document_fidelity_finds_each_delegated_edit_with_its_pr
             "before_state_found": 1,
             "result_outcome": "error",
             "edited_at": "2026-11-16T09:37:10.000000Z",
+            "after_backup_version": None,
+            "after_state_found": 0,
+            "replay_outcome": "no_after_state",
+            "replay_failure_reason": None,
+            "difference_lines_added": None,
+            "difference_lines_removed": None,
+            "changed_outside_agent": 0,
+            "edited_text_file_notices": 0,
         },
     ]
     # The raw records, the timeline and the record repo are as they were.
@@ -369,3 +436,143 @@ def test_the_document_fidelity_database_holds_no_text_a_person_or_a_website_wrot
         assert private_text.encode("utf-8") not in database_bytes
     for private_text in PRIVATE_TEXTS:
         assert private_text not in analyze.everything_printed
+
+
+# ---------------------------------------------------------------------------
+# The replay check: each file's edits in a turn, applied to its before-state
+# and compared with the backup Claude Code took after them.
+
+REPLAY_COLUMNS = (
+    "position",
+    "before_backup_version",
+    "after_backup_version",
+    "after_state_found",
+    "replay_outcome",
+    "replay_failure_reason",
+    "difference_lines_added",
+    "difference_lines_removed",
+    "changed_outside_agent",
+    "edited_text_file_notices",
+)
+
+
+def analyze_replays(eval_account: EvalAccount) -> list[tuple[object, ...]]:
+    """Run `goodall analyze document_fidelity --json` and return each edit's replay columns, in REPLAY_COLUMNS order."""
+    analyze = run_goodall(["analyze", "document_fidelity", "--json"], ANALYZED_AT)
+    assert analyze.exit_code == exit_codes.SUCCESS, analyze.everything_printed
+    rows = read_rows(Path(str(analyze.json_document()["output"])), "delegated_edits")
+    replays = []
+    for row in rows:
+        replays.append(tuple(row[column] for column in REPLAY_COLUMNS))
+    return replays
+
+
+def one_turn_then_a_prompt(turn_lines: list[dict[str, object]]) -> list[dict[str, object]]:
+    """A prompt, the turn's lines, and a second prompt whose snapshot names backup 2 of FILE_PATH, taken then."""
+    return [
+        prompt_line("u-1", FIRST_PROMPT, SESSION_START),
+        snapshot_line("u-1", SESSION_START, {}),
+        *turn_lines,
+        prompt_line("u-9", SECOND_PROMPT, SECOND_PROMPT_AT),
+        snapshot_line("u-9", SECOND_PROMPT_AT, {2: SECOND_PROMPT_AT}),
+    ]
+
+
+def seconds_in(seconds: int) -> datetime:
+    """A moment `seconds` after the session's first prompt."""
+    return SESSION_START + timedelta(seconds=seconds)
+
+
+def test_an_edit_that_alone_explains_the_next_backup_replays_as_matching(eval_account: EvalAccount) -> None:
+    lines = one_turn_then_a_prompt(
+        [
+            edit_line("a-3", "toolu_1", "SYNTHETIC-OLD", "SYNTHETIC-NEW", seconds_in(10)),
+            tool_result_line("u-4", "toolu_1", False, seconds_in(11)),
+        ]
+    )
+    run_a_work_block(eval_account, lines, {1: "SYNTHETIC-OLD\n", 2: "SYNTHETIC-NEW\n"})
+    log_directory_before = fingerprint(eval_account.log_directory, leave_out=eval_account.analyses_folder)
+
+    assert analyze_replays(eval_account) == [(3, 1, 2, 1, "matches", None, 0, 0, 0, 0)]
+    # The replay read the transcript and the backups, and changed neither.
+    assert fingerprint(eval_account.log_directory, leave_out=eval_account.analyses_folder) == log_directory_before
+
+
+def test_two_edits_of_one_file_in_one_turn_replay_in_order_from_the_backup_the_turn_began_with(
+    eval_account: EvalAccount,
+) -> None:
+    # The second edit's old string exists only once the first edit has been applied.
+    lines = one_turn_then_a_prompt(
+        [
+            edit_line("a-3", "toolu_1", "SYNTHETIC-OLD", "SYNTHETIC-MIDDLE", seconds_in(10)),
+            tool_result_line("u-4", "toolu_1", False, seconds_in(11)),
+            edit_line("a-5", "toolu_2", "SYNTHETIC-MIDDLE", "SYNTHETIC-NEW", seconds_in(20)),
+            tool_result_line("u-6", "toolu_2", False, seconds_in(21)),
+        ]
+    )
+    run_a_work_block(eval_account, lines, {1: "SYNTHETIC-OLD\n", 2: "SYNTHETIC-NEW\n"})
+
+    assert analyze_replays(eval_account) == [
+        (3, 1, 2, 1, "matches", None, 0, 0, 0, 0),
+        (5, 1, 2, 1, "matches", None, 0, 0, 0, 0),
+    ]
+
+
+def test_a_change_the_person_made_between_backups_makes_the_replay_differ_and_is_outside_the_agent(
+    eval_account: EvalAccount,
+) -> None:
+    lines = one_turn_then_a_prompt(
+        [
+            edit_line("a-3", "toolu_1", "SYNTHETIC-OLD", "SYNTHETIC-NEW", seconds_in(10)),
+            tool_result_line("u-4", "toolu_1", False, seconds_in(11)),
+        ]
+    )
+    # Before the next prompt, the person added a line in their editor.
+    backups = {1: "SYNTHETIC-OLD\n", 2: "SYNTHETIC-NEW\nSYNTHETIC-PERSON-LINE\n"}
+    run_a_work_block(eval_account, lines, backups)
+
+    assert analyze_replays(eval_account) == [(3, 1, 2, 1, "differs", None, 1, 0, 1, 0)]
+
+
+def test_an_edited_text_file_attachment_marks_the_edit_as_changed_outside_the_agent(eval_account: EvalAccount) -> None:
+    # No later prompt, so no later backup: the attachment is the only sign of the change.
+    lines = [
+        prompt_line("u-1", FIRST_PROMPT, SESSION_START),
+        snapshot_line("u-1", SESSION_START, {}),
+        edit_line("a-3", "toolu_1", "SYNTHETIC-OLD", "SYNTHETIC-NEW", seconds_in(10)),
+        tool_result_line("u-4", "toolu_1", False, seconds_in(11)),
+        edited_text_file_line("t-5", seconds_in(30)),
+    ]
+    run_a_work_block(eval_account, lines, {1: "SYNTHETIC-OLD\n"})
+
+    assert analyze_replays(eval_account) == [(3, 1, None, 0, "no_after_state", None, None, None, 1, 1)]
+
+
+def test_an_edit_whose_tool_reported_an_error_is_not_applied_in_the_replay(eval_account: EvalAccount) -> None:
+    lines = one_turn_then_a_prompt(
+        [
+            edit_line("a-3", "toolu_1", "SYNTHETIC-OLD", "SYNTHETIC-NEW", seconds_in(10)),
+            tool_result_line("u-4", "toolu_1", False, seconds_in(11)),
+            # Its old string is not in the file, so Claude Code refused it and left the file as it was.
+            edit_line("a-5", "toolu_2", "SYNTHETIC-ABSENT", "SYNTHETIC-OTHER", seconds_in(20)),
+            tool_result_line("u-6", "toolu_2", True, seconds_in(21)),
+        ]
+    )
+    run_a_work_block(eval_account, lines, {1: "SYNTHETIC-OLD\n", 2: "SYNTHETIC-NEW\n"})
+
+    assert analyze_replays(eval_account) == [
+        (3, 1, 2, 1, "matches", None, 0, 0, 0, 0),
+        (5, 1, 2, 1, "matches", None, 0, 0, 0, 0),
+    ]
+
+
+def test_an_edit_with_no_later_backup_has_no_after_state(eval_account: EvalAccount) -> None:
+    lines = [
+        prompt_line("u-1", FIRST_PROMPT, SESSION_START),
+        snapshot_line("u-1", SESSION_START, {}),
+        edit_line("a-3", "toolu_1", "SYNTHETIC-OLD", "SYNTHETIC-NEW", seconds_in(10)),
+        tool_result_line("u-4", "toolu_1", False, seconds_in(11)),
+    ]
+    run_a_work_block(eval_account, lines, {1: "SYNTHETIC-OLD\n"})
+
+    assert analyze_replays(eval_account) == [(3, 1, None, 0, "no_after_state", None, None, None, 0, 0)]
