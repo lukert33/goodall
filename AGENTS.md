@@ -124,6 +124,31 @@ understand why each function exists.
   paths, `yaml.safe_load` for YAML.
 - One obvious path: add an abstraction when a second real case exists.
 
+## Conventions from Rails, where nothing stronger applies
+
+When a choice has no stronger standard from a tool goodall uses, goodall
+follows Rails' conventions. A web interface, for example, would use RESTful
+routes. Today this covers goodall's SQLite databases:
+
+- Table names are plural nouns: `entries`, `work_blocks`.
+- Every table's primary key is `id`.
+- A reference to one row of another table is `<table in the singular>_id`:
+  `raw_record_id`, `work_block_id`.
+- A reference that may point at rows of more than one table is a pair,
+  `<name>able_type` (which table) and `<name>able_id`. A `_type` ending is
+  kept for these pairs. A column holding some other kind of type gets
+  another word, such as `line_type`.
+- Times end in `_at`: `started_at`, `built_at`.
+- Facts about a database file itself go in a `metadata` table, with `key`
+  and `value` columns, like Rails' own `ar_internal_metadata`.
+- A derived database assigns its `id`s when it is built, and they mean
+  something only inside that file. Anything outside the file refers to a row
+  by a lasting address (ADR 0026's event address), never by its `id`.
+
+Goodall's JSON records and `--json` output were shaped before this rule
+(`work_block`, not `work_block_id`). They move over only together with a
+raised `schema_version`, because record files are kept for good.
+
 ## Testing
 
 - **Test first, outside-in.** Begin every change with a failing test, starting
