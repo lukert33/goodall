@@ -16,55 +16,27 @@ closed first version.
 
 > Research Directions: How can independent evaluators gain access to this \[real-world usage\] data at scale, or **devise new crowdsourced alternatives, in a privacy-preserving manner?**
 >
-> - [Chen et al., October 2026, *Emerging Trends in AI Agent Evaluation*](https://rabanser.dev/assets/papers/emerging-trends-paper.pdf), Section 2d, research directions (p. 27)
-
-> A really unfortunate aspect of the current situation is that most of the evidence necessary to know what you should expect over the next 3 months or 6 months is held as closely held proprietary information by AI developers. **So we are, right now, in a regime where it is extremely hard for someone to make a reasonable forecast based on public information**. \[...\] I think it is really unfortunate that we are in a place where people are trying to rely on three researchers \[who reviewed the data for METR's November 2026 report\] to review that data if it ends up being a really critical question about the future of the field.
->
-> - [Christiano, November 2026, *The Hinton Lectures 2026, Night 2: Oversight*](https://aisfoundation.ai/hinton-lectures-2026) (lecture, my transcription, at 25:06)
+> - [Chen et al., October 2026, *Emerging Trends in AI Agent Evaluation*](https://rabanser.dev/assets/papers/emerging-trends-paper.pdf)
 
 > There is **growing recognition that the next frontier lies in evaluating agents on the collaborative workflows that characterize actual development. \[...\] Collecting real usage data in the wild is the only way to close this gap.**
 >
-> - [Baumann et al., October 2026, *SWE-chat*](https://arxiv.org/abs/2604.20779), Section 1
-
-> These findings are not meant to be definitive. Rather, they are a starting point for **a broader research agenda around in-the-wild agent evaluation and human-agent interaction studies.**
->
-> - [Baumann et al., October 2026, *SWE-chat*](https://arxiv.org/abs/2604.20779), Section 5
-
-> \[Limitations:\] Some failed sessions may not be captured by our data. If the user abandons the agent’s output entirely, session logs are not committed and thus not captured by our data. This likely leads to an overestimation of session success rates and agent efficiency. \[...\] **our efficiency metrics capture only what is observable in the session logs and may not reflect the full picture.**
->
-> - [Baumann et al., October 2026, *SWE-chat*](https://arxiv.org/abs/2604.20779), Appendix A
+> - [Baumann et al., October 2026, *SWE-chat*](https://arxiv.org/abs/2604.20779)
 
 > Reliance calibration is a primary obstacle: Lee and See (2004) define *appropriate reliance* as calibrating trust to objective system capability; both overreliance and underreliance degrade team performance.
 >
-> - [Jain et al., June 2026, *Human-AI Complementarity*](https://arxiv.org/abs/2510.26518), Section 2.2
-
-> \[Limitations\] Unfortunately, it will be **increasingly difficult to conduct realistic hybridization and rater assistant research**, since it will become harder to collect golden data from experts to evaluate how our techniques are improving rater quality. There might already be domains where currently we don’t have a good way of getting golden labels (e.g. on moral reasoning questions).
->
-> - [Jain et al., June 2026, *Human-AI Complementarity*](https://arxiv.org/abs/2510.26518), Section 4.2
+> - [Jain et al., June 2026, *Human-AI Complementarity*](https://arxiv.org/abs/2510.26518)
 
 > Benchmark-based evaluation remains important for tracking frontier AI progress. But it can both overstate and understate deployed capability because it privileges tasks that can be precisely specified, automatically graded, easy to optimize for, and run with low budgets and short time horizons. **We advocate for a complementary class of evaluations, which we term open-world evaluations: long-horizon, messy, real-world tasks assessed through small-sample qualitative analysis** rather than benchmark-scale automation.
 >
-> - [Kapoor et al., May 2026, *Open-World Evaluations for Measuring Frontier AI Capabilities*](https://arxiv.org/abs/2605.20520), Abstract
-
-> **Releasing logs publicly, such that a broader community can examine them**, partially mitigates this issue \[that a given analysis pass is unlikely to surface all noteworthy behaviors or errors\].
->
-> - [Kapoor et al., May 2026, *Open-World Evaluations for Measuring Frontier AI Capabilities*](https://arxiv.org/abs/2605.20520), Section 2.4
-
-> Recommendation 2 (Document interventions). Permit human intervention on incidental obstacles, but record precisely when, why, and how humans step in. \[...\] **Unlike benchmarks, open-world evaluations can accommodate human intervention, which enables elicitation of upper-bound capabilities. To preserve interpretability, the degree of agent autonomy must be assessable independent of interventions.**
->
-> - [Kapoor et al., May 2026, *Open-World Evaluations for Measuring Frontier AI Capabilities*](https://arxiv.org/abs/2605.20520), Section 4, Recommendation 2
+> - [Kapoor et al., May 2026, *Open-World Evaluations for Measuring Frontier AI Capabilities*](https://arxiv.org/abs/2605.20520)
 
 > Model and product developers should invest in post-deployment monitoring.\[...\] Beyond understanding a model’s capabilities, we must also understand how people interact with agents in practice. \[...\] **Developing these methods in a privacy-preserving way is an important area for cross-industry research and collaboration.**
 >
-> - [McCain et al., Anthropic, February 2026, *Measuring AI agent autonomy in practice*](https://www.anthropic.com/research/measuring-agent-autonomy), “Looking ahead”
-
-> To effectively address gradual disempowerment, we need to be able to detect and quantify it. \[...\] Beyond traditional measures like labor share of GDP, we should also measure AI share of GDP, as a distinct category from either labor or capital. **We need metrics capturing human control over economic decisions. This could include tracking the fraction of major corporate decisions made primarily by AI systems.**
->
-> - [Kulveit et al., January 2025, *Gradual Disempowerment*](https://arxiv.org/abs/2501.16946), Sections 6.2 and 6.2.1
+> - [McCain et al., Anthropic, February 2026, *Measuring AI agent autonomy in practice*](https://www.anthropic.com/research/measuring-agent-autonomy)
 
 > Several fundamental research questions need to be addressed. For example: **How can we distinguish between beneficial AI augmentation of human capabilities and problematic displacement of human influence?**
 >
-> - [Kulveit et al., January 2025, *Gradual Disempowerment*](https://arxiv.org/abs/2501.16946), Section 6.2.3
+> - [Kulveit et al., January 2025, *Gradual Disempowerment*](https://arxiv.org/abs/2501.16946)
 
 ## What it records
 
