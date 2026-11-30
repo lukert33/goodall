@@ -905,27 +905,97 @@ def test_a_copy_leaves_a_note_of_what_was_asked_outside_the_activitywatch_folder
     notes_folder = log_directory / "activitywatch-sync" / "copies"
     first_note, second_note = sorted(notes_folder.iterdir())
     assert json.loads(first_note.read_text()) == {
-        "schema_version": 1,
+        "schema_version": 2,
         "copied_at": "2026-11-16T10:30:00Z",
         "device_id": DEVICE_ID,
         "folder": "activitywatch/20261116T103000.250000Z",
         "overlap_seconds": 600,
         "buckets": [
-            {"id": WINDOW_BUCKET_ID, "file": events_file_name(WINDOW_BUCKET_ID), "start": None, "end": None},
-            {"id": AFK_BUCKET_ID, "file": events_file_name(AFK_BUCKET_ID), "start": None, "end": None},
+            {"id": WINDOW_BUCKET_ID, "file": events_file_name(WINDOW_BUCKET_ID), "start_at": None, "end_at": None},
+            {"id": AFK_BUCKET_ID, "file": events_file_name(AFK_BUCKET_ID), "start_at": None, "end_at": None},
         ],
     }
     assert json.loads(second_note.read_text())["buckets"][0] == {
         "id": WINDOW_BUCKET_ID,
         "file": events_file_name(WINDOW_BUCKET_ID),
-        "start": "2026-11-16T10:20:00Z",
-        "end": "2026-11-16T12:30:00Z",
+        "start_at": "2026-11-16T10:20:00Z",
+        "end_at": "2026-11-16T12:30:00Z",
     }
     # Goodall's own notes are kept out of the raw copies.
     assert sorted(path.name for path in (log_directory / "activitywatch").rglob("*") if path.is_file()) == sorted(
         ["info.json", "buckets.json", f"{WINDOW_BUCKET_ID}.json", f"{AFK_BUCKET_ID}.json"] * 2
     )
     assert not activitywatch_copies.copy_is_wanted(log_directory)
+
+
+def test_the_note_that_a_copy_is_wanted_says_when_in_a_key_ending_in_at(log_directory: Path) -> None:
+    activitywatch_copies.note_copy_wanted(log_directory, NOW)
+
+    wanted = json.loads((log_directory / "activitywatch-sync" / "copy-wanted.json").read_text())
+
+    assert wanted == {"wanted_at": "2026-11-16T10:30:00Z"}
+
+
+def write_version_1_note(log_directory: Path, copied_at: str) -> Path:
+    """Leave a note as goodall wrote them before version 2, which named the asked range `start` and `end`."""
+    notes_folder = log_directory / "activitywatch-sync" / "copies"
+    notes_folder.mkdir(parents=True)
+    note = {
+        "schema_version": 1,
+        "copied_at": copied_at,
+        "device_id": DEVICE_ID,
+        "folder": "activitywatch/20261116T080000.000000Z",
+        "overlap_seconds": 600,
+        "buckets": [
+            {"id": WINDOW_BUCKET_ID, "file": events_file_name(WINDOW_BUCKET_ID), "start": None, "end": None},
+        ],
+    }
+    note_file = notes_folder / "20261116T080000.000000Z.json"
+    note_file.write_text(json.dumps(note, indent=2) + "\n")
+    return note_file
+
+
+def test_a_version_1_note_is_still_read_and_left_as_it_was_written(log_directory: Path) -> None:
+    note_file = write_version_1_note(log_directory, "2026-11-16T08:00:00Z")
+    version_1_bytes = note_file.read_bytes()
+    server = working_server()
+
+    result = take_copy(log_directory, server)
+
+    assert result.copied
+    # The version 1 note says the window bucket was last copied at 08:00, so this copy starts ten minutes before.
+    window_range = "?start=2026-11-16T07:50:00Z&end=2026-11-16T10:30:00Z"
+    assert f"/api/0/buckets/{WINDOW_BUCKET_ID}/events{window_range}" in server.requests
+    assert f"/api/0/buckets/{AFK_BUCKET_ID}/events" in server.requests
+    assert note_file.read_bytes() == version_1_bytes
+
+
+def test_upgrading_a_version_1_note_renames_the_asked_range_to_start_at_and_end_at() -> None:
+    version_1 = {
+        "schema_version": 1,
+        "copied_at": "2026-11-16T10:30:00Z",
+        "device_id": DEVICE_ID,
+        "folder": "activitywatch/20261116T103000.250000Z",
+        "overlap_seconds": 600,
+        "buckets": [{"id": WINDOW_BUCKET_ID, "file": "events/w.json", "start": "2026-11-16T10:20:00Z", "end": None}],
+    }
+
+    upgraded = activitywatch_copies.upgrade_note(version_1)
+
+    assert upgraded == {
+        "schema_version": 2,
+        "copied_at": "2026-11-16T10:30:00Z",
+        "device_id": DEVICE_ID,
+        "folder": "activitywatch/20261116T103000.250000Z",
+        "overlap_seconds": 600,
+        "buckets": [
+            {"id": WINDOW_BUCKET_ID, "file": "events/w.json", "start_at": "2026-11-16T10:20:00Z", "end_at": None}
+        ],
+    }
+
+
+def test_a_note_from_a_newer_goodall_is_passed_over() -> None:
+    assert activitywatch_copies.upgrade_note({"schema_version": 3, "copied_at": "2026-11-16T10:30:00Z"}) is None
 
 
 def test_a_new_identifier_recorded_through_onboarding_starts_from_the_beginning(log_directory: Path) -> None:
