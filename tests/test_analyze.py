@@ -1,7 +1,8 @@
 """Outside-in tests for `goodall analyze`: the machinery every analysis layer runs on (ADR 0026).
 
-No real layer exists yet, so each test registers fake ones by replacing
-`goodall.analysis_layers.LAYERS`, the one place layers are listed. A fake
+Each test registers fake layers by replacing
+`goodall.analysis_layers.LAYERS`, the one place layers are listed, so these
+tests do not depend on a real layer's rules. A fake
 factual layer counts the timeline's entries by kind; a fake judgmental
 layer stands in for one whose values come from a model.
 
