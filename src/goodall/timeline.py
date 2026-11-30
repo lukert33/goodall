@@ -33,7 +33,9 @@ every column's allowed values):
   ended, how it ended, and the pointer to its record.
 - `entries`: one row for each entry, in time order. `ended_at` is
   `started_at` plus the duration, kept so that "everything that overlaps
-  this work block" is one comparison.
+  this work block" is one comparison. A unique index holds every entry to
+  an event address of its own (ADR 0026): its raw record, `position`,
+  `content_block` and `kind`.
 
 Times are text in UTC, always written the same way
 (`2026-11-16T09:35:00.123000Z`), so that sorting the text sorts the times.
@@ -51,6 +53,11 @@ Decisions a reader would otherwise reverse-engineer:
   analysis layer, points at an entry by its event address instead
   (ADR 0026). Names follow the conventions in AGENTS.md: `id` for a row,
   `raw_record_id` for a reference, and `metadata` for facts about the file.
+- Two entries with one event address are a fault in a rule, not in a raw
+  record, so the whole build fails and the last good file stays: written
+  with a clash, every analysis layer pointing at that address would point
+  at two things. The build looks for clashes itself so that it can name
+  the address; the unique index is there in case a check ever misses one.
 - Which work block an entry belongs to is not stored. An entry with a
   duration can lie across two work blocks, and belonging is a question of
   overlap that the reader asks (read_entries_overlapping).
@@ -76,17 +83,19 @@ from goodall.terminal import Failure
 from goodall.timeline_entries import (
     SOURCES,
     TIMELINE_RULES_VERSION,
+    EventAddress,
     RawRecordPointer,
     SourceEntries,
     TimelineEntry,
     TimelineWorkBlock,
     entry_problems,
+    event_address,
 )
 from goodall.verbatim_copies import FILE_PERMISSIONS, TEMPORARY_SUFFIX, describe_error, make_folders
 
 # Raise this whenever the tables or columns below change. A file with
 # another version is built again, so nothing has to be converted.
-SCHEMA_VERSION = "2"
+SCHEMA_VERSION = "3"
 
 # Where the timeline is, inside the log directory.
 TIMELINE_FOLDER_NAME = "timeline"
@@ -129,9 +138,15 @@ CREATE TABLE entries (
     outcome TEXT,
     in_subagent INTEGER NOT NULL,
     raw_record_id INTEGER NOT NULL REFERENCES raw_records (id),
-    position INTEGER
+    position INTEGER,
+    content_block INTEGER
 );
 CREATE INDEX entries_by_time ON entries (started_at, ended_at);
+-- The event address (ADR 0026). SQLite counts two empty values as
+-- different, so each empty part is compared as -1, which no position or
+-- content block can be.
+CREATE UNIQUE INDEX entries_by_event_address
+    ON entries (raw_record_id, coalesce(position, -1), coalesce(content_block, -1), kind);
 """
 
 # The keys in `metadata` whose values must match this goodall's for a
@@ -152,13 +167,16 @@ class BuildResult:
     `built` is false when no new file could be written; the last good one,
     if any, is then still in place. `problems` holds a plain sentence for
     each raw record that could not be read and for anything left out;
-    a timeline can be built and still have problems.
+    a timeline can be built and still have problems. `event_addresses_clash`
+    is true when it was not built because two entries would have had one
+    event address, which needs a different next step from a full disk.
     """
 
     timeline_file: Path
     built: bool = False
     entry_count: int = 0
     problems: list[str] = field(default_factory=list)
+    event_addresses_clash: bool = False
 
 
 def build_problems_failure(result: BuildResult) -> Failure:
@@ -167,6 +185,22 @@ def build_problems_failure(result: BuildResult) -> Failure:
         what_happened = "The timeline was built, but not from everything. " + " ".join(result.problems)
     else:
         what_happened = "The timeline could not be built. " + " ".join(result.problems)
+    if result.event_addresses_clash:
+        return Failure(
+            kind="timeline_not_built",
+            what_happened=what_happened,
+            why=(
+                "Every entry needs an event address of its own, because analysis layers point at entries by it "
+                "(ADR 0026). The raw records are untouched, so nothing is lost, and the last good timeline, if "
+                "there is one, is still in place."
+            ),
+            what_to_do_next=(
+                "Leave the raw records as they are: the fault is in goodall's rules, and building again will not "
+                "mend it. Please tell the researcher who runs the eval, giving the address above. Once goodall is "
+                "fixed, run goodall timeline --rebuild."
+            ),
+            commands_to_try=("goodall timeline --rebuild",),
+        )
     return Failure(
         kind="timeline_incomplete" if result.built else "timeline_not_built",
         what_happened=what_happened,
@@ -261,6 +295,12 @@ def gather_and_write(
             "or a raw record holds something no rule expected."
         )
 
+    clashes = event_address_clashes(entries)
+    if clashes:
+        result.problems.append(clashes)
+        result.event_addresses_clash = True
+        return
+
     metadata = dict(VERSIONS)
     metadata["goodall_version"] = goodall.__version__
     metadata["built_at"] = format_time(now)
@@ -282,6 +322,43 @@ def time_order(entry: TimelineEntry) -> tuple[datetime, int, str, int]:
     """
     position = -1 if entry.position is None else entry.position
     return (entry.started_at, SOURCES.index(entry.source), str(entry.raw_record.path), position)
+
+
+def event_address_clashes(entries: list[TimelineEntry]) -> str:
+    """A plain sentence naming an event address more than one entry would have; empty when every address is its own.
+
+    Only the first clash is named, with a count of the rest, because a
+    faulty rule can give thousands. The address names a file and a place in
+    it, never what is there.
+    """
+    entry_counts: dict[EventAddress, int] = {}
+    for entry in entries:
+        address = event_address(entry)
+        entry_counts[address] = entry_counts.get(address, 0) + 1
+    clashing_addresses = []
+    for address, entry_count in entry_counts.items():
+        if entry_count > 1:
+            clashing_addresses.append(address)
+    if not clashing_addresses:
+        return ""
+    first = clashing_addresses[0]
+    sentence = f"{entry_counts[first]} entries would have one event address ({describe_event_address(first)})"
+    if len(clashing_addresses) > 1:
+        sentence += f", as would the entries at {len(clashing_addresses) - 1} other addresses"
+    return sentence + ", and an analysis layer could not tell them apart. One of goodall's rules is at fault."
+
+
+def describe_event_address(address: EventAddress) -> str:
+    """An event address in words: the folder, the path, the line or the event, the content block, and the kind."""
+    parts = [f"{address.kept_in}: {address.path}"]
+    if address.position is not None and address.path.suffix == ".jsonl":
+        parts.append(f"line {address.position}")
+    elif address.position is not None:
+        parts.append(f"event {address.position}")
+    if address.content_block is not None:
+        parts.append(f"content block {address.content_block}")
+    parts.append(address.kind)
+    return ", ".join(parts)
 
 
 def describe_database_error(error: OSError | sqlite3.Error) -> str:
@@ -358,7 +435,7 @@ def insert_everything(
         connection.execute(
             "INSERT INTO entries (started_at, ended_at, duration_seconds, source, source_application, actor, kind, "
             "line_type, label_rule, tool, application, category, intervention_category, outcome, in_subagent, "
-            "raw_record_id, position) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "raw_record_id, position, content_block) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 format_time(entry.started_at),
                 format_time(ended_at),
@@ -377,6 +454,7 @@ def insert_everything(
                 1 if entry.in_subagent else 0,
                 raw_record_number(entry.raw_record),
                 entry.position,
+                entry.content_block,
             ),
         )
 
@@ -447,8 +525,8 @@ def read_entries_overlapping(timeline_file: Path, started_at: datetime, ended_at
     try:
         rows = connection.execute(
             "SELECT started_at, duration_seconds, source, kind, actor, kept_in, path, position, source_application, "
-            "line_type, label_rule, tool, application, category, intervention_category, outcome, in_subagent "
-            "FROM entries JOIN raw_records ON raw_records.id = entries.raw_record_id "
+            "line_type, label_rule, tool, application, category, intervention_category, outcome, in_subagent, "
+            "content_block FROM entries JOIN raw_records ON raw_records.id = entries.raw_record_id "
             "WHERE started_at < ? AND ended_at >= ? ORDER BY started_at, entries.id",
             (format_time(ended_at + timedelta(seconds=1)), format_time(started_at)),
         ).fetchall()
@@ -474,6 +552,7 @@ def read_entries_overlapping(timeline_file: Path, started_at: datetime, ended_at
                 intervention_category=row[14],
                 outcome=row[15],
                 in_subagent=row[16] == 1,
+                content_block=row[17],
             )
         )
     return entries
