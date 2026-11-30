@@ -144,7 +144,7 @@ One style of analysis run over an eval's record, named after that style (such as
 _Avoid_: Plugin, lens, analyzer, module
 
 **Event address**:
-Where an event sits in a raw record: the record's place (`kept_in`, `path`), the line or position in it, and which part of that line. Unlike a timeline entry's number, it stays the same when the timeline is rebuilt.
+Where an event sits in a raw record and what it is: the record's place (`kept_in`, `path`), the line or position in it, the content block within that line as Claude Code numbered it, and the entry's kind. Unlike a timeline entry's `id`, it stays the same when the timeline is rebuilt.
 _Avoid_: Entry id, row id
 
 **Factual layer**:
