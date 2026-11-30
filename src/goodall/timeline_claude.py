@@ -29,11 +29,13 @@ How a transcript line becomes entries:
    So a tool result that carries the person's approval or refusal appears
    as that approval or refusal, not as a tool result as well.
 5. An entry made from one content block (rule 3's tool calls, tool
-   results, words and reasoning) holds that block's place in the line's
-   `message.content` list, counting from 0, in `content_block`. The place
-   is the one in the raw list, counting every item Claude Code wrote there,
-   so it is part of a lasting event address (ADR 0026). A human action and
-   a whole line have none, even when the action was read from one block.
+   results, words and reasoning, and a human action a rule read from one
+   tool result) holds that block's place in the line's `message.content`
+   list, counting from 0, in `content_block`. The place is the one in the
+   raw list, counting every item Claude Code wrote there, so it is part of
+   a lasting event address (ADR 0026), and two refusals on one line are
+   two addresses. A whole line, and a human action read from the line as a
+   whole (a prompt, a marker, a permission decision), have none.
 
 What is read from a line and what is kept: the time, the type, the
 `entrypoint`, the types of its content blocks, a tool's name (kept only
@@ -264,7 +266,19 @@ def entries_from_line(
         tool_name = getattr(action, "tool_name", None)
         if not isinstance(tool_name, str):
             tool_name = None
-        entries.append(entry(action.kind, action_actor, tool=listed_tool(tool_name), category=category_of(action.kind)))
+        # Only the kinds a rule can read from one tool result carry a content block.
+        content_block = getattr(action, "content_block", None)
+        if not isinstance(content_block, int):
+            content_block = None
+        entries.append(
+            entry(
+                action.kind,
+                action_actor,
+                content_block=content_block,
+                tool=listed_tool(tool_name),
+                category=category_of(action.kind),
+            )
+        )
     if actions and (label is None or label.actor_label == "human"):
         return entries
 
