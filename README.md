@@ -56,7 +56,7 @@ keeps:
 Nothing is recorded outside a work block. In the recommended setup, Claude
 Code refuses prompts until one is running.
 
-## How it's built
+## The layers
 
 Raw records are kept exactly as their source wrote them
 ([ADR 0003](docs/adr/0003-three-record-layers-with-raw-kept-verbatim.md)).
