@@ -38,7 +38,7 @@ from typing import Any, Literal
 
 # Raise this whenever a detection rule changes, so derived records say which
 # rules produced them (ADR 0004).
-RULES_VERSION = "3"
+RULES_VERSION = "4"
 
 
 @dataclass(frozen=True)
@@ -202,6 +202,11 @@ SOURCE = "claude_code_transcript"
 #   `transcript_path` is left out of equality, because it says where an action
 #   was read from, not what the person did.
 # - `timestamp`: the entry's own timestamp, as Claude Code wrote it.
+# - `content_block`, on the kinds a rule can read from one tool result: that
+#   block's place in the entry's `message.content` list, counting from 0 as
+#   Claude Code numbered it, so that two actions of one kind on one line can
+#   be told apart (ADR 0026). None for an action read from the entry as a
+#   whole: a prompt, a marker, a permission decision.
 # - `source`, `kind` and `rule`: which kind of raw record, which kind of
 #   action, and the name of the rule function that found it, so that actions
 #   can be counted, merged or renamed later without re-reading transcripts.
@@ -242,6 +247,7 @@ class Interruption:
     entry_id: str | None
     session_id: str | None
     timestamp: str | None
+    content_block: int | None = None
     rule: Literal["interruption_from_marker", "interruption_from_tool_result"]
     interrupted: Literal["generate", "tool_call", "between_turns"]
     interrupted_tool_call_id: str | None
@@ -267,6 +273,7 @@ class ToolCallRejection:
     entry_id: str | None
     session_id: str | None
     timestamp: str | None
+    content_block: int | None = None
     tool_call_id: str | None
     tool_name: str | None
     feedback: str | None
@@ -399,6 +406,7 @@ class QuestionAnswer:
     entry_id: str | None
     session_id: str | None
     timestamp: str | None
+    content_block: int | None = None
     tool_call_id: str | None
     question_count: int
     answers: tuple[str, ...]
@@ -422,6 +430,7 @@ class PlanApproval:
     entry_id: str | None
     session_id: str | None
     timestamp: str | None
+    content_block: int | None = None
     tool_call_id: str | None
     transcript_path: Path | None = field(default=None, compare=False)
     decision: Literal["approve"] = field(default="approve", init=False)
@@ -783,7 +792,9 @@ class UserContent:
 
     text: str
     image_count: int
-    tool_results: list[dict[str, Any]]
+    # Each tool result block with its place in the content list, counting
+    # from 0, which an action read from that one block keeps.
+    tool_results: list[tuple[int, dict[str, Any]]]
     unfamiliar_reasons: list[str]
 
 
@@ -801,14 +812,14 @@ def read_user_content(entry: dict[str, Any], markers: ClaudeCodeMarkers) -> User
         user_content.text = content
     elif isinstance(content, list):
         texts = []
-        for block in content:
+        for block_place, block in enumerate(content):
             block_type = block.get("type") if isinstance(block, dict) else None
             if block_type == "text" and isinstance(block.get("text"), str):
                 texts.append(block["text"])
             elif block_type == "image":
                 user_content.image_count += 1
             elif block_type == "tool_result":
-                user_content.tool_results.append(block)
+                user_content.tool_results.append((block_place, block))
             elif isinstance(block_type, str) and block_type in markers.known_content_block_types:
                 continue
             elif isinstance(block_type, str):
@@ -865,17 +876,20 @@ def actions_from_user_entry(
     # stepped in.
     if content.tool_results:
         actions: list[TranscriptAction] = []
-        for tool_result in content.tool_results:
-            rejection = rejection_from_tool_result(place, tool_result, markers, memory)
+        # Each of these four rules reads one tool result, so the action it
+        # finds keeps that block's place. Two results refused on one line
+        # are then two actions with two event addresses (ADR 0026).
+        for block_place, tool_result in content.tool_results:
+            rejection = rejection_from_tool_result(place, block_place, tool_result, markers, memory)
             if rejection is not None:
                 actions.append(rejection)
-            interruption = interruption_from_tool_result(place, tool_result, markers)
+            interruption = interruption_from_tool_result(place, block_place, tool_result, markers)
             if interruption is not None:
                 actions.append(interruption)
-            answer = question_answer_from_tool_result(entry, place, tool_result)
+            answer = question_answer_from_tool_result(entry, place, block_place, tool_result)
             if answer is not None:
                 actions.append(answer)
-            plan_approval = plan_approval_from_tool_result(place, tool_result, markers, memory)
+            plan_approval = plan_approval_from_tool_result(place, block_place, tool_result, markers, memory)
             if plan_approval is not None:
                 actions.append(plan_approval)
         # The permission decision is written on the entry, not on a result,
@@ -883,9 +897,11 @@ def actions_from_user_entry(
         # person already acted on that call in another way (answering the
         # question tool writes a one-off approval too, and a refusal found by
         # its text carries a "user_reject" decision), the decision is part of
-        # that action and is not counted again.
+        # that action and is not counted again. It is read from the entry as a
+        # whole, so the action it gives has no content block.
         if len(content.tool_results) == 1 and not actions:
-            decision = permission_decision_from_entry(entry, place, content.tool_results[0], markers, memory)
+            _, only_tool_result = content.tool_results[0]
+            decision = permission_decision_from_entry(entry, place, only_tool_result, markers, memory)
             if decision is not None:
                 actions.append(decision)
         return actions
@@ -1107,7 +1123,7 @@ def interruption_from_marker(place: EntryPlace, text: str, markers: ClaudeCodeMa
 
 
 def interruption_from_tool_result(
-    place: EntryPlace, tool_result: dict[str, Any], markers: ClaudeCodeMarkers
+    place: EntryPlace, content_block: int, tool_result: dict[str, Any], markers: ClaudeCodeMarkers
 ) -> Interruption | None:
     """Rule: an error tool result with the cancellation text is an interruption.
 
@@ -1126,6 +1142,7 @@ def interruption_from_tool_result(
         session_id=place.session_id,
         timestamp=place.timestamp,
         transcript_path=place.transcript_path,
+        content_block=content_block,
         rule="interruption_from_tool_result",
         interrupted="tool_call",
         interrupted_tool_call_id=tool_call_id if isinstance(tool_call_id, str) else None,
@@ -1133,7 +1150,11 @@ def interruption_from_tool_result(
 
 
 def rejection_from_tool_result(
-    place: EntryPlace, tool_result: dict[str, Any], markers: ClaudeCodeMarkers, memory: TranscriptMemory
+    place: EntryPlace,
+    content_block: int,
+    tool_result: dict[str, Any],
+    markers: ClaudeCodeMarkers,
+    memory: TranscriptMemory,
 ) -> ToolCallRejection | None:
     """Rule: an error tool result with the rejection text is a rejection.
 
@@ -1159,6 +1180,7 @@ def rejection_from_tool_result(
         session_id=place.session_id,
         timestamp=place.timestamp,
         transcript_path=place.transcript_path,
+        content_block=content_block,
         tool_call_id=tool_call_id if isinstance(tool_call_id, str) else None,
         tool_name=tool_name_for(tool_result, memory),
         feedback=feedback,
@@ -1166,7 +1188,7 @@ def rejection_from_tool_result(
 
 
 def question_answer_from_tool_result(
-    entry: dict[str, Any], place: EntryPlace, tool_result: dict[str, Any]
+    entry: dict[str, Any], place: EntryPlace, content_block: int, tool_result: dict[str, Any]
 ) -> QuestionAnswer | None:
     """Rule: a successful tool result recording questions and answers is the person answering.
 
@@ -1196,6 +1218,7 @@ def question_answer_from_tool_result(
         session_id=place.session_id,
         timestamp=place.timestamp,
         transcript_path=place.transcript_path,
+        content_block=content_block,
         tool_call_id=tool_call_id if isinstance(tool_call_id, str) else None,
         question_count=len(questions),
         answers=tuple(answers),
@@ -1203,7 +1226,11 @@ def question_answer_from_tool_result(
 
 
 def plan_approval_from_tool_result(
-    place: EntryPlace, tool_result: dict[str, Any], markers: ClaudeCodeMarkers, memory: TranscriptMemory
+    place: EntryPlace,
+    content_block: int,
+    tool_result: dict[str, Any],
+    markers: ClaudeCodeMarkers,
+    memory: TranscriptMemory,
 ) -> PlanApproval | None:
     """Rule: a successful plan-tool result beginning with the approval text is a plan approval.
 
@@ -1225,6 +1252,7 @@ def plan_approval_from_tool_result(
         session_id=place.session_id,
         timestamp=place.timestamp,
         transcript_path=place.transcript_path,
+        content_block=content_block,
         tool_call_id=tool_call_id if isinstance(tool_call_id, str) else None,
     )
 

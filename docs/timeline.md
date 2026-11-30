@@ -107,7 +107,9 @@ within a transcript line, and the kind of entry (ADR 0026). An analysis layer
 points at an entry by its address, never by its `id`. Every part but `kind` is
 read from the raw record as it was written, so rebuilding gives every entry
 the same address, and so does a new rules version that finds one more entry
-on a line. A unique index over `raw_record_id`, `position`, `content_block`
+on a line. A human action read from one tool result takes that block's place
+as its `content_block`, so two refusals on one line have two addresses
+(`docs/human-action-rules.md` lists the rules that do this). A unique index over `raw_record_id`, `position`, `content_block`
 and `kind` (an empty part counts as -1) holds every entry to an address of its
 own. A build that would give two entries one address is a fault in a rule: it
 fails, names the address, and leaves the last good timeline in place.
@@ -165,7 +167,7 @@ fails, names the address, and leaves the last good timeline in place.
 | `outcome` | `ok` or `error` for a tool result; the person's decision for an intervention (`approve`, `modify`, `reject`, `escalate`, `terminate`) |
 | `in_subagent` | 1 for a line of a subagent's transcript, otherwise 0 |
 | `raw_record_id`, `position` | The pointer: the raw record, and the place in it. A transcript line's number, counting from 1; an event's place in its file's list, counting from 0; empty for a record that is one file |
-| `content_block` | For an entry made from one content block of a transcript line (a `tool_call`, `tool_result`, `message_text` or `thinking`), the block's place in the line's `message.content` list, counting from 0 as Claude Code numbered it. Empty for anything else: a human action, a whole line, a line whose content is text, an ActivityWatch event, a record in the record repo |
+| `content_block` | For an entry made from one content block of a transcript line (a `tool_call`, `tool_result`, `message_text` or `thinking`, or a human action a rule read from one tool result, such as a `tool_call_rejection`), the block's place in the line's `message.content` list, counting from 0 as Claude Code numbered it. Empty for anything else: a human action read from the line as a whole (a prompt, a marker, a permission decision), a whole line, a line whose content is text, an ActivityWatch event, a record in the record repo |
 
 Which work block an entry belongs to is not stored. An entry with a duration
 can lie across two work blocks, so belonging is a question of overlap:
@@ -201,7 +203,8 @@ transcript and its subagents' transcripts. Earlier copies kept in
 5. An entry made from one content block holds the block's place in the line's
    `message.content` list in `content_block`. The place counts every item in
    the raw list, including any goodall does not read, so it is the place
-   Claude Code gave it. A human action has none, even one read from a block.
+   Claude Code gave it. A human action read from one tool result holds that
+   block's place too; one read from the line as a whole has none.
 
 ### ActivityWatch copies (`src/goodall/timeline_activitywatch.py`)
 

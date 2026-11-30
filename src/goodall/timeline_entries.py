@@ -257,9 +257,11 @@ class TimelineEntry:
     - `content_block` is the entry's place in its transcript line's
       `message.content` list, counting from 0 as Claude Code numbered the
       list, for an entry that is one content block (a tool call, a tool
-      result, a piece of the model's words or reasoning). It is None for
-      everything else: a human action, a whole line, an ActivityWatch event
-      and a record in the record repo. With the pointer and the kind it
+      result, a piece of the model's words or reasoning, or a human action
+      a rule read from one tool result). It is None for everything else: a
+      human action read from the line as a whole, a whole line, an
+      ActivityWatch event and a record in the record repo. With the pointer
+      and the kind it
       makes the entry's event address (event_address).
     - The rest say more where the kind has more to say, and are None
       otherwise: the source application, the type of transcript line, the
