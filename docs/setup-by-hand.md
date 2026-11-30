@@ -515,6 +515,36 @@ sessions yet (issues goodall-fs9.24 and goodall-fs9.25).
 - [ ] Check that it can be rebuilt. `ls -l timeline/` should show one file,
       `-rw-------`. Delete it with `rm -f timeline/timeline.sqlite3`, run
       `goodall timeline` again, and expect the same lines.
+- [ ] Run the first analysis layer, after `goodall stop`:
+
+      ```
+      goodall analyze document_fidelity
+      ```
+
+      It reads the timeline and the raw records and changes neither
+      (`docs/analysis-layers/document_fidelity.md`). Expect a few counts,
+      then a short headline:
+      - how many delegated edits there were (the agent's Edit, MultiEdit,
+        Write and NotebookEdit calls), and what share are analyzable;
+      - of those, what share of the agent's lines survived, were reworked or
+        were restored;
+      - how many other delegation events (web research, shell, subagents)
+        the layer cannot tie to an outcome;
+      - what it could not see.
+
+      Your words appear nowhere in it. Write down the headline: it is the
+      first answer to whether the data is good enough to analyze. The layer
+      has edits to measure only if the agent edited files during the work
+      block. Keeping the shortlist and the reasons for your choice in a file
+      the agent edits is what gives it some. A file the agent created counts
+      as analyzable only from its second edit on (goodall-acp.11.6).
+- [ ] Check the layer's output. `ls -l analyses/document_fidelity/` should
+      show one file, `-rw-------`. The same word as in the timeline check
+      should print `0` here too:
+
+      ```
+      grep -c '<the word>' analyses/document_fidelity/document_fidelity.sqlite3
+      ```
 
 ## What goodall records today, and what it does not
 
@@ -529,5 +559,6 @@ sessions yet (issues goodall-fs9.24 and goodall-fs9.25).
 | Journal entries and interventions | Yes |
 
 `goodall timeline` shows a work block in time order (`docs/timeline.md`);
-it has not been run in a real eval account yet. There is no `goodall
+it has not been run in a real eval account yet, and neither has `goodall
+analyze document_fidelity` (`docs/analysis-layers.md`). There is no `goodall
 dry-run` and no `goodall teardown`.
