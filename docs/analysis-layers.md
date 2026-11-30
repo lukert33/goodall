@@ -32,6 +32,10 @@ runs the layer and says where its database is.
 reports), `warnings` and `failures`. When nothing was built, `layer`, `kind`,
 `rules_version`, `output` and `built_at` are `null` and `counts` is empty.
 
+Without `--json`, a layer that has a headline shows it after its counts: a
+few sentences built from the counts each time, and never stored. The JSON
+document holds the counts alone.
+
 ## Factual and judgmental
 
 Each layer is one of two kinds, decided by one test: would two analysts with
@@ -158,6 +162,9 @@ timeline's `id`, which every rebuild renumbers.
        ),
    )
    ```
+
+   A layer that wants a headline also gives `headline=`, a function that
+   turns the counts its build returned into a list of sentences.
 
    A layer that reads another names it with the rules version it was written
    against, `Dependency(layer="document_fidelity", rules_version="1")`. The

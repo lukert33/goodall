@@ -315,6 +315,28 @@ def test_a_factual_layer_is_built_in_its_own_folder_and_leaves_raw_records_recor
     assert "entry_kinds" in analyze.standard_output
 
 
+def describe_kinds(counts: dict[str, int]) -> list[str]:
+    """A fake headline: one sentence built from the counts."""
+    return [f"SYNTHETIC-HEADLINE {counts['kinds']} kinds."]
+
+
+def test_a_layers_headline_is_built_from_its_counts_and_shown_after_them_but_not_in_json(
+    eval_account: EvalAccount, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run_a_work_block(eval_account)
+    with_headline = AnalysisLayer("entry_kinds", FACTUAL, "1", (), count_entries_by_kind, headline=describe_kinds)
+    register(monkeypatch, with_headline)
+
+    analyze = run_goodall(["analyze", "entry_kinds"], FIRST_RUN_AT)
+    as_json = run_goodall(["analyze", "entry_kinds", "--json"], SECOND_RUN_AT)
+
+    assert analyze.exit_code == exit_codes.SUCCESS, analyze.everything_printed
+    printed = analyze.standard_output
+    assert "SYNTHETIC-HEADLINE 2 kinds." in printed
+    assert printed.index("kinds  ") < printed.index("SYNTHETIC-HEADLINE")
+    assert "SYNTHETIC-HEADLINE" not in as_json.standard_output
+
+
 def test_a_layer_database_and_its_folders_are_readable_only_by_this_macos_user_account(
     eval_account: EvalAccount, monkeypatch: pytest.MonkeyPatch
 ) -> None:
