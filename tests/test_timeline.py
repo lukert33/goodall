@@ -713,6 +713,37 @@ def test_a_rule_that_finds_one_more_human_action_on_a_line_leaves_every_earlier_
         assert after[address] == entry
 
 
+def test_a_build_that_would_give_two_entries_one_event_address_fails_and_keeps_the_last_good_timeline(
+    eval_account: EvalAccount, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run_a_work_block(eval_account)
+    last_good = everything_in(eval_account.timeline_file)
+
+    def the_typed_prompt_again(result: ParseResult) -> list[object]:
+        # A faulty rule: it finds the prompt on line 2 a second time.
+        again: list[object] = []
+        for action in result.actions:
+            if action.kind == "typed_prompt":
+                again.append(action)
+        return again
+
+    found_by_the_human_action_rules_and(monkeypatch, the_typed_prompt_again)
+    as_text = run_goodall(["timeline", "--rebuild"], BLOCK_END + timedelta(minutes=1))
+    as_json = run_goodall(["timeline", "--rebuild", "--json"], BLOCK_END + timedelta(minutes=1))
+
+    assert (as_text.exit_code, as_json.exit_code) == (1, 1)
+    assert [failure["kind"] for failure in json.loads(as_json.standard_output)["failures"]] == ["timeline_not_built"]
+    everything = " ".join(as_text.standard_error.split())
+    assert "2 entries would have one event address" in everything
+    assert f"log_directory: {TRANSCRIPT_PATH}, line 2, typed_prompt" in everything
+    assert "the last good timeline, if there is one, is still in place" in everything
+    assert "tell the researcher who runs the eval" in everything
+    assert "goodall timeline --rebuild" in everything
+    for run in [as_text, as_json]:
+        assert_nothing_private_in(run.everything_printed)
+    assert everything_in(eval_account.timeline_file) == last_good
+
+
 def everything_in(timeline_file: Path) -> dict[str, list[tuple[object, ...]]]:
     """Every row of the tables that hold what happened, for comparing two builds."""
     connection = sqlite3.connect(timeline_file)

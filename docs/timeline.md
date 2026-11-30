@@ -107,7 +107,10 @@ within a transcript line, and the kind of entry (ADR 0026). An analysis layer
 points at an entry by its address, never by its `id`. Every part but `kind` is
 read from the raw record as it was written, so rebuilding gives every entry
 the same address, and so does a new rules version that finds one more entry
-on a line.
+on a line. A unique index over `raw_record_id`, `position`, `content_block`
+and `kind` (an empty part counts as -1) holds every entry to an address of its
+own. A build that would give two entries one address is a fault in a rule: it
+fails, names the address, and leaves the last good timeline in place.
 `goodall timeline --json` gives the address as each entry's `raw_record`
 (`kept_in`, `path`, `position`, `content_block`) and `kind`.
 
