@@ -216,6 +216,13 @@ facts are the provenance.
   `[lukert33/goodall#93](https://github.com/lukert33/goodall/pull/93)`,
   never a bare `#93`. A Beads issue is named by its id, such as
   `goodall-acp.11`.
+- A pull request that needs another one's unmerged work is stacked on it:
+  its base is that pull request's branch, not `main`. When it needs two or
+  more, stack those in a single line too, each on the one before, rather
+  than combining them on a branch with no pull request of its own. Then
+  each merge moves the next pull request onto `main` by itself, and its
+  diff shows only its own changes. To bring a stack up to date, merge each
+  base into the branch above it, from the bottom up.
 - A list of pull requests that depend on one another gives them in the
   order they must merge, oldest base first, and says which of them can
   merge in any order.
