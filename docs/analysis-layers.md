@@ -6,8 +6,9 @@ keeps its conclusions in a SQLite database of its own, points at events by
 their event address, and never changes what it reads: the raw records, the
 record repo, the timeline and other layers' databases stay as they are.
 
-No layer is built yet. This page says how `goodall analyze` runs one, and how
-to add one.
+The first layer built is `document_fidelity`
+(`docs/analysis-layers/document_fidelity.md`). This page says how `goodall
+analyze` runs a layer, and how to add one.
 
 ## Running one
 

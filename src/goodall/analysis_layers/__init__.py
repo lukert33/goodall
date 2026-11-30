@@ -14,7 +14,7 @@ so a test registers fake layers by replacing `LAYERS` with
 `monkeypatch.setattr`. That is the one way to register a layer, in tests
 and out.
 
-The list ships empty: no real layer is built yet. Its rules are checked by
+The first layer is `document_fidelity`. The list's rules are checked by
 `registry_problems`, which a test runs over the real list and which
 `goodall analyze` runs before it runs anything:
 
@@ -30,10 +30,19 @@ The list ships empty: no real layer is built yet. Its rules are checked by
 import keyword
 from collections.abc import Sequence
 
+from goodall.analysis_layers import document_fidelity
 from goodall.analysis_layers.layer import FACTUAL, JUDGMENTAL, KINDS, TIMELINE_SCHEMA, AnalysisLayer
 
 # Every layer goodall can run, lowest first by habit (order does not matter).
-LAYERS: tuple[AnalysisLayer, ...] = ()
+LAYERS: tuple[AnalysisLayer, ...] = (
+    AnalysisLayer(
+        name="document_fidelity",
+        kind=FACTUAL,
+        rules_version=document_fidelity.RULES_VERSION,
+        dependencies=(),
+        build=document_fidelity.build,
+    ),
+)
 
 # Schema names a layer may not take: SQLite's own two, and the timeline's.
 RESERVED_NAMES = ("main", "temp", TIMELINE_SCHEMA)
