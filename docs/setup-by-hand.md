@@ -70,6 +70,13 @@ Claude, Antigravity or Codex sign-ins.
 An eval account cannot install software for the whole Mac, so these come
 first.
 
+**Or let goodall create the eval account.** The administrator install
+([administrator-install.md](administrator-install.md)) installs nothing
+for you, but after the installs below, and goodall itself in
+`/usr/local/goodall`, it creates the eval account and stages its first
+sign-in setup, which then does Parts 4 and 5 by itself. **Not yet
+confirmed** on a real Mac.
+
 - [ ] Create the eval account: System Settings, Users & Groups, Add User,
       with the account type **Standard**.
 - [ ] Install, for every account on the Mac: `git`, ActivityWatch, and
@@ -291,10 +298,18 @@ to Part 6. The steps below are what it does, for doing them by hand.
       measure, in a sentence or two.
 - [ ] Commit both files.
 - [ ] Create the log directory, outside any repository, with a name ending
-      in `.noindex` so Spotlight leaves it alone (ADR 0019). **Not yet
-      confirmed:** that the `.noindex` name works on the current macOS. To
-      check, put a file with an unusual name inside it, wait a minute, and
-      search for that name in Spotlight; it should not be found.
+      in `.noindex` so Spotlight leaves it alone (ADR 0019). **Still
+      unconfirmed on a real Mac:** that the `.noindex` name works on the
+      current macOS (the one attempt, on macOS 26.6, could not run: see
+      goodall-ayy.8). `goodall doctor` now asks Spotlight, with `mdfind`,
+      whether it can find anything inside the log directory, and warns if it
+      can. If it warns about a folder that already ends in `.noindex`, add the
+      folder to Spotlight's Search Privacy list (System Settings, then
+      Spotlight) instead. To check by hand, put a file with an unusual name
+      inside it, wait a minute, and search for that name in Spotlight; it
+      should not be found. Test in a folder Spotlight indexes: it skips
+      folders whose path has a hidden part, such as `.claude`, and the system
+      temporary folder.
 
       ```
       mkdir -p ~/evals/domain-test-logs.noindex
@@ -360,10 +375,12 @@ What changes in mixed account mode:
   (`account_mode`), and `goodall status` shows the mode.
 
 Of the safeguards ADR 0021 plans for mixed account mode, the menu bar icon
-is built: it turns orange while a work block is active. The notifications
-and the automatic timeout are not built yet, so nothing tells you a work
-block has been left running; glance at the icon, or run `goodall status`,
-when unsure.
+is built: it turns orange while a work block is active. So are the
+notifications, shown when recording starts or stops without your own
+command (docs/work-block-endings.md). The automatic timeout is not built
+yet, so nothing tells you a work block has been left running until goodall
+closes it as idle; glance at the icon, or run `goodall status`, when
+unsure.
 
 ## Part 5: The Claude Code hooks
 
