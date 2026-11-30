@@ -264,13 +264,17 @@ def describe_seconds(seconds: float) -> str:
 
 
 def describe_pointer(entry: TimelineEntry) -> str:
-    """Where an entry is in a raw record: which folder, the path inside it, and the line or the event's place."""
+    """Where an entry is in a raw record: which folder, the path inside it, the line or the event, and the block."""
     pointer = f"{entry.raw_record.kept_in}: {entry.raw_record.path}"
     if entry.position is None:
         return pointer
     if entry.raw_record.path.suffix == ".jsonl":
-        return f"{pointer}, line {entry.position}"
-    return f"{pointer}, event {entry.position}"
+        pointer = f"{pointer}, line {entry.position}"
+    else:
+        pointer = f"{pointer}, event {entry.position}"
+    if entry.content_block is not None:
+        pointer = f"{pointer}, content block {entry.content_block}"
+    return pointer
 
 
 def work_block_as_json(work_block: TimelineWorkBlock) -> dict[str, object]:
@@ -285,7 +289,11 @@ def work_block_as_json(work_block: TimelineWorkBlock) -> dict[str, object]:
 
 
 def entry_as_json(entry: TimelineEntry) -> dict[str, object]:
-    """One entry for the JSON document, with every column the timeline holds for it."""
+    """One entry for the JSON document, with every column the timeline holds for it.
+
+    `raw_record` and `kind` together are the entry's event address
+    (ADR 0026), the one way to point at it that lasts from build to build.
+    """
     return {
         "started_at": timeline.format_time(entry.started_at),
         "duration_seconds": entry.duration_seconds,
@@ -305,6 +313,7 @@ def entry_as_json(entry: TimelineEntry) -> dict[str, object]:
             "kept_in": entry.raw_record.kept_in,
             "path": str(entry.raw_record.path),
             "position": entry.position,
+            "content_block": entry.content_block,
         },
     }
 

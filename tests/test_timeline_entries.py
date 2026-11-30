@@ -82,6 +82,15 @@ def test_a_time_without_a_zone_a_missing_kind_and_a_pointer_that_leaves_its_fold
     ]
 
 
+def test_a_negative_position_or_content_block_is_a_problem() -> None:
+    assert entry_problems(dataclasses.replace(A_GOOD_ENTRY, position=-1), INTERVENTION_CATEGORIES) == [
+        "position is negative"
+    ]
+    assert entry_problems(dataclasses.replace(A_GOOD_ENTRY, content_block=-1), INTERVENTION_CATEGORIES) == [
+        "content_block is negative"
+    ]
+
+
 @pytest.mark.parametrize("duration_seconds", [1e12, float("inf"), float("nan")])
 def test_a_duration_that_cannot_be_added_to_the_start_is_a_problem_not_an_error(duration_seconds: float) -> None:
     entry = dataclasses.replace(A_GOOD_ENTRY, duration_seconds=duration_seconds)

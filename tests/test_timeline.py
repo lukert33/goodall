@@ -21,6 +21,7 @@ import sqlite3
 import stat
 import subprocess
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -28,8 +29,9 @@ from urllib.parse import quote
 
 import pytest
 
-from goodall import cli, records, timeline, timeline_activitywatch, timeline_entries
+from goodall import cli, human_actions, records, timeline, timeline_activitywatch, timeline_claude, timeline_entries
 from goodall.fake_runner import FakeRunner, PretendProgram
+from goodall.human_actions import Interruption, ParseResult
 from goodall.terminal import Terminal
 
 PROJECT_FOLDER_NAME = "-Users-ada-work"
@@ -233,10 +235,14 @@ def tool_result_line(entry_id: str, content_block: dict[str, object]) -> dict[st
 def write_claude_session(eval_account: EvalAccount, first_at: datetime) -> None:
     """Write the synthetic Claude session where the Claude family would, last changed at its last record's time."""
     lines = transcript_lines(first_at)
+    write_transcript(eval_account, lines, first_at + timedelta(seconds=10 * (len(lines) - 2)))
+
+
+def write_transcript(eval_account: EvalAccount, lines: list[dict[str, object]], last_written_at: datetime) -> None:
+    """Write a Claude session's transcript where the Claude family would, last changed at `last_written_at`."""
     eval_account.transcript.parent.mkdir(parents=True, exist_ok=True)
     eval_account.transcript.write_text("".join(json.dumps(line) + "\n" for line in lines))
-    last_written_at = (first_at + timedelta(seconds=10 * (len(lines) - 2))).timestamp()
-    os.utime(eval_account.transcript, (last_written_at, last_written_at))
+    os.utime(eval_account.transcript, (last_written_at.timestamp(), last_written_at.timestamp()))
 
 
 def activitywatch_event(event_id: int, started: datetime, seconds: float, data: dict[str, object]) -> dict[str, object]:
@@ -431,6 +437,7 @@ ALLOWED_VALUES: dict[tuple[str, str], str | tuple[str, ...]] = {
     ("entries", "in_subagent"): NUMBERS,
     ("entries", "raw_record_id"): NUMBERS,
     ("entries", "position"): NUMBERS,
+    ("entries", "content_block"): NUMBERS,
 }
 
 # The two columns that are not held to a list, each checked in its own way
@@ -585,10 +592,10 @@ def test_goodall_timeline_json_has_a_stable_shape_with_the_rule_versions_used(ev
     assert sorted(document) == ["entries", "entries_not_shown", "failures", "rule_versions", "warnings", "work_block"]
     assert document["entries_not_shown"] == 1
     assert document["rule_versions"] == {
-        "schema_version": "2",
+        "schema_version": "3",
         "timeline_rules_version": timeline_entries.TIMELINE_RULES_VERSION,
         "actor_label_rules_version": "3",
-        "human_action_rules_version": "3",
+        "human_action_rules_version": "4",
         "activitywatch_rules_version": "1",
     }
     work_block = document["work_block"]
@@ -617,9 +624,176 @@ def test_goodall_timeline_json_has_a_stable_shape_with_the_rule_versions_used(ev
             "kept_in": "log_directory",
             "path": f"transcripts/{PROJECT_FOLDER_NAME}/{CLAUDE_SESSION}.jsonl",
             "position": 2,
+            "content_block": None,
         },
     }
     assert_nothing_private_in(json.dumps(document))
+
+
+TRANSCRIPT_PATH = f"transcripts/{PROJECT_FOLDER_NAME}/{CLAUDE_SESSION}.jsonl"
+
+
+def entries_by_event_address(document: dict[str, object]) -> dict[tuple[object, ...], dict[str, object]]:
+    """Each entry of a `goodall timeline --json` document by its event address.
+
+    The address is (kept_in, path, position, content_block, kind). Fails
+    when two entries share one, which is what the address must never allow.
+    """
+    entries = document["entries"]
+    assert isinstance(entries, list)
+    by_address: dict[tuple[object, ...], dict[str, object]] = {}
+    for entry in entries:
+        raw_record = entry["raw_record"]
+        address = (
+            raw_record["kept_in"],
+            raw_record["path"],
+            raw_record["position"],
+            raw_record["content_block"],
+            entry["kind"],
+        )
+        assert address not in by_address, f"two entries have the address {address}"
+        by_address[address] = entry
+    return by_address
+
+
+def test_every_entry_has_an_event_address_of_its_own_and_a_rebuild_gives_each_the_same_one(
+    eval_account: EvalAccount,
+) -> None:
+    run_a_work_block(eval_account)
+
+    first = entries_by_event_address(timeline_as_json(["--all"], BLOCK_END + timedelta(minutes=1)))
+    rebuilt = entries_by_event_address(timeline_as_json(["--all", "--rebuild"], BLOCK_END + timedelta(minutes=2)))
+
+    assert len(first) == 14
+    assert rebuilt == first
+    # A human action and a whole line are not content blocks; the model's thinking is block 0 of its line.
+    assert ("log_directory", TRANSCRIPT_PATH, 2, None, "typed_prompt") in first
+    assert ("log_directory", TRANSCRIPT_PATH, 3, 0, "thinking") in first
+    assert ("log_directory", TRANSCRIPT_PATH, 9, None, "entry") in first
+
+
+def found_by_the_human_action_rules_and(
+    monkeypatch: pytest.MonkeyPatch, more_actions: Callable[[ParseResult], list[object]]
+) -> None:
+    """Make the timeline find, beside every human action goodall's rules find, the actions `more_actions` gives.
+
+    It stands for a later rules version: the raw records are unchanged, and
+    only what the rules find on them differs.
+    """
+    found_by_the_rules = human_actions.parse_human_actions
+
+    def parse_with_more_rules(transcript: Path) -> ParseResult:
+        result = found_by_the_rules(transcript)
+        result.actions.extend(more_actions(result))  # type: ignore[arg-type]
+        return result
+
+    monkeypatch.setattr(timeline_claude, "parse_human_actions", parse_with_more_rules)
+
+
+def test_a_rule_that_finds_one_more_human_action_on_a_line_leaves_every_earlier_entrys_address_as_it_was(
+    eval_account: EvalAccount, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run_a_work_block(eval_account)
+    before = entries_by_event_address(timeline_as_json(["--all"], BLOCK_END + timedelta(minutes=1)))
+
+    def an_interruption_on_the_reply(result: ParseResult) -> list[object]:
+        # A rule goodall does not have: it finds that the person stopped the reply on line 8.
+        interruption = Interruption(
+            line_number=8,
+            entry_id="a-8",
+            session_id=CLAUDE_SESSION,
+            timestamp=None,
+            rule="interruption_from_marker",
+            interrupted="generate",
+            interrupted_tool_call_id=None,
+        )
+        return [interruption]
+
+    found_by_the_human_action_rules_and(monkeypatch, an_interruption_on_the_reply)
+    after = entries_by_event_address(timeline_as_json(["--all", "--rebuild"], BLOCK_END + timedelta(minutes=2)))
+
+    assert set(after) - set(before) == {("log_directory", TRANSCRIPT_PATH, 8, None, "interruption")}
+    for address, entry in before.items():
+        assert after[address] == entry
+
+
+def test_a_build_that_would_give_two_entries_one_event_address_fails_and_keeps_the_last_good_timeline(
+    eval_account: EvalAccount, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run_a_work_block(eval_account)
+    last_good = everything_in(eval_account.timeline_file)
+
+    def the_typed_prompt_again(result: ParseResult) -> list[object]:
+        # A faulty rule: it finds the prompt on line 2 a second time.
+        again: list[object] = []
+        for action in result.actions:
+            if action.kind == "typed_prompt":
+                again.append(action)
+        return again
+
+    found_by_the_human_action_rules_and(monkeypatch, the_typed_prompt_again)
+    as_text = run_goodall(["timeline", "--rebuild"], BLOCK_END + timedelta(minutes=1))
+    as_json = run_goodall(["timeline", "--rebuild", "--json"], BLOCK_END + timedelta(minutes=1))
+
+    assert (as_text.exit_code, as_json.exit_code) == (1, 1)
+    assert [failure["kind"] for failure in json.loads(as_json.standard_output)["failures"]] == ["timeline_not_built"]
+    everything = " ".join(as_text.standard_error.split())
+    assert "2 entries would have one event address" in everything
+    assert f"log_directory: {TRANSCRIPT_PATH}, line 2, typed_prompt" in everything
+    assert "the last good timeline, if there is one, is still in place" in everything
+    assert "tell the researcher who runs the eval" in everything
+    assert "goodall timeline --rebuild" in everything
+    for run in [as_text, as_json]:
+        assert_nothing_private_in(run.everything_printed)
+    assert everything_in(eval_account.timeline_file) == last_good
+
+
+def test_two_rejected_tool_calls_on_one_transcript_line_are_two_entries_each_with_its_own_event_address(
+    eval_account: EvalAccount,
+) -> None:
+    assert run_goodall(["start"], BLOCK_START).exit_code == 0
+    asked_at = BLOCK_START + timedelta(minutes=5)
+    shared = {"sessionId": CLAUDE_SESSION, "entrypoint": "cli", "version": "2.1.274"}
+    rejected = "The user doesn't want to proceed with this tool use. The tool use was rejected."
+    calls = [
+        {"type": "tool_use", "id": "toolu_1", "name": "Bash", "input": {"command": FILE_PATH}},
+        {"type": "tool_use", "id": "toolu_2", "name": "Bash", "input": {"command": FILE_PATH}},
+    ]
+    refusals = [
+        {"type": "tool_result", "tool_use_id": "toolu_1", "is_error": True, "content": rejected},
+        {"type": "tool_result", "tool_use_id": "toolu_2", "is_error": True, "content": rejected},
+    ]
+    lines: list[dict[str, object]] = [
+        {
+            **shared,
+            "type": "assistant",
+            "uuid": "a-1",
+            "timestamp": claude_timestamp(asked_at),
+            "message": {"role": "assistant", "model": "example-model", "content": calls},
+        },
+        {
+            **shared,
+            "type": "user",
+            "uuid": "u-2",
+            "timestamp": claude_timestamp(asked_at + timedelta(seconds=10)),
+            "message": {"role": "user", "content": refusals},
+        },
+    ]
+    write_transcript(eval_account, lines, asked_at + timedelta(seconds=10))
+
+    stop = run_goodall(["stop"], BLOCK_END)
+
+    assert stop.exit_code == 0, stop.everything_printed
+    assert "WARN" not in stop.standard_error, stop.standard_error
+    entries = entries_by_event_address(timeline_as_json(["--all"], BLOCK_END + timedelta(minutes=1)))
+    rejections = []
+    for address in entries:
+        if address[4] == "tool_call_rejection":
+            rejections.append(address)
+    assert sorted(rejections, key=str) == [
+        ("log_directory", TRANSCRIPT_PATH, 2, 0, "tool_call_rejection"),
+        ("log_directory", TRANSCRIPT_PATH, 2, 1, "tool_call_rejection"),
+    ]
 
 
 def everything_in(timeline_file: Path) -> dict[str, list[tuple[object, ...]]]:

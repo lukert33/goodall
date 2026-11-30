@@ -126,31 +126,96 @@ def test_earlier_copies_kept_aside_are_not_read_so_nothing_counts_twice(log_dire
     assert {entry.raw_record.path.parts[0] for entry in gathered.entries} == {"transcripts"}
 
 
-def test_a_line_with_several_content_blocks_gives_an_entry_for_each_in_the_lines_order(log_directory: Path) -> None:
+def write_transcript(log_directory: Path, lines: list[dict[str, object]]) -> None:
+    """Write a synthetic transcript, one JSON line per record, where a copied Claude session's transcript is."""
     transcript = log_directory / "transcripts" / PROJECT_FOLDER_NAME / f"{CLAUDE_SESSION}.jsonl"
+    transcript.write_text("".join(json.dumps(line) + "\n" for line in lines))
+
+
+def test_a_line_with_several_content_blocks_gives_an_entry_for_each_numbered_as_claude_code_numbered_it(
+    log_directory: Path,
+) -> None:
     content = [
+        # Not a block goodall reads, but Claude Code numbered it, so the blocks after it are 1, 2, 3 and 4.
+        "SYNTHETIC",
         {"type": "thinking", "thinking": "SYNTHETIC", "signature": "synthetic"},
         {"type": "text", "text": "SYNTHETIC"},
         {"type": "tool_use", "id": "toolu_1", "name": "Read", "input": {"file_path": "/SYNTHETIC"}},
         {"type": "tool_use", "id": "toolu_2", "name": "SyntheticToolSomeoneNamed", "input": {}},
     ]
-    line = {
+    line: dict[str, object] = {
         "type": "assistant",
         "uuid": "a-1",
         "timestamp": "2026-11-16T09:35:00.000Z",
         "message": {"role": "assistant", "model": "example-model", "content": content},
     }
-    transcript.write_text(json.dumps(line) + "\n")
+    write_transcript(log_directory, [line])
 
     gathered = timeline_claude.entries_from_transcripts(log_directory)
 
-    assert [(entry.kind, entry.tool, entry.actor) for entry in gathered.entries] == [
-        ("thinking", None, "ai"),
-        ("message_text", None, "ai"),
-        ("tool_call", "Read", "ai"),
-        ("tool_call", "other_tool", "ai"),
+    assert [(entry.content_block, entry.kind, entry.tool, entry.actor) for entry in gathered.entries] == [
+        (1, "thinking", None, "ai"),
+        (2, "message_text", None, "ai"),
+        (3, "tool_call", "Read", "ai"),
+        (4, "tool_call", "other_tool", "ai"),
     ]
     assert {entry.position for entry in gathered.entries} == {1}
+
+
+def test_a_human_action_a_whole_line_and_a_line_whose_content_is_text_are_not_content_blocks(
+    log_directory: Path,
+) -> None:
+    shared = {"sessionId": CLAUDE_SESSION, "entrypoint": "cli", "origin": {"kind": "human"}}
+    lines: list[dict[str, object]] = [
+        # A prompt whose content is one string: a human action, and not a block.
+        {
+            **shared,
+            "type": "user",
+            "uuid": "u-1",
+            "timestamp": "2026-11-16T09:35:00.000Z",
+            "message": {"role": "user", "content": "SYNTHETIC prompt"},
+        },
+        # A prompt whose content is a list of blocks: still a human action, so still not a block.
+        {
+            **shared,
+            "type": "user",
+            "uuid": "u-2",
+            "timestamp": "2026-11-16T09:35:01.000Z",
+            "message": {"role": "user", "content": [{"type": "text", "text": "SYNTHETIC prompt"}]},
+        },
+        {
+            "type": "assistant",
+            "uuid": "a-3",
+            "timestamp": "2026-11-16T09:35:02.000Z",
+            "message": {
+                "role": "assistant",
+                "content": [{"type": "tool_use", "id": "toolu_1", "name": "Bash", "input": {}}],
+            },
+        },
+        # A tool result is block 0 of its line.
+        {
+            "type": "user",
+            "uuid": "u-4",
+            "timestamp": "2026-11-16T09:35:03.000Z",
+            "message": {
+                "role": "user",
+                "content": [{"type": "tool_result", "tool_use_id": "toolu_1", "content": "ok"}],
+            },
+        },
+        # A line with no blocks goodall reads is one entry for the whole line.
+        {"type": "system", "uuid": "s-5", "subtype": "turn_duration", "timestamp": "2026-11-16T09:35:04.000Z"},
+    ]
+    write_transcript(log_directory, lines)
+
+    gathered = timeline_claude.entries_from_transcripts(log_directory)
+
+    assert [(entry.position, entry.content_block, entry.kind) for entry in gathered.entries] == [
+        (1, None, "typed_prompt"),
+        (2, None, "typed_prompt"),
+        (3, 0, "tool_call"),
+        (4, 0, "tool_result"),
+        (5, None, "entry"),
+    ]
 
 
 def test_a_transcript_that_cannot_be_read_is_a_problem_naming_the_file_and_the_others_are_still_read(

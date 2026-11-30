@@ -28,6 +28,14 @@ How a transcript line becomes entries:
    `human`) gives no entry of its own: the action entries stand for it.
    So a tool result that carries the person's approval or refusal appears
    as that approval or refusal, not as a tool result as well.
+5. An entry made from one content block (rule 3's tool calls, tool
+   results, words and reasoning, and a human action a rule read from one
+   tool result) holds that block's place in the line's `message.content`
+   list, counting from 0, in `content_block`. The place is the one in the
+   raw list, counting every item Claude Code wrote there, so it is part of
+   a lasting event address (ADR 0026), and two refusals on one line are
+   two addresses. A whole line, and a human action read from the line as a
+   whole (a prompt, a marker, a permission decision), have none.
 
 What is read from a line and what is kept: the time, the type, the
 `entrypoint`, the types of its content blocks, a tool's name (kept only
@@ -154,7 +162,7 @@ def entries_from_transcript(log_directory: Path, relative_path: Path, in_subagen
             if not isinstance(record, dict) or started_at is None:
                 gathered.without_a_time += 1
                 continue
-            content_blocks = content_blocks_of(record)
+            content_blocks = numbered_content_blocks(record)
             remember_tool_calls(content_blocks, tool_names_by_call_id)
             gathered.entries.extend(
                 entries_from_line(
@@ -172,8 +180,13 @@ def entries_from_transcript(log_directory: Path, relative_path: Path, in_subagen
     return gathered
 
 
-def content_blocks_of(record: dict[str, Any]) -> list[dict[str, Any]]:
-    """The content blocks of a transcript line's message; none when it has no message or its content is plain text."""
+def numbered_content_blocks(record: dict[str, Any]) -> list[tuple[int, dict[str, Any]]]:
+    """The content blocks of a transcript line's message, each with its place in the list, counting from 0.
+
+    None when the line has no message or its content is plain text. An item
+    that is not an object is skipped, but still counted, so that each place
+    is the one Claude Code gave the block (rule 5).
+    """
     message = record.get("message")
     if not isinstance(message, dict):
         return []
@@ -181,15 +194,17 @@ def content_blocks_of(record: dict[str, Any]) -> list[dict[str, Any]]:
     if not isinstance(content, list):
         return []
     blocks = []
-    for block in content:
+    for place, block in enumerate(content):
         if isinstance(block, dict):
-            blocks.append(block)
+            blocks.append((place, block))
     return blocks
 
 
-def remember_tool_calls(content_blocks: list[dict[str, Any]], tool_names_by_call_id: dict[str, str]) -> None:
+def remember_tool_calls(
+    content_blocks: list[tuple[int, dict[str, Any]]], tool_names_by_call_id: dict[str, str]
+) -> None:
     """Note the name of each tool a line asks for, so the line holding its result can be given the tool."""
-    for block in content_blocks:
+    for _, block in content_blocks:
         tool_call_id = block.get("id")
         tool_name = block.get("name")
         if block.get("type") == "tool_use" and isinstance(tool_call_id, str) and isinstance(tool_name, str):
@@ -198,7 +213,7 @@ def remember_tool_calls(content_blocks: list[dict[str, Any]], tool_names_by_call
 
 def entries_from_line(
     record: dict[str, Any],
-    content_blocks: list[dict[str, Any]],
+    content_blocks: list[tuple[int, dict[str, Any]]],
     started_at: datetime,
     label: EntryLabel | None,
     actions: list[HumanAction],
@@ -207,7 +222,7 @@ def entries_from_line(
     line_number: int,
     in_subagent: bool,
 ) -> list[TimelineEntry]:
-    """The entries one timed transcript line gives, by rules 2 to 4 in the module docstring."""
+    """The entries one timed transcript line gives, by rules 2 to 5 in the module docstring."""
     record_type = record.get("type")
     line_type = record_type if record_type in LINE_TYPES else None
     actor = None
@@ -219,6 +234,7 @@ def entries_from_line(
     def entry(
         kind: str,
         entry_actor: str | None,
+        content_block: int | None = None,
         tool: str | None = None,
         category: str | None = None,
         outcome: str | None = None,
@@ -232,6 +248,7 @@ def entries_from_line(
             actor=entry_actor,
             raw_record=raw_record,
             position=line_number,
+            content_block=content_block,
             source_application=listed_source_application(record.get("entrypoint")),
             line_type=line_type,
             label_rule=label_rule,
@@ -249,27 +266,40 @@ def entries_from_line(
         tool_name = getattr(action, "tool_name", None)
         if not isinstance(tool_name, str):
             tool_name = None
-        entries.append(entry(action.kind, action_actor, tool=listed_tool(tool_name), category=category_of(action.kind)))
+        # Only the kinds a rule can read from one tool result carry a content block.
+        content_block = getattr(action, "content_block", None)
+        if not isinstance(content_block, int):
+            content_block = None
+        entries.append(
+            entry(
+                action.kind,
+                action_actor,
+                content_block=content_block,
+                tool=listed_tool(tool_name),
+                category=category_of(action.kind),
+            )
+        )
     if actions and (label is None or label.actor_label == "human"):
         return entries
 
     line_entries = []
-    for block in content_blocks:
+    for place, block in content_blocks:
         block_type = block.get("type")
         if block_type == "tool_use":
             tool_name = block.get("name")
-            line_entries.append(
-                entry(KIND_TOOL_CALL, actor, tool=listed_tool(tool_name if isinstance(tool_name, str) else ""))
-            )
+            listed = listed_tool(tool_name if isinstance(tool_name, str) else "")
+            line_entries.append(entry(KIND_TOOL_CALL, actor, content_block=place, tool=listed))
         elif block_type == "tool_result":
             tool_call_id = block.get("tool_use_id")
             tool_name = tool_names_by_call_id.get(tool_call_id) if isinstance(tool_call_id, str) else None
             outcome = OUTCOME_ERROR if block.get("is_error") is True else OUTCOME_OK
-            line_entries.append(entry(KIND_TOOL_RESULT, actor, tool=listed_tool(tool_name), outcome=outcome))
+            line_entries.append(
+                entry(KIND_TOOL_RESULT, actor, content_block=place, tool=listed_tool(tool_name), outcome=outcome)
+            )
         elif block_type == "text" and record_type == "assistant":
-            line_entries.append(entry(KIND_MESSAGE_TEXT, actor))
+            line_entries.append(entry(KIND_MESSAGE_TEXT, actor, content_block=place))
         elif block_type in ("thinking", "redacted_thinking"):
-            line_entries.append(entry(KIND_THINKING, actor))
+            line_entries.append(entry(KIND_THINKING, actor, content_block=place))
     if not line_entries:
         line_entries.append(entry(KIND_ENTRY if line_type is not None else KIND_UNFAMILIAR_ENTRY, actor))
     return entries + line_entries

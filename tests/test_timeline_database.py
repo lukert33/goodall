@@ -39,7 +39,11 @@ def write(log_directory: Path, entries: list[TimelineEntry], metadata: dict[str,
 
 
 def test_what_is_written_is_read_back_the_same(log_directory: Path) -> None:
-    entries = [focus(NINE, 600.5, 3), dataclasses.replace(prompt(NINE + timedelta(minutes=5), 2), in_subagent=True)]
+    entries = [
+        focus(NINE, 600.5, 3),
+        dataclasses.replace(prompt(NINE + timedelta(minutes=5), 2), in_subagent=True),
+        dataclasses.replace(prompt(NINE + timedelta(minutes=6), 3), kind="tool_call", actor="ai", content_block=1),
+    ]
 
     timeline_file = write(log_directory, entries)
 
@@ -169,3 +173,61 @@ def test_an_error_nobody_expected_while_building_names_its_kind_never_its_messag
     assert build.problems == ["Goodall met an error it did not expect while building it (KeyError)."]
     assert timeline_file.read_bytes() == good_bytes
     assert [path.name for path in timeline_file.parent.iterdir()] == ["timeline.sqlite3"]
+
+
+def journal_entry(started_at: datetime) -> TimelineEntry:
+    journal = RawRecordPointer("record_repo", PurePosixPath("journal/one.md"))
+    return TimelineEntry(started_at, None, "record_repo", "journal_entry", "human", journal, None)
+
+
+def test_the_file_itself_refuses_two_entries_with_one_event_address_even_where_parts_of_it_are_empty(
+    log_directory: Path,
+) -> None:
+    tool_call = dataclasses.replace(prompt(NINE, 4), kind="tool_call", actor="ai", content_block=0)
+    clashing_pairs = [
+        (prompt(NINE, 2), prompt(NINE + timedelta(seconds=1), 2)),
+        (tool_call, dataclasses.replace(tool_call, tool="Bash")),
+        (journal_entry(NINE), journal_entry(NINE + timedelta(seconds=1))),
+    ]
+    for first, second in clashing_pairs:
+        with pytest.raises(sqlite3.IntegrityError):
+            write(log_directory, [first, second])
+
+    # One part of the address differing is enough: the block, the kind, the line or the file.
+    write(
+        log_directory,
+        [
+            tool_call,
+            dataclasses.replace(tool_call, content_block=1),
+            dataclasses.replace(tool_call, kind="tool_result", actor="harness"),
+            dataclasses.replace(tool_call, position=5),
+            dataclasses.replace(tool_call, raw_record=EVENTS),
+        ],
+    )
+
+
+def test_a_build_that_would_give_two_entries_one_event_address_writes_nothing_and_names_the_address(
+    log_directory: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    record_repo = tmp_path / "records"
+    record_repo.mkdir()
+    timeline_file = write(log_directory, [prompt(NINE, 1)])
+    good_bytes = timeline_file.read_bytes()
+
+    def entries_that_clash(log_directory: Path) -> SourceEntries:
+        return SourceEntries(entries=[prompt(NINE, 2), prompt(NINE, 2), prompt(NINE, 3)])
+
+    monkeypatch.setattr(timeline_claude, "entries_from_transcripts", entries_that_clash)
+
+    build = timeline.build_timeline(log_directory, record_repo, (), NINE)
+
+    assert not build.built
+    assert build.problems == [
+        "2 entries would have one event address (log_directory: transcripts/-Users-ada-work/session.jsonl, line 2, "
+        "typed_prompt), and an analysis layer could not tell them apart. One of goodall's rules is at fault."
+    ]
+    assert timeline_file.read_bytes() == good_bytes
+    failure = timeline.build_problems_failure(build)
+    assert failure.kind == "timeline_not_built"
+    assert "tell the researcher who runs the eval" in failure.what_to_do_next
+    assert "free space" not in failure.what_to_do_next

@@ -1,4 +1,4 @@
-# Human-action rules, version 3
+# Human-action rules, version 4
 
 These are the rules `goodall.human_actions` uses to find what the person did in
 one Claude Code transcript. Each rule is a function in
@@ -22,6 +22,18 @@ version.
   `sessionId`) and `transcript_path`: where it was found.
 - `timestamp`: the entry's timestamp, as written.
 - `duration_seconds`: always empty; a transcript entry is a moment.
+
+An action that a rule reads from one tool result block also has
+`content_block`: that block's place in the entry's `message.content` list,
+counting from 0 as Claude Code numbered it, every item counted. It tells
+apart two actions of one kind on one line, such as two refused calls, so each
+has an event address of its own in the timeline (ADR 0026). These rules set
+it, all in the next section: `rejection_from_tool_result`,
+`interruption_from_tool_result`, `question_answer_from_tool_result` and
+`plan_approval_from_tool_result`. An action read from the entry as a whole has
+it empty: the three permission decision rules (the decision is written on the
+entry, not on a block), and every rule for a prompt, a marker, a shell or
+slash command, a queued or blocked prompt, and a permission mode change.
 
 `source`, `kind` and `rule` are there so kinds can be merged or renamed after
 looking at real results, without re-reading transcripts.
@@ -225,7 +237,7 @@ the subagent's. Each file's parse keeps its own record; the merged list in
   beginning with an app-specific tag, such as `<create-pr-command>`). Counted
   as typed prompts; whether they deserve a kind of their own is open.
 
-## Not detected in version 3
+## Not detected in version 4
 
 - **Permission approvals before Claude Code 2.1.289**, which wrote no
   `permissionDecision`.
