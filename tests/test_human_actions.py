@@ -7,6 +7,7 @@ and ids, shaped like the entries Claude Code writes. Real transcripts hold a
 contributor's private prompts and must never be copied into fixtures.
 """
 
+import json
 from pathlib import Path
 
 from goodall.human_actions import (
@@ -93,7 +94,7 @@ def test_every_action_says_its_source_the_rule_that_found_it_and_its_file() -> N
         assert action.transcript_path == transcript_path
         # A transcript entry is a moment, not a stretch of time.
         assert action.duration_seconds is None
-    assert result.rules_version == RULES_VERSION == "3"
+    assert result.rules_version == RULES_VERSION == "4"
 
 
 def test_interruptions_say_what_was_interrupted() -> None:
@@ -120,6 +121,7 @@ def test_interruptions_say_what_was_interrupted() -> None:
             rule="interruption_from_tool_result",
             interrupted="tool_call",
             interrupted_tool_call_id="toolu_example_03",
+            content_block=0,
         ),
         # Stopped during a tool call, recorded only by the marker text, which
         # does not name the call.
@@ -159,6 +161,7 @@ def test_rejected_tool_calls_carry_the_call_id_and_any_feedback() -> None:
             tool_call_id="toolu_example_05",
             tool_name="Write",
             feedback=None,
+            content_block=0,
         ),
         # Line 4 is the interruption marker Claude Code writes after a
         # rejection without feedback. It is part of the rejection, not a
@@ -179,6 +182,7 @@ def test_rejected_tool_calls_carry_the_call_id_and_any_feedback() -> None:
             tool_call_id="toolu_example_06",
             tool_name="Edit",
             feedback="Use two spaces, not four.",
+            content_block=0,
         ),
         # Line 9 was denied by a permission rule, not by the person.
     ]
@@ -414,6 +418,7 @@ def test_a_refusal_with_permission_source_user_reject_is_a_rejection_counted_onc
         tool_call_id="toolu_example_31",
         tool_name="Write",
         feedback="Write it somewhere else.",
+        content_block=0,
     )
     # The rejection text found it first, so the decision is not counted again.
     lines_with_an_action = [action.line_number for action in result.actions]
@@ -436,6 +441,8 @@ def test_a_user_reject_decision_is_a_rejection_even_when_the_text_is_unfamiliar(
         feedback=None,
         rule="rejection_from_permission_decision",
     )
+    # Read from the line's permission decision, not from one block, so it has no content block.
+    assert result.actions[1].content_block is None
     assert result.actions[1].decision == "reject"
     assert len(result.actions) == 2
 
@@ -454,6 +461,7 @@ def test_answers_to_the_agents_questions_and_plan_approvals_are_found() -> None:
             tool_call_id="toolu_example_31",
             question_count=2,
             answers=("Blue", "Somewhere in between, please"),
+            content_block=0,
         ),
         # Declining to answer is a refusal of the question tool.
         ToolCallRejection(
@@ -464,6 +472,7 @@ def test_answers_to_the_agents_questions_and_plan_approvals_are_found() -> None:
             tool_call_id="toolu_example_32",
             tool_name="AskUserQuestion",
             feedback=None,
+            content_block=0,
         ),
         PlanApproval(
             line_number=6,
@@ -471,6 +480,7 @@ def test_answers_to_the_agents_questions_and_plan_approvals_are_found() -> None:
             session_id="session-q",
             timestamp="2026-03-05T09:02:40.000Z",
             tool_call_id="toolu_example_33",
+            content_block=0,
         ),
         # Rejecting a plan is a refusal of the plan tool, with feedback.
         ToolCallRejection(
@@ -481,6 +491,7 @@ def test_answers_to_the_agents_questions_and_plan_approvals_are_found() -> None:
             tool_call_id="toolu_example_34",
             tool_name="ExitPlanMode",
             feedback="Make the example plan shorter.",
+            content_block=0,
         ),
         # Line 10 is near miss: a command whose output begins with the plan
         # approval words is not a plan approval.
@@ -659,3 +670,41 @@ def test_text_the_harness_wrote_is_not_a_human_action() -> None:
 
     assert result.actions == []
     assert result.unfamiliar_entries == []
+
+
+def test_an_action_read_from_one_tool_result_holds_that_blocks_place_so_two_on_one_line_differ(
+    tmp_path: Path,
+) -> None:
+    rejected = "The user doesn't want to proceed with this tool use. The tool use was rejected."
+    calls = [
+        {"type": "tool_use", "id": "toolu_1", "name": "Bash", "input": {}},
+        {"type": "tool_use", "id": "toolu_2", "name": "Edit", "input": {}},
+    ]
+    content = [
+        # Not a tool result, but Claude Code numbered it, so the results are blocks 1 and 2.
+        {"type": "text", "text": "Synthetic text beside the results."},
+        {"type": "tool_result", "tool_use_id": "toolu_1", "is_error": True, "content": rejected},
+        {"type": "tool_result", "tool_use_id": "toolu_2", "is_error": True, "content": rejected},
+    ]
+    lines = [
+        {"type": "assistant", "uuid": "a-1", "sessionId": "s", "message": {"content": calls}},
+        {"type": "user", "uuid": "u-2", "sessionId": "s", "message": {"content": content}},
+    ]
+    transcript = tmp_path / "two_rejections.jsonl"
+    transcript.write_text("".join(json.dumps(line) + "\n" for line in lines))
+
+    result = parse_human_actions(transcript)
+
+    places = []
+    for action in result.actions:
+        assert isinstance(action, ToolCallRejection)
+        places.append((action.line_number, action.kind, action.tool_name, action.content_block))
+    assert places == [(2, "tool_call_rejection", "Bash", 1), (2, "tool_call_rejection", "Edit", 2)]
+
+
+def test_an_action_read_from_the_line_as_a_whole_has_no_content_block() -> None:
+    for fixture in ["typed_prompts.jsonl", "interruptions.jsonl", "permission_decisions.jsonl", "shell_commands.jsonl"]:
+        for action in parse_human_actions(FIXTURES / fixture).actions:
+            if getattr(action, "rule", None) == "interruption_from_tool_result":
+                continue
+            assert getattr(action, "content_block", None) is None, (fixture, action.kind)

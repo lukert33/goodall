@@ -235,10 +235,14 @@ def tool_result_line(entry_id: str, content_block: dict[str, object]) -> dict[st
 def write_claude_session(eval_account: EvalAccount, first_at: datetime) -> None:
     """Write the synthetic Claude session where the Claude family would, last changed at its last record's time."""
     lines = transcript_lines(first_at)
+    write_transcript(eval_account, lines, first_at + timedelta(seconds=10 * (len(lines) - 2)))
+
+
+def write_transcript(eval_account: EvalAccount, lines: list[dict[str, object]], last_written_at: datetime) -> None:
+    """Write a Claude session's transcript where the Claude family would, last changed at `last_written_at`."""
     eval_account.transcript.parent.mkdir(parents=True, exist_ok=True)
     eval_account.transcript.write_text("".join(json.dumps(line) + "\n" for line in lines))
-    last_written_at = (first_at + timedelta(seconds=10 * (len(lines) - 2))).timestamp()
-    os.utime(eval_account.transcript, (last_written_at, last_written_at))
+    os.utime(eval_account.transcript, (last_written_at.timestamp(), last_written_at.timestamp()))
 
 
 def activitywatch_event(event_id: int, started: datetime, seconds: float, data: dict[str, object]) -> dict[str, object]:
@@ -591,7 +595,7 @@ def test_goodall_timeline_json_has_a_stable_shape_with_the_rule_versions_used(ev
         "schema_version": "3",
         "timeline_rules_version": timeline_entries.TIMELINE_RULES_VERSION,
         "actor_label_rules_version": "3",
-        "human_action_rules_version": "3",
+        "human_action_rules_version": "4",
         "activitywatch_rules_version": "1",
     }
     work_block = document["work_block"]
@@ -742,6 +746,54 @@ def test_a_build_that_would_give_two_entries_one_event_address_fails_and_keeps_t
     for run in [as_text, as_json]:
         assert_nothing_private_in(run.everything_printed)
     assert everything_in(eval_account.timeline_file) == last_good
+
+
+def test_two_rejected_tool_calls_on_one_transcript_line_are_two_entries_each_with_its_own_event_address(
+    eval_account: EvalAccount,
+) -> None:
+    assert run_goodall(["start"], BLOCK_START).exit_code == 0
+    asked_at = BLOCK_START + timedelta(minutes=5)
+    shared = {"sessionId": CLAUDE_SESSION, "entrypoint": "cli", "version": "2.1.274"}
+    rejected = "The user doesn't want to proceed with this tool use. The tool use was rejected."
+    calls = [
+        {"type": "tool_use", "id": "toolu_1", "name": "Bash", "input": {"command": FILE_PATH}},
+        {"type": "tool_use", "id": "toolu_2", "name": "Bash", "input": {"command": FILE_PATH}},
+    ]
+    refusals = [
+        {"type": "tool_result", "tool_use_id": "toolu_1", "is_error": True, "content": rejected},
+        {"type": "tool_result", "tool_use_id": "toolu_2", "is_error": True, "content": rejected},
+    ]
+    lines: list[dict[str, object]] = [
+        {
+            **shared,
+            "type": "assistant",
+            "uuid": "a-1",
+            "timestamp": claude_timestamp(asked_at),
+            "message": {"role": "assistant", "model": "example-model", "content": calls},
+        },
+        {
+            **shared,
+            "type": "user",
+            "uuid": "u-2",
+            "timestamp": claude_timestamp(asked_at + timedelta(seconds=10)),
+            "message": {"role": "user", "content": refusals},
+        },
+    ]
+    write_transcript(eval_account, lines, asked_at + timedelta(seconds=10))
+
+    stop = run_goodall(["stop"], BLOCK_END)
+
+    assert stop.exit_code == 0, stop.everything_printed
+    assert "WARN" not in stop.standard_error, stop.standard_error
+    entries = entries_by_event_address(timeline_as_json(["--all"], BLOCK_END + timedelta(minutes=1)))
+    rejections = []
+    for address in entries:
+        if address[4] == "tool_call_rejection":
+            rejections.append(address)
+    assert sorted(rejections, key=str) == [
+        ("log_directory", TRANSCRIPT_PATH, 2, 0, "tool_call_rejection"),
+        ("log_directory", TRANSCRIPT_PATH, 2, 1, "tool_call_rejection"),
+    ]
 
 
 def everything_in(timeline_file: Path) -> dict[str, list[tuple[object, ...]]]:
