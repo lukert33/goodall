@@ -146,9 +146,10 @@ routes. Today this covers goodall's SQLite databases:
   something only inside that file. Anything outside the file refers to a row
   by a lasting address (ADR 0026's event address), never by its `id`.
 
-Goodall's JSON records and `--json` output were shaped before this rule
-(`work_block`, not `work_block_id`). They move over only together with a
-raised `schema_version`, because record files are kept for good.
+The same reference names apply to JSON records and `--json` output. A
+file goodall cannot rebuild keeps the shape it was written in: a change of
+shape raises its version, and readers upgrade older versions in memory,
+never rewriting the file (ADR 0028).
 
 ## Testing
 
