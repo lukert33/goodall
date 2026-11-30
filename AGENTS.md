@@ -134,10 +134,11 @@ routes. Today this covers goodall's SQLite databases:
 - Every table's primary key is `id`.
 - A reference to one row of another table is `<table in the singular>_id`:
   `raw_record_id`, `work_block_id`.
-- A reference that may point at rows of more than one table is a pair,
-  `<name>able_type` (which table) and `<name>able_id`. A `_type` ending is
-  kept for these pairs. A column holding some other kind of type gets
-  another word, such as `line_type`.
+- A reference that may point at rows of more than one table is a pair of
+  columns with the same stem, usually ending in "able": `<name>able_type`
+  (which table) and `<name>able_id`. A `_type` column with no matching
+  `_id` is not a reference, and is fine when its name says what is being
+  typed: `line_type` is the type of the transcript line an entry came from.
 - Times end in `_at`: `started_at`, `built_at`.
 - Facts about a database file itself go in a `metadata` table, with `key`
   and `value` columns, like Rails' own `ar_internal_metadata`.
