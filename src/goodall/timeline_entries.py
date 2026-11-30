@@ -78,7 +78,7 @@ ACTORS = ("human", "ai", "harness")
 
 # What a transcript line is, when it is not a human action: a tool the
 # model asked for, what came back, the model's words, its reasoning, or any
-# other line (bookkeeping, injected context), whose `entry_type` says more.
+# other line (bookkeeping, injected context), whose `line_type` says more.
 KIND_TOOL_CALL = "tool_call"
 KIND_TOOL_RESULT = "tool_result"
 KIND_MESSAGE_TEXT = "message_text"
@@ -106,7 +106,7 @@ KINDS = (*PROVISIONAL_CATEGORIES.keys(), *TRANSCRIPT_KINDS, KIND_JOURNAL_ENTRY, 
 CATEGORIES = (*sorted(set(PROVISIONAL_CATEGORIES.values())), UNCATEGORIZED)
 
 # The types of transcript line Claude Code is known to write.
-ENTRY_TYPES = claude_code_markers().known_entry_types
+LINE_TYPES = claude_code_markers().known_entry_types
 
 # The names of the rules that give an actor label (docs/actor-label-rules.md).
 LABEL_RULES = tuple(rule.name for rule in ACTOR_LABEL_RULES)
@@ -269,7 +269,7 @@ class TimelineEntry:
     raw_record: RawRecordPointer
     position: int | None
     source_application: str | None = None
-    entry_type: str | None = None
+    line_type: str | None = None
     label_rule: str | None = None
     tool: str | None = None
     application: str | None = None
@@ -340,7 +340,7 @@ def entry_problems(entry: TimelineEntry, intervention_categories: tuple[str, ...
         ("kind", entry.kind, KINDS, True),
         ("actor", entry.actor, ACTORS, False),
         ("source_application", entry.source_application, SOURCE_APPLICATIONS, False),
-        ("entry_type", entry.entry_type, ENTRY_TYPES, False),
+        ("line_type", entry.line_type, LINE_TYPES, False),
         ("label_rule", entry.label_rule, LABEL_RULES, False),
         ("tool", entry.tool, TOOLS, False),
         ("application", entry.application, APPLICATIONS, False),

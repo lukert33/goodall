@@ -1,4 +1,4 @@
-# The timeline: rules version 1, schema version 1
+# The timeline: rules version 1, schema version 2
 
 The timeline is a derived record, one for each eval, that lists in time order
 what happened: what the person did in each application, what they asked an
@@ -95,9 +95,14 @@ file. Not measured on a real eval.
 Times are text in UTC, always written `2026-11-16T09:35:00.123000Z`, so
 sorting the text sorts the times.
 
-**`information`**: `name` and `value`, one row for each fact about the file.
+Every table's `id` is numbered afresh on each build, so an `id` means
+something only inside one file. Anything outside it points at an entry by
+its event address instead (ADR 0026). The names follow the conventions in
+`AGENTS.md`.
 
-| name | value |
+**`metadata`**: `id`, `key` and `value`, one row for each fact about the file.
+
+| key | value |
 |---|---|
 | `schema_version` | The version of the tables on this page |
 | `timeline_rules_version` | The version of the rules on this page |
@@ -112,7 +117,7 @@ sorting the text sorts the times.
 
 | column | holds |
 |---|---|
-| `raw_record` | A number |
+| `id` | A number |
 | `kept_in` | `log_directory` or `record_repo` |
 | `path` | The path inside that folder, with forward slashes. The one text not from a list |
 
@@ -120,16 +125,16 @@ sorting the text sorts the times.
 
 | column | holds |
 |---|---|
-| `work_block` | A number |
+| `id` | A number |
 | `started_at`, `ended_at` | Times |
 | `end_state` | `clean`, `abnormal` or `inferred` |
-| `raw_record` | The pointer to its record. The record's file name is the work block's id |
+| `raw_record_id` | The pointer to its record. The record's file name is the work block's id |
 
 **`entries`**: one row for each entry, numbered in time order.
 
 | column | holds |
 |---|---|
-| `entry` | A number |
+| `id` | A number |
 | `started_at` | A time |
 | `ended_at` | `started_at` plus the duration; the same time for a moment |
 | `duration_seconds` | A number, or empty for something that happened at a moment |
@@ -137,7 +142,7 @@ sorting the text sorts the times.
 | `source_application` | `claude_desktop_code_tab`, `claude_code_terminal`, `claude_code_sdk` or `other_source_application`; empty when the record does not say |
 | `actor` | `human`, `ai` or `harness`; empty when no rule could say |
 | `kind` | A human action's kind (`docs/human-action-categories.md`), or `tool_call`, `tool_result`, `message_text`, `thinking`, `entry`, `unfamiliar_entry`, `journal_entry`, `intervention` |
-| `entry_type` | For a transcript line, its type as Claude Code writes it (`user`, `assistant`, `system` and so on) |
+| `line_type` | For a transcript line, its type as Claude Code writes it (`user`, `assistant`, `system` and so on) |
 | `label_rule` | For a transcript line, the name of the rule that gave its actor label (`docs/actor-label-rules.md`) |
 | `tool` | A tool goodall lists, `mcp_tool` or `other_tool` |
 | `application` | An application goodall lists, or `other_application` |
@@ -145,7 +150,7 @@ sorting the text sorts the times.
 | `intervention_category` | One of the eval config's intervention categories, or `other_category` |
 | `outcome` | `ok` or `error` for a tool result; the person's decision for an intervention (`approve`, `modify`, `reject`, `escalate`, `terminate`) |
 | `in_subagent` | 1 for a line of a subagent's transcript, otherwise 0 |
-| `raw_record`, `position` | The pointer: the raw record, and the place in it. A transcript line's number, counting from 1; an event's place in its file's list, counting from 0; empty for a record that is one file |
+| `raw_record_id`, `position` | The pointer: the raw record, and the place in it. A transcript line's number, counting from 1; an event's place in its file's list, counting from 0; empty for a record that is one file |
 
 Which work block an entry belongs to is not stored. An entry with a duration
 can lie across two work blocks, so belonging is a question of overlap:

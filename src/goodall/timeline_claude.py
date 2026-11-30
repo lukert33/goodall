@@ -23,7 +23,7 @@ How a transcript line becomes entries:
    (`tool_call`), each tool result (`tool_result`, with `ok` or `error`),
    each piece of the model's words (`message_text`) and of its reasoning
    (`thinking`). A line with none of these is one `entry`, whose
-   `entry_type` and `label_rule` say what sort of line it was.
+   `line_type` and `label_rule` say what sort of line it was.
 4. A line the person produced (rule 2 found an action and the label is
    `human`) gives no entry of its own: the action entries stand for it.
    So a tool result that carries the person's approval or refusal appears
@@ -46,7 +46,6 @@ from goodall.actor_labels import EntryLabel, label_transcript
 from goodall.human_actions import parse_human_actions
 from goodall.human_activity import HumanAction, category_of
 from goodall.timeline_entries import (
-    ENTRY_TYPES,
     IN_LOG_DIRECTORY,
     KIND_ENTRY,
     KIND_MESSAGE_TEXT,
@@ -54,6 +53,7 @@ from goodall.timeline_entries import (
     KIND_TOOL_CALL,
     KIND_TOOL_RESULT,
     KIND_UNFAMILIAR_ENTRY,
+    LINE_TYPES,
     OUTCOME_ERROR,
     OUTCOME_OK,
     SOURCE_CLAUDE,
@@ -209,7 +209,7 @@ def entries_from_line(
 ) -> list[TimelineEntry]:
     """The entries one timed transcript line gives, by rules 2 to 4 in the module docstring."""
     record_type = record.get("type")
-    entry_type = record_type if record_type in ENTRY_TYPES else None
+    line_type = record_type if record_type in LINE_TYPES else None
     actor = None
     label_rule = None
     if label is not None:
@@ -233,7 +233,7 @@ def entries_from_line(
             raw_record=raw_record,
             position=line_number,
             source_application=listed_source_application(record.get("entrypoint")),
-            entry_type=entry_type,
+            line_type=line_type,
             label_rule=label_rule,
             tool=tool,
             category=category,
@@ -271,5 +271,5 @@ def entries_from_line(
         elif block_type in ("thinking", "redacted_thinking"):
             line_entries.append(entry(KIND_THINKING, actor))
     if not line_entries:
-        line_entries.append(entry(KIND_ENTRY if entry_type is not None else KIND_UNFAMILIAR_ENTRY, actor))
+        line_entries.append(entry(KIND_ENTRY if line_type is not None else KIND_UNFAMILIAR_ENTRY, actor))
     return entries + line_entries

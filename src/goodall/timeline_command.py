@@ -115,7 +115,7 @@ def run_timeline(terminal: Terminal, clock: Clock, request: TimelineRequest) -> 
                 return show_failures(terminal, request, [work_block_unknown_failure(work_blocks)], exit_codes.ERROR)
             work_block = chosen
         entries = timeline.read_entries_overlapping(timeline_file, work_block.started_at, work_block.ended_at)
-        information = timeline.read_information(timeline_file)
+        metadata = timeline.read_metadata(timeline_file)
     except sqlite3.Error:
         return show_failures(terminal, request, [timeline_unreadable_failure(timeline_file)], exit_codes.ERROR)
 
@@ -126,7 +126,7 @@ def run_timeline(terminal: Terminal, clock: Clock, request: TimelineRequest) -> 
     not_shown_count = len(entries) - len(shown)
     rule_versions = {}
     for name in timeline.VERSIONS:
-        rule_versions[name] = information.get(name, "")
+        rule_versions[name] = metadata.get(name, "")
     if request.as_json:
         terminal.write_json(
             {
@@ -236,8 +236,8 @@ def show_work_block(
 def describe_what(entry: TimelineEntry) -> str:
     """What an entry was, in the timeline's own words: its kind, then whatever the kind adds, then how long."""
     words = [entry.kind]
-    if entry.kind in BOOKKEEPING_KINDS and entry.entry_type is not None:
-        words.append(entry.entry_type)
+    if entry.kind in BOOKKEEPING_KINDS and entry.line_type is not None:
+        words.append(entry.line_type)
     for value in [entry.tool, entry.application, entry.intervention_category, entry.outcome]:
         if value is not None:
             words.append(value)
@@ -293,7 +293,7 @@ def entry_as_json(entry: TimelineEntry) -> dict[str, object]:
         "source_application": entry.source_application,
         "actor": entry.actor,
         "kind": entry.kind,
-        "entry_type": entry.entry_type,
+        "line_type": entry.line_type,
         "label_rule": entry.label_rule,
         "tool": entry.tool,
         "application": entry.application,

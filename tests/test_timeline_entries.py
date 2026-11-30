@@ -20,7 +20,7 @@ A_GOOD_ENTRY = TimelineEntry(
     raw_record=RawRecordPointer("log_directory", PurePosixPath("transcripts/-Users-ada-work/session.jsonl")),
     position=4,
     source_application="claude_desktop_code_tab",
-    entry_type="assistant",
+    line_type="assistant",
     label_rule="model_wrote_assistant_entry",
     tool="WebSearch",
 )
@@ -37,7 +37,7 @@ def test_an_entry_whose_every_value_is_on_its_list_has_no_problems() -> None:
         "kind",
         "actor",
         "source_application",
-        "entry_type",
+        "line_type",
         "label_rule",
         "tool",
         "application",

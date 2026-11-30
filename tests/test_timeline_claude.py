@@ -88,7 +88,7 @@ def test_malformed_lines_and_unknown_types_never_stop_the_rest_and_keep_none_of_
     assert gathered.problems == []
     unfamiliar = [entry for entry in gathered.entries if entry.kind == "unfamiliar_entry"]
     for entry in unfamiliar:
-        assert (entry.actor, entry.entry_type, entry.label_rule) == (None, None, None)
+        assert (entry.actor, entry.line_type, entry.label_rule) == (None, None, None)
     assert len(gathered.entries) + gathered.without_a_time >= 8
 
 

@@ -33,8 +33,8 @@ def log_directory(tmp_path: Path) -> Path:
     return folder
 
 
-def write(log_directory: Path, entries: list[TimelineEntry], information: dict[str, str] | None = None) -> Path:
-    timeline.write_timeline(log_directory, information or dict(timeline.VERSIONS), [WORK_BLOCK], entries)
+def write(log_directory: Path, entries: list[TimelineEntry], metadata: dict[str, str] | None = None) -> Path:
+    timeline.write_timeline(log_directory, metadata or dict(timeline.VERSIONS), [WORK_BLOCK], entries)
     return timeline.timeline_file_in(log_directory)
 
 
@@ -45,7 +45,7 @@ def test_what_is_written_is_read_back_the_same(log_directory: Path) -> None:
 
     assert timeline.read_entries_overlapping(timeline_file, NINE, NINE + timedelta(hours=1)) == entries
     assert timeline.read_work_blocks(timeline_file) == [WORK_BLOCK]
-    assert timeline.read_information(timeline_file) == timeline.VERSIONS
+    assert timeline.read_metadata(timeline_file) == timeline.VERSIONS
 
 
 def test_times_are_written_so_that_sorting_the_text_sorts_the_times_whatever_zone_they_came_in() -> None:
