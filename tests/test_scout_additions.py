@@ -102,10 +102,10 @@ def test_a_session_in_two_work_blocks_lists_both_and_names_neither_alone(tmp_pat
     copy_fixture_as_session("typed_prompts.jsonl", tmp_path / "logs")
     record_repo = tmp_path / "records"
     morning = records.build_work_block_record(
-        "ada-lovelace", "research", datetime(2026, 11, 16, 9, tzinfo=UTC), MACHINE, claude_sessions=[SESSION]
+        "ada-lovelace", "research", datetime(2026, 11, 16, 9, tzinfo=UTC), MACHINE, claude_session_ids=[SESSION]
     )
     afternoon = records.build_work_block_record(
-        "ada-lovelace", "engineering", datetime(2026, 11, 16, 14, tzinfo=UTC), MACHINE, claude_sessions=[SESSION]
+        "ada-lovelace", "engineering", datetime(2026, 11, 16, 14, tzinfo=UTC), MACHINE, claude_session_ids=[SESSION]
     )
     write_record(record_repo, morning)
     write_record(record_repo, afternoon)
@@ -113,11 +113,11 @@ def test_a_session_in_two_work_blocks_lists_both_and_names_neither_alone(tmp_pat
     additions = gather_additions(record_repo, tmp_path / "logs", "goodall-pilot")
 
     metadata = additions.claude_sessions[SESSION].metadata
-    assert metadata["goodall_work_block"] is None
-    assert sorted(metadata["goodall_work_blocks"]) == sorted([morning.id, afternoon.id])
+    assert metadata["goodall_work_block_id"] is None
+    assert sorted(metadata["goodall_work_block_ids"]) == sorted([morning.id, afternoon.id])
     assert metadata["goodall_workstream"] is None
     assert sorted(metadata["goodall_workstreams"]) == ["engineering", "research"]
-    assert metadata["goodall_contributor"] == "ada-lovelace"
+    assert metadata["goodall_contributor_id"] == "ada-lovelace"
 
 
 def test_a_work_block_fix_decides_the_workstream_the_export_shows(tmp_path: Path) -> None:
@@ -185,3 +185,103 @@ def test_superseded_copies_are_never_read(tmp_path: Path) -> None:
     additions = gather_additions(tmp_path / "records", log_directory, "goodall-pilot")
 
     assert additions.claude_sessions == {}
+
+
+def test_records_an_older_goodall_wrote_are_exported_under_todays_names_and_left_as_they_were(
+    tmp_path: Path,
+) -> None:
+    copy_fixture_as_session("typed_prompts.jsonl", tmp_path / "logs")
+    record_repo = tmp_path / "records"
+    work_block_id = "20261116T090000Z-ada-lovelace-0a1b2c3d"
+    deleted_work_block_id = "20261115T090000Z-ada-lovelace-9e8d7c6b"
+    # One record of each kind, exactly as goodall wrote it at schema version 1,
+    # before references were named `<thing>_id` (ADR 0028).
+    version_1_files = {
+        record_repo / "work-blocks" / f"{work_block_id}.json": (
+            "{\n"
+            '  "schema_version": 1,\n'
+            '  "record_type": "work_block",\n'
+            f'  "id": "{work_block_id}",\n'
+            '  "contributor": "ada-lovelace",\n'
+            '  "workstream": "research",\n'
+            '  "started_at": "2026-11-16T09:00:00Z",\n'
+            '  "ended_at": "2026-11-16T10:00:00Z",\n'
+            '  "end_state": "clean",\n'
+            '  "machine": {"hostname": "example-mac", "macos_version": "26.1", "goodall_version": "0.0.1", '
+            '"claude_code_version": null},\n'
+            f'  "claude_sessions": ["{SESSION}"]\n'
+            "}\n"
+        ),
+        record_repo / "interventions" / "20261116T093000Z-ada-lovelace-1c2d3e4f.md": (
+            "+++\n"
+            "schema_version = 1\n"
+            'record_type = "intervention"\n'
+            'id = "20261116T093000Z-ada-lovelace-1c2d3e4f"\n'
+            'contributor = "ada-lovelace"\n'
+            "occurred_at = 2026-11-16T09:30:00Z\n"
+            "written_at = 2026-11-16T09:35:00Z\n"
+            f'work_block = "{work_block_id}"\n'
+            f'claude_session = "{SESSION}"\n'
+            'category = "agent-limitation"\n'
+            'decision = "modify"\n'
+            "+++\n"
+            "\n"
+            "I rewrote the assertion.\n"
+        ),
+        record_repo / "journal" / "20261116T094500Z-ada-lovelace-7f3a9c2e.md": (
+            "+++\n"
+            "schema_version = 1\n"
+            'record_type = "journal_entry"\n'
+            'id = "20261116T094500Z-ada-lovelace-7f3a9c2e"\n'
+            'contributor = "ada-lovelace"\n'
+            "written_at = 2026-11-16T09:45:00Z\n"
+            f'work_block = "{work_block_id}"\n'
+            "+++\n"
+            "\n"
+            "Chose Postgres over SQLite.\n"
+        ),
+        record_repo / "work-block-fixes" / "20261117T090000Z-ada-lovelace-5e6f7a8b.json": (
+            "{\n"
+            '  "schema_version": 1,\n'
+            '  "record_type": "work_block_fix",\n'
+            '  "id": "20261117T090000Z-ada-lovelace-5e6f7a8b",\n'
+            '  "contributor": "ada-lovelace",\n'
+            '  "written_at": "2026-11-17T09:00:00Z",\n'
+            f'  "work_block": "{work_block_id}",\n'
+            '  "workstream": "engineering"\n'
+            "}\n"
+        ),
+        record_repo / "work-blocks" / f"{deleted_work_block_id}.json": (
+            "{\n"
+            '  "schema_version": 1,\n'
+            '  "record_type": "deleted_work_block",\n'
+            f'  "id": "{deleted_work_block_id}",\n'
+            '  "contributor": "ada-lovelace",\n'
+            '  "deleted_at": "2026-11-16T08:00:00Z",\n'
+            f'  "other_work_blocks_lost_transcripts": ["{work_block_id}"]\n'
+            "}\n"
+        ),
+    }
+    for path, text in version_1_files.items():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+
+    additions = gather_additions(record_repo, tmp_path / "logs", "goodall-pilot")
+
+    assert additions.warnings == []
+    session_metadata = additions.claude_sessions[SESSION].metadata
+    assert session_metadata["goodall_claude_session_id"] == SESSION
+    assert session_metadata["goodall_work_block_id"] == work_block_id
+    assert session_metadata["goodall_work_block_ids"] == [work_block_id]
+    assert session_metadata["goodall_contributor_id"] == "ada-lovelace"
+    assert session_metadata["goodall_contributor_ids"] == ["ada-lovelace"]
+    assert session_metadata["goodall_interventions"] == 1
+    assert session_metadata["goodall_export_rules_version"] == "2"
+    assert session_metadata["goodall_workstream"] == "engineering"
+    [transcript] = additions.work_block_transcripts
+    assert transcript.metadata["goodall_claude_session_ids"] == [SESSION]
+    assert transcript.metadata["goodall_journal_entries"] == 1
+    assert transcript.events[0].fields["data"]["contributor_id"] == "ada-lovelace"
+    assert transcript.events[0].fields["data"]["claude_session_ids"] == [SESSION]
+    for path, text in version_1_files.items():
+        assert path.read_text() == text

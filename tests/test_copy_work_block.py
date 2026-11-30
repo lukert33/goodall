@@ -111,7 +111,7 @@ def test_a_note_says_when_the_work_block_started_and_ended_and_a_second_note_for
     agent_session_copies.note_work_block_to_copy(log_directory, WORK_BLOCK, STARTED_AT, ENDED_AT)
 
     assert json.loads(note_file(log_directory).read_text()) == {
-        "work_block": WORK_BLOCK,
+        "work_block_id": WORK_BLOCK,
         "started_at": "2026-11-16T09:30:00Z",
         "ended_at": "2026-11-16T10:30:00Z",
     }
@@ -136,7 +136,7 @@ def test_with_no_note_there_is_nothing_to_copy_and_no_folder_is_made(
 
 def test_a_note_goodall_cannot_read_is_a_problem_and_is_kept(log_directory: Path, notebook_folder: Path) -> None:
     agent_session_copies.note_work_block_to_copy(log_directory, WORK_BLOCK, STARTED_AT, ENDED_AT)
-    note_file(log_directory).write_text('{"work_block": "cut sh')
+    note_file(log_directory).write_text('{"work_block_id": "cut sh')
 
     result = agent_session_copies.copy_ended_work_blocks(log_directory, NOW)
 

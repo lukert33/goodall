@@ -45,9 +45,9 @@ what belongs to the work block, and how goodall can tell:
   same commit (goodall.record_repo). Journal entries and interventions that
   name it are the person's own writing, not captured data, and are left.
   So is the record of a work block that names this one in
-  `continues_work_block`: records are never rewritten, and the deleted work
+  `continues_work_block_id`: records are never rewritten, and the deleted work
   block keeps the id, so that pointer still names a file. The deleted work
-  block itself carries neither `account_mode` nor `continues_work_block`.
+  block itself carries neither `account_mode` nor `continues_work_block_id`.
 
 None of this depends on the account mode (ADR 0021): a work block's files
 are found the same way in dedicated and in mixed account mode.
@@ -172,7 +172,7 @@ class DeletionPlan:
     agent_sessions: list[AgentSessionToDelete] = field(default_factory=list)
     kinds: list[KindToDelete] = field(default_factory=list)
     fix_files: list[Path] = field(default_factory=list)
-    other_work_blocks_lost_transcripts: list[str] = field(default_factory=list)
+    other_work_block_ids_that_lost_transcripts: list[str] = field(default_factory=list)
     left_in_place: list[Failure] = field(default_factory=list)
     problems: list[str] = field(default_factory=list)
 
@@ -310,7 +310,7 @@ def plan_agent_sessions(plan: DeletionPlan, record_repo: Path, log_directory: Pa
         if app_family.name == CLAUDE_APP_FAMILY.name:
             # The Claude sessions the work block's heartbeats named, whose
             # copies may not hold a record inside it (a copy that failed).
-            for claude_session in record.claude_sessions:
+            for claude_session in record.claude_session_ids:
                 if claude_session not in found:
                     found[claude_session] = copied_session_named(copied.agent_sessions, claude_session)
         found_by_family[app_family.name] = found
@@ -330,7 +330,7 @@ def plan_agent_sessions(plan: DeletionPlan, record_repo: Path, log_directory: Pa
             for other in other_work_blocks:
                 if shares_agent_session(plan, app_family, agent_session_id, agent_session, other):
                     lost.add(other.id)
-    plan.other_work_blocks_lost_transcripts = sorted(lost)
+    plan.other_work_block_ids_that_lost_transcripts = sorted(lost)
 
 
 def add_sessions_inside(
@@ -368,7 +368,7 @@ def shares_agent_session(
     other: records.WorkBlockRecord,
 ) -> bool:
     """True when another work block also holds this agent session: its record lists it, or a record is inside it."""
-    if app_family.name == CLAUDE_APP_FAMILY.name and agent_session_id in other.claude_sessions:
+    if app_family.name == CLAUDE_APP_FAMILY.name and agent_session_id in other.claude_session_ids:
         return True
     if agent_session is None or other.ended_at is None:
         return False
@@ -445,7 +445,7 @@ def fix_files_of(record_repo: Path, work_block_id: str) -> list[Path]:
             fix = records.parse_work_block_fix(fix_file.read_text(encoding="utf-8")).record
         except (OSError, UnicodeDecodeError):
             continue
-        if fix is not None and fix.work_block == work_block_id:
+        if fix is not None and fix.work_block_id == work_block_id:
             fix_files.append(fix_file)
     return fix_files
 
@@ -458,14 +458,14 @@ def entries_naming(record_repo: Path, work_block_id: str) -> int:
             entry = records.parse_journal_entry(entry_file.read_text(encoding="utf-8")).record
         except (OSError, UnicodeDecodeError):
             continue
-        if entry is not None and entry.work_block == work_block_id:
+        if entry is not None and entry.work_block_id == work_block_id:
             count += 1
     for intervention_file in sorted((record_repo / records.INTERVENTIONS_FOLDER).glob("*.md")):
         try:
             intervention = records.parse_intervention(intervention_file.read_text(encoding="utf-8")).record
         except (OSError, UnicodeDecodeError):
             continue
-        if intervention is not None and intervention.work_block == work_block_id:
+        if intervention is not None and intervention.work_block_id == work_block_id:
             count += 1
     return count
 
@@ -627,10 +627,10 @@ def carry_out(
         return DeletionOutcome(None, deletion_stopped_failure(error))
 
     deleted = records.build_deleted_work_block(
-        work_block=plan.work_block.id,
-        contributor=contributor,
+        work_block_id=plan.work_block.id,
+        contributor_id=contributor,
         deleted_at=now,
-        other_work_blocks_lost_transcripts=plan.other_work_blocks_lost_transcripts,
+        other_work_block_ids_that_lost_transcripts=plan.other_work_block_ids_that_lost_transcripts,
     )
     outcome = replace_with_deleted_work_block(runner, record_repo, deleted, plan.fix_files)
     if outcome.written and plan.work_block.waiting_file is not None:

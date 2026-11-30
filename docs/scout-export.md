@@ -1,10 +1,13 @@
-# The Scout export, version 1
+# The Scout export, version 2
 
 `goodall export scout` builds an Inspect Scout transcript database of one
 eval. It is derived data (ADR 0003): every run deletes the last database
 goodall built and builds a new one from the raw records and the record repo.
 The mapping below is `EXPORT_RULES_VERSION` in
 `src/goodall/scout_additions.py`; change both together and raise the version.
+Version 2 renamed the metadata keys that name other records to end in `_id`
+or `_ids` (`goodall_work_block` became `goodall_work_block_id`), matching the
+record files, and so did the fields of the records copied into `data`.
 
 It needs the optional `scout` extra (inspect-ai and inspect-scout, see
 DEPENDENCIES.md). Without it the command says how to install it, and nothing
@@ -48,7 +51,7 @@ transcript line each came from.
 ## Metadata for filtering
 
 Each key is a column Scout can filter on, for example
-`columns.goodall_work_block == "<id>"`. Lists are stored as JSON text, so
+`columns.goodall_work_block_id == "<id>"`. Lists are stored as JSON text, so
 filter them with `like`, for example
 `columns.goodall_intervention_categories.like('%"agent-limitation"%')`.
 
@@ -56,13 +59,14 @@ filter them with `like`, for example
 |---|---|---|
 | `goodall_eval` | all | The eval's name |
 | `goodall_transcript_kind` | all | `claude_code`, `work_block` or `outside_work_blocks` |
-| `goodall_work_block`, `goodall_work_blocks` | all | The one work block, or empty when there are none or several; and the list of all |
+| `goodall_claude_session_id` | all | The Claude session's id; empty on a `goodall` transcript |
+| `goodall_work_block_id`, `goodall_work_block_ids` | all | The one work block, or empty when there are none or several; and the list of all |
 | `goodall_workstream`, `goodall_workstreams` | all | The same, for effective workstreams |
-| `goodall_contributor`, `goodall_contributors` | all | The same, for contributors |
+| `goodall_contributor_id`, `goodall_contributor_ids` | all | The same, for contributors |
 | `goodall_interventions`, `goodall_intervention_categories`, `goodall_intervention_decisions` | all | How many interventions, and their categories and decisions |
 | `goodall_human_entries`, `goodall_ai_entries`, `goodall_harness_entries`, `goodall_unlabeled_entries` | Claude sessions | Entries of the session's own transcript by actor label (actor-label-rules.md) |
 | `goodall_human_actions`, `goodall_human_actions_by_kind`, `goodall_refused_prompts`, `goodall_unfamiliar_entries` | Claude sessions | Human actions from the session and its subagents |
-| `goodall_started_at`, `goodall_ended_at`, `goodall_end_state`, `goodall_claude_sessions`, `goodall_journal_entries` | work blocks | From the work block record |
+| `goodall_started_at`, `goodall_ended_at`, `goodall_end_state`, `goodall_claude_session_ids`, `goodall_journal_entries` | work blocks | From the work block record |
 | `goodall_actor_label_rules_version`, `goodall_human_action_rules_version`, `goodall_export_rules_version` | all | The rules that made the values |
 
 ## Not exported yet

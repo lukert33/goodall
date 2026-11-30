@@ -31,7 +31,7 @@ What each command does, in order:
   so in dedicated account mode the prompt gate is closed, and in mixed
   account mode, where the gate is off, prompts go through unrecorded as at
   any time outside a work block. `goodall start` while paused starts a NEW
-  work block whose record names the paused one in `continues_work_block`,
+  work block whose record names the paused one in `continues_work_block_id`,
   on the paused one's workstream unless --workstream says another, and
   forgets the pause. `goodall stop` while paused only forgets the pause,
   says so, and exits 0. A pause never expires by itself.
@@ -166,16 +166,16 @@ def run_start(
         show_icon_brought_back(terminal, runner)
         return exit_code
 
-    continues_work_block = None
+    continues_work_block_id = None
     if pause is not None:
-        continues_work_block = pause.work_block_id
+        continues_work_block_id = pause.work_block_id
     running_record = records.build_work_block_record(
-        contributor=eval_reading.contributor.id,
+        contributor_id=eval_reading.contributor.id,
         workstream=workstream,
         started_at=now,
         machine=observe_machine_facts(runner),
         account_mode=eval_reading.local_settings.account_mode,
-        continues_work_block=continues_work_block,
+        continues_work_block_id=continues_work_block_id,
     )
     created = work_blocks.create_marker(log_directory, running_record)
     if not created:
@@ -563,7 +563,7 @@ def end_active_work_block(
     facts = [
         ("Id", ended_record.id),
         ("File", str(write_of_this_block.path)),
-        ("Claude sessions", str(len(ended_record.claude_sessions))),
+        ("Claude sessions", str(len(ended_record.claude_session_ids))),
         ("Agent sessions copied", str(copies.agent_sessions_copied)),
     ]
     if copies.deleted_agent_sessions_left_out > 0:
@@ -622,7 +622,7 @@ def end_work_block(
         running.record,
         ended_at=ended_at,
         end_state=end_state,
-        claude_sessions=work_blocks.read_claude_sessions(log_directory, running.id),
+        claude_session_ids=work_blocks.read_claude_sessions(log_directory, running.id),
         telemetry=telemetry,
     )
     agent_session_copies.note_work_block_to_copy(log_directory, ended_record.id, ended_record.started_at, ended_at)
@@ -977,7 +977,10 @@ def recover_work_block(
     workstream = values.get("workstream")
     if not isinstance(workstream, str) or workstream not in eval_reading.eval_config.workstreams:
         workstream = records.UNKNOWN_WORKSTREAM
-    contributor = values.get("contributor")
+    # A marker an older goodall wrote, at schema version 1, names the
+    # contributor under `contributor`; a damaged one may give no version to
+    # upgrade it by (records.upgrade_to_current_schema), so both names are tried.
+    contributor = values.get("contributor_id", values.get("contributor"))
     if not isinstance(contributor, str) or not records.IDENTIFIER_PATTERN.fullmatch(contributor):
         contributor = eval_reading.contributor.id
     started_at_text = values.get("started_at")
@@ -998,13 +1001,13 @@ def recover_work_block(
     recovered = records.WorkBlockRecord(
         schema_version=records.SCHEMA_VERSION,
         id=work_block_id,
-        contributor=contributor,
+        contributor_id=contributor,
         workstream=workstream,
         started_at=started_at,
         ended_at=work_blocks.read_last_heartbeat_at(heartbeat_file, started_at),
         end_state="abnormal",
         machine=recover_machine_facts(runner, values.get("machine")),
-        claude_sessions=work_blocks.read_claude_sessions(log_directory, work_block_id),
+        claude_session_ids=work_blocks.read_claude_sessions(log_directory, work_block_id),
         account_mode=account_mode,
     )
     if records.validate_record(recovered):

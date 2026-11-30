@@ -12,7 +12,7 @@ library (ADR 0005) and starts no program.
 One line looks like:
 
     {"at": "2026-11-16T09:40:00Z", "event": "UserPromptSubmit",
-     "work_block": "20261116T093000Z-ada-lovelace-0a1b2c3d", "problem": "not_json"}
+     "work_block_id": "20261116T093000Z-ada-lovelace-0a1b2c3d", "problem": "not_json"}
 
 `problem` is one of a fixed set of words (PROBLEMS). The hook's input is
 never stored, not a byte of it: it holds the person's prompt.
@@ -101,7 +101,7 @@ def record_hook_problem(
         {
             "at": now.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
             "event": event_name,
-            "work_block": work_block_id,
+            "work_block_id": work_block_id,
             "problem": problem,
         }
     )

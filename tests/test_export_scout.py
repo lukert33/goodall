@@ -257,7 +257,7 @@ def pretend_eval(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> PretendEval
         machine=MACHINE,
         ended_at=moment(10, 30),
         end_state="clean",
-        claude_sessions=[WORKING_SESSION],
+        claude_session_ids=[WORKING_SESSION],
         suffix="0000000a",
     )
     engineering_block = records.build_work_block_record(
@@ -290,8 +290,8 @@ def pretend_eval(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> PretendEval
         category="agent-limitation",
         decision="modify",
         body="It tried to delete the example; I told it to keep it.",
-        work_block=research_block.id,
-        claude_session=WORKING_SESSION,
+        work_block_id=research_block.id,
+        claude_session_id=WORKING_SESSION,
         suffix="0000000e",
     )
     intervention_outside_work_blocks = records.build_intervention(
@@ -386,11 +386,11 @@ def test_export_makes_a_database_scout_can_filter_by_work_block(pretend_eval: Pr
     from inspect_scout import columns
 
     in_research_block = read_transcripts(
-        pretend_eval.default_database, columns.goodall_work_block == pretend_eval.research_block
+        pretend_eval.default_database, columns.goodall_work_block_id == pretend_eval.research_block
     )
     assert sorted(in_research_block) == sorted([WORKING_SESSION, work_block_transcript_id(pretend_eval.research_block)])
     in_engineering_block = read_transcripts(
-        pretend_eval.default_database, columns.goodall_work_block == pretend_eval.engineering_block
+        pretend_eval.default_database, columns.goodall_work_block_id == pretend_eval.engineering_block
     )
     assert sorted(in_engineering_block) == [work_block_transcript_id(pretend_eval.engineering_block)]
 

@@ -141,7 +141,7 @@ def note_work_block_to_copy(log_directory: Path, work_block_id: str, started_at:
     """
     note_folder = make_folders(log_directory, [SYNC_FOLDER_NAME, TO_COPY_FOLDER_NAME])
     note = {
-        "work_block": work_block_id,
+        "work_block_id": work_block_id,
         "started_at": work_blocks.format_timestamp(started_at),
         "ended_at": work_blocks.format_timestamp(ended_at),
     }

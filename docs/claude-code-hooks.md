@@ -204,4 +204,4 @@ It should be refused with a message telling you to run `goodall start`. Run
 
 In mixed account mode the first prompt goes through too. To check the hooks
 there, run `goodall start`, send a prompt, and look for the Claude session
-under `claude_sessions` in `goodall status --json`.
+under `claude_session_ids` in `goodall status --json`.

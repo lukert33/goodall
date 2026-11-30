@@ -297,7 +297,7 @@ def test_the_marker_holds_the_running_work_block_and_only_this_account_can_read_
 
     marker = json.loads(marker_file(eval_account).read_text())
     assert marker["record_type"] == "work_block"
-    assert marker["contributor"] == "ada-lovelace"
+    assert marker["contributor_id"] == "ada-lovelace"
     assert marker["workstream"] == "research"
     assert marker["started_at"] == "2026-11-16T09:30:00Z"
     assert marker["ended_at"] is None
@@ -376,12 +376,12 @@ def test_stop_ends_the_work_block_cleanly_and_records_it_with_its_claude_session
     assert "Stopped your work block on research" in stop.everything_printed
     assert "Mon 16 Nov 2026, 11:35 GMT" in stop.everything_printed
     [record] = eval_account.work_block_records()
-    assert record["contributor"] == "ada-lovelace"
+    assert record["contributor_id"] == "ada-lovelace"
     assert record["workstream"] == "research"
     assert record["started_at"] == "2026-11-16T09:30:00Z"
     assert record["ended_at"] == "2026-11-16T11:35:00Z"
     assert record["end_state"] == "clean"
-    assert record["claude_sessions"] == [CLAUDE_SESSION, OTHER_CLAUDE_SESSION]
+    assert record["claude_session_ids"] == [CLAUDE_SESSION, OTHER_CLAUDE_SESSION]
     assert record["machine"]["claude_code_version"] == "2.3.4"
     [record_file] = eval_account.work_block_files()
     assert eval_account.commit_subjects()[0] == f"Add work block record {record_file.stem}"
@@ -499,7 +499,7 @@ def test_pause_ends_the_work_block_and_the_next_start_begins_one_that_names_it(e
     [paused_record] = eval_account.work_block_records()
     assert paused_record["ended_at"] == "2026-11-16T10:10:00Z"
     assert paused_record["end_state"] == "clean"
-    assert "continues_work_block" not in paused_record
+    assert "continues_work_block_id" not in paused_record
     assert not marker_file(eval_account).exists()
 
     eval_account.clock.advance(timedelta(minutes=5))
@@ -524,7 +524,7 @@ def test_pause_ends_the_work_block_and_the_next_start_begins_one_that_names_it(e
     assert "Started a work block on engineering" in start.everything_printed
     assert "continues the one you paused" in start.everything_printed
     running = json.loads(marker_file(eval_account).read_text())
-    assert running["continues_work_block"] == paused_record["id"]
+    assert running["continues_work_block_id"] == paused_record["id"]
     assert running["id"] != paused_record["id"]
     assert not pause_file(eval_account).exists()
     assert send_prompt(eval_account).exit_code == exit_codes.SUCCESS
@@ -532,7 +532,7 @@ def test_pause_ends_the_work_block_and_the_next_start_begins_one_that_names_it(e
     eval_account.clock.advance(timedelta(minutes=30))
     run_goodall(eval_account, ["stop"])
     [first_record, second_record] = eval_account.work_block_records()
-    assert second_record["continues_work_block"] == first_record["id"]
+    assert second_record["continues_work_block_id"] == first_record["id"]
     assert second_record["started_at"] == "2026-11-16T10:30:00Z"
 
 
@@ -593,11 +593,11 @@ def test_a_work_block_started_while_paused_names_the_paused_one_and_the_account_
     # The paused work block was ended by goodall pause, not goodall stop,
     # and its record says the mode all the same.
     assert paused_record["account_mode"] == account_mode
-    assert "continues_work_block" not in paused_record
+    assert "continues_work_block_id" not in paused_record
     assert running["account_mode"] == account_mode
-    assert running["continues_work_block"] == paused_record["id"]
+    assert running["continues_work_block_id"] == paused_record["id"]
     assert continuing_record["account_mode"] == account_mode
-    assert continuing_record["continues_work_block"] == paused_record["id"]
+    assert continuing_record["continues_work_block_id"] == paused_record["id"]
 
 
 def test_a_work_block_that_continues_one_from_the_other_account_mode_says_its_own_mode(
@@ -618,7 +618,7 @@ def test_a_work_block_that_continues_one_from_the_other_account_mode_says_its_ow
     [paused_record, continuing_record] = eval_account.work_block_records()
     assert paused_record["account_mode"] == "dedicated"
     assert continuing_record["account_mode"] == "mixed"
-    assert continuing_record["continues_work_block"] == paused_record["id"]
+    assert continuing_record["continues_work_block_id"] == paused_record["id"]
 
 
 def test_in_mixed_account_mode_a_prompt_while_paused_goes_through_and_pause_says_it_is_not_recorded(
@@ -719,8 +719,8 @@ def test_the_pause_file_names_the_paused_work_block_and_only_this_account_can_re
     [paused_record] = eval_account.work_block_records()
 
     assert json.loads(pause_file(eval_account).read_text()) == {
-        "schema_version": 1,
-        "work_block": paused_record["id"],
+        "schema_version": 2,
+        "work_block_id": paused_record["id"],
         "workstream": "research",
         "paused_at": "2026-11-16T10:10:00Z",
     }
@@ -739,7 +739,7 @@ def test_start_while_paused_on_another_workstream_still_names_the_paused_work_bl
     assert start.exit_code == exit_codes.SUCCESS, start.standard_error
     running = json.loads(marker_file(eval_account).read_text())
     assert running["workstream"] == "go-to-market"
-    assert running["continues_work_block"] == paused_record["id"]
+    assert running["continues_work_block_id"] == paused_record["id"]
 
 
 def test_stop_while_paused_clears_the_pause_and_exits_0(eval_account: EvalAccount) -> None:
@@ -761,7 +761,7 @@ def test_stop_while_paused_clears_the_pause_and_exits_0(eval_account: EvalAccoun
 
     # The next work block continues nothing: the pause was given up.
     run_goodall(eval_account, ["start"])
-    assert "continues_work_block" not in json.loads(marker_file(eval_account).read_text())
+    assert "continues_work_block_id" not in json.loads(marker_file(eval_account).read_text())
 
 
 def test_pause_while_already_paused_changes_nothing_and_exits_0(eval_account: EvalAccount) -> None:
@@ -801,10 +801,10 @@ def test_pausing_a_forgotten_work_block_closes_it_at_its_last_heartbeat_and_reme
     [forgotten_record] = eval_account.work_block_records()
     assert forgotten_record["end_state"] == "inferred"
     assert forgotten_record["ended_at"] == "2026-11-16T10:30:00Z"
-    assert json.loads(pause_file(eval_account).read_text())["work_block"] == forgotten_record["id"]
+    assert json.loads(pause_file(eval_account).read_text())["work_block_id"] == forgotten_record["id"]
 
     run_goodall(eval_account, ["start"])
-    assert json.loads(marker_file(eval_account).read_text())["continues_work_block"] == forgotten_record["id"]
+    assert json.loads(marker_file(eval_account).read_text())["continues_work_block_id"] == forgotten_record["id"]
 
 
 def test_a_pause_does_not_expire_by_itself(eval_account: EvalAccount) -> None:
@@ -844,7 +844,7 @@ def test_a_pause_file_goodall_cannot_read_counts_as_not_paused(eval_account: Eva
 
     start = run_goodall(eval_account, ["start"])
     assert start.exit_code == exit_codes.SUCCESS, start.standard_error
-    assert "continues_work_block" not in json.loads(marker_file(eval_account).read_text())
+    assert "continues_work_block_id" not in json.loads(marker_file(eval_account).read_text())
     assert not pause_file(eval_account).exists()
 
 
@@ -932,7 +932,7 @@ def test_a_forgotten_work_block_is_closed_at_its_last_heartbeat_by_the_next_star
     assert record["started_at"] == "2026-11-16T09:30:00Z"
     assert record["ended_at"] == "2026-11-16T17:55:00Z"
     assert record["end_state"] == "inferred"
-    assert record["claude_sessions"] == [CLAUDE_SESSION, OTHER_CLAUDE_SESSION]
+    assert record["claude_session_ids"] == [CLAUDE_SESSION, OTHER_CLAUDE_SESSION]
     assert json.loads(marker_file(eval_account).read_text())["started_at"] == "2026-11-17T09:00:00Z"
 
 
@@ -950,7 +950,7 @@ def test_a_heartbeat_never_revives_a_forgotten_work_block(eval_account: EvalAcco
     [record] = eval_account.work_block_records()
     assert record["end_state"] == "inferred"
     assert record["ended_at"] == "2026-11-16T09:30:00Z"
-    assert record["claude_sessions"] == []
+    assert record["claude_session_ids"] == []
 
 
 def test_a_work_block_idle_for_less_than_the_idle_limit_is_still_active(eval_account: EvalAccount) -> None:
@@ -1063,7 +1063,7 @@ def test_a_damaged_marker_is_kept_aside_and_what_can_be_recovered_is_recorded_as
     assert record["started_at"] == "2026-11-16T09:30:00Z"
     assert record["ended_at"] == "2026-11-16T10:10:00Z"
     assert record["end_state"] == "abnormal"
-    assert record["claude_sessions"] == [CLAUDE_SESSION]
+    assert record["claude_session_ids"] == [CLAUDE_SESSION]
     assert record["account_mode"] == "dedicated"
 
     start = run_goodall(eval_account, ["start"])
@@ -1089,7 +1089,7 @@ def test_a_marker_cut_short_is_kept_aside_and_recorded_with_an_unknown_workstrea
     [record] = eval_account.work_block_records()
     assert record["workstream"] == "unknown"
     assert record["end_state"] == "abnormal"
-    assert record["contributor"] == "ada-lovelace"
+    assert record["contributor_id"] == "ada-lovelace"
     assert record["started_at"] == "2026-11-16T09:45:00Z"
     assert "did not say which workstream" in start.everything_printed
     assert "recorded with the workstream unknown" in start.everything_printed
@@ -1202,9 +1202,9 @@ def test_fixblock_records_the_workstream_beside_the_untouched_record_and_status_
     [fix_file] = fix_files(eval_account)
     fix = json.loads(fix_file.read_text())
     assert fix["record_type"] == "work_block_fix"
-    assert fix["work_block"] == work_block_id
+    assert fix["work_block_id"] == work_block_id
     assert fix["workstream"] == "engineering"
-    assert fix["contributor"] == "ada-lovelace"
+    assert fix["contributor_id"] == "ada-lovelace"
     assert f"Add work block fix {fix['id']}" in eval_account.commit_subjects()
     assert git(eval_account.record_repo, "status", "--porcelain") == ""
 
@@ -1319,6 +1319,102 @@ def test_fixblock_whose_fix_cannot_be_committed_exits_1_and_leaves_no_file(eval_
 
     assert fixblock.exit_code == exit_codes.ERROR
     assert fix_files(eval_account) == []
+
+
+# ---------------------------------------------------------------------------
+# Files an older goodall wrote are read in today's shape and never rewritten
+# ---------------------------------------------------------------------------
+
+OLDER_WORK_BLOCK_ID = "20261109T093000Z-ada-lovelace-0a1b2c3d"
+
+# A work block record as goodall wrote it at schema version 1, before
+# references to other records were named `<thing>_id` (ADR 0028).
+VERSION_1_WORK_BLOCK_TEXT = f"""{{
+  "schema_version": 1,
+  "record_type": "work_block",
+  "id": "{OLDER_WORK_BLOCK_ID}",
+  "contributor": "ada-lovelace",
+  "workstream": "unknown",
+  "started_at": "2026-11-09T09:30:00Z",
+  "ended_at": "2026-11-09T10:30:00Z",
+  "end_state": "abnormal",
+  "machine": {{
+    "hostname": "eval-mac-01",
+    "macos_version": "26.1",
+    "goodall_version": "0.0.1",
+    "claude_code_version": "2.3.4"
+  }},
+  "claude_sessions": ["{CLAUDE_SESSION}"]
+}}
+"""
+
+
+def test_a_work_block_recorded_by_an_older_goodall_is_listed_and_fixed_and_its_file_is_never_rewritten(
+    eval_account: EvalAccount,
+) -> None:
+    record_file = eval_account.record_repo / "work-blocks" / f"{OLDER_WORK_BLOCK_ID}.json"
+    record_file.parent.mkdir()
+    record_file.write_text(VERSION_1_WORK_BLOCK_TEXT)
+    git(eval_account.record_repo, "add", "work-blocks")
+    git(eval_account.record_repo, "commit", "--quiet", "-m", "Add a work block an older goodall recorded")
+
+    status = run_goodall(eval_account, ["status", "--json"])
+    fixblock = run_goodall(eval_account, ["fixblock", OLDER_WORK_BLOCK_ID, "--workstream", "engineering"])
+
+    [waiting] = json.loads(status.standard_output)["work_blocks_waiting_for_workstream"]
+    assert waiting["id"] == OLDER_WORK_BLOCK_ID
+    assert json.loads(status.standard_output)["warnings"] == []
+    assert fixblock.exit_code == exit_codes.SUCCESS, fixblock.standard_error
+    assert "had been recorded as unknown" in fixblock.everything_printed
+    [fix_file] = fix_files(eval_account)
+    fix = json.loads(fix_file.read_text())
+    assert fix["schema_version"] == 2
+    assert fix["work_block_id"] == OLDER_WORK_BLOCK_ID
+    assert fix["contributor_id"] == "ada-lovelace"
+    assert record_file.read_text() == VERSION_1_WORK_BLOCK_TEXT
+    assert git(eval_account.record_repo, "status", "--porcelain") == ""
+
+
+def test_a_work_block_started_before_goodall_was_upgraded_is_recorded_in_the_current_shape(
+    eval_account: EvalAccount,
+) -> None:
+    run_goodall(eval_account, ["start"])
+    running = work_blocks.read_marker(eval_account.log_directory)
+    assert isinstance(running, work_blocks.RunningWorkBlock)
+    # The marker and a heartbeat as an older goodall left them in the log directory.
+    marker = json.loads(marker_file(eval_account).read_text())
+    marker["schema_version"] = 1
+    marker["contributor"] = marker.pop("contributor_id")
+    marker["claude_sessions"] = marker.pop("claude_session_ids")
+    marker_file(eval_account).write_text(json.dumps(marker, indent=2) + "\n")
+    heartbeat_file = work_blocks.WorkBlockFiles(eval_account.log_directory).heartbeat_file(running.id)
+    with heartbeat_file.open("a") as opened_file:
+        opened_file.write(json.dumps({"at": "2026-11-16T09:40:00Z", "claude_session": CLAUDE_SESSION}) + "\n")
+    eval_account.clock.advance(timedelta(minutes=30))
+
+    stop = run_goodall(eval_account, ["stop"])
+
+    assert stop.exit_code == exit_codes.SUCCESS, stop.standard_error
+    [record] = eval_account.work_block_records()
+    assert record["schema_version"] == 2
+    assert record["contributor_id"] == "ada-lovelace"
+    assert record["claude_session_ids"] == [CLAUDE_SESSION]
+    assert "contributor" not in record
+    assert "claude_sessions" not in record
+
+
+def test_a_pause_an_older_goodall_wrote_still_reads_as_a_pause(tmp_path: Path) -> None:
+    (tmp_path / "work-blocks").mkdir()
+    (tmp_path / "work-blocks" / "pause.json").write_text(
+        f'{{"schema_version": 1, "work_block": "{PAUSED_WORK_BLOCK_ID}", "workstream": "research", '
+        '"paused_at": "2026-11-16T10:10:00Z"}'
+    )
+
+    assert work_blocks.read_pause(tmp_path) == work_blocks.Pause(
+        work_block_id=PAUSED_WORK_BLOCK_ID,
+        workstream="research",
+        paused_at=datetime(2026, 11, 16, 10, 10, tzinfo=UTC),
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -1512,7 +1608,7 @@ def test_status_json_while_a_work_block_is_active_describes_it(eval_account: Eva
             "workstream": "engineering",
             "started_at": "2026-11-16T09:30:00Z",
             "last_heartbeat_at": "2026-11-16T09:55:00Z",
-            "claude_sessions": [CLAUDE_SESSION],
+            "claude_session_ids": [CLAUDE_SESSION],
             "telemetry_receiver": {"running": True, "port": receiver_port_shown(start)},
         },
         "ended_work_blocks": [],
@@ -1564,7 +1660,7 @@ def test_a_journal_entry_written_during_a_work_block_names_it_and_one_after_does
     for entry_file in (eval_account.record_repo / "journal").glob("*.md"):
         entry_text = entry_file.read_text()
         entries_by_text[entry_text.rsplit("+++", 1)[1].strip()] = entry_text
-    assert f'work_block = "{running.id}"' in entries_by_text["Chose Postgres; I decided."]
+    assert f'work_block_id = "{running.id}"' in entries_by_text["Chose Postgres; I decided."]
     assert "work_block" not in entries_by_text["Wrote up the day."]
 
 
@@ -1713,7 +1809,7 @@ def test_killing_the_receiver_during_a_work_block_loses_no_acknowledged_line_and
     assert receipt_check.problems() == []
     [record] = eval_account.work_block_records()
     assert record["telemetry"] == "incomplete"
-    assert record["claude_sessions"] == [CLAUDE_SESSION]
+    assert record["claude_session_ids"] == [CLAUDE_SESSION]
 
 
 def write_synthetic_transcript(written_at: datetime) -> Path:

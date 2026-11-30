@@ -406,14 +406,14 @@ def test_no_text_a_person_or_a_website_could_have_written_is_anywhere_in_the_tim
 TIMES = "times"
 NUMBERS = "numbers"
 ALLOWED_VALUES: dict[tuple[str, str], str | tuple[str, ...]] = {
-    ("raw_records", "raw_record"): NUMBERS,
+    ("raw_records", "id"): NUMBERS,
     ("raw_records", "kept_in"): timeline_entries.KEPT_IN,
-    ("work_blocks", "work_block"): NUMBERS,
+    ("work_blocks", "id"): NUMBERS,
     ("work_blocks", "started_at"): TIMES,
     ("work_blocks", "ended_at"): TIMES,
     ("work_blocks", "end_state"): records.END_STATES,
-    ("work_blocks", "raw_record"): NUMBERS,
-    ("entries", "entry"): NUMBERS,
+    ("work_blocks", "raw_record_id"): NUMBERS,
+    ("entries", "id"): NUMBERS,
     ("entries", "started_at"): TIMES,
     ("entries", "ended_at"): TIMES,
     ("entries", "duration_seconds"): NUMBERS,
@@ -421,7 +421,7 @@ ALLOWED_VALUES: dict[tuple[str, str], str | tuple[str, ...]] = {
     ("entries", "source_application"): timeline_entries.SOURCE_APPLICATIONS,
     ("entries", "actor"): timeline_entries.ACTORS,
     ("entries", "kind"): timeline_entries.KINDS,
-    ("entries", "entry_type"): timeline_entries.ENTRY_TYPES,
+    ("entries", "line_type"): timeline_entries.LINE_TYPES,
     ("entries", "label_rule"): timeline_entries.LABEL_RULES,
     ("entries", "tool"): timeline_entries.TOOLS,
     ("entries", "application"): timeline_entries.APPLICATIONS,
@@ -429,14 +429,14 @@ ALLOWED_VALUES: dict[tuple[str, str], str | tuple[str, ...]] = {
     ("entries", "intervention_category"): ("infrastructure", "agent-limitation", "other_category"),
     ("entries", "outcome"): timeline_entries.OUTCOMES,
     ("entries", "in_subagent"): NUMBERS,
-    ("entries", "raw_record"): NUMBERS,
+    ("entries", "raw_record_id"): NUMBERS,
     ("entries", "position"): NUMBERS,
 }
 
 # The two columns that are not held to a list, each checked in its own way
 # by assert_every_column_holds_only_what_it_may.
 POINTER_PATH_COLUMN = ("raw_records", "path")
-INFORMATION_COLUMNS = [("information", "name"), ("information", "value")]
+METADATA_COLUMNS = [("metadata", "id"), ("metadata", "key"), ("metadata", "value")]
 
 TIME_AS_WRITTEN = "%Y-%m-%dT%H:%M:%S.%fZ"
 
@@ -445,13 +445,13 @@ def assert_every_column_holds_only_what_it_may(timeline_file: Path) -> None:
     """Check every value of every column of every table: a number, a time, or a word from that column's list.
 
     The pointer's path is the one text that is not from a list: it must be
-    a path that stays inside its folder. `information` holds versions,
+    a path that stays inside its folder. `metadata` holds versions,
     counts and one time, by name.
     """
     connection = sqlite3.connect(timeline_file)
     try:
         table_names = [row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")]
-        assert sorted(table_names) == ["entries", "information", "raw_records", "work_blocks"]
+        assert sorted(table_names) == ["entries", "metadata", "raw_records", "work_blocks"]
         for table_name in table_names:
             for column in connection.execute(f"PRAGMA table_info({table_name})").fetchall():
                 column_name = column[1]
@@ -461,7 +461,7 @@ def assert_every_column_holds_only_what_it_may(timeline_file: Path) -> None:
                     for value in values:
                         assert not value.startswith("/") and ".." not in value.split("/")
                     continue
-                if where in INFORMATION_COLUMNS:
+                if where in METADATA_COLUMNS:
                     continue
                 assert where in ALLOWED_VALUES, f"{table_name}.{column_name} is a column this test has no list for"
                 allowed = ALLOWED_VALUES[where]
@@ -474,10 +474,10 @@ def assert_every_column_holds_only_what_it_may(timeline_file: Path) -> None:
                         datetime.strptime(value, TIME_AS_WRITTEN)
                     else:
                         assert value in allowed, f"{table_name}.{column_name} holds a value off its list"
-        information = dict(connection.execute("SELECT name, value FROM information"))
+        metadata = dict(connection.execute("SELECT key, value FROM metadata"))
     finally:
         connection.close()
-    assert sorted(information) == [
+    assert sorted(metadata) == [
         "activitywatch_rules_version",
         "actor_label_rules_version",
         "built_at",
@@ -487,9 +487,9 @@ def assert_every_column_holds_only_what_it_may(timeline_file: Path) -> None:
         "schema_version",
         "timeline_rules_version",
     ]
-    datetime.strptime(information.pop("built_at"), TIME_AS_WRITTEN)
-    for name, value in information.items():
-        assert len(value) <= 40 and all(character.isalnum() or character in ".+-" for character in value), name
+    datetime.strptime(metadata.pop("built_at"), TIME_AS_WRITTEN)
+    for key, value in metadata.items():
+        assert len(value) <= 40 and all(character.isalnum() or character in ".+-" for character in value), key
 
 
 def test_every_column_of_the_timeline_holds_only_times_numbers_and_values_from_fixed_lists(
@@ -585,7 +585,7 @@ def test_goodall_timeline_json_has_a_stable_shape_with_the_rule_versions_used(ev
     assert sorted(document) == ["entries", "entries_not_shown", "failures", "rule_versions", "warnings", "work_block"]
     assert document["entries_not_shown"] == 1
     assert document["rule_versions"] == {
-        "schema_version": "1",
+        "schema_version": "2",
         "timeline_rules_version": "1",
         "actor_label_rules_version": "3",
         "human_action_rules_version": "3",
@@ -605,7 +605,7 @@ def test_goodall_timeline_json_has_a_stable_shape_with_the_rule_versions_used(ev
         "source_application": "claude_desktop_code_tab",
         "actor": "human",
         "kind": "typed_prompt",
-        "entry_type": "user",
+        "line_type": "user",
         "label_rule": "person_typed_prompt",
         "tool": None,
         "application": None,
@@ -627,9 +627,9 @@ def everything_in(timeline_file: Path) -> dict[str, list[tuple[object, ...]]]:
     connection = sqlite3.connect(timeline_file)
     try:
         return {
-            "raw_records": connection.execute("SELECT * FROM raw_records ORDER BY raw_record").fetchall(),
-            "work_blocks": connection.execute("SELECT * FROM work_blocks ORDER BY work_block").fetchall(),
-            "entries": connection.execute("SELECT * FROM entries ORDER BY entry").fetchall(),
+            "raw_records": connection.execute("SELECT * FROM raw_records ORDER BY id").fetchall(),
+            "work_blocks": connection.execute("SELECT * FROM work_blocks ORDER BY id").fetchall(),
+            "entries": connection.execute("SELECT * FROM entries ORDER BY id").fetchall(),
         }
     finally:
         connection.close()
@@ -651,14 +651,14 @@ def test_a_timeline_built_by_other_rules_is_built_again_before_it_is_read(eval_a
     run_a_work_block(eval_account)
     connection = sqlite3.connect(eval_account.timeline_file)
     with connection:
-        connection.execute("UPDATE information SET value = '0' WHERE name = 'timeline_rules_version'")
+        connection.execute("UPDATE metadata SET value = '0' WHERE key = 'timeline_rules_version'")
         connection.execute("DELETE FROM entries")
     connection.close()
 
     timeline_run = run_goodall(["timeline"], BLOCK_END + timedelta(hours=3))
 
     assert len(rows_shown(timeline_run)) == 13
-    assert timeline.read_information(eval_account.timeline_file)["timeline_rules_version"] == "1"
+    assert timeline.read_metadata(eval_account.timeline_file)["timeline_rules_version"] == "1"
 
 
 def test_rebuild_takes_in_what_was_written_after_the_work_block_ended(eval_account: EvalAccount) -> None:

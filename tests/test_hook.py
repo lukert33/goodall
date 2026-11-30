@@ -114,7 +114,7 @@ def heartbeat_sessions(log_directory: Path, work_block: records.WorkBlockRecord)
         return []
     sessions = []
     for line in heartbeat_file.read_text().splitlines():
-        sessions.append(json.loads(line)["claude_session"])
+        sessions.append(json.loads(line)["claude_session_id"])
     return sessions
 
 
@@ -263,9 +263,9 @@ def test_a_prompt_whose_input_cannot_be_read_goes_through_during_a_work_block_wi
         expected_problems.append(problem)
     assert [line["problem"] for line in noted] == expected_problems
     for line in noted:
-        assert sorted(line) == ["at", "event", "problem", "work_block"]
+        assert sorted(line) == ["at", "event", "problem", "work_block_id"]
         assert line["event"] == "UserPromptSubmit"
-        assert line["work_block"] == work_block.id
+        assert line["work_block_id"] == work_block.id
     problems_file = eval_account.log_directory / "hook-problems" / "hook-problems.ndjson"
     assert "Private" not in problems_file.read_text()
     assert problems_file.stat().st_mode & 0o777 == 0o600
@@ -578,7 +578,7 @@ def test_a_bare_hook_command_whose_input_names_no_event_exits_1_silently_and_is_
         [noted] = noted_hook_problems(eval_account.log_directory)[-1:]
         assert noted["problem"] == problem
         assert noted["event"] is None
-        assert noted["work_block"] == work_block.id
+        assert noted["work_block_id"] == work_block.id
     problems_file = eval_account.log_directory / "hook-problems" / "hook-problems.ndjson"
     assert "Private" not in problems_file.read_text()
 

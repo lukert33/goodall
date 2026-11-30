@@ -226,7 +226,7 @@ def status_document(
             "workstream": active.record.workstream,
             "started_at": work_blocks.format_timestamp(active.record.started_at),
             "last_heartbeat_at": work_blocks.format_timestamp(active.last_heartbeat_at),
-            "claude_sessions": list(work_blocks.read_claude_sessions(log_directory, active.id)),
+            "claude_session_ids": list(work_blocks.read_claude_sessions(log_directory, active.id)),
             "telemetry_receiver": receiver_document(receiver),
         }
     ended_work_blocks = []

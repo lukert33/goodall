@@ -158,7 +158,7 @@ What `goodall pause` adds is a small note in the log directory
 (`work-blocks/pause.json`) saying which work block was paused. Then:
 
 - **`goodall start`** begins a **new** work block. Its record names the
-  paused one in the field `continues_work_block`
+  paused one in the field `continues_work_block_id`
   (`docs/record-schemas.md`), so analysis can read the two as one stretch
   of work with a gap. Without `--workstream` it is on the paused block's
   workstream; with `--workstream` it can be on another, and still names the

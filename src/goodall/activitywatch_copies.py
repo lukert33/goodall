@@ -83,6 +83,7 @@ import shutil
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 from urllib.parse import quote
 
 from goodall import work_blocks
@@ -128,7 +129,13 @@ INFO_FILE_NAME = "info.json"
 BUCKETS_FILE_NAME = "buckets.json"
 EVENTS_FOLDER_NAME = "events"
 
-NOTE_SCHEMA_VERSION = 1
+# The version of a copy's note, written into it as `schema_version`. A note
+# is kept for good and never rewritten (ADR 0028): version 2 renamed each
+# bucket's asked range from `start` and `end` to `start_at` and `end_at`,
+# and `upgrade_note` reads a version 1 note as version 2.
+NOTE_SCHEMA_VERSION = 2
+# The bucket keys version 2 renamed, by their version 1 name.
+VERSION_1_BUCKET_KEYS = {"start": "start_at", "end": "end_at"}
 
 # How far before the end of a bucket's last copy the next one starts (see
 # the module docstring). Ten minutes costs a few repeated events and
@@ -177,11 +184,12 @@ def note_copy_wanted(log_directory: Path, ended_at: datetime) -> None:
 
     A note already there is left as it is: one copy covers every work block
     that has ended since the last. `ended_at` is kept for a person looking
-    at the file; goodall reads only whether the file exists. Raises OSError
-    when the log directory cannot be written.
+    at the file, as `wanted_at`; goodall reads only whether the file exists,
+    so a note an older goodall left, which named it `wanted_since`, needs no
+    upgrade. Raises OSError when the log directory cannot be written.
     """
     make_folders(log_directory, [SYNC_FOLDER_NAME])
-    note = {"wanted_since": work_blocks.format_timestamp(ended_at)}
+    note = {"wanted_at": work_blocks.format_timestamp(ended_at)}
     try:
         descriptor = os.open(wanted_file(log_directory), os.O_WRONLY | os.O_CREAT | os.O_EXCL, FILE_PERMISSIONS)
     except FileExistsError:
@@ -275,7 +283,7 @@ def take_copy(
         if not looks_like_a_json_list(events_file):
             raise CopyStopped(answer_unfamiliar_failure())
         bucket_notes.append(
-            {"id": bucket_id, "file": relative_file, "start": time_or_none(start), "end": time_or_none(end)}
+            {"id": bucket_id, "file": relative_file, "start_at": time_or_none(start), "end_at": time_or_none(end)}
         )
 
     # 4. All of it arrived: it becomes a copy, in one step.
@@ -397,8 +405,8 @@ def read_last_copies(log_directory: Path, device_id: str) -> dict[str, datetime]
         if not note_file.name.endswith(".json"):
             continue
         try:
-            note = json.loads(note_file.read_text(encoding="utf-8"))
-            if note["device_id"] != device_id:
+            note = upgrade_note(json.loads(note_file.read_text(encoding="utf-8")))
+            if note is None or note["device_id"] != device_id:
                 continue
             copied_at = datetime.fromisoformat(note["copied_at"])
             bucket_ids = []
@@ -412,6 +420,44 @@ def read_last_copies(log_directory: Path, device_id: str) -> dict[str, datetime]
             if bucket_id not in last_copied_at or copied_at > last_copied_at[bucket_id]:
                 last_copied_at[bucket_id] = copied_at
     return last_copied_at
+
+
+def upgrade_note(note: object) -> dict[str, Any] | None:
+    """A copy's note as read from its file, in the current shape; None for one this goodall cannot read.
+
+    The file itself is never rewritten (ADR 0028): each older version is
+    turned into the next by one step function, in memory. A note from a
+    newer goodall is passed over like an unreadable one, which at worst
+    makes the next copy of its buckets hold everything again.
+    """
+    if not isinstance(note, dict):
+        return None
+    schema_version = note.get("schema_version")
+    if schema_version == 1:
+        note = upgrade_note_from_version_1(note)
+        schema_version = 2
+    if schema_version != NOTE_SCHEMA_VERSION:
+        return None
+    return note
+
+
+def upgrade_note_from_version_1(note: dict[str, Any]) -> dict[str, Any]:
+    """Version 1 named each bucket's asked range `start` and `end`; version 2 names them `start_at` and `end_at`."""
+    upgraded = dict(note)
+    upgraded["schema_version"] = 2
+    buckets = note.get("buckets")
+    if isinstance(buckets, list):
+        upgraded_buckets: list[object] = []
+        for bucket_note in buckets:
+            if isinstance(bucket_note, dict):
+                upgraded_bucket = {}
+                for key, value in bucket_note.items():
+                    upgraded_bucket[VERSION_1_BUCKET_KEYS.get(key, key)] = value
+                upgraded_buckets.append(upgraded_bucket)
+            else:
+                upgraded_buckets.append(bucket_note)
+        upgraded["buckets"] = upgraded_buckets
+    return upgraded
 
 
 def another_copy_running_failure() -> Failure:

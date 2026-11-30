@@ -22,7 +22,7 @@ Python's own `sqlite3` is all it needs.
 The shape, version SCHEMA_VERSION (docs/timeline.md has the same list with
 every column's allowed values):
 
-- `information`: one row for each fact about the file itself: the schema's
+- `metadata`: one row for each fact about the file itself, by key: the schema's
   version, the version of every set of rules that decided what is in it
   (invariant 3), goodall's version, when it was built, and how many
   records are in no entry because they carry no time.
@@ -46,6 +46,11 @@ Decisions a reader would otherwise reverse-engineer:
 - An entry that breaks the column rule is left out and counted, and the
   build says so. It is never written with the value blanked: a rule that
   produced a value off its list is a rule to fix.
+- Every table's `id` is numbered afresh on each build, so it means
+  something only inside one file. Anything outside the file, such as an
+  analysis layer, points at an entry by its event address instead
+  (ADR 0026). Names follow the conventions in AGENTS.md: `id` for a row,
+  `raw_record_id` for a reference, and `metadata` for facts about the file.
 - Which work block an entry belongs to is not stored. An entry with a
   duration can lie across two work blocks, and belonging is a question of
   overlap that the reader asks (read_entries_overlapping).
@@ -81,32 +86,33 @@ from goodall.verbatim_copies import FILE_PERMISSIONS, TEMPORARY_SUFFIX, describe
 
 # Raise this whenever the tables or columns below change. A file with
 # another version is built again, so nothing has to be converted.
-SCHEMA_VERSION = "1"
+SCHEMA_VERSION = "2"
 
 # Where the timeline is, inside the log directory.
 TIMELINE_FOLDER_NAME = "timeline"
 TIMELINE_FILE_NAME = "timeline.sqlite3"
 
 SCHEMA = """
-CREATE TABLE information (
-    name TEXT PRIMARY KEY,
+CREATE TABLE metadata (
+    id INTEGER PRIMARY KEY,
+    key TEXT NOT NULL UNIQUE,
     value TEXT NOT NULL
 );
 CREATE TABLE raw_records (
-    raw_record INTEGER PRIMARY KEY,
+    id INTEGER PRIMARY KEY,
     kept_in TEXT NOT NULL,
     path TEXT NOT NULL,
     UNIQUE (kept_in, path)
 );
 CREATE TABLE work_blocks (
-    work_block INTEGER PRIMARY KEY,
+    id INTEGER PRIMARY KEY,
     started_at TEXT NOT NULL,
     ended_at TEXT NOT NULL,
     end_state TEXT,
-    raw_record INTEGER NOT NULL REFERENCES raw_records (raw_record)
+    raw_record_id INTEGER NOT NULL REFERENCES raw_records (id)
 );
 CREATE TABLE entries (
-    entry INTEGER PRIMARY KEY,
+    id INTEGER PRIMARY KEY,
     started_at TEXT NOT NULL,
     ended_at TEXT NOT NULL,
     duration_seconds REAL,
@@ -114,7 +120,7 @@ CREATE TABLE entries (
     source_application TEXT,
     actor TEXT,
     kind TEXT NOT NULL,
-    entry_type TEXT,
+    line_type TEXT,
     label_rule TEXT,
     tool TEXT,
     application TEXT,
@@ -122,13 +128,13 @@ CREATE TABLE entries (
     intervention_category TEXT,
     outcome TEXT,
     in_subagent INTEGER NOT NULL,
-    raw_record INTEGER NOT NULL REFERENCES raw_records (raw_record),
+    raw_record_id INTEGER NOT NULL REFERENCES raw_records (id),
     position INTEGER
 );
 CREATE INDEX entries_by_time ON entries (started_at, ended_at);
 """
 
-# The names in `information` whose values must match this goodall's for a
+# The keys in `metadata` whose values must match this goodall's for a
 # file to be read as it is, with the value each must have.
 VERSIONS = {
     "schema_version": SCHEMA_VERSION,
@@ -255,12 +261,12 @@ def gather_and_write(
             "or a raw record holds something no rule expected."
         )
 
-    information = dict(VERSIONS)
-    information["goodall_version"] = goodall.__version__
-    information["built_at"] = format_time(now)
-    information["records_without_a_time"] = str(gathered.without_a_time)
+    metadata = dict(VERSIONS)
+    metadata["goodall_version"] = goodall.__version__
+    metadata["built_at"] = format_time(now)
+    metadata["records_without_a_time"] = str(gathered.without_a_time)
     try:
-        write_timeline(log_directory, information, work_blocks, entries)
+        write_timeline(log_directory, metadata, work_blocks, entries)
     except (OSError, sqlite3.Error) as error:
         result.problems.append(f"The timeline could not be written: {describe_database_error(error)}.")
         return
@@ -286,7 +292,7 @@ def describe_database_error(error: OSError | sqlite3.Error) -> str:
 
 
 def write_timeline(
-    log_directory: Path, information: dict[str, str], work_blocks: list[TimelineWorkBlock], entries: list[TimelineEntry]
+    log_directory: Path, metadata: dict[str, str], work_blocks: list[TimelineWorkBlock], entries: list[TimelineEntry]
 ) -> None:
     """Write a whole new timeline file, then rename it over the old one.
 
@@ -302,7 +308,7 @@ def write_timeline(
         try:
             connection.executescript(SCHEMA)
             with connection:
-                insert_everything(connection, information, work_blocks, entries)
+                insert_everything(connection, metadata, work_blocks, entries)
         finally:
             connection.close()
         os.replace(temporary_file, folder / TIMELINE_FILE_NAME)
@@ -314,13 +320,13 @@ def write_timeline(
 
 def insert_everything(
     connection: sqlite3.Connection,
-    information: dict[str, str],
+    metadata: dict[str, str],
     work_blocks: list[TimelineWorkBlock],
     entries: list[TimelineEntry],
 ) -> None:
     """Insert every row. Entries are numbered in the order given, which is time order."""
-    for name, value in information.items():
-        connection.execute("INSERT INTO information (name, value) VALUES (?, ?)", (name, value))
+    for key, value in metadata.items():
+        connection.execute("INSERT INTO metadata (key, value) VALUES (?, ?)", (key, value))
     raw_record_numbers: dict[RawRecordPointer, int] = {}
 
     def raw_record_number(raw_record: RawRecordPointer) -> int:
@@ -330,14 +336,14 @@ def insert_everything(
             number = len(raw_record_numbers) + 1
             raw_record_numbers[raw_record] = number
             connection.execute(
-                "INSERT INTO raw_records (raw_record, kept_in, path) VALUES (?, ?, ?)",
+                "INSERT INTO raw_records (id, kept_in, path) VALUES (?, ?, ?)",
                 (number, raw_record.kept_in, str(raw_record.path)),
             )
         return number
 
     for work_block in work_blocks:
         connection.execute(
-            "INSERT INTO work_blocks (started_at, ended_at, end_state, raw_record) VALUES (?, ?, ?, ?)",
+            "INSERT INTO work_blocks (started_at, ended_at, end_state, raw_record_id) VALUES (?, ?, ?, ?)",
             (
                 format_time(work_block.started_at),
                 format_time(work_block.ended_at),
@@ -351,8 +357,8 @@ def insert_everything(
             ended_at = entry.started_at + timedelta(seconds=entry.duration_seconds)
         connection.execute(
             "INSERT INTO entries (started_at, ended_at, duration_seconds, source, source_application, actor, kind, "
-            "entry_type, label_rule, tool, application, category, intervention_category, outcome, in_subagent, "
-            "raw_record, position) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "line_type, label_rule, tool, application, category, intervention_category, outcome, in_subagent, "
+            "raw_record_id, position) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 format_time(entry.started_at),
                 format_time(ended_at),
@@ -361,7 +367,7 @@ def insert_everything(
                 entry.source_application,
                 entry.actor,
                 entry.kind,
-                entry.entry_type,
+                entry.line_type,
                 entry.label_rule,
                 entry.tool,
                 entry.application,
@@ -384,11 +390,11 @@ def open_to_read(timeline_file: Path) -> sqlite3.Connection:
     return sqlite3.connect(f"file:{quote(str(timeline_file))}?mode=ro", uri=True)
 
 
-def read_information(timeline_file: Path) -> dict[str, str]:
+def read_metadata(timeline_file: Path) -> dict[str, str]:
     """The facts the timeline holds about itself. Raises sqlite3.Error when the file is not a timeline."""
     connection = open_to_read(timeline_file)
     try:
-        return dict(connection.execute("SELECT name, value FROM information"))
+        return dict(connection.execute("SELECT key, value FROM metadata"))
     finally:
         connection.close()
 
@@ -402,11 +408,11 @@ def is_current(timeline_file: Path) -> bool:
     if not timeline_file.is_file():
         return False
     try:
-        information = read_information(timeline_file)
+        metadata = read_metadata(timeline_file)
     except sqlite3.Error:
         return False
-    for name, value in VERSIONS.items():
-        if information.get(name) != value:
+    for key, value in VERSIONS.items():
+        if metadata.get(key) != value:
             return False
     return True
 
@@ -417,7 +423,8 @@ def read_work_blocks(timeline_file: Path) -> list[TimelineWorkBlock]:
     try:
         rows = connection.execute(
             "SELECT work_blocks.started_at, work_blocks.ended_at, end_state, kept_in, path FROM work_blocks "
-            "JOIN raw_records USING (raw_record) ORDER BY work_blocks.started_at, work_block"
+            "JOIN raw_records ON raw_records.id = work_blocks.raw_record_id "
+            "ORDER BY work_blocks.started_at, work_blocks.id"
         ).fetchall()
     finally:
         connection.close()
@@ -440,9 +447,9 @@ def read_entries_overlapping(timeline_file: Path, started_at: datetime, ended_at
     try:
         rows = connection.execute(
             "SELECT started_at, duration_seconds, source, kind, actor, kept_in, path, position, source_application, "
-            "entry_type, label_rule, tool, application, category, intervention_category, outcome, in_subagent "
-            "FROM entries JOIN raw_records USING (raw_record) "
-            "WHERE started_at < ? AND ended_at >= ? ORDER BY started_at, entry",
+            "line_type, label_rule, tool, application, category, intervention_category, outcome, in_subagent "
+            "FROM entries JOIN raw_records ON raw_records.id = entries.raw_record_id "
+            "WHERE started_at < ? AND ended_at >= ? ORDER BY started_at, entries.id",
             (format_time(ended_at + timedelta(seconds=1)), format_time(started_at)),
         ).fetchall()
     finally:
@@ -459,7 +466,7 @@ def read_entries_overlapping(timeline_file: Path, started_at: datetime, ended_at
                 raw_record=RawRecordPointer(row[5], PurePosixPath(row[6])),
                 position=row[7],
                 source_application=row[8],
-                entry_type=row[9],
+                line_type=row[9],
                 label_rule=row[10],
                 tool=row[11],
                 application=row[12],

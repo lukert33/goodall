@@ -174,7 +174,7 @@ def test_journal_records_the_text_given_as_an_argument_and_commits_it(eval_accou
     [entry_file] = eval_account.journal_files()
     text = entry_file.read_text()
     assert 'record_type = "journal_entry"' in text
-    assert 'contributor = "ada-lovelace"' in text
+    assert 'contributor_id = "ada-lovelace"' in text
     assert "work_block" not in text
     assert text.endswith("+++\n\nChose Postgres over SQLite, because two workers will write at once.\n")
     assert eval_account.commit_subjects()[0] == f"Add journal entry {entry_file.stem}"
@@ -428,7 +428,7 @@ def test_intervene_records_the_category_decision_and_text_and_commits_it(eval_ac
     [intervention_file] = eval_account.intervention_files()
     text = intervention_file.read_text()
     assert 'record_type = "intervention"' in text
-    assert 'contributor = "ada-lovelace"' in text
+    assert 'contributor_id = "ada-lovelace"' in text
     assert 'category = "agent-limitation"' in text
     assert 'decision = "modify"' in text
     for absent_field in ["work_block", "claude_session", "interrupted", "question_outcome"]:
@@ -518,7 +518,7 @@ def test_intervene_records_what_was_interrupted_and_which_claude_session(eval_ac
     [intervention_file] = eval_account.intervention_files()
     text = intervention_file.read_text()
     assert 'interrupted = "tool_call"' in text
-    assert f'claude_session = "{session_id}"' in text
+    assert f'claude_session_id = "{session_id}"' in text
 
 
 def test_intervene_with_an_unknown_interrupted_activity_is_a_usage_error(eval_account: EvalAccount) -> None:

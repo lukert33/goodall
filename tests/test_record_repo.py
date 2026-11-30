@@ -77,7 +77,7 @@ def set_identity(folder: Path, contributor_name: str) -> None:
 def journal_entry(
     body: str = "Chose Postgres over SQLite.", contributor: str = ADA, suffix: str = "7f3a9c2e"
 ) -> records.JournalEntry:
-    return records.build_journal_entry(contributor=contributor, written_at=MORNING, body=body, suffix=suffix)
+    return records.build_journal_entry(contributor_id=contributor, written_at=MORNING, body=body, suffix=suffix)
 
 
 def commit_subjects(folder: Path, revision: str = "HEAD") -> list[str]:
