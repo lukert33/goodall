@@ -170,7 +170,8 @@ class CheckResult:
       form. It is empty unless the status is FAIL, WARN or UNVERIFIED, and
       never empty when it is: such a check always carries a next step.
     - `waiting_for` is set only when the status is SKIP: the id of the
-      failed check this one depends on.
+      failed check this one depends on. `--json` shows it as
+      `waiting_for_check_id`, because it names another check by its id.
     - `note` is something a person should know about a check that passed,
       such as "there is no env file, which is fine if this eval uses no
       secrets". It is for passes only: anything that needs acting on is a
@@ -222,7 +223,7 @@ class CheckResult:
             "summary": self.summary,
             "detail": self.detail,
             "next_step": self.next_step,
-            "waiting_for": self.waiting_for,
+            "waiting_for_check_id": self.waiting_for,
             "note": self.note,
             "failures": failure_documents,
         }
