@@ -93,23 +93,35 @@ jobs:
     # so a change that breaks the Swift fails the pull request, and runs the
     # tests that compile its model and check what the menu shows (ADR 0025).
     # The helper itself is built and never started.
+    #
+    # Each step has its own time limit, a few times its usual length (the
+    # whole job usually takes under two minutes). The job's own limit counts
+    # from when the job is queued, so when macOS runners are scarce a job that
+    # never reached a Mac was cancelled and reported as a failure. The job
+    # limit stays only as a backstop for a runner that hangs before the first
+    # step, where no step's limit applies; it is long enough to wait out a
+    # queue.
     runs-on: macos-15
-    timeout-minutes: 15
+    timeout-minutes: 120
     steps:
       - name: Check out the repository
+        timeout-minutes: 5
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Build the helper
+        timeout-minutes: 10
         run: menu-bar-icon/build.sh "$RUNNER_TEMP/menu-bar-icon"
 
       - name: Check the signature
+        timeout-minutes: 2
         run: codesign --verify --strict "$RUNNER_TEMP/menu-bar-icon/goodall.app"
 
       - name: Install uv
         # As in the job above, but the hash is the PyPI wheel for macOS on
         # Apple chips. Raise the version and both hashes together.
+        timeout-minutes: 5
         run: |
           python3 -m venv "$RUNNER_TEMP/uv-tool"
           echo "uv==0.13.7 --hash=sha256:f91a229093163eefca89ea1b220a221d64c3beade05d03519a6584d1797a5a5f" > "$RUNNER_TEMP/uv-requirements.txt"
@@ -119,12 +131,15 @@ jobs:
       - name: Install dependencies from the lockfile
         # No scout extra: these tests need only goodall itself. uv may fetch
         # Python 3.12 here, since the Mac runner's own Python can be older.
+        timeout-minutes: 10
         run: uv sync --locked
 
       - name: Menu bar icon tests
+        timeout-minutes: 10
         run: uv run pytest tests/test_menu_bar_icon_model.py tests/test_menu_bar_icon_helper.py tests/test_menu_bar_icon.py
 
       - name: Setup page script tests
         # The setup page's script is run with osascript, which only macOS
         # has, so the Linux job skips these (goodall.setup_page).
+        timeout-minutes: 5
         run: uv run pytest tests/test_setup_page_script.py
