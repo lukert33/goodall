@@ -194,7 +194,7 @@ def replacement_commit_message(deleted: records.DeletedWorkBlock) -> str:
     """The message of the commit that puts a deleted work block in place of its record."""
     return (
         f"Replace work block record {deleted.id} with a deleted work block\n\n"
-        f"Written by goodall at the request of contributor {deleted.contributor}, who deleted what the work block "
+        f"Written by goodall at the request of contributor {deleted.contributor_id}, who deleted what the work block "
         "captured."
     )
 
@@ -340,7 +340,7 @@ def record_already_exists_failure(path: Path) -> Failure:
 def commit_message(record: records.Record) -> str:
     """The message of the commit that adds `record`, naming its kind and id for someone browsing history."""
     record_type_name = RECORD_TYPE_NAMES[type(record)]
-    return f"Add {record_type_name} {record.id}\n\nWritten by goodall for contributor {record.contributor}."
+    return f"Add {record_type_name} {record.id}\n\nWritten by goodall for contributor {record.contributor_id}."
 
 
 def run_git(

@@ -91,9 +91,9 @@ def run_fixblock(
     workstream_before = records.effective_workstreams([work_block], read_work_block_fixes(record_repo))[work_block.id]
 
     fix = records.build_work_block_fix(
-        contributor=eval_reading.contributor.id,
+        contributor_id=eval_reading.contributor.id,
         written_at=clock(),
-        work_block=work_block.id,
+        work_block_id=work_block.id,
         workstream=workstream,
     )
     problems = check_record(fix, eval_reading)
@@ -278,7 +278,7 @@ def work_blocks_waiting_for_workstream(eval_for_this_account: EvalForThisAccount
         if unknown_in_json not in text:
             continue
         record = records.parse_work_block_record(text).record
-        if record is not None and record.contributor == contributor_id:
+        if record is not None and record.contributor_id == contributor_id:
             candidates.append(record)
     if not candidates:
         return []

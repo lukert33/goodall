@@ -91,7 +91,7 @@ def run_delete(
         return report.already_deleted(found.already_deleted)
     if found.work_block is None:
         return report.failures([not_found_failure(work_block_id, record_repo)], exit_codes.ERROR)
-    if found.work_block.record.contributor != eval_reading.contributor.id:
+    if found.work_block.record.contributor_id != eval_reading.contributor.id:
         return report.failures([not_yours_failure(work_block_id)], exit_codes.ERROR)
     if telemetry_capture.receiver_is_listening(log_directory, work_block_id):
         return report.failures([receiver_running_failure(work_block_id)], exit_codes.ERROR)
@@ -162,7 +162,7 @@ class Report:
         """The `--json` document. Its keys never change; a value that does not apply is empty or null."""
         kinds: list[dict[str, object]] = []
         agent_sessions: list[dict[str, str]] = []
-        other_work_blocks: list[str] = []
+        other_work_block_ids: list[str] = []
         left_in_place: list[dict[str, object]] = []
         if plan is not None:
             for kind in plan.kinds:
@@ -175,7 +175,7 @@ class Report:
                 )
             for agent_session in plan.agent_sessions:
                 agent_sessions.append({"app_family": agent_session.app_family.name, "id": agent_session.id})
-            other_work_blocks = plan.other_work_blocks_lost_transcripts
+            other_work_block_ids = plan.other_work_block_ids_that_lost_transcripts
             for failure in plan.left_in_place:
                 left_in_place.append(failure.as_json())
         record = None
@@ -185,13 +185,13 @@ class Report:
         if self.work_block_id is not None and not already_deleted:
             confirm = confirm_command(self.work_block_id)
         return {
-            "work_block": self.work_block_id,
+            "work_block_id": self.work_block_id,
             "deleted": deleted,
             "already_deleted": already_deleted,
             "confirm_command": confirm,
             "kinds": kinds,
             "agent_sessions": agent_sessions,
-            "other_work_blocks_lost_transcripts": other_work_blocks,
+            "other_work_block_ids_that_lost_transcripts": other_work_block_ids,
             "record": record,
             "left_in_place": left_in_place,
             "warnings": failure_documents(warnings or []),
@@ -264,10 +264,10 @@ class Report:
             facts.append((work_block_deletion.KIND_LABELS[kind.kind], describe_kind(plan, kind)))
         if not facts:
             facts.append(("Captured data", "none found in the log directory"))
-        other_work_blocks = plan.other_work_blocks_lost_transcripts
-        if other_work_blocks:
-            facts.append(("Other work blocks", f"{len(other_work_blocks)}, which lose a transcript too, whole:"))
-            for other_work_block in other_work_blocks:
+        other_work_block_ids = plan.other_work_block_ids_that_lost_transcripts
+        if other_work_block_ids:
+            facts.append(("Other work blocks", f"{len(other_work_block_ids)}, which lose a transcript too, whole:"))
+            for other_work_block in other_work_block_ids:
                 facts.append(("", other_work_block))
         self.terminal.show_facts(facts)
 

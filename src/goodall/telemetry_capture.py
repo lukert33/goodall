@@ -114,7 +114,7 @@ class ReceiverRecord:
     must not import the runner. `port` is where it listens.
     """
 
-    work_block: str
+    work_block_id: str
     port: int
     started_at: datetime
     program: dict[str, object]
@@ -145,10 +145,10 @@ def save_receiver_record(log_directory: Path, receiver_record: ReceiverRecord) -
     Written to a temporary file and renamed into place, so a reader sees the
     old record or the new one, never half of one.
     """
-    files = TelemetryFiles(log_directory, receiver_record.work_block)
+    files = TelemetryFiles(log_directory, receiver_record.work_block_id)
     make_bookkeeping_folder(files.receivers_folder)
     values = {
-        "work_block": receiver_record.work_block,
+        "work_block_id": receiver_record.work_block_id,
         "port": receiver_record.port,
         "started_at": work_blocks.format_timestamp(receiver_record.started_at),
         "program": receiver_record.program,
@@ -166,11 +166,14 @@ def read_receiver_record(record_file: Path) -> ReceiverRecord | None:
         return None
     if not isinstance(values, dict):
         return None
-    work_block = values.get("work_block")
+    # A receiver an older goodall started names its work block `work_block`,
+    # and may still be running after an upgrade: its record must still be
+    # found so the receiver can be stopped, so the old name is read too.
+    work_block_id = values.get("work_block_id", values.get("work_block"))
     port = values.get("port")
     started_at = values.get("started_at")
     program = values.get("program")
-    if not isinstance(work_block, str) or not records.RECORD_ID_PATTERN.fullmatch(work_block):
+    if not isinstance(work_block_id, str) or not records.RECORD_ID_PATTERN.fullmatch(work_block_id):
         return None
     if isinstance(port, bool) or not isinstance(port, int) or not 0 < port < 65536:
         return None
@@ -178,7 +181,7 @@ def read_receiver_record(record_file: Path) -> ReceiverRecord | None:
         return None
     if not isinstance(program, dict):
         return None
-    return ReceiverRecord(work_block, port, datetime.fromisoformat(started_at), program)
+    return ReceiverRecord(work_block_id, port, datetime.fromisoformat(started_at), program)
 
 
 def receiver_record_for(log_directory: Path, work_block_id: str) -> ReceiverRecord | None:

@@ -84,7 +84,9 @@ WORK_BLOCKS_FOLDER_NAME = "work-blocks"
 MARKER_FILE_NAME = "active-work-block.json"
 PAUSE_FILE_NAME = "pause.json"
 # The version of the pause file's shape, written into it as `schema_version`.
-PAUSE_SCHEMA_VERSION = 1
+# Version 2 renamed `work_block` to `work_block_id`; `read_pause` still reads
+# a version 1 pause, which an older goodall may have left (ADR 0028).
+PAUSE_SCHEMA_VERSION = 2
 HEARTBEATS_FOLDER_NAME = "heartbeats"
 UNRECORDED_FOLDER_NAME = "unrecorded"
 DAMAGED_MARKERS_FOLDER_NAME = "damaged-markers"
@@ -271,9 +273,9 @@ def record_heartbeat(log_directory: Path, now: datetime, claude_session: str | N
     work_block = active_work_block(log_directory, now)
     if work_block is None:
         return None
-    heartbeat: dict[str, str | None] = {"at": format_timestamp(now), "claude_session": None}
+    heartbeat: dict[str, str | None] = {"at": format_timestamp(now), "claude_session_id": None}
     if claude_session is not None and records.CLAUDE_SESSION_ID_PATTERN.fullmatch(claude_session):
-        heartbeat["claude_session"] = claude_session
+        heartbeat["claude_session_id"] = claude_session
     line = json.dumps(heartbeat) + "\n"
     heartbeat_file = WorkBlockFiles(log_directory).heartbeat_file(work_block.id)
     try:
@@ -335,7 +337,9 @@ def parse_heartbeat_line(line: str) -> tuple[datetime | None, str | None]:
     at_text = values.get("at")
     if isinstance(at_text, str) and records.TIMESTAMP_PATTERN.fullmatch(at_text):
         heartbeat_at = datetime.fromisoformat(at_text)
-    claude_session = values.get("claude_session")
+    # An older goodall named the session `claude_session`; a work block it
+    # started may still be running after an upgrade, so that name is read too.
+    claude_session = values.get("claude_session_id", values.get("claude_session"))
     if not isinstance(claude_session, str) or not records.CLAUDE_SESSION_ID_PATTERN.fullmatch(claude_session):
         claude_session = None
     return heartbeat_at, claude_session
@@ -459,7 +463,7 @@ def write_pause(log_directory: Path, work_block_id: str, workstream: str, paused
     make_folders(files)
     values = {
         "schema_version": PAUSE_SCHEMA_VERSION,
-        "work_block": work_block_id,
+        "work_block_id": work_block_id,
         "workstream": workstream,
         "paused_at": format_timestamp(paused_at),
     }
@@ -482,7 +486,9 @@ def read_pause(log_directory: Path) -> Pause | None:
         return None
     if not isinstance(values, dict):
         return None
-    work_block_id = values.get("work_block")
+    # A version 1 pause, written by an older goodall, names the paused work
+    # block `work_block`; it is read as it is, never rewritten (ADR 0028).
+    work_block_id = values.get("work_block_id", values.get("work_block"))
     workstream = values.get("workstream")
     paused_at = values.get("paused_at")
     if not isinstance(work_block_id, str) or not records.RECORD_ID_PATTERN.fullmatch(work_block_id):

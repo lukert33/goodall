@@ -107,7 +107,7 @@ never edited, so what remains is still verbatim. Per kind:
 - **The record repo.** The work block's record is replaced by a deleted work
   block (`docs/record-schemas.md`) and its fixes are removed, in one commit.
   Git history is left alone. A later work block that names this one in
-  `continues_work_block` keeps its record as it is; the id it names is now
+  `continues_work_block_id` keeps its record as it is; the id it names is now
   the deleted work block's.
 
 Afterwards the commands that take a work block's id say that it was

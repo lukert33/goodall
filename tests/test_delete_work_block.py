@@ -256,12 +256,12 @@ def test_deleting_a_work_block_removes_what_it_captured_and_leaves_a_record_sayi
     assert files_under(eval_account.log_directory / "work-blocks") == []
     record_file = eval_account.record_repo / "work-blocks" / f"{work_block_id}.json"
     assert json.loads(record_file.read_text()) == {
-        "schema_version": 1,
+        "schema_version": 2,
         "record_type": "deleted_work_block",
         "id": work_block_id,
-        "contributor": "ada-lovelace",
+        "contributor_id": "ada-lovelace",
         "deleted_at": "2026-11-16T14:00:00Z",
-        "other_work_blocks_lost_transcripts": [],
+        "other_work_block_ids_that_lost_transcripts": [],
     }
     # Committed, and git history left alone: the old record is still in it.
     assert git(eval_account.record_repo, "status", "--porcelain") == ""
@@ -315,10 +315,10 @@ def test_without_the_flag_json_describes_what_would_be_deleted_in_a_stable_shape
         "failures",
         "kinds",
         "left_in_place",
-        "other_work_blocks_lost_transcripts",
+        "other_work_block_ids_that_lost_transcripts",
         "record",
         "warnings",
-        "work_block",
+        "work_block_id",
     ]
     assert document["deleted"] is False
     assert document["agent_sessions"] == [{"app_family": "Claude", "id": DELETED_SESSION}]
@@ -346,13 +346,13 @@ def test_a_transcript_shared_with_another_work_block_is_deleted_whole_and_that_w
 
     assert delete.exit_code == 0, delete.everything_printed
     document = json.loads(delete.standard_output)
-    assert document["other_work_blocks_lost_transcripts"] == [afternoon_id]
+    assert document["other_work_block_ids_that_lost_transcripts"] == [afternoon_id]
     assert sorted(files_under(eval_account.copied_transcripts)) == [
         f"{PROJECT_FOLDER_NAME}/{KEPT_SESSION}.jsonl",
         f"{PROJECT_FOLDER_NAME}/{KEPT_SESSION}/tool-results/a.txt",
     ]
     tombstone = json.loads((eval_account.record_repo / "work-blocks" / f"{morning_id}.json").read_text())
-    assert tombstone["other_work_blocks_lost_transcripts"] == [afternoon_id]
+    assert tombstone["other_work_block_ids_that_lost_transcripts"] == [afternoon_id]
 
 
 def test_a_deleted_transcript_is_not_copied_again_when_a_later_work_block_ends(
@@ -490,7 +490,7 @@ def test_fixes_go_with_the_record_and_journal_entries_and_activitywatch_copies_s
     work_block_id = record_a_morning_work_block(eval_account, monkeypatch)
     fix = run_goodall(eval_account, monkeypatch, ["fixblock", work_block_id, "--workstream", "research"], MORNING_END)
     assert fix.exit_code == 0, fix.everything_printed
-    entry = records.build_journal_entry("ada-lovelace", MORNING_END, "Chose Postgres.", work_block=work_block_id)
+    entry = records.build_journal_entry("ada-lovelace", MORNING_END, "Chose Postgres.", work_block_id=work_block_id)
     entry_file = eval_account.record_repo / records.relative_path_for(entry)
     entry_file.parent.mkdir()
     entry_file.write_text(records.render_record(entry))
@@ -560,7 +560,7 @@ def test_deleting_the_paused_work_block_removes_the_pause_so_the_next_work_block
 ) -> None:
     eval_account = make_eval_account(tmp_path)
     work_block_id = record_a_morning_work_block_and_pause(eval_account, monkeypatch)
-    assert json.loads(pause_file(eval_account).read_text())["work_block"] == work_block_id
+    assert json.loads(pause_file(eval_account).read_text())["work_block_id"] == work_block_id
 
     preview = run_goodall(eval_account, monkeypatch, ["delete", work_block_id], AFTERNOON_START)
 
@@ -586,7 +586,7 @@ def test_deleting_the_paused_work_block_removes_the_pause_so_the_next_work_block
     run_goodall(eval_account, monkeypatch, ["stop"], AFTERNOON_END)
     [_, afternoon_id] = work_block_ids(eval_account)
     afternoon_record = json.loads((eval_account.record_repo / "work-blocks" / f"{afternoon_id}.json").read_text())
-    assert "continues_work_block" not in afternoon_record
+    assert "continues_work_block_id" not in afternoon_record
 
 
 def test_deleting_a_work_block_leaves_a_pause_that_names_another_work_block(
@@ -605,7 +605,7 @@ def test_deleting_a_work_block_leaves_a_pause_that_names_another_work_block(
 
     assert delete.exit_code == 0, delete.everything_printed
     assert pause_file(eval_account).read_text() == pause_before
-    assert json.loads(pause_before)["work_block"] == afternoon_id
+    assert json.loads(pause_before)["work_block_id"] == afternoon_id
 
 
 @pytest.mark.parametrize("account_mode", ["dedicated", "mixed"])
@@ -622,7 +622,7 @@ def test_deleting_a_work_block_another_continues_leaves_that_record_untouched_an
     continuing_before = continuing_file.read_bytes()
     # Both fields are on the records before the deletion.
     assert json.loads(paused_file.read_text())["account_mode"] == account_mode
-    assert json.loads(continuing_before)["continues_work_block"] == paused_id
+    assert json.loads(continuing_before)["continues_work_block_id"] == paused_id
     assert json.loads(continuing_before)["account_mode"] == account_mode
 
     delete = run_goodall(
@@ -635,15 +635,15 @@ def test_deleting_a_work_block_another_continues_leaves_that_record_untouched_an
     assert continuing_file.read_bytes() == continuing_before
     assert git(eval_account.record_repo, "status", "--porcelain") == ""
     deleted = json.loads(paused_file.read_text())
-    assert deleted["id"] == json.loads(continuing_before)["continues_work_block"]
+    assert deleted["id"] == json.loads(continuing_before)["continues_work_block_id"]
     # Neither the account mode nor a pointer to another work block survives.
     assert deleted == {
-        "schema_version": 1,
+        "schema_version": 2,
         "record_type": "deleted_work_block",
         "id": paused_id,
-        "contributor": "ada-lovelace",
+        "contributor_id": "ada-lovelace",
         "deleted_at": "2026-11-16T16:00:00Z",
-        "other_work_blocks_lost_transcripts": [],
+        "other_work_block_ids_that_lost_transcripts": [],
     }
     # The record repo still reads: status and a later start are not upset by
     # a pointer to a deleted work block.
@@ -672,10 +672,10 @@ def test_deleting_a_work_block_that_continues_another_leaves_a_record_without_th
     assert delete.exit_code == 0, delete.everything_printed
     deleted_text = (eval_account.record_repo / "work-blocks" / f"{continuing_id}.json").read_text()
     assert sorted(json.loads(deleted_text)) == [
-        "contributor",
+        "contributor_id",
         "deleted_at",
         "id",
-        "other_work_blocks_lost_transcripts",
+        "other_work_block_ids_that_lost_transcripts",
         "record_type",
         "schema_version",
     ]
@@ -691,11 +691,11 @@ def test_a_deleted_work_block_record_refuses_an_account_mode_or_a_work_block_it_
     )
     values = json.loads(records.render_record(deleted))
     values["account_mode"] = "mixed"
-    values["continues_work_block"] = "20261116T080000Z-ada-lovelace-1a2b3c4d"
+    values["continues_work_block_id"] = "20261116T080000Z-ada-lovelace-1a2b3c4d"
 
     parsed = records.parse_deleted_work_block(json.dumps(values))
 
-    assert sorted(problem.field for problem in parsed.problems) == ["account_mode", "continues_work_block"]
+    assert sorted(problem.field for problem in parsed.problems) == ["account_mode", "continues_work_block_id"]
 
 
 def test_what_a_work_block_captured_is_found_the_same_way_in_both_account_modes(

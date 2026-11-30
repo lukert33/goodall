@@ -62,9 +62,12 @@ from typing import Any
 
 from goodall.local_settings import ACCOUNT_MODES
 
-# The version of the schemas in this file. A file with a higher number was
-# written by a newer goodall; one with a lower number needs migrating.
-SCHEMA_VERSION = 1
+# The version of the schemas in this file, which goodall writes. A file with
+# a higher number was written by a newer goodall and is refused; one with
+# version 1 is read and upgraded in memory (`upgrade_to_current_schema`),
+# never rewritten. Version 2 renamed every reference to another record to
+# end in `_id` or `_ids`.
+SCHEMA_VERSION = 2
 
 # The value of `record_type` in each kind of file. It makes a file
 # self-describing even when it is moved out of its folder.
@@ -139,9 +142,9 @@ class JournalEntry:
 
     schema_version: int
     id: str
-    contributor: str
+    contributor_id: str
     written_at: datetime
-    work_block: str | None
+    work_block_id: str | None
     body: str
 
 
@@ -158,11 +161,11 @@ class Intervention:
 
     schema_version: int
     id: str
-    contributor: str
+    contributor_id: str
     occurred_at: datetime
     written_at: datetime
-    work_block: str | None
-    claude_session: str | None
+    work_block_id: str | None
+    claude_session_id: str | None
     category: str
     decision: str
     interrupted: str | None
@@ -190,7 +193,7 @@ class WorkBlockRecord:
     """A logged stretch of one contributor's work on one workstream.
 
     `ended_at` and `end_state` are both None while the work block is still
-    running, and both set once it has ended. `claude_sessions` holds the
+    running, and both set once it has ended. `claude_session_ids` holds the
     Claude Code session ids of the Claude sessions that fell inside it. It is
     a tuple, not a list, so a record cannot be changed after it is built.
     `telemetry` is one of TELEMETRY_STATES once the work block has ended, or
@@ -201,7 +204,7 @@ class WorkBlockRecord:
     machine facts, so an analyst can tell a work block recorded in an eval
     account from one recorded in an account also used for other things. It
     is None only in records written before account modes existed.
-    `continues_work_block` is the id of the work block this one continues:
+    `continues_work_block_id` is the id of the work block this one continues:
     the one that was paused when this one started (`goodall pause`,
     ADR 0021). None for a work block that continues none, which is most of
     them.
@@ -209,23 +212,23 @@ class WorkBlockRecord:
 
     schema_version: int
     id: str
-    contributor: str
+    contributor_id: str
     workstream: str
     started_at: datetime
     ended_at: datetime | None
     end_state: str | None
     machine: MachineFacts
-    claude_sessions: tuple[str, ...]
+    claude_session_ids: tuple[str, ...]
     telemetry: str | None = None
     account_mode: str | None = None
-    continues_work_block: str | None = None
+    continues_work_block_id: str | None = None
 
 
 @dataclass(frozen=True)
 class WorkBlockFix:
     """A corrected value for one work block, recorded beside its record, which is never changed.
 
-    `work_block` is the id of the work block it fixes. Each value it can
+    `work_block_id` is the id of the work block it fixes. Each value it can
     correct is an optional field named as in the work block record, None
     when this fix leaves that value alone; at least one is set. Today the
     only one is `workstream`; another value would be another optional field,
@@ -235,9 +238,9 @@ class WorkBlockFix:
 
     schema_version: int
     id: str
-    contributor: str
+    contributor_id: str
     written_at: datetime
-    work_block: str
+    work_block_id: str
     workstream: str | None
 
 
@@ -248,20 +251,20 @@ class DeletedWorkBlock:
     It takes the work block record's place, at the same file name and with
     the same `id`, so journal entries, interventions and fixes that name the
     work block still name something, and so does a later work block that
-    names it in `continues_work_block`. Everything else the record held (its
-    times, workstream, machine facts, Claude sessions, account mode and the
-    work block it continued) is dropped, because a person asked for the
-    work block to be forgotten. `contributor` is who
-    asked. `other_work_blocks_lost_transcripts` names the other work blocks
+    names it in `continues_work_block_id`. Everything else the record held
+    (its times, workstream, machine facts, Claude sessions, account mode and
+    the work block it continued) is dropped, because a person asked for the
+    work block to be forgotten. `contributor_id` is who asked.
+    `other_work_block_ids_that_lost_transcripts` names the other work blocks
     that lost a transcript with it: a transcript is deleted whole, and one
     agent session can have records inside several work blocks.
     """
 
     schema_version: int
     id: str
-    contributor: str
+    contributor_id: str
     deleted_at: datetime
-    other_work_blocks_lost_transcripts: tuple[str, ...]
+    other_work_block_ids_that_lost_transcripts: tuple[str, ...]
 
 
 # Any one of goodall's own records.
@@ -316,33 +319,33 @@ def make_record_id(moment: datetime, contributor: str, suffix: str | None = None
 
 
 def build_journal_entry(
-    contributor: str,
+    contributor_id: str,
     written_at: datetime,
     body: str,
-    work_block: str | None = None,
+    work_block_id: str | None = None,
     suffix: str | None = None,
 ) -> JournalEntry:
     """Build a new journal entry, giving it an id from the time it was written."""
     written_at = _as_utc(written_at)
     return JournalEntry(
         schema_version=SCHEMA_VERSION,
-        id=make_record_id(written_at, contributor, suffix),
-        contributor=contributor,
+        id=make_record_id(written_at, contributor_id, suffix),
+        contributor_id=contributor_id,
         written_at=written_at,
-        work_block=work_block,
+        work_block_id=work_block_id,
         body=_tidy_body(body),
     )
 
 
 def build_intervention(
-    contributor: str,
+    contributor_id: str,
     occurred_at: datetime,
     written_at: datetime,
     category: str,
     decision: str,
     body: str,
-    work_block: str | None = None,
-    claude_session: str | None = None,
+    work_block_id: str | None = None,
+    claude_session_id: str | None = None,
     interrupted: str | None = None,
     question_outcome: str | None = None,
     suffix: str | None = None,
@@ -355,12 +358,12 @@ def build_intervention(
     occurred_at = _as_utc(occurred_at)
     return Intervention(
         schema_version=SCHEMA_VERSION,
-        id=make_record_id(occurred_at, contributor, suffix),
-        contributor=contributor,
+        id=make_record_id(occurred_at, contributor_id, suffix),
+        contributor_id=contributor_id,
         occurred_at=occurred_at,
         written_at=_as_utc(written_at),
-        work_block=work_block,
-        claude_session=claude_session,
+        work_block_id=work_block_id,
+        claude_session_id=claude_session_id,
         category=category,
         decision=decision,
         interrupted=interrupted,
@@ -370,22 +373,22 @@ def build_intervention(
 
 
 def build_work_block_record(
-    contributor: str,
+    contributor_id: str,
     workstream: str,
     started_at: datetime,
     machine: MachineFacts,
     ended_at: datetime | None = None,
     end_state: str | None = None,
-    claude_sessions: Collection[str] = (),
+    claude_session_ids: Collection[str] = (),
     suffix: str | None = None,
     telemetry: str | None = None,
     account_mode: str | None = None,
-    continues_work_block: str | None = None,
+    continues_work_block_id: str | None = None,
 ) -> WorkBlockRecord:
     """Build a work block record, giving it an id from the time it started.
 
     Leave `ended_at` and `end_state` out for a work block that is still
-    running. `continues_work_block` is the id of the paused work block this
+    running. `continues_work_block_id` is the id of the paused work block this
     one continues, when it continues one.
     """
     started_at = _as_utc(started_at)
@@ -393,24 +396,24 @@ def build_work_block_record(
         ended_at = _as_utc(ended_at)
     return WorkBlockRecord(
         schema_version=SCHEMA_VERSION,
-        id=make_record_id(started_at, contributor, suffix),
-        contributor=contributor,
+        id=make_record_id(started_at, contributor_id, suffix),
+        contributor_id=contributor_id,
         workstream=workstream,
         started_at=started_at,
         ended_at=ended_at,
         end_state=end_state,
         machine=machine,
-        claude_sessions=tuple(claude_sessions),
+        claude_session_ids=tuple(claude_session_ids),
         telemetry=telemetry,
         account_mode=account_mode,
-        continues_work_block=continues_work_block,
+        continues_work_block_id=continues_work_block_id,
     )
 
 
 def build_work_block_fix(
-    contributor: str,
+    contributor_id: str,
     written_at: datetime,
-    work_block: str,
+    work_block_id: str,
     workstream: str | None = None,
     suffix: str | None = None,
 ) -> WorkBlockFix:
@@ -422,27 +425,27 @@ def build_work_block_fix(
     written_at = _as_utc(written_at)
     return WorkBlockFix(
         schema_version=SCHEMA_VERSION,
-        id=make_record_id(written_at, contributor, suffix),
-        contributor=contributor,
+        id=make_record_id(written_at, contributor_id, suffix),
+        contributor_id=contributor_id,
         written_at=written_at,
-        work_block=work_block,
+        work_block_id=work_block_id,
         workstream=workstream,
     )
 
 
 def build_deleted_work_block(
-    work_block: str,
-    contributor: str,
+    work_block_id: str,
+    contributor_id: str,
     deleted_at: datetime,
-    other_work_blocks_lost_transcripts: Collection[str],
+    other_work_block_ids_that_lost_transcripts: Collection[str],
 ) -> DeletedWorkBlock:
     """Build the record that replaces a deleted work block's: its id is the work block's own."""
     return DeletedWorkBlock(
         schema_version=SCHEMA_VERSION,
-        id=work_block,
-        contributor=contributor,
+        id=work_block_id,
+        contributor_id=contributor_id,
         deleted_at=_as_utc(deleted_at),
-        other_work_blocks_lost_transcripts=tuple(other_work_blocks_lost_transcripts),
+        other_work_block_ids_that_lost_transcripts=tuple(other_work_block_ids_that_lost_transcripts),
     )
 
 
@@ -500,20 +503,20 @@ def _render_without_checks(record: Record) -> str:
             ("schema_version", record.schema_version),
             ("record_type", JOURNAL_ENTRY_RECORD_TYPE),
             ("id", record.id),
-            ("contributor", record.contributor),
+            ("contributor_id", record.contributor_id),
             ("written_at", record.written_at),
-            ("work_block", record.work_block),
+            ("work_block_id", record.work_block_id),
         ]
         return _render_markdown_record(header_values, record.body)
     header_values = [
         ("schema_version", record.schema_version),
         ("record_type", INTERVENTION_RECORD_TYPE),
         ("id", record.id),
-        ("contributor", record.contributor),
+        ("contributor_id", record.contributor_id),
         ("occurred_at", record.occurred_at),
         ("written_at", record.written_at),
-        ("work_block", record.work_block),
-        ("claude_session", record.claude_session),
+        ("work_block_id", record.work_block_id),
+        ("claude_session_id", record.claude_session_id),
         ("category", record.category),
         ("decision", record.decision),
         ("interrupted", record.interrupted),
@@ -527,7 +530,7 @@ def _render_work_block_record(record: WorkBlockRecord) -> str:
 
     Unlike TOML, JSON has null, so an empty optional field is written as null
     rather than left out: a reader sees every field the schema has. The
-    exceptions are `telemetry`, `account_mode` and `continues_work_block`,
+    exceptions are `telemetry`, `account_mode` and `continues_work_block_id`,
     added after records were already being written: each is left out when
     it has nothing to say, so a record without it looks exactly as before,
     and `schema_version` did not need raising.
@@ -539,7 +542,7 @@ def _render_work_block_record(record: WorkBlockRecord) -> str:
         "schema_version": record.schema_version,
         "record_type": WORK_BLOCK_RECORD_TYPE,
         "id": record.id,
-        "contributor": record.contributor,
+        "contributor_id": record.contributor_id,
         "workstream": record.workstream,
         "started_at": _format_timestamp(record.started_at),
         "ended_at": ended_at,
@@ -550,14 +553,14 @@ def _render_work_block_record(record: WorkBlockRecord) -> str:
             "goodall_version": record.machine.goodall_version,
             "claude_code_version": record.machine.claude_code_version,
         },
-        "claude_sessions": list(record.claude_sessions),
+        "claude_session_ids": list(record.claude_session_ids),
     }
     if record.telemetry is not None:
         values["telemetry"] = record.telemetry
     if record.account_mode is not None:
         values["account_mode"] = record.account_mode
-    if record.continues_work_block is not None:
-        values["continues_work_block"] = record.continues_work_block
+    if record.continues_work_block_id is not None:
+        values["continues_work_block_id"] = record.continues_work_block_id
     return json.dumps(values, indent=2, ensure_ascii=False) + "\n"
 
 
@@ -567,9 +570,9 @@ def _render_work_block_fix(record: WorkBlockFix) -> str:
         "schema_version": record.schema_version,
         "record_type": WORK_BLOCK_FIX_RECORD_TYPE,
         "id": record.id,
-        "contributor": record.contributor,
+        "contributor_id": record.contributor_id,
         "written_at": _format_timestamp(record.written_at),
-        "work_block": record.work_block,
+        "work_block_id": record.work_block_id,
         "workstream": record.workstream,
     }
     return json.dumps(values, indent=2, ensure_ascii=False) + "\n"
@@ -581,9 +584,9 @@ def _render_deleted_work_block(record: DeletedWorkBlock) -> str:
         "schema_version": record.schema_version,
         "record_type": DELETED_WORK_BLOCK_RECORD_TYPE,
         "id": record.id,
-        "contributor": record.contributor,
+        "contributor_id": record.contributor_id,
         "deleted_at": _format_timestamp(record.deleted_at),
-        "other_work_blocks_lost_transcripts": list(record.other_work_blocks_lost_transcripts),
+        "other_work_block_ids_that_lost_transcripts": list(record.other_work_block_ids_that_lost_transcripts),
     }
     return json.dumps(values, indent=2, ensure_ascii=False) + "\n"
 
@@ -625,6 +628,55 @@ def _toml_value(value: object) -> str:
 # Parsing the text of a file back into a record
 # ---------------------------------------------------------------------------
 
+# The keys schema version 1 used for references to other records, and the
+# names version 2 gives them: a reference is `<thing>_id`, a list of them
+# `<thing>_ids` (AGENTS.md, "Conventions from Rails"). No old name is used by
+# two kinds of record for different things, so one table serves all five.
+VERSION_1_KEY_NAMES = {
+    "contributor": "contributor_id",
+    "work_block": "work_block_id",
+    "continues_work_block": "continues_work_block_id",
+    "claude_sessions": "claude_session_ids",
+    "claude_session": "claude_session_id",
+    "other_work_blocks_lost_transcripts": "other_work_block_ids_that_lost_transcripts",
+}
+
+
+def upgrade_to_current_schema(values: dict[str, Any]) -> dict[str, Any]:
+    """Return a file's parsed values in the current schema's shape, so one reader serves every version.
+
+    Record files are kept for good and goodall cannot rebuild them, so a
+    file is never rewritten to a newer shape (ADR 0028): each parse calls
+    this on what it read, and the record built from the result is in the
+    current shape, with `schema_version` set to SCHEMA_VERSION, while the
+    file on disk keeps the shape it was written in. A record read this way
+    and written out again is written in the current shape: `goodall stop`
+    does that with the marker of a work block an older goodall started,
+    and the result is a new file in the record repo, not the old one changed.
+
+    Version 1 differs from version 2 only in the names of the keys in
+    VERSION_1_KEY_NAMES. Any other version is returned as it is, so
+    validation can report a version this goodall does not know. A version 1
+    file that already holds a key under its new name keeps both, and the old
+    one is then reported as unknown, rather than one silently replacing the
+    other. `values` itself is never changed.
+    """
+    schema_version = values.get("schema_version")
+    # bool is a kind of int in Python, so `true` would otherwise equal 1.
+    if isinstance(schema_version, bool) or schema_version != 1:
+        return values
+    upgraded: dict[str, Any] = {}
+    for key, value in values.items():
+        new_key = VERSION_1_KEY_NAMES.get(key)
+        if new_key is None or new_key in values:
+            upgraded[key] = value
+        else:
+            upgraded[new_key] = value
+    # The step goes from version 1 to version 2, not to whatever is current:
+    # when a version 3 arrives, its own step runs after this one (ADR 0028).
+    upgraded["schema_version"] = 2
+    return upgraded
+
 
 def parse_journal_entry(text: str) -> ParseResult[JournalEntry]:
     """Read the text of a journal entry file."""
@@ -634,23 +686,23 @@ def parse_journal_entry(text: str) -> ParseResult[JournalEntry]:
         return ParseResult(record=None, problems=problems)
     header, body = split
 
-    reader = _FieldReader(header, problems)
+    reader = _FieldReader(upgrade_to_current_schema(header), problems)
     _check_record_type(reader, JOURNAL_ENTRY_RECORD_TYPE)
     schema_version = reader.schema_version()
     record_id = reader.text("id")
-    contributor = reader.text("contributor")
+    contributor_id = reader.text("contributor_id")
     written_at = reader.timestamp("written_at")
-    work_block = reader.optional_text("work_block")
+    work_block_id = reader.optional_text("work_block_id")
     reader.report_unknown_keys()
 
-    if schema_version is None or record_id is None or contributor is None or written_at is None:
+    if schema_version is None or record_id is None or contributor_id is None or written_at is None:
         return ParseResult(record=None, problems=problems)
     entry = JournalEntry(
         schema_version=schema_version,
         id=record_id,
-        contributor=contributor,
+        contributor_id=contributor_id,
         written_at=written_at,
-        work_block=work_block,
+        work_block_id=work_block_id,
         body=body,
     )
     return ParseResult(record=entry, problems=problems)
@@ -664,36 +716,36 @@ def parse_intervention(text: str) -> ParseResult[Intervention]:
         return ParseResult(record=None, problems=problems)
     header, body = split
 
-    reader = _FieldReader(header, problems)
+    reader = _FieldReader(upgrade_to_current_schema(header), problems)
     _check_record_type(reader, INTERVENTION_RECORD_TYPE)
     schema_version = reader.schema_version()
     record_id = reader.text("id")
-    contributor = reader.text("contributor")
+    contributor_id = reader.text("contributor_id")
     occurred_at = reader.timestamp("occurred_at")
     written_at = reader.timestamp("written_at")
-    work_block = reader.optional_text("work_block")
-    claude_session = reader.optional_text("claude_session")
+    work_block_id = reader.optional_text("work_block_id")
+    claude_session_id = reader.optional_text("claude_session_id")
     category = reader.text("category")
     decision = reader.text("decision")
     interrupted = reader.optional_text("interrupted")
     question_outcome = reader.optional_text("question_outcome")
     reader.report_unknown_keys()
 
-    required_values = [schema_version, record_id, contributor, occurred_at, written_at, category, decision]
+    required_values = [schema_version, record_id, contributor_id, occurred_at, written_at, category, decision]
     if None in required_values:
         return ParseResult(record=None, problems=problems)
     # The checks above guarantee these; the asserts tell the type checker.
-    assert schema_version is not None and record_id is not None and contributor is not None
+    assert schema_version is not None and record_id is not None and contributor_id is not None
     assert occurred_at is not None and written_at is not None
     assert category is not None and decision is not None
     intervention = Intervention(
         schema_version=schema_version,
         id=record_id,
-        contributor=contributor,
+        contributor_id=contributor_id,
         occurred_at=occurred_at,
         written_at=written_at,
-        work_block=work_block,
-        claude_session=claude_session,
+        work_block_id=work_block_id,
+        claude_session_id=claude_session_id,
         category=category,
         decision=decision,
         interrupted=interrupted,
@@ -710,28 +762,28 @@ def parse_work_block_fix(text: str) -> ParseResult[WorkBlockFix]:
     if values is None:
         return ParseResult(record=None, problems=problems)
 
-    reader = _FieldReader(values, problems)
+    reader = _FieldReader(upgrade_to_current_schema(values), problems)
     _check_record_type(reader, WORK_BLOCK_FIX_RECORD_TYPE)
     schema_version = reader.schema_version()
     record_id = reader.text("id")
-    contributor = reader.text("contributor")
+    contributor_id = reader.text("contributor_id")
     written_at = reader.timestamp("written_at")
-    work_block = reader.text("work_block")
+    work_block_id = reader.text("work_block_id")
     workstream = reader.optional_text("workstream")
     reader.report_unknown_keys()
 
-    required_values = [schema_version, record_id, contributor, written_at, work_block]
+    required_values = [schema_version, record_id, contributor_id, written_at, work_block_id]
     if None in required_values:
         return ParseResult(record=None, problems=problems)
     # The checks above guarantee these; the asserts tell the type checker.
-    assert schema_version is not None and record_id is not None and contributor is not None
-    assert written_at is not None and work_block is not None
+    assert schema_version is not None and record_id is not None and contributor_id is not None
+    assert written_at is not None and work_block_id is not None
     fix = WorkBlockFix(
         schema_version=schema_version,
         id=record_id,
-        contributor=contributor,
+        contributor_id=contributor_id,
         written_at=written_at,
-        work_block=work_block,
+        work_block_id=work_block_id,
         workstream=workstream,
     )
     return ParseResult(record=fix, problems=problems)
@@ -744,26 +796,26 @@ def parse_deleted_work_block(text: str) -> ParseResult[DeletedWorkBlock]:
     if values is None:
         return ParseResult(record=None, problems=problems)
 
-    reader = _FieldReader(values, problems)
+    reader = _FieldReader(upgrade_to_current_schema(values), problems)
     _check_record_type(reader, DELETED_WORK_BLOCK_RECORD_TYPE)
     schema_version = reader.schema_version()
     record_id = reader.text("id")
-    contributor = reader.text("contributor")
+    contributor_id = reader.text("contributor_id")
     deleted_at = reader.timestamp("deleted_at")
-    other_work_blocks = reader.text_list("other_work_blocks_lost_transcripts")
+    other_work_block_ids = reader.text_list("other_work_block_ids_that_lost_transcripts")
     reader.report_unknown_keys()
 
-    if None in [schema_version, record_id, contributor, deleted_at, other_work_blocks]:
+    if None in [schema_version, record_id, contributor_id, deleted_at, other_work_block_ids]:
         return ParseResult(record=None, problems=problems)
     # The checks above guarantee these; the asserts tell the type checker.
-    assert schema_version is not None and record_id is not None and contributor is not None
-    assert deleted_at is not None and other_work_blocks is not None
+    assert schema_version is not None and record_id is not None and contributor_id is not None
+    assert deleted_at is not None and other_work_block_ids is not None
     deleted = DeletedWorkBlock(
         schema_version=schema_version,
         id=record_id,
-        contributor=contributor,
+        contributor_id=contributor_id,
         deleted_at=deleted_at,
-        other_work_blocks_lost_transcripts=tuple(other_work_blocks),
+        other_work_block_ids_that_lost_transcripts=tuple(other_work_block_ids),
     )
     return ParseResult(record=deleted, problems=problems)
 
@@ -812,42 +864,42 @@ def parse_work_block_record(text: str) -> ParseResult[WorkBlockRecord]:
     if values is None:
         return ParseResult(record=None, problems=problems)
 
-    reader = _FieldReader(values, problems)
+    reader = _FieldReader(upgrade_to_current_schema(values), problems)
     _check_record_type(reader, WORK_BLOCK_RECORD_TYPE)
     schema_version = reader.schema_version()
     record_id = reader.text("id")
-    contributor = reader.text("contributor")
+    contributor_id = reader.text("contributor_id")
     workstream = reader.text("workstream")
     started_at = reader.timestamp("started_at")
     ended_at = reader.optional_timestamp("ended_at")
     end_state = reader.optional_text("end_state")
     machine = _read_machine_facts(reader)
-    claude_sessions = reader.text_list("claude_sessions")
+    claude_session_ids = reader.text_list("claude_session_ids")
     telemetry = reader.optional_text("telemetry")
     account_mode = reader.optional_text("account_mode")
-    continues_work_block = reader.optional_text("continues_work_block")
+    continues_work_block_id = reader.optional_text("continues_work_block_id")
     reader.report_unknown_keys()
 
-    required_values = [schema_version, record_id, contributor, workstream, started_at, machine, claude_sessions]
+    required_values = [schema_version, record_id, contributor_id, workstream, started_at, machine, claude_session_ids]
     if None in required_values:
         return ParseResult(record=None, problems=problems)
     # The checks above guarantee these; the asserts tell the type checker.
-    assert schema_version is not None and record_id is not None and contributor is not None
+    assert schema_version is not None and record_id is not None and contributor_id is not None
     assert workstream is not None and started_at is not None
-    assert machine is not None and claude_sessions is not None
+    assert machine is not None and claude_session_ids is not None
     work_block = WorkBlockRecord(
         schema_version=schema_version,
         id=record_id,
-        contributor=contributor,
+        contributor_id=contributor_id,
         workstream=workstream,
         started_at=started_at,
         ended_at=ended_at,
         end_state=end_state,
         machine=machine,
-        claude_sessions=tuple(claude_sessions),
+        claude_session_ids=tuple(claude_session_ids),
         telemetry=telemetry,
         account_mode=account_mode,
-        continues_work_block=continues_work_block,
+        continues_work_block_id=continues_work_block_id,
     )
     return ParseResult(record=work_block, problems=problems)
 
@@ -1097,7 +1149,7 @@ def validate_record(
     checker = _Checker()
     checker.schema_version(record.schema_version)
     checker.record_id("id", record.id)
-    checker.identifier("contributor", record.contributor, contributor_ids, "the roster in eval.toml")
+    checker.identifier("contributor_id", record.contributor_id, contributor_ids, "the roster in eval.toml")
 
     if isinstance(record, WorkBlockRecord):
         _validate_work_block_record(checker, record, workstreams)
@@ -1105,11 +1157,11 @@ def validate_record(
         _validate_work_block_fix(checker, record, workstreams)
     elif isinstance(record, DeletedWorkBlock):
         checker.timestamp("deleted_at", record.deleted_at)
-        for other_work_block in record.other_work_blocks_lost_transcripts:
-            checker.record_id("other_work_blocks_lost_transcripts", other_work_block)
+        for other_work_block in record.other_work_block_ids_that_lost_transcripts:
+            checker.record_id("other_work_block_ids_that_lost_transcripts", other_work_block)
     elif isinstance(record, JournalEntry):
         checker.timestamp("written_at", record.written_at)
-        checker.optional_record_id("work_block", record.work_block)
+        checker.optional_record_id("work_block_id", record.work_block_id)
         checker.body(record.body)
     else:
         _validate_intervention(checker, record, intervention_categories)
@@ -1150,8 +1202,8 @@ def _validate_work_block_record(
     checker.required_text("machine.goodall_version", machine.goodall_version)
     if machine.claude_code_version is not None:
         checker.required_text("machine.claude_code_version", machine.claude_code_version)
-    for claude_session in record.claude_sessions:
-        checker.claude_session("claude_sessions", claude_session)
+    for claude_session in record.claude_session_ids:
+        checker.claude_session("claude_session_ids", claude_session)
     if record.telemetry is not None and record.telemetry not in TELEMETRY_STATES:
         checker.add(
             "telemetry",
@@ -1163,18 +1215,18 @@ def _validate_work_block_record(
             "account_mode must be dedicated or mixed, or left out in a record written before goodall recorded it; "
             "correct it.",
         )
-    checker.optional_record_id("continues_work_block", record.continues_work_block)
-    if record.continues_work_block == record.id:
+    checker.optional_record_id("continues_work_block_id", record.continues_work_block_id)
+    if record.continues_work_block_id == record.id:
         checker.add(
-            "continues_work_block",
-            "continues_work_block names this work block itself; it must name the earlier, paused work block, or be "
+            "continues_work_block_id",
+            "continues_work_block_id names this work block itself; it must name the earlier, paused work block, or be "
             "left out.",
         )
 
 
 def _validate_work_block_fix(checker: "_Checker", record: WorkBlockFix, workstreams: Collection[str] | None) -> None:
     checker.timestamp("written_at", record.written_at)
-    checker.record_id("work_block", record.work_block)
+    checker.record_id("work_block_id", record.work_block_id)
     if record.workstream is None:
         checker.add("workstream", "A work block fix must give at least one corrected value; add workstream.")
     elif record.workstream == UNKNOWN_WORKSTREAM:
@@ -1194,9 +1246,9 @@ def _validate_intervention(
     written_at_valid = checker.timestamp("written_at", record.written_at)
     if occurred_at_valid and written_at_valid and record.written_at < record.occurred_at:
         checker.add("written_at", "written_at is before occurred_at; correct whichever time is wrong.")
-    checker.optional_record_id("work_block", record.work_block)
-    if record.claude_session is not None:
-        checker.claude_session("claude_session", record.claude_session)
+    checker.optional_record_id("work_block_id", record.work_block_id)
+    if record.claude_session_id is not None:
+        checker.claude_session("claude_session_id", record.claude_session_id)
     checker.identifier("category", record.category, intervention_categories, "the intervention_categories in eval.toml")
     checker.one_of("decision", record.decision, DECISIONS)
     if record.interrupted is not None:
@@ -1344,11 +1396,11 @@ def effective_workstreams(
         workstreams[work_block.id] = work_block.workstream
     latest_fix_by_work_block: dict[str, WorkBlockFix] = {}
     for fix in work_block_fixes:
-        if fix.workstream is None or fix.work_block not in workstreams:
+        if fix.workstream is None or fix.work_block_id not in workstreams:
             continue
-        latest = latest_fix_by_work_block.get(fix.work_block)
+        latest = latest_fix_by_work_block.get(fix.work_block_id)
         if latest is None or (fix.written_at, fix.id) > (latest.written_at, latest.id):
-            latest_fix_by_work_block[fix.work_block] = fix
+            latest_fix_by_work_block[fix.work_block_id] = fix
     for work_block_id, fix in latest_fix_by_work_block.items():
         assert fix.workstream is not None
         workstreams[work_block_id] = fix.workstream

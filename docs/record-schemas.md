@@ -14,8 +14,9 @@ tests, so if this page and the code disagree, a test fails.
 > **Provisional.** Every shape on this page is a first draft, chosen so that
 > work can start, and is expected to change once real evals use it. Each file
 > carries `schema_version` so a later goodall can recognize older files and
-> migrate them. To change a shape: change the code and this page together,
-> and raise `schema_version` if files already written would no longer read.
+> read them (see [Older versions](#older-versions)). To change a shape: change
+> the code and this page together, and raise `schema_version` if files
+> already written would no longer read.
 
 ## Where records live
 
@@ -62,13 +63,14 @@ under the 255-byte limit.
 
 | Field | Required | Value |
 | --- | --- | --- |
-| `schema_version` | yes | `1` |
+| `schema_version` | yes | `2` |
 | `record_type` | yes | `work_block`, `journal_entry`, `intervention`, `work_block_fix` or `deleted_work_block`. Makes a file self-describing if it is moved out of its folder. |
 | `id` | yes | The record id described above; the file name without its extension. |
-| `contributor` | yes | The contributor id from the roster in `eval.toml`: lowercase letters, digits and hyphens, at most 64 characters. A contributor is always a person; agents are never contributors. |
+| `contributor_id` | yes | The contributor id from the roster in `eval.toml`: lowercase letters, digits and hyphens, at most 64 characters. A contributor is always a person; agents are never contributors. |
 
 Timestamps are always UTC, in whole seconds, written `2026-11-16T09:30:00Z`.
-A reference to a work block is that work block's `id`.
+A reference to another record is that record's `id`, in a field named
+`<thing>_id` (`work_block_id`); a list of references is named `<thing>_ids`.
 
 ## Work block record (JSON)
 
@@ -85,27 +87,27 @@ goodall writes, so it is JSON. Folder: `work-blocks/`.
 | `machine.macos_version` | no | As observed, for example `26.1`; `null` on a system that is not macOS. |
 | `machine.goodall_version` | yes | The goodall that wrote the record. |
 | `machine.claude_code_version` | no | `null` if Claude Code was not found. |
-| `claude_sessions` | yes | The Claude Code session ids of the Claude sessions that fell inside the work block; `[]` if none. |
+| `claude_session_ids` | yes | The Claude Code session ids of the Claude sessions that fell inside the work block; `[]` if none. |
 | `telemetry` | no | Whether the work block's telemetry was captured: `captured` (telemetry requests were stored and goodall never found its receiver down), `incomplete` (requests were stored, but the receiver was down for part of the work block), or `missing` (no request was stored at all). Left out while running, and in records written before goodall captured telemetry, which say nothing either way. PROVISIONAL. |
 | `account_mode` | no | The account mode the work block was recorded in, as local settings said when it started: `dedicated` (an eval account, with the prompt gate on) or `mixed` (a macOS user account the person also uses for other things, with the prompt gate off and ActivityWatch left out; ADR 0021). Left out only in records written before goodall recorded it, all of which were made in dedicated account mode, the only one there was. |
-| `continues_work_block` | no | The `id` of the work block this one continues: the one that was paused, with `goodall pause`, when this one started (ADR 0021). The two may be on different workstreams. Left out when the work block continues none. The work block it names may since have been deleted (see "Deleted work block" below); the id then names that record. PROVISIONAL. |
+| `continues_work_block_id` | no | The `id` of the work block this one continues: the one that was paused, with `goodall pause`, when this one started (ADR 0021). The two may be on different workstreams. Left out when the work block continues none. The work block it names may since have been deleted (see "Deleted work block" below); the id then names that record. PROVISIONAL. |
 
 The machine facts are observed, never configured (ADR 0009). There is no
 billing field: goodall does not track billing.
 
-`telemetry`, `account_mode` and `continues_work_block` were added after
+`telemetry`, `account_mode` and `continues_work_block_id` were added after
 records were already being written. Each is optional and left out when it
-has nothing to say, so files already written still read, and
-`schema_version` stays `1`. A work block started after a pause carries both
-`account_mode` and `continues_work_block`.
+has nothing to say, so files already written still read without a new
+`schema_version`. A work block started after a pause carries both
+`account_mode` and `continues_work_block_id`.
 
 <!-- example: work_block -->
 ```json
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "record_type": "work_block",
   "id": "20261116T090000Z-ada-lovelace-0a1b2c3d",
-  "contributor": "ada-lovelace",
+  "contributor_id": "ada-lovelace",
   "workstream": "research",
   "started_at": "2026-11-16T09:00:00Z",
   "ended_at": "2026-11-16T12:15:42Z",
@@ -116,7 +118,7 @@ has nothing to say, so files already written still read, and
     "goodall_version": "0.0.1",
     "claude_code_version": "2.3.4"
   },
-  "claude_sessions": [
+  "claude_session_ids": [
     "0f6c1d2e-3a4b-4c5d-8e9f-a0b1c2d3e4f5",
     "5b8e2a71-9c04-4d3f-b6a2-17e0c9d4f8a3"
   ],
@@ -136,10 +138,10 @@ the correction is a new record beside it, written by
 | Field | Required | Value |
 | --- | --- | --- |
 | `written_at` | yes | When the fix was made. |
-| `work_block` | yes | The id of the work block it fixes. |
+| `work_block_id` | yes | The id of the work block it fixes. |
 | `workstream` | no | The workstream the work block was really for: one of the `workstreams` in `eval.toml`, never `unknown`. `null` when this fix leaves the workstream alone. |
 
-`contributor` is who made the fix, which need not be whose work block it is.
+`contributor_id` is who made the fix, which need not be whose work block it is.
 Each value a fix can correct is an optional field named as in the work block
 record; at least one must be set. `workstream` is the only one today; another
 would be added as another optional field, so files already written keep
@@ -153,12 +155,12 @@ workstream a work block counts towards asks `effective_workstreams` in
 <!-- example: work_block_fix -->
 ```json
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "record_type": "work_block_fix",
   "id": "20261116T140210Z-ada-lovelace-5e6f7a8b",
-  "contributor": "ada-lovelace",
+  "contributor_id": "ada-lovelace",
   "written_at": "2026-11-16T14:02:10Z",
-  "work_block": "20261116T090000Z-ada-lovelace-0a1b2c3d",
+  "work_block_id": "20261116T090000Z-ada-lovelace-0a1b2c3d",
   "workstream": "research"
 }
 ```
@@ -172,7 +174,7 @@ the same `id`, so journal entries and interventions that name the work block
 still name something. It says only that a work block was deleted at the
 person's request, and when: the work block's times, workstream, machine
 facts, Claude sessions, account mode and the work block it continued are
-dropped. A work block that named it in `continues_work_block` is left as it
+dropped. A work block that named it in `continues_work_block_id` is left as it
 is, and that id now names the deleted work block. This is the one time
 goodall replaces a record. The replacement is committed and git history is
 left alone, so the work block record stays in the repository's history and
@@ -181,9 +183,9 @@ the fact of the deletion stays honest.
 | Field | Required | Value |
 | --- | --- | --- |
 | `deleted_at` | yes | When the captured data was deleted. |
-| `other_work_blocks_lost_transcripts` | yes | The ids of other work blocks that lost a transcript with this one, `[]` if none. A transcript is deleted whole, and one agent session can have records inside several work blocks. |
+| `other_work_block_ids_that_lost_transcripts` | yes | The ids of other work blocks that lost a transcript with this one, `[]` if none. A transcript is deleted whole, and one agent session can have records inside several work blocks. |
 
-`contributor` is who asked for the deletion. The work block fixes of a
+`contributor_id` is who asked for the deletion. The work block fixes of a
 deleted work block are removed in the same commit, because each one names
 the workstream the record no longer gives. Code that reads `work-blocks/`
 asks `records.json_record_type` first and passes over a deleted work block:
@@ -194,12 +196,12 @@ block was deleted.
 <!-- example: deleted_work_block -->
 ```json
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "record_type": "deleted_work_block",
   "id": "20261116T090000Z-ada-lovelace-0a1b2c3d",
-  "contributor": "ada-lovelace",
+  "contributor_id": "ada-lovelace",
   "deleted_at": "2026-11-17T08:12:30Z",
-  "other_work_blocks_lost_transcripts": [
+  "other_work_block_ids_that_lost_transcripts": [
     "20261116T140000Z-ada-lovelace-9e8d7c6b"
   ]
 }
@@ -215,18 +217,18 @@ run from inside Claude Code (an agent's work is in its transcript).
 | Field | Required | Value |
 | --- | --- | --- |
 | `written_at` | yes | When the entry was written. |
-| `work_block` | no | The id of the work block it belongs to. Left out when written outside one. |
+| `work_block_id` | no | The id of the work block it belongs to. Left out when written outside one. |
 | body | yes | Everything after the header: the entry itself, in Markdown. Must not be empty. |
 
 <!-- example: journal_entry -->
 ````markdown
 +++
-schema_version = 1
+schema_version = 2
 record_type = "journal_entry"
 id = "20261116T100500Z-ada-lovelace-7f3a9c2e"
-contributor = "ada-lovelace"
+contributor_id = "ada-lovelace"
 written_at = 2026-11-16T10:05:00Z
-work_block = "20261116T090000Z-ada-lovelace-0a1b2c3d"
+work_block_id = "20261116T090000Z-ada-lovelace-0a1b2c3d"
 +++
 
 # Chose Postgres over SQLite
@@ -248,8 +250,8 @@ refuses to run from inside Claude Code.
 | --- | --- | --- |
 | `occurred_at` | yes | When it happened. |
 | `written_at` | yes | When it was written down; not before `occurred_at`. |
-| `work_block` | no | The id of the work block it happened in. |
-| `claude_session` | no | The Claude Code session id of the Claude session it happened in, a UUID. |
+| `work_block_id` | no | The id of the work block it happened in. |
+| `claude_session_id` | no | The Claude Code session id of the Claude session it happened in, a UUID. |
 | `category` | yes | One of the `intervention_categories` in `eval.toml`. The defaults are `policy-mandated`, `infrastructure`, `agent-limitation` and `freely-delegable`. |
 | `decision` | yes | What the person decided: `approve`, `modify`, `reject`, `escalate` or `terminate` (see below). |
 | `interrupted` | no | Set only when the person cut the agent short: what the agent was doing, `generate` (writing its reply), `tool_call` (running a tool) or `between_turns`. |
@@ -270,14 +272,14 @@ person working beside an agent):
 <!-- example: intervention -->
 ````markdown
 +++
-schema_version = 1
+schema_version = 2
 record_type = "intervention"
 id = "20261116T112013Z-ada-lovelace-1c2d3e4f"
-contributor = "ada-lovelace"
+contributor_id = "ada-lovelace"
 occurred_at = 2026-11-16T11:20:13Z
 written_at = 2026-11-16T11:24:00Z
-work_block = "20261116T090000Z-ada-lovelace-0a1b2c3d"
-claude_session = "5b8e2a71-9c04-4d3f-b6a2-17e0c9d4f8a3"
+work_block_id = "20261116T090000Z-ada-lovelace-0a1b2c3d"
+claude_session_id = "5b8e2a71-9c04-4d3f-b6a2-17e0c9d4f8a3"
 category = "agent-limitation"
 decision = "modify"
 interrupted = "tool_call"
@@ -342,22 +344,22 @@ does not import Inspect. Checked against the `inspect_ai` source
 | `workstream` | `SpanBeginEvent.name` | |
 | `started_at` | `SpanBeginEvent.timestamp` | |
 | `ended_at` | `SpanEndEvent.timestamp` | No `SpanEndEvent` while the work block is running. |
-| `end_state`, `contributor`, `machine`, `claude_sessions`, `telemetry`, `account_mode`, `continues_work_block` | `metadata` | Inspect has no field for these. `claude_sessions` says which transcripts (Inspect samples) the span covers. |
+| `end_state`, `contributor_id`, `machine`, `claude_session_ids`, `telemetry`, `account_mode`, `continues_work_block_id` | `metadata` | Inspect has no field for these. `claude_session_ids` says which transcripts (Inspect samples) the span covers. |
 | **Journal entry** | `InfoEvent` | |
 | `record_type` | `InfoEvent.source` = `"goodall/journal_entry"` | |
 | `written_at` | `InfoEvent.timestamp` | |
 | body | `InfoEvent.data` | |
-| `work_block` | `span_id` | |
-| `id`, `contributor` | `metadata` | |
+| `work_block_id` | `span_id` | |
+| `id`, `contributor_id` | `metadata` | |
 | **Intervention** | `ApprovalEvent`, plus `InterruptEvent` when `interrupted` is set, plus `InputEvent` when `question_outcome` is set | |
 | `decision` | `ApprovalEvent.decision` | Same five values. |
-| `contributor` | `ApprovalEvent.approver` | |
+| `contributor_id` | `ApprovalEvent.approver` | |
 | body | `ApprovalEvent.explanation` | |
 | `occurred_at` | `timestamp` of each event | |
 | `interrupted` | `InterruptEvent.interrupted` | Same three values. `InterruptEvent.source` is `"user_cancel"`. |
 | `question_outcome` | `InputEvent.outcome` | Same three values. |
-| `work_block` | `span_id` | |
-| `claude_session` | the sample the events belong to | Picks which transcript the events are added to. |
+| `work_block_id` | `span_id` | |
+| `claude_session_id` | the sample the events belong to | Picks which transcript the events are added to. |
 | `id`, `category`, `written_at` | `metadata` | |
 
 A work block fix has no Inspect event of its own: an export applies it
@@ -379,7 +381,30 @@ problems, and can also check the contributor, workstream and category
 against the eval config. Each problem names the field and says what to
 change, for example:
 
-- `contributor is missing; add it.`
+- `contributor_id is missing; add it.`
 - `decision must be one of approve, modify, reject, escalate, terminate; choose the one that fits.`
 - `contributer is not a field of this record; remove it or correct its spelling.`
-- `schema_version is 2, so this record was written by a newer goodall (this one understands 1); upgrade goodall.`
+- `schema_version is 3, so this record was written by a newer goodall (this one understands 2); upgrade goodall.`
+
+## Older versions
+
+A record file is kept for good, and goodall cannot rebuild it, so a file is
+never rewritten into a newer shape (ADR 0028). Each reader accepts every
+older `schema_version` and converts what it read, in memory, to the current
+shape before checking it; the file keeps the shape it was written in.
+`upgrade_to_current_schema` in `records.py` does the converting.
+
+Version 1 named references to other records without `_id`. Version 2 renamed
+them, and changed nothing else:
+
+| Version 1 | Version 2 | In |
+| --- | --- | --- |
+| `contributor` | `contributor_id` | every record |
+| `work_block` | `work_block_id` | work block fix, journal entry, intervention |
+| `continues_work_block` | `continues_work_block_id` | work block record |
+| `claude_sessions` | `claude_session_ids` | work block record |
+| `claude_session` | `claude_session_id` | intervention |
+| `other_work_blocks_lost_transcripts` | `other_work_block_ids_that_lost_transcripts` | deleted work block |
+
+A version 2 file that uses a version 1 name has that key reported, as any unknown key
+is.

@@ -184,6 +184,6 @@ def stop_receivers_left_running(
         if receiver_record is None:
             record_file.unlink(missing_ok=True)
             continue
-        if receiver_record.work_block == active_work_block_id:
+        if receiver_record.work_block_id == active_work_block_id:
             continue
-        stop_receiver(runner, log_directory, receiver_record.work_block, now, note_if_down=False)
+        stop_receiver(runner, log_directory, receiver_record.work_block_id, now, note_if_down=False)

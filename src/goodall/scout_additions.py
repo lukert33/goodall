@@ -73,7 +73,7 @@ from goodall.terminal import Failure
 # Raise this whenever the mapping below changes (which record becomes which
 # event, or which metadata key means what), so a database says which mapping
 # made it.
-EXPORT_RULES_VERSION = "1"
+EXPORT_RULES_VERSION = "2"
 
 # The transcript that holds goodall's records with no recorded work block.
 OUTSIDE_WORK_BLOCKS_TRANSCRIPT_ID = "goodall-outside-work-blocks"
@@ -188,7 +188,7 @@ def gather_additions(record_repo: Path, log_directory: Path, eval_name: str) -> 
 
     work_blocks_by_session: dict[str, list[records.WorkBlockRecord]] = {}
     for work_block in work_blocks.records:
-        for session_id in work_block.claude_sessions:
+        for session_id in work_block.claude_session_ids:
             work_blocks_by_session.setdefault(session_id, []).append(work_block)
 
     claude_sessions: dict[str, ClaudeSessionAdditions] = {}
@@ -213,11 +213,11 @@ def gather_additions(record_repo: Path, log_directory: Path, eval_name: str) -> 
     for work_block in sorted(work_blocks.records, key=lambda record: (record.started_at, record.id)):
         block_journal_entries = []
         for journal_entry in journal_entries.records:
-            if journal_entry.work_block == work_block.id:
+            if journal_entry.work_block_id == work_block.id:
                 block_journal_entries.append(journal_entry)
         block_interventions = []
         for intervention in interventions.records:
-            if intervention.work_block == work_block.id:
+            if intervention.work_block_id == work_block.id:
                 block_interventions.append(intervention)
         work_block_transcripts.append(
             work_block_transcript(
@@ -232,11 +232,11 @@ def gather_additions(record_repo: Path, log_directory: Path, eval_name: str) -> 
 
     outside_journal_entries = []
     for journal_entry in journal_entries.records:
-        if journal_entry.work_block not in work_block_ids:
+        if journal_entry.work_block_id not in work_block_ids:
             outside_journal_entries.append(journal_entry)
     outside_interventions = []
     for intervention in interventions.records:
-        if intervention.work_block not in work_block_ids:
+        if intervention.work_block_id not in work_block_ids:
             outside_interventions.append(intervention)
     outside = outside_work_blocks_transcript(outside_journal_entries, outside_interventions, eval_name, versions)
 
@@ -384,7 +384,7 @@ def session_additions(
 
     session_interventions = []
     for intervention in interventions:
-        if intervention.claude_session == session_id:
+        if intervention.claude_session_id == session_id:
             session_interventions.append(intervention)
     intervention_events = []
     for intervention in session_interventions:
@@ -392,18 +392,18 @@ def session_additions(
 
     work_block_ids = []
     session_workstreams: list[str] = []
-    contributors: list[str] = []
+    contributor_ids: list[str] = []
     for work_block in work_blocks:
         work_block_ids.append(work_block.id)
         add_once(session_workstreams, workstreams[work_block.id])
-        add_once(contributors, work_block.contributor)
+        add_once(contributor_ids, work_block.contributor_id)
 
     metadata: dict[str, Any] = {
         "goodall_eval": eval_name,
         "goodall_transcript_kind": "claude_code",
-        "goodall_claude_session": session_id,
+        "goodall_claude_session_id": session_id,
     }
-    metadata.update(work_block_metadata(work_block_ids, session_workstreams, contributors))
+    metadata.update(work_block_metadata(work_block_ids, session_workstreams, contributor_ids))
     metadata.update(intervention_metadata(session_interventions))
     metadata.update(
         {
@@ -427,21 +427,23 @@ def session_additions(
     )
 
 
-def work_block_metadata(work_block_ids: list[str], workstreams: list[str], contributors: list[str]) -> dict[str, Any]:
+def work_block_metadata(
+    work_block_ids: list[str], workstreams: list[str], contributor_ids: list[str]
+) -> dict[str, Any]:
     """The metadata saying which work blocks a transcript belongs to.
 
-    `goodall_work_block` is the one work block when there is exactly one, and
+    `goodall_work_block_id` is the one work block when there is exactly one, and
     None otherwise, so that the everyday filter is a plain comparison. The
     lists hold every one, for a Claude session resumed in a later work block.
     Workstream and contributor follow the same pattern.
     """
     return {
-        "goodall_work_block": only_value(work_block_ids),
-        "goodall_work_blocks": work_block_ids,
+        "goodall_work_block_id": only_value(work_block_ids),
+        "goodall_work_block_ids": work_block_ids,
         "goodall_workstream": only_value(workstreams),
         "goodall_workstreams": workstreams,
-        "goodall_contributor": only_value(contributors),
-        "goodall_contributors": contributors,
+        "goodall_contributor_id": only_value(contributor_ids),
+        "goodall_contributor_ids": contributor_ids,
     }
 
 
@@ -653,16 +655,16 @@ def work_block_transcript(
     metadata: dict[str, Any] = {
         "goodall_eval": eval_name,
         "goodall_transcript_kind": "work_block",
-        "goodall_claude_session": None,
+        "goodall_claude_session_id": None,
     }
-    metadata.update(work_block_metadata([work_block.id], [workstream], [work_block.contributor]))
+    metadata.update(work_block_metadata([work_block.id], [workstream], [work_block.contributor_id]))
     metadata.update(intervention_metadata(interventions))
     metadata.update(
         {
             "goodall_started_at": format_timestamp(work_block.started_at),
             "goodall_ended_at": format_timestamp(work_block.ended_at),
             "goodall_end_state": work_block.end_state,
-            "goodall_claude_sessions": list(work_block.claude_sessions),
+            "goodall_claude_session_ids": list(work_block.claude_session_ids),
             "goodall_journal_entries": len(journal_entries),
         }
     )
@@ -693,17 +695,17 @@ def outside_work_blocks_transcript(
         events.append(event_for_journal_entry(journal_entry))
     for intervention in interventions:
         events.append(event_for_intervention(intervention))
-    contributors: list[str] = []
+    contributor_ids: list[str] = []
     for journal_entry in journal_entries:
-        add_once(contributors, journal_entry.contributor)
+        add_once(contributor_ids, journal_entry.contributor_id)
     for intervention in interventions:
-        add_once(contributors, intervention.contributor)
+        add_once(contributor_ids, intervention.contributor_id)
     metadata: dict[str, Any] = {
         "goodall_eval": eval_name,
         "goodall_transcript_kind": "outside_work_blocks",
-        "goodall_claude_session": None,
+        "goodall_claude_session_id": None,
     }
-    metadata.update(work_block_metadata([], [], contributors))
+    metadata.update(work_block_metadata([], [], contributor_ids))
     metadata.update(intervention_metadata(interventions))
     metadata["goodall_journal_entries"] = len(journal_entries)
     metadata.update(version_metadata(versions))

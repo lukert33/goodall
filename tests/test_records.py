@@ -35,10 +35,10 @@ LATER = datetime(2026, 11, 16, 11, 45, 10, tzinfo=UTC)
 
 def test_journal_entry_survives_render_and_parse() -> None:
     entry = records.build_journal_entry(
-        contributor=ADA,
+        contributor_id=ADA,
         written_at=MORNING,
         body="Chose Postgres over SQLite.\n\nThe agent proposed it; I agreed after reading the trade-offs.",
-        work_block="20261116T090000Z-ada-lovelace-0a1b2c3d",
+        work_block_id="20261116T090000Z-ada-lovelace-0a1b2c3d",
         suffix="7f3a9c2e",
     )
 
@@ -51,14 +51,14 @@ def test_journal_entry_survives_render_and_parse() -> None:
 
 def test_intervention_survives_render_and_parse() -> None:
     intervention = records.build_intervention(
-        contributor=ADA,
+        contributor_id=ADA,
         occurred_at=MORNING,
         written_at=LATER,
         category="agent-limitation",
         decision="modify",
         body='The agent tried to "fix" the test by deleting it.\nI stopped it and rewrote the assertion.',
-        work_block="20261116T090000Z-ada-lovelace-0a1b2c3d",
-        claude_session="0f6c1d2e-3a4b-4c5d-8e9f-a0b1c2d3e4f5",
+        work_block_id="20261116T090000Z-ada-lovelace-0a1b2c3d",
+        claude_session_id="0f6c1d2e-3a4b-4c5d-8e9f-a0b1c2d3e4f5",
         interrupted="tool_call",
         question_outcome=None,
         suffix="1c2d3e4f",
@@ -73,7 +73,7 @@ def test_intervention_survives_render_and_parse() -> None:
 
 def test_work_block_record_survives_render_and_parse() -> None:
     work_block = records.build_work_block_record(
-        contributor=ADA,
+        contributor_id=ADA,
         workstream="research",
         started_at=MORNING,
         ended_at=LATER,
@@ -84,7 +84,7 @@ def test_work_block_record_survives_render_and_parse() -> None:
             goodall_version="0.0.1",
             claude_code_version="2.3.4",
         ),
-        claude_sessions=["0f6c1d2e-3a4b-4c5d-8e9f-a0b1c2d3e4f5"],
+        claude_session_ids=["0f6c1d2e-3a4b-4c5d-8e9f-a0b1c2d3e4f5"],
         suffix="0a1b2c3d",
     )
 
@@ -97,7 +97,7 @@ def test_work_block_record_survives_render_and_parse() -> None:
 
 def test_an_unfinished_work_block_has_no_end() -> None:
     work_block = records.build_work_block_record(
-        contributor=ADA,
+        contributor_id=ADA,
         workstream="research",
         started_at=MORNING,
         machine=records.MachineFacts("eval-mac-01", "26.1", "0.0.1", None),
@@ -116,7 +116,7 @@ def test_a_work_block_off_macos_has_a_null_macos_version() -> None:
     # Goodall's tests run on Linux in CI, where there is no macOS version to
     # observe; the record says so with null rather than an invented value.
     work_block = records.build_work_block_record(
-        contributor=ADA,
+        contributor_id=ADA,
         workstream="research",
         started_at=MORNING,
         machine=records.MachineFacts("ci-runner", None, "0.0.1", None),
@@ -202,10 +202,10 @@ def test_a_body_containing_the_header_fence_survives_render_and_parse() -> None:
 # ---------------------------------------------------------------------------
 
 GOOD_JOURNAL_TEXT = """+++
-schema_version = 1
+schema_version = 2
 record_type = "journal_entry"
 id = "20261116T093000Z-ada-lovelace-7f3a9c2e"
-contributor = "ada-lovelace"
+contributor_id = "ada-lovelace"
 written_at = 2026-11-16T09:30:00Z
 +++
 
@@ -233,7 +233,7 @@ def test_a_header_that_is_never_closed_is_reported() -> None:
 
 
 def test_invalid_toml_names_the_line_of_the_file() -> None:
-    text = GOOD_JOURNAL_TEXT.replace('contributor = "ada-lovelace"', "contributor = ada-lovelace")
+    text = GOOD_JOURNAL_TEXT.replace('contributor_id = "ada-lovelace"', "contributor_id = ada-lovelace")
 
     parsed = records.parse_journal_entry(text)
 
@@ -242,13 +242,13 @@ def test_invalid_toml_names_the_line_of_the_file() -> None:
 
 
 def test_a_missing_field_is_reported_by_name() -> None:
-    text = GOOD_JOURNAL_TEXT.replace('contributor = "ada-lovelace"\n', "")
+    text = GOOD_JOURNAL_TEXT.replace('contributor_id = "ada-lovelace"\n', "")
 
     parsed = records.parse_journal_entry(text)
 
     assert parsed.record is None
     problem = only_problem(parsed.problems)
-    assert problem.field == "contributor"
+    assert problem.field == "contributor_id"
     assert "add it" in problem.message
 
 
@@ -382,13 +382,13 @@ def test_a_work_block_with_an_unknown_telemetry_value_is_refused() -> None:
 
 def test_a_work_block_that_continues_a_paused_one_names_it() -> None:
     work_block = dataclasses.replace(
-        ended_work_block_with_telemetry(None), continues_work_block="20261116T080000Z-ada-lovelace-1a2b3c4d"
+        ended_work_block_with_telemetry(None), continues_work_block_id="20261116T080000Z-ada-lovelace-1a2b3c4d"
     )
 
     text = records.render_record(work_block)
     parsed = records.parse_work_block_record(text)
 
-    assert '"continues_work_block": "20261116T080000Z-ada-lovelace-1a2b3c4d"' in text
+    assert '"continues_work_block_id": "20261116T080000Z-ada-lovelace-1a2b3c4d"' in text
     assert parsed.problems == []
     assert parsed.record == work_block
 
@@ -397,7 +397,7 @@ def test_a_work_block_record_carries_both_the_account_mode_and_the_work_block_it
     work_block = dataclasses.replace(
         ended_work_block_with_telemetry("captured"),
         account_mode="mixed",
-        continues_work_block="20261116T080000Z-ada-lovelace-1a2b3c4d",
+        continues_work_block_id="20261116T080000Z-ada-lovelace-1a2b3c4d",
     )
 
     text = records.render_record(work_block)
@@ -405,38 +405,38 @@ def test_a_work_block_record_carries_both_the_account_mode_and_the_work_block_it
 
     assert records.validate_record(work_block) == []
     assert '"account_mode": "mixed"' in text
-    assert '"continues_work_block": "20261116T080000Z-ada-lovelace-1a2b3c4d"' in text
+    assert '"continues_work_block_id": "20261116T080000Z-ada-lovelace-1a2b3c4d"' in text
     assert parsed.problems == []
     assert parsed.record == work_block
 
 
 def test_a_work_block_that_continues_none_leaves_the_field_out_and_older_records_still_read() -> None:
     text = records.render_record(ended_work_block_with_telemetry(None))
-    assert "continues_work_block" not in text
+    assert "continues_work_block_id" not in text
 
     parsed = records.parse_work_block_record(text)
 
     assert parsed.problems == []
     assert parsed.record is not None
-    assert parsed.record.continues_work_block is None
+    assert parsed.record.continues_work_block_id is None
 
 
 def test_a_work_block_that_continues_something_that_is_not_a_work_block_id_is_refused() -> None:
-    work_block = dataclasses.replace(ended_work_block_with_telemetry(None), continues_work_block="the last one")
+    work_block = dataclasses.replace(ended_work_block_with_telemetry(None), continues_work_block_id="the last one")
 
     [problem] = records.validate_record(work_block)
 
-    assert problem.field == "continues_work_block"
+    assert problem.field == "continues_work_block_id"
     assert "is not a record id" in problem.message
 
 
 def test_a_work_block_cannot_continue_itself() -> None:
     work_block = ended_work_block_with_telemetry(None)
-    work_block = dataclasses.replace(work_block, continues_work_block=work_block.id)
+    work_block = dataclasses.replace(work_block, continues_work_block_id=work_block.id)
 
     [problem] = records.validate_record(work_block)
 
-    assert problem.field == "continues_work_block"
+    assert problem.field == "continues_work_block_id"
     assert "itself" in problem.message
 
 
@@ -464,7 +464,7 @@ MACHINE = records.MachineFacts("eval-mac-01", "26.1", "0.0.1", "2.3.4")
 def good_intervention(**changes: object) -> records.Intervention:
     """A valid intervention, with any fields replaced by `changes`."""
     intervention = records.build_intervention(
-        contributor=ADA,
+        contributor_id=ADA,
         occurred_at=MORNING,
         written_at=LATER,
         category="agent-limitation",
@@ -478,7 +478,7 @@ def good_intervention(**changes: object) -> records.Intervention:
 def good_work_block(**changes: object) -> records.WorkBlockRecord:
     """A valid, ended work block record, with any fields replaced by `changes`."""
     work_block = records.build_work_block_record(
-        contributor=ADA,
+        contributor_id=ADA,
         workstream="research",
         started_at=MORNING,
         machine=MACHINE,
@@ -545,20 +545,20 @@ def test_a_category_missing_from_the_eval_config_is_reported() -> None:
 
 
 def test_a_contributor_missing_from_the_roster_is_reported() -> None:
-    message = problem_with(good_intervention(contributor="alan-turing"), "contributor").message
+    message = problem_with(good_intervention(contributor_id="alan-turing"), "contributor_id").message
 
     assert "roster" in message
 
 
 def test_a_contributor_id_that_is_an_email_address_is_refused_without_echoing_it() -> None:
-    message = problem_with(good_intervention(contributor="ada@example.com"), "contributor").message
+    message = problem_with(good_intervention(contributor_id="ada@example.com"), "contributor_id").message
 
     assert "email address" in message
     assert "ada@example.com" not in message
 
 
 def test_a_contributor_id_with_capitals_or_spaces_is_reported() -> None:
-    message = problem_with(good_intervention(contributor="Ada Lovelace"), "contributor").message
+    message = problem_with(good_intervention(contributor_id="Ada Lovelace"), "contributor_id").message
 
     assert "lowercase letters, digits and hyphens" in message
 
@@ -604,7 +604,7 @@ def test_an_empty_body_is_reported() -> None:
 
 
 def test_a_claude_session_that_is_not_a_session_id_is_reported() -> None:
-    message = problem_with(good_intervention(claude_session="yesterday"), "claude_session").message
+    message = problem_with(good_intervention(claude_session_id="yesterday"), "claude_session_id").message
 
     assert "Claude Code session id" in message
 
@@ -616,7 +616,7 @@ def test_a_malformed_record_id_is_reported() -> None:
 
 
 def test_a_record_from_a_newer_goodall_is_reported() -> None:
-    record = good_intervention(schema_version=2)
+    record = good_intervention(schema_version=3)
 
     assert "newer goodall" in problem_with(record, "schema_version").message
 
@@ -640,9 +640,9 @@ def test_a_secret_looking_value_in_a_body_is_refused_without_echoing_it() -> Non
 
 def test_a_secret_looking_value_in_a_header_field_is_refused() -> None:
     fake_token = "ghp_" + "a" * 36
-    record = good_intervention(work_block=fake_token)
+    record = good_intervention(work_block_id=fake_token)
 
-    assert "secret" in problem_with(record, "work_block").message
+    assert "secret" in problem_with(record, "work_block_id").message
 
 
 def test_rendering_an_invalid_record_is_refused() -> None:
@@ -660,7 +660,7 @@ UNKNOWN_BLOCK_ID = "20261116T090000Z-ada-lovelace-0a1b2c3d"
 def good_fix(**changes: object) -> records.WorkBlockFix:
     """A valid work block fix, with any fields replaced by `changes`."""
     fix = records.build_work_block_fix(
-        contributor=ADA, written_at=LATER, work_block=UNKNOWN_BLOCK_ID, workstream="research", suffix="5e6f7a8b"
+        contributor_id=ADA, written_at=LATER, work_block_id=UNKNOWN_BLOCK_ID, workstream="research", suffix="5e6f7a8b"
     )
     return dataclasses.replace(fix, **changes)  # type: ignore[arg-type]
 
@@ -704,14 +704,14 @@ def test_a_work_block_fix_to_a_workstream_the_eval_does_not_have_is_reported() -
 
 
 def test_a_work_block_fix_must_name_its_work_block_by_id() -> None:
-    message = problem_with(good_fix(work_block="last tuesday"), "work_block").message
+    message = problem_with(good_fix(work_block_id="last tuesday"), "work_block_id").message
 
     assert "not a record id" in message
 
 
 def test_a_work_block_fix_with_a_secret_is_refused_without_repeating_it() -> None:
     secret = "sk-" + "a" * 30
-    message = problem_with(good_fix(work_block=secret), "work_block").message
+    message = problem_with(good_fix(work_block_id=secret), "work_block_id").message
 
     assert "secret" in message
     assert secret not in message
@@ -730,7 +730,7 @@ def test_the_latest_fix_of_a_work_block_wins_and_fixes_of_other_blocks_are_ignor
     unknown_block = good_work_block(id=UNKNOWN_BLOCK_ID, workstream="unknown", end_state="abnormal")
     later_fix = good_fix(written_at=datetime(2026, 11, 17, 9, 0, tzinfo=UTC), workstream="go-to-market")
     earlier_fix = good_fix(written_at=datetime(2026, 11, 16, 12, 0, tzinfo=UTC), workstream="research")
-    stray_fix = good_fix(work_block="20261101T090000Z-grace-hopper-11111111", workstream="engineering")
+    stray_fix = good_fix(work_block_id="20261101T090000Z-grace-hopper-11111111", workstream="engineering")
 
     # Given in no particular order, as files are found on disk.
     workstreams = records.effective_workstreams([unknown_block], [later_fix, stray_fix, earlier_fix])
@@ -748,10 +748,10 @@ OTHER_BLOCK_ID = "20261116T140000Z-ada-lovelace-9e8d7c6b"
 
 def test_a_deleted_work_block_keeps_its_id_and_its_file_name_and_says_only_when_it_was_deleted() -> None:
     deleted = records.build_deleted_work_block(
-        work_block=DELETED_BLOCK_ID,
-        contributor=ADA,
+        work_block_id=DELETED_BLOCK_ID,
+        contributor_id=ADA,
         deleted_at=LATER,
-        other_work_blocks_lost_transcripts=[OTHER_BLOCK_ID],
+        other_work_block_ids_that_lost_transcripts=[OTHER_BLOCK_ID],
     )
 
     assert str(records.relative_path_for(deleted)) == f"work-blocks/{DELETED_BLOCK_ID}.json"
@@ -759,10 +759,10 @@ def test_a_deleted_work_block_keeps_its_id_and_its_file_name_and_says_only_when_
     assert parsed.problems == []
     assert parsed.record == deleted
     assert sorted(json.loads(records.render_record(deleted))) == [
-        "contributor",
+        "contributor_id",
         "deleted_at",
         "id",
-        "other_work_blocks_lost_transcripts",
+        "other_work_block_ids_that_lost_transcripts",
         "record_type",
         "schema_version",
     ]
@@ -770,21 +770,194 @@ def test_a_deleted_work_block_keeps_its_id_and_its_file_name_and_says_only_when_
 
 def test_a_deleted_work_block_naming_something_that_is_not_a_work_block_id_is_invalid() -> None:
     deleted = records.build_deleted_work_block(
-        work_block=DELETED_BLOCK_ID, contributor=ADA, deleted_at=LATER, other_work_blocks_lost_transcripts=["oops"]
+        work_block_id=DELETED_BLOCK_ID,
+        contributor_id=ADA,
+        deleted_at=LATER,
+        other_work_block_ids_that_lost_transcripts=["oops"],
     )
 
     [problem] = records.validate_record(deleted)
-    assert problem.field == "other_work_blocks_lost_transcripts"
+    assert problem.field == "other_work_block_ids_that_lost_transcripts"
 
 
 def test_the_record_type_of_a_file_is_read_without_parsing_the_rest() -> None:
     deleted = records.build_deleted_work_block(
-        work_block=DELETED_BLOCK_ID, contributor=ADA, deleted_at=LATER, other_work_blocks_lost_transcripts=[]
+        work_block_id=DELETED_BLOCK_ID,
+        contributor_id=ADA,
+        deleted_at=LATER,
+        other_work_block_ids_that_lost_transcripts=[],
     )
 
     assert records.json_record_type(records.render_record(deleted)) == "deleted_work_block"
     assert records.json_record_type("not json") is None
     assert records.json_record_type("[1, 2]") is None
+
+
+# ---------------------------------------------------------------------------
+# Version 1 files, written before references were named `<thing>_id`
+# ---------------------------------------------------------------------------
+
+# One file of each kind, exactly as goodall wrote it at schema version 1.
+VERSION_1_WORK_BLOCK = """{
+  "schema_version": 1,
+  "record_type": "work_block",
+  "id": "20261116T093000Z-ada-lovelace-0a1b2c3d",
+  "contributor": "ada-lovelace",
+  "workstream": "research",
+  "started_at": "2026-11-16T09:30:00Z",
+  "ended_at": "2026-11-16T11:45:10Z",
+  "end_state": "clean",
+  "machine": {
+    "hostname": "eval-mac-01",
+    "macos_version": "26.1",
+    "goodall_version": "0.0.1",
+    "claude_code_version": "2.3.4"
+  },
+  "claude_sessions": [
+    "0f6c1d2e-3a4b-4c5d-8e9f-a0b1c2d3e4f5"
+  ],
+  "account_mode": "dedicated",
+  "continues_work_block": "20261116T080000Z-ada-lovelace-1a2b3c4d"
+}
+"""
+
+VERSION_1_WORK_BLOCK_FIX = """{
+  "schema_version": 1,
+  "record_type": "work_block_fix",
+  "id": "20261116T114510Z-ada-lovelace-5e6f7a8b",
+  "contributor": "ada-lovelace",
+  "written_at": "2026-11-16T11:45:10Z",
+  "work_block": "20261116T090000Z-ada-lovelace-0a1b2c3d",
+  "workstream": "research"
+}
+"""
+
+VERSION_1_DELETED_WORK_BLOCK = """{
+  "schema_version": 1,
+  "record_type": "deleted_work_block",
+  "id": "20261116T090000Z-ada-lovelace-0a1b2c3d",
+  "contributor": "ada-lovelace",
+  "deleted_at": "2026-11-16T11:45:10Z",
+  "other_work_blocks_lost_transcripts": [
+    "20261116T140000Z-ada-lovelace-9e8d7c6b"
+  ]
+}
+"""
+
+VERSION_1_JOURNAL_ENTRY = """+++
+schema_version = 1
+record_type = "journal_entry"
+id = "20261116T093000Z-ada-lovelace-7f3a9c2e"
+contributor = "ada-lovelace"
+written_at = 2026-11-16T09:30:00Z
+work_block = "20261116T090000Z-ada-lovelace-0a1b2c3d"
++++
+
+Chose Postgres over SQLite.
+"""
+
+VERSION_1_INTERVENTION = """+++
+schema_version = 1
+record_type = "intervention"
+id = "20261116T093000Z-ada-lovelace-1c2d3e4f"
+contributor = "ada-lovelace"
+occurred_at = 2026-11-16T09:30:00Z
+written_at = 2026-11-16T11:45:10Z
+work_block = "20261116T090000Z-ada-lovelace-0a1b2c3d"
+claude_session = "0f6c1d2e-3a4b-4c5d-8e9f-a0b1c2d3e4f5"
+category = "agent-limitation"
+decision = "modify"
+interrupted = "tool_call"
++++
+
+I rewrote the assertion.
+"""
+
+
+def test_a_version_1_work_block_record_reads_in_the_current_shape() -> None:
+    parsed = records.parse_work_block_record(VERSION_1_WORK_BLOCK)
+
+    assert parsed.problems == []
+    assert parsed.record == records.WorkBlockRecord(
+        schema_version=records.SCHEMA_VERSION,
+        id="20261116T093000Z-ada-lovelace-0a1b2c3d",
+        contributor_id=ADA,
+        workstream="research",
+        started_at=MORNING,
+        ended_at=LATER,
+        end_state="clean",
+        machine=MACHINE,
+        claude_session_ids=("0f6c1d2e-3a4b-4c5d-8e9f-a0b1c2d3e4f5",),
+        account_mode="dedicated",
+        continues_work_block_id="20261116T080000Z-ada-lovelace-1a2b3c4d",
+    )
+    assert records.validate_record(parsed.record, contributor_ids=ROSTER, workstreams=WORKSTREAMS) == []
+
+
+def test_a_version_1_work_block_fix_reads_in_the_current_shape() -> None:
+    parsed = records.parse_work_block_fix(VERSION_1_WORK_BLOCK_FIX)
+
+    assert parsed.problems == []
+    assert parsed.record == good_fix()
+    assert records.validate_record(parsed.record, contributor_ids=ROSTER, workstreams=WORKSTREAMS) == []
+
+
+def test_a_version_1_deleted_work_block_reads_in_the_current_shape() -> None:
+    parsed = records.parse_deleted_work_block(VERSION_1_DELETED_WORK_BLOCK)
+
+    assert parsed.problems == []
+    assert parsed.record == records.build_deleted_work_block(
+        work_block_id=DELETED_BLOCK_ID,
+        contributor_id=ADA,
+        deleted_at=LATER,
+        other_work_block_ids_that_lost_transcripts=[OTHER_BLOCK_ID],
+    )
+    assert records.validate_record(parsed.record, contributor_ids=ROSTER) == []
+
+
+def test_a_version_1_journal_entry_reads_in_the_current_shape() -> None:
+    parsed = records.parse_journal_entry(VERSION_1_JOURNAL_ENTRY)
+
+    assert parsed.problems == []
+    assert parsed.record == records.build_journal_entry(
+        contributor_id=ADA,
+        written_at=MORNING,
+        body="Chose Postgres over SQLite.",
+        work_block_id="20261116T090000Z-ada-lovelace-0a1b2c3d",
+        suffix="7f3a9c2e",
+    )
+    assert records.validate_record(parsed.record, contributor_ids=ROSTER) == []
+
+
+def test_a_version_1_intervention_reads_in_the_current_shape() -> None:
+    parsed = records.parse_intervention(VERSION_1_INTERVENTION)
+
+    assert parsed.problems == []
+    assert parsed.record == good_intervention(
+        work_block_id="20261116T090000Z-ada-lovelace-0a1b2c3d",
+        claude_session_id="0f6c1d2e-3a4b-4c5d-8e9f-a0b1c2d3e4f5",
+        interrupted="tool_call",
+    )
+    assert records.validate_record(parsed.record, contributor_ids=ROSTER) == []
+
+
+def test_a_version_2_file_that_uses_a_version_1_name_is_reported() -> None:
+    # Only a version 1 file is upgraded; a current file must use today's names.
+    text = VERSION_1_JOURNAL_ENTRY.replace("schema_version = 1", "schema_version = 2")
+
+    parsed = records.parse_journal_entry(text)
+
+    assert sorted(problem.field for problem in parsed.problems) == ["contributor", "contributor_id", "work_block"]
+
+
+@pytest.mark.parametrize("schema_version", [0, 3])
+def test_a_file_of_a_schema_version_goodall_does_not_know_is_reported(schema_version: int) -> None:
+    text = records.render_record(good_fix()).replace('"schema_version": 2', f'"schema_version": {schema_version}')
+
+    parsed = records.parse_work_block_fix(text)
+
+    assert parsed.record is not None
+    assert [problem.field for problem in records.validate_record(parsed.record)] == ["schema_version"]
 
 
 # ---------------------------------------------------------------------------

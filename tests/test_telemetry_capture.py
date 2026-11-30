@@ -6,6 +6,7 @@ by one: what counts as a receiver listening, what a damaged receiver record
 reads as, and what a work block record says about telemetry in each case.
 """
 
+import json
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -60,9 +61,27 @@ def test_a_receiver_record_that_is_not_one_reads_as_none(tmp_path: Path) -> None
     record_file = telemetry_capture.TelemetryFiles(tmp_path, WORK_BLOCK_ID).receiver_record
     assert telemetry_capture.read_receiver_record(record_file) is not None
 
-    record_file.write_text('{"work_block": "x", "port": 4318}')
+    record_file.write_text('{"work_block_id": "x", "port": 4318}')
 
     assert telemetry_capture.read_receiver_record(record_file) is None
+
+
+def test_a_receiver_record_names_its_work_block_by_id_and_one_an_older_goodall_saved_still_reads(
+    tmp_path: Path,
+) -> None:
+    save_a_receiver_record(tmp_path)
+    record_file = telemetry_capture.TelemetryFiles(tmp_path, WORK_BLOCK_ID).receiver_record
+    assert json.loads(record_file.read_text())["work_block_id"] == WORK_BLOCK_ID
+
+    # A receiver started by an older goodall may still be running after an
+    # upgrade; its record must still be found, so the receiver can be stopped.
+    record_file.write_text(
+        f'{{"work_block": "{WORK_BLOCK_ID}", "port": 4318, "started_at": "2026-11-16T09:30:00Z", "program": {{}}}}'
+    )
+
+    assert telemetry_capture.read_receiver_record(record_file) == telemetry_capture.ReceiverRecord(
+        WORK_BLOCK_ID, 4318, MORNING, {}
+    )
 
 
 def test_what_a_work_block_record_says_about_telemetry(tmp_path: Path) -> None:

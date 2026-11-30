@@ -113,10 +113,10 @@ def add_journal_entry(terminal: Terminal, runner: Runner, request: EntryRequest)
         return stopped(record_type, exit_codes.ERROR, eval_reading)
     now = datetime.now(UTC)
     entry = records.build_journal_entry(
-        contributor=eval_reading.contributor.id,
+        contributor_id=eval_reading.contributor.id,
         written_at=now,
         body=text,
-        work_block=current_work_block_id(eval_reading, now),
+        work_block_id=current_work_block_id(eval_reading, now),
     )
     return check_and_write(runner, eval_reading, entry, facts=[])
 
@@ -206,14 +206,14 @@ def add_intervention(
     # The checks above guarantee these; the assert tells the type checker.
     assert details.category is not None and details.decision is not None
     intervention = records.build_intervention(
-        contributor=eval_reading.contributor.id,
+        contributor_id=eval_reading.contributor.id,
         occurred_at=occurred_at,
         written_at=now,
         category=details.category,
         decision=details.decision,
         body=text,
-        work_block=current_work_block_id(eval_reading, occurred_at),
-        claude_session=details.claude_session,
+        work_block_id=current_work_block_id(eval_reading, occurred_at),
+        claude_session_id=details.claude_session,
         interrupted=details.interrupted,
     )
     facts = [("Category", details.category), ("Decision", details.decision)]
