@@ -1,4 +1,4 @@
-# The `document_fidelity` layer: rules version 2
+# The `document_fidelity` layer: rules version 3
 
 `document_fidelity` is goodall's first analysis layer (ADR 0026,
 `docs/analysis-layers.md`). It adapts DELEGATE-52 (`docs/related-work.md`,
@@ -10,13 +10,18 @@ joins each to the person's instruction before it, the tool's result, and the
 copy of the file Claude Code kept before it. Version 2 adds the replay
 check: it applies each file's edits to that copy and compares the result
 with the copy Claude Code kept next, which shows when something other than
-the agent's edit tools changed the file. Following whether an edit's text
-survives later work is for later rules.
+the agent's edit tools changed the file. Version 3 adds the outcome: it
+follows the lines each edit wrote and removed into the file's later copies,
+and reports how many survive, how many were reworked and how many removed
+lines came back (rule 5).
 
 It is **factual**: two analysts with different theories of good oversight would
 both accept that an edit happened, which prompt came before it, which backup
-holds the file before it, and whether the edits alone turn one backup into
-the next. Every run deletes and rebuilds it.
+holds the file before it, whether the edits alone turn one backup into the
+next, and which of an edit's lines a later backup still holds. It says
+**rework**, never "mistake" (`GLOSSARY.md`, ADR 0018): that a line changed
+later is a fact; whether the change fixed something is a judgment. Every run
+deletes and rebuilds it.
 
 ```
 goodall analyze document_fidelity
@@ -34,6 +39,22 @@ log directory. `--json` reports these counts, each a number of edits:
 | `with_after_state` | Whose next backup is in the log directory (rule 4) |
 | `replay_matches`, `replay_differs`, `replay_not_replayable`, `replay_no_after_state` | With each `replay_outcome` (rule 4) |
 | `changed_outside_agent` | Whose file changed outside the agent's edit tools (rule 4) |
+| `with_later_versions` | With at least one later version (rule 5) |
+| `lines_basis_replay`, `lines_basis_replay_and_after_backup`, `lines_basis_backups_and_edit_input`, `lines_basis_not_measured` | With each `lines_basis` (rule 5) |
+| `large_rework` | Whose rework is large (rule 5) |
+| `changed_later_by_outside_agent`, `changed_later_by_agent_after_human_prompt`, `changed_later_by_agent_unprompted`, `changed_later_by_unknown` | With each `changed_later_by` (rule 5) |
+
+And these, each a number of lines, summed over the edits that were measured
+and have at least one later version, so that any two can be divided:
+
+| count | lines |
+|---|---|
+| `lines_written`, `lines_surviving`, `lines_reworked` | The edits wrote; of those, still unchanged in the latest version; of those, changed or removed by a later version |
+| `lines_removed`, `lines_restored` | The edits removed; of those, put back by a later version |
+| `lines_reworked_in_large_rework` | Reworked lines that came from large-rework edits. Divided by `lines_reworked`, it is the share of all rework that came in large drops, the question DELEGATE-52 asks |
+
+The share is left to the reader to divide because every count is a whole
+number, so the shape of `--json` stays the same when there is no rework.
 
 The code is `src/goodall/analysis_layers/document_fidelity/`. Change a rule,
 its function, this page and `RULES_VERSION` together.
@@ -51,7 +72,8 @@ Raw records are opened read-only, and the path is used only to compute
 
 ## Rules
 
-Each edit is joined to three things, and then replayed (rule 4).
+Each edit is joined to three things, then replayed (rule 4), then followed
+into the file's later versions (rule 5).
 
 1. **Its instruction.** The last entry before it in the same transcript, by
    line number, whose actor is `human` and whose kind is `typed_prompt` or
@@ -129,6 +151,93 @@ Each edit is joined to three things, and then replayed (rule 4).
 
    Every edit in a group gets the same replay columns, because the backups
    hold the file only at the group's two ends.
+5. **Its outcome.** What became of the lines the edit wrote and removed in
+   the file's **later versions**: the backups of the file that the Claude
+   session's snapshot lines name with a version above the edit's
+   `after_backup_version`, oldest first. One not in the copy, or not UTF-8,
+   is passed over, and the next one read covers both changes.
+   - **Comparing lines.** Versions are split into lines and compared with
+     Python's `difflib`, with each line's trailing whitespace and line
+     ending removed first. So an editor that strips trailing spaces, or a
+     file moved between Windows and Unix line endings, has not reworked
+     anything. Blank lines are never counted as written, removed, reworked
+     or restored, since they carry no content; they still take part in the
+     diff that lines the versions up. A line is followed by position,
+     through the lines `difflib` finds unchanged from one version to the
+     next.
+   - **A line the agent wrote** depends on the replay, and `lines_basis`
+     says which way was used:
+     - `replay`: the replay `matches`. The group's edits are replayed one
+       more at a time, so the text after each edit is known. An edit wrote
+       the lines its own step inserted that reach the after-state
+       unchanged. A line a later edit in the same group rewrote is that
+       later edit's. An edit removed the lines its own step took out.
+     - `replay_and_after_backup`: the replay `differs`. As for `replay`,
+       but an edit's line counts only if the after backup still holds it
+       unchanged where the replay put it. A line something else changed
+       before the backup was taken never reached a backup as the agent
+       wrote it, and is not counted.
+     - `backups_and_edit_input`: the replay could not be carried through
+       (`not_replayable`), but both the before-state and the after backup
+       are text. An edit wrote the lines the after backup inserted
+       relative to the before-state whose text is a line of what its input
+       writes (`new_string`, MultiEdit's `new_string`s, or Write's
+       `content`); it removed the lines the after backup dropped whose
+       text is a line of what its input replaces. Each line of the input
+       accounts for at most one line. An edit whose tool reported an error
+       wrote nothing.
+     - `not_measured`: there is no after backup to read (`no_after_state`,
+       or a backup that is missing or not text), or no replay and no
+       before-state, or the edit is a NotebookEdit, has no result, or has
+       an input of the wrong shape. Its line columns are empty.
+   - **survival** (what DELEGATE-52 calls the score): of the lines the edit
+     wrote, the share still present, unchanged, in the latest later
+     version, comparing the after-state with that version directly.
+   - **rework** (the analog of DELEGATE-52's corruption): of the lines the
+     edit wrote, the share a later version changed or removed, following
+     the lines version by version. A line changed and later changed back
+     is both reworked and surviving, so `survival` and `rework` need not
+     add up to 1.
+   - **restoration** (the analog of DELEGATE-52's deletion): of the lines
+     the edit removed, the share a later version put back: a later version
+     inserted a line with the same text. This is the one rule that matches
+     by text rather than by position, since a removed line has no position
+     to follow. Each inserted line puts back at most one removed line.
+   - **large rework**: `rework` above `LARGE_REWORK_THRESHOLD`, 0.10 (in
+     `outcomes.py`). DELEGATE-52 found 80–98% of its loss in rare drops of
+     10 or more (it says "10%" in one place and "10 points" in another).
+     The count `lines_reworked_in_large_rework` over `lines_reworked`
+     asks the same of real work.
+   - **Who made the later change** (`changed_later_by`). For each later
+     version, the groups of the file's edits whose before-state is at or
+     after the version before it and below this one made it:
+     - each of their edits that ran (result `ok`) adds
+       `agent_after_human_prompt` when it has an instruction (rule 1), and
+       `agent_unprompted` when not;
+     - a group with `changed_outside_agent` (rule 4) adds `outside_agent`;
+     - an edit with no result adds `unknown`, since whether it ran is
+       unknown;
+     - a later version with no group at all adds `outside_agent`. Claude
+       Code takes a new backup only when the file changed, and none of the
+       agent's edit tools touched it in between, which is what a replay of
+       no edits would show.
+
+     When several made one version, the first in this precedence is kept:
+     `outside_agent`, `agent_after_human_prompt`, `agent_unprompted`,
+     `unknown`. A change outside the agent comes first because the agent's
+     own edits already show in rule 4, and the change they do not explain
+     is the one only this layer can point at; a prompted edit comes before
+     an unprompted one because it follows something the person said. The
+     edit's value is the one of the first later version that reworked or
+     restored any of its lines: where the rework began. One column, and one
+     precedence, keeps it to a single `GROUP BY`. Counts per value would
+     need four columns and would still have to split a version's reworked
+     lines among its makers, which the backups cannot do.
+   - **No later version.** `later_versions_observed` is 0, and every column
+     from `lines_surviving` to `changed_later_by` is empty. An edit nobody
+     has looked at since is not an edit that survived, so the row does not
+     report full survival. `lines_written` and `lines_removed` are still
+     given when they could be found.
 
 These facts about snapshots and backups were worked out on 2026-11-30 from
 the development account's own Claude Code 2.1 transcripts and file-history
@@ -165,12 +274,25 @@ text, so the file is named by `file_key`.
 | `difference_lines_added`, `difference_lines_removed` | Lines the next backup has that the replay lacks, and the reverse, from `difflib`. Both 0 for `matches`, empty unless the outcome is `matches` or `differs`. A changed line counts once in each |
 | `changed_outside_agent` | 1 when the outcome is `differs` or `edited_text_file_notices` is above 0, otherwise 0 |
 | `edited_text_file_notices` | How many `edited_text_file` notices of the file count for the group (rule 4) |
+| `lines_basis` | How the edit's lines were found (rule 5): `replay`, `replay_and_after_backup`, `backups_and_edit_input` or `not_measured` |
+| `lines_written` | Non-blank lines the edit wrote that reached its after-state unchanged. Empty when `lines_basis` is `not_measured` |
+| `lines_removed` | Non-blank lines the edit removed. Empty when `lines_basis` is `not_measured` |
+| `later_versions_observed` | How many later versions of the file were read (rule 5). 0 means nothing can be said, and every column below is empty |
+| `lines_surviving` | Of `lines_written`, how many are unchanged in the latest later version |
+| `lines_reworked` | Of `lines_written`, how many a later version changed or removed |
+| `lines_restored` | Of `lines_removed`, how many a later version put back |
+| `survival` | `lines_surviving` over `lines_written`, from 0 to 1; empty when `lines_written` is 0 |
+| `rework` | `lines_reworked` over `lines_written`; empty when `lines_written` is 0 |
+| `restoration` | `lines_restored` over `lines_removed`; empty when `lines_removed` is 0 |
+| `large_rework` | 1 when `rework` is above `LARGE_REWORK_THRESHOLD` (0.10), 0 when not, empty when `rework` is |
+| `changed_later_by` | Who made the first later version that reworked or restored any of the edit's lines: `outside_agent`, `agent_after_human_prompt`, `agent_unprompted` or `unknown`. Empty when no later version did |
 
-The replay columns live on `delegated_edits`, not in a table of their own,
-because there is exactly one replay result for each edit. The next step,
-which follows whether an edit's text survives and how much is reworked,
-reads an edit's before and after versions and its replay outcome together,
-and on one table it needs no join.
+The replay and outcome columns live on `delegated_edits`, not in tables of
+their own, because there is exactly one replay result and one outcome for
+each edit, and an analysis reads an edit's outcome beside its instruction,
+its replay and its basis. On one table it needs no join, and a row with
+`later_versions_observed` 0 sits next to the reason in `after_state_found`
+and `replay_outcome`.
 
 To read a row beside the timeline, attach both and join on the event address:
 
@@ -179,6 +301,15 @@ sqlite3 analyses/document_fidelity/document_fidelity.sqlite3
 ATTACH 'timeline/timeline.sqlite3' AS timeline;
 SELECT tool_name, result_kind, result_outcome, before_backup_version, after_backup_version, replay_outcome
 FROM delegated_edits;
+```
+
+How much of the eval's rework came from large drops, and who made the later
+changes:
+
+```
+SELECT SUM(lines_reworked * large_rework) * 1.0 / SUM(lines_reworked) FROM delegated_edits;
+SELECT changed_later_by, COUNT(*), SUM(lines_reworked) FROM delegated_edits
+WHERE changed_later_by IS NOT NULL GROUP BY changed_later_by;
 ```
 
 ## Limits
@@ -241,6 +372,42 @@ FROM delegated_edits;
   arrives mid-turn. The layer records order, not intent.
 - **`file_key` is a hash of a path.** Someone who guesses a path can check the
   guess against it, so a release treats it like the event addresses' paths.
+- **A later version is a snapshot, not a history.** A backup shows the file
+  only as it was when Claude Code took it, at a prompt. Changes made and
+  undone between two backups are invisible, several changes between two
+  backups look like one, and the order of changes within that window is
+  unknown. So rework counts what a backup shows changed, not every change,
+  and `changed_later_by` names who made a version, not who touched a given
+  line, when several did.
+- **Changes after the last backup are invisible.** Claude Code takes a
+  backup only at a prompt in the same Claude session, and only of files the
+  agent has edited there. Whatever happened to the file after the session's
+  last prompt, in an editor, in another Claude session or in another
+  program, is not seen. An edit's survival is survival up to the last
+  backup goodall has of the file, never in the finished work. An edit near
+  the end of a Claude session often has no later version at all, and then
+  nothing is said of it.
+- **One Claude session's backups only.** Later versions come from the edit's
+  own Claude session. Another session that edits the same file keeps its
+  own backups, which are not read here; its change shows only as a new
+  version in this session, made `outside_agent`.
+- **Edits within one turn are not rework.** Lines one edit wrote and a
+  later edit in the same group rewrote before any backup was taken are
+  counted as the later edit's, not as rework of the earlier one. So are
+  lines the person changed before the after backup, under
+  `replay_and_after_backup`: they never reached a backup as the agent wrote
+  them.
+- **Restoration matches by text.** A removed line counts as put back when a
+  later version inserts a line with the same text anywhere in the file, so
+  a common line (a closing brace, a repeated heading) can look restored.
+- **`backups_and_edit_input` is a weaker basis.** It counts a changed line
+  as the edit's when the edit's own input holds the same text, so a line
+  that something else wrote with that text is taken as the agent's, and a
+  line the agent wrote that something else then changed before the backup
+  is missed.
+- **Rework is not a mistake.** A reworked line was changed later; it may
+  have been wrong, or the person's plans may have changed, or the agent may
+  have refined its own work. Telling those apart is a judgment (ADR 0018).
 - **Undocumented Claude Code behavior.** The file-key rule and the
   snapshot semantics come from Claude Code 2.1's files, not from its
   documentation. A later version could change either. If it changes the hash,
@@ -256,4 +423,7 @@ development account's own files. The replay (rule 4) was built from those
 snapshot rules and from Claude Code's descriptions of its own edit tools,
 and checked only against synthetic records: how often real edits replay
 exactly, and how Claude Code times an `edited_text_file` notice against the
-next backup, are not yet known. Not yet run on a real eval's log directory.
+next backup, are not yet known. The outcome (rule 5) was checked only
+against synthetic records too: how many real edits have a later version,
+and how often `backups_and_edit_input` is needed, are not yet known. Not
+yet run on a real eval's log directory.

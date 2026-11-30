@@ -237,6 +237,10 @@ _Avoid_: Amplification, disempowerment, automation rate
 A change an AI agent made to a file through one of its file-editing tools (in the Claude family: Edit, MultiEdit, Write and NotebookEdit). The `document_fidelity` analysis layer follows what became of each one.
 _Avoid_: AI edit, agent write
 
+**Rework**:
+A later change to lines a delegated edit wrote, seen in a later version of the file. It says the text did not stay as the agent wrote it, not that it was wrong; whether a rework fixed a mistake is a judgment goodall's own output does not make.
+_Avoid_: Correction, fix, mistake (for the change itself), corruption (DELEGATE-52's word for what it measures against a known target)
+
 **Mistake**:
 Something wrong in the work that was later noticed. Each mistake is recorded with where it was caught, as one of two values: **caught at review**, before the work left the person's hands, or **caught downstream**, after it had effects. It has three subtypes, by who made it.
 _Avoid_: Error, error catch, bug, failure, oversight score, over-reliance, quality of review
