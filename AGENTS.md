@@ -61,7 +61,10 @@ first.
    log directory.
 2. **Raw records stay verbatim.** Captured transcripts and collector output
    are copied, kept in their original layout, and left unmodified. Everything
-   computed from them (labels, a Scout database) is derived and regenerable.
+   computed from them (labels, a Scout database) is derived and regenerable,
+   except a judgmental analysis layer's runs, which are kept because they
+   cannot be rebuilt byte for byte (ADR 0026). No analysis layer changes
+   what it reads.
 3. **Labels come from versioned rules.** Actor labels (`human`, `ai`,
    `harness`) are computed from raw data by documented rules that carry a
    version.
@@ -120,6 +123,32 @@ understand why each function exists.
 - Type hints on every signature, `@dataclass` for records, `pathlib.Path` for
   paths, `yaml.safe_load` for YAML.
 - One obvious path: add an abstraction when a second real case exists.
+
+## Conventions from Rails, where nothing stronger applies
+
+When a choice has no stronger standard from a tool goodall uses, goodall
+follows Rails' conventions. A web interface, for example, would use RESTful
+routes. Today this covers goodall's SQLite databases:
+
+- Table names are plural nouns: `entries`, `work_blocks`.
+- Every table's primary key is `id`.
+- A reference to one row of another table is `<table in the singular>_id`:
+  `raw_record_id`, `work_block_id`.
+- A reference that may point at rows of more than one table is a pair of
+  columns with the same stem, usually ending in "able": `<name>able_type`
+  (which table) and `<name>able_id`. A `_type` column with no matching
+  `_id` is not a reference, and is fine when its name says what is being
+  typed: `line_type` is the type of the transcript line an entry came from.
+- Times end in `_at`: `started_at`, `built_at`.
+- Facts about a database file itself go in a `metadata` table, with `key`
+  and `value` columns, like Rails' own `ar_internal_metadata`.
+- A derived database assigns its `id`s when it is built, and they mean
+  something only inside that file. Anything outside the file refers to a row
+  by a lasting address (ADR 0026's event address), never by its `id`.
+
+Goodall's JSON records and `--json` output were shaped before this rule
+(`work_block`, not `work_block_id`). They move over only together with a
+raised `schema_version`, because record files are kept for good.
 
 ## Testing
 
