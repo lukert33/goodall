@@ -22,7 +22,9 @@ In order:
    earlier run, which is never removed.
 6. Say what was built, as text or as one JSON document with `--json`. The
    document always has the keys `layer`, `kind`, `rules_version`,
-   `output`, `built_at`, `counts`, `warnings` and `failures`.
+   `output`, `built_at`, `counts`, `warnings` and `failures`. As text, a
+   layer that has a headline has it shown after its counts, built from
+   them; the JSON document holds the counts alone.
 
 Exit codes: 0 when the layer was built; 2 for a name that is not a listed
 layer; 1 for everything else that stops it, each with what to do next.
@@ -221,6 +223,10 @@ def show_built_layer(terminal: Terminal, layer: AnalysisLayer, built: BuiltLayer
     for count_name, count in built.counts.items():
         facts.append((count_name, str(count)))
     terminal.show_facts(facts)
+    if layer.headline is not None:
+        # After the counts, so the sentences are what a person reads last.
+        for sentence in layer.headline(built.counts):
+            terminal.show_paragraph(sentence)
     closing = (
         "Any program that reads SQLite can read the database. To join it to the timeline, attach the timeline "
         "as timeline (docs/analysis-layers.md)."

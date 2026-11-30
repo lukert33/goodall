@@ -237,6 +237,14 @@ _Avoid_: Amplification, disempowerment, automation rate
 A change an AI agent made to a file through one of its file-editing tools (in the Claude family: Edit, MultiEdit, Write and NotebookEdit). The `document_fidelity` analysis layer follows what became of each one.
 _Avoid_: AI edit, agent write
 
+**Delegation event**:
+One tool call an AI agent made, counted as a piece of delegation whether or not anything follows it to an outcome. A delegated edit is one kind; web research, shell commands, subagents and file reads are others. The `document_fidelity` layer's sufficiency report counts them by tool group.
+_Avoid_: Action (a person's, in goodall's vocabulary), task
+
+**Analyzable edit**:
+A delegated edit with every ingredient the `document_fidelity` layer needs to tie it to an outcome: an instruction, a before-state, an after-state, its lines found, and at least one later version of the file.
+_Avoid_: Valid edit, complete edit
+
 **Rework**:
 A later change to lines a delegated edit wrote, seen in a later version of the file. It says the text did not stay as the agent wrote it, not that it was wrong; whether a rework fixed a mistake is a judgment goodall's own output does not make.
 _Avoid_: Correction, fix, mistake (for the change itself), corruption (DELEGATE-52's word for what it measures against a known target)

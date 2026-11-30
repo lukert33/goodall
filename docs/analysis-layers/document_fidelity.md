@@ -1,4 +1,4 @@
-# The `document_fidelity` layer: rules version 3
+# The `document_fidelity` layer: rules version 4
 
 `document_fidelity` is goodall's first analysis layer (ADR 0026,
 `docs/analysis-layers.md`). It adapts DELEGATE-52 (`docs/related-work.md`,
@@ -13,7 +13,10 @@ with the copy Claude Code kept next, which shows when something other than
 the agent's edit tools changed the file. Version 3 adds the outcome: it
 follows the lines each edit wrote and removed into the file's later copies,
 and reports how many survive, how many were reworked and how many removed
-lines came back (rule 5).
+lines came back (rule 5). Version 4 adds the sufficiency report: which
+edits have everything an outcome needs (`analyzable`), and how much of the
+agent's other delegation, such as web research, shell commands and
+subagents, the layer counts but does not tie to an outcome.
 
 It is **factual**: two analysts with different theories of good oversight would
 both accept that an edit happened, which prompt came before it, which backup
@@ -55,6 +58,11 @@ and have at least one later version, so that any two can be divided:
 
 The share is left to the reader to divide because every count is a whole
 number, so the shape of `--json` stays the same when there is no rework.
+
+After these come the sufficiency counts, defined in "Sufficiency report"
+below. Every count is always present, 0 when there is nothing to count.
+Without `--json`, `goodall analyze document_fidelity` shows the counts and
+then the headline built from them.
 
 The code is `src/goodall/analysis_layers/document_fidelity/`. Change a rule,
 its function, this page and `RULES_VERSION` together.
@@ -286,6 +294,8 @@ text, so the file is named by `file_key`.
 | `restoration` | `lines_restored` over `lines_removed`; empty when `lines_removed` is 0 |
 | `large_rework` | 1 when `rework` is above `LARGE_REWORK_THRESHOLD` (0.10), 0 when not, empty when `rework` is |
 | `changed_later_by` | Who made the first later version that reworked or restored any of the edit's lines: `outside_agent`, `agent_after_human_prompt`, `agent_unprompted` or `unknown`. Empty when no later version did |
+| `later_state_observed` | 1 when `later_versions_observed` is above 0, otherwise 0 |
+| `analyzable` | 1 when the edit has every ingredient an outcome needs (see "Sufficiency report"), otherwise 0 |
 
 The replay and outcome columns live on `delegated_edits`, not in tables of
 their own, because there is exactly one replay result and one outcome for
@@ -312,6 +322,146 @@ SELECT changed_later_by, COUNT(*), SUM(lines_reworked) FROM delegated_edits
 WHERE changed_later_by IS NOT NULL GROUP BY changed_later_by;
 ```
 
+## Sufficiency report
+
+The BlueDot question this layer serves is whether the record is enough to
+find delegation and tie it to an outcome. Survival and rework describe only
+the edits they could be measured on, so the layer also says how many those
+are, and how much of the agent's delegation is something else. The table
+`sufficiency` holds one row per measure, `name` and `value`, whole numbers
+only (ADR 0019). It holds every count `--json` gives, the ones above
+included, under the same names.
+
+### Analyzable
+
+An edit is **analyzable** when all five hold:
+
+1. an instruction was found (`instruction_found` is 1, rule 1);
+2. its before-state is in the log directory (`before_state_found` is 1,
+   rule 3);
+3. its after-state is in the log directory (`after_state_found` is 1,
+   rule 4);
+4. its lines were found (`lines_basis` is not `not_measured`, rule 5);
+5. at least one later version was read (`later_state_observed` is 1,
+   `later_versions_observed` above 0, rule 5).
+
+These are the ingredients of the outcome: who asked, what the file was,
+what the edit made of it, and what became of that. An edit lacking one is
+still listed and counted, but its survival, rework and restoration do not
+reach the headline. A file the agent created has no before-state, so its
+edits are never analyzable, even when its lines were followed from a
+Write.
+
+### The counts
+
+What the delegated edits lack, each a number of edits:
+
+| count | edits |
+|---|---|
+| `edits_lacking_instruction` | `instruction_found` 0 |
+| `edits_lacking_before_state` | `before_state_found` 0 |
+| `edits_lacking_after_state` | `after_state_found` 0 |
+| `edits_lacking_measured_lines` | `lines_basis` `not_measured` |
+| `edits_lacking_later_state` | `later_state_observed` 0 |
+| `analyzable_edits` | `analyzable` 1 |
+
+Lines summed over the analyzable edits only, so that the headline's shares
+are shares of analyzable edits:
+
+| count | lines |
+|---|---|
+| `analyzable_lines_written`, `analyzable_lines_surviving`, `analyzable_lines_reworked` | As `lines_written`, `lines_surviving` and `lines_reworked` |
+| `analyzable_lines_removed`, `analyzable_lines_restored` | As `lines_removed` and `lines_restored` |
+
+Delegation events beyond edits. A **delegation event** here is an agent
+tool call: a timeline entry of kind `tool_call` whose actor is `ai`, in a
+Claude session's transcript or a subagent's. Each falls in one **tool
+group**, from a fixed list, by the timeline's `tool`:
+
+| group | tools |
+|---|---|
+| `file_edit` | `Edit`, `MultiEdit`, `Write`, `NotebookEdit` |
+| `file_read` | `Read`, `Glob`, `Grep`, `LS`, `NotebookRead` |
+| `shell` | `Bash`, `BashOutput`, `KillShell` |
+| `web_research` | `WebSearch`, `WebFetch` |
+| `subagent` | `Agent`, `Task` (its older name), `SendMessage` |
+| `other` | Every other tool, `mcp_tool` and `other_tool` included |
+
+| count | holds |
+|---|---|
+| `ai_tool_calls` | Every agent tool call |
+| `ai_tool_calls_<group>` | Those in each group |
+| `tool_group_tied_to_an_outcome_<group>` | 1 for a group this layer ties to an outcome, 0 for one it does not. Today only `file_edit` is 1 |
+| `ai_tool_calls_tied_to_an_outcome`, `ai_tool_calls_not_tied_to_an_outcome` | Agent tool calls in groups that are tied, and that are not |
+| `ai_tool_calls_in_subagents` | Agent tool calls in a subagent's transcript (`in_subagent` 1). They are in the counts above too, as is the call that started the subagent |
+
+What the layer cannot see, or sees only in part:
+
+| count | holds |
+|---|---|
+| `bash_calls` | Agent calls to `Bash`. Any file one changed is not a delegated edit and has no backup of its own (see "Limits") |
+| `changed_outside_agent`, `changed_later_by_outside_agent` | Edits whose file changed outside the agent's edit tools before the after backup (rule 4), and edits whose first rework came from outside the agent (rule 5). Defined above |
+| `edits_with_edited_text_file_notices` | Edits with at least one `edited_text_file` notice (rule 4). A count of edits, not of notices, since one notice counts for every edit in its group |
+| `timeline_entries_from_claude`, `timeline_entries_from_activitywatch`, `timeline_entries_from_record_repo` | Timeline entries from each source. Work in other applications shows only as ActivityWatch entries, and none is tied to an edit |
+| `ai_tool_calls_outside_work_blocks` | Agent tool calls no part of which was inside a work block, by the overlap rule `goodall timeline` uses (`docs/timeline.md`) |
+| `delegated_edits_outside_work_blocks` | Delegated edits made outside every work block, by the same rule |
+| `work_blocks` | Ended work blocks in the timeline |
+
+### The headline
+
+`goodall analyze document_fidelity` ends with a headline, built from the
+counts each time it is shown and never stored. For a work block with some
+research, a shell command, a subagent, a read and one edit:
+
+```
+1 delegated edit; 100% analyzable; of those, 50% of agent-written lines
+survived, 50% were reworked, 50% of removed lines were restored.
+
+6 other delegation events (3 web research, 1 shell, 1 subagent, 1 file read)
+are not tied to an outcome by this layer.
+
+Not seen: what 1 Bash call changed in files. Seen only as a later backup: 1
+edit was changed later outside the agent. 1 agent tool call was outside every
+work block.
+
+document_fidelity rules version 4. Main limits: ...
+```
+
+- The share analyzable is `analyzable_edits` over `delegated_edits`. The
+  three line shares are `analyzable_lines_surviving` and
+  `analyzable_lines_reworked` over `analyzable_lines_written`, and
+  `analyzable_lines_restored` over `analyzable_lines_removed`.
+- A share is a whole percent. One above 0 that would round to 0 is "under
+  1%", and one below the whole that would round to 100 is "over 99%".
+- A share whose denominator is 0 is **not measurable**, never 0%. With no
+  delegated edits at all, the first sentence says so, and the rest of the
+  headline still reports the other delegation events.
+- The other delegation events are `ai_tool_calls_not_tied_to_an_outcome`,
+  with each group that has any.
+
+`--json` gives the counts and not the headline, so a program divides them
+itself.
+
+### What the report cannot count
+
+These would need something the timeline does not hold, so they are left
+out rather than read from raw records:
+
+- **Time in other applications by category.** The timeline names an
+  application from a fixed list, but has no fixed list of application
+  categories (browser, editor, terminal), so ActivityWatch time cannot be
+  split by category. The report counts entries per source instead.
+- **What a Bash call changed.** The timeline keeps the tool, not the
+  command, so a Bash call that wrote a file cannot be told from one that
+  listed a folder.
+- **What research led to.** A web search or a page fetched has no outcome
+  the timeline can follow: whether its result was used, in a file, in a
+  later prompt or in a purchase made in a browser, is not recorded.
+- **What a subagent did.** Its own tool calls are counted, under their own
+  groups, but the subagent's work is not tied to the call that started it.
+- **Delegation that is not a tool call.** An answer the agent gave in words,
+  which the person then acted on, is not counted as a delegation event.
+
 ## Limits
 
 - **Files changed by Bash.** A file the agent changed through a shell command
@@ -336,7 +486,8 @@ WHERE changed_later_by IS NOT NULL GROUP BY changed_later_by;
   has a record inside a work block, and copies the whole session then. An
   edit in a copied session is listed even if it was made outside every work
   block, and an edit in a session with no record in any work block is not
-  copied at all. The layer does not say which work block an edit belongs to.
+  copied at all. The layer does not say which work block an edit belongs to,
+  only how many are outside every one (`delegated_edits_outside_work_blocks`).
   Compare `edited_at` with `timeline.work_blocks`.
 - **The before-state within a turn.** See rule 3: for the second and later
   edits of one file in one turn, the before-state is the file as the turn

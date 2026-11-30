@@ -349,6 +349,9 @@ NOTHING_FOLLOWED = {
     "changed_later_by": None,
 }
 
+# The sufficiency columns of an edit with no later version: it cannot be analyzed.
+NOT_ANALYZABLE = {"later_state_observed": 0, "analyzable": 0}
+
 
 def test_goodall_analyze_document_fidelity_finds_each_delegated_edit_with_its_prompt_result_and_before_state(
     eval_account: EvalAccount,
@@ -362,8 +365,14 @@ def test_goodall_analyze_document_fidelity_finds_each_delegated_edit_with_its_pr
     document = analyze.json_document()
     assert document["layer"] == "document_fidelity"
     assert document["kind"] == "factual"
-    assert document["rules_version"] == "3"
-    assert document["counts"] == {
+    assert document["rules_version"] == "4"
+    counts = document["counts"]
+    assert isinstance(counts, dict)
+    # The sufficiency counts come after these; their own tests read them.
+    first_counts = {}
+    for name in list(counts)[:25]:
+        first_counts[name] = counts[name]
+    assert first_counts == {
         "delegated_edits": 2,
         "with_instruction": 2,
         "with_before_state": 2,
@@ -390,6 +399,8 @@ def test_goodall_analyze_document_fidelity_finds_each_delegated_edit_with_its_pr
         "changed_later_by_agent_unprompted": 0,
         "changed_later_by_unknown": 0,
     }
+    # Neither edit has a later version, so neither is analyzable.
+    assert (counts["edits_lacking_later_state"], counts["analyzable_edits"]) == (2, 0)
     output = document["output"]
     assert output == str(eval_account.analyses_folder / "document_fidelity" / "document_fidelity.sqlite3")
     transcript_path = f"transcripts/{PROJECT_FOLDER_NAME}/{CLAUDE_SESSION}.jsonl"
@@ -428,6 +439,7 @@ def test_goodall_analyze_document_fidelity_finds_each_delegated_edit_with_its_pr
             "lines_removed": 1,
             "later_versions_observed": 0,
             **NOTHING_FOLLOWED,
+            **NOT_ANALYZABLE,
         },
         {
             "id": 2,
@@ -459,6 +471,7 @@ def test_goodall_analyze_document_fidelity_finds_each_delegated_edit_with_its_pr
             "lines_removed": None,
             "later_versions_observed": 0,
             **NOTHING_FOLLOWED,
+            **NOT_ANALYZABLE,
         },
     ]
     # The raw records, the timeline and the record repo are as they were.
@@ -837,3 +850,202 @@ def test_an_edit_that_cannot_be_replayed_is_measured_from_its_backups_and_its_ow
     # DRAFT was removed between the backups, but the edit's input never named it.
     assert outcomes == [(3, "backups_and_edit_input", 1, 0, 1, 1, 0, 0, 1.0, 0.0, None, 0, None)]
     assert counts["lines_basis_backups_and_edit_input"] == 1
+
+
+# ---------------------------------------------------------------------------
+# The sufficiency report: how much of the agent's delegation the layer can tie
+# to an outcome, and how much it cannot. Most of a research-heavy work block
+# is web research, shell commands and subagents, which no edit stands for.
+
+
+def tool_result_after(uuid: str, tool_use_id: str, at: datetime) -> dict[str, object]:
+    """A successful result, one second after its call."""
+    return tool_result_line(uuid, tool_use_id, False, at + timedelta(seconds=1))
+
+
+def mixed_session_lines() -> list[dict[str, object]]:
+    """Research, a shell command, a subagent, a read and one edit; the person later reverts one of the edit's lines.
+
+    One web search comes before the work block began, so it is outside every work block.
+    """
+    before_the_block = BLOCK_START - timedelta(minutes=2)
+    return [
+        tool_call_line("a-1", "toolu_early", "WebSearch", {"query": "SYNTHETIC-QUERY"}, before_the_block),
+        tool_result_after("u-2", "toolu_early", before_the_block),
+        prompt_line("u-3", FIRST_PROMPT, SESSION_START),
+        snapshot_line("u-3", SESSION_START, {}),
+        tool_call_line("a-5", "toolu_search", "WebSearch", {"query": "SYNTHETIC-QUERY"}, seconds_in(2)),
+        tool_result_after("u-6", "toolu_search", seconds_in(2)),
+        tool_call_line("a-7", "toolu_fetch", "WebFetch", {"url": "https://example.org/SYNTHETIC"}, seconds_in(4)),
+        tool_result_after("u-8", "toolu_fetch", seconds_in(4)),
+        tool_call_line("a-9", "toolu_bash", "Bash", {"command": "SYNTHETIC-COMMAND"}, seconds_in(6)),
+        tool_result_after("u-10", "toolu_bash", seconds_in(6)),
+        tool_call_line("a-11", "toolu_agent", "Agent", {"prompt": "SYNTHETIC-TASK"}, seconds_in(8)),
+        tool_result_after("u-12", "toolu_agent", seconds_in(8)),
+        tool_call_line("a-13", "toolu_read", "Read", {"file_path": FILE_PATH}, seconds_in(10)),
+        tool_result_after("u-14", "toolu_read", seconds_in(10)),
+        edit_line(
+            "a-15", "toolu_edit", "SYNTHETIC-OLD-A\nSYNTHETIC-OLD-B", "SYNTHETIC-NEW-A\nSYNTHETIC-NEW-B", seconds_in(12)
+        ),
+        tool_result_after("u-16", "toolu_edit", seconds_in(12)),
+        *prompt_and_backup("u-17", SECOND_PROMPT, SECOND_PROMPT_AT, 2),
+        *prompt_and_backup("u-19", THIRD_PROMPT, THIRD_PROMPT_AT, 3),
+    ]
+
+
+# The person put back the first line the agent replaced, in their editor.
+MIXED_SESSION_BACKUPS = {
+    1: "SYNTHETIC-TITLE\nSYNTHETIC-OLD-A\nSYNTHETIC-OLD-B\n",
+    2: "SYNTHETIC-TITLE\nSYNTHETIC-NEW-A\nSYNTHETIC-NEW-B\n",
+    3: "SYNTHETIC-TITLE\nSYNTHETIC-OLD-A\nSYNTHETIC-NEW-B\n",
+}
+
+
+def printed_words(run: GoodallRun) -> str:
+    """Standard output with its wrapping undone, so a sentence can be looked for whole."""
+    return " ".join(run.standard_output.split())
+
+
+def test_the_sufficiency_counts_say_how_much_delegation_is_tied_to_an_outcome_in_a_mixed_session(
+    eval_account: EvalAccount,
+) -> None:
+    run_a_work_block(eval_account, mixed_session_lines(), MIXED_SESSION_BACKUPS)
+    log_directory_before = fingerprint(eval_account.log_directory, leave_out=eval_account.analyses_folder)
+
+    analyze = run_goodall(["analyze", "document_fidelity", "--json"], ANALYZED_AT)
+
+    assert analyze.exit_code == exit_codes.SUCCESS, analyze.everything_printed
+    document = analyze.json_document()
+    counts = document["counts"]
+    assert isinstance(counts, dict)
+    expected = {
+        "delegated_edits": 1,
+        "edits_lacking_instruction": 0,
+        "edits_lacking_before_state": 0,
+        "edits_lacking_after_state": 0,
+        "edits_lacking_measured_lines": 0,
+        "edits_lacking_later_state": 0,
+        "analyzable_edits": 1,
+        "analyzable_lines_written": 2,
+        "analyzable_lines_surviving": 1,
+        "analyzable_lines_reworked": 1,
+        "analyzable_lines_removed": 2,
+        "analyzable_lines_restored": 1,
+        "ai_tool_calls": 7,
+        "ai_tool_calls_file_edit": 1,
+        "ai_tool_calls_file_read": 1,
+        "ai_tool_calls_shell": 1,
+        "ai_tool_calls_web_research": 3,
+        "ai_tool_calls_subagent": 1,
+        "ai_tool_calls_other": 0,
+        "tool_group_tied_to_an_outcome_file_edit": 1,
+        "tool_group_tied_to_an_outcome_file_read": 0,
+        "tool_group_tied_to_an_outcome_shell": 0,
+        "tool_group_tied_to_an_outcome_web_research": 0,
+        "tool_group_tied_to_an_outcome_subagent": 0,
+        "tool_group_tied_to_an_outcome_other": 0,
+        "ai_tool_calls_tied_to_an_outcome": 1,
+        "ai_tool_calls_not_tied_to_an_outcome": 6,
+        "ai_tool_calls_in_subagents": 0,
+        "ai_tool_calls_outside_work_blocks": 1,
+        "delegated_edits_outside_work_blocks": 0,
+        "bash_calls": 1,
+        "changed_later_by_outside_agent": 1,
+        "edits_with_edited_text_file_notices": 0,
+        "timeline_entries_from_activitywatch": 0,
+        "timeline_entries_from_record_repo": 0,
+        "work_blocks": 1,
+    }
+    for name, value in expected.items():
+        assert (name, counts.get(name)) == (name, value)
+    assert counts["timeline_entries_from_claude"] > 0
+    # The same counts are in the database, one row per measure, and nothing else is.
+    rows = read_rows(Path(str(document["output"])), "sufficiency")
+    stored = {}
+    for row in rows:
+        assert set(row) == {"id", "name", "value"}
+        stored[row["name"]] = row["value"]
+    assert stored == counts
+    assert fingerprint(eval_account.log_directory, leave_out=eval_account.analyses_folder) == log_directory_before
+
+
+def test_goodall_analyze_document_fidelity_prints_a_headline_built_from_the_counts(eval_account: EvalAccount) -> None:
+    run_a_work_block(eval_account, mixed_session_lines(), MIXED_SESSION_BACKUPS)
+
+    analyze = run_goodall(["analyze", "document_fidelity"], ANALYZED_AT)
+
+    assert analyze.exit_code == exit_codes.SUCCESS, analyze.everything_printed
+    printed = printed_words(analyze)
+    assert (
+        "1 delegated edit; 100% analyzable; of those, 50% of agent-written lines survived, 50% were reworked, "
+        "50% of removed lines were restored." in printed
+    )
+    assert (
+        "6 other delegation events (3 web research, 1 shell, 1 subagent, 1 file read) are not tied to an outcome "
+        "by this layer." in printed
+    )
+    assert "1 Bash call" in printed
+    assert "1 agent tool call was outside every work block" in printed
+    assert "rules version 4" in printed
+    for private_text in PRIVATE_TEXTS:
+        assert private_text not in analyze.everything_printed
+
+
+def test_with_no_delegated_edits_the_headline_says_so_and_reports_the_other_delegation(
+    eval_account: EvalAccount,
+) -> None:
+    lines = [
+        prompt_line("u-1", FIRST_PROMPT, SESSION_START),
+        snapshot_line("u-1", SESSION_START, {}),
+        tool_call_line("a-3", "toolu_search", "WebSearch", {"query": "SYNTHETIC-QUERY"}, seconds_in(2)),
+        tool_result_after("u-4", "toolu_search", seconds_in(2)),
+        tool_call_line("a-5", "toolu_fetch", "WebFetch", {"url": "https://example.org/SYNTHETIC"}, seconds_in(4)),
+        tool_result_after("u-6", "toolu_fetch", seconds_in(4)),
+        tool_call_line("a-7", "toolu_bash", "Bash", {"command": "SYNTHETIC-COMMAND"}, seconds_in(6)),
+        tool_result_after("u-8", "toolu_bash", seconds_in(6)),
+    ]
+    run_a_work_block(eval_account, lines, {})
+
+    analyze = run_goodall(["analyze", "document_fidelity"], ANALYZED_AT)
+    as_json = run_goodall(["analyze", "document_fidelity", "--json"], ANALYZED_AT)
+
+    assert analyze.exit_code == exit_codes.SUCCESS, analyze.everything_printed
+    printed = printed_words(analyze)
+    assert "No delegated edits" in printed
+    assert "not measurable" in printed
+    assert "0%" not in printed
+    assert "3 other delegation events (2 web research, 1 shell) are not tied to an outcome by this layer." in printed
+    counts = as_json.json_document()["counts"]
+    assert isinstance(counts, dict)
+    assert (counts["delegated_edits"], counts["analyzable_edits"], counts["analyzable_lines_written"]) == (0, 0, 0)
+    assert (counts["ai_tool_calls_web_research"], counts["ai_tool_calls_shell"]) == (2, 1)
+
+
+def test_an_edit_missing_its_before_state_is_not_analyzable_and_its_shares_are_not_measurable(
+    eval_account: EvalAccount,
+) -> None:
+    lines = one_edit_then_two_backups("SYNTHETIC-OLD", "SYNTHETIC-NEW")
+    # Claude Code's first backup of the file is missing from the copy.
+    backups = {2: "SYNTHETIC-TITLE\nSYNTHETIC-NEW\n", 3: "SYNTHETIC-TITLE\nSYNTHETIC-NEW\nSYNTHETIC-MORE\n"}
+    run_a_work_block(eval_account, lines, backups)
+
+    analyze = run_goodall(["analyze", "document_fidelity", "--json"], ANALYZED_AT)
+    printed = printed_words(run_goodall(["analyze", "document_fidelity"], ANALYZED_AT))
+
+    assert analyze.exit_code == exit_codes.SUCCESS, analyze.everything_printed
+    document = analyze.json_document()
+    counts = document["counts"]
+    assert isinstance(counts, dict)
+    assert counts["edits_lacking_before_state"] == 1
+    assert counts["edits_lacking_measured_lines"] == 1
+    assert counts["edits_lacking_instruction"] == 0
+    assert counts["edits_lacking_later_state"] == 0
+    assert counts["analyzable_edits"] == 0
+    [row] = read_rows(Path(str(document["output"])), "delegated_edits")
+    sufficiency_columns = ("instruction_found", "before_state_found", "after_state_found", "later_state_observed")
+    assert tuple(row[column] for column in sufficiency_columns) == (1, 0, 1, 1)
+    assert row["analyzable"] == 0
+    assert (
+        "1 delegated edit; 0% analyzable; of those, survival of agent-written lines is not measurable, rework is "
+        "not measurable, restoration of removed lines is not measurable." in printed
+    )

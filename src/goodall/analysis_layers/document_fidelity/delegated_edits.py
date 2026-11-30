@@ -198,7 +198,9 @@ CREATE TABLE delegated_edits (
     rework REAL,
     restoration REAL,
     large_rework INTEGER,
-    changed_later_by TEXT
+    changed_later_by TEXT,
+    later_state_observed INTEGER NOT NULL,
+    analyzable INTEGER NOT NULL
 );
 """
 
@@ -718,6 +720,8 @@ def insert_row(connection: sqlite3.Connection, found_edit: FoundEdit) -> tuple[R
             outcome.restoration,
             large_rework,
             outcome.changed_later_by,
+            1 if outcome.later_versions_observed > 0 else 0,
+            1 if is_analyzable(found_edit) else 0,
         ]
     )
     placeholders = ", ".join("?" for _ in values)
@@ -729,11 +733,36 @@ def insert_row(connection: sqlite3.Connection, found_edit: FoundEdit) -> tuple[R
         "after_backup_version, after_state_found, replay_outcome, replay_failure_reason, "
         "difference_lines_added, difference_lines_removed, changed_outside_agent, edited_text_file_notices, "
         "lines_basis, lines_written, lines_removed, later_versions_observed, lines_surviving, lines_reworked, "
-        "lines_restored, survival, rework, restoration, large_rework, changed_later_by) "
+        "lines_restored, survival, rework, restoration, large_rework, changed_later_by, later_state_observed, "
+        "analyzable) "
         f"VALUES ({placeholders})",
         values,
     )
     return replay, edit_outcome
+
+
+def is_analyzable(found_edit: FoundEdit) -> bool:
+    """Whether the edit has every ingredient the layer needs to tie it to an outcome (the column `analyzable`).
+
+    An instruction (rule a), a before-state in the copy (rule c), an
+    after-state in the copy (rule d), lines found by some basis other than
+    `not_measured`, and at least one later version (rule e). Lacking any one,
+    the edit is counted but nothing is said of what became of it. A file the
+    agent created has no before-state, so its edits are never analyzable,
+    even when its lines were followed: the before-state is what the edit is
+    compared against, and what the document's characteristics describe.
+    """
+    replay = found_edit.replay
+    edit_outcome = found_edit.outcome
+    if replay is None or edit_outcome is None:
+        return False
+    return (
+        found_edit.prompt is not None
+        and found_edit.before_state_found
+        and replay.after_state_found
+        and edit_outcome.lines_basis != outcomes.NOT_MEASURED
+        and edit_outcome.outcome.later_versions_observed > 0
+    )
 
 
 def address_values(address: EventAddress | None) -> tuple[object, ...]:

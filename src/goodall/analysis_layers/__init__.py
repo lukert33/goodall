@@ -41,6 +41,7 @@ LAYERS: tuple[AnalysisLayer, ...] = (
         rules_version=document_fidelity.RULES_VERSION,
         dependencies=(),
         build=document_fidelity.build,
+        headline=document_fidelity.headline,
     ),
 )
 

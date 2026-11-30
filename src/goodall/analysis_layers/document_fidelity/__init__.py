@@ -27,23 +27,29 @@ What it writes: the table `delegated_edits`, one row for each delegated
 edit (goodall.analysis_layers.document_fidelity.delegated_edits, which
 holds the rules, with the text rules of the replay in
 goodall.analysis_layers.document_fidelity.replays and of following an
-edit's lines in goodall.analysis_layers.document_fidelity.outcomes). Like
-the timeline it holds only numbers, values from fixed lists, event addresses and Claude Code's hash of a file's path,
-never text a person or a website wrote (ADR 0019). The rules and their
-limits are in docs/analysis-layers/document_fidelity.md; change a rule, that
-page and RULES_VERSION together.
+edit's lines in goodall.analysis_layers.document_fidelity.outcomes), and
+the table `sufficiency`, named counts of how much of the agent's
+delegation the layer can tie to an outcome and how much it cannot
+(goodall.analysis_layers.document_fidelity.sufficiency). Like the timeline
+they hold only numbers, values from fixed lists, event addresses and Claude
+Code's hash of a file's path, never text a person or a website wrote (ADR
+0019). The rules and their limits are in
+docs/analysis-layers/document_fidelity.md; change a rule, that page and
+RULES_VERSION together.
 
-Who calls it: goodall.analysis_layers lists `build`, and
-goodall.analyze_command runs it for `goodall analyze document_fidelity`.
+Who calls it: goodall.analysis_layers lists `build` and `headline`, and
+goodall.analyze_command runs `build` for `goodall analyze document_fidelity`
+and shows `headline` with the counts it returned.
 """
 
-from goodall.analysis_layers.document_fidelity import delegated_edits
+from goodall.analysis_layers.document_fidelity import delegated_edits, sufficiency
 from goodall.analysis_layers.layer import LayerInputs, open_database
 
 # The version of this layer's rules (docs/analysis-layers/document_fidelity.md).
 # Version 2 added the replay check (rule d); version 3 follows each edit's
-# lines into the file's later versions (rule e).
-RULES_VERSION = "3"
+# lines into the file's later versions (rule e); version 4 adds the
+# sufficiency report, `analyzable`, and the before-state's characteristics.
+RULES_VERSION = "4"
 
 
 def build(inputs: LayerInputs) -> dict[str, int]:
@@ -53,12 +59,20 @@ def build(inputs: LayerInputs) -> dict[str, int]:
     edits there are, how many have an instruction, a before-state and an
     after-state, how many replays had each outcome, how many edits were
     followed by a change outside the agent, and what became of the edits'
-    lines in later versions.
+    lines in later versions; then the sufficiency counts, which are also
+    written to the table `sufficiency`, one row each.
     """
     connection = open_database(inputs)
     try:
         with connection:
             counts = delegated_edits.write_delegated_edits(connection, inputs.log_directory)
+            counts.update(sufficiency.count_sufficiency(connection))
+            sufficiency.write_sufficiency(connection, counts)
     finally:
         connection.close()
     return counts
+
+
+def headline(counts: dict[str, int]) -> list[str]:
+    """The sufficiency headline built from the counts `build` returned, for `goodall analyze` to show."""
+    return sufficiency.headline(counts, RULES_VERSION)

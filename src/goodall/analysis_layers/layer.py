@@ -74,6 +74,12 @@ class LayerInputs:
 # JSON; an empty dictionary is fine.
 BuildFunction = Callable[[LayerInputs], dict[str, int]]
 
+# A layer's headline: sentences built from the counts its build returned,
+# which `goodall analyze` shows above the counts. Built each time it is
+# shown and never stored, so it cannot drift from the numbers. A layer that
+# has none leaves it out.
+HeadlineFunction = Callable[[dict[str, int]], list[str]]
+
 
 @dataclass(frozen=True)
 class AnalysisLayer:
@@ -87,6 +93,9 @@ class AnalysisLayer:
 
     `rules_version` is raised whenever a rule that decides the layer's
     values changes (invariant 3), and is written into its database.
+
+    `headline`, when given, turns the counts `build` returned into a few
+    sentences for a person; `--json` gives the counts alone.
     """
 
     name: str
@@ -94,6 +103,7 @@ class AnalysisLayer:
     rules_version: str
     dependencies: tuple[Dependency, ...]
     build: BuildFunction
+    headline: HeadlineFunction | None = None
 
 
 def read_only_uri(database_file: Path) -> str:
