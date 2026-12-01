@@ -272,8 +272,11 @@ prints where they are.
 
 - **In any account** it ends a work block that is recording, as Quit goodall
   does, quits the menu bar icon (`launchctl bootout` when its LaunchAgent
-  started it, so it is not started again until the next sign-in), takes
-  goodall's hooks out of Claude Code's and Antigravity's settings, and
+  started it, so it is not started again until the next sign-in), unloads
+  and removes the LaunchAgent onboarding wrote for ActivityWatch (which
+  ends the ActivityWatch it started, and leaves ActivityWatch and its data
+  alone), takes goodall's hooks out of Claude Code's and Antigravity's
+  settings, and
   removes local settings, the env file and the first sign-in marker. It
   commits a teardown record to the record repo
   ([record-schemas.md](record-schemas.md)).

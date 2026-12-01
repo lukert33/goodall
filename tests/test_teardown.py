@@ -202,6 +202,7 @@ class Mac:
     groups: str = "staff everyone"
     icon_running: bool = False
     icon_started_at_sign_in: bool = False
+    activitywatch_agent_loaded: bool = False
     failing_path: Path | None = None
 
     def runner(self) -> FakeRunner:
@@ -230,6 +231,13 @@ class Mac:
         return ScriptedAnswer(CommandOutcome.COMPLETED, exit_code=0)
 
     def pretend_launchctl(self, command: Command) -> ScriptedAnswer:
+        activitywatch_service = f"gui/{os.getuid()}/{system_places.ACTIVITYWATCH_LABEL}"
+        if command.arguments[1:] == ["print", activitywatch_service]:
+            return ScriptedAnswer(CommandOutcome.COMPLETED, exit_code=0 if self.activitywatch_agent_loaded else 113)
+        if command.arguments[1:] == ["bootout", activitywatch_service]:
+            assert self.activitywatch_agent_loaded
+            self.activitywatch_agent_loaded = False
+            return ScriptedAnswer(CommandOutcome.COMPLETED, exit_code=0)
         service = f"gui/{os.getuid()}/{system_places.MENU_BAR_ICON_LABEL}"
         if command.arguments[1:] == ["print", service]:
             return ScriptedAnswer(CommandOutcome.COMPLETED, exit_code=0 if self.icon_started_at_sign_in else 113)
@@ -519,6 +527,60 @@ def test_the_plan_names_the_command_that_would_quit_the_menu_bar_icon_and_runs_i
 
     assert f"launchctl bootout gui/{os.getuid()}/{system_places.MENU_BAR_ICON_LABEL}" in run.screen
     assert mac.icon_running
+
+
+def write_activitywatch_launch_agent() -> Path:
+    """The per-account LaunchAgent onboarding writes for ActivityWatch (goodall-ayy.14), as a file to remove."""
+    agent_file = system_places.activitywatch_agent_file()
+    agent_file.parent.mkdir(parents=True, exist_ok=True)
+    agent_file.write_text("<plist/>\n")
+    return agent_file
+
+
+def test_teardown_unloads_and_removes_goodalls_activitywatch_launch_agent_and_keeps_activitywatchs_data(
+    tmp_path: Path,
+) -> None:
+    onboard_this_account(tmp_path)
+    agent_file = write_activitywatch_launch_agent()
+    activitywatch_data = Path.home() / "Library" / "Application Support" / "activitywatch" / "aw-server" / "device_id"
+    activitywatch_data.parent.mkdir(parents=True, exist_ok=True)
+    activitywatch_data.write_text("8d3f2c1e-4b5a-4c6d-9e7f-0a1b2c3d4e5f")
+    mac = Mac(activitywatch_agent_loaded=True)
+
+    run = run_goodall(["teardown", "--remove-setup"], mac)
+
+    assert run.exit_code == exit_codes.SUCCESS, run.screen
+    assert [LAUNCHCTL, "bootout", f"gui/{os.getuid()}/{system_places.ACTIVITYWATCH_LABEL}"] in run.ran(LAUNCHCTL)
+    assert not mac.activitywatch_agent_loaded
+    assert not agent_file.exists()
+    assert activitywatch_data.exists()
+
+
+def test_teardown_removes_an_activitywatch_launch_agent_launchd_has_not_loaded_without_unloading_it(
+    tmp_path: Path,
+) -> None:
+    onboard_this_account(tmp_path)
+    agent_file = write_activitywatch_launch_agent()
+
+    run = run_goodall(["teardown", "--remove-setup"])
+
+    assert run.exit_code == exit_codes.SUCCESS, run.screen
+    assert [LAUNCHCTL, "bootout", f"gui/{os.getuid()}/{system_places.ACTIVITYWATCH_LABEL}"] not in run.ran(LAUNCHCTL)
+    assert not agent_file.exists()
+
+
+def test_the_plan_names_the_activitywatch_launch_agent_and_removes_nothing(tmp_path: Path) -> None:
+    onboard_this_account(tmp_path)
+    agent_file = write_activitywatch_launch_agent()
+    mac = Mac(activitywatch_agent_loaded=True)
+
+    run = run_goodall(["teardown"], mac)
+
+    assert run.exit_code == exit_codes.SUCCESS, run.screen
+    assert str(agent_file) in run.screen
+    assert f"launchctl bootout gui/{os.getuid()}/{system_places.ACTIVITYWATCH_LABEL}" in run.screen
+    assert agent_file.exists()
+    assert mac.activitywatch_agent_loaded
 
 
 def test_teardown_refuses_a_claude_settings_file_it_cannot_read_before_changing_anything(tmp_path: Path) -> None:

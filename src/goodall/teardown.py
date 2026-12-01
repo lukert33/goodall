@@ -390,6 +390,9 @@ def plan_teardown(runner: Runner, include_installed_goodall: bool) -> TeardownPl
     icon = plan_quit_menu_bar_icon(runner)
     if icon is not None:
         plan.removals.append(icon)
+    activitywatch_agent = plan_activitywatch_launch_agent(runner)
+    if activitywatch_agent is not None:
+        plan.removals.append(activitywatch_agent)
     for hooks_reading in [plan_claude_code_hooks(), plan_antigravity_hooks()]:
         if isinstance(hooks_reading, Failure):
             failures.append(hooks_reading)
@@ -443,6 +446,32 @@ def plan_quit_menu_bar_icon(runner: Runner) -> Removal | None:
         command = Command([PKILL, "-U", account_id, "-f", program])
         details = ["it was opened by goodall start, so it is ended"]
     return Removal("menu_bar_icon", "Menu bar icon", Path(program), details, [RunCommand(command)])
+
+
+def plan_activitywatch_launch_agent(runner: Runner) -> Removal | None:
+    """Unload and remove the LaunchAgent onboarding wrote to keep ActivityWatch running (goodall.system_places).
+
+    goodall wrote it, so goodall removes it; ActivityWatch itself, its
+    settings and everything it recorded are left alone. Unloading it first,
+    when launchd has it, ends the ActivityWatch it started, because
+    otherwise launchd would start it again after the file is gone, until the
+    next sign-in. The person can open ActivityWatch from Applications again.
+    """
+    agent_file = system_places.activitywatch_agent_file()
+    if not os.path.lexists(agent_file):
+        return None
+    steps: list[Step] = []
+    details = [
+        "goodall wrote it so that launchd starts ActivityWatch at sign-in and again after a crash",
+        "ActivityWatch, its settings and everything it recorded stay",
+    ]
+    service = f"gui/{os.getuid()}/{system_places.ACTIVITYWATCH_LABEL}"
+    loaded = runner.run(Command([LAUNCHCTL, "print", service], output=OutputMode.DISCARD))
+    if loaded.succeeded:
+        steps.append(RunCommand(Command([LAUNCHCTL, "bootout", service])))
+        details.append("launchd has it loaded, so it is unloaded first, which ends the ActivityWatch it started")
+    steps.append(RemoveFile(agent_file))
+    return Removal("activitywatch_agent", "ActivityWatch LaunchAgent", agent_file, details, steps)
 
 
 def plan_claude_code_hooks() -> Removal | Failure | None:

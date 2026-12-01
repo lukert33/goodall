@@ -226,7 +226,7 @@ the record repo as its last step. A run that removes nothing writes none.
 | `removed` | yes | What this run removed, in the order it removed them: names from the list below. |
 | `left_in_place` | yes | What it found and did not remove, `[]` if nothing: the administrator install's files when teardown ran in an account that is not an administrator, and `installed_goodall` and `menu_bar_icon_application` unless the administrator asked for them. |
 
-The names are `claude_code_hooks`, `antigravity_hooks`,
+The names are `activitywatch_agent`, `claude_code_hooks`, `antigravity_hooks`,
 `first_sign_in_marker`, `env_file`, `local_settings`, `first_run_agent`,
 `menu_bar_icon_agent`, `paths_entry`, `staged_answers`, `first_run_script`,
 `staging_folder`, `installed_goodall` and `menu_bar_icon_application`. A

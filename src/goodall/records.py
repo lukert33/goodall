@@ -90,6 +90,7 @@ TEARDOWNS_FOLDER = "teardowns"
 # where each one is). A teardown record names only these, so it can never
 # say it removed a record.
 TEARDOWN_ITEMS = (
+    "activitywatch_agent",
     "claude_code_hooks",
     "antigravity_hooks",
     "first_sign_in_marker",

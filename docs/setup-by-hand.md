@@ -59,7 +59,8 @@ Antigravity or Codex sign-ins.
       goodall teardown --remove-setup
       ```
 
-      It ends any work block, quits the menu bar icon, takes goodall's hooks
+      It ends any work block, quits the menu bar icon, unloads and removes
+      goodall's LaunchAgent for ActivityWatch, takes goodall's hooks
       out of Claude Code's and Antigravity's settings (every other hook
       stays), and removes goodall's local settings and env file. Until the
       hooks are gone, Claude Code refuses every prompt in that account. It
@@ -74,7 +75,10 @@ Antigravity or Codex sign-ins.
       than teardown. Do its part by hand instead: quit goodall from the
       menu bar icon; in `~/.claude/settings.json`, delete each entry whose
       command runs `goodall hook`; in `~/.gemini/config/hooks.json`, delete
-      the entry named `goodall`; then `rm -rf ~/.config/goodall`.
+      the entry named `goodall`; then `rm -rf ~/.config/goodall`, and
+      `launchctl bootout gui/$(id -u)/io.github.lukert33.goodall.activitywatch`
+      followed by `rm -f ~/Library/LaunchAgents/io.github.lukert33.goodall.activitywatch.plist`
+      if that file is there.
 
 - [ ] **In each macOS user account that ran ActivityWatch:** turn off its
       start-at-login option in its menu-bar menu, then quit it from there.
