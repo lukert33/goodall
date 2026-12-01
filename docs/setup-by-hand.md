@@ -99,7 +99,8 @@ confirmed** on a real Mac.
       cp -R ~/goodall-source/menu-bar-icon/build/goodall.app /Applications/
       ```
 
-      Nothing starts it at sign-in yet: `goodall start` starts it
+      Nothing starts it at sign-in yet. Part 6 starts it by hand, and
+      `goodall start` brings it back if it is not running
       ([menu-bar-icon.md](menu-bar-icon.md)).
 - [ ] If ActivityWatch also runs in another macOS user account on this Mac,
       quit it there until Part 3's step 3 is done, then start it again on
@@ -247,7 +248,7 @@ When a work block ends, goodall copies ActivityWatch's data into the
 `activitywatch` folder of the log directory
 (`docs/activitywatch-rules.md`, "Copies in the log directory"). **Not yet
 confirmed against a real ActivityWatch:** Part 6 has a check to run after
-your first `goodall stop`.
+you first stop recording.
 
 ## Part 4: The record repo, the log directory and local settings
 
@@ -404,6 +405,23 @@ record Codex sessions yet (goodall-fs9.25).
 
 ## Part 6: Check it
 
+From here on, start, pause and stop work blocks **only from the menu bar
+icon**, never with `goodall start`, `goodall pause` or `goodall stop` in
+Terminal. The trial is also the icon's first real use. If a menu item does
+not work, stop there and do not do the same thing in Terminal instead. Signs
+that it did not work:
+
+- a `!` beside the icon;
+- gray lines in the menu naming the item that failed;
+- the icon showing a state that `goodall status` in Terminal disagrees with.
+
+Note what you chose, what you saw and the time, and keep
+`~/Library/Logs/goodall/menu-bar-icon.log`. We fix it, then you go on.
+
+The menu has no item for journal entries, interventions, the timeline or
+analysis, so those stay in Terminal. Journal entries and interventions have
+to be written in the Terminal app, not inside Claude Code.
+
 - [ ] Run `goodall doctor`. It changes nothing. Fix what it reports and run
       it again. One warning is expected today and can be left: there is no
       shared env file (`.env.shared`) in the record repo.
@@ -413,26 +431,38 @@ record Codex sessions yet (goodall-fs9.25).
       nothing should appear in the log directory.)
 - [ ] Do the same in the Claude desktop app's Code tab. Note whether it is
       refused.
-- [ ] Run `goodall start`, send a prompt in each, then run `goodall stop`.
-      Expect `goodall stop` to say `Telemetry  missing`. Claude Code sends
-      telemetry only when it is started with goodall's settings, and nothing
-      starts it that way yet; the transcripts are still copied.
+- [ ] Start the menu bar icon. Nothing starts it at sign-in yet, so run this
+      once in Terminal. It starts the icon without starting a work block:
+
+      ```
+      open -g --env GOODALL_COMMAND="$(command -v goodall)" /Applications/goodall.app
+      ```
+
+      goodall's binoculars appear in the menu bar with empty lenses. If
+      macOS asks whether goodall may send notifications, allow it. Run the
+      same line again if you ever choose **Quit goodall**.
+- [ ] From the icon's menu, choose **Record work block** and a workstream.
+      The binoculars turn orange, and the menu's first line says what is
+      being recorded and since when. Send a prompt in Claude Code in a
+      terminal and in the Code tab, then choose **Stop recording**. The
+      lenses go empty again. The menu shows no message when a command
+      works, so the checks below look at what it left behind. Telemetry is
+      not recorded yet: Claude Code sends it only when it is started with
+      goodall's settings, and nothing starts it that way yet. The transcripts
+      are still copied.
 - [ ] Check that the log directory's `transcripts/` folder holds a copy of
       each session, and that the record repo's `work-blocks/` folder holds
       one new file.
-- [ ] Check the menu bar icon. After your first `goodall start` in the eval
-      account, goodall's binoculars should appear in the menu bar, orange
-      while recording. Open its menu: the first line says what is being
-      recorded. Choose **Pause**, then **Record work block** and a
-      workstream, then **Stop recording**, and check after each that
-      `goodall status` in Terminal agrees. A menu item that did not work
-      shows a `!` beside the icon, and its details are in
-      `~/Library/Logs/goodall/menu-bar-icon.log`.
-- [ ] Try `goodall journal` and `goodall intervene` once each inside a work
-      block.
-- [ ] If the eval includes ActivityWatch, check its copy. `goodall stop`
-      should have shown a line `ActivityWatch  copied, 2 buckets` and no
-      warning about ActivityWatch. Then, with the log directory from Part 4
+- [ ] Check each menu item against `goodall status`. Choose **Record work
+      block** and a workstream, then **Pause**, then **Record work block**
+      again, then **Stop recording**. After each, run `goodall status` in
+      Terminal and check that it agrees with the icon. While a command runs,
+      the first line says what it is doing and every item is gray.
+- [ ] Inside a work block started from the menu, try `goodall journal` and
+      `goodall intervene` once each in Terminal.
+- [ ] If the eval includes ActivityWatch, check its copy. **Stop recording**
+      shows nothing when it works, so look at the files it left, with the
+      log directory from Part 4
       (these commands print counts and file names only, never a title or an
       address; the file names hold the Mac's name):
 
@@ -470,13 +500,16 @@ record Codex sessions yet (goodall-fs9.25).
       windows appear with no title and no address, and this prints nothing
       for them. `goodall timeline` lists the same moments as
       `application_focus` lines naming only the app.
-- [ ] To see the warning, quit ActivityWatch from its menu-bar icon, run
-      `goodall start` and `goodall stop`: stop should still succeed, with a
-      warning that ActivityWatch's data was not copied. Start ActivityWatch
-      again and run `goodall status`: it should say it copied the data.
+- [ ] See what happens when ActivityWatch is not running. Quit ActivityWatch
+      from its own menu-bar icon, then choose **Record work block** and
+      **Stop recording** from goodall's. The stop should still work: the
+      lenses go empty and no `!` appears. goodall treats the missing copy as
+      a warning, and the menu shows only failures, so expect nothing on
+      screen to say the data was not copied. Write down whether anything
+      did. Then start ActivityWatch again and run `goodall status` in
+      Terminal: it should say it copied the data.
 
-- [ ] Read the timeline. `goodall stop` should have shown a line `Timeline
-      built`. Then run:
+- [ ] Read the timeline. **Stop recording** builds it. Run:
 
       ```
       goodall timeline
@@ -516,7 +549,7 @@ record Codex sessions yet (goodall-fs9.25).
 - [ ] Check that it can be rebuilt. `ls -l timeline/` should show one file,
       `-rw-------`. Delete it with `rm -f timeline/timeline.sqlite3`, run
       `goodall timeline` again, and expect the same lines.
-- [ ] Run the first analysis layer, after `goodall stop`:
+- [ ] Run the first analysis layer, after **Stop recording**:
 
       ```
       goodall analyze document_fidelity
@@ -536,9 +569,10 @@ record Codex sessions yet (goodall-fs9.25).
       Your words appear nowhere in it. Write down the headline: it is the
       first answer to whether the data is good enough to analyze. The layer
       has edits to measure only if the agent edited files during the work
-      block. Keeping the shortlist and the reasons for your choice in a file
-      the agent edits is what gives it some. A file the agent created counts
-      as analyzable only from its second edit on (goodall-acp.11.6).
+      block. Don't add files to the work only to give it some: Part 7 says
+      why. A file the agent created counts as analyzable only from its
+      second edit on, until goodall-acp.11.6 is built; the raw records keep
+      the first edit, so it will be counted when the layer runs again.
 - [ ] Check the layer's output. `ls -l analyses/document_fidelity/` should
       show one file, `-rw-------`. The same word as in the timeline check
       should print `0` here too:
@@ -546,6 +580,76 @@ record Codex sessions yet (goodall-fs9.25).
       ```
       grep -c '<the word>' analyses/document_fidelity/document_fidelity.sqlite3
       ```
+
+## Part 7: During the trial work block
+
+Parts 1 to 6 check that goodall records. This part is for the trial itself:
+the real work block, such as choosing and buying a domain name with Claude
+Code. Everything goodall computes can be computed again from the raw
+records, but what you write down while you work cannot be added afterwards.
+Your own account of the work is the only record of where you caught a
+mistake (ADR 0018), and later analysis is checked against it.
+
+- [ ] Before you first choose **Record work block**, add to `CONSTRUCT.md`
+      what you would count as a delegation that went well and one that went
+      badly in this task, and what you expect the trial to show: roughly how
+      much of the work you will hand to the agent, and where you expect to
+      step in.
+      Commit it in the record repo, so its commit time shows it was written
+      first.
+- [ ] Start, pause and stop only from the menu bar icon, as in Part 6. Use
+      **Pause** for a break you will come back from, and **Stop recording**
+      at the end. If a menu item does not work, stop the trial there, as
+      Part 6 says, rather than carrying on in Terminal.
+- [ ] Work as you normally would. Don't change how you work to give goodall
+      something to measure: an open-world eval is only worth something if
+      the work is real. If you would keep a shortlist in a file anyway, keep
+      it there; if not, don't.
+- [ ] Each time you step in on the agent's work, record it in Terminal with
+      `goodall intervene`, and say which decision it was. Stepping in
+      includes correcting it in a prompt, refusing a tool call, stopping it
+      mid-reply, redoing what it did, and doing a step it could not:
+
+      ```
+      goodall intervene --category agent-limitation --decision modify \
+          "It listed names already taken; I told it to check availability first."
+      ```
+
+      If stopping would break your flow, note the time and add it later with
+      `--occurred-at 14:05`. `goodall intervene --help` explains each
+      decision and category.
+- [ ] At each decision, add a journal entry saying what was decided and who
+      proposed it, you or the agent:
+
+      ```
+      goodall journal "Narrowed to three names; the agent proposed two, I added one."
+      ```
+
+- [ ] When you buy the domain, add a journal entry that names it and says
+      who first proposed it. This is the trial's outcome, the one point
+      later analysis ties the agent's research to (goodall-acp.15):
+
+      ```
+      goodall journal "Bought example.com. The agent first suggested it."
+      ```
+
+- [ ] If Claude Code compacts the conversation (it says so, or you run
+      `/compact`), write down the time somewhere outside the eval. It goes
+      into goodall-fs9.10, which asks what compaction does to the
+      transcript.
+- [ ] After **Stop recording**, run the timeline and analysis checks from
+      Part 6 on this work block, and write down the `goodall analyze
+      document_fidelity` headline.
+- [ ] Compare your interventions with what goodall found by itself. In
+      `goodall timeline`, find each `human intervention` line and look at
+      what comes just before it. Note whether goodall also found that moment
+      as a human action of its own (a `tool_call_rejection`, an
+      `interruption`, a `permission_prompt_dismissal`), shows it only as an
+      ordinary `typed_prompt`, or shows nothing. Write down the three counts.
+      They are the first measure of how much of your oversight goodall can
+      see without your help.
+- [ ] Keep everything. goodall-acp.14 turns this work block's records into
+      test fixtures, so don't delete it with `goodall delete`.
 
 ## What goodall records today, and what it does not
 
