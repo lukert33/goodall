@@ -37,7 +37,8 @@ In the order goodall does it:
 | `antigravity_hooks` | Goodall's entry in Antigravity's hooks file, `~/.gemini/config/hooks.json`, beside every other entry ([antigravity-hooks.md](antigravity-hooks.md)). Written whether or not Antigravity is installed yet. | The same; an entry turned off is turned on again. |
 | `activitywatch_server_settings` | Only when the eval includes ActivityWatch, in dedicated account mode: `port = "5610"` (or your `[activitywatch] port`) under `[server]` in ActivityWatch's server settings, `~/Library/Application Support/activitywatch/aw-server/aw-server.toml`. See "ActivityWatch" below. | The same. |
 | `activitywatch_watcher_settings` | The same port in its watchers' settings, `.../activitywatch/aw-client/aw-client.toml`. | The same. |
-| `activitywatch_identifier` | `activitywatch_port` and `activitywatch_device_id` in local settings, from asking ActivityWatch, which is opened first if nothing answers. | The same. |
+| `activitywatch_launch_agent` | A LaunchAgent in this account, `~/Library/LaunchAgents/io.github.lukert33.goodall.activitywatch.plist`, that starts ActivityWatch at sign-in and again after a crash, but not after you quit it. Only when ActivityWatch is in `/Applications`. | The same. |
+| `activitywatch_identifier` | `activitywatch_port` and `activitywatch_device_id` in local settings, from asking ActivityWatch, which is started first, through that LaunchAgent, if nothing answers. | The same. |
 
 The hooks come after local settings: in dedicated account mode, once they
 are in, Claude Code refuses prompts until you run `goodall start`.
@@ -52,10 +53,11 @@ Goodall onboard does **not** do these; they stay by-hand steps in
 - Install Claude Code in the eval account, and sign in to it (Part 2).
   Git's name and email are not needed: see "The record repo's git
   identity" below.
-- Grant the macOS permissions ActivityWatch's window watcher needs, and
-  turn on its start-at-login option (Part 3). Only the person can grant
-  those. Installing it is part of Part 1; giving it its own port and
-  recording its identifier are done for you (see "ActivityWatch" below).
+- Grant the macOS permissions ActivityWatch's window watcher needs
+  (Part 3). Only the person can grant those. Installing it is part of
+  Part 1; giving it its own port, starting it at sign-in and after a
+  crash, and recording its identifier are done for you (see
+  "ActivityWatch" below).
 - Write the shared env file, `.env.shared`. What it should hold is not
   decided yet, so `goodall doctor` keeps warning that it is missing.
 
@@ -230,10 +232,24 @@ mode leaves ActivityWatch out (ADR 0021), and touches none of its files.
    - A file that already sets another port, or that goodall cannot read, is
      left alone. Goodall then changes neither file and records nothing, and
      a warning says what to do: the server and its watchers must agree.
-3. **The identifier.** Goodall asks `http://127.0.0.1:5610/api/0/info`, a
+3. **A LaunchAgent that starts it.** Goodall writes
+   `~/Library/LaunchAgents/io.github.lukert33.goodall.activitywatch.plist`
+   in this account. launchd loads it at each sign-in: it starts
+   ActivityWatch, and starts it again if it crashes. Quitting ActivityWatch
+   from its menu-bar icon is not undone; the next `goodall start` starts it
+   again. Writing the file starts nothing by itself. Goodall writes it only
+   when ActivityWatch is in `/Applications`, and warns otherwise. If
+   ActivityWatch's own start-at-login option is on
+   (`~/Library/LaunchAgents/net.activitywatch.aw-qt.plist`), goodall leaves
+   that file alone and warns: turn off **Start at login** in ActivityWatch's
+   menu-bar menu, or two copies start at every sign-in
+   ([activitywatch-rules.md](activitywatch-rules.md), "Starting it at
+   sign-in, and again after a crash").
+4. **The identifier.** Goodall asks `http://127.0.0.1:5610/api/0/info`, a
    credential-free request to this Mac (ADR 0011). If nothing answers, it
-   opens ActivityWatch with `open -g -a ActivityWatch` and waits up to 15
-   seconds. It records `activitywatch_port` and `activitywatch_device_id` in
+   starts ActivityWatch, through the LaunchAgent (`launchctl bootstrap`),
+   or with `open -g -a ActivityWatch` when there is none, and waits up to
+   15 seconds. It records `activitywatch_port` and `activitywatch_device_id` in
    local settings only when the identifier ActivityWatch reports is the one
    in this account's own ActivityWatch folder (`aw-server/device_id`), so an
    answer from another account's ActivityWatch is never recorded. Once
@@ -248,7 +264,7 @@ settings files already name the port, so only the identifier step runs.
 
 Still by hand: installing ActivityWatch (Part 1 of
 [setup-by-hand.md](setup-by-hand.md)), and its macOS Accessibility and
-Automation permissions and start-at-login option (Part 3). Goodall sets up ActivityWatch's
+Automation permissions (Part 3). Goodall sets up ActivityWatch's
 Python server, the one macOS runs by default; its Rust server keeps its
 settings elsewhere and is not set up.
 
