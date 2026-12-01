@@ -166,6 +166,7 @@ BUILT_COMMANDS = [
     "hook",
     "sign-in",
     "export scout",
+    "teardown",
 ]
 
 

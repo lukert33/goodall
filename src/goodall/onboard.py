@@ -34,9 +34,12 @@ What it writes, in this order (each is one `PlannedChange`):
 9. The Antigravity hooks, goodall's entry in Antigravity's hooks file
    (`~/.gemini/config/hooks.json`), beside every other entry there.
 10. For an eval that includes ActivityWatch, in dedicated account mode
-    only: a port of its own in ActivityWatch's two settings files, then its
-    port and identifier in local settings, found by asking it, and opening
-    it first if nothing answers (goodall.activitywatch_setup, ADR 0016).
+    only: a port of its own in ActivityWatch's two settings files; then a
+    LaunchAgent in this account that starts ActivityWatch at sign-in and
+    again after a crash (goodall.activitywatch_launch_agent); then its port
+    and identifier in local settings, found by asking it, and starting it
+    first through that LaunchAgent if nothing answers
+    (goodall.activitywatch_setup, ADR 0016).
 
 Local settings come late and the hooks last on purpose: until local
 settings exist, goodall does not treat the account as set up, and once the
@@ -76,6 +79,11 @@ Safe to run again, and what that means for each kind of file:
   `port` line to each and changes nothing else; a file that already sets
   another port is left alone, with a warning. Its identifier is asked for
   only while local settings lack it, so a second run asks nothing.
+- The LaunchAgent for ActivityWatch is goodall's own file, written whole
+  when it differs. Writing it starts nothing: launchd loads it at the next
+  sign-in, or when goodall next has to start ActivityWatch, so a changed
+  one never stops the ActivityWatch that is recording. ActivityWatch's own
+  start-at-login LaunchAgent is never touched; the plan warns about it.
 
 Every file goodall would write is first read back through that file's own
 reader (goodall.local_settings, goodall.eval_config), so onboarding can never
@@ -103,7 +111,7 @@ from datetime import datetime
 from enum import StrEnum
 from pathlib import Path
 
-from goodall import activitywatch_setup, administrator_install, exit_codes
+from goodall import activitywatch_launch_agent, activitywatch_setup, administrator_install, exit_codes, system_places
 from goodall.activitywatch_running import WAIT_SECONDS
 from goodall.activitywatch_server import INFO_PATH
 from goodall.activitywatch_setup import PortSetting, PortSettingState
@@ -162,9 +170,11 @@ SPOTLIGHT_EXCLUDED_ENDING = ".noindex"
 
 # Permissions: folders and files only this account may open, and the usual
 # permissions for files anyone on the Mac may read, which the record repo's
-# files are, like any repository's.
+# files are, like any repository's. A LaunchAgent must have the usual ones:
+# launchd refuses one that the group or other accounts can change.
 PRIVATE_FOLDER = 0o700
 PRIVATE_FILE = 0o600
+ORDINARY_FOLDER = 0o755
 ORDINARY_FILE = 0o644
 
 # Claude Code's matcher meaning "every tool", which PostToolUse needs.
@@ -1393,6 +1403,7 @@ def plan_activitywatch(planning: Planning, local_settings: LocalSettings) -> Non
 
     for (change_id, what, _), reading in zip(settings_files, readings, strict=True):
         planning.changes.append(activitywatch_settings_change(change_id, what, reading, port))
+    plan_activitywatch_launch_agent(planning)
 
     settings_file = local_settings.settings_file
     if local_settings.activitywatch_port is not None and local_settings.activitywatch_device_id is not None:
@@ -1412,8 +1423,10 @@ def plan_activitywatch(planning: Planning, local_settings: LocalSettings) -> Non
             path=settings_file,
             action=ChangeAction.CHANGE,
             details=[
-                f"asks ActivityWatch for its identifier at http://127.0.0.1:{port}{INFO_PATH}, first opening it "
-                f"with open -g -a ActivityWatch if nothing answers there and waiting up to {WAIT_SECONDS} seconds",
+                f"asks ActivityWatch for its identifier at http://127.0.0.1:{port}{INFO_PATH}; if nothing answers "
+                "there, first starts it through the LaunchAgent above (launchctl bootstrap, so launchd restarts it "
+                "after a crash), or with open -g -a ActivityWatch when there is none, and waits up to "
+                f"{WAIT_SECONDS} seconds",
                 "checks that the identifier is the one in this account's own ActivityWatch folder, not another "
                 "account's",
                 f"then adds activitywatch_port = {port} and activitywatch_device_id to local settings, in a block "
@@ -1429,6 +1442,68 @@ def plan_activitywatch(planning: Planning, local_settings: LocalSettings) -> Non
                     now=planning.now,
                 )
             ],
+        )
+    )
+
+
+def plan_activitywatch_launch_agent(planning: Planning) -> None:
+    """Plan goodall's LaunchAgent for ActivityWatch, and warn when ActivityWatch's own start-at-login is on.
+
+    Writing the file starts nothing (goodall.activitywatch_launch_agent says
+    why): launchd loads it at the next sign-in, or when goodall next has to
+    start ActivityWatch. When ActivityWatch is not in the Applications
+    folder no LaunchAgent is planned, with a warning, because launchd would
+    keep trying to start a program that is not there.
+    """
+    if activitywatch_launch_agent.own_start_at_login_is_on():
+        planning.warnings.append(activitywatch_launch_agent.own_start_at_login_warning())
+    if not activitywatch_launch_agent.application_is_installed():
+        planning.warnings.append(activitywatch_launch_agent.application_missing_warning())
+        return
+    agent_file = system_places.activitywatch_agent_file()
+    wanted_text = system_places.activitywatch_agent_text()
+    try:
+        existing_text = read_text_if_present(agent_file)
+    except (OSError, UnicodeDecodeError):
+        existing_text = ""
+    what = "ActivityWatch LaunchAgent"
+    if existing_text == wanted_text:
+        planning.changes.append(
+            PlannedChange(id="activitywatch_launch_agent", what=what, path=agent_file, action=ChangeAction.UNCHANGED)
+        )
+        return
+    steps: list[Step] = [
+        MakeFolder(agent_file.parent, ORDINARY_FOLDER),
+        WriteFile(agent_file, wanted_text, ORDINARY_FILE),
+    ]
+    if existing_text is None:
+        planning.changes.append(
+            PlannedChange(
+                id="activitywatch_launch_agent",
+                what=what,
+                path=agent_file,
+                action=ChangeAction.CREATE,
+                details=[
+                    f"a LaunchAgent that runs {system_places.activitywatch_program()} at each sign-in to this "
+                    "account, and again within seconds if ActivityWatch crashes, but not after you quit it from its "
+                    "menu",
+                    "launchd loads it at your next sign-in, or below if ActivityWatch has to be started now",
+                ],
+                steps=steps,
+            )
+        )
+        return
+    planning.changes.append(
+        PlannedChange(
+            id="activitywatch_launch_agent",
+            what=what,
+            path=agent_file,
+            action=ChangeAction.CHANGE,
+            details=[
+                "written again whole, as this goodall writes it",
+                "launchd reads it again at your next sign-in, so the ActivityWatch running now is not stopped",
+            ],
+            steps=steps,
         )
     )
 

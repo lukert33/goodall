@@ -1,13 +1,13 @@
-"""Goodall's own records: work blocks, notes, work block fixes and deleted work blocks.
+"""Goodall's own records: work blocks, notes, work block fixes, deleted work blocks and teardowns.
 
-This module defines the four kinds of record that goodall and contributors
+This module defines the five kinds of record that goodall and contributors
 write into an eval's record repo, and turns each between a Python value and
 the text of its file. The commands that write records (`goodall annotate`,
 the work-block commands `goodall start` and `goodall stop`, `goodall
-fixblock` and `goodall delete`) and the export to Inspect call it. It reads
-and writes no files and runs no programs: every function here takes values
-or text and returns values or text, so it is easy to test and safe to call
-anywhere.
+fixblock`, `goodall delete` and `goodall teardown`) and the export to
+Inspect call it. It reads and writes no files and runs no programs: every
+function here takes values or text and returns values or text, so it is
+easy to test and safe to call anywhere.
 
 The schemas are described for people in docs/record-schemas.md, and every
 shape here is PROVISIONAL: each record carries `schema_version` so a later
@@ -28,9 +28,10 @@ Design decisions a reader would otherwise have to reverse-engineer:
   when it cannot tell, gets a work block fix: a new small record that names
   the work block and gives the corrected value (ADR 0014). Analysis asks
   `effective_workstreams` which workstream each work block counts towards.
-- Work block records and work block fixes are data, so they are JSON.
-  Notes are prose written by people, so they are Markdown with a metadata
-  header. The header is TOML between two `+++` lines: the standard
+- Work block records, work block fixes, deleted work blocks and teardowns
+  are data, so they are JSON. Notes are prose written by people, so they
+  are Markdown with a metadata header. The header is TOML between two
+  `+++` lines: the standard
   library can read TOML (`tomllib`), the project already uses TOML for its
   settings, and YAML would need a third-party package. The standard library
   cannot write TOML, so this module has a writer of its own that covers only
@@ -74,6 +75,7 @@ WORK_BLOCK_RECORD_TYPE = "work_block"
 NOTE_RECORD_TYPE = "note"
 WORK_BLOCK_FIX_RECORD_TYPE = "work_block_fix"
 DELETED_WORK_BLOCK_RECORD_TYPE = "deleted_work_block"
+TEARDOWN_RECORD_TYPE = "teardown"
 
 # The `record_type` of the two kinds of file a note was written as before
 # notes replaced them (ADR 0029). Goodall reads them as notes, never writes them.
@@ -86,6 +88,28 @@ NOTES_FOLDER = "notes"
 JOURNAL_FOLDER = "journal"
 INTERVENTIONS_FOLDER = "interventions"
 WORK_BLOCK_FIXES_FOLDER = "work-block-fixes"
+TEARDOWNS_FOLDER = "teardowns"
+
+# Everything `goodall teardown` can remove, in the order it removes them:
+# each a file or folder goodall installed or added (goodall.teardown says
+# where each one is). A teardown record names only these, so it can never
+# say it removed a record.
+TEARDOWN_ITEMS = (
+    "activitywatch_agent",
+    "claude_code_hooks",
+    "antigravity_hooks",
+    "first_sign_in_marker",
+    "env_file",
+    "local_settings",
+    "first_run_agent",
+    "menu_bar_icon_agent",
+    "paths_entry",
+    "staged_answers",
+    "first_run_script",
+    "staging_folder",
+    "installed_goodall",
+    "menu_bar_icon_application",
+)
 
 # Every folder that holds notes. New notes go in `notes/`; the other two
 # hold journal entries and interventions written before notes replaced them
@@ -256,8 +280,30 @@ class DeletedWorkBlock:
     other_work_block_ids_that_lost_transcripts: tuple[str, ...]
 
 
+@dataclass(frozen=True)
+class Teardown:
+    """What `goodall teardown` removed from one macOS user account, and from the Mac, and when.
+
+    `contributor_id` is the contributor whose account it ran in. `removed`
+    names, from TEARDOWN_ITEMS, what this run removed, in the order it
+    removed them. `left_in_place` names what it found and did not remove:
+    the administrator install's files, from an account that is not an
+    administrator, and goodall itself and the menu bar icon, unless the
+    administrator asked. Neither ever names the record repo or the log
+    directory, which teardown never touches. It holds no path, because a
+    path names the account, and records are meant to be published.
+    """
+
+    schema_version: int
+    id: str
+    contributor_id: str
+    removed_at: datetime
+    removed: tuple[str, ...]
+    left_in_place: tuple[str, ...]
+
+
 # Any one of goodall's own records.
-Record = WorkBlockRecord | Note | WorkBlockFix | DeletedWorkBlock
+Record = WorkBlockRecord | Note | WorkBlockFix | DeletedWorkBlock | Teardown
 
 
 @dataclass(frozen=True)
@@ -411,6 +457,25 @@ def build_deleted_work_block(
     )
 
 
+def build_teardown(
+    contributor_id: str,
+    removed_at: datetime,
+    removed: Collection[str],
+    left_in_place: Collection[str],
+    suffix: str | None = None,
+) -> Teardown:
+    """Build the record of one teardown, giving it an id from the time it ran."""
+    removed_at = _as_utc(removed_at)
+    return Teardown(
+        schema_version=SCHEMA_VERSION,
+        id=make_record_id(removed_at, contributor_id, suffix),
+        contributor_id=contributor_id,
+        removed_at=removed_at,
+        removed=tuple(removed),
+        left_in_place=tuple(left_in_place),
+    )
+
+
 # ---------------------------------------------------------------------------
 # Rendering records to the text of their files
 # ---------------------------------------------------------------------------
@@ -427,6 +492,8 @@ def relative_path_for(record: Record) -> PurePosixPath:
         return PurePosixPath(WORK_BLOCKS_FOLDER) / f"{record.id}.json"
     if isinstance(record, Note):
         return PurePosixPath(NOTES_FOLDER) / f"{record.id}.md"
+    if isinstance(record, Teardown):
+        return PurePosixPath(TEARDOWNS_FOLDER) / f"{record.id}.json"
     return PurePosixPath(WORK_BLOCK_FIXES_FOLDER) / f"{record.id}.json"
 
 
@@ -462,6 +529,8 @@ def _render_without_checks(record: Record) -> str:
         return _render_work_block_fix(record)
     if isinstance(record, DeletedWorkBlock):
         return _render_deleted_work_block(record)
+    if isinstance(record, Teardown):
+        return _render_teardown(record)
     note_header: list[tuple[str, object]] = [
         ("schema_version", record.schema_version),
         ("record_type", NOTE_RECORD_TYPE),
@@ -539,6 +608,20 @@ def _render_deleted_work_block(record: DeletedWorkBlock) -> str:
         "contributor_id": record.contributor_id,
         "deleted_at": _format_timestamp(record.deleted_at),
         "other_work_block_ids_that_lost_transcripts": list(record.other_work_block_ids_that_lost_transcripts),
+    }
+    return json.dumps(values, indent=2, ensure_ascii=False) + "\n"
+
+
+def _render_teardown(record: Teardown) -> str:
+    """Write a teardown as indented JSON."""
+    values = {
+        "schema_version": record.schema_version,
+        "record_type": TEARDOWN_RECORD_TYPE,
+        "id": record.id,
+        "contributor_id": record.contributor_id,
+        "removed_at": _format_timestamp(record.removed_at),
+        "removed": list(record.removed),
+        "left_in_place": list(record.left_in_place),
     }
     return json.dumps(values, indent=2, ensure_ascii=False) + "\n"
 
@@ -791,6 +874,45 @@ def parse_deleted_work_block(text: str) -> ParseResult[DeletedWorkBlock]:
         other_work_block_ids_that_lost_transcripts=tuple(other_work_block_ids),
     )
     return ParseResult(record=deleted, problems=problems)
+
+
+def parse_teardown(text: str) -> ParseResult[Teardown]:
+    """Read the text of a teardown's file.
+
+    Teardowns were first written at schema version 2, so no older shape of
+    one exists. The file still goes through `upgrade_to_current_schema`, as
+    every record does, so that a later version's step applies to it too
+    (ADR 0028).
+    """
+    problems: list[RecordProblem] = []
+    values = _load_json_object(text, problems)
+    if values is None:
+        return ParseResult(record=None, problems=problems)
+
+    reader = _FieldReader(upgrade_to_current_schema(values), problems)
+    _check_record_type(reader, TEARDOWN_RECORD_TYPE)
+    schema_version = reader.schema_version()
+    record_id = reader.text("id")
+    contributor_id = reader.text("contributor_id")
+    removed_at = reader.timestamp("removed_at")
+    removed = reader.text_list("removed")
+    left_in_place = reader.text_list("left_in_place")
+    reader.report_unknown_keys()
+
+    if None in [schema_version, record_id, contributor_id, removed_at, removed, left_in_place]:
+        return ParseResult(record=None, problems=problems)
+    # The checks above guarantee these; the asserts tell the type checker.
+    assert schema_version is not None and record_id is not None and contributor_id is not None
+    assert removed_at is not None and removed is not None and left_in_place is not None
+    teardown = Teardown(
+        schema_version=schema_version,
+        id=record_id,
+        contributor_id=contributor_id,
+        removed_at=removed_at,
+        removed=tuple(removed),
+        left_in_place=tuple(left_in_place),
+    )
+    return ParseResult(record=teardown, problems=problems)
 
 
 def json_record_type(text: str) -> str | None:
@@ -1139,6 +1261,12 @@ def validate_record(
         checker.timestamp("deleted_at", record.deleted_at)
         for other_work_block in record.other_work_block_ids_that_lost_transcripts:
             checker.record_id("other_work_block_ids_that_lost_transcripts", other_work_block)
+    elif isinstance(record, Teardown):
+        checker.timestamp("removed_at", record.removed_at)
+        for item in record.removed:
+            checker.one_of("removed", item, TEARDOWN_ITEMS)
+        for item in record.left_in_place:
+            checker.one_of("left_in_place", item, TEARDOWN_ITEMS)
     else:
         _validate_note(checker, record)
     return checker.problems

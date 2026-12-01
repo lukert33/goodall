@@ -39,24 +39,36 @@ Goodall goes in `/usr/local/goodall`, with its command at
 puts software for the whole Mac; on a Mac with an Apple chip Homebrew uses
 `/opt/homebrew` instead, so `/usr/local` belongs to root. Goodall's own
 folder keeps its Python and its whole environment together, owned by root,
-and easy to remove. Goodall cannot install itself there. From an
-administrator account, with `uv` installed (Part 1 of setup-by-hand.md):
+and easy to remove. Goodall cannot install itself there, so an
+administrator runs one script from a clone of goodall, with `uv` (0.13.4 or
+newer) and Apple's Command Line Tools installed (Part 1 of
+setup-by-hand.md):
 
 ```
 git clone https://github.com/lukert33/goodall.git ~/goodall-source
-sudo env UV_TOOL_DIR=/usr/local/goodall/tools UV_TOOL_BIN_DIR=/usr/local/goodall/bin \
-  UV_PYTHON_INSTALL_DIR=/usr/local/goodall/python \
-  "$(command -v uv)" tool install --managed-python ~/goodall-source
+~/goodall-source/scripts/install-for-every-account.sh
 ```
 
-`--managed-python` and `UV_PYTHON_INSTALL_DIR` put the Python goodall runs
-on inside the same root-owned folder; a Python from Homebrew would be one
-the administrator account can change. `"$(command -v uv)"` is there because
-`sudo` does not search Homebrew's folder.
+It checks first that the account is an administrator, that `uv` is new
+enough and that the Command Line Tools are there; prints each command before
+it runs it; and stops at the first failure, saying what to do next. `sudo`
+asks for the password itself. Running it again after a `git pull` updates
+goodall. It does three things:
 
-Then build the menu bar icon and copy it to `/Applications`, as Part 1 of
-[setup-by-hand.md](setup-by-hand.md) shows. The administrator install
-refuses to go on without either, and says so.
+1. Installs goodall from the clone, with
+   `sudo env UV_TOOL_DIR=/usr/local/goodall/tools UV_TOOL_BIN_DIR=/usr/local/goodall/bin UV_PYTHON_INSTALL_DIR=/usr/local/goodall/python uv tool install --managed-python --reinstall <clone>`.
+   `--managed-python` and `UV_PYTHON_INSTALL_DIR` put the Python goodall
+   runs on inside the same root-owned folder; a Python from Homebrew would
+   be one the administrator account can change. The script names `uv` by its
+   full path because `sudo` does not search Homebrew's folder.
+2. Builds the menu bar icon with `menu-bar-icon/build.sh`, as the
+   administrator, not root. It is built from the clone because the built
+   icon is not shipped inside goodall's package (ADR 0024).
+3. Copies it to `/Applications/goodall.app` with `sudo`, so root owns it.
+
+The script does not put goodall on every PATH: the administrator install does
+that with `/etc/paths.d/goodall`. The administrator install refuses to go on
+without goodall or the icon, and says so.
 
 ## 2. Run the administrator install
 
@@ -176,8 +188,10 @@ account:
 - **In the eval account, at every later sign-in**, if the eval includes
   ActivityWatch and its port or identifier is still missing from local
   settings (it was not installed yet at the first sign-in, or did not
-  answer in time), goodall gives it its port and records them, as
-  onboarding does. Only that part of setup runs again, never the rest:
+  answer in time), or the LaunchAgent that starts it is not written (an
+  account set up before goodall wrote one), goodall finishes
+  ActivityWatch's part of setup, as onboarding does. Only that part of
+  setup runs again, never the rest:
   the staged answers may be older than the account's own files. A warning
   there never stops the sign-in, and the next sign-in tries again.
 - **In the eval account, every time**, it starts a work block on your main
@@ -195,12 +209,18 @@ When the eval includes ActivityWatch, first sign-in setup also gives this
 account's ActivityWatch a port of its own and records the identifier it
 reports, which the staged answers cannot carry because the account did not
 exist when they were written: it sets the port in ActivityWatch's two
-settings files before ActivityWatch first starts in the account, opens it,
-and records its port and identifier in local settings
-([answers-file.md](answers-file.md), "ActivityWatch"). If ActivityWatch is
-not installed or does not answer within 15 seconds, setup still finishes,
-and the log says what to do. Installing ActivityWatch, and the macOS
-permissions its window watcher needs, stay by hand.
+settings files before ActivityWatch first starts in the account, writes a
+LaunchAgent in the eval account's own `~/Library/LaunchAgents` that
+starts ActivityWatch at each sign-in and again after a crash, starts it
+through that LaunchAgent, and records its port and identifier in local
+settings ([answers-file.md](answers-file.md), "ActivityWatch"). The
+LaunchAgent is the eval account's alone, not one the administrator
+install places in `/Library/LaunchAgents`, so ActivityWatch never starts
+in any other account. If ActivityWatch is not installed or does not
+answer within 15 seconds, setup still finishes, and the log says what to
+do; each later sign-in finishes ActivityWatch's part once it can.
+Installing ActivityWatch, and the macOS permissions its window watcher
+needs, stay by hand.
 
 Setup commits the record repo's first files, so git needs a name and email,
 and a new account has none. Goodall sets them in the record repo's own
@@ -253,8 +273,39 @@ gives the `sudo chown` and `sudo chmod` commands to fix it from an
 administrator account, or says to run the administrator install again,
 which writes each file back exactly.
 
-Not built yet: `goodall teardown` (ADR 0022 says it removes these files, `/etc/paths.d/goodall` among them),
-and anything that runs at sign-out.
+Not built yet: anything that runs at sign-out.
+
+## Removing it again: goodall teardown
+
+`goodall teardown` shows everything it would remove, with every command,
+and changes nothing; `goodall teardown --remove-setup` removes it. It never
+touches the record repo, the log directory or ActivityWatch's data, and
+prints where they are.
+
+- **In any account** it ends a work block that is recording, as Quit goodall
+  does, quits the menu bar icon (`launchctl bootout` when its LaunchAgent
+  started it, so it is not started again until the next sign-in), unloads
+  and removes the LaunchAgent onboarding wrote for ActivityWatch (which
+  ends the ActivityWatch it started, and leaves ActivityWatch and its data
+  alone), takes goodall's hooks out of Claude Code's and Antigravity's
+  settings, and
+  removes local settings, the env file and the first sign-in marker. It
+  commits a teardown record to the record repo
+  ([record-schemas.md](record-schemas.md)).
+- **From an administrator account** it also removes, each with `sudo` and
+  the terminal handed over, both LaunchAgents, `/etc/paths.d/goodall`, the
+  staged answers file and the first-run script, then the staging folder
+  (with `rmdir`, so a folder holding anything goodall did not put there is
+  left, with a warning). With `--include-installed-goodall` it then removes
+  `/usr/local/goodall` and `/Applications/goodall.app`. Every account that
+  still uses goodall runs those, so do that last.
+- **In the eval account**, which is a standard account, it leaves the
+  administrator install's files and says to run it from an administrator
+  account. It keeps the first sign-in marker until they are gone: without
+  the marker, the next sign-in would set the account up again.
+
+Deleting the eval account, revoking its tokens and API keys, and a final
+export stay by hand; teardown lists them and does none (goodall-ayy.4).
 
 ## Not yet confirmed: the hand test checklist
 
@@ -279,4 +330,7 @@ note what really happened. The same list is a comment on that issue.
 - [ ] 15. Whether anything runs dependably at sign-out, so `goodall stop --background sign-out` can be triggered; what fast user switching and closing the lid do to a work block started at sign-in (Q81).
 - [ ] 16. `dscl . -list /Users` lists every local account, and a home folder left by a deleted account is found at `/Users/<name>`.
 - [ ] 17. A new Terminal window in the eval account finds goodall: `command -v goodall` prints `/usr/local/goodall/bin/goodall`, and so does a new window in the administrator account.
-- [ ] 18. For an eval that includes ActivityWatch, with ActivityWatch installed and never run in the new account: first sign-in setup writes `~/Library/Application Support/activitywatch/aw-server/aw-server.toml` and `aw-client/aw-client.toml` holding `port = "5610"`, `open -g -a ActivityWatch` starts it on 5610 without a macOS dialog (note any that appears, and whether it answers within 15 seconds), local settings gain `activitywatch_port` and `activitywatch_device_id`, and no "ActivityWatch is not recording" notification follows. ActivityWatch keeps its own defaults for every other setting (its source says so: `load_config_toml` in aw-core). With another account's ActivityWatch on 5600 meanwhile, `curl -s http://127.0.0.1:5600/api/0/info` and the same on 5610 report different `device_id`s.
+- [ ] 18. For an eval that includes ActivityWatch, with ActivityWatch installed and never run in the new account: first sign-in setup writes `~/Library/Application Support/activitywatch/aw-server/aw-server.toml` and `aw-client/aw-client.toml` holding `port = "5610"`, `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/io.github.lukert33.goodall.activitywatch.plist` starts it on 5610 without a macOS dialog (note any that appears, and whether it answers within 15 seconds), local settings gain `activitywatch_port` and `activitywatch_device_id`, and no "ActivityWatch is not recording" notification follows. ActivityWatch keeps its own defaults for every other setting (its source says so: `load_config_toml` in aw-core). With another account's ActivityWatch on 5600 meanwhile, `curl -s http://127.0.0.1:5600/api/0/info` and the same on 5610 report different `device_id`s.
+- [ ] 19. For an eval that includes ActivityWatch: goodall's LaunchAgent restarts ActivityWatch after a crash and not after a quit, and starts it at sign-in alone. With ActivityWatch running, `launchctl print gui/$(id -u)/io.github.lukert33.goodall.activitywatch` shows it loaded with the aw-qt process's pid, and `pgrep -x -U $(id -u) aw-qt` prints that pid. `kill -9` that pid: within about ten seconds ActivityWatch's icon is back, and `curl -s http://127.0.0.1:5610/api/0/info` answers with the same `device_id`; note whether its watchers were started twice (`ps -U $(id -u) -o pid,command | grep aw-watcher`). Then choose Quit ActivityWatch from its icon: it stays quit for a minute, and the next **Record work block** brings it back with `launchctl kickstart`. Note what macOS shows about background items for this LaunchAgent, and under whose name. Turn on ActivityWatch's own Start at login, sign out and in, and note what happens with two launchers (expected: one aw-qt, and `goodall doctor` warns); turn it off again.
+- [ ] 20. `goodall teardown --remove-setup` in an account where the menu bar icon was started at sign-in: `pgrep -U <uid> -f /Applications/goodall.app/Contents/MacOS/goodall-menu-bar-icon` finds the helper, `launchctl print gui/<uid>/io.github.lukert33.goodall.menu-bar-icon` succeeds without `sudo`, and `launchctl bootout` on the same name removes the icon and it does not come back. After **Quit goodall** and `goodall start`, which opens it with `open`, `pkill` with the same `-U` and `-f` ends it.
+- [ ] 21. `goodall teardown --remove-setup --include-installed-goodall`, run from the administrator account with `/usr/local/goodall/bin/goodall`, removes that folder and `/Applications/goodall.app` last and still prints its whole report, although its own program is gone by then.

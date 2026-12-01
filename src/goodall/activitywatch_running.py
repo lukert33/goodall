@@ -20,11 +20,15 @@ What it does:
    (goodall.activitywatch_server).
 2. If the answer's `device_id` is the one in local settings, ActivityWatch
    is running and nothing more is done.
-3. If nothing is listening on the port (curl could not connect), open
-   ActivityWatch with `open -g -a ActivityWatch`, through the runner. `-g`
-   starts it without bringing it to the front, so the keyboard stays where
-   the person left it. Then ask again, with curl itself trying once a
-   second for up to `WAIT_SECONDS`, and compare the `device_id` as in 2.
+3. If nothing is listening on the port (curl could not connect), start
+   ActivityWatch (goodall.activitywatch_launch_agent): through goodall's
+   LaunchAgent when onboarding wrote one, so the copy that runs is the
+   one launchd restarts after a crash, and otherwise with
+   `open -g -a ActivityWatch`, whose `-g` starts it without bringing it to
+   the front, so the keyboard stays where the person left it. When its
+   launcher is already running, nothing is started. Then ask again, with
+   curl itself trying once a second for up to `WAIT_SECONDS`, and compare
+   the `device_id` as in 2.
 4. Anything else is a problem, and nothing is opened: another account's
    ActivityWatch or a reset one (a different `device_id`), an answer that
    is not ActivityWatch's, an error status, or a server that answers too
@@ -33,14 +37,19 @@ What it does:
 
 Decisions a reader would otherwise reverse-engineer:
 
-- Opening is decided by curl's exit code 7, "could not connect", and by
-  nothing else: that is the one answer that means the port is free.
+- Starting is decided by curl's exit code 7, "could not connect", and by
+  nothing else: that is the one answer that means the port is free. An
+  ActivityWatch started while another account's answers on its port would
+  silently use that one (ADR 0016).
 - The wait is curl's `--retry-connrefused` with a time limit, rather than a
   loop here that sleeps, so all of the waiting happens inside one command
   the runner runs and bounds, and the fake runner answers it at once.
 - `open -a ActivityWatch` finds the app by name, wherever macOS has it
   registered. On a Mac without it `open` exits 1 and says it is unable to
   find the application; that line is passed on in the problem.
+- After a person quits ActivityWatch, which launchd leaves quit, the next
+  `goodall start` has launchd start it again rather than opening it, so a
+  crash later in that work block is still restarted.
 - Nothing here can stop a work block from starting. The caller turns a
   problem into a warning, because recording the agents without
   ActivityWatch loses less than recording nothing (AGENTS.md, exit codes).
@@ -53,6 +62,7 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
+from goodall import activitywatch_launch_agent
 from goodall.activitywatch_server import (
     INFO_PATH,
     answer_unfamiliar_failure,
@@ -61,15 +71,8 @@ from goodall.activitywatch_server import (
     local_get,
     not_answering_failure,
 )
-from goodall.runner import Command, CommandOutcome, CommandResult, Runner
+from goodall.runner import CommandOutcome, CommandResult, Runner
 from goodall.terminal import Failure
-
-# The application's name as macOS knows it, for `open -a`.
-APPLICATION_NAME = "ActivityWatch"
-
-# How long `open` may take to hand ActivityWatch to macOS. It returns once
-# macOS has the request, not once ActivityWatch is up.
-OPEN_TIMEOUT_SECONDS = 10.0
 
 # How long goodall waits, after opening ActivityWatch, for its server to
 # answer. Its server took a few seconds to come up in the hand test of
@@ -96,27 +99,30 @@ class RunningCheck:
 
 @dataclass(frozen=True)
 class InfoAsked:
-    """What asking `/api/0/info`, and opening ActivityWatch first if nothing answered, came to.
+    """What asking `/api/0/info`, and starting ActivityWatch first if nothing answered, came to.
 
-    `answer` is the last answer curl gave, or None when `open` failed and
-    nothing was asked again. `opened` is True when goodall ran `open`, and
-    `open_problem` says why `open` did not work, when it did not.
+    `answer` is the last answer curl gave, or None when starting it failed
+    and nothing was asked again. `opened` is True when goodall had it
+    started, `found_starting` when its launcher was already running so
+    nothing was started, and `open_problem` says why it could not be
+    started, when it could not.
     """
 
     answer: CommandResult | None
     opened: bool = False
+    found_starting: bool = False
     open_problem: str | None = None
 
     @property
-    def nothing_answered_after_opening(self) -> bool:
-        """True when goodall opened ActivityWatch and still nothing answered in time."""
-        if not self.opened or self.answer is None:
+    def nothing_answered_after_waiting(self) -> bool:
+        """True when goodall started ActivityWatch, or found it starting, and still nothing answered in time."""
+        if not (self.opened or self.found_starting) or self.answer is None:
             return False
         return could_not_connect(self.answer) or self.answer.outcome == CommandOutcome.TIMED_OUT
 
 
 def ask_opening_if_needed(runner: Runner, port: int) -> InfoAsked:
-    """Ask `/api/0/info` on `port`; if nothing is listening, open ActivityWatch and ask again, waiting a while.
+    """Ask `/api/0/info` on `port`; if nothing is listening, start ActivityWatch and ask again, waiting a while.
 
     Steps 1 and 3 of the module docstring, shared by `goodall start`
     (make_sure_it_runs) and `goodall onboard`, which asks for the
@@ -126,15 +132,15 @@ def ask_opening_if_needed(runner: Runner, port: int) -> InfoAsked:
     first_answer = runner.run(local_get(port, INFO_PATH))
     if not could_not_connect(first_answer):
         return InfoAsked(answer=first_answer)
-    opened = runner.run(Command(["open", "-g", "-a", APPLICATION_NAME], timeout_seconds=OPEN_TIMEOUT_SECONDS))
-    if opened.problem is not None:
-        return InfoAsked(answer=None, opened=True, open_problem=opened.problem)
-    answer_after_opening = runner.run(local_get(port, INFO_PATH, retry_seconds=WAIT_SECONDS))
-    return InfoAsked(answer=answer_after_opening, opened=True)
+    attempt = activitywatch_launch_agent.start_activitywatch(runner)
+    if attempt.problem is not None:
+        return InfoAsked(answer=None, opened=True, open_problem=attempt.problem)
+    answer_after_starting = runner.run(local_get(port, INFO_PATH, retry_seconds=WAIT_SECONDS))
+    return InfoAsked(answer=answer_after_starting, opened=attempt.started, found_starting=attempt.already_starting)
 
 
 def make_sure_it_runs(runner: Runner, port: int, recorded_device_id: str, settings_file: Path) -> RunningCheck:
-    """Check that this account's ActivityWatch answers on `port`, opening it if nothing does.
+    """Check that this account's ActivityWatch answers on `port`, starting it if nothing does.
 
     `port` and `recorded_device_id` are the ones in local settings, and
     `settings_file` is named in a next step that tells the person to look
@@ -144,8 +150,9 @@ def make_sure_it_runs(runner: Runner, port: int, recorded_device_id: str, settin
     asked = ask_opening_if_needed(runner, port)
     if asked.open_problem is not None:
         return RunningCheck(problem=not_opened_failure(asked.open_problem))
-    if asked.nothing_answered_after_opening:
-        return RunningCheck(problem=opened_but_not_answering_failure(settings_file))
+    if asked.nothing_answered_after_waiting:
+        not_answering = opened_but_not_answering_failure(settings_file, found_starting=asked.found_starting)
+        return RunningCheck(problem=not_answering)
     assert asked.answer is not None
     problem = problem_with(asked.answer, recorded_device_id, settings_file)
     if problem is not None:
@@ -203,14 +210,21 @@ def not_opened_failure(problem: str) -> Failure:
     )
 
 
-def opened_but_not_answering_failure(settings_file: Path) -> Failure:
-    """The failure for an ActivityWatch that goodall opened and whose server still did not answer."""
+def opened_but_not_answering_failure(settings_file: Path, found_starting: bool = False) -> Failure:
+    """The failure for an ActivityWatch goodall opened, or found starting, and whose server still did not answer."""
+    what_happened = (
+        f"Nothing answered as ActivityWatch, so goodall opened ActivityWatch, but it did not answer within "
+        f"{WAIT_SECONDS} seconds on the port recorded in local settings."
+    )
+    if found_starting:
+        what_happened = (
+            "Nothing answered as ActivityWatch. Its launcher was already running in this account, so goodall "
+            f"started no second copy, and it did not answer within {WAIT_SECONDS} seconds on the port recorded in "
+            "local settings."
+        )
     return Failure(
         kind="activitywatch_not_answering",
-        what_happened=(
-            f"Nothing answered as ActivityWatch, so goodall opened ActivityWatch, but it did not answer within "
-            f"{WAIT_SECONDS} seconds on the port recorded in local settings."
-        ),
+        what_happened=what_happened,
         why=(
             "ActivityWatch may still be starting, its server may have stopped while its menu-bar icon stayed, or "
             "its own settings may name another port."

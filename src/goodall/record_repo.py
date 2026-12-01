@@ -1,13 +1,14 @@
 """Putting a record into the record repo: check it, write its file and commit it.
 
-`goodall annotate`, `goodall fixblock` and the work-block commands call
-`write_record` with the runner, this account's record repo folder (from
-local settings) and a record from goodall.records. It writes the record's
-file and commits that one file. It returns a `RecordWriteOutcome` saying how
-far it got, and never raises for anything about the machine or the
-repository. `goodall annotate` and `goodall fixblock` first find this
-account's eval (`find_eval_for_this_account`) and check the record against
-it (`check_record`), so both word those failures the same way.
+`goodall annotate`, `goodall fixblock`, `goodall teardown` and the
+work-block commands call `write_record` with the runner, this account's
+record repo folder (from local settings) and a record from goodall.records.
+It writes the record's file and commits that one file. It returns a
+`RecordWriteOutcome` saying how far it got, and never raises for anything
+about the machine or the repository. `goodall annotate` and `goodall
+fixblock` first find this account's eval (`find_eval_for_this_account`) and
+check the record against it (`check_record`), so both word those failures
+the same way.
 
 Rules this module keeps, and why:
 
@@ -78,6 +79,7 @@ RECORD_TYPE_NAMES = {
     records.Note: "note",
     records.WorkBlockFix: "work block fix",
     records.DeletedWorkBlock: "deleted work block",
+    records.Teardown: "teardown record",
 }
 
 
