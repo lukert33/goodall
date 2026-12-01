@@ -75,6 +75,17 @@ warning in its output would reach nobody who clicked. Goodall cannot tell a
 click from a typed command, so a typed one shows it too, beside the same
 warning in the terminal.
 
+Two notifications are about a note, not a work block: "Note not saved"
+and "Note not committed", from the note form (goodall.note_form, `goodall
+annotate --page`). The form's command usually runs from the menu bar
+icon's Add note… item, where nobody sees its output until it ends, up to
+an hour later, and the page cannot show goodall's answer (ADR 0012). So
+when goodall refuses what the form saved, a notification is the one place
+the person learns that, and why, while the form is still open to correct.
+A typed `goodall annotate --page` shows it too, beside the terminal's own
+message, for the same reason as ActivityWatch's: goodall cannot tell a
+click from a typed command.
+
 Everything the person reads is decided here: the title ("Recording
 started", "Recording stopped" or "ActivityWatch is not recording"), and a
 body giving the workstream and the reason. No word of it is "eval" (ADR 0021). The notification asks nothing
@@ -112,6 +123,36 @@ NOT_ASKED_YET = 4
 
 # The helper waits a few seconds for macOS at most twice; this is the limit on the whole.
 NOTIFY_TIMEOUT_SECONDS = 15.0
+
+NOTE_NOT_SAVED = "Note not saved"
+NOTE_NOT_COMMITTED = "Note not committed"
+
+# Why the note form's note was not saved, by the kind of the failure that
+# stopped it, in words for a notification: no paths, no "eval". Each is a
+# problem the person can fix on the form, which goodall keeps waiting on
+# (goodall.note_form.FIXABLE_ON_THE_FORM).
+NOTE_REFUSAL_REASONS = {
+    "record_refused": (
+        "It looks like it holds an email address or a secret, such as an API key, and notes are made to be published."
+    ),
+    "note_text_empty": "It has no text.",
+    "note_text_too_long": "It is too long for a note.",
+    "note_form_moment_later": "The moment it is about is later than when you opened the form.",
+}
+
+# Why, for a failure the person cannot fix on the form. These end the form's
+# command, so the body points at where the full message is: the menu bar
+# icon's log, which the icon writes as soon as the command ends, or the same
+# command run in Terminal. Any kind not listed is a problem with the record
+# repo (it cannot be found, read or committed to).
+NOTE_FAILURE_REASONS = {
+    "note_file_unreadable": "goodall could not read the file the note form saved.",
+}
+NOTE_FAILURE_REASON_OTHERWISE = "goodall could not put it in the record repo."
+
+# Where the menu bar icon writes what a command that failed printed
+# (menu-bar-icon/main.swift, docs/menu-bar-icon.md).
+MENU_BAR_ICON_LOG = "~/Library/Logs/goodall/menu-bar-icon.log"
 
 RECORDING_STARTED = "Recording started"
 RECORDING_STOPPED = "Recording stopped"
@@ -200,6 +241,39 @@ def activitywatch_not_recording(workstream: str) -> Notification:
     return Notification(ACTIVITYWATCH_NOT_RECORDING, f"On {workstream}. Run goodall start in Terminal for details.")
 
 
+def note_not_saved(failure_kind: str) -> Notification:
+    """The notification for a note from the note form that goodall did not save, whatever stopped it.
+
+    The owner's decision on lukert33/goodall#119: every failure that leaves
+    the note unwritten shows this, so the person never has to wonder.
+    `failure_kind` is the kind of the failure that stopped it. The kinds in
+    NOTE_REFUSAL_REASONS keep goodall waiting for a corrected note; any
+    other ends the form's command, so the body says why in a few words and
+    where the full message is. A note written but not committed has its
+    own notification (`note_not_committed`): it is on disk, and "not
+    saved" would lead the person to write it twice.
+    """
+    reason = NOTE_REFUSAL_REASONS.get(failure_kind)
+    if reason is None:
+        failure_reason = NOTE_FAILURE_REASONS.get(failure_kind, NOTE_FAILURE_REASON_OTHERWISE)
+        return Notification(
+            NOTE_NOT_SAVED,
+            f"{failure_reason} Copy your note from the form. The full message is in {MENU_BAR_ICON_LOG}, or run "
+            "goodall annotate --page in Terminal to see it.",
+        )
+    return Notification(
+        NOTE_NOT_SAVED, f"{reason} Change it on the form, which is still open, and press Save note again."
+    )
+
+
+def note_not_committed() -> Notification:
+    """The notification for a note from the note form written into the record repo that git would not commit."""
+    return Notification(
+        NOTE_NOT_COMMITTED,
+        "Your note is in the record repo, but git would not commit it. Run git status in the record repo to see it.",
+    )
+
+
 def show(runner: Runner, notification: Notification) -> Failure | None:
     """Ask the menu bar icon's helper to show `notification`; a warning when it was not shown, else None."""
     helper = menu_bar_icon.installed_helper()
@@ -223,13 +297,14 @@ def show(runner: Runner, notification: Notification) -> Failure | None:
 
 
 def notification_not_shown_failure(notification: Notification, problem: str) -> Failure:
-    """The warning for a notification that could not be shown. The work block is as goodall said regardless."""
+    """The warning for a notification that could not be shown. What the command did is as it said regardless."""
     return Failure(
         kind="notification_not_shown",
         what_happened=f"goodall could not show a notification that {notification.what_it_said}: {problem}.",
         why=(
-            "goodall shows one whenever recording starts or stops without your own command, and when ActivityWatch "
-            "is not recording at a start, so you always know. The work block itself is as this command says."
+            "goodall shows one whenever recording starts or stops without your own command, when ActivityWatch "
+            "is not recording at a start, and when a note from the note form is not saved, so you always know. "
+            "Everything else is as this command says."
         ),
         what_to_do_next=(
             "Run goodall status to see whether goodall is recording. If the menu bar icon is not installed, ask "
@@ -254,7 +329,7 @@ def notifications_not_asked_yet_failure(notification: Notification) -> Failure:
         ),
         why=(
             "macOS asks once, when the menu bar icon first starts after goodall is set up. Until you answer, you "
-            "are not told when recording starts or stops without your own command. The work block itself is as "
+            "are not told when recording starts or stops without your own command. Everything else is as "
             "this command says."
         ),
         what_to_do_next=(
@@ -276,7 +351,7 @@ def notifications_not_allowed_failure(notification: Notification) -> Failure:
         why=(
             "macOS asks once whether goodall may show notifications, and a question that was dismissed or left "
             "unanswered counts as no. Without them you are not told when recording starts or stops without your "
-            "own command. The work block itself is as this command says."
+            "own command. Everything else is as this command says."
         ),
         what_to_do_next=(
             "Open System Settings > Notifications > goodall and turn on Allow notifications. Run goodall status to "

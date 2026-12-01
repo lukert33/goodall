@@ -13,7 +13,7 @@
 //     {"event": "item_chosen", "titles": ["Record work block", "research"]}
 //     {"event": "command_finished", "exit_code": 1, "arguments": ["settings"]}
 //
-// ("arguments", which may be left out, say which command ended when two run at once.)
+// ("arguments", which may be left out, say which command ended when several run at once.)
 //     {"event": "menu_opened"}
 //
 // It hands each event to the model exactly as main.swift does, and prints a JSON list with
@@ -103,16 +103,18 @@ for event in events {
         }
     case "command_finished":
         // Which command ended: the one with these arguments, or else the one holding the
-        // menu, or else the one waiting for the person.
+        // menu, or else the first one waiting for the person.
         let exitCode = Int32(event["exit_code"] as? Int ?? -1)
-        var ended: MenuCommand? = model.runningCommand ?? model.waitingCommand
+        var candidates: [MenuCommand] = []
+        if let running = model.runningCommand {
+            candidates.append(running)
+        }
+        for waiting in model.waitingCommands {
+            candidates.append(waiting.command)
+        }
+        var ended: MenuCommand? = candidates.first
         if let arguments = event["arguments"] as? [String] {
-            ended = nil
-            for candidate in [model.runningCommand, model.waitingCommand] {
-                if let candidate = candidate, candidate.arguments == arguments {
-                    ended = candidate
-                }
-            }
+            ended = candidates.first(where: { $0.arguments == arguments })
         }
         if let command = ended {
             model.commandFinished(command, exitCode: exitCode)
@@ -133,7 +135,7 @@ for event in events {
         "tool_tip": model.toolTip,
         "rows": rows,
         "running_arguments": model.runningCommand?.arguments ?? NSNull(),
-        "waiting_arguments": model.waitingCommand?.arguments ?? NSNull(),
+        "waiting_arguments": model.waitingCommands.map { $0.command.arguments },
         "quit": quit,
         "ask_notification_permission": askNotificationPermission,
     ])

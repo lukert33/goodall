@@ -2,8 +2,8 @@
 
 Goodall puts one icon in the Mac's menu bar (ADR 0024). It is the recording
 indicator: it shows, for as long as you are signed in, whether goodall is
-recording. Its menu is the way to start, pause and stop a work block without
-a terminal.
+recording. Its menu is the way to start, pause and stop a work block, and to
+write a note, without a terminal.
 
 This page describes the first version: what it shows, the command it reads
 its state from, how to build and try it by hand, and what is not built yet.
@@ -32,6 +32,7 @@ work. It goes away when you open the menu.
 | **Record work block** ▸ one item per workstream, your main workstream first | `goodall start --workstream NAME` |
 | **Pause** | `goodall pause` |
 | **Stop recording** | `goodall stop` |
+| **Add note…** | `goodall annotate --page` |
 | **Settings…** | `goodall settings` |
 | **Quit goodall** | `goodall stop` if goodall is recording or paused, then the icon leaves |
 
@@ -39,9 +40,12 @@ work. It goes away when you open the menu.
   is recording, or record while a work block is already active.
 - While a command runs, the first line says what it is doing ("Preparing to
   record…", "Pausing…", "Stopping…") and every item is gray, so a second
-  click starts nothing. **Settings…** is the exception, below. An open menu changes to the new
-  state as soon as goodall has said what the command changed.
+  click starts nothing. **Add note…** and **Settings…** are the exceptions,
+  below. An open menu changes to the new state as soon as goodall has said
+  what the command changed.
 - The menu never asks a question, and it never opens a window or a dialog.
+  The two items that need answers each open one of goodall's own pages in
+  your browser instead (ADR 0030).
 - **Quit goodall** stops any recording cleanly, exactly as **Stop recording**
   would, and then removes the icon. If stopping fails the icon stays, because
   goodall would still be recording with nothing on screen to say so. The
@@ -62,6 +66,22 @@ work. It goes away when you open the menu.
   this account, the command stops at once, and counts as one that did not
   work: its message, which says to run `goodall onboard`, is in the log file
   named below.
+- **Add note…** opens the **note form** in your browser, which asks for a
+  note and the moment it is about ([note-form.md](note-form.md)). It is
+  offered whenever goodall is set up in this account, whether or not a work
+  block is running, because a note may be about a moment outside any work
+  block. It behaves as **Settings…** does: the command waits up to 60
+  minutes for the note the form saves, the rest of the menu goes on
+  working, and only **Add note…** is gray, under a gray line saying "A note
+  form is open in your browser.", until the command ends. A note form and
+  the settings page can be open at the same time, each with its line. When
+  the note is recorded the item simply comes back; nothing says so in the
+  menu, because a command that works shows nothing. Whenever a note the
+  form saved is not recorded, a notification, "Note not saved", says why,
+  and the form stays good for a corrected note when the fix is in the note. If the wait runs out with nothing saved, the item
+  comes back and counts as one that did not work, and the log says that no
+  note was recorded. So a form closed without saving keeps **Add note…**
+  gray for up to an hour; until then, run `goodall annotate` in Terminal.
 
 ### When a command does not work
 
@@ -88,9 +108,10 @@ what the answer says, and runs one goodall command per menu item. The words
 of the status line, which items are enabled, the list of workstreams and
 which is the main one all come from the Python (`src/goodall/icon_state.py`).
 To change what the icon says, change the Python. What the helper does
-decide (the line shown while a command runs, when a failure shows, what
-Quit goodall does first, and asking for notification permission only once
-per run) is in `MenuModel.swift`, and
+decide (the line shown while a command runs, the line shown while a page
+waits for the person, when a failure shows, what Quit goodall does first,
+and asking for notification permission only once per run) is in
+`MenuModel.swift`, and
 `tests/test_menu_bar_icon_model.py` tests it by running it.
 
 It asks goodall for the state:
@@ -137,7 +158,7 @@ The document is printed either way.
     {"name": "research", "main": true},
     {"name": "engineering", "main": false}
   ],
-  "enabled": {"record_work_block": false, "pause": true, "stop_recording": true},
+  "enabled": {"record_work_block": false, "pause": true, "stop_recording": true, "add_note": true},
   "setup": {"usable": true, "reason": null},
   "watch_folder": "/Volumes/EvalLogs/goodall-pilot/work-blocks",
   "ask_notification_permission": true
@@ -153,7 +174,7 @@ The document is printed either way.
 | `work_block` | While recording: the active work block's `id`, `workstream` and `started_at` (UTC). Otherwise `null`. |
 | `paused_work_block` | While paused: the paused work block's `id`, `workstream` and `paused_at` (UTC). Otherwise `null`. |
 | `workstreams` | Every workstream in the eval config, as `name` and `main`. The contributor's main workstream is first and is the only one with `main` true. Empty when setup is not usable. |
-| `enabled` | Which menu items make sense now: `record_work_block`, `pause`, `stop_recording`. All false when setup is not usable. |
+| `enabled` | Which menu items make sense now: `record_work_block`, `pause`, `stop_recording`, `add_note`. `add_note` is true whenever setup is usable, recording or not. All false when setup is not usable. |
 | `setup` | `usable` is false when goodall cannot record in this account at all, for example with no local settings or an unreachable log directory. `reason` is then one sentence for a person, which points at `goodall status`; otherwise `null`. |
 | `watch_folder` | The folder whose changes mean "ask again": the one holding `active-work-block.json` and `pause.json`, or, before the first work block has made that folder, the log directory it will appear in. `null` when setup is not usable. |
 | `ask_notification_permission` | `true` when setup is usable, `false` otherwise. The first time the helper reads `true` in a run, it asks macOS whether goodall may show notifications (see "Notifications" below). |
@@ -171,7 +192,14 @@ each and its words). A menu item is the person's own command, so starting
 or stopping from the menu never causes one, with one exception: when
 **Record work block** leaves ActivityWatch not recording, goodall shows
 "ActivityWatch is not recording", because the menu shows only commands that
-failed and this one succeeded (ADR 0021, amended 2026-12-01). Goodall never uses `osascript`, whose notifications come
+failed and this one succeeded (ADR 0021, amended 2026-12-01). Two more are
+about a note, not a work block: whenever a note the note form saved is
+not recorded, for any reason, it shows "Note not saved" with the reason in a
+few words and what to do next, because nothing else would reach the person
+while the command waits (owner decision on lukert33/goodall#119); and "Note
+not committed" when git would not commit one, because that note is in the
+record repo and "not saved" would lead the person to write it twice
+([note-form.md](note-form.md)). Goodall never uses `osascript`, whose notifications come
 from Script Editor and are often dropped (ADR 0024).
 
 **How goodall hands one over.** Goodall runs the helper's own program a

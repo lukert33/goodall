@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from goodall import cli, menu_bar_icon, notifications
+from goodall import cli, menu_bar_icon, note_form, notifications
 from goodall.fake_runner import FakeRunner
 
 REPOSITORY_ROOT = Path(__file__).parent.parent
@@ -145,3 +145,24 @@ def test_a_helper_that_cannot_be_started_is_a_warning_naming_why(
 
     assert warning is not None
     assert "was not found" in warning.what_happened
+
+
+@pytest.mark.parametrize(
+    "failure_kind",
+    [*notifications.NOTE_REFUSAL_REASONS, "note_file_unreadable", "record_commit_failed", "eval_config_unreadable"],
+)
+def test_a_note_not_saved_says_why_and_what_to_do_without_saying_eval(failure_kind: str) -> None:
+    notification = notifications.note_not_saved(failure_kind)
+
+    assert notification.title == "Note not saved"
+    if failure_kind in notifications.NOTE_REFUSAL_REASONS:
+        assert notification.body.startswith(notifications.NOTE_REFUSAL_REASONS[failure_kind])
+        assert "press Save note again" in notification.body
+    else:
+        assert notifications.MENU_BAR_ICON_LOG in notification.body
+        assert "goodall annotate --page" in notification.body
+    assert "eval" not in (notification.title + notification.body).lower()
+
+
+def test_the_reasons_a_note_is_kept_waiting_for_are_exactly_those_the_form_can_fix() -> None:
+    assert sorted(notifications.NOTE_REFUSAL_REASONS) == sorted(note_form.FIXABLE_ON_THE_FORM)

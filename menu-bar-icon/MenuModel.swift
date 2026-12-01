@@ -20,11 +20,13 @@
 //   menuOpened        the person opened the menu
 //
 // Most commands hold the menu: every item is gray until the command ends, so a second
-// click cannot start a second command. Settings… does not. `goodall settings` opens the
-// setup page and then waits, up to an hour, for the person to press Save settings; a menu
-// held all that time would leave no way to stop recording. So Settings… waits for the
-// person on its own (`holdsTheMenu` false), the rest of the menu stays usable, and only
-// Settings… itself is gray until its command ends, so a second click opens no second page.
+// click cannot start a second command. Settings… and Add note… do not. Each opens one of
+// goodall's pages in the browser (the setup page, the note form) and then waits, up to an
+// hour, for the person to press its button (ADR 0030); a menu held all that time would
+// leave no way to stop recording. So each waits for the person on its own (a command with
+// a `waitingLine`), the rest of the menu stays usable, a gray line says the page is open,
+// and only that item is gray until its command ends, so a second click opens no second
+// page. The two can wait at once: a note may be written while the settings page is open.
 //
 // A few Swift words, for reading on:
 //   let / var        a name whose value cannot / can change
@@ -45,6 +47,7 @@ let askStateArguments = ["icon-state", "--json"]  // goodall-command: icon-state
 let pauseArguments = ["pause"]  // goodall-command: pause
 let stopArguments = ["stop"]  // goodall-command: stop
 let settingsArguments = ["settings"]  // goodall-command: settings
+let addNoteArguments = ["annotate", "--page"]  // goodall-command: annotate
 
 func recordArguments(workstream: String) -> [String] {
     return ["start", "--workstream", workstream]  // goodall-command: start
@@ -56,14 +59,17 @@ let recordBusyLine = "Preparing to record…"
 let pauseBusyLine = "Pausing…"
 let stopBusyLine = "Stopping…"
 let settingsBusyLine = "Opening settings…"
+let addNoteBusyLine = "Opening the note form…"
 
-// The gray line under the status line while the settings page waits for the person.
+// The gray lines under the status line while a page waits for the person.
 let settingsWaitingLine = "Settings… is open in your browser."
+let noteFormWaitingLine = "A note form is open in your browser."
 
 // The titles of the items that are not one per workstream.
 let recordTitle = "Record work block"
 let pauseTitle = "Pause"
 let stopTitle = "Stop recording"
+let addNoteTitle = "Add note…"
 let settingsTitle = "Settings…"
 let quitTitle = "Quit goodall"
 
@@ -97,6 +103,7 @@ struct EnabledItems: Decodable {
     let recordWorkBlock: Bool
     let pause: Bool
     let stopRecording: Bool
+    let addNote: Bool
 }
 
 struct Setup: Decodable {
@@ -124,9 +131,21 @@ struct MenuCommand {
     // The item a failure line names: "Record work block" for a workstream, since the
     // workstreams sit inside it.
     let itemTitle: String
-    // False for a command that waits for the person (Settings…): the menu goes on working
-    // while it runs, and main.swift runs it apart from the commands that hold the menu.
-    var holdsTheMenu = true
+    // For a command that waits for the person on a page (Settings…, Add note…): the gray
+    // line shown while it waits. nil for a command that holds the menu.
+    var waitingLine: String? = nil
+
+    // False for a command that waits for the person: the menu goes on working while it
+    // runs, and main.swift runs it apart from the commands that hold the menu.
+    var holdsTheMenu: Bool {
+        return waitingLine == nil
+    }
+}
+
+// A command that waits for the person, and how many failures there had been when it began.
+struct WaitingCommand {
+    let command: MenuCommand
+    let failureCountWhenStarted: Int
 }
 
 // One row of the menu. A row is a gray line, a separator, an item that runs a command, an
@@ -175,9 +194,9 @@ struct MenuModel {
     var runningCommand: MenuCommand? = nil
     var runningCommandHasFinished = false
 
-    // The command that waits for the person (Settings…) while it runs; nil otherwise. It
-    // does not hold the menu, and is cleared as soon as it finishes.
-    var waitingCommand: MenuCommand? = nil
+    // The commands that wait for the person (Settings…, Add note…), in the order they
+    // started. They do not hold the menu, and each leaves this list as soon as it finishes.
+    var waitingCommands: [WaitingCommand] = []
 
     // The two gray lines shown after a failed command; empty when the last one worked.
     var failureLines: [String] = []
@@ -190,7 +209,6 @@ struct MenuModel {
     // running at once, Pause working must not hide that Settings… failed meanwhile.
     var failureCount = 0
     var failureCountWhenRunningStarted = 0
-    var failureCountWhenWaitingStarted = 0
 
     // Whether this run of the helper has asked macOS for permission to show notifications.
     var notificationPermissionAsked = false
@@ -224,8 +242,7 @@ struct MenuModel {
 
     mutating func commandStarted(_ command: MenuCommand) {
         if !command.holdsTheMenu {
-            waitingCommand = command
-            failureCountWhenWaitingStarted = failureCount
+            waitingCommands.append(WaitingCommand(command: command, failureCountWhenStarted: failureCount))
             return
         }
         runningCommand = command
@@ -233,14 +250,15 @@ struct MenuModel {
         failureCountWhenRunningStarted = failureCount
     }
 
-    // `command` is the one that ended. Two can be running: Settings…, waiting for the
-    // person, and one that holds the menu.
+    // `command` is the one that ended. Several can be running: Settings… and Add note…,
+    // each waiting for the person, and one that holds the menu.
     mutating func commandFinished(_ command: MenuCommand, exitCode: Int32) {
         let failureCountWhenStarted: Int
         if !command.holdsTheMenu {
-            guard waitingCommand != nil else { return }
-            waitingCommand = nil
-            failureCountWhenStarted = failureCountWhenWaitingStarted
+            guard let index = waitingCommands.firstIndex(where: { $0.command.arguments == command.arguments })
+            else { return }
+            failureCountWhenStarted = waitingCommands[index].failureCountWhenStarted
+            waitingCommands.remove(at: index)
         } else {
             guard runningCommand != nil else { return }
             runningCommandHasFinished = true
@@ -254,6 +272,11 @@ struct MenuModel {
             failureLines = []
             failureNotSeenYet = false
         }
+    }
+
+    // Whether the command with these arguments is waiting for the person now.
+    func isWaiting(_ arguments: [String]) -> Bool {
+        return waitingCommands.contains(where: { $0.command.arguments == arguments })
     }
 
     // The person is now looking at the failure lines, so the "!" has done its job.
@@ -312,8 +335,12 @@ struct MenuModel {
             grayLines.append("goodall did not answer.")
             grayLines.append("Run goodall status in Terminal to see why.")
         }
-        if goodallIsKnown && runningCommand == nil && waitingCommand != nil {
-            grayLines.append(settingsWaitingLine)
+        if goodallIsKnown && runningCommand == nil {
+            for waiting in waitingCommands {
+                if let waitingLine = waiting.command.waitingLine {
+                    grayLines.append(waitingLine)
+                }
+            }
         }
 
         var rows: [MenuRow] = []
@@ -346,11 +373,22 @@ struct MenuModel {
             MenuRow(
                 title: stopTitle, enabled: canRunCommands && (iconState?.enabled.stopRecording ?? false), command: stop))
 
+        // goodall enables Add note… whenever it is set up here, recording or not: a note may be
+        // about a moment outside any work block.
+        let addNote = MenuCommand(
+            arguments: addNoteArguments, busyLine: addNoteBusyLine, itemTitle: addNoteTitle,
+            waitingLine: noteFormWaitingLine)
+        let addNoteEnabled =
+            canRunCommands && (iconState?.enabled.addNote ?? false) && !isWaiting(addNoteArguments)
+        rows.append(MenuRow(title: addNoteTitle, enabled: addNoteEnabled, command: addNote))
+
         rows.append(MenuRow(title: "", enabled: false, isSeparator: true))
 
         let settings = MenuCommand(
-            arguments: settingsArguments, busyLine: settingsBusyLine, itemTitle: settingsTitle, holdsTheMenu: false)
-        rows.append(MenuRow(title: settingsTitle, enabled: canRunCommands && waitingCommand == nil, command: settings))
+            arguments: settingsArguments, busyLine: settingsBusyLine, itemTitle: settingsTitle,
+            waitingLine: settingsWaitingLine)
+        rows.append(
+            MenuRow(title: settingsTitle, enabled: canRunCommands && !isWaiting(settingsArguments), command: settings))
 
         rows.append(MenuRow(title: quitTitle, enabled: runningCommand == nil, isQuit: true))
         return rows

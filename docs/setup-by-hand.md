@@ -393,11 +393,20 @@ thing in Terminal instead. Signs that it did not work:
 Note what you chose, what you saw and the time, and keep
 `~/Library/Logs/goodall/menu-bar-icon.log`. We fix it, then you go on.
 
-The menu has no item for notes, the timeline or analysis yet, so those
-stay in Terminal (goodall-fs9.38 adds an **Add note…** item). A note has to
-be written in the Terminal app with `goodall annotate`, not inside Claude
-Code: it is your own account, so goodall refuses to take one from an agent.
-A note is never edited: to correct the record, add a new note.
+Write notes with **Add note…** in the menu: it opens a note form in your
+browser that asks for the note and the moment it is about
+([note-form.md](note-form.md)). `goodall annotate` in the Terminal app does
+the same. Neither works inside Claude Code: a note is your own account, so
+goodall refuses to take one from an agent. A note is never edited: to
+correct the record, add a new note. The menu has no item for the timeline
+or analysis yet, so those stay in Terminal.
+
+If the note form does not work, treat it like any menu item that does not
+work: stop there and report it, and do not write that note in Terminal
+instead. Signs that it did not work, besides those above: the form does not
+open; a "Note not saved" notification you cannot account for; or, a few
+seconds after **Save note**, `goodall-note.toml` still in `~/Downloads`, or
+no new file in the record repo's `notes/` folder.
 
 - [ ] Add a workstream from the menu. Choose **Settings…**: the setup page
       opens with your current answers. Add a workstream named `rehearsal`
@@ -428,7 +437,28 @@ A note is never edited: to correct the record, add a new note.
       again, then **Stop recording**. After each, run `goodall status` in
       Terminal and check that it agrees with the icon. While a command runs,
       the first line says what it is doing and every item is gray.
-- [ ] Inside a work block started from the menu, try `goodall annotate`
+- [ ] Inside a work block started from the menu, choose **Add note…**. The
+      note form opens in your browser with the text box ready for typing,
+      and the menu shows "A note form is open in your browser." with **Add
+      note…** gray. Type `Rehearsal: a note from the form about now.` and
+      press **Save note** (or ⌘+Return). If the browser asks whether the
+      page may download a file, allow it. Within a few seconds
+      `goodall-note.toml` should appear in `~/Downloads` and be gone again,
+      the record repo's `notes/` folder should hold one new file, committed
+      (`git log -1` in the record repo), and **Add note…** should be back.
+- [ ] Choose **Add note…** again, press **5 min earlier**, and check that
+      the line under the moment says five minutes before you opened the
+      form. Type `Rehearsal: a note about five minutes ago.` and press
+      **Save note**. The new file in `notes/` should have an `occurred_at`
+      five minutes before its `written_at`, and name the work block.
+- [ ] Try the form's checks once: choose **Add note…**, type
+      `I wrote to someone@example.org`, and press **Save note**. The form
+      should say to take the email address out, and save nothing. Change it
+      to `I wrote to Ada.` and press **Save note**: it is recorded as
+      before. Close each form's tab once it is recorded. A form closed
+      without saving keeps **Add note…** gray until its wait runs out, up
+      to an hour; until then, write notes with `goodall annotate`.
+- [ ] Inside a work block started from the menu, also try `goodall annotate`
       twice in Terminal: once about now, and once about a moment a few
       minutes earlier, with `--at`:
 
@@ -619,18 +649,26 @@ mistake (ADR 0018), and later analysis is checked against it.
       something to measure: an open-world eval is only worth something if
       the work is real. If you would keep a shortlist in a file anyway, keep
       it there; if not, don't.
-- [ ] Each time you step in on the agent's work, write a note in Terminal
-      with `goodall annotate`, saying what the agent did, what you did
-      about it and why. Stepping in includes correcting it in a prompt,
-      refusing a tool call, stopping it mid-reply, redoing what it did, and
-      doing a step it could not:
+- [ ] Write each note with **Add note…** in the menu: write it on the note
+      form and press **Save note**. The form starts at the moment you chose
+      **Add note…**; if you write the note a little later, move the moment
+      back with its buttons, so the note is tied to the moment it is about.
+      `goodall annotate` in Terminal is the alternative, for example when
+      the browser is in the way; the examples below show it. If the note
+      form does not work, stop the trial there and report it, as Part 6
+      says for menu items.
+- [ ] Each time you step in on the agent's work, write a note saying what
+      the agent did, what you did about it and why. Stepping in includes
+      correcting it in a prompt, refusing a tool call, stopping it
+      mid-reply, redoing what it did, and doing a step it could not:
 
       ```
       goodall annotate "I stepped in: it listed names already taken, so I told it to check availability first."
       ```
 
       If stopping would break your flow, note the time and write the note
-      later with `--at 14:05`, so it is tied to the moment you stepped in.
+      later, moving the moment back on the form, or with `--at 14:05` in
+      Terminal, so it is tied to the moment you stepped in.
 - [ ] At each decision, write a note saying what was decided and who
       proposed what, you or the agent:
 

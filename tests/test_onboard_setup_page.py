@@ -22,7 +22,7 @@ from typing import Any
 
 import pytest
 
-from goodall import cli, exit_codes, setup_page
+from goodall import cli, exit_codes, pages
 from goodall.fake_runner import FakeRunner, ScriptedAnswer
 from goodall.local_settings import LocalSettings, read_local_settings
 from goodall.runner import Command, CommandOutcome
@@ -57,7 +57,7 @@ def git_identity(monkeypatch: pytest.MonkeyPatch) -> None:
 def no_real_waiting(monkeypatch: pytest.MonkeyPatch) -> list[float]:
     """Make every pause between looks at the Downloads folder instant, and keep how long each would have been."""
     pauses: list[float] = []
-    monkeypatch.setattr(setup_page, "pause", pauses.append)
+    monkeypatch.setattr(pages, "pause", pauses.append)
     return pauses
 
 
@@ -225,7 +225,7 @@ def test_a_file_with_another_code_is_never_used(tmp_path: Path, no_real_waiting:
     assert exit_code == exit_codes.ERROR
     assert "no answers file from the setup page arrived" in one_line(errors)
     assert isinstance(read_local_settings(), list)
-    assert sum(no_real_waiting) == setup_page.WAIT_LIMIT_SECONDS
+    assert sum(no_real_waiting) == pages.WAIT_LIMIT_SECONDS
 
 
 def test_refused_answers_keep_goodall_waiting_for_corrected_ones(
@@ -247,7 +247,7 @@ def test_refused_answers_keep_goodall_waiting_for_corrected_ones(
         corrected = answers_text(tmp_path, codes[0]).replace("goodall-pilot-records", "goodall-pilot-records-2")
         (downloads_folder() / "goodall-answers-2.toml").write_text(corrected)
 
-    monkeypatch.setattr(setup_page, "pause", press_again_after_a_moment)
+    monkeypatch.setattr(pages, "pause", press_again_after_a_moment)
 
     exit_code, output, errors = run_onboard(PersonAtTheBrowser(press_finish_setup))
 
@@ -264,7 +264,7 @@ def test_control_c_while_waiting_stops_cleanly_and_changes_nothing(
     def control_c(seconds: float) -> None:
         raise KeyboardInterrupt
 
-    monkeypatch.setattr(setup_page, "pause", control_c)
+    monkeypatch.setattr(pages, "pause", control_c)
     person = PersonAtTheBrowser(lambda page: None)
 
     exit_code, output, _ = run_onboard(person)
@@ -283,7 +283,7 @@ def test_waiting_ends_with_a_next_step_when_no_answers_arrive(no_real_waiting: l
     assert "Nothing was changed" in screen
     assert "goodall onboard --answers" in screen
     assert "Still waiting" in one_line(output)
-    assert sum(no_real_waiting) == setup_page.WAIT_LIMIT_SECONDS
+    assert sum(no_real_waiting) == pages.WAIT_LIMIT_SECONDS
 
 
 def test_a_page_the_browser_could_not_open_is_named_so_the_person_can_open_it(tmp_path: Path) -> None:
@@ -341,7 +341,7 @@ def test_the_page_opens_with_the_answers_already_on_this_mac(tmp_path: Path, mon
     def control_c(seconds: float) -> None:
         raise KeyboardInterrupt
 
-    monkeypatch.setattr(setup_page, "pause", control_c)
+    monkeypatch.setattr(pages, "pause", control_c)
     second_visit = PersonAtTheBrowser(lambda page: None)
     run_onboard(second_visit)
 

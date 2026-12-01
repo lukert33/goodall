@@ -32,7 +32,7 @@ from typing import Any
 
 import pytest
 
-from goodall import cli, exit_codes, setup_page, system_places
+from goodall import cli, exit_codes, pages, setup_page, system_places
 from goodall.answers_file import Answers, read_answers_text
 from goodall.fake_runner import FakeRunner, ScriptedAnswer
 from goodall.runner import Command, CommandOutcome
@@ -291,7 +291,7 @@ def onboard_through_the_page(driver_script: Path, changes: list[list[Any]]) -> t
 def test_running_again_and_accepting_the_defaults_changes_nothing(
     driver_script: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(setup_page, "pause", lambda seconds: None)
+    monkeypatch.setattr(pages, "pause", lambda seconds: None)
     first_changes = [
         *new_eval_changes(tmp_path),
         ["uses_api_keys", True],
@@ -547,7 +547,7 @@ def administrator_mac(monkeypatch: pytest.MonkeyPatch) -> None:
     places = system_places
     monkeypatch.setattr(places, "current_account_name", lambda: ADMINISTRATOR_ACCOUNT_NAME)
     monkeypatch.setattr(places, "ROOT_USER_ID", os.getuid())
-    monkeypatch.setattr(setup_page, "pause", lambda seconds: None)
+    monkeypatch.setattr(pages, "pause", lambda seconds: None)
     goodall = places.installed_goodall()
     goodall.parent.mkdir(parents=True)
     goodall.write_text("#!/bin/sh\n")

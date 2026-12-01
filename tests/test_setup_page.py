@@ -17,7 +17,7 @@ from typing import Any
 
 import pytest
 
-from goodall import cli, exit_codes, setup_page
+from goodall import cli, exit_codes, pages, setup_page
 from goodall.answers_file import Answers, read_answers_text
 from goodall.fake_runner import FakeRunner
 from goodall.terminal import Terminal
@@ -102,7 +102,7 @@ def test_answers_files_include_the_names_browsers_give_a_second_download(tmp_pat
         (tmp_path / name).write_text("")
     (tmp_path / "goodall-answers-3.toml.download").mkdir()
 
-    found = setup_page.answers_file_candidates(tmp_path)
+    found = setup_page.ANSWERS_FILE_NAMES.candidates_in(tmp_path)
 
     names = sorted(candidate.name for candidate in found)
     assert names == [
@@ -114,12 +114,12 @@ def test_answers_files_include_the_names_browsers_give_a_second_download(tmp_pat
 
 
 def test_a_missing_downloads_folder_holds_no_answers_files(tmp_path: Path) -> None:
-    assert setup_page.answers_file_candidates(tmp_path / "Downloads") == []
+    assert setup_page.ANSWERS_FILE_NAMES.candidates_in(tmp_path / "Downloads") == []
 
 
 def test_a_one_time_code_is_never_taken_for_a_key(tmp_path: Path) -> None:
     for _ in range(50):
-        code = setup_page.new_one_time_code()
+        code = pages.new_one_time_code()
         reading = read_answers_text(answers_text(tmp_path, code), tmp_path / "answers.toml", code)
         assert isinstance(reading, Answers), reading
 
@@ -127,7 +127,7 @@ def test_a_one_time_code_is_never_taken_for_a_key(tmp_path: Path) -> None:
 def test_each_setup_page_gets_its_own_one_time_code() -> None:
     codes = set()
     for _ in range(20):
-        codes.add(setup_page.new_one_time_code())
+        codes.add(pages.new_one_time_code())
     assert len(codes) == 20
 
 

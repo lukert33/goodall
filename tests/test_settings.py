@@ -20,7 +20,7 @@ from typing import Any
 
 import pytest
 
-from goodall import cli, exit_codes, setup_page
+from goodall import cli, exit_codes, pages
 from goodall.fake_runner import FakeRunner, ScriptedAnswer
 from goodall.runner import Command, CommandOutcome
 from goodall.terminal import Terminal
@@ -52,7 +52,7 @@ def git_identity(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture(autouse=True)
 def no_real_waiting(monkeypatch: pytest.MonkeyPatch) -> list[float]:
     pauses: list[float] = []
-    monkeypatch.setattr(setup_page, "pause", pauses.append)
+    monkeypatch.setattr(pages, "pause", pauses.append)
     return pauses
 
 
@@ -242,7 +242,7 @@ def test_the_settings_page_asks_for_workstreams_of_the_eval_already_here(
     def control_c(seconds: float) -> None:
         raise KeyboardInterrupt
 
-    monkeypatch.setattr(setup_page, "pause", control_c)
+    monkeypatch.setattr(pages, "pause", control_c)
     run_goodall(["settings"], person)
 
     starting = starting_answers_in_text(person.page_texts[0])

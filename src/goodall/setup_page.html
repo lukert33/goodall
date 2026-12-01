@@ -1,9 +1,11 @@
 <!doctype html>
 <!--
 The goodall setup page (ADR 0012). goodall.setup_page writes a copy of this
-file for each run of `goodall onboard`, filling in the two marked places:
-the starting answers (with the one-time code) and the portable part of the
-script, src/goodall/setup_page_answers.js. Nothing is listening behind the
+file for each run of `goodall onboard` and `goodall settings`, filling in
+its marked places: the look goodall's pages share (page_style.css and
+page_masthead.html, through goodall.pages), the starting answers (with the
+one-time code) and the portable part of the script, page_toml.js and
+src/goodall/setup_page_answers.js. Nothing is listening behind the
 page and it loads nothing: its one way out is the answers file the Finish
 setup button hands the browser to save, which the waiting goodall onboard
 picks up from the Downloads folder.
@@ -19,49 +21,11 @@ mode (ADR 0021) and a record repo that stays on this Mac (ADR 0023).
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'">
 <title>goodall setup</title>
 <style>
-  :root {
-    /* Khaki paper, forest ink, red-earth for trouble. */
-    --paper: #efe8d6; --paper-deep: #e4dac2; --card: #fbf8ef; --ink: #2a251c; --muted: #6b6455;
-    --line: #cfc5aa; --forest: #2f4a39; --forest-ink: #f6f2e4; --canopy: #dde6d2;
-    --earth: #9a4a22; --earth-soft: #f3dfd0; --ochre: #8a6412; --ochre-soft: #f4e8c4;
-    --code-bg: #e9e1cb; --radius: 10px;
-    --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
-    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
-    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      /* The same forest at night. */
-      --paper: #171b16; --paper-deep: #111410; --card: #20261f; --ink: #ece6d3; --muted: #a8a28e;
-      --line: #3a4236; --forest: #9ccaa9; --forest-ink: #13201a; --canopy: #263326;
-      --earth: #e8a27e; --earth-soft: #3b261c; --ochre: #e2c877; --ochre-soft: #36301a;
-      --code-bg: #2a3027;
-    }
-  }
-  * { box-sizing: border-box; }
-  body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.55 var(--sans); padding-bottom: 64px; }
-  h1, h2, h3, .title { font-family: var(--serif); }
-  h1 { font-size: 1.9rem; line-height: 1.2; margin: 0 0 .35rem; font-weight: 600; }
-  h3 { font-size: 1.05rem; margin: 0 0 .5rem; }
-  p { margin: 0 0 .75rem; }
-  .muted { color: var(--muted); }
-  .small { font-size: .875rem; }
-  code, pre, .mono { font-family: var(--mono); font-size: .85rem; }
-  code { background: var(--code-bg); padding: .1em .35em; border-radius: 4px; }
-
-  /* Masthead: a strip of far hills, and the binoculars. */
-  .masthead { background: var(--paper-deep); border-bottom: 1px solid var(--line); position: relative; overflow: hidden; }
-  .masthead svg.hills { position: absolute; left: 0; right: 0; bottom: 0; width: 100%; height: 100%; opacity: .55; }
-  .masthead .inner { position: relative; max-width: 780px; margin: 0 auto; padding: 22px 20px 20px; display: flex; gap: 14px; align-items: center; }
-  .masthead .mark { color: var(--forest); flex: none; }
-  .masthead .wordmark { font-family: var(--serif); font-size: 1.35rem; font-weight: 600; letter-spacing: .01em; }
-  .masthead .tagline { color: var(--muted); font-size: .875rem; }
-
-  .wrap { max-width: 780px; margin: 30px auto; padding: 0 16px; }
+/*GOODALL_PAGE_STYLE*/
+  /* What only the setup page uses. */
   .stage { margin: 30px 0 10px; display: flex; align-items: center; gap: 10px; font-size: .78rem; letter-spacing: .09em; text-transform: uppercase; color: var(--muted); }
   .stage::after { content: ""; flex: 1; height: 1px; background: var(--line); }
   .stage .num { font-family: var(--serif); font-size: 1rem; letter-spacing: 0; color: var(--forest); text-transform: none; }
-
   .item { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); margin-bottom: 10px; }
   .head { display: flex; gap: 12px; align-items: center; padding: 14px 16px; cursor: pointer; width: 100%; text-align: left; border: none; background: none; border-radius: var(--radius); color: var(--ink); font: inherit; }
   .head .title { font-weight: 600; font-size: 1.05rem; flex: 0 1 auto; }
@@ -72,27 +36,15 @@ mode (ADR 0021) and a record repo that stays on this Mac (ADR 0023).
   .tick { display: flex; gap: 12px; align-items: flex-start; padding: 13px 16px; cursor: pointer; }
   .tick input { margin-top: 5px; accent-color: var(--forest); width: 16px; height: 16px; }
   .tick strong { font-family: var(--serif); font-size: 1.05rem; }
-
   .badge { flex: none; display: inline-block; font-size: .72rem; letter-spacing: .04em; border-radius: 999px; padding: 2px 10px; text-transform: uppercase; }
   .badge.ok { background: var(--canopy); color: var(--forest); }
   .badge.todo { background: var(--ochre-soft); color: var(--ochre); }
-
   .choice { display: flex; gap: 12px; flex-wrap: wrap; margin: 14px 0 4px; }
   .choice label { flex: 1 1 240px; border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; cursor: pointer; background: var(--card); }
   .choice label.on { border-color: var(--forest); background: var(--canopy); }
   .choice input { margin-right: 6px; accent-color: var(--forest); }
   .choice .option-text { display: block; }
   .choice .label-note { font-size: .72rem; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); margin-left: 4px; }
-
-  label.field, div.field { display: block; margin: 0 0 16px; }
-  .name { display: block; font-weight: 600; margin-bottom: 2px; }
-  .help { display: block; color: var(--muted); font-size: .875rem; margin-bottom: 6px; }
-  input[type=text], textarea, select { width: 100%; font: inherit; color: var(--ink); background: var(--paper); border: 1px solid var(--line); border-radius: 8px; padding: 9px 11px; }
-  input[type=text]::placeholder, textarea::placeholder { color: var(--muted); opacity: .75; }
-  textarea { min-height: 120px; resize: vertical; }
-  input:focus, textarea:focus, select:focus, button:focus-visible { outline: 2px solid var(--forest); outline-offset: 1px; }
-  .problem { color: var(--earth); font-size: .875rem; margin-top: 4px; }
-  .problem:empty { display: none; }
   .chips { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
   .chip { background: var(--canopy); color: var(--forest); border-radius: 999px; padding: 3px 6px 3px 12px; font-size: .875rem; display: inline-flex; align-items: center; gap: 4px; word-break: break-all; }
   .chip button { border: none; background: none; padding: 0 6px; color: inherit; opacity: .7; cursor: pointer; font: inherit; }
@@ -100,41 +52,14 @@ mode (ADR 0021) and a record repo that stays on this Mac (ADR 0023).
   .row input[type=text] { flex: 1 1 200px; width: auto; }
   .reference-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 4px; }
   .reference-row input[type=text] { flex: 1 1 220px; width: auto; }
-  button.plain { font: inherit; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--ink); padding: 8px 14px; cursor: pointer; }
-  .note { background: var(--canopy); border-radius: 8px; padding: 10px 12px; font-size: .875rem; margin-bottom: 14px; }
-  .note.caution { background: var(--ochre-soft); color: var(--ochre); }
-  .note.trouble { background: var(--earth-soft); color: var(--earth); }
-  ul.plain { margin: .35rem 0 0; padding-left: 1.1rem; }
-
   .finish { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px; }
   .filelist { width: 100%; border-collapse: collapse; font-size: .875rem; margin-bottom: 16px; }
   .filelist td { padding: 7px 8px; border-top: 1px solid var(--line); vertical-align: top; }
   .filelist td.path { font-family: var(--mono); font-size: .82rem; word-break: break-all; }
-  button.finish-button { font: inherit; font-weight: 600; font-size: 1.05rem; border: none; border-radius: 9px; background: var(--forest); color: var(--forest-ink); padding: 12px 22px; cursor: pointer; }
-  button.finish-button:disabled { opacity: .45; cursor: not-allowed; }
-  .handed { margin-top: 16px; border-left: 3px solid var(--forest); padding: 4px 0 4px 14px; }
-  .noscript { margin: 30px auto; max-width: 780px; padding: 0 16px; }
 </style>
 </head>
 <body>
-<header class="masthead">
-  <svg class="hills" viewBox="0 0 800 90" preserveAspectRatio="none" aria-hidden="true">
-    <path d="M0 70 C 90 40, 150 52, 230 44 S 380 20, 470 38 S 640 62, 800 30 L800 90 L0 90 Z" fill="var(--line)" opacity=".55"/>
-    <path d="M0 82 C 120 58, 210 74, 320 62 S 520 50, 620 66 S 740 74, 800 60 L800 90 L0 90 Z" fill="var(--forest)" opacity=".22"/>
-  </svg>
-  <div class="inner">
-    <svg class="mark" width="46" height="34" viewBox="0 0 46 34" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-      <!-- a pair of binoculars, seen from behind -->
-      <circle cx="11" cy="23" r="9"/><circle cx="35" cy="23" r="9"/>
-      <path d="M8 14.5 L11 4 h6 l2 9"/><path d="M38 14.5 L35 4 h-6 l-2 9"/>
-      <path d="M19 13 h8"/><path d="M20 21 h6"/>
-    </svg>
-    <div>
-      <div class="wordmark">goodall</div>
-      <div class="tagline">For observing interactions between apes and their tools.</div>
-    </div>
-  </div>
-</header>
+<!--GOODALL_MASTHEAD-->
 
 <noscript><div class="noscript"><p>This page needs JavaScript to fill in your answers. Turn JavaScript on for local files, or set up without the page: write an answers file as docs/answers-file.md in goodall's documentation shows, and run <code>goodall onboard --answers</code> with its path.</p></div></noscript>
 <div id="app"></div>
