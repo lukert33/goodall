@@ -119,14 +119,6 @@ Then goodall creates the eval account.
         "$(command -v uv)" tool install --managed-python ~/goodall-source
       ```
 
-- [ ] Put it on every account's PATH. *By hand until goodall-ayy.16:*
-
-      ```
-      echo /usr/local/goodall/bin | sudo tee /etc/paths.d/goodall
-      ```
-
-      Open a new Terminal window. `command -v goodall` should print
-      `/usr/local/goodall/bin/goodall`.
 - [ ] Build goodall's menu bar icon and put it in `/Applications`, where
       every account can run it and only an administrator can change it.
       Building needs Apple's Command Line Tools (`xcode-select --install`
@@ -137,7 +129,14 @@ Then goodall creates the eval account.
       cp -R ~/goodall-source/menu-bar-icon/build/goodall.app /Applications/
       ```
 
-- [ ] Run `goodall onboard`. It opens the setup page in your browser
+- [ ] Run goodall by its full path, because it is not on this account's
+      PATH until the administrator install puts it there:
+
+      ```
+      /usr/local/goodall/bin/goodall onboard
+      ```
+
+      It opens the setup page in your browser
       ([setup-page.md](setup-page.md)). Choose an eval account and a new
       eval, answer **Create it for me** with the new account's short name,
       and fill in the rest: the eval's name, workstreams, construct, and
@@ -147,9 +146,13 @@ Then goodall creates the eval account.
       either. **Not yet confirmed.** Tick items 1 to 6 and 16 of the hand
       test in [administrator-install.md](administrator-install.md) as you
       go.
+- [ ] Open a new Terminal window. `command -v goodall` should now print
+      `/usr/local/goodall/bin/goodall`: the install put goodall on every
+      account's PATH with `/etc/paths.d/goodall`.
 - [ ] Run `goodall doctor` in this administrator account. Under **First
-      sign-in**, every check should pass: goodall, the staged files and both
-      LaunchAgents are owned by root and no other account can change them.
+      sign-in**, every check should pass: goodall, the staged files, both
+      LaunchAgents and the PATH file are owned by root and no other account
+      can change them.
 - [ ] Sign out of the administrator account. Leaving it signed in also
       works, but its own ActivityWatch then keeps running.
 
@@ -657,7 +660,6 @@ mistake (ADR 0018), and later analysis is checked against it.
 | Removing an earlier install | `goodall teardown` is not built | goodall-ayy.4 |
 | Installing git, uv, ActivityWatch, the source applications and 1Password | On purpose: it needs an administrator, and goodall installs no other software (ADR 0022) | |
 | Installing goodall root-owned, and building and copying the menu bar icon | Not built: one command for both | goodall-ayy.17 |
-| Putting goodall on every account's PATH | Not built: the administrator install should write `/etc/paths.d/goodall` | goodall-ayy.16 |
 | Installing Claude Code in the eval account | On purpose: goodall makes no network calls and downloads nothing (ADR 0011) | |
 | Signing in to Claude, Antigravity, Codex and 1Password | On purpose: goodall never holds a password or a sign-in (invariant 4) | |
 | Giving ActivityWatch its own port, and recording its identifier | Not built, though ADR 0016 says onboarding does it | goodall-ayy.15 |

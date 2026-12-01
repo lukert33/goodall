@@ -77,9 +77,12 @@ def isolated_system_places(tmp_path_factory: pytest.TempPathFactory, monkeypatch
     system_folder = Path(tmp_path_factory.mktemp("isolated-system-places"))
     users_folder = system_folder / "Users"
     launch_agents_folder = system_folder / "Library" / "LaunchAgents"
+    paths_folder = system_folder / "etc" / "paths.d"
     users_folder.mkdir()
     launch_agents_folder.mkdir(parents=True)
+    paths_folder.mkdir(parents=True)
     monkeypatch.setattr(system_places, "USERS_FOLDER", users_folder)
     monkeypatch.setattr(system_places, "LAUNCH_AGENTS_FOLDER", launch_agents_folder)
+    monkeypatch.setattr(system_places, "PATHS_FOLDER", paths_folder)
     monkeypatch.setattr(system_places, "STAGING_FOLDER", system_folder / "Library" / "Application Support" / "goodall")
     monkeypatch.setattr(system_places, "GOODALL_INSTALL_FOLDER", system_folder / "usr" / "local" / "goodall")

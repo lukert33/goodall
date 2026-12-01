@@ -14,6 +14,7 @@ import io
 import json
 import os
 import plistlib
+import shlex
 from pathlib import Path
 
 import pytest
@@ -26,6 +27,7 @@ CHECK_IDS = [
     "first_sign_in.goodall_for_every_account",
     "first_sign_in.staged_files_protected",
     "first_sign_in.launch_agents_in_place",
+    "first_sign_in.goodall_on_every_path",
 ]
 
 
@@ -49,6 +51,7 @@ def stage_first_sign_in_setup() -> None:
     write(system_places.first_run_script(), system_places.first_run_script_text(), 0o755)
     write(system_places.first_run_agent_file(), system_places.first_run_agent_text(), 0o644)
     write(system_places.menu_bar_icon_agent_file(), system_places.menu_bar_icon_agent_text(), 0o644)
+    write(system_places.paths_entry_file(), system_places.paths_entry_text(), 0o644)
 
 
 def doctor() -> tuple[int, dict[str, dict[str, object]], str]:
@@ -168,6 +171,48 @@ def test_a_launch_agent_others_can_change_fails() -> None:
     assert checks["first_sign_in.launch_agents_in_place"]["status"] == "fail"
 
 
+def test_a_missing_paths_entry_fails_with_the_fix() -> None:
+    stage_first_sign_in_setup()
+    system_places.paths_entry_file().unlink()
+
+    exit_code, checks, words = doctor()
+
+    assert exit_code == exit_codes.ERROR
+    assert checks["first_sign_in.goodall_on_every_path"]["status"] == "fail"
+    assert str(system_places.paths_entry_file()) in words
+    assert "administrator install again" in words
+
+
+def test_a_paths_entry_others_can_change_fails_with_the_commands_to_fix_it() -> None:
+    stage_first_sign_in_setup()
+    system_places.paths_entry_file().chmod(0o666)
+
+    _, checks, words = doctor()
+
+    assert checks["first_sign_in.goodall_on_every_path"]["status"] == "fail"
+    assert f"sudo chmod 644 {shlex.quote(str(system_places.paths_entry_file()))}" in words
+
+
+def test_a_paths_entry_not_owned_by_root_fails(monkeypatch: pytest.MonkeyPatch) -> None:
+    stage_first_sign_in_setup()
+    monkeypatch.setattr(system_places, "ROOT_USER_ID", 0)
+
+    _, checks, words = doctor()
+
+    assert checks["first_sign_in.goodall_on_every_path"]["status"] == "fail"
+    assert "sudo chown root:wheel" in words
+
+
+def test_a_paths_entry_naming_another_folder_fails() -> None:
+    stage_first_sign_in_setup()
+    write(system_places.paths_entry_file(), "/Users/someone/bin\n", 0o644)
+
+    _, checks, words = doctor()
+
+    assert checks["first_sign_in.goodall_on_every_path"]["status"] == "fail"
+    assert str(system_places.installed_goodall().parent) in words
+
+
 def test_staged_setup_without_goodall_installed_for_every_account_fails_with_where_to_install_it() -> None:
     stage_first_sign_in_setup()
     system_places.installed_goodall().unlink()
@@ -183,14 +228,14 @@ def test_doctor_changes_nothing_in_the_first_sign_in_setup() -> None:
     stage_first_sign_in_setup()
     system_places.first_run_script().chmod(0o777)
     before = {}
-    for folder in [system_places.STAGING_FOLDER, system_places.LAUNCH_AGENTS_FOLDER]:
+    for folder in [system_places.STAGING_FOLDER, system_places.LAUNCH_AGENTS_FOLDER, system_places.PATHS_FOLDER]:
         for path in folder.iterdir():
             before[path] = (path.stat().st_mode, path.read_bytes())
 
     doctor()
 
     after = {}
-    for folder in [system_places.STAGING_FOLDER, system_places.LAUNCH_AGENTS_FOLDER]:
+    for folder in [system_places.STAGING_FOLDER, system_places.LAUNCH_AGENTS_FOLDER, system_places.PATHS_FOLDER]:
         for path in folder.iterdir():
             after[path] = (path.stat().st_mode, path.read_bytes())
     assert after == before
