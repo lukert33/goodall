@@ -8,7 +8,8 @@ of that automation:
 - the **administrator install** creates the eval account and stages its
   first sign-in setup ([administrator-install.md](administrator-install.md));
 - the **first sign-in setup** writes the record repo, the log directory,
-  local settings and the Claude Code hooks, and starts recording;
+  local settings and the Claude Code and Antigravity hooks, and starts
+  recording;
 - the **menu bar icon** starts, pauses and stops work blocks, and opens
   Settings ([menu-bar-icon.md](menu-bar-icon.md)).
 
@@ -53,6 +54,8 @@ Antigravity or Codex sign-ins.
       - Remove goodall's hooks from `~/.claude/settings.json`: delete each
         entry whose command runs `goodall hook`. Until they are gone, Claude
         Code refuses every prompt in that account.
+      - Remove the entry named `goodall` from
+        `~/.gemini/config/hooks.json`, if that file is there.
       - Remove a goodall installed in that account, and its local settings:
 
         ```
@@ -288,7 +291,7 @@ nothing so far has started it.
       ```
 
       The plan should change local settings only, and say `unchanged` on
-      every other line, the Claude Code hooks included. If it would change
+      every other line, both sets of hooks included. If it would change
       anything else, stop there.
 - [ ] 8. If another account on the Mac runs ActivityWatch on 5600, check the
       two stay apart. This should print `different`:
@@ -348,9 +351,11 @@ goodall onboard sets up", lists. Check it; change nothing.
 
 ## Part 5: Check the hooks and the prompt gate
 
-The prompt gate and transcript copying run from Claude Code's hooks, which
-setup added to `~/.claude/settings.json`
-([claude-code-hooks.md](claude-code-hooks.md)).
+The prompt gate runs from hooks that setup added: Claude Code's in
+`~/.claude/settings.json` ([claude-code-hooks.md](claude-code-hooks.md))
+and Antigravity's in `~/.gemini/config/hooks.json`
+([antigravity-hooks.md](antigravity-hooks.md)). `goodall doctor` checks
+both; for Antigravity it warns rather than fails.
 
 - [ ] With no work block active, send any prompt in Claude Code in a
       terminal. It should be refused with a message telling you to run
@@ -358,10 +363,16 @@ setup added to `~/.claude/settings.json`
 - [ ] Do the same in the Claude desktop app's Code tab. **Not yet
       confirmed:** that the Code tab runs these hooks the same way. Note
       whether it is refused.
+- [ ] If the eval uses Antigravity, do the same there, with a prompt you
+      would not mind leaving the Mac: Antigravity names a new conversation
+      from its first prompt, with a model, even when the hook refuses it. It
+      should be refused with a message telling you to run `goodall start`.
+      The gate fails open: if goodall cannot run, or takes too long, the
+      prompt goes through after a retry shown as "model unavailable". Note
+      which of the two you saw.
 
-Antigravity and Codex have no hooks. Goodall copies Antigravity's
-conversations when a work block ends, with nothing to set up; it does not
-record Codex sessions yet (goodall-fs9.25).
+Codex has no hooks, and goodall does not record Codex sessions yet
+(goodall-fs9.25).
 
 ## Part 6: Check recording
 
@@ -400,6 +411,13 @@ Code.
 - [ ] Check that the log directory's `transcripts/` folder holds a copy of
       each session, and that the record repo's `work-blocks/` folder holds
       one new file.
+- [ ] If the eval uses Antigravity, record one more work block from the menu
+      and send a prompt in a **new** Antigravity conversation (a refused
+      prompt stays in its conversation, and the model reads it with the
+      next one). It should go through. After **Stop recording**, the log
+      directory's `gemini/` folder should hold a copy of the conversation,
+      and the work block's record should list it under
+      `antigravity_conversation_ids`.
 - [ ] Check each menu item against `goodall status`. Choose **Record work
       block** and a workstream, then **Pause**, then **Record work block**
       again, then **Stop recording**. After each, run `goodall status` in
@@ -692,7 +710,7 @@ the icon, or run `goodall status`, when unsure.
 | Claude Code in a terminal | Yes: transcripts, and the prompt gate applies |
 | Claude desktop app, Code tab | Expected to be the same; Part 5 confirms |
 | Claude desktop app, Cowork and chat | No. Their sessions are kept in your Claude account, not on the Mac (ADR 0019) |
-| Antigravity (the app, `agy` and the IDE) | Yes: conversations copied when a work block ends; no prompt gate. Not yet in the timeline (goodall-fs9.36) |
+| Antigravity (the app, `agy` and the IDE) | Yes: conversations copied when a work block ends, and the prompt gate applies, though it lets prompts through if goodall cannot run ([antigravity-hooks.md](antigravity-hooks.md)). Not yet in the timeline (goodall-fs9.36) |
 | Codex | Not yet (goodall-fs9.25) |
 | ActivityWatch (apps, windows, page addresses) | Yes, copied when a work block ends, if the eval config says `activitywatch = true`. Not yet confirmed on a real eval account. The timeline lists the copies |
 | Journal entries and interventions | Yes |

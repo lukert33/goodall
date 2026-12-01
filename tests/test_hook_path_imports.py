@@ -19,6 +19,8 @@ HOOK_PATH_MODULES = [
     "goodall.entry_point",
     "goodall.hook",
     "goodall.exit_codes",
+    # `goodall hook antigravity`, Antigravity's prompt gate and heartbeats.
+    "goodall.antigravity_hook",
     # The prompt gate checks the log directory can be written to through it.
     "goodall.folders",
     "goodall.local_settings",
@@ -264,7 +266,7 @@ import sys
 NOT_ON_THE_HOOK_PATH = ["subprocess", "argparse", "goodall.cli", "goodall.runner"]
 
 already_loaded = set(sys.modules)
-sys.argv = ["goodall", "hook", sys.argv[1]]
+sys.argv = ["goodall", "hook", *sys.argv[1:]]
 from goodall.entry_point import main
 
 exit_code = main()
@@ -343,9 +345,26 @@ def test_the_hook_command_loads_no_third_party_module_and_starts_no_program(tmp_
     assert list(json.loads(notice_line)) == ["systemMessage"]
     assert (log_directory / "hook-problems" / "hook-problems.ndjson").exists()
 
-    # All three heartbeats were recorded, so the hook really ran its whole path.
+    # Antigravity's prompt gate, through `goodall hook antigravity`: its
+    # answer, one JSON object, is all standard output holds.
+    antigravity_input = json.dumps(
+        {"conversationId": "1e0d7dfc-3e57-4071-a268-b61dedefea2e", "invocationNum": 0, "hookEventName": "PreInvocation"}
+    )
+    completed = subprocess.run(
+        [sys.executable, "-c", RUN_HOOK_AND_LIST_MODULES, "antigravity", "PreInvocation"],
+        input=antigravity_input,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=30,
+        env=environment,
+    )
+    assert completed.returncode == 0, completed.stderr
+    assert completed.stdout == "{}\n"
+
+    # All four heartbeats were recorded, so the hook really ran its whole path.
     heartbeat_file = work_blocks.WorkBlockFiles(log_directory).heartbeat_file(running.id)
-    assert len(heartbeat_file.read_text().splitlines()) == 3
+    assert len(heartbeat_file.read_text().splitlines()) == 4
     remembered = json.loads((log_directory / "transcript-sync" / "claude-config-folders.json").read_text())
     assert remembered == {"claude_config_folders": [str(claude_config_directory.resolve())]}
     # Hooks copy nothing: agent sessions are copied when a work block ends.

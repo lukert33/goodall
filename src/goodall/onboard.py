@@ -31,6 +31,8 @@ What it writes, in this order (each is one `PlannedChange`):
 7. Local settings, `local-settings.toml`.
 8. The Claude Code hooks, in Claude Code's user settings, merged with
    whatever else is there.
+9. The Antigravity hooks, goodall's entry in Antigravity's hooks file
+   (`~/.gemini/config/hooks.json`), beside every other entry there.
 
 Local settings come late and the hooks last on purpose: until local
 settings exist, goodall does not treat the account as set up, and once the
@@ -58,6 +60,10 @@ Safe to run again, and what that means for each kind of file:
 - Claude Code's settings file is JSON, which has no comments. Goodall reads
   it, adds or replaces only its own hook commands, and writes it back with
   every other setting kept; the plan says which hooks it adds or replaces.
+- Antigravity's hooks file is JSON too, a table of named entries. Goodall
+  owns the entry named `goodall` and replaces it whole, so an entry a
+  person turned off with "enabled": false is turned on again; every other
+  entry is kept as it was.
 
 Every file goodall would write is first read back through that file's own
 reader (goodall.local_settings, goodall.eval_config), so onboarding can never
@@ -87,6 +93,8 @@ from pathlib import Path
 
 from goodall import administrator_install, exit_codes
 from goodall.answers_file import NEW_EVAL, Answers, NewEval, read_answers_file
+from goodall.antigravity_checks import read_antigravity_hooks
+from goodall.antigravity_hook import HOOKS_ENTRY_NAME, antigravity_hooks_file, goodall_hooks_entry
 from goodall.claude_code_checks import (
     claude_user_settings_file,
     is_full_path,
@@ -476,6 +484,7 @@ def plan_onboarding(answers: Answers, runner: Runner, now: datetime) -> Onboardi
     if local_settings is not None and eval_config is not None:
         check_settings_against_eval(planning, local_settings, eval_config)
     plan_claude_code_hooks(planning)
+    plan_antigravity_hooks(planning)
 
     if planning.failures:
         return planning.failures
@@ -1097,18 +1106,29 @@ def check_settings_against_eval(planning: Planning, local_settings: LocalSetting
         planning.warnings.append(activitywatch_by_hand_warning(missing))
 
 
-def plan_claude_code_hooks(planning: Planning) -> None:
-    """Plan goodall's hooks in Claude Code's user settings, leaving everything else in the file as it is."""
-    settings_file = claude_user_settings_file()
+def hooks_goodall_program(planning: Planning) -> str | None:
+    """The full path of the goodall the hooks run: the answers' own, or the one on the PATH; None when neither.
+
+    Asked by each app's hook plan, so the failure is added only once.
+    """
     program = planning.answers.goodall_program
     if program is None:
         found = planning.runner.find_program(GOODALL_PROGRAM_NAME)
-        if found is None:
-            planning.failures.append(goodall_program_not_found_failure())
-            return
-        program = str(found)
-    if not is_full_path(program):
-        planning.failures.append(goodall_program_not_found_failure())
+        if found is not None:
+            program = str(found)
+    if program is None or not is_full_path(program):
+        failure = goodall_program_not_found_failure()
+        if failure not in planning.failures:
+            planning.failures.append(failure)
+        return None
+    return program
+
+
+def plan_claude_code_hooks(planning: Planning) -> None:
+    """Plan goodall's hooks in Claude Code's user settings, leaving everything else in the file as it is."""
+    settings_file = claude_user_settings_file()
+    program = hooks_goodall_program(planning)
+    if program is None:
         return
 
     if describe_path(settings_file) == "missing":
@@ -1167,6 +1187,62 @@ def plan_claude_code_hooks(planning: Planning) -> None:
             steps=[
                 MakeFolder(settings_file.parent, PRIVATE_FOLDER),
                 WriteFile(settings_file, json.dumps(settings, indent=2) + "\n", mode),
+            ],
+        )
+    )
+
+
+def plan_antigravity_hooks(planning: Planning) -> None:
+    """Plan goodall's entry in Antigravity's hooks file, leaving every other entry in the file as it is.
+
+    Antigravity reads the file whether or not it is installed yet, so the
+    entry is written in every account: an account where Antigravity is
+    installed later is gated from its first prompt.
+    """
+    hooks_file = antigravity_hooks_file()
+    program = hooks_goodall_program(planning)
+    if program is None:
+        return
+    reading = read_antigravity_hooks(hooks_file)
+    if isinstance(reading, Failure):
+        planning.failures.append(reading)
+        return
+    if reading is None:
+        hooks: dict[str, object] = {}
+        mode = PRIVATE_FILE
+        action = ChangeAction.CREATE
+    else:
+        hooks = copy.deepcopy(reading)
+        mode = stat.S_IMODE(hooks_file.stat().st_mode)
+        action = ChangeAction.CHANGE
+
+    entry = goodall_hooks_entry(program)
+    if hooks.get(HOOKS_ENTRY_NAME) == entry:
+        planning.changes.append(
+            PlannedChange(
+                id="antigravity_hooks", what="Antigravity hooks", path=hooks_file, action=ChangeAction.UNCHANGED
+            )
+        )
+        return
+    details = []
+    if HOOKS_ENTRY_NAME in hooks:
+        details.append("replaces goodall's earlier entry")
+    else:
+        details.append(f"adds goodall's entry, with hooks on {', '.join(entry)}")
+    details.append(f"each runs {program} hook antigravity")
+    if action == ChangeAction.CHANGE:
+        details.append("every other entry in the file is kept, and the file is written back as indented JSON")
+    hooks[HOOKS_ENTRY_NAME] = entry
+    planning.changes.append(
+        PlannedChange(
+            id="antigravity_hooks",
+            what="Antigravity hooks",
+            path=hooks_file,
+            action=action,
+            details=details,
+            steps=[
+                MakeFolder(hooks_file.parent, PRIVATE_FOLDER),
+                WriteFile(hooks_file, json.dumps(hooks, indent=2) + "\n", mode),
             ],
         )
     )

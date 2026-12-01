@@ -8,6 +8,12 @@ is reached through goodall.entry_point, which hands `goodall hook` straight to
 `run_hook_command` without loading the rest of goodall; goodall.cli also
 routes it here, so both paths behave the same.
 
+`goodall hook antigravity <event>` is Antigravity's hook, not Claude Code's:
+run_hook_words hands it to goodall.antigravity_hook, which speaks
+Antigravity's protocol (JSON answers, exit codes ignored). The checks every
+prompt gate shares are decide_gate here, so both apps refuse in the same
+cases and order; what follows describes Claude Code's side.
+
 Two jobs, by event:
 
 - UserPromptSubmit is the prompt gate. When a work block is active it leaves
@@ -120,6 +126,10 @@ from goodall.terminal import Terminal
 
 # The one event that can refuse what the person asked for.
 PROMPT_GATE_EVENT = "UserPromptSubmit"
+
+# The word after `goodall hook` that means the hook is Antigravity's, not
+# Claude Code's.
+ANTIGRAVITY_WORD = "antigravity"
 
 # Every event goodall's hooks are installed on (docs/claude-code-hooks.md).
 KNOWN_EVENTS = [PROMPT_GATE_EVENT, "PostToolUse", "Stop", "SessionEnd", "SessionStart"]
@@ -262,14 +272,32 @@ def read_hook_input(text: str | None) -> HookInput | None:
 def run_hook_command(arguments: list[str]) -> int:
     """Run `goodall hook` from the command line: `arguments` are the words after `hook`.
 
-    Called by goodall.entry_point. One argument, the event's name, is
-    expected. With none, or more than one (a mistake in Claude Code's
-    settings), the event is taken from what Claude Code sends instead.
+    Called by goodall.entry_point; goodall.cli calls run_hook_words the same way.
     """
-    terminal = Terminal()
-    if len(arguments) != 1:
-        return run_hook(None, terminal, real_clock)
-    return run_hook(arguments[0], terminal, real_clock)
+    return run_hook_words(arguments, Terminal(), real_clock)
+
+
+def run_hook_words(words: list[str], terminal: Terminal, clock: Clock) -> int:
+    """Handle `goodall hook` with `words` after it, for Claude Code or, after `antigravity`, for Antigravity.
+
+    For Claude Code one word, the event's name, is expected. With none, or
+    more than one (a mistake in Claude Code's settings), the event is taken
+    from what Claude Code sends instead. `goodall hook antigravity <event>`
+    goes to goodall.antigravity_hook, which speaks Antigravity's protocol;
+    no Claude Code event is called `antigravity`, so the word cannot be
+    mistaken for one. It is imported only then, because it imports this
+    module.
+    """
+    if len(words) > 0 and words[0] == ANTIGRAVITY_WORD:
+        from goodall.antigravity_hook import run_antigravity_hook
+
+        event_name = None
+        if len(words) == 2:
+            event_name = words[1]
+        return run_antigravity_hook(event_name, terminal, clock)
+    if len(words) != 1:
+        return run_hook(None, terminal, clock)
+    return run_hook(words[0], terminal, clock)
 
 
 def run_hook(event_name: str | None, terminal: Terminal, clock: Clock) -> int:
@@ -376,13 +404,29 @@ def prompt_gate_is_off() -> bool:
     return isinstance(settings, LocalSettings) and settings.account_mode == MIXED_ACCOUNT_MODE
 
 
-def check_prompt(hook_input_text: str | None, now: datetime) -> GateDecision:
-    """The prompt gate: leave a heartbeat and let the prompt through, or say why it is refused.
+@dataclass(frozen=True)
+class GateOutcome:
+    """What the checks every prompt gate shares decided, and what they found on the way.
+
+    `log_directory` and `work_block` are set only when the prompt goes
+    through with a heartbeat recorded in the active work block; each app's
+    gate then adds what is its own (goodall.antigravity_hook is the other).
+    """
+
+    decision: GateDecision
+    log_directory: Path | None = None
+    work_block: work_blocks.RunningWorkBlock | None = None
+
+
+def decide_gate(now: datetime, record_heartbeat: Callable[[Path], work_blocks.RunningWorkBlock | None]) -> GateOutcome:
+    """The checks every prompt gate shares, Claude Code's and Antigravity's, in one order.
 
     Checked in the order a person would fix things: goodall set up at all,
-    then the log directory, then the work block. What Claude Code sent is
-    read last, and only decides which Claude session the heartbeat names,
-    so it can never open a gate the checks before it closed.
+    then the log directory, then the work block. `record_heartbeat` is
+    called with the log directory and records the heartbeat for whichever
+    agent session the app named; it returns the active work block, or None
+    when no work block is active, so the heartbeat and the question are
+    one step.
 
     In mixed account mode the last two never refuse: the prompt goes
     through silently, recorded only when a work block is active (ADR 0021).
@@ -391,35 +435,51 @@ def check_prompt(hook_input_text: str | None, now: datetime) -> GateDecision:
     if not isinstance(settings, LocalSettings):
         for failure in settings:
             if failure.kind == "local_settings_missing":
-                return GateDecision(refusal=LOCAL_SETTINGS_MISSING_REFUSAL)
-        return GateDecision(refusal=LOCAL_SETTINGS_UNREADABLE_REFUSAL)
+                return GateOutcome(GateDecision(refusal=LOCAL_SETTINGS_MISSING_REFUSAL))
+        return GateOutcome(GateDecision(refusal=LOCAL_SETTINGS_UNREADABLE_REFUSAL))
 
     gate_is_off = settings.account_mode == MIXED_ACCOUNT_MODE
     log_directory = settings.log_directory.path
     if describe_folder_problem(log_directory, needs_writing=True) is not None:
         if gate_is_off:
-            return GateDecision()
-        return GateDecision(refusal=LOG_DIRECTORY_UNREACHABLE_REFUSAL)
-
-    hook_input = read_hook_input(hook_input_text)
-    claude_session = None
-    if hook_input is not None:
-        claude_session = hook_input.claude_session
+            return GateOutcome(GateDecision())
+        return GateOutcome(GateDecision(refusal=LOG_DIRECTORY_UNREACHABLE_REFUSAL))
 
     # record_heartbeat answers "is a work block active?" and records the
     # heartbeat in one step. None covers no work block, an overdue one, and a
     # heartbeat that could not be written: in each, this prompt would go
     # unrecorded, which ADR 0008 treats as the same observable state.
-    work_block = work_blocks.record_heartbeat(log_directory, now, claude_session)
+    work_block = record_heartbeat(log_directory)
     if work_block is None:
         if gate_is_off:
             # Mixed account mode: paused or not, nothing is refused and
             # nothing is written, and the pause is not even read.
-            return GateDecision()
+            return GateOutcome(GateDecision())
         # Asked only now, so a prompt that goes through reads no extra file.
         if work_blocks.read_pause(log_directory) is not None:
-            return GateDecision(refusal=PAUSED_REFUSAL)
-        return GateDecision(refusal=NO_WORK_BLOCK_REFUSAL)
+            return GateOutcome(GateDecision(refusal=PAUSED_REFUSAL))
+        return GateOutcome(GateDecision(refusal=NO_WORK_BLOCK_REFUSAL))
+    return GateOutcome(GateDecision(), log_directory, work_block)
+
+
+def check_prompt(hook_input_text: str | None, now: datetime) -> GateDecision:
+    """Claude Code's prompt gate: leave a heartbeat and let the prompt through, or say why it is refused.
+
+    The shared checks are decide_gate's. What Claude Code sent only decides
+    which Claude session the heartbeat names, so it can never open a gate
+    the checks closed. Then come the checks of Claude Code's own: input it
+    could not read, and its telemetry receiver.
+    """
+    hook_input = read_hook_input(hook_input_text)
+    claude_session = None
+    if hook_input is not None:
+        claude_session = hook_input.claude_session
+
+    outcome = decide_gate(now, lambda log_directory: work_blocks.record_heartbeat(log_directory, now, claude_session))
+    if outcome.log_directory is None or outcome.work_block is None:
+        return outcome.decision
+    log_directory = outcome.log_directory
+    work_block = outcome.work_block
     notices = []
     if hook_input is None:
         problem = unreadable_input_category(hook_input_text)

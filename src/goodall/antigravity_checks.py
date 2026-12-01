@@ -1,0 +1,195 @@
+"""The diagnostic check of Antigravity's hooks, under the heading "Antigravity".
+
+The check:
+
+- "Antigravity runs goodall's hooks": Antigravity's hooks file,
+  `~/.gemini/config/hooks.json` (goodall.antigravity_hook), has goodall's
+  entry, not turned off, with a `goodall hook antigravity <event>` command
+  for every event goodall handles (goodall.antigravity_hook.KNOWN_EVENTS).
+
+It warns rather than fails: goodall cannot tell whether a person uses
+Antigravity in this account, and an account that does not loses nothing
+without the hooks. When Antigravity is used, though, nothing stops a
+prompt while no work block is active, so the next step is to run goodall
+onboard again, which installs them.
+
+Who calls it: goodall.doctor runs ANTIGRAVITY_CHECKS; goodall.onboard reads
+the file through read_antigravity_hooks before it writes goodall's entry.
+
+Decisions a reader would otherwise reverse-engineer:
+
+- Only the file for the whole account is read. A project's own
+  `.agents/hooks.json` applies only inside that project, so hooks there do
+  not count, as for Claude Code.
+- The goodall program a hook names is not started here, as the Claude Code
+  check's second step does: onboard writes the same program into both
+  files, and that step starts it.
+- The file is never quoted: a parse error is reported by its line number
+  only, because the text there could be anything.
+"""
+
+import json
+import shlex
+from pathlib import Path
+
+from goodall.antigravity_hook import HOOKS_ENTRY_NAME, KNOWN_EVENTS, antigravity_hooks_file
+from goodall.checks import Check, CheckContext, CheckOutcome, passed, warned
+from goodall.hook import ANTIGRAVITY_WORD
+from goodall.settings_checks import LOCAL_SETTINGS_VALID
+from goodall.terminal import Failure
+
+GROUP = "Antigravity"
+
+HOOKS_INSTALLED = "antigravity.hooks_installed"
+
+# Where a person finds the hooks to copy.
+HOOKS_DOCUMENT = "docs/antigravity-hooks.md in goodall's documentation"
+
+WHY_HOOKS_MATTER = (
+    "When Antigravity is used in this account, goodall records it through Antigravity's hooks: the PreInvocation "
+    "hook is the prompt gate, which refuses a prompt while no work block is active, and the others show the work "
+    "block was active and which conversations were used in it."
+)
+
+
+def read_antigravity_hooks(hooks_file: Path) -> dict[str, object] | Failure | None:
+    """Antigravity's hooks file as a dictionary; None when there is none; the failure when it cannot be used."""
+    try:
+        hooks_bytes = hooks_file.read_bytes()
+    except FileNotFoundError:
+        return None
+    except IsADirectoryError:
+        return hooks_file_unusable_failure(hooks_file, "it is a folder, not a file")
+    except OSError as read_error:
+        return hooks_file_unusable_failure(hooks_file, read_error.strerror or "it could not be read")
+    try:
+        hooks = json.loads(hooks_bytes)
+    except json.JSONDecodeError as parse_error:
+        return hooks_file_unusable_failure(
+            hooks_file, f"it is not valid JSON (the problem is at line {parse_error.lineno})"
+        )
+    except ValueError:
+        return hooks_file_unusable_failure(hooks_file, "it is not valid JSON (the problem is its text encoding)")
+    if not isinstance(hooks, dict):
+        return hooks_file_unusable_failure(hooks_file, "its top level is not a {...} table")
+    return hooks
+
+
+def check_hooks_installed(context: CheckContext) -> CheckOutcome:
+    """Antigravity's hooks file runs a `goodall hook antigravity` command on every event goodall handles."""
+    hooks_file = antigravity_hooks_file()
+    reading = read_antigravity_hooks(hooks_file)
+    if reading is None:
+        return warned([hooks_missing_failure(hooks_file, list(KNOWN_EVENTS))])
+    if isinstance(reading, Failure):
+        return warned([reading])
+    entry = reading.get(HOOKS_ENTRY_NAME)
+    if not isinstance(entry, dict):
+        return warned([hooks_missing_failure(hooks_file, list(KNOWN_EVENTS))])
+    if entry.get("enabled") is False:
+        return warned([hooks_turned_off_failure(hooks_file)])
+    missing_events = []
+    for event_name in KNOWN_EVENTS:
+        if not runs_goodall_for(entry.get(event_name), event_name):
+            missing_events.append(event_name)
+    if missing_events:
+        return warned([hooks_missing_failure(hooks_file, missing_events)])
+    return passed()
+
+
+def runs_goodall_for(handlers: object, event_name: str) -> bool:
+    """True when one event's handlers include a `goodall hook antigravity <that event>` command.
+
+    A handler is either the hook itself or, for tool events, a matcher with
+    a nested list of hooks; both shapes are looked in.
+    """
+    if not isinstance(handlers, list):
+        return False
+    for handler in handlers:
+        if not isinstance(handler, dict):
+            continue
+        hooks = handler.get("hooks", [handler])
+        if not isinstance(hooks, list):
+            continue
+        for hook in hooks:
+            if isinstance(hook, dict) and is_goodall_command_for(hook.get("command"), event_name):
+                return True
+    return False
+
+
+def is_goodall_command_for(command: object, event_name: str) -> bool:
+    """True for `<some goodall> hook antigravity <event_name>`, split as a shell would split it."""
+    if not isinstance(command, str):
+        return False
+    try:
+        words = shlex.split(command)
+    except ValueError:
+        return False
+    if len(words) != 4:
+        return False
+    return Path(words[0]).name == "goodall" and words[1:] == ["hook", ANTIGRAVITY_WORD, event_name]
+
+
+def names_joined(names: list[str]) -> str:
+    """`names` in a sentence: "Stop", "Stop and SessionStart", "PreInvocation, PostToolUse and Stop"."""
+    if len(names) == 1:
+        return names[0]
+    return ", ".join(names[:-1]) + " and " + names[-1]
+
+
+def hooks_file_unusable_failure(hooks_file: Path, reason: str) -> Failure:
+    """The failure for an Antigravity hooks file goodall cannot read or use; `reason` never quotes the file."""
+    return Failure(
+        kind="antigravity_hooks_file_unusable",
+        what_happened=f"Goodall cannot use Antigravity's hooks file {hooks_file}: {reason}.",
+        why=WHY_HOOKS_MATTER,
+        what_to_do_next=(
+            f"Open {hooks_file} in a text editor and fix it, or move it aside if nothing in it is needed, then run "
+            f"goodall onboard again to add goodall's hooks, or add them by hand as {HOOKS_DOCUMENT} shows. Then run "
+            "goodall doctor again."
+        ),
+    )
+
+
+def hooks_missing_failure(hooks_file: Path, missing_events: list[str]) -> Failure:
+    """The warning for an Antigravity hooks file with no goodall hook on some events goodall handles."""
+    return Failure(
+        kind="antigravity_hooks_missing",
+        what_happened=(
+            f"Antigravity's hooks file {hooks_file} runs no goodall hook on {names_joined(missing_events)}. If "
+            "Antigravity is used in this account, nothing stops a prompt while no work block is active."
+        ),
+        why=WHY_HOOKS_MATTER,
+        what_to_do_next=(
+            f"Run goodall onboard again, which adds goodall's entry to {hooks_file} and keeps every other entry, "
+            f"or add it by hand as {HOOKS_DOCUMENT} shows. If Antigravity is not used in this account, this can "
+            "be left. Then run goodall doctor again."
+        ),
+    )
+
+
+def hooks_turned_off_failure(hooks_file: Path) -> Failure:
+    """The warning for goodall's entry in Antigravity's hooks file turned off with "enabled": false."""
+    return Failure(
+        kind="antigravity_hooks_turned_off",
+        what_happened=(
+            f"goodall's entry in Antigravity's hooks file {hooks_file} says \"enabled\": false, so none of "
+            "goodall's Antigravity hooks run."
+        ),
+        why=WHY_HOOKS_MATTER,
+        what_to_do_next=(
+            f'Open {hooks_file} in a text editor and delete the line "enabled": false in the "goodall" entry, or '
+            "run goodall onboard again. Then run goodall doctor again."
+        ),
+    )
+
+
+ANTIGRAVITY_CHECKS = [
+    Check(
+        id=HOOKS_INSTALLED,
+        group=GROUP,
+        summary="Antigravity runs goodall's hooks",
+        prerequisites=[LOCAL_SETTINGS_VALID],
+        run=check_hooks_installed,
+    ),
+]

@@ -4,7 +4,8 @@ Claude Code runs `goodall hook <event>` when each of its hooks fires. This
 page shows the settings that make it do so. `goodall onboard --answers`
 installs them for you, beside anything already in the file
 ([answers-file.md](answers-file.md)); this page is also for a person
-setting up an eval account by hand.
+setting up an eval account by hand. Antigravity's hooks, which share the
+same prompt gate, are in [antigravity-hooks.md](antigravity-hooks.md).
 
 ## What each hook does
 

@@ -310,8 +310,9 @@ def test_running_again_and_accepting_the_defaults_changes_nothing(
     for line in output.splitlines():
         if line.startswith(("create ", "change ", "unchanged ")):
             plan_rows.append(line)
-    # Record repo, eval config, log directory, env file, local settings, hooks.
-    assert len(plan_rows) == 6
+    # Record repo, eval config, log directory, env file, local settings,
+    # Claude Code hooks, Antigravity hooks.
+    assert len(plan_rows) == 7
     for row in plan_rows:
         assert row.startswith("unchanged "), row
 
