@@ -530,13 +530,22 @@ def test_a_record_from_a_newer_goodall_is_reported() -> None:
     assert "newer goodall" in problem_with(record, "schema_version").message
 
 
-def test_an_email_address_in_a_body_is_refused_without_echoing_it() -> None:
-    body = "Fine.\nI emailed grace.hopper@example.com about it."
-    message = problem_with(good_note(body=body), "body").message
+def test_an_email_address_in_a_notes_body_is_kept() -> None:
+    # ADR 0031: a note's prose may hold an email address. Every structured
+    # field still refuses one (the tests above and below).
+    note = good_note(body="Fine.\nI emailed grace.hopper@example.com about it.")
 
-    assert "email address" in message
-    assert "line 2" in message
-    assert "grace.hopper@example.com" not in message
+    assert records.validate_record(note) == []
+
+
+def test_an_email_address_in_the_body_of_an_older_file_read_as_a_note_is_kept() -> None:
+    text = OLDER_INTERVENTION.rstrip("\n") + "\nI asked grace.hopper@example.com first.\n"
+
+    parsed = records.parse_note(text)
+
+    assert parsed.record is not None
+    assert "grace.hopper@example.com" in parsed.record.body
+    assert records.validate_record(parsed.record) == []
 
 
 def test_a_secret_looking_value_in_a_body_is_refused_without_echoing_it() -> None:

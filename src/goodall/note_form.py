@@ -32,7 +32,7 @@ Decisions a reader would otherwise reverse-engineer:
   (note_form_note.js mirrors goodall's checks), and when goodall still
   refuses, it says why in a notification (goodall.notifications) as well as
   in the terminal. What the person can fix on the form
-  (FIXABLE_ON_THE_FORM: an email address or secret, empty text, a moment
+  (FIXABLE_ON_THE_FORM: a secret, empty text, a moment
   later than the form opened) keeps goodall waiting for a corrected note,
   as the setup page waits for corrected answers. Anything else (the record
   repo cannot be read or committed to) ends the command with exit 1, so the

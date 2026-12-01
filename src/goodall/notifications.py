@@ -132,9 +132,7 @@ NOTE_NOT_COMMITTED = "Note not committed"
 # problem the person can fix on the form, which goodall keeps waiting on
 # (goodall.note_form.FIXABLE_ON_THE_FORM).
 NOTE_REFUSAL_REASONS = {
-    "record_refused": (
-        "It looks like it holds an email address or a secret, such as an API key, and notes are made to be published."
-    ),
+    "record_refused": "It looks like it holds a secret, such as an API key, which goodall keeps out of the record.",
     "note_text_empty": "It has no text.",
     "note_text_too_long": "It is too long for a note.",
     "note_form_moment_later": "The moment it is about is later than when you opened the form.",

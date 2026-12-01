@@ -21,7 +21,8 @@ this order:
    block whose span holds that moment, ended or not (`work_block_id_at`),
    and check it against the eval config.
    Nothing a person writes is refused except what the records module
-   refuses: email addresses and secrets. No failure ever repeats the text.
+   refuses in a note's prose: secrets. An email address is kept (ADR
+   0031). No failure ever repeats the text.
 4. Write it through goodall.record_repo, which writes the file and commits
    it in the record repo on this Mac. Nothing is sent anywhere (ADR 0023).
 5. Say what was recorded and where, as text or as one JSON document, and
