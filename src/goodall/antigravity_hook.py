@@ -58,10 +58,19 @@ antigravity-hook-spike`):
 """
 
 import json
+import shlex
 from datetime import datetime
+from pathlib import Path
 
 from goodall import records, work_blocks
-from goodall.hook import HOOK_INPUT_LIMIT, UNEXPECTED_PROBLEM_REFUSAL, Clock, decide_gate, prompt_gate_is_off
+from goodall.hook import (
+    ANTIGRAVITY_WORD,
+    HOOK_INPUT_LIMIT,
+    UNEXPECTED_PROBLEM_REFUSAL,
+    Clock,
+    decide_gate,
+    prompt_gate_is_off,
+)
 from goodall.local_settings import LocalSettings, read_local_settings
 from goodall.terminal import Terminal
 
@@ -70,6 +79,11 @@ PROMPT_GATE_EVENT = "PreInvocation"
 
 # Every event goodall's Antigravity hooks are installed on (docs/antigravity-hooks.md).
 KNOWN_EVENTS = [PROMPT_GATE_EVENT, "SessionStart", "PostToolUse", "Stop"]
+
+# The name of goodall's entry in Antigravity's hooks file. The file maps a
+# name to each hook's events, so goodall owns this one key and leaves every
+# other entry as it is.
+HOOKS_ENTRY_NAME = "goodall"
 
 # Added to every refusal: Antigravity keeps the refused prompt in the
 # conversation, and Gemini reads it with the next prompt that goes through.
@@ -199,3 +213,35 @@ def record_activity(fields: dict[str, object] | None, now: datetime) -> None:
     if not isinstance(settings, LocalSettings):
         return
     work_blocks.record_heartbeat(settings.log_directory.path, now, antigravity_conversation=conversation_in(fields))
+
+
+# ---------------------------------------------------------------------------
+# The hooks file, for `goodall onboard` and `goodall doctor` (goodall.antigravity_checks)
+
+
+def antigravity_hooks_file() -> Path:
+    """Antigravity's hooks file for this macOS user account, read by the app, `agy` and the IDE alike."""
+    return Path.home() / ".gemini" / "config" / "hooks.json"
+
+
+def hook_command(program: str, event_name: str) -> str:
+    """The command one of goodall's Antigravity hooks runs, with the goodall program quoted for the shell."""
+    return f"{shlex.quote(program)} hook {ANTIGRAVITY_WORD} {event_name}"
+
+
+def goodall_hooks_entry(program: str) -> dict[str, object]:
+    """goodall's entry in Antigravity's hooks file, in the shape Antigravity's documentation gives.
+
+    Tool events take a matcher and a nested list of hooks; the others take
+    their handlers directly. No timeout is set, so Antigravity's default of
+    30 seconds applies: the hook takes a fraction of a second, and one that
+    took longer would be passed over, letting the prompt through.
+    """
+    entry: dict[str, object] = {}
+    for event_name in KNOWN_EVENTS:
+        handler = {"type": "command", "command": hook_command(program, event_name)}
+        if event_name == "PostToolUse":
+            entry[event_name] = [{"matcher": "*", "hooks": [handler]}]
+        else:
+            entry[event_name] = [handler]
+    return entry

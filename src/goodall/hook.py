@@ -121,7 +121,8 @@ from goodall.terminal import Terminal
 # The one event that can refuse what the person asked for.
 PROMPT_GATE_EVENT = "UserPromptSubmit"
 
-# The word after `goodall hook` that means the hook is Antigravity's, not Claude Code's.
+# The word after `goodall hook` that means the hook is Antigravity's, not
+# Claude Code's.
 ANTIGRAVITY_WORD = "antigravity"
 
 # Every event goodall's hooks are installed on (docs/claude-code-hooks.md).

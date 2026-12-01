@@ -373,6 +373,7 @@ def test_json_reports_every_change_in_a_stable_shape(tmp_path: Path) -> None:
         "env_file",
         "local_settings",
         "claude_code_hooks",
+        "antigravity_hooks",
     ]
     for change in document["changes"]:
         assert set(change) == {"id", "action", "what", "path", "details", "done"}
@@ -602,3 +603,64 @@ def test_a_changed_reference_replaces_only_its_own_line_in_the_env_file(tmp_path
 
     assert env_file.read_text() == before.replace(REFERENCE, new_reference)
     assert permissions(env_file) == 0o600
+
+
+# ---------------------------------------------------------------------------
+# Antigravity's hooks, in ~/.gemini/config/hooks.json (docs/antigravity-hooks.md)
+
+
+def antigravity_hooks_file() -> Path:
+    return Path(os.environ["HOME"]) / ".gemini" / "config" / "hooks.json"
+
+
+def antigravity_commands(hooks_file_contents: dict[str, Any]) -> dict[str, list[str]]:
+    """Every command in goodall's entry of Antigravity's hooks file, by event."""
+    commands: dict[str, list[str]] = {}
+    for event, handlers in hooks_file_contents["goodall"].items():
+        commands[event] = []
+        for handler in handlers:
+            for hook in handler.get("hooks", [handler]):
+                commands[event].append(hook["command"])
+    return commands
+
+
+def test_antigravity_hooks_are_installed_for_every_event_goodall_handles(tmp_path: Path) -> None:
+    answers_file = write_answers(tmp_path, answers_text(tmp_path))
+
+    exit_code, _, errors = run_goodall(["onboard", "--answers", str(answers_file)])
+
+    assert exit_code == exit_codes.SUCCESS, errors
+    assert antigravity_commands(json.loads(antigravity_hooks_file().read_text())) == {
+        "PreInvocation": [f"{GOODALL_PROGRAM} hook antigravity PreInvocation"],
+        "SessionStart": [f"{GOODALL_PROGRAM} hook antigravity SessionStart"],
+        "PostToolUse": [f"{GOODALL_PROGRAM} hook antigravity PostToolUse"],
+        "Stop": [f"{GOODALL_PROGRAM} hook antigravity Stop"],
+    }
+    assert stat.S_IMODE(antigravity_hooks_file().stat().st_mode) == 0o600
+
+
+def test_antigravity_hooks_of_others_are_kept_and_an_older_goodall_entry_is_replaced(tmp_path: Path) -> None:
+    others = {"my-linter-hook": {"PostToolUse": [{"matcher": "run_command", "hooks": [{"command": "./lint.sh"}]}]}}
+    antigravity_hooks_file().parent.mkdir(parents=True)
+    older = {"goodall": {"Stop": [{"type": "command", "command": "/old/bin/goodall hook antigravity Stop"}]}}
+    antigravity_hooks_file().write_text(json.dumps({**others, **older}))
+    answers_file = write_answers(tmp_path, answers_text(tmp_path))
+
+    exit_code, _, errors = run_goodall(["onboard", "--answers", str(answers_file)])
+
+    assert exit_code == exit_codes.SUCCESS, errors
+    written = json.loads(antigravity_hooks_file().read_text())
+    assert written["my-linter-hook"] == others["my-linter-hook"]
+    assert antigravity_commands(written)["Stop"] == [f"{GOODALL_PROGRAM} hook antigravity Stop"]
+
+
+def test_an_antigravity_hooks_file_that_is_not_a_json_table_is_left_alone_and_refused(tmp_path: Path) -> None:
+    antigravity_hooks_file().parent.mkdir(parents=True)
+    antigravity_hooks_file().write_text("[1, 2")
+    answers_file = write_answers(tmp_path, answers_text(tmp_path))
+
+    exit_code, _, errors = run_goodall(["onboard", "--answers", str(answers_file)])
+
+    assert exit_code == exit_codes.ERROR
+    assert str(antigravity_hooks_file()) in errors
+    assert antigravity_hooks_file().read_text() == "[1, 2"
