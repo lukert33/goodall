@@ -257,13 +257,22 @@ def active_work_block(log_directory: Path, now: datetime) -> RunningWorkBlock | 
     return marker
 
 
-def record_heartbeat(log_directory: Path, now: datetime, claude_session: str | None = None) -> RunningWorkBlock | None:
+def record_heartbeat(
+    log_directory: Path,
+    now: datetime,
+    claude_session: str | None = None,
+    antigravity_conversation: str | None = None,
+) -> RunningWorkBlock | None:
     """Leave evidence that the active work block is still active now, and return it; None when none is.
 
     The hook calls this each time it fires, with the Claude Code session id
-    it was given, so the work block's record can list the Claude sessions
-    that fell inside it. A session id that is not one (a lowercase UUID) is
-    left out rather than stored, because it would make the record invalid.
+    it was given (goodall.hook) or the Antigravity conversation id
+    (goodall.antigravity_hook), so the work block's record can list the
+    agent sessions that fell inside it. An id that is not one (a lowercase
+    UUID) is left out rather than stored, because it would make the record
+    invalid. `antigravity_conversation_id` is written only when there is
+    one, so a Claude Code heartbeat line is exactly as it was before
+    Antigravity had hooks.
     Nothing is recorded when no work block is active, including an overdue
     one: a heartbeat must never revive a forgotten work block.
 
@@ -276,6 +285,8 @@ def record_heartbeat(log_directory: Path, now: datetime, claude_session: str | N
     heartbeat: dict[str, str | None] = {"at": format_timestamp(now), "claude_session_id": None}
     if claude_session is not None and records.CLAUDE_SESSION_ID_PATTERN.fullmatch(claude_session):
         heartbeat["claude_session_id"] = claude_session
+    if antigravity_conversation is not None and records.CLAUDE_SESSION_ID_PATTERN.fullmatch(antigravity_conversation):
+        heartbeat["antigravity_conversation_id"] = antigravity_conversation
     line = json.dumps(heartbeat) + "\n"
     heartbeat_file = WorkBlockFiles(log_directory).heartbeat_file(work_block.id)
     try:
@@ -323,6 +334,29 @@ def read_claude_sessions(log_directory: Path, work_block_id: str) -> tuple[str, 
         if claude_session is not None and claude_session not in claude_sessions:
             claude_sessions.append(claude_session)
     return tuple(claude_sessions)
+
+
+def read_antigravity_conversations(log_directory: Path, work_block_id: str) -> tuple[str, ...]:
+    """Every Antigravity conversation id the heartbeats of one work block carried, in the order first seen."""
+    heartbeat_file = WorkBlockFiles(log_directory).heartbeat_file(work_block_id)
+    try:
+        text = heartbeat_file.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ()
+    conversations: list[str] = []
+    for line in text.splitlines():
+        try:
+            values = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(values, dict):
+            continue
+        conversation = values.get("antigravity_conversation_id")
+        if not isinstance(conversation, str) or not records.CLAUDE_SESSION_ID_PATTERN.fullmatch(conversation):
+            continue
+        if conversation not in conversations:
+            conversations.append(conversation)
+    return tuple(conversations)
 
 
 def parse_heartbeat_line(line: str) -> tuple[datetime | None, str | None]:
