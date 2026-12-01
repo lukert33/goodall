@@ -41,27 +41,44 @@ Two rules while you work:
 
 ## Before you start: removing an earlier install
 
-Skip this on a Mac that has never had goodall or ActivityWatch. By hand,
-because `goodall teardown` is not built yet (goodall-ayy.4). To start again
+Skip this on a Mac that has never had goodall or ActivityWatch. `goodall
+teardown` removes what goodall installed or added; the records,
+ActivityWatch and the old eval account stay by hand, below. To start again
 from nothing, do these in this order. Nothing here touches your Claude,
 Antigravity or Codex sign-ins.
 
 - [ ] **Keep or delete the old records first.** An old eval's record repo
-      and log directory are its records; goodall never deletes them. Move
-      them somewhere safe, or delete them, before anything else.
-- [ ] **In each macOS user account that ran goodall:**
-      - Quit goodall from the menu bar icon, if it is there.
-      - Remove goodall's hooks from `~/.claude/settings.json`: delete each
-        entry whose command runs `goodall hook`. Until they are gone, Claude
-        Code refuses every prompt in that account.
-      - Remove the entry named `goodall` from
-        `~/.gemini/config/hooks.json`, if that file is there.
-      - Remove a goodall installed in that account, and its local settings:
+      and log directory are its records; goodall never deletes them, and
+      `goodall teardown` prints where they are. Move them somewhere safe, or
+      delete them, before anything else.
+- [ ] **In each macOS user account that ran goodall**, see what teardown
+      would remove, then remove it:
 
-        ```
-        uv tool uninstall goodall
-        rm -rf ~/.config/goodall
-        ```
+      ```
+      goodall teardown
+      goodall teardown --remove-setup
+      ```
+
+      It ends any work block, quits the menu bar icon, unloads and removes
+      goodall's LaunchAgent for ActivityWatch, takes goodall's hooks
+      out of Claude Code's and Antigravity's settings (every other hook
+      stays), and removes goodall's local settings and env file. Until the
+      hooks are gone, Claude Code refuses every prompt in that account. It
+      commits a note of what it removed to the record repo, if that is
+      still there. In an eval account it also warns that the administrator
+      install's files are left, and keeps the first sign-in marker until
+      they are gone; the administrator step below removes them. Then, if
+      that account had a goodall of its own from `uv tool install`, remove
+      it with `uv tool uninstall goodall`.
+
+      If `goodall teardown` says it is not built yet, that goodall is older
+      than teardown. Do its part by hand instead: quit goodall from the
+      menu bar icon; in `~/.claude/settings.json`, delete each entry whose
+      command runs `goodall hook`; in `~/.gemini/config/hooks.json`, delete
+      the entry named `goodall`; then `rm -rf ~/.config/goodall`, and
+      `launchctl bootout gui/$(id -u)/io.github.lukert33.goodall.activitywatch`
+      followed by `rm -f ~/Library/LaunchAgents/io.github.lukert33.goodall.activitywatch.plist`
+      if that file is there.
 
 - [ ] **In each macOS user account that ran ActivityWatch:** turn off its
       start-at-login option in its menu-bar menu, then quit it from there.
@@ -73,17 +90,30 @@ Antigravity or Codex sign-ins.
       rm -f ~/Library/LaunchAgents/net.activitywatch.aw-qt.plist
       ```
 
-- [ ] **From an administrator account:** move `/Applications/ActivityWatch.app`
-      and `/Applications/goodall.app` (the menu bar icon) to the Trash. In
-      System Settings, Privacy & Security, Accessibility, select
-      ActivityWatch and remove it with the minus button. If the
-      administrator install was run before, remove what it installed and
-      staged:
+- [ ] **From an administrator account, last:** remove what the
+      administrator install staged, goodall itself and the menu bar icon,
+      and goodall's setup in this account too:
 
       ```
-      sudo rm -rf /usr/local/goodall '/Library/Application Support/goodall'
+      goodall teardown --include-installed-goodall
+      goodall teardown --remove-setup --include-installed-goodall
+      ```
+
+      It shows every `sudo` command before running it, and hands each the
+      terminal, so macOS asks for your password; goodall never sees it.
+      Without `--include-installed-goodall` it leaves `/usr/local/goodall`
+      and `/Applications/goodall.app`, which every account that still uses
+      goodall runs. If that goodall is older than teardown, remove the same
+      files by hand:
+
+      ```
+      sudo rm -rf /usr/local/goodall '/Library/Application Support/goodall' /Applications/goodall.app
       sudo rm -f /Library/LaunchAgents/io.github.lukert33.goodall.first-run.plist /Library/LaunchAgents/io.github.lukert33.goodall.menu-bar-icon.plist /etc/paths.d/goodall
       ```
+
+      Then, by hand: move `/Applications/ActivityWatch.app` to the Trash,
+      and in System Settings, Privacy & Security, Accessibility, select
+      ActivityWatch and remove it with the minus button.
 
 - [ ] **An old eval account** can be deleted in System Settings, Users &
       Groups, which also deletes its home folder. A fresh account is
@@ -104,26 +134,22 @@ Then goodall creates the eval account.
       Install 1Password and its `op` command only if the eval will use
       secrets. *By hand, on purpose:* installing for every account needs an
       administrator, and goodall never installs other software.
-- [ ] Install goodall where every account can run it and only root can
+- [ ] Install goodall and the menu bar icon for every account, from a clone
+      of goodall: goodall where every account can run it and only root can
       change it, so that neither the eval account nor an agent working in it
-      can change what records it ([administrator-install.md](administrator-install.md),
-      section 1). *By hand until goodall-ayy.17:*
+      can change what records it, and the icon in `/Applications`
+      ([administrator-install.md](administrator-install.md), section 1).
+      Building the icon needs Apple's Command Line Tools
+      (`xcode-select --install` if `xcode-select -p` prints nothing). One
+      script does it all. It first checks that this is an administrator
+      account, that `uv` is 0.13.4 or newer and that the Command Line Tools
+      are there, prints each command before it runs it, and stops at the
+      first failure. `sudo` asks for your password. To update goodall later,
+      run `git pull` and the script again:
 
       ```
       git clone https://github.com/lukert33/goodall.git ~/goodall-source
-      sudo env UV_TOOL_DIR=/usr/local/goodall/tools UV_TOOL_BIN_DIR=/usr/local/goodall/bin \
-        UV_PYTHON_INSTALL_DIR=/usr/local/goodall/python \
-        "$(command -v uv)" tool install --managed-python ~/goodall-source
-      ```
-
-- [ ] Build goodall's menu bar icon and put it in `/Applications`, where
-      every account can run it and only an administrator can change it.
-      Building needs Apple's Command Line Tools (`xcode-select --install`
-      if `xcode-select -p` prints nothing). *By hand until goodall-ayy.17:*
-
-      ```
-      ~/goodall-source/menu-bar-icon/build.sh
-      cp -R ~/goodall-source/menu-bar-icon/build/goodall.app /Applications/
+      ~/goodall-source/scripts/install-for-every-account.sh
       ```
 
 - [ ] Run goodall by its full path, because it is not on this account's
@@ -255,14 +281,23 @@ with ActivityWatch 0.14.3 on macOS 26 in a standard account
         control ...). Allow it. This is per account. Without it, Safari's
         windows are recorded with no title and no address.
       - Screen Recording is not needed.
-- [ ] 4. Make it start at sign-in: in ActivityWatch's menu-bar menu, turn
-      on its start-at-login option. No administrator password is needed.
-      macOS then shows a notice about background activity, named after the
-      app's developer rather than ActivityWatch. ActivityWatch is not
-      restarted if it quits or crashes (goodall-ayy.14), but every
-      `goodall start`, typed or chosen from the menu bar icon, opens it if
-      nothing answers on its port (`docs/activitywatch-rules.md`, "Making
-      sure it runs when a work block starts").
+- [ ] 4. Check that goodall starts it at sign-in and again after a crash.
+      Setup wrote a LaunchAgent in this account that does both, and that
+      leaves ActivityWatch quit when you quit it from its menu-bar icon
+      (`docs/activitywatch-rules.md`, "Starting it at sign-in, and again
+      after a crash"). This should print one line naming
+      `/Applications/ActivityWatch.app/Contents/MacOS/aw-qt`:
+
+      ```
+      plutil -extract ProgramArguments.0 raw ~/Library/LaunchAgents/io.github.lukert33.goodall.activitywatch.plist
+      ```
+
+      Leave ActivityWatch's own **Start at login** option, in its menu-bar
+      menu, turned off: with it on, two copies start at every sign-in, and
+      setup and `goodall doctor` warn. macOS may show a notice about
+      background activity for goodall's LaunchAgent; note under whose name.
+      Then tick item 19 of the administrator install's hand test, which
+      crashes ActivityWatch on purpose and checks that it comes back.
 - [ ] 5. If another account on the Mac runs ActivityWatch on 5600, check the
       two stay apart. This should print `different`:
 
@@ -636,13 +671,13 @@ mistake (ADR 0018), and later analysis is checked against it.
 
 | Step | Why by hand | Until |
 |---|---|---|
-| Removing an earlier install | `goodall teardown` is not built | goodall-ayy.4 |
+| Removing an earlier install: the old records, ActivityWatch and the old eval account | On purpose: `goodall teardown` removes only what goodall installed or added, never records or another application's data. Deleting the eval account and revoking its keys are to become guided steps | goodall-ayy.4 |
 | Installing git, uv, ActivityWatch, the source applications and 1Password | On purpose: it needs an administrator, and goodall installs no other software (ADR 0022) | |
-| Installing goodall root-owned, and building and copying the menu bar icon | Not built: one command for both | goodall-ayy.17 |
+| Cloning goodall and running `scripts/install-for-every-account.sh` | On purpose: it needs an administrator's password, which goodall never handles (invariant 4); the script is the one command | |
 | Installing Claude Code in the eval account | On purpose: goodall makes no network calls and downloads nothing (ADR 0011) | |
 | Signing in to Claude, Antigravity, Codex and 1Password | On purpose: goodall never holds a password or a sign-in (invariant 4) | |
 | ActivityWatch's Accessibility and Automation permissions | On purpose: only the person can grant them | |
-| Starting ActivityWatch at sign-in and after a crash | Not built: ActivityWatch's own option does not restart it | goodall-ayy.14 |
+| Turning off ActivityWatch's own Start at login, if it is on (setup now starts ActivityWatch at sign-in and after a crash; Part 3, step 4) | On purpose: it is ActivityWatch's setting, and goodall never changes ActivityWatch's files | |
 | Writing notes in Terminal | The menu's **Add note…** form is not built yet (ADR 0030) | goodall-fs9.38 |
 | Reading the timeline and analysis in Terminal | On purpose: they are checks, and the menu holds no logic of its own (ADR 0024) | |
 
@@ -698,4 +733,4 @@ the icon, or run `goodall status`, when unsure.
 `goodall timeline` shows a work block in time order (`docs/timeline.md`);
 it has not been run in a real eval account yet, and neither has `goodall
 analyze document_fidelity` (`docs/analysis-layers.md`). There is no `goodall
-dry-run` and no `goodall teardown`.
+dry-run`.

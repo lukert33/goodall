@@ -47,6 +47,16 @@ Decisions a reader would otherwise reverse-engineer:
 - Every place is a module-level name, read when a function is called, so
   tests point each one at a temporary folder (tests/conftest.py) and no
   test can read or write the real one.
+
+One LaunchAgent here is not the administrator install's: the one that
+starts ActivityWatch at sign-in and again after a crash
+(`activitywatch_agent_file`, goodall.activitywatch_launch_agent). It is in
+the eval account's own `~/Library/LaunchAgents`, written by onboarding in
+that account, because ActivityWatch's data and port belong to one account
+and it must never run in any other: one in `/Library/LaunchAgents` would
+start it in every account on the Mac. It is named here beside the others
+so that teardown (Beads issue goodall-ayy.4) finds every file goodall puts
+on the Mac in one place.
 """
 
 import os
@@ -100,6 +110,30 @@ PATHS_ENTRY_FILE_NAME = "goodall"
 
 # Where the program of goodall's own Python environment is, inside its folder.
 INSTALLED_GOODALL_IN_FOLDER = Path("bin") / "goodall"
+
+# The eval account's LaunchAgent for ActivityWatch, in that account's own
+# LaunchAgents folder (see the module docstring), and its label.
+ACTIVITYWATCH_LABEL = "io.github.lukert33.goodall.activitywatch"
+LAUNCH_AGENTS_IN_HOME = Path("Library") / "LaunchAgents"
+ACTIVITYWATCH_AGENT_IN_HOME = LAUNCH_AGENTS_IN_HOME / f"{ACTIVITYWATCH_LABEL}.plist"
+
+# The LaunchAgent ActivityWatch's own start-at-login option writes, in the
+# same folder: `LAUNCH_AGENT_LABEL` in aw-qt's `aw_qt/autostart.py`, at the
+# aw-qt commit ActivityWatch v0.14.3 builds with
+# (c31456c1d64a5edc12b1d059e11868a371e51db3). It is ActivityWatch's file,
+# which goodall only looks for and never changes.
+ACTIVITYWATCH_OWN_AGENT_IN_HOME = LAUNCH_AGENTS_IN_HOME / "net.activitywatch.aw-qt.plist"
+
+# ActivityWatch's application, and its launcher inside it. The launcher,
+# aw-qt, starts ActivityWatch's server and watchers and shows its menu-bar
+# icon; it is what macOS runs when the application is opened. Its place is
+# set by ActivityWatch's macOS packaging, `aw.spec` in the activitywatch
+# repository at tag v0.14.3 (commit b1dbd358ef6e284baa33aa075a885716538f1e1a):
+# `BUNDLE(name="ActivityWatch.app", ...)` with `"CFBundleExecutable":
+# "MacOS/aw-qt"`. aw-qt's own start-at-login option runs the same file
+# (`sys.executable` in `_command`, aw_qt/autostart.py).
+ACTIVITYWATCH_APPLICATION_NAME = "ActivityWatch.app"
+ACTIVITYWATCH_PROGRAM_IN_APPLICATION = Path("Contents") / "MacOS" / "aw-qt"
 
 
 def installed_goodall() -> Path:
@@ -186,6 +220,64 @@ def menu_bar_icon_agent_text() -> str:
         "Label": MENU_BAR_ICON_LABEL,
         "ProgramArguments": [str(menu_bar_icon_program())],
         "EnvironmentVariables": {menu_bar_icon.GOODALL_COMMAND_VARIABLE: str(installed_goodall())},
+        "RunAtLoad": True,
+        "KeepAlive": {"SuccessfulExit": False},
+        "LimitLoadToSessionType": "Aqua",
+        "ProcessType": "Interactive",
+    }
+    return plistlib.dumps(agent).decode("utf-8")
+
+
+def activitywatch_agent_file() -> Path:
+    """The eval account's LaunchAgent that starts ActivityWatch at sign-in and again after a crash.
+
+    A function, so it follows the home folder of the moment. Teardown
+    removes this file, after unloading it with `launchctl bootout
+    gui/<uid>/<ACTIVITYWATCH_LABEL>`.
+    """
+    return Path.home() / ACTIVITYWATCH_AGENT_IN_HOME
+
+
+def activitywatch_own_agent_file() -> Path:
+    """The LaunchAgent ActivityWatch writes itself when its start-at-login option is on."""
+    return Path.home() / ACTIVITYWATCH_OWN_AGENT_IN_HOME
+
+
+def activitywatch_program() -> Path:
+    """ActivityWatch's launcher, aw-qt, inside its application in the Applications folder."""
+    return menu_bar_icon.APPLICATIONS_FOLDER / ACTIVITYWATCH_APPLICATION_NAME / ACTIVITYWATCH_PROGRAM_IN_APPLICATION
+
+
+def activitywatch_agent_text() -> str:
+    """ActivityWatch's LaunchAgent: start aw-qt at sign-in, and again if it crashes, but not after it is quit.
+
+    `KeepAlive` with `SuccessfulExit` false has launchd start it again only
+    when it ends with an error. What ActivityWatch v0.14.3 exits with, from
+    aw-qt at commit c31456c1d64a5edc12b1d059e11868a371e51db3:
+
+    - "Quit ActivityWatch" in its menu-bar menu, and the SIGTERM launchd
+      sends at sign-out, both call `exit` in `aw_qt/trayicon.py`, which
+      stops its modules and calls `QApplication.quit()`; `app.exec()` then
+      returns 0 and `main` in `aw_qt/main.py` ends with `sys.exit(0)`. So a
+      person who quits it sees it stay quit.
+    - A crash ends it with a signal or a status other than 0, and launchd
+      starts it again, at most once every ten seconds (launchd's default
+      `ThrottleInterval`).
+    - The trap: a second aw-qt that finds the first one running also exits
+      with 1 (`_acquire_single_instance_lock` in `aw_qt/main.py`). So
+      goodall never has launchd start it while another aw-qt runs in the
+      account (goodall.activitywatch_launch_agent); launchd would start the
+      second one again and again. ActivityWatch's own start-at-login
+      option has `KeepAlive` false for its own reason, and its comment
+      warns that loading it while aw-qt runs would start a second one.
+
+    `LimitLoadToSessionType` Aqua keeps it to a person signing in at the
+    screen, and `ProcessType` Interactive is what ActivityWatch's own
+    LaunchAgent uses, so macOS does not slow it down as a background job.
+    """
+    agent: dict[str, object] = {
+        "Label": ACTIVITYWATCH_LABEL,
+        "ProgramArguments": [str(activitywatch_program())],
         "RunAtLoad": True,
         "KeepAlive": {"SuccessfulExit": False},
         "LimitLoadToSessionType": "Aqua",

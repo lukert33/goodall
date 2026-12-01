@@ -102,8 +102,9 @@ Each step is in the plan before it is made:
    only that; in a file ActivityWatch wrote, only the commented-out port
    line under `[server]` changes. A file that already sets another port is
    left alone, and then so is the other file, with a warning.
-2. It asks `/api/0/info` on that port, opening ActivityWatch with
-   `open -g -a ActivityWatch` if nothing answers and waiting up to 15
+2. It asks `/api/0/info` on that port, starting ActivityWatch if nothing
+   answers, through the LaunchAgent it has just written ("Starting it at
+   sign-in, and again after a crash", below), and waiting up to 15
    seconds, as `goodall start` does (below).
 3. It records `activitywatch_port` and `activitywatch_device_id` in local
    settings, but only when the `device_id` in the answer is the one in this
@@ -125,6 +126,50 @@ the two local settings stay missing; running onboarding again once that is
 fixed records them. Once recorded, onboarding asks nothing. Installing
 ActivityWatch and its macOS permissions stay by hand.
 
+## Starting it at sign-in, and again after a crash
+
+Between steps 1 and 2 above, onboarding writes a LaunchAgent in this
+account, `~/Library/LaunchAgents/io.github.lukert33.goodall.activitywatch.plist`
+(`src/goodall/activitywatch_launch_agent.py`, ADR 0016). launchd loads
+it at every sign-in to this account and no other. It runs ActivityWatch's
+launcher, `/Applications/ActivityWatch.app/Contents/MacOS/aw-qt`, with
+`RunAtLoad` and `KeepAlive` set to `SuccessfulExit` false:
+
+- **At sign-in** launchd starts ActivityWatch.
+- **After a crash** launchd starts it again, within about ten seconds.
+- **After you quit it** from its menu-bar icon it stays quit: Quit
+  ActivityWatch exits with status 0, which launchd leaves alone. The next
+  `goodall start` starts it again (below), and so does the next sign-in.
+
+Both facts were read in ActivityWatch's source for v0.14.3, not yet seen
+on a real Mac: the launcher's place is `CFBundleExecutable` `MacOS/aw-qt`
+in `aw.spec` (activitywatch, tag v0.14.3, commit `b1dbd358`), and Quit
+ActivityWatch calls `QApplication.quit()`, after which `main` exits with
+the event loop's 0 (aw-qt's `aw_qt/trayicon.py` and `aw_qt/main.py`,
+commit `c31456c1`).
+
+Two traps decide when goodall asks launchd to start it. A second
+ActivityWatch launcher exits with status 1 as soon as it finds the first
+one running (`_acquire_single_instance_lock` in `aw_qt/main.py`), which
+launchd takes for a crash and repeats every ten seconds. And a launcher
+that finds any ActivityWatch server on its port, another account's
+included, silently uses that one. So launchd is asked only at the moment
+goodall used to run `open`: nothing answers on the port and no `aw-qt`
+runs in this account (`pgrep -x -U <uid> aw-qt`). Writing the file starts
+nothing. When it changed, launchd reads the new one at the next sign-in,
+so the ActivityWatch that is recording is never stopped for it.
+
+When ActivityWatch is not in `/Applications`, no LaunchAgent is written,
+with a warning: launchd would keep trying to start a program that is not
+there. The next sign-in, or onboarding run again, tries once more.
+
+ActivityWatch's own start-at-login option writes a LaunchAgent of its own,
+`~/Library/LaunchAgents/net.activitywatch.aw-qt.plist`, which starts it at
+sign-in only. With both, two copies start at every sign-in and one stops
+at once. Goodall never changes or deletes that file, because it is
+ActivityWatch's; onboarding and `goodall doctor` warn while it is there,
+and say to turn off **Start at login** in ActivityWatch's menu-bar menu.
+
 ## Making sure it runs when a work block starts
 
 ActivityWatch records only while it runs. Its history lets goodall copy
@@ -137,11 +182,16 @@ first (`src/goodall/activitywatch_running.py`):
 1. It asks `/api/0/info` on the port in local settings and compares the
    `device_id` with `activitywatch_device_id`. When they match, nothing
    more is done and nothing is said.
-2. When nothing is listening on the port, it opens ActivityWatch with
-   `open -g -a ActivityWatch`, which starts it without taking the keyboard,
-   then asks again, trying once a second for up to 15 seconds. When it
-   answers as this account's, `goodall start` says "ActivityWatch was not
-   running, so goodall started it."
+2. When nothing is listening on the port, it starts ActivityWatch, then
+   asks again, trying once a second for up to 15 seconds. With goodall's
+   LaunchAgent written, launchd starts it (`launchctl kickstart`, or
+   `launchctl bootstrap` when launchd has not loaded the LaunchAgent yet),
+   so a crash later in the work block is restarted; when ActivityWatch's
+   launcher is already running, still starting after sign-in, nothing is
+   started and goodall only waits. Without the LaunchAgent, it opens
+   ActivityWatch with `open -g -a ActivityWatch`, which starts it without
+   taking the keyboard. When it answers as this account's, `goodall start`
+   says "ActivityWatch was not running, so goodall started it."
 3. Anything else opens nothing: a different `device_id` (another account's
    ActivityWatch, or one whose data folder was reset), an answer that is not
    ActivityWatch's, or a server that answers too slowly. Something is
@@ -159,9 +209,9 @@ The check runs before `goodall start` takes any copy still wanted, so a
 copy an earlier `goodall stop` could not take is taken as soon as
 ActivityWatch is back.
 
-Goodall does not restart ActivityWatch if it quits or crashes during a
-work block. Its own start-at-login option (`docs/setup-by-hand.md`)
-starts it at sign-in; it is not restarted after a crash.
+If ActivityWatch crashes during a work block, launchd starts it again
+(above). If a person quits it, it stays quit until the next `goodall
+start`, which starts it again through launchd, or the next sign-in.
 
 ## Copies in the log directory
 

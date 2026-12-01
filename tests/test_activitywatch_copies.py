@@ -36,7 +36,7 @@ from activitywatch_simulation import (
     SimulatedActivityWatch,
     as_served_json,
 )
-from goodall import activitywatch_copies, activitywatch_running, cli, menu_bar_icon
+from goodall import activitywatch_copies, activitywatch_running, cli, menu_bar_icon, system_places
 from goodall.fake_runner import FakeRunner, PretendProgram, ScriptedAnswer
 from goodall.runner import Command, CommandOutcome
 from goodall.terminal import Terminal
@@ -236,8 +236,7 @@ def make_runner(server: SimulatedActivityWatch | None) -> FakeRunner:
         [sys.executable, "-I", "-m", "goodall.telemetry_receiver"], lambda: PretendProgram(ready_line='{"port": 4318}')
     )
     if server is not None:
-        runner.answer_with("curl", server.curl)
-        runner.answer_with("open", server.open)
+        server.script(runner)
     # The helper shows every notification it is asked for. Unless a test
     # installs it, goodall never runs it.
     runner.answer_with(str(helper_program()), lambda command: ScriptedAnswer(CommandOutcome.COMPLETED, exit_code=0))
@@ -755,6 +754,76 @@ def test_after_opening_activitywatch_goodall_waits_a_bounded_time_for_it_to_answ
     assert "--retry-connrefused" in asked_after
     retry_seconds = int(asked_after[asked_after.index("--retry-max-time") + 1])
     assert 5 <= retry_seconds <= 30
+
+
+def write_activitywatch_launch_agent() -> None:
+    """Put goodall's LaunchAgent for ActivityWatch in this account's LaunchAgents folder, as onboarding writes it."""
+    launch_agents_folder = Path(os.environ["HOME"]) / "Library" / "LaunchAgents"
+    agent_file = launch_agents_folder / "io.github.lukert33.goodall.activitywatch.plist"
+    agent_file.parent.mkdir(parents=True, exist_ok=True)
+    agent_file.write_text(system_places.activitywatch_agent_text())
+
+
+def test_goodall_start_loads_the_launch_agent_onboarding_wrote_to_start_activitywatch_under_launchd(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    eval_account = make_eval_account(tmp_path)
+    write_activitywatch_launch_agent()
+    server = working_server()
+    server.answering = False
+
+    start = run_goodall(eval_account, monkeypatch, ["start"], BLOCK_START, server)
+
+    assert start.exit_code == 0, start.standard_error
+    assert "ActivityWatch was not running, so goodall started it." in start.everything_printed
+    # launchd's copy, so a crash from now on is restarted.
+    assert server.agent_loaded
+    assert server.running_under_launchd
+    assert server.times_opened == 0
+    assert server.competing_copies == 0
+
+
+def test_after_activitywatch_is_quit_goodall_start_has_launchd_start_it_again_rather_than_open_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    eval_account = make_eval_account(tmp_path)
+    write_activitywatch_launch_agent()
+    server = working_server()
+    server.answering = False
+    run_goodall(eval_account, monkeypatch, ["start"], BLOCK_START, server)
+    run_goodall(eval_account, monkeypatch, ["stop"], BLOCK_END, server)
+    # Quit ActivityWatch exits with 0, so launchd leaves it quit.
+    server.quit()
+    server.launchctl_calls.clear()
+
+    start = run_goodall(eval_account, monkeypatch, ["start"], BLOCK_END + timedelta(hours=1), server)
+
+    assert start.exit_code == 0, start.standard_error
+    assert [arguments[1] for arguments in server.launchctl_calls] == ["kickstart"]
+    assert server.running_under_launchd
+    assert server.times_opened == 0
+    assert server.competing_copies == 0
+
+
+def test_with_activitywatch_already_starting_goodall_start_starts_no_second_copy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Just after sign-in: launchd has started ActivityWatch, and its server is not answering yet.
+    eval_account = make_eval_account(tmp_path)
+    write_activitywatch_launch_agent()
+    server = working_server()
+    server.answering = False
+    server.agent_loaded = True
+    server.running_under_launchd = True
+
+    start = run_goodall(eval_account, monkeypatch, ["start"], BLOCK_START, server)
+
+    assert start.exit_code == 0, start.standard_error
+    assert server.launchctl_calls == []
+    assert server.times_opened == 0
+    assert server.competing_copies == 0
+    # It waited for it, a bounded time, as after opening it.
+    assert "--retry-connrefused" in server.curl_arguments[-1]
 
 
 def test_when_activitywatch_is_not_installed_start_warns_with_a_next_step_and_still_starts(

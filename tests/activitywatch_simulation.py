@@ -18,18 +18,31 @@ folder), it also behaves as the real one does on disk:
 - Answering `/api/0/info`, it writes its identifier to `aw-server/device_id`
   the first time, as aw-server's `get_device_id` does.
 
+It also stands in for launchd's handling of the LaunchAgent goodall writes
+for it (goodall.activitywatch_launch_agent), and for `pgrep`, which says
+whether its launcher `aw-qt` is running: `script` hands all four programs
+to a fake runner. Installed, its program is put where the LaunchAgent
+looks for it, inside the test's own Applications folder. Loading the
+LaunchAgent starts it, as `RunAtLoad` does. Starting a second copy next to
+one already running is counted in `competing_copies`: the real
+ActivityWatch's second copy exits with status 1 at once (aw-qt's
+single-instance lock), so launchd, told to restart it after a failure,
+would keep starting it again. Every test expects none.
+
 Nothing here contacts a real ActivityWatch, and every hostname and
 identifier is made up.
 """
 
 import json
+import os
 import tomllib
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 from urllib.parse import parse_qsl, unquote, urlsplit
 
-from goodall.fake_runner import ScriptedAnswer
+from goodall import activitywatch_launch_agent, system_places
+from goodall.fake_runner import FakeRunner, ScriptedAnswer
 from goodall.runner import Command, CommandOutcome, OutputMode
 
 PORT = 5610
@@ -116,6 +129,14 @@ class SimulatedActivityWatch:
 
     With `data_folder` set it also keeps its settings and identifier there,
     as the module docstring says.
+
+    For launchd: `agent_loaded` says whether goodall's LaunchAgent is
+    loaded, `running_under_launchd` whether the copy running is the one
+    launchd started, `times_started_by_launchd` counts the starts launchd
+    made (loading the agent, or `launchctl kickstart`), and
+    `launchctl_calls` keeps the arguments of every `launchctl`. Change
+    whether it is installed with `set_installed`, which also puts its
+    program in place or takes it away.
     """
 
     port: int = PORT
@@ -132,6 +153,31 @@ class SimulatedActivityWatch:
     times_opened: int = 0
     curl_arguments: list[list[str]] = field(default_factory=list)
     data_folder: Path | None = None
+    agent_loaded: bool = False
+    running_under_launchd: bool = False
+    times_started_by_launchd: int = 0
+    competing_copies: int = 0
+    launchctl_calls: list[list[str]] = field(default_factory=list)
+
+    def __post_init__(self) -> None:
+        self.set_installed(self.installed)
+
+    def set_installed(self, installed: bool) -> None:
+        """Install ActivityWatch in the test's Applications folder, or take it away."""
+        self.installed = installed
+        program = system_places.activitywatch_program()
+        if installed:
+            program.parent.mkdir(parents=True, exist_ok=True)
+            program.write_text("")
+        else:
+            program.unlink(missing_ok=True)
+
+    def script(self, runner: FakeRunner) -> None:
+        """Hand every `curl`, `open`, `launchctl` and `pgrep` the runner is asked to run to this ActivityWatch."""
+        runner.answer_with("curl", self.curl)
+        runner.answer_with("open", self.open)
+        runner.answer_with(activitywatch_launch_agent.LAUNCHCTL, self.launchctl)
+        runner.answer_with(activitywatch_launch_agent.PGREP, self.pgrep)
 
     def add_bucket(self, bucket_id: str, bucket_type: str, events: list[dict[str, object]]) -> None:
         self.buckets[bucket_id] = bucket_type
@@ -266,11 +312,92 @@ class SimulatedActivityWatch:
         if self.answering:
             # Already running: macOS only brings it forward, and its port stays as it was.
             return ScriptedAnswer(CommandOutcome.COMPLETED, exit_code=0)
+        self.start()
+        return ScriptedAnswer(CommandOutcome.COMPLETED, exit_code=0)
+
+    def start(self) -> None:
+        """Start: read the port from its settings, and answer there unless it is one that never comes up."""
         if self.data_folder is not None:
             self.port = self.port_in_settings()
         if self.comes_up_when_opened:
             self.answering = True
-        return ScriptedAnswer(CommandOutcome.COMPLETED, exit_code=0)
+
+    def quit(self) -> None:
+        """Quit from its menu-bar icon: it exits cleanly, with status 0, so launchd does not start it again."""
+        self.answering = False
+        self.running_under_launchd = False
+
+    def is_running(self) -> bool:
+        return self.answering or self.running_under_launchd
+
+    def launchd_starts(self) -> None:
+        """What launchd does when it starts the LaunchAgent's program."""
+        assert self.installed, "goodall loaded a LaunchAgent whose program is not there"
+        self.times_started_by_launchd += 1
+        if self.is_running():
+            # The real second copy finds the first one's lock and exits with status 1.
+            self.competing_copies += 1
+            return
+        self.start()
+        self.running_under_launchd = True
+
+    def sign_out_and_in(self) -> None:
+        """Signing out stops it and unloads every LaunchAgent; signing in loads the ones in the account's folder.
+
+        Each LaunchAgent found there starts ActivityWatch (`RunAtLoad`):
+        goodall's, and ActivityWatch's own when its start-at-login option
+        is on, which then starts a competing copy.
+        """
+        self.quit()
+        self.agent_loaded = False
+        if system_places.activitywatch_agent_file().exists():
+            self.agent_loaded = True
+            self.launchd_starts()
+        if system_places.activitywatch_own_agent_file().exists():
+            if self.is_running():
+                self.competing_copies += 1
+            else:
+                self.start()
+
+    def launchctl(self, command: Command) -> ScriptedAnswer:
+        """What `launchctl` does with goodall's LaunchAgent, as launchd on macOS 26 answers."""
+        arguments = command.arguments
+        self.launchctl_calls.append(list(arguments))
+        domain = f"gui/{os.getuid()}"
+        service = f"{domain}/{system_places.ACTIVITYWATCH_LABEL}"
+        subcommand = arguments[1]
+        if subcommand == "bootstrap":
+            agent_file = system_places.activitywatch_agent_file()
+            assert arguments == [activitywatch_launch_agent.LAUNCHCTL, "bootstrap", domain, str(agent_file)]
+            assert agent_file.read_text() == system_places.activitywatch_agent_text()
+            if self.agent_loaded:
+                return ScriptedAnswer(
+                    CommandOutcome.COMPLETED, exit_code=5, standard_error="Bootstrap failed: 5: Input/output error\n"
+                )
+            self.agent_loaded = True
+            # RunAtLoad: launchd starts it as soon as it is loaded.
+            self.launchd_starts()
+            return ScriptedAnswer(CommandOutcome.COMPLETED, exit_code=0)
+        if subcommand == "kickstart":
+            # Without -k: start it if it is not running, and do nothing if it is.
+            assert arguments == [activitywatch_launch_agent.LAUNCHCTL, "kickstart", service], arguments
+            if not self.agent_loaded:
+                return ScriptedAnswer(
+                    CommandOutcome.COMPLETED,
+                    exit_code=113,
+                    standard_error="Could not find service in domain for user gui\n",
+                )
+            if not self.running_under_launchd:
+                self.launchd_starts()
+            return ScriptedAnswer(CommandOutcome.COMPLETED, exit_code=0)
+        raise AssertionError(f"goodall ran launchctl {subcommand}, which no test expects")
+
+    def pgrep(self, command: Command) -> ScriptedAnswer:
+        """What `pgrep` says about ActivityWatch's launcher in this account: 0 when it runs, 1 when it does not."""
+        assert command.arguments == [activitywatch_launch_agent.PGREP, "-x", "-U", str(os.getuid()), "aw-qt"]
+        if self.is_running():
+            return ScriptedAnswer(CommandOutcome.COMPLETED, exit_code=0, standard_output="4242\n")
+        return ScriptedAnswer(CommandOutcome.COMPLETED, exit_code=1)
 
     def port_in_settings(self) -> int:
         """The port its server reads from its settings file; a missing file gets the commented default first."""
