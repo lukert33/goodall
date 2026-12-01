@@ -369,6 +369,17 @@ def plan_changes(answers: Answers, source_folder: Path, account_exists: bool) ->
                 "stops with an error, but not after Quit goodall"
             ),
         ),
+        (
+            "paths_entry",
+            "goodall on every account's PATH",
+            system_places.paths_entry_file(),
+            system_places.paths_entry_text(),
+            system_places.READABLE_BY_EVERY_ACCOUNT,
+            (
+                f"lists {system_places.installed_goodall().parent}, which macOS adds to every account's PATH in "
+                "each new Terminal window, so typing goodall there finds it"
+            ),
+        ),
     ]
     for change_id, what, destination, text, mode, detail in staged_files:
         changes.append(plan_staged_file(change_id, what, destination, text, mode, detail, source_folder))

@@ -2,9 +2,9 @@
 
 Part of `goodall doctor` (goodall.doctor). The administrator install
 (goodall.administrator_install) stages a first-run script, the eval
-account's answers file and two LaunchAgents, all owned by root, and relies
-on goodall being installed for every account (goodall.system_places says
-where each is). What runs at the next sign-in is only as safe as those
+account's answers file, two LaunchAgents and a file in /etc/paths.d that puts
+goodall on every PATH, all owned by root, and relies on goodall being installed
+for every account (goodall.system_places says where each is). What runs at the next sign-in is only as safe as those
 files: if the eval account, or an agent working in it, could change one,
 it could change what is recorded. So doctor checks, and only checks, that
 each is owned by root and that no other account can change it, and that
@@ -48,6 +48,7 @@ def anything_staged() -> bool:
         system_places.first_run_script(),
         system_places.first_run_agent_file(),
         system_places.menu_bar_icon_agent_file(),
+        system_places.paths_entry_file(),
     ]
     for piece in pieces:
         try:
@@ -135,6 +136,25 @@ def check_launch_agents_in_place(context: CheckContext) -> CheckOutcome:
     return passed()
 
 
+def check_goodall_on_every_path(context: CheckContext) -> CheckOutcome:
+    """The `/etc/paths.d` file is there, is root's alone, and lists the folder holding goodall's command."""
+    if not anything_staged():
+        return passed(NOTHING_STAGED_NOTE)
+    paths_entry = system_places.paths_entry_file()
+    problem = describe_protection(paths_entry)
+    if problem is not None:
+        return failed(
+            [staged_file_not_protected_failure(paths_entry, problem, system_places.READABLE_BY_EVERY_ACCOUNT)]
+        )
+    try:
+        lines = paths_entry.read_text(encoding="utf-8").split()
+    except (OSError, UnicodeDecodeError):
+        lines = []
+    if lines != [str(system_places.installed_goodall().parent)]:
+        return failed([paths_entry_differs_failure(paths_entry)])
+    return passed()
+
+
 def read_agent(agent_file: Path, failures: list[Failure]) -> dict[str, object] | None:
     """The LaunchAgent at `agent_file`, when it is there, root's alone and readable; else record why not."""
     problem = describe_protection(agent_file)
@@ -175,6 +195,13 @@ FIRST_SIGN_IN_CHECKS: list[Check] = [
         summary="The LaunchAgents are in place and run the first-run script and the menu bar icon",
         prerequisites=[],
         run=check_launch_agents_in_place,
+    ),
+    Check(
+        id="first_sign_in.goodall_on_every_path",
+        group=GROUP,
+        summary="goodall is on every account's PATH, by a file in /etc/paths.d that only root can change",
+        prerequisites=[],
+        run=check_goodall_on_every_path,
     ),
 ]
 
@@ -220,6 +247,24 @@ def agent_differs_failure(agent_file: Path, problem: str) -> Failure:
         kind="first_sign_in_agent_differs",
         what_happened=f"The LaunchAgent {agent_file} is not as the administrator install wrote it: {problem}.",
         why=WHY_PROTECTED,
+        what_to_do_next=(
+            "From an administrator account, run the administrator install again (goodall onboard --answers with the "
+            f"same answers file), which writes it again exactly. {INSTALL_DOCUMENT} says more."
+        ),
+    )
+
+
+def paths_entry_differs_failure(paths_entry: Path) -> Failure:
+    return Failure(
+        kind="first_sign_in_paths_entry_differs",
+        what_happened=(
+            f"{paths_entry} does not hold the one line {system_places.installed_goodall().parent}, so typing "
+            "goodall in Terminal would not find it."
+        ),
+        why=(
+            "macOS adds each folder listed in /etc/paths.d to every account's PATH. Without this line, goodall "
+            "journal and goodall intervene are 'command not found' in the eval account."
+        ),
         what_to_do_next=(
             "From an administrator account, run the administrator install again (goodall onboard --answers with the "
             f"same answers file), which writes it again exactly. {INSTALL_DOCUMENT} says more."
