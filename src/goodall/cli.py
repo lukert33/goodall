@@ -11,9 +11,9 @@ exit code, so `main` returns a number instead of calling `sys.exit` itself.
 `goodall start`, `goodall pause` and `goodall stop` (goodall.work_block_commands),
 `goodall fixblock` (goodall.fixblock), `goodall sign-in` (goodall.sign_in), `goodall timeline`
 (goodall.timeline_command), `goodall analyze` (goodall.analyze_command), `goodall export scout`
-(goodall.scout_export), and `goodall hook` (goodall.hook) are built. The `goodall` command itself starts
-in goodall.entry_point, which sends `goodall hook` to goodall.hook without
-loading this module, for speed; `main` routes it there too, so both agree.
+(goodall.scout_export), `goodall teardown` (goodall.teardown), and `goodall hook` (goodall.hook)
+are built. The `goodall` command itself starts in goodall.entry_point, which sends `goodall hook`
+to goodall.hook without loading this module, for speed; `main` routes it there too, so both agree.
 Every other subcommand is still a stub: it reports that it is not
 built yet and returns `ERROR` (1), not `USAGE_ERROR` (2), because the
 command line was valid and the feature is missing.
@@ -55,6 +55,7 @@ from goodall.settings_command import run_settings
 from goodall.setup_page import run_setup_page_onboarding
 from goodall.sign_in import run_sign_in
 from goodall.status import run_status
+from goodall.teardown import run_teardown
 from goodall.terminal import Failure, Terminal
 from goodall.timeline_command import TimelineRequest, run_timeline
 from goodall.work_block_commands import Clock, run_pause, run_start, run_stop
@@ -416,7 +417,30 @@ def build_parser() -> argparse.ArgumentParser:
     dry_run = commands.add_parser("dry-run", help="Rehearse a whole work block without recording a real eval.")
     dry_run.set_defaults(command_name="dry-run")
 
-    teardown = commands.add_parser("teardown", help="Remove goodall's setup from this account after an eval.")
+    # goodall teardown (goodall.teardown): shows its plan unless --remove-setup is given, as goodall delete does.
+    teardown = commands.add_parser(
+        "teardown",
+        help="Remove what goodall installed or added, never the records. Only shows how without --remove-setup.",
+        description=(
+            "Remove what goodall installed or added for an eval: in this account, recording (ended as goodall stop "
+            "ends it), the menu bar icon, goodall's Claude Code and Antigravity hooks, its local settings and env "
+            "file; from an administrator account, also what the administrator install staged. The record repo, the "
+            "log directory and ActivityWatch's data are never touched. Without --remove-setup it shows every step "
+            "and command and changes nothing."
+        ),
+    )
+    teardown.add_argument(
+        "--remove-setup", action="store_true", help="Really remove what the plan shows; without it, nothing is."
+    )
+    teardown.add_argument(
+        "--include-installed-goodall",
+        action="store_true",
+        help=(
+            "From an administrator account, also remove goodall itself from /usr/local/goodall and the menu bar "
+            "icon from /Applications, which every account on this Mac uses."
+        ),
+    )
+    teardown.add_argument("--json", action="store_true", help="Print the result as one JSON document.")
     teardown.set_defaults(command_name="teardown")
 
     release = commands.add_parser("release", help="Prepare the record repo for publication.")
@@ -607,6 +631,16 @@ def main(
 
     if command_name == "sign-in":
         return run_sign_in(terminal, runner, clock)
+
+    if command_name == "teardown":
+        return run_teardown(
+            terminal,
+            runner,
+            clock,
+            remove=arguments.remove_setup,
+            include_installed_goodall=arguments.include_installed_goodall,
+            as_json=arguments.json,
+        )
 
     return run_stub(command_name, terminal)
 

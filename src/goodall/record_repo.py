@@ -1,7 +1,7 @@
 """Putting a record into the record repo: write its file and commit it.
 
-`goodall journal`, `goodall intervene`, `goodall fixblock` and the
-work-block commands call `write_record` with the runner, this account's
+`goodall journal`, `goodall intervene`, `goodall fixblock`, `goodall
+teardown` and the work-block commands call `write_record` with the runner, this account's
 record repo folder (from local settings) and a record from goodall.records.
 It writes the record's file and commits that one file. It returns a
 `RecordWriteOutcome` saying how far it got, and never raises for anything
@@ -74,6 +74,7 @@ RECORD_TYPE_NAMES = {
     records.Intervention: "intervention",
     records.WorkBlockFix: "work block fix",
     records.DeletedWorkBlock: "deleted work block",
+    records.Teardown: "teardown record",
 }
 
 
