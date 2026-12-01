@@ -251,14 +251,23 @@ with ActivityWatch 0.14.3 on macOS 26 in a standard account
         control ...). Allow it. This is per account. Without it, Safari's
         windows are recorded with no title and no address.
       - Screen Recording is not needed.
-- [ ] 4. Make it start at sign-in: in ActivityWatch's menu-bar menu, turn
-      on its start-at-login option. No administrator password is needed.
-      macOS then shows a notice about background activity, named after the
-      app's developer rather than ActivityWatch. ActivityWatch is not
-      restarted if it quits or crashes (goodall-ayy.14), but every
-      `goodall start`, typed or chosen from the menu bar icon, opens it if
-      nothing answers on its port (`docs/activitywatch-rules.md`, "Making
-      sure it runs when a work block starts").
+- [ ] 4. Check that goodall starts it at sign-in and again after a crash.
+      Setup wrote a LaunchAgent in this account that does both, and that
+      leaves ActivityWatch quit when you quit it from its menu-bar icon
+      (`docs/activitywatch-rules.md`, "Starting it at sign-in, and again
+      after a crash"). This should print one line naming
+      `/Applications/ActivityWatch.app/Contents/MacOS/aw-qt`:
+
+      ```
+      plutil -extract ProgramArguments.0 raw ~/Library/LaunchAgents/io.github.lukert33.goodall.activitywatch.plist
+      ```
+
+      Leave ActivityWatch's own **Start at login** option, in its menu-bar
+      menu, turned off: with it on, two copies start at every sign-in, and
+      setup and `goodall doctor` warn. macOS may show a notice about
+      background activity for goodall's LaunchAgent; note under whose name.
+      Then tick item 19 of the administrator install's hand test, which
+      crashes ActivityWatch on purpose and checks that it comes back.
 - [ ] 5. If another account on the Mac runs ActivityWatch on 5600, check the
       two stay apart. This should print `different`:
 
@@ -626,7 +635,7 @@ mistake (ADR 0018), and later analysis is checked against it.
 | Installing Claude Code in the eval account | On purpose: goodall makes no network calls and downloads nothing (ADR 0011) | |
 | Signing in to Claude, Antigravity, Codex and 1Password | On purpose: goodall never holds a password or a sign-in (invariant 4) | |
 | ActivityWatch's Accessibility and Automation permissions | On purpose: only the person can grant them | |
-| Starting ActivityWatch at sign-in and after a crash | Not built: ActivityWatch's own option does not restart it | goodall-ayy.14 |
+| Turning off ActivityWatch's own Start at login, if it is on (setup now starts ActivityWatch at sign-in and after a crash; Part 3, step 4) | On purpose: it is ActivityWatch's setting, and goodall never changes ActivityWatch's files | |
 | Writing journal entries and interventions in Terminal | The menu asks nothing (ADR 0024); a lower-friction way is undecided | goodall-fs9.38 |
 | Reading the timeline and analysis in Terminal | On purpose: they are checks, and the menu holds no logic of its own (ADR 0024) | |
 

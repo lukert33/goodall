@@ -14,11 +14,15 @@ What onboarding does with it, each step shown in the plan before it is made:
    `~/Library/Application Support/activitywatch/`, and works out the text
    that gives each `port = "<port>"` under `[server]`. Onboarding writes
    them through its own planned changes.
-2. `find_identifier` then asks the server for `/api/0/info` on that port,
-   opening ActivityWatch first if nothing answers there and waiting a short
-   bounded time (goodall.activitywatch_running, the one way goodall starts
-   ActivityWatch or asks it anything at a start). Onboarding records the
-   port and the identifier in local settings.
+2. Onboarding then writes goodall's LaunchAgent for ActivityWatch, which
+   starts it at sign-in and again after a crash
+   (goodall.activitywatch_launch_agent).
+3. `find_identifier` then asks the server for `/api/0/info` on that port,
+   starting ActivityWatch first if nothing answers there, through that
+   LaunchAgent, and waiting a short bounded time
+   (goodall.activitywatch_running, the one way goodall starts ActivityWatch
+   or asks it anything at a start). Onboarding records the port and the
+   identifier in local settings.
 
 Decisions a reader would otherwise reverse-engineer:
 
@@ -258,7 +262,7 @@ def only_the_port_added(existing_table: dict[str, object], new_text: str, port: 
 
 
 def find_identifier(runner: Runner, port: int, own_device_id_file: Path) -> str | Failure:
-    """The identifier of this account's ActivityWatch on `port`, opening it first if nothing answers there.
+    """The identifier of this account's ActivityWatch on `port`, starting it first if nothing answers there.
 
     Returns it in lowercase, or a warning with a next step: ActivityWatch
     could not be opened, did not answer in time, answered as something
@@ -268,7 +272,7 @@ def find_identifier(runner: Runner, port: int, own_device_id_file: Path) -> str 
     asked = ask_opening_if_needed(runner, port)
     if asked.open_problem is not None:
         return not_opened_warning(asked.open_problem, port)
-    if asked.nothing_answered_after_opening:
+    if asked.nothing_answered_after_waiting:
         return not_answering_warning(port)
     answer = asked.answer
     assert answer is not None
@@ -358,12 +362,12 @@ def not_opened_warning(problem: str, port: int) -> Failure:
 
 
 def not_answering_warning(port: int) -> Failure:
-    """The warning for an ActivityWatch that goodall opened and whose server still did not answer."""
+    """The warning for an ActivityWatch goodall started, or found running, and whose server still did not answer."""
     return Failure(
         kind="activitywatch_setup_not_answering",
         what_happened=(
-            f"Goodall opened ActivityWatch, but it did not answer on port {port} within {WAIT_SECONDS} seconds. Its "
-            "port and identifier are not recorded in local settings yet."
+            f"Goodall started ActivityWatch, or found it already running, but it did not answer on port {port} "
+            f"within {WAIT_SECONDS} seconds. Its port and identifier are not recorded in local settings yet."
         ),
         why=(
             "ActivityWatch may still be starting. Or it was already running in this account before goodall set "

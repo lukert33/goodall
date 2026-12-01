@@ -188,8 +188,10 @@ account:
 - **In the eval account, at every later sign-in**, if the eval includes
   ActivityWatch and its port or identifier is still missing from local
   settings (it was not installed yet at the first sign-in, or did not
-  answer in time), goodall gives it its port and records them, as
-  onboarding does. Only that part of setup runs again, never the rest:
+  answer in time), or the LaunchAgent that starts it is not written (an
+  account set up before goodall wrote one), goodall finishes
+  ActivityWatch's part of setup, as onboarding does. Only that part of
+  setup runs again, never the rest:
   the staged answers may be older than the account's own files. A warning
   there never stops the sign-in, and the next sign-in tries again.
 - **In the eval account, every time**, it starts a work block on your main
@@ -207,12 +209,18 @@ When the eval includes ActivityWatch, first sign-in setup also gives this
 account's ActivityWatch a port of its own and records the identifier it
 reports, which the staged answers cannot carry because the account did not
 exist when they were written: it sets the port in ActivityWatch's two
-settings files before ActivityWatch first starts in the account, opens it,
-and records its port and identifier in local settings
-([answers-file.md](answers-file.md), "ActivityWatch"). If ActivityWatch is
-not installed or does not answer within 15 seconds, setup still finishes,
-and the log says what to do. Installing ActivityWatch, and the macOS
-permissions its window watcher needs, stay by hand.
+settings files before ActivityWatch first starts in the account, writes a
+LaunchAgent in the eval account's own `~/Library/LaunchAgents` that
+starts ActivityWatch at each sign-in and again after a crash, starts it
+through that LaunchAgent, and records its port and identifier in local
+settings ([answers-file.md](answers-file.md), "ActivityWatch"). The
+LaunchAgent is the eval account's alone, not one the administrator
+install places in `/Library/LaunchAgents`, so ActivityWatch never starts
+in any other account. If ActivityWatch is not installed or does not
+answer within 15 seconds, setup still finishes, and the log says what to
+do; each later sign-in finishes ActivityWatch's part once it can.
+Installing ActivityWatch, and the macOS permissions its window watcher
+needs, stay by hand.
 
 Setup commits the record repo's first files, so git needs a name and email,
 and a new account has none. Goodall sets them in the record repo's own
@@ -291,4 +299,5 @@ note what really happened. The same list is a comment on that issue.
 - [ ] 15. Whether anything runs dependably at sign-out, so `goodall stop --background sign-out` can be triggered; what fast user switching and closing the lid do to a work block started at sign-in (Q81).
 - [ ] 16. `dscl . -list /Users` lists every local account, and a home folder left by a deleted account is found at `/Users/<name>`.
 - [ ] 17. A new Terminal window in the eval account finds goodall: `command -v goodall` prints `/usr/local/goodall/bin/goodall`, and so does a new window in the administrator account.
-- [ ] 18. For an eval that includes ActivityWatch, with ActivityWatch installed and never run in the new account: first sign-in setup writes `~/Library/Application Support/activitywatch/aw-server/aw-server.toml` and `aw-client/aw-client.toml` holding `port = "5610"`, `open -g -a ActivityWatch` starts it on 5610 without a macOS dialog (note any that appears, and whether it answers within 15 seconds), local settings gain `activitywatch_port` and `activitywatch_device_id`, and no "ActivityWatch is not recording" notification follows. ActivityWatch keeps its own defaults for every other setting (its source says so: `load_config_toml` in aw-core). With another account's ActivityWatch on 5600 meanwhile, `curl -s http://127.0.0.1:5600/api/0/info` and the same on 5610 report different `device_id`s.
+- [ ] 18. For an eval that includes ActivityWatch, with ActivityWatch installed and never run in the new account: first sign-in setup writes `~/Library/Application Support/activitywatch/aw-server/aw-server.toml` and `aw-client/aw-client.toml` holding `port = "5610"`, `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/io.github.lukert33.goodall.activitywatch.plist` starts it on 5610 without a macOS dialog (note any that appears, and whether it answers within 15 seconds), local settings gain `activitywatch_port` and `activitywatch_device_id`, and no "ActivityWatch is not recording" notification follows. ActivityWatch keeps its own defaults for every other setting (its source says so: `load_config_toml` in aw-core). With another account's ActivityWatch on 5600 meanwhile, `curl -s http://127.0.0.1:5600/api/0/info` and the same on 5610 report different `device_id`s.
+- [ ] 19. For an eval that includes ActivityWatch: goodall's LaunchAgent restarts ActivityWatch after a crash and not after a quit, and starts it at sign-in alone. With ActivityWatch running, `launchctl print gui/$(id -u)/io.github.lukert33.goodall.activitywatch` shows it loaded with the aw-qt process's pid, and `pgrep -x -U $(id -u) aw-qt` prints that pid. `kill -9` that pid: within about ten seconds ActivityWatch's icon is back, and `curl -s http://127.0.0.1:5610/api/0/info` answers with the same `device_id`; note whether its watchers were started twice (`ps -U $(id -u) -o pid,command | grep aw-watcher`). Then choose Quit ActivityWatch from its icon: it stays quit for a minute, and the next **Record work block** brings it back with `launchctl kickstart`. Note what macOS shows about background items for this LaunchAgent, and under whose name. Turn on ActivityWatch's own Start at login, sign out and in, and note what happens with two launchers (expected: one aw-qt, and `goodall doctor` warns); turn it off again.
