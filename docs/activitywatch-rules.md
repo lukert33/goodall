@@ -88,6 +88,39 @@ buckets, and `unfamiliar_records`. Every action has:
 Durations are kept as written. Events that overlap (an application focus and
 a browser page at the same time) are separate actions; nothing is merged.
 
+## Making sure it runs when a work block starts
+
+ActivityWatch records only while it runs. Its history lets goodall copy
+what it recorded at any later time, but minutes when it was not running are
+never recorded at all. So for an eval whose config says
+`activitywatch = true` (outside mixed account mode), every `goodall start`,
+including the one the menu bar icon's **Record work block** runs, checks it
+first (`src/goodall/activitywatch_running.py`):
+
+1. It asks `/api/0/info` on the port in local settings and compares the
+   `device_id` with `activitywatch_device_id`. When they match, nothing
+   more is done and nothing is said.
+2. When nothing is listening on the port, it opens ActivityWatch with
+   `open -g -a ActivityWatch`, which starts it without taking the keyboard,
+   then asks again, trying once a second for up to 15 seconds. When it
+   answers as this account's, `goodall start` says "ActivityWatch was not
+   running, so goodall started it."
+3. Anything else opens nothing: a different `device_id` (another account's
+   ActivityWatch, or one whose data folder was reset), an answer that is not
+   ActivityWatch's, or a server that answers too slowly. Something is
+   already on the port, and opening ActivityWatch would not change that.
+
+The work block starts either way. When ActivityWatch is still not
+recording, `goodall start` exits 0 with a warning (`activitywatch_not_recording`)
+that says why and what to do; running `goodall start` again checks once
+more, even inside a work block that is already active. It runs before
+`goodall start` takes any copy still wanted, so a copy an earlier
+`goodall stop` could not take is taken as soon as ActivityWatch is back.
+
+Goodall does not restart ActivityWatch if it quits or crashes during a
+work block. Its own start-at-login option (`docs/setup-by-hand.md`, Part 3)
+starts it at sign-in; it is not restarted after a crash.
+
 ## Copies in the log directory
 
 For an eval whose config says `activitywatch = true`, goodall copies what the
