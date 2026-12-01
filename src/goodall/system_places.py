@@ -21,10 +21,17 @@ Decisions a reader would otherwise reverse-engineer:
   Apple chip, Homebrew lives in `/opt/homebrew` instead, so `/usr/local`
   stays root's. A folder of goodall's own keeps its whole uv tool
   environment, and the Python it runs on, in one place that is easy to
-  check and to remove. The command is not put on any PATH: the first-run
-  script, the menu bar icon's LaunchAgent and the Claude Code hooks all
-  name its full path. Goodall cannot install itself there; an administrator
-  runs the command in docs/administrator-install.md.
+  check and to remove. The first-run script, the menu bar icon's
+  LaunchAgent and the Claude Code hooks all name its full path, but a
+  person typing `goodall journal` in Terminal needs it on their PATH too:
+  see the next point. Goodall cannot install itself there; an
+  administrator runs the command in docs/administrator-install.md.
+- The folder holding goodall's command is put on every account's PATH by a
+  one-line file in `/etc/paths.d` (`paths_entry_file`). macOS's
+  `path_helper` reads every file in that folder for each login shell, so a
+  new Terminal window in any account finds `goodall`. A shell profile
+  would only reach the one account it belongs to, and one an account owns
+  is one that account can change; the file here is root's alone.
 - What goodall stages for the first sign-in sits in
   `/Library/Application Support/goodall`, the folder macOS gives software
   for files shared by the whole Mac: the eval account's answers file, and
@@ -59,6 +66,10 @@ LAUNCH_AGENTS_FOLDER = Path("/Library/LaunchAgents")
 # Where the administrator install stages first sign-in setup.
 STAGING_FOLDER = Path("/Library/Application Support/goodall")
 
+# Where macOS keeps one-line files listing folders to add to every account's
+# PATH (path_helper(8)).
+PATHS_FOLDER = Path("/etc/paths.d")
+
 # Where goodall is installed for every account; see the module docstring.
 GOODALL_INSTALL_FOLDER = Path("/usr/local/goodall")
 
@@ -84,6 +95,9 @@ FIRST_RUN_SCRIPT_NAME = "first-run"
 FIRST_RUN_LABEL = "io.github.lukert33.goodall.first-run"
 MENU_BAR_ICON_LABEL = "io.github.lukert33.goodall.menu-bar-icon"
 
+# The file's name in PATHS_FOLDER.
+PATHS_ENTRY_FILE_NAME = "goodall"
+
 # Where the program of goodall's own Python environment is, inside its folder.
 INSTALLED_GOODALL_IN_FOLDER = Path("bin") / "goodall"
 
@@ -91,6 +105,16 @@ INSTALLED_GOODALL_IN_FOLDER = Path("bin") / "goodall"
 def installed_goodall() -> Path:
     """Where goodall's own command is, once an administrator has installed it for every account."""
     return GOODALL_INSTALL_FOLDER / INSTALLED_GOODALL_IN_FOLDER
+
+
+def paths_entry_file() -> Path:
+    """The file that puts goodall's folder on every account's PATH."""
+    return PATHS_FOLDER / PATHS_ENTRY_FILE_NAME
+
+
+def paths_entry_text() -> str:
+    """The one line `path_helper` reads: the folder holding goodall's command."""
+    return f"{installed_goodall().parent}\n"
 
 
 def staged_answers_file() -> Path:

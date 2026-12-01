@@ -219,6 +219,7 @@ def staged_files() -> list[Path]:
         system_places.first_run_script(),
         system_places.first_run_agent_file(),
         system_places.menu_bar_icon_agent_file(),
+        system_places.paths_entry_file(),
     ]
 
 
@@ -300,6 +301,32 @@ def test_the_install_stages_first_sign_in_setup_where_only_root_can_change_it(tm
     for command in run.privileged_commands:
         if command.arguments[1] == INSTALL:
             assert command.arguments[2:7] in [["-o", "root", "-g", "wheel", "-m"], ["-d", "-o", "root", "-g", "wheel"]]
+
+
+def test_the_install_puts_goodall_on_every_accounts_path_before_creating_the_account(
+    tmp_path: Path, ready_mac: Mac
+) -> None:
+    answers_file = write_answers(tmp_path)
+
+    run = run_goodall(["onboard", "--answers", str(answers_file)], ready_mac)
+
+    assert run.exit_code == exit_codes.SUCCESS, run.screen
+    paths_entry = system_places.paths_entry_file()
+    assert paths_entry.name == "goodall"
+    assert paths_entry.parent == system_places.PATHS_FOLDER
+    assert paths_entry.read_text() == f"{system_places.installed_goodall().parent}\n"
+    assert permissions(paths_entry) == 0o644
+    install_commands = []
+    for command in run.privileged_commands:
+        if str(paths_entry) in command.arguments:
+            install_commands.append(command.arguments)
+    assert len(install_commands) == 1
+    assert install_commands[0][:7] == [SUDO, INSTALL, "-o", "root", "-g", "wheel", "-m"]
+    assert install_commands[0][7] == "0644"
+    assert install_commands[0][-1] == str(paths_entry)
+    # The account is created last, so it is the final privileged command.
+    assert run.privileged_commands[-1].arguments[1] == SYSADMINCTL
+    assert install_commands[0] in [command.arguments for command in run.privileged_commands[:-1]]
 
 
 def test_nothing_is_ever_staged_in_the_folder_every_account_can_write(tmp_path: Path, ready_mac: Mac) -> None:
@@ -511,5 +538,6 @@ def test_the_install_as_json_lists_each_change_with_its_command(tmp_path: Path, 
         "first_run_script",
         "first_run_agent",
         "menu_bar_icon_agent",
+        "paths_entry",
         "eval_account",
     ]

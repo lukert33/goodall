@@ -119,6 +119,7 @@ afterwards:
 | First-run script | `/Library/Application Support/goodall/first-run` | root:wheel | `0755` |
 | First-run LaunchAgent | `/Library/LaunchAgents/io.github.lukert33.goodall.first-run.plist` | root:wheel | `0644` |
 | Menu bar icon LaunchAgent | `/Library/LaunchAgents/io.github.lukert33.goodall.menu-bar-icon.plist` | root:wheel | `0644` |
+| goodall on every account's PATH, one line: `/usr/local/goodall/bin` | `/etc/paths.d/goodall` | root:wheel | `0644` |
 | The eval account, a standard account | `/Users/goodall-eval` | the new account | macOS's own |
 
 - **Never `/Users/Shared`**: every account can write there.
@@ -139,6 +140,12 @@ afterwards:
 
 What the staged files say:
 
+- The **PATH file** is one line, `/usr/local/goodall/bin`. macOS's
+  `path_helper` reads every file in `/etc/paths.d` for each account's login
+  shell, so a new Terminal window in any account, the eval account included,
+  finds `goodall` (`goodall journal`, `goodall intervene`). A shell profile
+  would reach only the account it belongs to, and the account could change
+  it; this file is root's alone.
 - The **first-run script** is a few lines of comment and one command,
   `exec "/usr/local/goodall/bin/goodall" sign-in`. Every decision is in
   `goodall sign-in`, in Python.
@@ -230,14 +237,16 @@ In any account, `goodall doctor` checks, and only checks, under
   owned by root and no other account can change them;
 - both LaunchAgents are owned by root, no other account can change them, and
   they still run the first-run script and the menu bar icon, with
-  `GOODALL_COMMAND` and `KeepAlive` as above.
+  `GOODALL_COMMAND` and `KeepAlive` as above;
+- `/etc/paths.d/goodall` is owned by root, no other account can change it,
+  and it holds the one line `/usr/local/goodall/bin`.
 
-On a Mac with none of these files, all three pass with a note. A failure
+On a Mac with none of these files, all four pass with a note. A failure
 gives the `sudo chown` and `sudo chmod` commands to fix it from an
 administrator account, or says to run the administrator install again,
 which writes each file back exactly.
 
-Not built yet: `goodall teardown` (ADR 0022 says it removes these files),
+Not built yet: `goodall teardown` (ADR 0022 says it removes these files, `/etc/paths.d/goodall` among them),
 and anything that runs at sign-out.
 
 ## Not yet confirmed: the hand test checklist
@@ -250,7 +259,7 @@ note what really happened. The same list is a comment on that issue.
 - [ ] 2. `/usr/sbin/sysadminctl -addUser <name> -password - -adminUser <administrator> -adminPassword -`, run with `sudo` and the terminal handed over, asks in the terminal for the administrator's password and for the new account's password (once or twice?), and creates the account. Note exactly what it prints. If it does not, try `interactive` in place of `-adminUser ... -adminPassword -`.
 - [ ] 3. The account it creates is a standard account (`id -Gn <name>` has no `admin`), with its home folder at `/Users/<name>`.
 - [ ] 4. On a Mac with FileVault: `sysadminctl -secureTokenStatus <name>` says the new account has a secure token, and it can unlock the disk at startup (Q79).
-- [ ] 5. `sudo` asks for the password once and remembers it for the five `install` commands and `sysadminctl`, so the administrator is asked at most three times in all.
+- [ ] 5. `sudo` asks for the password once and remembers it for the six `install` commands and `sysadminctl`, so the administrator is asked at most three times in all.
 - [ ] 6. `/usr/bin/install -o root -g wheel -m <mode>` leaves each staged file owned by root:wheel with that mode, and `install -d` makes `/Library/Application Support/goodall` the same way.
 - [ ] 7. What macOS shows at the new account's first sign-in (its own setup screens), and whether the first-run LaunchAgent runs only after them.
 - [ ] 8. A LaunchAgent in `/Library/LaunchAgents`, owned by root, runs the root-owned first-run script at sign-in for a standard account, with `HOME` set to that account's home folder.
@@ -262,4 +271,5 @@ note what really happened. The same list is a comment on that issue.
 - [ ] 14. In an administrator account, and any other account where goodall is not set up, the menu bar icon's menu says goodall is not set up there, and nothing else happens.
 - [ ] 15. Whether anything runs dependably at sign-out, so `goodall stop --background sign-out` can be triggered; what fast user switching and closing the lid do to a work block started at sign-in (Q81).
 - [ ] 16. `dscl . -list /Users` lists every local account, and a home folder left by a deleted account is found at `/Users/<name>`.
-- [ ] 17. For an eval that includes ActivityWatch, with ActivityWatch installed and never run in the new account: first sign-in setup writes `~/Library/Application Support/activitywatch/aw-server/aw-server.toml` and `aw-client/aw-client.toml` holding `port = "5610"`, `open -g -a ActivityWatch` starts it on 5610 without a macOS dialog (note any that appears, and whether it answers within 15 seconds), local settings gain `activitywatch_port` and `activitywatch_device_id`, and no "ActivityWatch is not recording" notification follows. ActivityWatch keeps its own defaults for every other setting (its source says so: `load_config_toml` in aw-core). With another account's ActivityWatch on 5600 meanwhile, `curl -s http://127.0.0.1:5600/api/0/info` and the same on 5610 report different `device_id`s.
+- [ ] 17. A new Terminal window in the eval account finds goodall: `command -v goodall` prints `/usr/local/goodall/bin/goodall`, and so does a new window in the administrator account.
+- [ ] 18. For an eval that includes ActivityWatch, with ActivityWatch installed and never run in the new account: first sign-in setup writes `~/Library/Application Support/activitywatch/aw-server/aw-server.toml` and `aw-client/aw-client.toml` holding `port = "5610"`, `open -g -a ActivityWatch` starts it on 5610 without a macOS dialog (note any that appears, and whether it answers within 15 seconds), local settings gain `activitywatch_port` and `activitywatch_device_id`, and no "ActivityWatch is not recording" notification follows. ActivityWatch keeps its own defaults for every other setting (its source says so: `load_config_toml` in aw-core). With another account's ActivityWatch on 5600 meanwhile, `curl -s http://127.0.0.1:5600/api/0/info` and the same on 5610 report different `device_id`s.
