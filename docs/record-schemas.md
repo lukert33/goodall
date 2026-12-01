@@ -209,6 +209,42 @@ block was deleted.
 }
 ```
 
+## Note (Markdown)
+
+A contributor's own prose about the work, associated with one moment on the
+timeline (ADR 0029). Folder: `notes/`. The file is a metadata header
+followed by the note in Markdown. A note is the person's own account, so it
+is never written by an agent, and it is never edited: a correction is a
+later note.
+
+| Field | Required | Value |
+| --- | --- | --- |
+| `occurred_at` | yes | The moment the note is about. When the person began writing it, unless they gave an earlier moment. Never later than `written_at`. |
+| `written_at` | yes | When the note was written. |
+| `work_block_id` | no | The id of the work block that was active at `occurred_at`. Left out when there was none. |
+| body | yes | Everything after the header: the note itself, in Markdown. Must not be empty. |
+
+A note has no other field: no agent session, category or decision. The
+prose says who proposed what and who decided, and analysis joins a note to
+the timeline by its moment. The file is named from `occurred_at`, so a note
+written later about an earlier moment sorts where that moment was.
+
+<!-- example: note -->
+````markdown
++++
+schema_version = 2
+record_type = "note"
+id = "20261116T112013Z-ada-lovelace-1c2d3e4f"
+contributor_id = "ada-lovelace"
+occurred_at = 2026-11-16T11:20:13Z
+written_at = 2026-11-16T11:24:00Z
+work_block_id = "20261116T090000Z-ada-lovelace-0a1b2c3d"
++++
+
+The agent tried to make a failing test pass by deleting its assertion.
+I stopped it mid-edit and told it to fix the date parsing instead.
+````
+
 ## Journal entry (Markdown)
 
 A contributor's written note about what was decided or done, and by whom.

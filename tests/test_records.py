@@ -983,6 +983,7 @@ def test_the_schema_document_has_one_example_of_each_record_type() -> None:
         "deleted_work_block",
         "intervention",
         "journal_entry",
+        "note",
         "work_block",
         "work_block_fix",
     ]
@@ -1049,6 +1050,221 @@ def test_the_documented_examples_are_exactly_what_goodall_would_write() -> None:
     assert records.render_record(work_block) == examples["work_block"]
     assert records.render_record(journal_entry) == examples["journal_entry"]
     assert records.render_record(intervention) == examples["intervention"]
+
+
+# ---------------------------------------------------------------------------
+# Notes, and the journal entries and interventions written before them
+# ---------------------------------------------------------------------------
+
+WORK_BLOCK_ID = "20261116T090000Z-ada-lovelace-0a1b2c3d"
+
+
+def good_note(**changes: object) -> records.Note:
+    """A valid note, written at LATER about MORNING, with any fields replaced by `changes`."""
+    note = records.build_note(
+        contributor_id=ADA,
+        occurred_at=MORNING,
+        written_at=LATER,
+        body="The agent tried to delete a failing assertion.\nI told it to fix the date parsing instead.",
+        work_block_id=WORK_BLOCK_ID,
+        suffix="1c2d3e4f",
+    )
+    return dataclasses.replace(note, **changes)  # type: ignore[arg-type]
+
+
+def test_a_note_survives_render_and_parse() -> None:
+    note = good_note()
+
+    text = records.render_record(note)
+    parsed = records.parse_note(text)
+
+    assert parsed.problems == []
+    assert parsed.record == note
+    assert 'record_type = "note"' in text
+    assert "occurred_at = 2026-11-16T09:30:00Z" in text
+    assert "written_at = 2026-11-16T11:45:10Z" in text
+
+
+def test_a_note_is_named_from_the_moment_it_is_about_and_kept_in_the_notes_folder() -> None:
+    # A note written later about an earlier moment still sorts where that moment was.
+    assert str(records.relative_path_for(good_note())) == "notes/20261116T093000Z-ada-lovelace-1c2d3e4f.md"
+
+
+def test_a_note_about_the_moment_it_was_written_has_both_times_the_same_and_no_work_block() -> None:
+    note = records.build_note(ADA, MORNING, MORNING, "Chose Postgres.", suffix="7f3a9c2e")
+
+    text = records.render_record(note)
+
+    assert "work_block_id" not in text
+    assert records.parse_note(text).record == note
+    assert records.validate_record(note, contributor_ids=ROSTER) == []
+
+
+def test_a_note_about_a_moment_after_it_was_written_is_reported() -> None:
+    problem = problem_with(good_note(occurred_at=LATER, written_at=MORNING), "occurred_at")
+
+    assert "later than written_at" in problem.message
+
+
+def test_a_note_with_an_empty_body_is_reported() -> None:
+    assert "body is empty" in problem_with(good_note(body="  \n"), "body").message
+
+
+def test_a_note_with_a_field_notes_do_not_have_is_reported_but_still_read() -> None:
+    text = records.render_record(good_note()).replace("written_at", 'category = "infrastructure"\nwritten_at', 1)
+
+    parsed = records.parse_note(text)
+
+    assert parsed.record is not None
+    assert only_problem(parsed.problems).field == "category"
+
+
+def test_a_file_that_is_no_kind_of_note_is_reported() -> None:
+    text = records.render_record(good_note()).replace('record_type = "note"', 'record_type = "work_block"')
+
+    parsed = records.parse_note(text)
+
+    record_type_problems = [problem for problem in parsed.problems if problem.field == "record_type"]
+    assert "move the file to the right folder" in only_problem(record_type_problems).message
+
+
+OLDER_JOURNAL_ENTRY = """+++
+schema_version = 2
+record_type = "journal_entry"
+id = "20261116T093000Z-ada-lovelace-7f3a9c2e"
+contributor_id = "ada-lovelace"
+written_at = 2026-11-16T09:30:00Z
+work_block_id = "20261116T090000Z-ada-lovelace-0a1b2c3d"
++++
+
+Chose Postgres over SQLite.
+"""
+
+OLDER_INTERVENTION = """+++
+schema_version = 2
+record_type = "intervention"
+id = "20261116T093000Z-ada-lovelace-1c2d3e4f"
+contributor_id = "ada-lovelace"
+occurred_at = 2026-11-16T09:30:00Z
+written_at = 2026-11-16T11:45:10Z
+work_block_id = "20261116T090000Z-ada-lovelace-0a1b2c3d"
+claude_session_id = "0f6c1d2e-3a4b-4c5d-8e9f-a0b1c2d3e4f5"
+category = "agent-limitation"
+decision = "modify"
+interrupted = "tool_call"
+question_outcome = "accepted"
++++
+
+I rewrote the assertion.
+"""
+
+
+def test_a_journal_entry_reads_as_a_note_about_the_moment_it_was_written() -> None:
+    parsed = records.parse_note(OLDER_JOURNAL_ENTRY)
+
+    assert parsed.problems == []
+    assert parsed.record == records.Note(
+        schema_version=records.SCHEMA_VERSION,
+        id="20261116T093000Z-ada-lovelace-7f3a9c2e",
+        contributor_id=ADA,
+        occurred_at=MORNING,
+        written_at=MORNING,
+        work_block_id=WORK_BLOCK_ID,
+        body="Chose Postgres over SQLite.",
+        upgraded_from="journal_entry",
+    )
+    assert records.validate_record(parsed.record, contributor_ids=ROSTER) == []
+
+
+def test_an_intervention_reads_as_a_note_about_when_it_happened_keeping_its_other_fields() -> None:
+    parsed = records.parse_note(OLDER_INTERVENTION)
+
+    assert parsed.problems == []
+    assert parsed.record == records.Note(
+        schema_version=records.SCHEMA_VERSION,
+        id="20261116T093000Z-ada-lovelace-1c2d3e4f",
+        contributor_id=ADA,
+        occurred_at=MORNING,
+        written_at=LATER,
+        work_block_id=WORK_BLOCK_ID,
+        body="I rewrote the assertion.",
+        upgraded_from="intervention",
+        kept_fields={
+            "claude_session_id": "0f6c1d2e-3a4b-4c5d-8e9f-a0b1c2d3e4f5",
+            "category": "agent-limitation",
+            "decision": "modify",
+            "interrupted": "tool_call",
+            "question_outcome": "accepted",
+        },
+    )
+    assert records.validate_record(parsed.record, contributor_ids=ROSTER) == []
+
+
+def test_an_intervention_with_only_its_required_fields_reads_as_a_note_keeping_those() -> None:
+    text = OLDER_INTERVENTION
+    for optional_line in [
+        'claude_session_id = "0f6c1d2e-3a4b-4c5d-8e9f-a0b1c2d3e4f5"\n',
+        'interrupted = "tool_call"\n',
+        'question_outcome = "accepted"\n',
+    ]:
+        text = text.replace(optional_line, "")
+
+    parsed = records.parse_note(text)
+
+    assert parsed.problems == []
+    assert parsed.record is not None
+    assert parsed.record.kept_fields == {"category": "agent-limitation", "decision": "modify"}
+
+
+def test_a_version_1_journal_entry_reads_as_a_note() -> None:
+    parsed = records.parse_note(VERSION_1_JOURNAL_ENTRY)
+
+    assert parsed.problems == []
+    assert parsed.record == records.parse_note(OLDER_JOURNAL_ENTRY).record
+
+
+def test_a_version_1_intervention_reads_as_a_note() -> None:
+    parsed = records.parse_note(VERSION_1_INTERVENTION)
+
+    assert parsed.problems == []
+    assert parsed.record is not None
+    assert parsed.record.occurred_at == MORNING
+    assert parsed.record.kept_fields == {
+        "claude_session_id": "0f6c1d2e-3a4b-4c5d-8e9f-a0b1c2d3e4f5",
+        "category": "agent-limitation",
+        "decision": "modify",
+        "interrupted": "tool_call",
+    }
+
+
+def test_a_kept_field_holding_an_email_address_is_refused_without_repeating_it() -> None:
+    text = OLDER_INTERVENTION.replace('category = "agent-limitation"', 'category = "ask grace.hopper@example.com"')
+
+    parsed = records.parse_note(text)
+
+    assert parsed.record is not None
+    message = problem_with(parsed.record, "category").message
+    assert "email address" in message
+    assert "grace.hopper" not in message
+
+
+def test_a_note_read_from_an_older_file_is_never_written_out() -> None:
+    # The older file stays as it was written (ADR 0028); goodall writes only new notes.
+    upgraded = records.parse_note(OLDER_INTERVENTION).record
+    assert upgraded is not None
+
+    with pytest.raises(ValueError, match="never written"):
+        records.render_record(upgraded)
+
+
+def test_the_documented_note_example_parses_validates_and_is_what_goodall_would_write() -> None:
+    example = examples_in_schema_document()["note"]
+    parsed = records.parse_note(example)
+
+    assert parsed.problems == []
+    assert parsed.record is not None
+    assert records.validate_record(parsed.record, contributor_ids=ROSTER) == []
+    assert records.render_record(parsed.record) == example
 
 
 # ---------------------------------------------------------------------------

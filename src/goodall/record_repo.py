@@ -70,6 +70,7 @@ IDENTITY_SETTINGS = ["user.name", "user.email"]
 # Each kind of record, named for a person reading the repository's history.
 RECORD_TYPE_NAMES = {
     records.WorkBlockRecord: "work block record",
+    records.Note: "note",
     records.JournalEntry: "journal entry",
     records.Intervention: "intervention",
     records.WorkBlockFix: "work block fix",

@@ -55,7 +55,7 @@ import re
 import secrets
 import tomllib
 from collections.abc import Collection, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import PurePosixPath
 from typing import Any
@@ -72,6 +72,7 @@ SCHEMA_VERSION = 2
 # The value of `record_type` in each kind of file. It makes a file
 # self-describing even when it is moved out of its folder.
 WORK_BLOCK_RECORD_TYPE = "work_block"
+NOTE_RECORD_TYPE = "note"
 JOURNAL_ENTRY_RECORD_TYPE = "journal_entry"
 INTERVENTION_RECORD_TYPE = "intervention"
 WORK_BLOCK_FIX_RECORD_TYPE = "work_block_fix"
@@ -79,9 +80,15 @@ DELETED_WORK_BLOCK_RECORD_TYPE = "deleted_work_block"
 
 # The folder, inside the record repo, that holds each kind of record.
 WORK_BLOCKS_FOLDER = "work-blocks"
+NOTES_FOLDER = "notes"
 JOURNAL_FOLDER = "journal"
 INTERVENTIONS_FOLDER = "interventions"
 WORK_BLOCK_FIXES_FOLDER = "work-block-fixes"
+
+# Every folder that holds notes. New notes go in `notes/`; the other two
+# hold journal entries and interventions written before notes replaced them
+# (ADR 0029), which `parse_note` reads as notes and nothing rewrites.
+NOTE_FOLDERS = (NOTES_FOLDER, JOURNAL_FOLDER, INTERVENTIONS_FOLDER)
 
 # The line that opens and closes the metadata header of a Markdown record.
 # `+++` is the usual marker for a TOML header (`---` usually means YAML).
@@ -134,6 +141,35 @@ class RecordProblem:
 
     field: str
     message: str
+
+
+@dataclass(frozen=True)
+class Note:
+    """A contributor's own prose about the work, associated with one moment on the timeline (ADR 0029).
+
+    `occurred_at` is the moment the note is about: when the person began
+    writing it, unless they backdated it. It is never later than
+    `written_at`, when it was written. `work_block_id` is the work block
+    that was active at `occurred_at`, or None when there was none.
+
+    The last two fields are empty for every note goodall writes. They are
+    set only on a note read from a file written before notes existed
+    (`parse_note`): `upgraded_from` is that file's `record_type`
+    (`journal_entry` or `intervention`), and `kept_fields` holds the
+    intervention's own fields, such as its `category` and `decision`, by
+    name, so a reader can still find them. Such a note is never written
+    back out: the older file stays as it was (ADR 0028).
+    """
+
+    schema_version: int
+    id: str
+    contributor_id: str
+    occurred_at: datetime
+    written_at: datetime
+    work_block_id: str | None
+    body: str
+    upgraded_from: str | None = None
+    kept_fields: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -271,7 +307,7 @@ class DeletedWorkBlock:
 
 
 # Any one of goodall's own records.
-Record = WorkBlockRecord | JournalEntry | Intervention | WorkBlockFix | DeletedWorkBlock
+Record = WorkBlockRecord | Note | JournalEntry | Intervention | WorkBlockFix | DeletedWorkBlock
 
 
 @dataclass(frozen=True)
@@ -319,6 +355,31 @@ def make_record_id(moment: datetime, contributor: str, suffix: str | None = None
 # ---------------------------------------------------------------------------
 # Building records
 # ---------------------------------------------------------------------------
+
+
+def build_note(
+    contributor_id: str,
+    occurred_at: datetime,
+    written_at: datetime,
+    body: str,
+    work_block_id: str | None = None,
+    suffix: str | None = None,
+) -> Note:
+    """Build a new note, giving it an id from the moment it is about.
+
+    The id uses `occurred_at`, not `written_at`, so a note written about an
+    earlier moment still sorts where that moment was.
+    """
+    occurred_at = _as_utc(occurred_at)
+    return Note(
+        schema_version=SCHEMA_VERSION,
+        id=make_record_id(occurred_at, contributor_id, suffix),
+        contributor_id=contributor_id,
+        occurred_at=occurred_at,
+        written_at=_as_utc(written_at),
+        work_block_id=work_block_id,
+        body=_tidy_body(body),
+    )
 
 
 def build_journal_entry(
@@ -468,6 +529,8 @@ def relative_path_for(record: Record) -> PurePosixPath:
     """
     if isinstance(record, WorkBlockRecord | DeletedWorkBlock):
         return PurePosixPath(WORK_BLOCKS_FOLDER) / f"{record.id}.json"
+    if isinstance(record, Note):
+        return PurePosixPath(NOTES_FOLDER) / f"{record.id}.md"
     if isinstance(record, JournalEntry):
         return PurePosixPath(JOURNAL_FOLDER) / f"{record.id}.md"
     if isinstance(record, WorkBlockFix):
@@ -486,6 +549,10 @@ def render_record(record: Record) -> str:
     callers check the roster, workstreams and categories with
     `validate_record` before they get here.
     """
+    if isinstance(record, Note) and record.upgraded_from is not None:
+        raise ValueError(
+            f"a note read from a {record.upgraded_from} file is never written out: the older file is kept as it was"
+        )
     problems = validate_record(record)
     if problems:
         messages = []
@@ -503,6 +570,17 @@ def _render_without_checks(record: Record) -> str:
         return _render_work_block_fix(record)
     if isinstance(record, DeletedWorkBlock):
         return _render_deleted_work_block(record)
+    if isinstance(record, Note):
+        note_header: list[tuple[str, object]] = [
+            ("schema_version", record.schema_version),
+            ("record_type", NOTE_RECORD_TYPE),
+            ("id", record.id),
+            ("contributor_id", record.contributor_id),
+            ("occurred_at", record.occurred_at),
+            ("written_at", record.written_at),
+            ("work_block_id", record.work_block_id),
+        ]
+        return _render_markdown_record(note_header, record.body)
     if isinstance(record, JournalEntry):
         header_values: list[tuple[str, object]] = [
             ("schema_version", record.schema_version),
@@ -684,6 +762,104 @@ def upgrade_to_current_schema(values: dict[str, Any]) -> dict[str, Any]:
     # when a version 3 arrives, its own step runs after this one (ADR 0028).
     upgraded["schema_version"] = 2
     return upgraded
+
+
+# The fields of an intervention that a note does not have. An intervention
+# read as a note keeps them in `Note.kept_fields`, by these names.
+INTERVENTION_FIELDS_KEPT = ("claude_session_id", "category", "decision", "interrupted", "question_outcome")
+
+
+def upgrade_journal_entry_to_note(values: dict[str, Any]) -> dict[str, Any]:
+    """Return a journal entry's header values as a note's: the step from a journal entry to a note (ADR 0029).
+
+    A journal entry has no moment apart from when it was written, so its
+    `occurred_at` is its `written_at`. Nothing else changes. `values` is the
+    header in the current schema version's names, and is never changed.
+    """
+    upgraded = dict(values)
+    upgraded["record_type"] = NOTE_RECORD_TYPE
+    if "written_at" in values:
+        upgraded["occurred_at"] = values["written_at"]
+    return upgraded
+
+
+def upgrade_intervention_to_note(values: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Split an intervention's header values into a note's, and the fields a note does not have (ADR 0029).
+
+    The step from an intervention to a note. An intervention already has
+    `occurred_at`, the moment it happened, and keeps it. Its own fields
+    (INTERVENTION_FIELDS_KEPT) are returned apart, as they were written,
+    so the note can keep them where a reader still finds them rather than
+    drop them silently. `values` is the header in the current schema
+    version's names, and is never changed.
+    """
+    upgraded: dict[str, Any] = {}
+    kept: dict[str, Any] = {}
+    for key, value in values.items():
+        if key in INTERVENTION_FIELDS_KEPT:
+            kept[key] = value
+        else:
+            upgraded[key] = value
+    upgraded["record_type"] = NOTE_RECORD_TYPE
+    return upgraded, kept
+
+
+def parse_note(text: str) -> ParseResult[Note]:
+    """Read the text of a note file, or of a journal entry or intervention written before notes existed.
+
+    An older file is upgraded in memory, one step at a time (ADR 0028):
+    first its schema version (`upgrade_to_current_schema`), then its kind
+    (`upgrade_journal_entry_to_note` or `upgrade_intervention_to_note`),
+    so code past this function sees only notes. The file is never changed.
+    """
+    problems: list[RecordProblem] = []
+    split = _split_markdown_record(text, problems)
+    if split is None:
+        return ParseResult(record=None, problems=problems)
+    header, body = split
+
+    values = upgrade_to_current_schema(header)
+    upgraded_from = None
+    kept_values: dict[str, Any] = {}
+    if values.get("record_type") == JOURNAL_ENTRY_RECORD_TYPE:
+        upgraded_from = JOURNAL_ENTRY_RECORD_TYPE
+        values = upgrade_journal_entry_to_note(values)
+    elif values.get("record_type") == INTERVENTION_RECORD_TYPE:
+        upgraded_from = INTERVENTION_RECORD_TYPE
+        values, kept_values = upgrade_intervention_to_note(values)
+
+    reader = _FieldReader(values, problems)
+    _check_record_type(reader, NOTE_RECORD_TYPE)
+    schema_version = reader.schema_version()
+    record_id = reader.text("id")
+    contributor_id = reader.text("contributor_id")
+    occurred_at = reader.timestamp("occurred_at")
+    written_at = reader.timestamp("written_at")
+    work_block_id = reader.optional_text("work_block_id")
+    reader.report_unknown_keys()
+    kept_fields: dict[str, str] = {}
+    kept_reader = _FieldReader(kept_values, problems)
+    for key in kept_values:
+        kept_value = kept_reader.optional_text(key)
+        if kept_value is not None:
+            kept_fields[key] = kept_value
+
+    if schema_version is None or record_id is None or contributor_id is None:
+        return ParseResult(record=None, problems=problems)
+    if occurred_at is None or written_at is None:
+        return ParseResult(record=None, problems=problems)
+    note = Note(
+        schema_version=schema_version,
+        id=record_id,
+        contributor_id=contributor_id,
+        occurred_at=occurred_at,
+        written_at=written_at,
+        work_block_id=work_block_id,
+        body=body,
+        upgraded_from=upgraded_from,
+        kept_fields=kept_fields,
+    )
+    return ParseResult(record=note, problems=problems)
 
 
 def parse_journal_entry(text: str) -> ParseResult[JournalEntry]:
@@ -1176,6 +1352,8 @@ def validate_record(
         checker.timestamp("deleted_at", record.deleted_at)
         for other_work_block in record.other_work_block_ids_that_lost_transcripts:
             checker.record_id("other_work_block_ids_that_lost_transcripts", other_work_block)
+    elif isinstance(record, Note):
+        _validate_note(checker, record)
     elif isinstance(record, JournalEntry):
         checker.timestamp("written_at", record.written_at)
         checker.optional_record_id("work_block_id", record.work_block_id)
@@ -1256,6 +1434,23 @@ def _validate_work_block_fix(checker: "_Checker", record: WorkBlockFix, workstre
         )
     else:
         checker.identifier("workstream", record.workstream, workstreams, "the workstreams in eval.toml")
+
+
+def _validate_note(checker: "_Checker", record: Note) -> None:
+    occurred_at_valid = checker.timestamp("occurred_at", record.occurred_at)
+    written_at_valid = checker.timestamp("written_at", record.written_at)
+    if occurred_at_valid and written_at_valid and record.occurred_at > record.written_at:
+        checker.add(
+            "occurred_at",
+            "occurred_at is later than written_at, but a note is about a moment that has already happened; "
+            "correct whichever time is wrong.",
+        )
+    checker.optional_record_id("work_block_id", record.work_block_id)
+    # Kept from an older file as it was written, so checked only for what
+    # may never be published.
+    for key, value in record.kept_fields.items():
+        checker.publishable(key, value)
+    checker.body(record.body)
 
 
 def _validate_intervention(
