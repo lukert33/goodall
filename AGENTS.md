@@ -21,7 +21,10 @@ contributor.
 - **Vocabulary**: `GLOSSARY.md`. Use its terms in code, tests, issues and
   prose.
 - **Working notes and spike findings**: Beads memory (`bd memories <keyword>`,
-  `bd remember "..."`).
+  `bd remember "..."`). Memory holds notes, and preferences the owner stated
+  in chat, quoted and dated. A rule an agent infers goes to the owner as a
+  proposed edit to this file. Where memory and a version-controlled doc
+  disagree, the doc wins.
 - **Tasks**: `bd` (see the Beads sections below).
 
 ## Agent skills
