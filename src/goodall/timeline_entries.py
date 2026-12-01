@@ -42,13 +42,12 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import PurePosixPath
 
-from goodall import records
 from goodall.actor_labels import ACTOR_LABEL_RULES
 from goodall.human_actions import claude_code_markers
 from goodall.human_activity import PROVISIONAL_CATEGORIES, UNCATEGORIZED
 
 # The version of the rules that decide what a timeline entry holds.
-TIMELINE_RULES_VERSION = "2"
+TIMELINE_RULES_VERSION = "3"
 
 # Where a raw record is kept: the log directory (copies of each source
 # application's files, and of ActivityWatch's data) or the record repo
@@ -94,13 +93,13 @@ TRANSCRIPT_KINDS = (
     KIND_UNFAMILIAR_ENTRY,
 )
 
-# What a person wrote on purpose, in the record repo.
-KIND_JOURNAL_ENTRY = "journal_entry"
-KIND_INTERVENTION = "intervention"
+# What a person wrote on purpose, in the record repo: a note (ADR 0029),
+# including a journal entry or intervention written before notes existed.
+KIND_NOTE = "note"
 
 # Every kind of entry. The human action kinds, from transcripts and from
 # ActivityWatch, are the ones goodall already has (docs/human-action-categories.md).
-KINDS = (*PROVISIONAL_CATEGORIES.keys(), *TRANSCRIPT_KINDS, KIND_JOURNAL_ENTRY, KIND_INTERVENTION)
+KINDS = (*PROVISIONAL_CATEGORIES.keys(), *TRANSCRIPT_KINDS, KIND_NOTE)
 
 # The provisional category of a human action (goodall.human_activity).
 CATEGORIES = (*sorted(set(PROVISIONAL_CATEGORIES.values())), UNCATEGORIZED)
@@ -219,14 +218,10 @@ KNOWN_APPLICATIONS = (
 OTHER_APPLICATION = "other_application"
 APPLICATIONS = (*KNOWN_APPLICATIONS, OTHER_APPLICATION)
 
-# How something ended: whether a tool's result was an error, and what the
-# person decided in an intervention (goodall.records.DECISIONS).
+# How something ended: whether a tool's result was an error.
 OUTCOME_OK = "ok"
 OUTCOME_ERROR = "error"
-OUTCOMES = (OUTCOME_OK, OUTCOME_ERROR, *records.DECISIONS)
-
-# An intervention's category when it is not one the eval config lists.
-OTHER_INTERVENTION_CATEGORY = "other_category"
+OUTCOMES = (OUTCOME_OK, OUTCOME_ERROR)
 
 
 @dataclass(frozen=True)
@@ -266,8 +261,7 @@ class TimelineEntry:
     - The rest say more where the kind has more to say, and are None
       otherwise: the source application, the type of transcript line, the
       rule that gave the actor label, the tool, the application in front,
-      the human action's category, an intervention's category, and the
-      outcome. `in_subagent` is true for a line of a subagent's transcript.
+      the human action's category, and the outcome. `in_subagent` is true for a line of a subagent's transcript.
     """
 
     started_at: datetime
@@ -284,7 +278,6 @@ class TimelineEntry:
     tool: str | None = None
     application: str | None = None
     category: str | None = None
-    intervention_category: str | None = None
     outcome: str | None = None
     in_subagent: bool = False
 
@@ -314,12 +307,11 @@ def listed_source_application(entrypoint: object) -> str | None:
     return SOURCE_APPLICATIONS_BY_ENTRYPOINT.get(entrypoint, OTHER_SOURCE_APPLICATION)
 
 
-def entry_problems(entry: TimelineEntry, intervention_categories: tuple[str, ...]) -> list[str]:
+def entry_problems(entry: TimelineEntry) -> list[str]:
     """Everything about an entry that breaks the column rule, as plain sentences; none when it may be written.
 
-    `intervention_categories` is the eval config's own list, the one list
-    that is not this module's. A sentence names the column and never the
-    value, because the value is exactly what must not be shown.
+    A sentence names the column and never the value, because the value is
+    exactly what must not be shown.
     """
     problems = []
     if entry.started_at.tzinfo is None:
@@ -357,12 +349,6 @@ def entry_problems(entry: TimelineEntry, intervention_categories: tuple[str, ...
         ("tool", entry.tool, TOOLS, False),
         ("application", entry.application, APPLICATIONS, False),
         ("category", entry.category, CATEGORIES, False),
-        (
-            "intervention_category",
-            entry.intervention_category,
-            (*intervention_categories, OTHER_INTERVENTION_CATEGORY),
-            False,
-        ),
         ("outcome", entry.outcome, OUTCOMES, False),
     ]
     for column, value, allowed_values, required in listed_values:

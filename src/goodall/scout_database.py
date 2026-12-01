@@ -172,7 +172,7 @@ def place_session_events(
         timed_parts = []
         for part in parts:
             timed_parts.append((start_of(part), part))
-        for event in [*session.human_action_events, *session.intervention_events]:
+        for event in session.human_action_events:
             chosen = parts[0]
             for part_start, part in timed_parts:
                 if event.timestamp is not None and part_start is not None and part_start <= event.timestamp:
@@ -189,9 +189,7 @@ def unplaced_session_events(
     That is, nearly always, a session whose only prompt the prompt gate
     refused: Scout's importer skips a session with no messages. Its actions
     go in the transcript of the session's work block when its record lists
-    one, and otherwise in the one for records outside work blocks. Copies of
-    interventions are dropped, because the intervention itself is already in
-    one of those two.
+    one, and otherwise in the one for records outside work blocks.
     """
     imported_sessions = set()
     for transcript in scout_transcripts:

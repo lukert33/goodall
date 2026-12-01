@@ -1,11 +1,14 @@
-"""Putting a record into the record repo: write its file and commit it.
+"""Putting a record into the record repo: check it, write its file and commit it.
 
-`goodall journal`, `goodall intervene`, `goodall fixblock`, `goodall
-teardown` and the work-block commands call `write_record` with the runner, this account's
+`goodall annotate`, `goodall fixblock`, `goodall teardown` and the
+work-block commands call `write_record` with the runner, this account's
 record repo folder (from local settings) and a record from goodall.records.
 It writes the record's file and commits that one file. It returns a
 `RecordWriteOutcome` saying how far it got, and never raises for anything
-about the machine or the repository.
+about the machine or the repository. `goodall annotate` and `goodall
+fixblock` first find this account's eval (`find_eval_for_this_account`) and
+check the record against it (`check_record`), so both word those failures
+the same way.
 
 Rules this module keeps, and why:
 
@@ -39,6 +42,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from goodall import records
+from goodall.eval_config import EvalForThisAccount, read_eval_for_this_account
+from goodall.folders import describe_folder_problem, where_goodall_looked
+from goodall.local_settings import LocalSettings, read_local_settings
 from goodall.runner import DEFAULT_TIMEOUT_SECONDS, Command, CommandResult, Runner
 from goodall.terminal import Failure
 
@@ -70,12 +76,79 @@ IDENTITY_SETTINGS = ["user.name", "user.email"]
 # Each kind of record, named for a person reading the repository's history.
 RECORD_TYPE_NAMES = {
     records.WorkBlockRecord: "work block record",
-    records.JournalEntry: "journal entry",
-    records.Intervention: "intervention",
+    records.Note: "note",
     records.WorkBlockFix: "work block fix",
     records.DeletedWorkBlock: "deleted work block",
     records.Teardown: "teardown record",
 }
+
+
+def find_eval_for_this_account() -> EvalForThisAccount | list[Failure]:
+    """Read local settings and the eval config, and check they agree, as `goodall status` does."""
+    settings_reading = read_local_settings()
+    if isinstance(settings_reading, list):
+        return settings_reading
+    # Checked first so a missing folder is reported as that, not as a
+    # missing eval config inside it. The log directory is not checked:
+    # these records go into the record repo, never the log directory.
+    record_repo_problem = describe_folder_problem(settings_reading.record_repo.path, needs_writing=True)
+    if record_repo_problem is not None:
+        return [record_repo_unusable_failure(settings_reading, record_repo_problem)]
+    return read_eval_for_this_account(settings_reading)
+
+
+def record_repo_unusable_failure(settings: LocalSettings, problem: str) -> Failure:
+    """The failure for a record repo folder that is missing or cannot be written in."""
+    return Failure(
+        kind="record_repo_missing",
+        what_happened=(
+            f"The record repo folder {settings.record_repo.as_written} {problem}."
+            + where_goodall_looked(settings.record_repo)
+            + " Nothing was recorded."
+        ),
+        why="Notes and goodall's other records are kept as files in the record repo, so goodall needs it.",
+        what_to_do_next=(
+            f"If the record repo is somewhere else on this Mac, correct record_repo in {settings.settings_file}. "
+            f"If it is not on this Mac yet, clone it to {settings.record_repo.path}. Then run the command again."
+        ),
+    )
+
+
+def check_record(record: records.Record, eval_for_this_account: EvalForThisAccount) -> list[Failure]:
+    """Check `record` against the records rules and this eval's config, as one failure per problem.
+
+    The records module refuses email addresses and secrets anywhere in a
+    record, and its messages never repeat what they found, so neither do
+    these. Nothing a person writes is refused for any other reason.
+    """
+    eval_config = eval_for_this_account.eval_config
+    contributor_ids = []
+    for contributor in eval_config.contributors:
+        contributor_ids.append(contributor.id)
+    problems = records.validate_record(record, contributor_ids=contributor_ids, workstreams=eval_config.workstreams)
+    record_type_name = RECORD_TYPE_NAMES[type(record)]
+    failures = []
+    for problem in problems:
+        failures.append(record_problem_failure(record_type_name, problem))
+    return failures
+
+
+def record_problem_failure(record_type_name: str, problem: records.RecordProblem) -> Failure:
+    """The failure for one problem the records module found in a record goodall was about to write."""
+    message = problem.message
+    # The records module calls the text a record's "body", a word a
+    # contributor never sees; they wrote "the text", so it is called that.
+    if problem.field == "body" and message.startswith("body"):
+        message = "The text" + message.removeprefix("body")
+    return Failure(
+        kind="record_refused",
+        what_happened=f"Goodall did not record the {record_type_name}. {message}",
+        why=(
+            "Records are meant to be published, so goodall keeps email addresses and secrets out of them, and "
+            "keeps every value in the shape the eval config expects."
+        ),
+        what_to_do_next="Change what the message above names, then run the command again.",
+    )
 
 
 def write_record(runner: Runner, record_repo: Path, record: records.Record) -> RecordWriteOutcome:
@@ -90,7 +163,7 @@ def write_record(runner: Runner, record_repo: Path, record: records.Record) -> R
     if readiness_failure is not None:
         return not_written(path, readiness_failure)
 
-    # Trap: a link anywhere on the way (a `journal` folder that is really a
+    # Trap: a link anywhere on the way (a `notes` folder that is really a
     # link to another folder, say) would carry the record out of the record
     # repo, where it would be neither committed nor safe. So the folder must
     # be exactly where it appears to be: resolving links must change nothing.

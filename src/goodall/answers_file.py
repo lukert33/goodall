@@ -122,7 +122,6 @@ KNOWN_KEYS = {
         "name",
         "description",
         "workstreams",
-        "intervention_categories",
         "activitywatch",
         "construct",
         "scope",
@@ -152,9 +151,6 @@ EXAMPLE_LINES = {
     "new_eval.name": 'name = "goodall-pilot"',
     "new_eval.description": 'description = "Building a product to first recurring revenue with AI agents."',
     "new_eval.workstreams": 'workstreams = ["engineering", "research", "go-to-market"]',
-    "new_eval.intervention_categories": (
-        'intervention_categories = ["policy-mandated", "infrastructure", "agent-limitation", "freely-delegable"]'
-    ),
     "new_eval.activitywatch": "activitywatch = false",
     "new_eval.construct": 'construct = "Which parts of the work can be delegated to AI agents?"',
     "new_eval.scope": '[[new_eval.scope]] followed by repository = "github.com/your-org/goodall-pilot-app"',
@@ -201,7 +197,6 @@ class NewEval:
     name: str
     description: str
     workstreams: list[str]
-    intervention_categories: list[str]
     activitywatch: bool
     scope: list[ScopeEntry]
     construct: str | None
@@ -476,9 +471,6 @@ class AnswersReader:
         if workstreams is not None and records.UNKNOWN_WORKSTREAM in workstreams:
             self.invalid("workstreams", "new_eval", "may not include unknown, which goodall keeps for itself")
             workstreams = None
-        intervention_categories = self.read_name_list(
-            table, "intervention_categories", list(records.DEFAULT_INTERVENTION_CATEGORIES), "new_eval"
-        )
         activitywatch = False
         if "activitywatch" in table:
             if isinstance(table["activitywatch"], bool):
@@ -487,7 +479,7 @@ class AnswersReader:
                 self.invalid("activitywatch", "new_eval", "must be true or false, without quotes")
         construct = self.read_text(table, "new_eval", "construct", required=False)
         scope = self.read_scope(table)
-        if name is None or description is None or workstreams is None or intervention_categories is None:
+        if name is None or description is None or workstreams is None:
             return None
         if scope is None:
             return None
@@ -495,7 +487,6 @@ class AnswersReader:
             name=name,
             description=description,
             workstreams=workstreams,
-            intervention_categories=intervention_categories,
             activitywatch=activitywatch,
             scope=scope,
             construct=construct,

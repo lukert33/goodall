@@ -141,7 +141,7 @@ def analyze(log_directory: Path, tmp_path: Path) -> tuple[dict[str, int], list[d
     """Build the timeline from the log directory, run the layer over it, and return its counts and rows."""
     record_repo = tmp_path / "records"
     record_repo.mkdir(exist_ok=True)
-    built = timeline.build_timeline(log_directory, record_repo, (), STARTED_AT + timedelta(hours=1))
+    built = timeline.build_timeline(log_directory, record_repo, STARTED_AT + timedelta(hours=1))
     assert built.built, built.problems
     output_file = tmp_path / "document_fidelity.sqlite3"
     output_file.unlink(missing_ok=True)

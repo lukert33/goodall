@@ -128,11 +128,10 @@ def test_reading_local_settings_and_eval_config_loads_only_the_standard_library(
     config_directory.mkdir()
     (tmp_path / "records").mkdir()
     (tmp_path / "records" / "eval.toml").write_text(
-        "schema_version = 1\n"
+        "schema_version = 2\n"
         'name = "goodall-pilot"\n'
         'description = "A test eval."\n'
         'workstreams = ["research"]\n'
-        'intervention_categories = ["infrastructure"]\n'
         '[[contributors]]\nid = "ada-lovelace"\ndisplay_name = "Ada Lovelace"\n'
         '[[scope]]\nrepository = "github.com/your-org/goodall-pilot-app"\npaths = ["**"]\n'
     )

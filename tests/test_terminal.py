@@ -340,19 +340,19 @@ def test_a_closing_line_goes_just_above_the_counts_so_the_counts_stay_last() -> 
 def test_commands_to_try_are_shown_one_per_line_and_never_wrapped() -> None:
     standard_error = io.StringIO()
     terminal = Terminal(standard_output=io.StringIO(), standard_error=standard_error)
-    long_command = 'goodall intervene --category agent-limitation --decision modify "What happened, and who decided"'
+    long_command = 'goodall annotate --at "2026-11-16 14:05" "What happened, and who proposed or decided what"'
     failure = Failure(
         kind="example_text_missing",
         what_happened="No text was given.",
         why="Goodall never asks.",
         what_to_do_next="Pass the text.",
-        commands_to_try=(long_command, "pbpaste | goodall intervene"),
+        commands_to_try=(long_command, "pbpaste | goodall annotate"),
     )
 
     terminal.show_failure(failure)
 
-    assert standard_error.getvalue().endswith(f"\n\nTry   {long_command}\n      pbpaste | goodall intervene\n")
-    assert failure.as_json()["commands_to_try"] == [long_command, "pbpaste | goodall intervene"]
+    assert standard_error.getvalue().endswith(f"\n\nTry   {long_command}\n      pbpaste | goodall annotate\n")
+    assert failure.as_json()["commands_to_try"] == [long_command, "pbpaste | goodall annotate"]
 
 
 def test_commands_after_a_success_go_to_standard_output_and_are_never_wrapped() -> None:

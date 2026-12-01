@@ -155,6 +155,10 @@ def test_onboard_with_answers_sets_up_a_new_eval_that_goodall_can_read(tmp_path:
     committed_files = git(record_repo, "ls-files").split()
     assert committed_files == ["CONSTRUCT.md", "eval.toml"]
     assert "Which parts of the work" in (record_repo / "CONSTRUCT.md").read_text()
+    # Version 2 of the eval config: no intervention categories, since notes replaced interventions (ADR 0029).
+    eval_config_text = (record_repo / "eval.toml").read_text()
+    assert "schema_version = 2\n" in eval_config_text
+    assert "intervention_categories" not in eval_config_text
 
     log_directory = tmp_path / "evals" / "goodall-pilot-logs.noindex"
     assert log_directory.is_dir()

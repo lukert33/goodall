@@ -59,8 +59,8 @@ the sections below are what apply to you while building it.
 Each of these is a contract. A change that breaks one needs a new decision
 first.
 
-1. **Goodall holds no instance data.** An eval's config, construct, journal
-   and intervention log live in that eval's record repo; raw logs live in its
+1. **Goodall holds no instance data.** An eval's config, construct and
+   notes live in that eval's record repo; raw logs live in its
    log directory.
 2. **Raw records stay verbatim.** Captured transcripts and collector output
    are copied, kept in their original layout, and left unmodified. Everything
@@ -87,8 +87,8 @@ first.
    with a fake for tests, and goodall makes no network calls of its own,
    except credential-free requests to a local server on the same Mac
    (ADR 0011). All terminal output goes through one UI module. The terminal never asks a
-   question: the setup page is the only place goodall asks a person for
-   answers, and unattended setup reads an answers file. The menu bar icon
+   question: goodall asks a person for answers only on its own pages
+   (ADR 0030), and unattended setup reads an answers file. The menu bar icon
    takes commands and shows state; it asks nothing and holds no logic of its
    own (ADR 0024).
 

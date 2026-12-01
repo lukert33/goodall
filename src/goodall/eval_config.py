@@ -2,9 +2,8 @@
 
 The eval config is the file `eval.toml` at the top of the record repo. It
 holds what is true for every contributor to one eval (ADR 0009): the eval's
-name and description, its workstreams, its intervention categories, the
-roster of contributors, the declared scope, and whether the eval includes
-ActivityWatch (ADR 0016). Local settings say where the record repo is
+name and description, its workstreams, the roster of contributors, the
+declared scope, and whether the eval includes ActivityWatch (ADR 0016). Local settings say where the record repo is
 (goodall.local_settings); this module takes it from there.
 
 Two functions are the way in:
@@ -29,7 +28,7 @@ readers are one design, so a contributor learns to read their failures once.
 
 Rules a reader might otherwise reverse-engineer:
 
-- Names (contributor ids, workstreams, intervention categories) use
+- Names (contributor ids and workstreams) use
   lowercase letters, digits and hyphens, such as `go-to-market`. One spelling
   per name means two contributors' records can be compared without guessing
   whether `Research` and `research` are the same workstream.
@@ -51,7 +50,10 @@ looks like a secret reference from goodall.secrets_manager, so there is one
 rule; that module loads goodall.runner, which the hook path loads anyway.
 
 The file's shape is provisional by the owner's instruction (goodall-xes.8);
-`schema_version` is there so it can change.
+`schema_version` is there so it can change. The eval config is shared and
+published with the record, and goodall cannot rebuild it, so a file in an
+older shape is read in that shape and upgraded in memory, never rewritten
+(ADR 0028): `upgrade_version_1_to_2` is the one step so far.
 """
 
 import difflib
@@ -76,8 +78,10 @@ from goodall.terminal import Failure
 EVAL_CONFIG_FILE_NAME = "eval.toml"
 
 # The newest layout of the eval config this goodall understands. Raise it, and
-# teach the reader the new layout, whenever the keys below change meaning.
-SUPPORTED_SCHEMA_VERSION = 1
+# teach the reader the new layout with a step function, whenever the keys
+# below change. Version 2 dropped `intervention_categories`, when notes
+# replaced interventions (ADR 0029).
+SUPPORTED_SCHEMA_VERSION = 2
 
 # Every top-level key the eval config may contain, in the order goodall
 # reports them. All are required except `activitywatch`.
@@ -86,7 +90,6 @@ KNOWN_KEYS = [
     "name",
     "description",
     "workstreams",
-    "intervention_categories",
     "contributors",
     "scope",
     "activitywatch",
@@ -97,7 +100,7 @@ KNOWN_KEYS = [
 TOP_OF_FILE = "the top of the file"
 
 # Top-level keys whose value is a list of names.
-NAME_LIST_KEYS = ["workstreams", "intervention_categories"]
+NAME_LIST_KEYS = ["workstreams"]
 
 # The keys each [[contributors]] block and each [[scope]] block holds. All
 # are required.
@@ -127,9 +130,6 @@ EXAMPLE_LINES = {
     "name": 'name = "goodall-pilot"',
     "description": 'description = "Building a SaaS product to first recurring revenue with AI."',
     "workstreams": 'workstreams = ["engineering", "research", "go-to-market"]',
-    "intervention_categories": (
-        'intervention_categories = ["policy-mandated", "infrastructure", "agent-limitation", "freely-delegable"]'
-    ),
     "contributors": '[[contributors]] followed by id = "ada-lovelace" and display_name = "Ada Lovelace"',
     "scope": '[[scope]] followed by repository = "github.com/your-org/goodall-pilot-app" and paths = ["**"]',
     "id": 'id = "ada-lovelace"',
@@ -170,7 +170,6 @@ class EvalConfig:
     name: str
     description: str
     workstreams: list[str]
-    intervention_categories: list[str]
     contributors: list[Contributor]
     scope: list[ScopeEntry]
     activitywatch: bool = False
@@ -281,8 +280,12 @@ def check_eval_config_table(config_file: Path, config_table: dict[str, object]) 
         schema_version = schema_version_value
 
     # The privacy checks look at every value in the file, including values
-    # under keys goodall does not know, because the whole file is published.
+    # under keys goodall does not know and keys an older shape had, because
+    # the whole file is published.
     problems.extend(find_private_values(config_file, config_table, TOP_OF_FILE))
+    if schema_version == 1:
+        config_table = upgrade_version_1_to_2(config_table)
+        schema_version = 2
 
     for key in config_table:
         if key not in KNOWN_KEYS:
@@ -312,11 +315,27 @@ def check_eval_config_table(config_file: Path, config_table: dict[str, object]) 
         name=name,
         description=description,
         workstreams=name_lists["workstreams"],
-        intervention_categories=name_lists["intervention_categories"],
         contributors=contributors,
         scope=scope,
         activitywatch=activitywatch,
     )
+
+
+def upgrade_version_1_to_2(config_table: dict[str, object]) -> dict[str, object]:
+    """Return a version 1 eval config's keys as version 2's: the step from version 1 to 2 (ADR 0028).
+
+    Version 2 has no `intervention_categories`: notes replaced interventions,
+    and interventions are found by analysis, not filed under a category
+    (ADR 0029). The key is dropped, whatever it holds, so an eval config
+    written before notes keeps working and is never rewritten. Nothing else
+    changed. `config_table` itself is never changed.
+    """
+    upgraded = {}
+    for key, value in config_table.items():
+        if key != "intervention_categories":
+            upgraded[key] = value
+    upgraded["schema_version"] = 2
+    return upgraded
 
 
 def read_activitywatch(config_file: Path, table: dict[str, object], problems: list[Failure]) -> bool:

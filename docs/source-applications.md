@@ -186,8 +186,10 @@ Left in place, and said so in the output with a next step:
 - **ActivityWatch's copies**, each of which covers the stretch between two
   copies whatever work blocks fell in it, so goodall cannot tell which part
   is this work block's.
-- **Journal entries and interventions** that name the work block: they are
-  the person's own writing.
+- **Notes** that name the work block (and journal entries and
+  interventions written before notes replaced them): they are the person's
+  own writing. A note is never edited: to correct the record, add a new
+  note with `goodall annotate`.
 
 It refuses the active work block (stop it first), and deletes nothing when
 it cannot read everything it needs to tell what belongs to the work block.

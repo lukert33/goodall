@@ -274,11 +274,10 @@ def test_status_json_with_unreadable_settings_file_names_the_problem(
 # The eval config in the agreed shape (goodall-xes.8), with two contributors
 # so the roster holds someone other than this account.
 VALID_EVAL_CONFIG_TEXT = """\
-schema_version = 1
+schema_version = 2
 name = "goodall-pilot"
 description = "Building a SaaS product to first recurring revenue with AI."
 workstreams = ["engineering", "research", "go-to-market"]
-intervention_categories = ["policy-mandated", "infrastructure", "agent-limitation", "freely-delegable"]
 
 [[contributors]]
 id = "ada-lovelace"
@@ -797,6 +796,39 @@ def test_unknown_key_in_eval_config_is_named_with_a_close_match(eval_account: Ev
     assert sorted(failure_kinds()) == ["eval_config_key_missing", "eval_config_key_unknown"]
 
 
+def test_an_eval_config_written_before_notes_still_reads_and_its_intervention_categories_are_ignored(
+    eval_account: EvalAccount,
+) -> None:
+    # Version 1, from before notes replaced interventions (ADR 0029): goodall reads it
+    # as version 2 and never rewrites it (ADR 0028), whatever the categories say.
+    version_1_text = VALID_EVAL_CONFIG_TEXT.replace("schema_version = 2", "schema_version = 1").replace(
+        'workstreams = ["engineering", "research", "go-to-market"]\n',
+        'workstreams = ["engineering", "research", "go-to-market"]\n'
+        'intervention_categories = ["policy-mandated", "Not A Name"]\n',
+    )
+    eval_account.make_valid()
+    eval_account.write_eval_config(version_1_text)
+
+    _, _, standard_error = run_goodall(["status"])
+
+    assert "intervention_categories" not in standard_error
+    assert failure_kinds() == []
+    assert eval_account.eval_config_file.read_text() == version_1_text
+
+
+def test_intervention_categories_in_a_version_2_eval_config_is_an_unknown_key(eval_account: EvalAccount) -> None:
+    break_eval_config(
+        eval_account,
+        'workstreams = ["engineering", "research", "go-to-market"]\n',
+        'workstreams = ["engineering", "research", "go-to-market"]\nintervention_categories = ["infrastructure"]\n',
+    )
+
+    _, _, standard_error = run_goodall(["status"])
+
+    assert "intervention_categories" in standard_error
+    assert failure_kinds() == ["eval_config_key_unknown"]
+
+
 def test_unknown_key_in_a_contributor_block_is_named(eval_account: EvalAccount) -> None:
     break_eval_config(eval_account, 'display_name = "Grace Hopper"', 'display_name = "Grace Hopper"\nteam = "x"')
 
@@ -807,11 +839,11 @@ def test_unknown_key_in_a_contributor_block_is_named(eval_account: EvalAccount) 
 
 
 def test_newer_eval_config_schema_says_to_upgrade_goodall_and_nothing_else(eval_account: EvalAccount) -> None:
-    break_eval_config(eval_account, "schema_version = 1", 'schema_version = 2\nadded_later = "yes"')
+    break_eval_config(eval_account, "schema_version = 2", 'schema_version = 3\nadded_later = "yes"')
 
     _, _, standard_error = run_goodall(["status"])
 
-    assert "schema_version 2" in standard_error
+    assert "schema_version 3" in standard_error
     assert "upgrade goodall" in standard_error.lower()
     assert failure_kinds() == ["eval_config_schema_too_new"]
 
@@ -821,7 +853,7 @@ def test_newer_eval_config_schema_says_to_upgrade_goodall_and_nothing_else(eval_
     [
         ('name = "goodall-pilot"\n', ""),
         ('description = "Building a SaaS product to first recurring revenue with AI."\n', ""),
-        ("schema_version = 1\n", ""),
+        ("schema_version = 2\n", ""),
     ],
 )
 def test_missing_eval_config_key_is_named(eval_account: EvalAccount, replace_from: str, replace_to: str) -> None:
@@ -837,7 +869,6 @@ def test_missing_eval_config_key_is_named(eval_account: EvalAccount, replace_fro
         ('workstreams = ["engineering", "research", "go-to-market"]', "workstreams = []"),
         ('workstreams = ["engineering", "research", "go-to-market"]', 'workstreams = "research"'),
         ('"go-to-market"]', '"Go To Market"]'),
-        ('"freely-delegable"]', '"freely delegable"]'),
         ('display_name = "Grace Hopper"', 'display_name = ""'),
         ('paths = ["**"]', "paths = []"),
         ('id = "grace-hopper"', 'id = "Grace_Hopper"'),
@@ -1080,10 +1111,10 @@ def test_secret_reference_in_eval_config_is_rejected_without_being_echoed(
 @pytest.mark.parametrize(
     "replace_from, replace_to",
     [
-        ("schema_version = 1", "schema_version = = 1"),
+        ("schema_version = 2", "schema_version = = 2"),
         ('name = "goodall-pilot"\n', ""),
         ("workstreams =", "workstreem ="),
-        ("schema_version = 1", "schema_version = 99"),
+        ("schema_version = 2", "schema_version = 99"),
         ('id = "grace-hopper"', 'id = "ada-lovelace"'),
         ('"github.com/your-org/goodall-pilot-app"', '"~/code/app"'),
         ('paths = ["**"]', 'paths = ["/"]'),
@@ -1281,7 +1312,7 @@ def test_an_eval_config_without_activitywatch_is_read_as_not_including_it(eval_a
 def test_an_eval_config_saying_whether_it_includes_activitywatch_is_valid(
     eval_account: EvalAccount, activitywatch_line: str
 ) -> None:
-    break_eval_config(eval_account, "schema_version = 1\n", f"schema_version = 1\n{activitywatch_line}\n")
+    break_eval_config(eval_account, "schema_version = 2\n", f"schema_version = 2\n{activitywatch_line}\n")
     assert failure_kinds() == []
 
 
@@ -1289,7 +1320,7 @@ def test_an_eval_config_saying_whether_it_includes_activitywatch_is_valid(
 def test_activitywatch_in_the_eval_config_must_be_true_or_false(
     eval_account: EvalAccount, activitywatch_line: str
 ) -> None:
-    break_eval_config(eval_account, "schema_version = 1\n", f"schema_version = 1\n{activitywatch_line}\n")
+    break_eval_config(eval_account, "schema_version = 2\n", f"schema_version = 2\n{activitywatch_line}\n")
 
     _, _, standard_error = run_goodall(["status"])
 
@@ -1309,7 +1340,7 @@ def test_activitywatch_settings_missing_do_not_stop_status_even_when_the_eval_in
 ) -> None:
     # Commands keep working, so a contributor can still record agent work;
     # goodall doctor is where the missing settings fail (ADR 0016).
-    break_eval_config(eval_account, "schema_version = 1\n", "schema_version = 1\nactivitywatch = true\n")
+    break_eval_config(eval_account, "schema_version = 2\n", "schema_version = 2\nactivitywatch = true\n")
     assert failure_kinds() == []
 
 

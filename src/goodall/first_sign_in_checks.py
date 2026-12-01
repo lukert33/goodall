@@ -263,7 +263,7 @@ def paths_entry_differs_failure(paths_entry: Path) -> Failure:
         ),
         why=(
             "macOS adds each folder listed in /etc/paths.d to every account's PATH. Without this line, goodall "
-            "journal and goodall intervene are 'command not found' in the eval account."
+            "annotate is 'command not found' in the eval account."
         ),
         what_to_do_next=(
             "From an administrator account, run the administrator install again (goodall onboard --answers with the "

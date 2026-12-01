@@ -333,8 +333,7 @@ def show_result(terminal: Terminal, result: ExportResult, as_json: bool) -> None
         [
             ("Claude Code transcripts", str(result.transcripts["claude_code"])),
             ("Work blocks", str(result.records["work_blocks"])),
-            ("Journal entries", str(result.records["journal_entries"])),
-            ("Interventions", str(result.records["interventions"])),
+            ("Notes", str(result.records["notes"])),
             ("Events goodall added", describe_events(result.events_added)),
         ]
     )

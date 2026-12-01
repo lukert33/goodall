@@ -9,8 +9,6 @@ import pytest
 from goodall import timeline_entries
 from goodall.timeline_entries import RawRecordPointer, TimelineEntry, entry_problems
 
-INTERVENTION_CATEGORIES = ("infrastructure",)
-
 A_GOOD_ENTRY = TimelineEntry(
     started_at=datetime(2026, 11, 16, 9, 35, tzinfo=UTC),
     duration_seconds=None,
@@ -27,7 +25,7 @@ A_GOOD_ENTRY = TimelineEntry(
 
 
 def test_an_entry_whose_every_value_is_on_its_list_has_no_problems() -> None:
-    assert entry_problems(A_GOOD_ENTRY, INTERVENTION_CATEGORIES) == []
+    assert entry_problems(A_GOOD_ENTRY) == []
 
 
 @pytest.mark.parametrize(
@@ -42,7 +40,6 @@ def test_an_entry_whose_every_value_is_on_its_list_has_no_problems() -> None:
         "tool",
         "application",
         "category",
-        "intervention_category",
         "outcome",
     ],
 )
@@ -53,15 +50,15 @@ def test_text_that_is_not_on_a_columns_list_is_a_problem_that_names_the_column_a
     values[column] = "SYNTHETIC words a person wrote"
     entry = TimelineEntry(**values)
 
-    assert entry_problems(entry, INTERVENTION_CATEGORIES) == [f"{column} is not on its list"]
+    assert entry_problems(entry) == [f"{column} is not on its list"]
 
 
-def test_an_intervention_category_is_checked_against_the_eval_configs_own_list() -> None:
-    entry = dataclasses.replace(A_GOOD_ENTRY, intervention_category="infrastructure")
-    other_evals_entry = dataclasses.replace(A_GOOD_ENTRY, intervention_category="policy-mandated")
-
-    assert entry_problems(entry, INTERVENTION_CATEGORIES) == []
-    assert entry_problems(other_evals_entry, INTERVENTION_CATEGORIES) == ["intervention_category is not on its list"]
+def test_a_decision_from_an_intervention_is_no_longer_an_outcome_and_kinds_from_before_notes_are_gone() -> None:
+    # Notes replaced journal entries and interventions (ADR 0029): a note holds no decision, and is kind `note`.
+    assert entry_problems(dataclasses.replace(A_GOOD_ENTRY, outcome="modify")) == ["outcome is not on its list"]
+    assert entry_problems(dataclasses.replace(A_GOOD_ENTRY, kind="journal_entry")) == ["kind is not on its list"]
+    assert entry_problems(dataclasses.replace(A_GOOD_ENTRY, kind="intervention")) == ["kind is not on its list"]
+    assert entry_problems(dataclasses.replace(A_GOOD_ENTRY, kind="note")) == []
 
 
 def test_a_time_without_a_zone_a_missing_kind_and_a_pointer_that_leaves_its_folder_are_problems() -> None:
@@ -70,32 +67,26 @@ def test_a_time_without_a_zone_a_missing_kind_and_a_pointer_that_leaves_its_fold
     absolute = RawRecordPointer("log_directory", PurePosixPath("/Users/ada/elsewhere.jsonl"))
     kept_elsewhere = RawRecordPointer("home_folder", PurePosixPath("elsewhere.jsonl"))
 
-    assert entry_problems(no_zone, INTERVENTION_CATEGORIES) == ["started_at has no time zone"]
+    assert entry_problems(no_zone) == ["started_at has no time zone"]
     for raw_record in [leaves_its_folder, absolute]:
         entry = dataclasses.replace(A_GOOD_ENTRY, raw_record=raw_record)
-        assert entry_problems(entry, INTERVENTION_CATEGORIES) == ["raw_record.path does not stay inside its folder"]
-    assert entry_problems(dataclasses.replace(A_GOOD_ENTRY, raw_record=kept_elsewhere), INTERVENTION_CATEGORIES) == [
+        assert entry_problems(entry) == ["raw_record.path does not stay inside its folder"]
+    assert entry_problems(dataclasses.replace(A_GOOD_ENTRY, raw_record=kept_elsewhere)) == [
         "raw_record.kept_in is not on its list"
     ]
-    assert entry_problems(dataclasses.replace(A_GOOD_ENTRY, duration_seconds=-1.0), INTERVENTION_CATEGORIES) == [
-        "duration_seconds is negative"
-    ]
+    assert entry_problems(dataclasses.replace(A_GOOD_ENTRY, duration_seconds=-1.0)) == ["duration_seconds is negative"]
 
 
 def test_a_negative_position_or_content_block_is_a_problem() -> None:
-    assert entry_problems(dataclasses.replace(A_GOOD_ENTRY, position=-1), INTERVENTION_CATEGORIES) == [
-        "position is negative"
-    ]
-    assert entry_problems(dataclasses.replace(A_GOOD_ENTRY, content_block=-1), INTERVENTION_CATEGORIES) == [
-        "content_block is negative"
-    ]
+    assert entry_problems(dataclasses.replace(A_GOOD_ENTRY, position=-1)) == ["position is negative"]
+    assert entry_problems(dataclasses.replace(A_GOOD_ENTRY, content_block=-1)) == ["content_block is negative"]
 
 
 @pytest.mark.parametrize("duration_seconds", [1e12, float("inf"), float("nan")])
 def test_a_duration_that_cannot_be_added_to_the_start_is_a_problem_not_an_error(duration_seconds: float) -> None:
     entry = dataclasses.replace(A_GOOD_ENTRY, duration_seconds=duration_seconds)
 
-    assert entry_problems(entry, INTERVENTION_CATEGORIES) == ["duration_seconds cannot be added to started_at"]
+    assert entry_problems(entry) == ["duration_seconds cannot be added to started_at"]
 
 
 def test_a_time_that_cannot_be_written_in_utc_is_a_problem_not_an_error() -> None:
@@ -103,7 +94,7 @@ def test_a_time_that_cannot_be_written_in_utc_is_a_problem_not_an_error() -> Non
     ahead_of_utc = timezone(timedelta(hours=14))
     entry = dataclasses.replace(A_GOOD_ENTRY, started_at=datetime(1, 1, 1, tzinfo=ahead_of_utc))
 
-    assert entry_problems(entry, INTERVENTION_CATEGORIES) == ["started_at cannot be written as a time in UTC"]
+    assert entry_problems(entry) == ["started_at cannot be written as a time in UTC"]
 
 
 def test_a_tool_goodall_lists_keeps_its_name_an_mcp_tool_and_any_other_do_not() -> None:

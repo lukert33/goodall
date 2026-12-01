@@ -136,6 +136,9 @@ from goodall.eval_config import (
     main_workstream_unknown_failure,
     read_eval_config,
 )
+from goodall.eval_config import (
+    SUPPORTED_SCHEMA_VERSION as EVAL_CONFIG_SCHEMA_VERSION,
+)
 from goodall.hook import KNOWN_EVENTS
 from goodall.local_settings import (
     LocalSettings,
@@ -779,11 +782,10 @@ def plan_workstream_additions(
 def eval_config_document(answers: Answers, new_eval: NewEval) -> TomlDocument:
     """The eval.toml a new eval starts with: these answers, and this contributor as the whole roster."""
     top_level: dict[str, TomlValue] = {
-        "schema_version": 1,
+        "schema_version": EVAL_CONFIG_SCHEMA_VERSION,
         "name": new_eval.name,
         "description": new_eval.description,
         "workstreams": new_eval.workstreams,
-        "intervention_categories": new_eval.intervention_categories,
         "activitywatch": new_eval.activitywatch,
     }
     display_name = answers.display_name or answers.contributor_id

@@ -23,7 +23,7 @@ Decisions a reader would otherwise reverse-engineer:
   environment, and the Python it runs on, in one place that is easy to
   check and to remove. The first-run script, the menu bar icon's
   LaunchAgent and the Claude Code hooks all name its full path, but a
-  person typing `goodall journal` in Terminal needs it on their PATH too:
+  person typing `goodall annotate` in Terminal needs it on their PATH too:
   see the next point. Goodall cannot install itself there; an
   administrator runs the command in docs/administrator-install.md.
 - The folder holding goodall's command is put on every account's PATH by a

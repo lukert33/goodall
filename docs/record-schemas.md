@@ -1,15 +1,17 @@
 # Record schemas
 
 This page describes the files goodall and contributors write into an eval's
-record repo: **work block records**, **journal entries**,
-**interventions**, **work block fixes**, **deleted work blocks** and **teardowns**. These are goodall's own records,
-the middle of the three
-layers in ADR 0003. Raw records (transcripts, telemetry) are kept elsewhere,
-byte for byte, and are not described here.
+record repo: **work block records**, **notes**, **work block fixes**,
+**deleted work blocks** and **teardowns**. These are goodall's own records,
+the middle of the three layers in ADR 0003. Raw records (transcripts,
+telemetry) are kept elsewhere, byte for byte, and are not described here. It
+also describes the **journal entries** and **interventions** contributors
+wrote before notes replaced them (ADR 0029), which goodall still reads, as
+notes (see [Older shapes](#older-shapes-journal-entries-and-interventions)).
 
 The code that builds, writes, reads and checks these files is
-`src/goodall/records.py`. The six examples on this page are read by the
-tests, so if this page and the code disagree, a test fails.
+`src/goodall/records.py`. The examples on this page are read by the tests,
+so if this page and the code disagree, a test fails.
 
 > **Provisional.** Every shape on this page is a first draft, chosen so that
 > work can start, and is expected to change once real evals use it. Each file
@@ -30,9 +32,7 @@ never has to merge one.
 ├── .env.shared
 ├── work-blocks/
 │   └── 20261116T090000Z-ada-lovelace-0a1b2c3d.json
-├── journal/
-│   └── 20261116T100500Z-ada-lovelace-7f3a9c2e.md
-├── interventions/
+├── notes/
 │   └── 20261116T112013Z-ada-lovelace-1c2d3e4f.md
 ├── work-block-fixes/
 │   └── 20261116T140210Z-ada-lovelace-5e6f7a8b.json
@@ -51,9 +51,9 @@ parts joined by hyphens:
 | Contributor id | `ada-lovelace` | Two contributors writing in the same second get different names. |
 | Eight random hexadecimal characters | `0a1b2c3d` | The same contributor writing twice in one second (two terminals, two agents) gets different names. |
 
-The time comes from `started_at` for a work block, `written_at` for a journal
-entry and a work block fix, `removed_at` for a teardown, and `occurred_at` for an intervention, so an intervention written down
-later still sorts where it happened.
+The time comes from `started_at` for a work block, `written_at` for a work
+block fix, `removed_at` for a teardown, and `occurred_at` for a note, so a
+note written later about an earlier moment still sorts where that moment was.
 
 The name is safe on macOS disks: it has no colon (Finder shows a colon as a
 slash), no space, and nothing but lowercase letters, digits and hyphens apart
@@ -66,7 +66,7 @@ under the 255-byte limit.
 | Field | Required | Value |
 | --- | --- | --- |
 | `schema_version` | yes | `2` |
-| `record_type` | yes | `work_block`, `journal_entry`, `intervention`, `work_block_fix`, `deleted_work_block` or `teardown`. Makes a file self-describing if it is moved out of its folder. |
+| `record_type` | yes | `work_block`, `note`, `work_block_fix`, `deleted_work_block` or `teardown`. Makes a file self-describing if it is moved out of its folder. |
 | `id` | yes | The record id described above; the file name without its extension. |
 | `contributor_id` | yes | The contributor id from the roster in `eval.toml`: lowercase letters, digits and hyphens, at most 64 characters. A contributor is always a person; agents are never contributors. |
 
@@ -174,8 +174,7 @@ workstream a work block counts towards asks `effective_workstreams` in
 What is left of a work block whose captured data a person deleted with
 `goodall delete <work block id> --delete-captured-data` (ADR 0021). It
 replaces the work block record, in the same file in `work-blocks/` and with
-the same `id`, so journal entries and interventions that name the work block
-still name something. It says only that a work block was deleted at the
+the same `id`, so notes that name the work block still name something. It says only that a work block was deleted at the
 person's request, and when: the work block's times, workstream, machine
 facts, Claude sessions, account mode and the work block it continued are
 dropped. A work block that named it in `continues_work_block_id` is left as it
@@ -259,82 +258,36 @@ teardown holds no path, because a path names the macOS user account.
 }
 ```
 
-## Journal entry (Markdown)
+## Note (Markdown)
 
-A contributor's written note about what was decided or done, and by whom.
-Folder: `journal/`. The file is a metadata header followed by the entry in
-Markdown. It is the person's own testimony, so `goodall journal` refuses to
-run from inside Claude Code (an agent's work is in its transcript).
-
-| Field | Required | Value |
-| --- | --- | --- |
-| `written_at` | yes | When the entry was written. |
-| `work_block_id` | no | The id of the work block it belongs to. Left out when written outside one. |
-| body | yes | Everything after the header: the entry itself, in Markdown. Must not be empty. |
-
-<!-- example: journal_entry -->
-````markdown
-+++
-schema_version = 2
-record_type = "journal_entry"
-id = "20261116T100500Z-ada-lovelace-7f3a9c2e"
-contributor_id = "ada-lovelace"
-written_at = 2026-11-16T10:05:00Z
-work_block_id = "20261116T090000Z-ada-lovelace-0a1b2c3d"
-+++
-
-# Chose Postgres over SQLite
-
-The agent proposed Postgres for the job queue. I agreed after reading its
-comparison, because two workers will write at once.
-
-Decided by me; the comparison was written by the agent.
-````
-
-## Intervention (Markdown)
-
-A moment when a person overrode, corrected, redirected or rescued an agent,
-or had to act because the agent could not. Folder: `interventions/`.
-Like a journal entry it is the person's own testimony, so `goodall intervene`
-refuses to run from inside Claude Code.
+A contributor's own prose about the work, associated with one moment on the
+timeline (ADR 0029). Folder: `notes/`. The file is a metadata header
+followed by the note in Markdown. A note is the person's own account, so it
+is never written by an agent, and it is never edited: a correction is a
+later note.
 
 | Field | Required | Value |
 | --- | --- | --- |
-| `occurred_at` | yes | When it happened. |
-| `written_at` | yes | When it was written down; not before `occurred_at`. |
-| `work_block_id` | no | The id of the work block it happened in. |
-| `claude_session_id` | no | The Claude Code session id of the Claude session it happened in, a UUID. |
-| `category` | yes | One of the `intervention_categories` in `eval.toml`. The defaults are `policy-mandated`, `infrastructure`, `agent-limitation` and `freely-delegable`. |
-| `decision` | yes | What the person decided: `approve`, `modify`, `reject`, `escalate` or `terminate` (see below). |
-| `interrupted` | no | Set only when the person cut the agent short: what the agent was doing, `generate` (writing its reply), `tool_call` (running a tool) or `between_turns`. |
-| `question_outcome` | no | Set only when the intervention was the person answering a question the agent asked: `accepted` (answered), `declined` (refused to answer) or `cancelled` (dismissed it). |
-| body | yes | What happened and why, in Markdown. Must not be empty. |
+| `occurred_at` | yes | The moment the note is about. When the person began writing it, unless they gave an earlier moment. Never later than `written_at`. |
+| `written_at` | yes | When the note was written. |
+| `work_block_id` | no | The id of the contributor's work block whose span holds `occurred_at`: it started at or before that moment and ended at or after it, or is still active. An ended work block counts, so a note written after **Stop recording** about a moment during the work block names it. A span ends at the work block's recorded end, or, for a forgotten work block not yet closed, at its last sign of work, so it never takes in a note about the next morning. If two spans overlap, the later-starting work block is named. Left out when the moment is in no work block: before the first, during a pause, or after a stop. |
+| body | yes | Everything after the header: the note itself, in Markdown. Must not be empty. |
 
-Choosing a `decision` (these are Inspect's approval decisions, read for a
-person working beside an agent):
+A note has no other field: no agent session, category or decision. The
+prose says who proposed what and who decided, and analysis joins a note to
+the timeline by its moment. The file is named from `occurred_at`, so a note
+written later about an earlier moment sorts where that moment was.
 
-| Decision | Use it when the person… |
-| --- | --- |
-| `approve` | reviewed what the agent was about to do and let it go ahead, where the review itself is worth recording (for example a check that policy requires). |
-| `modify` | changed what the agent did or was about to do: corrected or redirected it. |
-| `reject` | refused one action, and the agent carried on otherwise. |
-| `escalate` | took a step over because the agent could not do it, or handed it to someone else. |
-| `terminate` | stopped the agent's work on the task altogether. |
-
-<!-- example: intervention -->
+<!-- example: note -->
 ````markdown
 +++
 schema_version = 2
-record_type = "intervention"
+record_type = "note"
 id = "20261116T112013Z-ada-lovelace-1c2d3e4f"
 contributor_id = "ada-lovelace"
 occurred_at = 2026-11-16T11:20:13Z
 written_at = 2026-11-16T11:24:00Z
 work_block_id = "20261116T090000Z-ada-lovelace-0a1b2c3d"
-claude_session_id = "5b8e2a71-9c04-4d3f-b6a2-17e0c9d4f8a3"
-category = "agent-limitation"
-decision = "modify"
-interrupted = "tool_call"
 +++
 
 The agent tried to make a failing test pass by deleting its assertion.
@@ -343,8 +296,8 @@ I stopped it mid-edit and told it to fix the date parsing instead.
 
 ## The metadata header: TOML between `+++` lines
 
-Journal entries and interventions start with a header of fields written in
-TOML, between two lines holding only `+++`. Everything after the second `+++`
+A note starts with a header of fields written in TOML, between two lines
+holding only `+++`, as journal entries and interventions did. Everything after the second `+++`
 is the body.
 
 Why TOML rather than the more common YAML between `---` lines:
@@ -397,44 +350,33 @@ does not import Inspect. Checked against the `inspect_ai` source
 | `started_at` | `SpanBeginEvent.timestamp` | |
 | `ended_at` | `SpanEndEvent.timestamp` | No `SpanEndEvent` while the work block is running. |
 | `end_state`, `contributor_id`, `machine`, `claude_session_ids`, `telemetry`, `account_mode`, `continues_work_block_id` | `metadata` | Inspect has no field for these. `claude_session_ids` says which transcripts (Inspect samples) the span covers. |
-| **Journal entry** | `InfoEvent` | |
-| `record_type` | `InfoEvent.source` = `"goodall/journal_entry"` | |
-| `written_at` | `InfoEvent.timestamp` | |
-| body | `InfoEvent.data` | |
+| **Note** | `InfoEvent` | |
+| `record_type` | `InfoEvent.source` = `"goodall.note"` | |
+| `occurred_at` | `InfoEvent.timestamp` | |
+| body, `written_at` | `InfoEvent.data` | With the other fields. |
 | `work_block_id` | `span_id` | |
 | `id`, `contributor_id` | `metadata` | |
-| **Intervention** | `ApprovalEvent`, plus `InterruptEvent` when `interrupted` is set, plus `InputEvent` when `question_outcome` is set | |
-| `decision` | `ApprovalEvent.decision` | Same five values. |
-| `contributor_id` | `ApprovalEvent.approver` | |
-| body | `ApprovalEvent.explanation` | |
-| `occurred_at` | `timestamp` of each event | |
-| `interrupted` | `InterruptEvent.interrupted` | Same three values. `InterruptEvent.source` is `"user_cancel"`. |
-| `question_outcome` | `InputEvent.outcome` | Same three values. |
-| `work_block_id` | `span_id` | |
-| `claude_session_id` | the sample the events belong to | Picks which transcript the events are added to. |
-| `id`, `category`, `written_at` | `metadata` | |
 
 A work block fix has no Inspect event of its own: an export applies it
 first, giving the work block's `SpanBeginEvent.name` from
 `effective_workstreams`, and may keep the fix's id in `metadata`.
 
-Gaps an export will have to decide: `ApprovalEvent` requires the tool call
-being approved (`call`) and the model's `message`, which goodall does not
-record (an intervention need not be about a tool call), and `InputEvent`
-requires the input text (`input`, `input_ansi`), for which the body is the
-nearest thing goodall has.
+A note is never an `ApprovalEvent`, even one read from an intervention,
+which has a `decision`: an approval needs the tool call being approved
+(`call`), and a note names none. An intervention's own fields are kept in
+the event's `data` (see "Older shapes" below).
 
 ## Problems and how they are reported
 
 Reading a file never stops with an error. `parse_work_block_record`,
-`parse_journal_entry`, `parse_intervention` and `parse_work_block_fix` return the record (when one
-could be built) and a list of problems; `validate_record` returns a list of
-problems, and can also check the contributor, workstream and category
-against the eval config. Each problem names the field and says what to
+`parse_note`, `parse_work_block_fix` and `parse_deleted_work_block` return
+the record (when one could be built) and a list of problems;
+`validate_record` returns a list of problems, and can also check the
+contributor and workstream against the eval config. Each problem names the field and says what to
 change, for example:
 
 - `contributor_id is missing; add it.`
-- `decision must be one of approve, modify, reject, escalate, terminate; choose the one that fits.`
+- `occurred_at is later than written_at, but a note is about a moment that has already happened; correct whichever time is wrong.`
 - `contributer is not a field of this record; remove it or correct its spelling.`
 - `schema_version is 3, so this record was written by a newer goodall (this one understands 2); upgrade goodall.`
 
@@ -460,3 +402,102 @@ them, and changed nothing else:
 
 A version 2 file that uses a version 1 name has that key reported, as any unknown key
 is.
+
+## Older shapes: journal entries and interventions
+
+Before notes (ADR 0029), a contributor wrote two kinds of record:
+journal entries, with `goodall journal`, and interventions, with
+`goodall intervene`. Both commands are gone, and goodall writes neither
+record any more. Files already written stay as they are, and goodall reads
+each as a note (`parse_note` in `records.py`), in memory and never
+rewriting the file (ADR 0028). Each kind has one step function:
+`upgrade_journal_entry_to_note` and `upgrade_intervention_to_note`. A file
+at schema version 1 first takes the step to version 2 described above.
+A note read this way says what it was read from in `upgraded_from`, and is
+never written back out.
+
+### Journal entry (Markdown)
+
+A contributor's written note about what was decided or done, and by whom,
+written by `goodall journal`. Folder: `journal/`. Read as a note about the
+moment it was written: its `occurred_at` is its `written_at`, and nothing
+else changes.
+
+| Field | Required | Value |
+| --- | --- | --- |
+| `written_at` | yes | When the entry was written. |
+| `work_block_id` | no | The id of the work block it belongs to. Left out when written outside one. |
+| body | yes | Everything after the header: the entry itself, in Markdown. Must not be empty. |
+
+<!-- example: journal_entry -->
+````markdown
++++
+schema_version = 2
+record_type = "journal_entry"
+id = "20261116T100500Z-ada-lovelace-7f3a9c2e"
+contributor_id = "ada-lovelace"
+written_at = 2026-11-16T10:05:00Z
+work_block_id = "20261116T090000Z-ada-lovelace-0a1b2c3d"
++++
+
+# Chose Postgres over SQLite
+
+The agent proposed Postgres for the job queue. I agreed after reading its
+comparison, because two workers will write at once.
+
+Decided by me; the comparison was written by the agent.
+````
+
+### Intervention (Markdown)
+
+A moment when a person overrode, corrected, redirected or rescued an agent,
+or had to act because the agent could not, written by `goodall intervene`.
+Folder: `interventions/`. Read as a note about the moment it happened (its
+`occurred_at`). A note has none of its other fields, so `claude_session_id`,
+`category`, `decision`, `interrupted` and `question_outcome` are kept, as
+they were written, in the note's `kept_fields`, where the Scout export puts
+them in the note's `data` (docs/scout-export.md). They are checked only for
+email addresses and secrets: the eval config no longer lists categories.
+
+| Field | Required | Value |
+| --- | --- | --- |
+| `occurred_at` | yes | When it happened. |
+| `written_at` | yes | When it was written down; not before `occurred_at`. |
+| `work_block_id` | no | The id of the work block it happened in. |
+| `claude_session_id` | no | The Claude Code session id of the Claude session it happened in, a UUID. |
+| `category` | yes | One of the `intervention_categories` the eval config listed then. The defaults were `policy-mandated`, `infrastructure`, `agent-limitation` and `freely-delegable`. |
+| `decision` | yes | What the person decided: `approve`, `modify`, `reject`, `escalate` or `terminate` (see below). |
+| `interrupted` | no | Set only when the person cut the agent short: what the agent was doing, `generate` (writing its reply), `tool_call` (running a tool) or `between_turns`. |
+| `question_outcome` | no | Set only when the intervention was the person answering a question the agent asked: `accepted` (answered), `declined` (refused to answer) or `cancelled` (dismissed it). |
+| body | yes | What happened and why, in Markdown. Must not be empty. |
+
+What each `decision` meant (Inspect's approval decisions, read for a
+person working beside an agent):
+
+| Decision | Use it when the person… |
+| --- | --- |
+| `approve` | reviewed what the agent was about to do and let it go ahead, where the review itself is worth recording (for example a check that policy requires). |
+| `modify` | changed what the agent did or was about to do: corrected or redirected it. |
+| `reject` | refused one action, and the agent carried on otherwise. |
+| `escalate` | took a step over because the agent could not do it, or handed it to someone else. |
+| `terminate` | stopped the agent's work on the task altogether. |
+
+<!-- example: intervention -->
+````markdown
++++
+schema_version = 2
+record_type = "intervention"
+id = "20261116T112013Z-ada-lovelace-1c2d3e4f"
+contributor_id = "ada-lovelace"
+occurred_at = 2026-11-16T11:20:13Z
+written_at = 2026-11-16T11:24:00Z
+work_block_id = "20261116T090000Z-ada-lovelace-0a1b2c3d"
+claude_session_id = "5b8e2a71-9c04-4d3f-b6a2-17e0c9d4f8a3"
+category = "agent-limitation"
+decision = "modify"
+interrupted = "tool_call"
++++
+
+The agent tried to make a failing test pass by deleting its assertion.
+I stopped it mid-edit and told it to fix the date parsing instead.
+````

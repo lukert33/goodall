@@ -25,8 +25,8 @@ What the command does, in order:
    log directory, say to run `goodall status` first, which writes it; when
    it is a deleted work block (`goodall delete`), say that it was deleted.
 4. Build the fix, check it, and write it through goodall.record_repo, as
-   journal entries are written: exit 0 once committed, and 1 when it was
-   not committed.
+   notes are written: exit 0 once committed, and 1 when it was not
+   committed.
 
 Decisions a reader would otherwise reverse-engineer, all PROVISIONAL and
 flagged for the project owner:
@@ -51,9 +51,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from goodall import exit_codes, records, work_blocks
-from goodall.entries import check_record, find_eval_for_this_account
 from goodall.eval_config import EvalForThisAccount
-from goodall.record_repo import write_record
+from goodall.record_repo import check_record, find_eval_for_this_account, write_record
 from goodall.runner import Runner
 from goodall.terminal import Failure, Terminal
 from goodall.work_block_commands import Clock, describe_moment

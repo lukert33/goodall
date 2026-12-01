@@ -168,11 +168,10 @@ def run_goodall(arguments: list[str], runner: FakeRunner | None = None) -> tuple
 
 
 VALID_EVAL_CONFIG_TEXT = """\
-schema_version = 1
+schema_version = 2
 name = "goodall-pilot"
 description = "Building a SaaS product to first recurring revenue with AI."
 workstreams = ["engineering", "research", "go-to-market"]
-intervention_categories = ["policy-mandated", "infrastructure", "agent-limitation", "freely-delegable"]
 
 [[contributors]]
 id = "ada-lovelace"
@@ -2235,7 +2234,7 @@ REPORTED_SETUPS = {
     "record repo missing": ("settings", "~/evals/goodall-pilot-records", "~/evals/not-cloned-yet"),
     "log directory missing": ("settings", "LOG_DIRECTORY", "/Volumes/NotPluggedIn/goodall"),
     "settings too new": ("settings", "schema_version = 1", "schema_version = 99"),
-    "eval config too new": ("eval_config", "schema_version = 1", "schema_version = 99"),
+    "eval config too new": ("eval_config", "schema_version = 2", "schema_version = 99"),
     "raw value in the env file": ("env", "end", "ANTHROPIC_API_KEY_GTM=not-a-reference\n"),
     "secret name in the shared env file": ("shared_env", "end", "OPENAI_API_KEY=x\n"),
     "token in the shared env file": ("shared_env", "end", f"SOME_SETTING={PASTED_BASE64_TOKEN}\n"),
@@ -2739,7 +2738,7 @@ def test_no_value_from_claude_code_s_settings_is_ever_shown(healthy_account: Eva
 # (goodall-ayy.6); this one reads the two files only. The identifier is
 # synthetic.
 EVAL_CONFIG_WITH_ACTIVITYWATCH_TEXT = VALID_EVAL_CONFIG_TEXT.replace(
-    "schema_version = 1\n", "schema_version = 1\nactivitywatch = true\n"
+    "schema_version = 2\n", "schema_version = 2\nactivitywatch = true\n"
 )
 ACTIVITYWATCH_PORT_LINE = "activitywatch_port = 5610\n"
 ACTIVITYWATCH_DEVICE_ID_LINE = 'activitywatch_device_id = "8d3f2c1e-4b5a-4c6d-9e7f-0a1b2c3d4e5f"\n'

@@ -3,8 +3,9 @@
 Called by `cli.main`. It shows what happened in one ended work block, the
 last one unless a work block's id is given: what the person did in each
 application, what they asked the agent, which tools the agent used and how
-they ended, and the journal entries and interventions written, each on one
-line at its time of day.
+they ended, and the notes written, each on one line at its time of day.
+Below the rows it says how to correct the record: a note is never edited,
+and a correction is a new note (ADR 0029).
 
 What it shows is only what the timeline holds (goodall.timeline_entries):
 times, durations and words from fixed lists. No prompt, reply, window
@@ -51,6 +52,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from goodall import exit_codes, records, timeline
+from goodall.annotate_command import CORRECTING_THE_RECORD
 from goodall.terminal import Failure, Terminal
 from goodall.timeline_entries import KIND_ENTRY, KIND_UNFAMILIAR_ENTRY, TimelineEntry, TimelineWorkBlock
 from goodall.work_block_commands import (
@@ -231,6 +233,7 @@ def show_work_block(
     if not request.show_pointers:
         closing.append("Add --pointers to see where each entry is in a raw record.")
     terminal.show_paragraph(" ".join(closing))
+    terminal.show_paragraph(CORRECTING_THE_RECORD)
 
 
 def describe_what(entry: TimelineEntry) -> str:
@@ -238,7 +241,7 @@ def describe_what(entry: TimelineEntry) -> str:
     words = [entry.kind]
     if entry.kind in BOOKKEEPING_KINDS and entry.line_type is not None:
         words.append(entry.line_type)
-    for value in [entry.tool, entry.application, entry.intervention_category, entry.outcome]:
+    for value in [entry.tool, entry.application, entry.outcome]:
         if value is not None:
             words.append(value)
     if entry.in_subagent:
@@ -306,7 +309,6 @@ def entry_as_json(entry: TimelineEntry) -> dict[str, object]:
         "tool": entry.tool,
         "application": entry.application,
         "category": entry.category,
-        "intervention_category": entry.intervention_category,
         "outcome": entry.outcome,
         "in_subagent": entry.in_subagent,
         "raw_record": {

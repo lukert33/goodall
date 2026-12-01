@@ -930,7 +930,6 @@ def build_timeline(eval_reading: EvalForThisAccount, now: datetime) -> timeline.
     return timeline.build_timeline(
         eval_reading.local_settings.log_directory.path,
         eval_reading.local_settings.record_repo.path,
-        tuple(eval_reading.eval_config.intervention_categories),
         now,
     )
 
@@ -1198,7 +1197,7 @@ def find_write(writes: list[UnrecordedWrite], work_block_id: str) -> UnrecordedW
     return None
 
 
-# Said once a work block's record is committed, as journal entries say it.
+# Said once a work block's record is committed, as notes say it.
 RECORD_COMMITTED = "Its record is committed in the record repo on this Mac."
 
 

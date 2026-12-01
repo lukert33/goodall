@@ -84,7 +84,7 @@ class Failure:
     sentences, which may be reworded.
 
     `commands_to_try` holds whole commands a person can copy and run, such
-    as `pbpaste | goodall journal`. They are shown one per line and never
+    as `pbpaste | goodall annotate`. They are shown one per line and never
     wrapped, because a command split across two lines no longer runs when
     pasted. Most failures have none.
     """
@@ -343,7 +343,7 @@ class Terminal:
         """Return what was piped to standard input, or None when nothing can be piped.
 
         This is not a question: it reads text that was sent with the command
-        (`pbpaste | goodall journal`), never what a person types in answer to
+        (`pbpaste | goodall annotate`), never what a person types in answer to
         a prompt. So when standard input is a terminal, which means a person
         at the keyboard and nothing piped, it returns None at once instead of
         waiting for them to type.

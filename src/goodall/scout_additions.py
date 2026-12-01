@@ -3,8 +3,8 @@
 `goodall export scout` builds an Inspect Scout database in two halves. Scout's
 own `claude_code` importer turns the copied Claude Code transcripts into Scout
 transcripts (goodall.scout_database). This module gathers the other half:
-goodall's own records from the record repo (work blocks, journal entries,
-interventions), the human actions and actor labels goodall derives from the
+goodall's own records from the record repo (work blocks and notes), the
+human actions and actor labels goodall derives from the
 same transcripts, and the prompts the prompt gate refused, which Scout's
 importer drops. It describes each addition in Inspect's words (an approval
 event, an info event, transcript metadata) but only as plain Python values.
@@ -19,8 +19,8 @@ Design decisions a reader would otherwise reverse-engineer:
 
 - Approvals and refusals of a tool call become approval events; the call
   itself is filled in later from Scout's own tool event with the same id.
-  Journal entries and interventions have no tool call, so they are info
-  events, never approval events (owner decision 2026-11-17, Q11).
+  A note has no tool call, so it is an info event, never an approval
+  event (owner decision 2026-11-17, Q11).
 - An answer to the agent's question tool becomes an input event and an
   interruption an interrupt event, because those are Inspect's events for
   exactly those moments. Every other kind of human action is an info event
@@ -31,12 +31,14 @@ Design decisions a reader would otherwise reverse-engineer:
   importer does not keep which transcript line an event came from, so a
   label could not be attached without guessing.
 - goodall's records also get transcripts of their own: one per work block
-  (`goodall-work-block-<id>`), holding the work block, its journal entries
-  and its interventions, and one (`goodall-outside-work-blocks`) for records
-  with no recorded work block and for prompts refused while no work block
-  was active. A journal entry belongs to a work block, not to any one
-  Claude session, so it would otherwise have nowhere to go. An intervention
-  that names a Claude session is also added to that session's transcript.
+  (`goodall-work-block-<id>`), holding the work block and its notes, and
+  one (`goodall-outside-work-blocks`) for notes with no recorded work block
+  and for prompts refused while no work block was active. A note is tied to
+  a moment, not to any one Claude session (ADR 0029), so it would otherwise
+  have nowhere to go. A journal entry or intervention written before notes
+  existed is read as a note (records.parse_note) and exported as one; an
+  intervention's category, decision and Claude session stay in the note's
+  `kept_fields`, in its data.
 - Event ids are made from where the thing was found, never at random, so
   exporting again gives the same ids: the database is derived data and
   must be regenerable (ADR 0003).
@@ -46,7 +48,7 @@ Design decisions a reader would otherwise reverse-engineer:
 """
 
 import hashlib
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, fields, is_dataclass
 from datetime import UTC, datetime
 from pathlib import Path, PurePath
@@ -73,7 +75,7 @@ from goodall.terminal import Failure
 # Raise this whenever the mapping below changes (which record becomes which
 # event, or which metadata key means what), so a database says which mapping
 # made it.
-EXPORT_RULES_VERSION = "2"
+EXPORT_RULES_VERSION = "3"
 
 # The transcript that holds goodall's records with no recorded work block.
 OUTSIDE_WORK_BLOCKS_TRANSCRIPT_ID = "goodall-outside-work-blocks"
@@ -127,16 +129,12 @@ class ClaudeSessionAdditions:
     """What goodall adds to the Scout transcript of one Claude session.
 
     `human_action_events` come from the session's own transcript files.
-    `intervention_events` are copies of interventions that name the session;
-    each one is also in its work block's transcript, or in the one for records
-    outside work blocks, so a session Scout made no transcript of loses none.
     `work_blocks` are the ids of the work blocks whose records list the session.
     """
 
     session_id: str
     metadata: dict[str, Any]
     human_action_events: list[AddedEvent]
-    intervention_events: list[AddedEvent]
     work_blocks: list[str]
 
 
@@ -177,12 +175,13 @@ def gather_additions(record_repo: Path, log_directory: Path, eval_name: str) -> 
     warnings: list[Failure] = []
     work_blocks = read_records(record_repo, records.WORK_BLOCKS_FOLDER, "*.json", records.parse_work_block_record)
     fixes = read_records(record_repo, records.WORK_BLOCK_FIXES_FOLDER, "*.json", records.parse_work_block_fix)
-    journal_entries = read_records(record_repo, records.JOURNAL_FOLDER, "*.md", records.parse_journal_entry)
-    interventions = read_records(record_repo, records.INTERVENTIONS_FOLDER, "*.md", records.parse_intervention)
+    notes: list[records.Note] = []
+    for folder_name in records.NOTE_FOLDERS:
+        notes_in_folder = read_records(record_repo, folder_name, "*.md", records.parse_note)
+        notes.extend(notes_in_folder.records)
+        warnings.extend(notes_in_folder.warnings)
     warnings.extend(work_blocks.warnings)
     warnings.extend(fixes.warnings)
-    warnings.extend(journal_entries.warnings)
-    warnings.extend(interventions.warnings)
     workstreams = records.effective_workstreams(work_blocks.records, fixes.records)
     versions = rules_versions()
 
@@ -202,7 +201,6 @@ def gather_additions(record_repo: Path, log_directory: Path, eval_name: str) -> 
             eval_name,
             sessions_work_blocks,
             workstreams,
-            interventions.records,
             versions,
         )
 
@@ -211,34 +209,19 @@ def gather_additions(record_repo: Path, log_directory: Path, eval_name: str) -> 
         work_block_ids.add(work_block.id)
     work_block_transcripts = []
     for work_block in sorted(work_blocks.records, key=lambda record: (record.started_at, record.id)):
-        block_journal_entries = []
-        for journal_entry in journal_entries.records:
-            if journal_entry.work_block_id == work_block.id:
-                block_journal_entries.append(journal_entry)
-        block_interventions = []
-        for intervention in interventions.records:
-            if intervention.work_block_id == work_block.id:
-                block_interventions.append(intervention)
+        block_notes = []
+        for note in notes:
+            if note.work_block_id == work_block.id:
+                block_notes.append(note)
         work_block_transcripts.append(
-            work_block_transcript(
-                work_block,
-                workstreams[work_block.id],
-                block_journal_entries,
-                block_interventions,
-                eval_name,
-                versions,
-            )
+            work_block_transcript(work_block, workstreams[work_block.id], block_notes, eval_name, versions)
         )
 
-    outside_journal_entries = []
-    for journal_entry in journal_entries.records:
-        if journal_entry.work_block_id not in work_block_ids:
-            outside_journal_entries.append(journal_entry)
-    outside_interventions = []
-    for intervention in interventions.records:
-        if intervention.work_block_id not in work_block_ids:
-            outside_interventions.append(intervention)
-    outside = outside_work_blocks_transcript(outside_journal_entries, outside_interventions, eval_name, versions)
+    outside_notes = []
+    for note in notes:
+        if note.work_block_id not in work_block_ids:
+            outside_notes.append(note)
+    outside = outside_work_blocks_transcript(outside_notes, eval_name, versions)
 
     return ScoutAdditions(
         claude_sessions=claude_sessions,
@@ -246,8 +229,7 @@ def gather_additions(record_repo: Path, log_directory: Path, eval_name: str) -> 
         outside_work_blocks=outside,
         record_counts={
             "work_blocks": len(work_blocks.records),
-            "journal_entries": len(journal_entries.records),
-            "interventions": len(interventions.records),
+            "notes": len(notes),
         },
         rules_versions=versions,
         warnings=warnings,
@@ -348,7 +330,6 @@ def session_additions(
     eval_name: str,
     work_blocks: list[records.WorkBlockRecord],
     workstreams: dict[str, str],
-    interventions: list[records.Intervention],
     versions: dict[str, str],
 ) -> ClaudeSessionAdditions:
     """Gather what goodall adds to one Claude session's Scout transcript.
@@ -382,14 +363,6 @@ def session_additions(
     for label in labeled.labels:
         entries_by_label[label.actor_label] += 1
 
-    session_interventions = []
-    for intervention in interventions:
-        if intervention.claude_session_id == session_id:
-            session_interventions.append(intervention)
-    intervention_events = []
-    for intervention in session_interventions:
-        intervention_events.append(event_for_intervention(intervention))
-
     work_block_ids = []
     session_workstreams: list[str] = []
     contributor_ids: list[str] = []
@@ -404,7 +377,6 @@ def session_additions(
         "goodall_claude_session_id": session_id,
     }
     metadata.update(work_block_metadata(work_block_ids, session_workstreams, contributor_ids))
-    metadata.update(intervention_metadata(session_interventions))
     metadata.update(
         {
             "goodall_human_entries": entries_by_label["human"],
@@ -422,7 +394,6 @@ def session_additions(
         session_id=session_id,
         metadata=metadata,
         human_action_events=human_action_events,
-        intervention_events=intervention_events,
         work_blocks=work_block_ids,
     )
 
@@ -444,20 +415,6 @@ def work_block_metadata(
         "goodall_workstreams": workstreams,
         "goodall_contributor_id": only_value(contributor_ids),
         "goodall_contributor_ids": contributor_ids,
-    }
-
-
-def intervention_metadata(interventions: Sequence[records.Intervention]) -> dict[str, Any]:
-    """The metadata for filtering by intervention: how many, and which categories and decisions, each once."""
-    categories: list[str] = []
-    decisions: list[str] = []
-    for intervention in interventions:
-        add_once(categories, intervention.category)
-        add_once(decisions, intervention.decision)
-    return {
-        "goodall_interventions": len(interventions),
-        "goodall_intervention_categories": sorted(categories),
-        "goodall_intervention_decisions": sorted(decisions),
     }
 
 
@@ -601,39 +558,24 @@ def event_for_work_block(work_block: records.WorkBlockRecord, workstream: str) -
     )
 
 
-def event_for_journal_entry(journal_entry: records.JournalEntry) -> AddedEvent:
-    """Describe a journal entry as an info event at the time it was written. A person wrote it."""
-    return AddedEvent(
-        event_type="info",
-        uuid=stable_id("record", journal_entry.id),
-        timestamp=journal_entry.written_at,
-        fields={"source": "goodall.journal_entry", "data": plain_fields(journal_entry)},
-        metadata={
-            "goodall_actor_label": "human",
-            "goodall_record_type": records.JOURNAL_ENTRY_RECORD_TYPE,
-            "goodall_record_id": journal_entry.id,
-        },
-    )
+def event_for_note(note: records.Note) -> AddedEvent:
+    """Describe a note as an info event at the moment it is about. A person wrote it.
 
-
-def event_for_intervention(intervention: records.Intervention) -> AddedEvent:
-    """Describe an intervention as an info event at the time it happened. A person wrote it.
-
-    Not an approval event, although an intervention has a `decision`: an
-    approval event needs the tool call that was decided, and a hand-logged
-    intervention names none.
+    Not an approval event, even for a note read from an intervention, which
+    has a `decision`: an approval event needs the tool call that was
+    decided, and a note names none. `goodall_upgraded_from` says which kind
+    of older file a note was read from, or is None for a note written as one.
     """
     return AddedEvent(
         event_type="info",
-        uuid=stable_id("record", intervention.id),
-        timestamp=intervention.occurred_at,
-        fields={"source": "goodall.intervention", "data": plain_fields(intervention)},
+        uuid=stable_id("record", note.id),
+        timestamp=note.occurred_at,
+        fields={"source": "goodall.note", "data": plain_fields(note)},
         metadata={
             "goodall_actor_label": "human",
-            "goodall_record_type": records.INTERVENTION_RECORD_TYPE,
-            "goodall_record_id": intervention.id,
-            "goodall_intervention_category": intervention.category,
-            "goodall_decision": intervention.decision,
+            "goodall_record_type": records.NOTE_RECORD_TYPE,
+            "goodall_record_id": note.id,
+            "goodall_upgraded_from": note.upgraded_from,
         },
     )
 
@@ -641,31 +583,27 @@ def event_for_intervention(intervention: records.Intervention) -> AddedEvent:
 def work_block_transcript(
     work_block: records.WorkBlockRecord,
     workstream: str,
-    journal_entries: list[records.JournalEntry],
-    interventions: list[records.Intervention],
+    notes: list[records.Note],
     eval_name: str,
     versions: dict[str, str],
 ) -> GoodallTranscript:
     """Build the transcript of one work block's own records, in time order."""
     events = [event_for_work_block(work_block, workstream)]
-    for journal_entry in journal_entries:
-        events.append(event_for_journal_entry(journal_entry))
-    for intervention in interventions:
-        events.append(event_for_intervention(intervention))
+    for note in notes:
+        events.append(event_for_note(note))
     metadata: dict[str, Any] = {
         "goodall_eval": eval_name,
         "goodall_transcript_kind": "work_block",
         "goodall_claude_session_id": None,
     }
     metadata.update(work_block_metadata([work_block.id], [workstream], [work_block.contributor_id]))
-    metadata.update(intervention_metadata(interventions))
     metadata.update(
         {
             "goodall_started_at": format_timestamp(work_block.started_at),
             "goodall_ended_at": format_timestamp(work_block.ended_at),
             "goodall_end_state": work_block.end_state,
             "goodall_claude_session_ids": list(work_block.claude_session_ids),
-            "goodall_journal_entries": len(journal_entries),
+            "goodall_notes": len(notes),
         }
     )
     metadata.update(version_metadata(versions))
@@ -678,36 +616,27 @@ def work_block_transcript(
 
 
 def outside_work_blocks_transcript(
-    journal_entries: list[records.JournalEntry],
-    interventions: list[records.Intervention],
-    eval_name: str,
-    versions: dict[str, str],
+    notes: list[records.Note], eval_name: str, versions: dict[str, str]
 ) -> GoodallTranscript:
-    """Build the transcript for records with no recorded work block.
+    """Build the transcript for notes with no recorded work block.
 
-    That is a journal entry or intervention written with no work block, or
-    naming one whose record is not in the record repo yet (a work block still
+    That is a note about a moment when no work block was active, or naming
+    one whose record is not in the record repo yet (a work block still
     running). goodall.scout_database adds prompts refused while no work block
     was active, from Claude sessions Scout made no transcript of.
     """
     events = []
-    for journal_entry in journal_entries:
-        events.append(event_for_journal_entry(journal_entry))
-    for intervention in interventions:
-        events.append(event_for_intervention(intervention))
     contributor_ids: list[str] = []
-    for journal_entry in journal_entries:
-        add_once(contributor_ids, journal_entry.contributor_id)
-    for intervention in interventions:
-        add_once(contributor_ids, intervention.contributor_id)
+    for note in notes:
+        events.append(event_for_note(note))
+        add_once(contributor_ids, note.contributor_id)
     metadata: dict[str, Any] = {
         "goodall_eval": eval_name,
         "goodall_transcript_kind": "outside_work_blocks",
         "goodall_claude_session_id": None,
     }
     metadata.update(work_block_metadata([], [], contributor_ids))
-    metadata.update(intervention_metadata(interventions))
-    metadata["goodall_journal_entries"] = len(journal_entries)
+    metadata["goodall_notes"] = len(notes)
     metadata.update(version_metadata(versions))
     return GoodallTranscript(
         transcript_id=OUTSIDE_WORK_BLOCKS_TRANSCRIPT_ID,

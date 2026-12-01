@@ -146,20 +146,18 @@ def test_a_work_block_fix_decides_the_workstream_the_export_shows(tmp_path: Path
 
 def test_an_unreadable_record_is_left_out_with_a_warning_naming_the_file(tmp_path: Path) -> None:
     record_repo = tmp_path / "records"
-    (record_repo / "journal").mkdir(parents=True)
-    (record_repo / "journal" / "20261116T093000Z-ada-lovelace-7f3a9c2e.md").write_text("not a journal entry\n")
-    write_record(
-        record_repo,
-        records.build_journal_entry("ada-lovelace", datetime(2026, 11, 16, 10, tzinfo=UTC), "A readable entry."),
-    )
+    (record_repo / "notes").mkdir(parents=True)
+    (record_repo / "notes" / "20261116T093000Z-ada-lovelace-7f3a9c2e.md").write_text("not a note\n")
+    ten = datetime(2026, 11, 16, 10, tzinfo=UTC)
+    write_record(record_repo, records.build_note("ada-lovelace", ten, ten, "A readable note."))
 
     additions = gather_additions(record_repo, tmp_path / "logs", "goodall-pilot")
 
-    assert additions.record_counts["journal_entries"] == 1
+    assert additions.record_counts["notes"] == 1
     [warning] = additions.warnings
     assert warning.kind == "record_unreadable"
-    assert "journal/20261116T093000Z-ada-lovelace-7f3a9c2e.md" in warning.what_happened
-    assert "not a journal entry" not in warning.what_happened
+    assert "notes/20261116T093000Z-ada-lovelace-7f3a9c2e.md" in warning.what_happened
+    assert "not a note" not in warning.what_happened
     assert len(additions.outside_work_blocks.events) == 1
 
 
@@ -275,12 +273,17 @@ def test_records_an_older_goodall_wrote_are_exported_under_todays_names_and_left
     assert session_metadata["goodall_work_block_ids"] == [work_block_id]
     assert session_metadata["goodall_contributor_id"] == "ada-lovelace"
     assert session_metadata["goodall_contributor_ids"] == ["ada-lovelace"]
-    assert session_metadata["goodall_interventions"] == 1
-    assert session_metadata["goodall_export_rules_version"] == "2"
+    assert session_metadata["goodall_export_rules_version"] == "3"
     assert session_metadata["goodall_workstream"] == "engineering"
     [transcript] = additions.work_block_transcripts
     assert transcript.metadata["goodall_claude_session_ids"] == [SESSION]
-    assert transcript.metadata["goodall_journal_entries"] == 1
+    # The intervention and the journal entry are read as notes (ADR 0029).
+    assert transcript.metadata["goodall_notes"] == 2
+    note_sources = []
+    for event in transcript.events[1:]:
+        note_sources.append((event.fields["source"], event.metadata["goodall_upgraded_from"]))
+    assert note_sources == [("goodall.note", "intervention"), ("goodall.note", "journal_entry")]
+    assert transcript.events[1].fields["data"]["kept_fields"]["decision"] == "modify"
     assert transcript.events[0].fields["data"]["contributor_id"] == "ada-lovelace"
     assert transcript.events[0].fields["data"]["claude_session_ids"] == [SESSION]
     for path, text in version_1_files.items():
