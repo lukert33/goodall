@@ -148,7 +148,8 @@ def test_a_helper_that_cannot_be_started_is_a_warning_naming_why(
 
 
 @pytest.mark.parametrize(
-    "failure_kind", [*notifications.NOTE_REFUSAL_REASONS, "record_commit_failed", "eval_config_unreadable"]
+    "failure_kind",
+    [*notifications.NOTE_REFUSAL_REASONS, "note_file_unreadable", "record_commit_failed", "eval_config_unreadable"],
 )
 def test_a_note_not_saved_says_why_and_what_to_do_without_saying_eval(failure_kind: str) -> None:
     notification = notifications.note_not_saved(failure_kind)
@@ -158,7 +159,8 @@ def test_a_note_not_saved_says_why_and_what_to_do_without_saying_eval(failure_ki
         assert notification.body.startswith(notifications.NOTE_REFUSAL_REASONS[failure_kind])
         assert "press Save note again" in notification.body
     else:
-        assert "goodall annotate" in notification.body
+        assert notifications.MENU_BAR_ICON_LOG in notification.body
+        assert "goodall annotate --page" in notification.body
     assert "eval" not in (notification.title + notification.body).lower()
 
 

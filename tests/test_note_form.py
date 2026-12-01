@@ -450,3 +450,46 @@ def test_a_refusal_the_form_can_fix_says_to_fix_it_on_the_form_not_to_run_the_co
     assert "secret" in errors
     assert "press Save note again" in errors
     assert "run the command again" not in errors
+
+
+# ---------------------------------------------------------------------------
+# A note goodall could not write for a reason the form cannot fix
+# ---------------------------------------------------------------------------
+# The owner's decision on lukert33/goodall#119: every failure that leaves the
+# note unwritten shows "Note not saved", saying why in a few words and what
+# to do next. These end the command with exit 1, since editing the note
+# would not help, and point at where the full message is.
+
+
+def test_a_record_repo_goodall_cannot_commit_in_shows_note_not_saved_and_ends(record_repo: Path) -> None:
+    def save_after_git_loses_its_identity(document: dict[str, Any]) -> tuple[str, str]:
+        git(record_repo, "config", "--unset", "user.name")
+        git(record_repo, "config", "--unset", "user.email")
+        return "goodall-note.toml", note_file_text(document["one_time_code"], "2026-12-01T14:05:37Z", NOTE_TEXT)
+
+    run = run_goodall(["annotate", "--page"], PersonAtTheBrowser(save_after_git_loses_its_identity))
+
+    assert run.exit_code == exit_codes.ERROR
+    assert note_files(record_repo) == []
+    assert list(downloads_folder().iterdir()) == []
+    [(title, body)] = run.notifications
+    assert title == "Note not saved"
+    assert "record repo" in body
+    assert "~/Library/Logs/goodall/menu-bar-icon.log" in body
+    assert "goodall annotate --page" in body
+    assert "eval" not in (title + body).lower()
+
+
+def test_a_file_goodall_cannot_read_as_a_note_shows_note_not_saved_and_ends(record_repo: Path) -> None:
+    def save_a_layout_goodall_does_not_read(document: dict[str, Any]) -> tuple[str, str]:
+        text = note_file_text(document["one_time_code"], "2026-12-01T14:05:37Z", NOTE_TEXT)
+        return "goodall-note.toml", text.replace("schema_version = 1", "schema_version = 7")
+
+    run = run_goodall(["annotate", "--page"], PersonAtTheBrowser(save_a_layout_goodall_does_not_read))
+
+    assert run.exit_code == exit_codes.ERROR
+    assert note_files(record_repo) == []
+    [(title, body)] = run.notifications
+    assert title == "Note not saved"
+    assert "could not read" in body
+    assert "~/Library/Logs/goodall/menu-bar-icon.log" in body
