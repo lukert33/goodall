@@ -1,16 +1,31 @@
-# Setting up an eval account by hand
+# Setting up an eval account
 
-This checklist is how to set up an eval account for the first eval on a real
-Mac. **Parts 4 and 5 can now be done for you** by `goodall onboard`, which
-asks its questions on a setup page in your browser
-([setup-page.md](setup-page.md)), or by `goodall onboard --answers <file>`,
-from an answers file you write ([answers-file.md](answers-file.md)).
-Everything else here is still by hand. It was
-written on 2026-11-26 from
-goodall's code and documents, and **has not yet been followed from start to
-finish on a real Mac**. On 2026-11-27 Parts 4 and 6 were rehearsed in a
-scratch home folder, which added the git identity, PATH and Claude Code
-steps to Part 2. Steps marked **Not yet confirmed** are the ones most
+This checklist sets up an eval account on a real Mac and checks, along the
+way, every part of goodall that can be checked there. It uses goodall's own
+automation for every step goodall can do, so that the setup is also a test
+of that automation:
+
+- the **administrator install** creates the eval account and stages its
+  first sign-in setup ([administrator-install.md](administrator-install.md));
+- the **first sign-in setup** writes the record repo, the log directory,
+  local settings and the Claude Code and Antigravity hooks, and starts
+  recording;
+- the **menu bar icon** starts, pauses and stops work blocks, and opens
+  Settings ([menu-bar-icon.md](menu-bar-icon.md)).
+
+**When an automated step fails, stop there.** Do not do the same thing by
+hand instead. Note what you did, what you saw and the time, keep any log the
+step names, and we fix it before you go on.
+
+A step is done by hand only when goodall cannot do it yet or should not do
+it. Each one says which: a step goodall cannot do yet names the Beads issue
+that would automate it, and a step goodall should not do says why, usually
+to keep a security boundary. [What stays by hand, and why](#what-stays-by-hand-and-why)
+lists them all.
+
+This checklist was rewritten on 2026-12-01 to lean on automation, and **has
+not yet been followed from start to finish on a real Mac**. Nor has the
+administrator install. Steps marked **Not yet confirmed** are the ones most
 likely to be wrong; please note what really happened beside each.
 
 Words used here are defined in [GLOSSARY.md](../GLOSSARY.md). An **eval
@@ -26,9 +41,10 @@ Two rules while you work:
 
 ## Before you start: removing an earlier install
 
-Skip this on a Mac that has never had goodall or ActivityWatch. To start
-again from nothing, do these in this order. Nothing here touches your
-Claude, Antigravity or Codex sign-ins.
+Skip this on a Mac that has never had goodall or ActivityWatch. By hand,
+because `goodall teardown` is not built yet (goodall-ayy.4). To start again
+from nothing, do these in this order. Nothing here touches your Claude,
+Antigravity or Codex sign-ins.
 
 - [ ] **Keep or delete the old records first.** An old eval's record repo
       and log directory are its records; goodall never deletes them. Move
@@ -38,7 +54,9 @@ Claude, Antigravity or Codex sign-ins.
       - Remove goodall's hooks from `~/.claude/settings.json`: delete each
         entry whose command runs `goodall hook`. Until they are gone, Claude
         Code refuses every prompt in that account.
-      - Remove goodall and its local settings:
+      - Remove the entry named `goodall` from
+        `~/.gemini/config/hooks.json`, if that file is there.
+      - Remove a goodall installed in that account, and its local settings:
 
         ```
         uv tool uninstall goodall
@@ -58,7 +76,15 @@ Claude, Antigravity or Codex sign-ins.
 - [ ] **From an administrator account:** move `/Applications/ActivityWatch.app`
       and `/Applications/goodall.app` (the menu bar icon) to the Trash. In
       System Settings, Privacy & Security, Accessibility, select
-      ActivityWatch and remove it with the minus button.
+      ActivityWatch and remove it with the minus button. If the
+      administrator install was run before, remove what it installed and
+      staged:
+
+      ```
+      sudo rm -rf /usr/local/goodall '/Library/Application Support/goodall'
+      sudo rm -f /Library/LaunchAgents/io.github.lukert33.goodall.first-run.plist /Library/LaunchAgents/io.github.lukert33.goodall.menu-bar-icon.plist /etc/paths.d/goodall
+      ```
+
 - [ ] **An old eval account** can be deleted in System Settings, Users &
       Groups, which also deletes its home folder. A fresh account is
       cleaner than reusing one: ActivityWatch's first copy into a new eval
@@ -67,110 +93,128 @@ Claude, Antigravity or Codex sign-ins.
 
 ## Part 1: From an administrator macOS user account
 
-An eval account cannot install software for the whole Mac, so these come
-first.
+An eval account cannot install software for the whole Mac, and goodall
+installs nothing for you (ADR 0022), so the installs come first, by hand.
+Then goodall creates the eval account.
 
-**Or let goodall create the eval account.** The administrator install
-([administrator-install.md](administrator-install.md)) installs nothing
-for you, but after the installs below, and goodall itself in
-`/usr/local/goodall`, it creates the eval account and stages its first
-sign-in setup, which then does Parts 4 and 5 by itself. **Not yet
-confirmed** on a real Mac.
-
-- [ ] Create the eval account: System Settings, Users & Groups, Add User,
-      with the account type **Standard**.
-- [ ] Install, for every account on the Mac: `git`, ActivityWatch, and
-      `uv` (0.13.4 or newer).
-- [ ] Install the source applications the eval will use: the Claude desktop
-      app, Antigravity, and the Codex desktop app (it installs as
-      `ChatGPT.app`). Claude Code for the terminal is different: its
-      installer puts it in one account's home folder, so it is installed in
-      Part 2, inside the eval account.
-- [ ] Install 1Password and its `op` command only if the eval will use
-      secrets. An eval with no secrets does not need them.
-- [ ] Build goodall's menu bar icon and put it in `/Applications`, where
-      every account can run it and only an administrator can change it.
-      Building needs Apple's Command Line Tools (`xcode-select --install`
-      if `xcode-select -p` prints nothing):
+- [ ] Install, for every account on the Mac: `git`, `uv` (0.13.4 or newer)
+      and, if the eval includes ActivityWatch, ActivityWatch. Install the
+      source applications the eval will use: the Claude desktop app,
+      Antigravity, the Codex desktop app (it installs as `ChatGPT.app`).
+      Install 1Password and its `op` command only if the eval will use
+      secrets. *By hand, on purpose:* installing for every account needs an
+      administrator, and goodall never installs other software.
+- [ ] If ActivityWatch also runs in another macOS user account on this Mac,
+      quit it there until Part 3's step 3 is done, then start it again on
+      its usual port, 5600. Part 3 says why.
+- [ ] Install goodall where every account can run it and only root can
+      change it, so that neither the eval account nor an agent working in it
+      can change what records it ([administrator-install.md](administrator-install.md),
+      section 1). *By hand until goodall-ayy.17:*
 
       ```
       git clone https://github.com/lukert33/goodall.git ~/goodall-source
+      sudo env UV_TOOL_DIR=/usr/local/goodall/tools UV_TOOL_BIN_DIR=/usr/local/goodall/bin \
+        UV_PYTHON_INSTALL_DIR=/usr/local/goodall/python \
+        "$(command -v uv)" tool install --managed-python ~/goodall-source
+      ```
+
+- [ ] Put it on every account's PATH. *By hand until goodall-ayy.16:*
+
+      ```
+      echo /usr/local/goodall/bin | sudo tee /etc/paths.d/goodall
+      ```
+
+      Open a new Terminal window. `command -v goodall` should print
+      `/usr/local/goodall/bin/goodall`.
+- [ ] Build goodall's menu bar icon and put it in `/Applications`, where
+      every account can run it and only an administrator can change it.
+      Building needs Apple's Command Line Tools (`xcode-select --install`
+      if `xcode-select -p` prints nothing). *By hand until goodall-ayy.17:*
+
+      ```
       ~/goodall-source/menu-bar-icon/build.sh
       cp -R ~/goodall-source/menu-bar-icon/build/goodall.app /Applications/
       ```
 
-      Nothing starts it at sign-in yet. Part 6 starts it by hand, and
-      `goodall start` brings it back if it is not running
-      ([menu-bar-icon.md](menu-bar-icon.md)).
-- [ ] If ActivityWatch also runs in another macOS user account on this Mac,
-      quit it there until Part 3's step 3 is done, then start it again on
-      its usual port, 5600. Part 3 says why, and checks that the eval
-      account's copy keeps clear of it.
+- [ ] Run `goodall onboard`. It opens the setup page in your browser
+      ([setup-page.md](setup-page.md)). Choose an eval account and a new
+      eval, answer **Create it for me** with the new account's short name,
+      and fill in the rest: the eval's name, workstreams, construct, and
+      whether it includes ActivityWatch. Press **Finish setup**. Goodall
+      shows every change and command, then runs them with `sudo`, so macOS
+      asks for your password and the new account's; goodall never sees
+      either. **Not yet confirmed.** Tick items 1 to 6 and 16 of the hand
+      test in [administrator-install.md](administrator-install.md) as you
+      go.
+- [ ] Run `goodall doctor` in this administrator account. Under **First
+      sign-in**, every check should pass: goodall, the staged files and both
+      LaunchAgents are owned by root and no other account can change them.
+- [ ] Sign out of the administrator account. Leaving it signed in also
+      works, but its own ActivityWatch then keeps running.
 
-## Part 2: In the eval account, install and sign in
+## Part 2: The first sign-in to the eval account
 
-Sign in to the Mac as the eval account for everything from here on.
+Sign in to the Mac as the eval account for everything from here on. Goodall
+sets the account up by itself (administrator-install.md, section 3).
 
-- [ ] Run `command -v uv`. It should print a path. If `uv` was installed with
-      Homebrew from the administrator account, every account finds it,
-      because Homebrew adds its folder to every account's PATH. If nothing is
-      printed, install uv inside this account with its own installer.
-- [ ] Install goodall:
+- [ ] After macOS's own setup screens, expect, without doing anything:
+      - the sign-in log, `~/Library/Logs/goodall/sign-in.log`, opening in
+        TextEdit, saying first sign-in setup is done;
+      - goodall's binoculars in the menu bar, orange: a work block started
+        on your main workstream because you signed in;
+      - a notification saying so, under goodall's name. macOS may first ask
+        whether goodall may send notifications: allow it.
+      - if the eval includes ActivityWatch, a second notification, "ActivityWatch
+        is not recording". That is expected until Part 3 gives it its own
+        port.
 
-      ```
-      git clone https://github.com/lukert33/goodall.git
-      uv tool install ./goodall
-      ```
-
-- [ ] uv puts the `goodall` command in `~/.local/bin`, which a new account's
-      PATH does not include, and says so in a warning. Run this once, then
-      close Terminal and open a new window:
-
-      ```
-      uv tool update-shell
-      ```
-
-- [ ] Run `command -v goodall` and keep the full path it prints. Part 5
-      needs it.
-- [ ] Optionally, tell git who you are in this account. Goodall commits
-      every record to the record repo under this name and email. If you
-      skip this, `goodall onboard` gives the record repo it makes an
-      identity of its own: your display name and a placeholder address
-      that reaches nobody ([answers-file.md](answers-file.md), "The record
-      repo's git identity"). The commits stay on this Mac (ADR 0023).
-
-      ```
-      git config --global user.name "Ada Lovelace"
-      git config --global user.email "ada@example.org"
-      ```
-
+      Tick items 7 to 13 of the administrator install's hand test. If setup
+      failed, the log says why and what to do; stop there.
+- [ ] Choose **Stop recording** from the menu bar icon. This first work
+      block holds only setup. The binoculars' lenses go empty.
+- [ ] Open Terminal. `command -v goodall` should print
+      `/usr/local/goodall/bin/goodall`, and `goodall status` should say no
+      work block is active.
 - [ ] Install Claude Code for the terminal in this account, with the
-      installer from Claude Code's own documentation:
+      installer from Claude Code's own documentation, then open a new
+      Terminal window and run `claude --version`. *By hand, on purpose:*
+      goodall makes no network calls of its own (ADR 0011), so it does not
+      download other software. Its installer puts it in this account's home
+      folder, so a copy installed in another account is not on this PATH.
 
       ```
       curl -fsSL https://claude.ai/install.sh | bash
       ```
 
-      Then open a new Terminal window and run `claude --version`. A copy
-      installed in another account is not on this account's PATH.
-- [ ] Run `goodall status`. It should run, and tell you local settings are
-      missing. **Not yet confirmed:** that a tool installed this way inside a
-      standard account works without an administrator.
-- [ ] Sign in to each source application: Claude, Antigravity, Codex.
-- [ ] If the eval uses secrets, sign in to 1Password.
+- [ ] Sign in to each source application: Claude (the desktop app and Claude
+      Code), and Antigravity or Codex if the eval uses them. If the eval
+      uses secrets, sign in to 1Password. *By hand, on purpose:* goodall
+      never holds a password or a sign-in; secrets stay in the secrets
+      manager (invariant 4).
+
+Nothing to do about git's name and email: setup gave the record repo an
+identity of its own, your display name and an address that reaches nobody,
+and left this account's global git settings alone
+([answers-file.md](answers-file.md), "The record repo's git identity").
 
 ## Part 3: ActivityWatch on its own port
 
+Skip this part for an eval without ActivityWatch. *By hand until
+goodall-ayy.15*, except step 5, which stays by hand on purpose.
+
 ActivityWatch silently joins any copy of itself already answering on its
 port, including one in another macOS user account, so the eval account's copy
-must use a port of its own. These steps were followed on 2026-11-26 with
-ActivityWatch 0.14.3 on macOS 26 in a standard account (hand test
-goodall-fs9.19), and each held as written.
+must use a port of its own (ADR 0016). These steps were followed on
+2026-11-26 with ActivityWatch 0.14.3 on macOS 26 in a standard account (hand
+test goodall-fs9.19), and each held as written.
 
 **Order matters.** Move the eval account's copy off port 5600 (steps 1 to 3)
 before ActivityWatch starts in any other account on the Mac. If another
 account's copy is already on 5600 when the eval account's first starts, the
 eval account's watchers send their data to the other account's server.
+Goodall does not open ActivityWatch until its port is in local settings, so
+nothing so far has started it.
 
 - [ ] 1. Start ActivityWatch once (from Applications) and wait for its icon
       in the menu bar. Its settings files are created then, in
@@ -184,7 +228,7 @@ eval account's watchers send their data to the other account's server.
       ActivityWatch again. Its launcher and both watchers follow the new
       port with no other change.
 - [ ] 3. Confirm the server answers on the new port and note its
-      `device_id` for Part 4. Use `127.0.0.1`, not `localhost`: the server
+      `device_id` for step 7. Use `127.0.0.1`, not `localhost`: the server
       listens only there.
 
       ```
@@ -201,8 +245,9 @@ eval account's watchers send their data to the other account's server.
 
       It should list a `currentwindow` and an `afkstatus` bucket, each
       updated in the last minute.
-- [ ] 5. Allow the permissions the window watcher needs. Every entry is
-      named **ActivityWatch**:
+- [ ] 5. Allow the permissions the window watcher needs. *By hand, on
+      purpose:* only the person can grant these, in System Settings. Every
+      entry is named **ActivityWatch**:
       - **Accessibility** (System Settings, Privacy & Security). It applies
         to every account on the Mac, so it may already be on from an
         administrator account; if it is not listed, add ActivityWatch
@@ -215,17 +260,40 @@ eval account's watchers send their data to the other account's server.
 - [ ] 6. Make it start at sign-in: in ActivityWatch's menu-bar menu, turn
       on its start-at-login option. No administrator password is needed.
       macOS then shows a notice about background activity, named after the
-      app's developer rather than ActivityWatch. Sign out and back in, then
-      repeat step 3: it should answer on 5610 again. ActivityWatch is not
-      restarted if it quits or crashes. Every `goodall start`, typed or
-      chosen from goodall's menu bar icon, checks it and opens it if nothing
-      answers on its port (`docs/activitywatch-rules.md`, "Making sure it
-      runs when a work block starts"), so you need not check its icon before
-      each work block. A work block that is already running is not watched:
-      if ActivityWatch quits in the middle of one, open it again from
-      Applications (or run `goodall start` in Terminal, which checks it
-      again without starting a second work block).
-- [ ] 7. If another account on the Mac runs ActivityWatch on 5600, check the
+      app's developer rather than ActivityWatch. ActivityWatch is not
+      restarted if it quits or crashes (goodall-ayy.14), but every
+      `goodall start`, typed or chosen from the menu bar icon, opens it if
+      nothing answers on its port (`docs/activitywatch-rules.md`, "Making
+      sure it runs when a work block starts").
+- [ ] 7. Give goodall the port and the identifier, by running onboarding
+      again with them added. Start from the answers the administrator
+      install staged:
+
+      ```
+      cp '/Library/Application Support/goodall/eval-account-answers.toml' ~/goodall-answers.toml
+      chmod 600 ~/goodall-answers.toml
+      ```
+
+      Add this section to `~/goodall-answers.toml`, with your own port and
+      the `device_id` from step 3:
+
+      ```toml
+      [activitywatch]
+      port = 5610
+      device_id = "8d3f2c1e-4b5a-4c6d-9e7f-0a1b2c3d4e5f"
+      ```
+
+      Then see the plan, and make it:
+
+      ```
+      goodall onboard --answers ~/goodall-answers.toml --plan
+      goodall onboard --answers ~/goodall-answers.toml
+      ```
+
+      The plan should change local settings only, and say `unchanged` on
+      every other line, both sets of hooks included. If it would change
+      anything else, stop there.
+- [ ] 8. If another account on the Mac runs ActivityWatch on 5600, check the
       two stay apart. This should print `different`:
 
       ```
@@ -235,7 +303,7 @@ eval account's watchers send their data to the other account's server.
       Both accounts' buckets have the same names, because the names come
       from the Mac's name, so the `device_id` is the only thing that tells
       them apart.
-- [ ] 8. Do **not** install the ActivityWatch browser extension. It can only
+- [ ] 9. Do **not** install the ActivityWatch browser extension. It can only
       send to port 5600.
 
 Know what ActivityWatch records before you rely on it:
@@ -253,172 +321,65 @@ Know what ActivityWatch records before you rely on it:
 When a work block ends, goodall copies ActivityWatch's data into the
 `activitywatch` folder of the log directory
 (`docs/activitywatch-rules.md`, "Copies in the log directory"). **Not yet
-confirmed against a real ActivityWatch:** Part 6 has a check to run after
-you first stop recording.
+confirmed against a real ActivityWatch:** Part 6 checks it.
 
-## Part 4: The record repo, the log directory and local settings
+## Part 4: Check what setup made
 
-**Or let goodall do Parts 4 and 5.** Run `goodall onboard`, answer the
-questions on the setup page it opens, and press Finish setup
-([setup-page.md](setup-page.md)). Or write an answers file as
-[answers-file.md](answers-file.md) shows, with the values below, then run
-`goodall onboard --answers <file> --plan` to see every change, and the same
-command without `--plan` to make them. Either way, goodall writes the
-record repo with its first commit, `eval.toml`, `CONSTRUCT.md`, the log directory, the env file,
-local settings and the Claude Code hooks, and running it again changes
-nothing. **Not yet confirmed** on a real Mac in an eval account. Then go on
-to Part 6. The steps below are what it does, for doing them by hand.
+The first sign-in setup did what [answers-file.md](answers-file.md), "What
+goodall onboard sets up", lists. Check it; change nothing.
 
-- [ ] Create the record repo, a git repository of its own, with no
-      remote. Goodall commits records to it and never pushes them.
+- [ ] Run `goodall doctor`. It changes nothing. Every check should pass. One
+      warning is expected today and can be left: there is no shared env file
+      (`.env.shared`) in the record repo. Anything else it reports is a
+      failure of setup: stop there.
+- [ ] In the record repo you named on the setup page, `git log` starts
+      with one commit of `eval.toml` and `CONSTRUCT.md`, followed by the
+      first work block's record. Every commit is by your display name at
+      `<contributor id>@goodall.invalid`. `git remote` prints nothing, and
+      `ls ~/.gitconfig` finds no file (item 11 of the administrator
+      install's hand test).
+- [ ] `ls -ld` on the log directory shows `drwx------`: only this account
+      can open it.
+- [ ] Spotlight leaves the log directory alone. Its name ends in `.noindex`
+      (ADR 0019), and `goodall doctor` asks Spotlight, with `mdfind`,
+      whether it can find anything inside it. **Not yet confirmed** that the
+      `.noindex` name works on the current macOS (goodall-ayy.8). To check by
+      hand, put a file with an unusual name inside it, wait a minute, and
+      search for that name in Spotlight; it should not be found. If it is,
+      add the folder to Spotlight's Search Privacy list (System Settings,
+      then Spotlight).
 
-      ```
-      mkdir -p ~/evals/domain-test-records
-      cd ~/evals/domain-test-records
-      git init
-      ```
+## Part 5: Check the hooks and the prompt gate
 
-- [ ] In it, write `eval.toml`. Every key is required except
-      `activitywatch`. Names are lowercase letters, digits and hyphens. Do
-      not put an email address anywhere in it.
+The prompt gate runs from hooks that setup added: Claude Code's in
+`~/.claude/settings.json` ([claude-code-hooks.md](claude-code-hooks.md))
+and Antigravity's in `~/.gemini/config/hooks.json`
+([antigravity-hooks.md](antigravity-hooks.md)). `goodall doctor` checks
+both; for Antigravity it warns rather than fails.
 
-      ```toml
-      schema_version = 1
-      name = "domain-test"
-      description = "Choosing and buying a domain name with AI agents."
-      workstreams = ["research", "go-to-market"]
-      intervention_categories = ["policy-mandated", "infrastructure", "agent-limitation", "freely-delegable"]
-      activitywatch = true
+- [ ] With no work block active, send any prompt in Claude Code in a
+      terminal. It should be refused with a message telling you to run
+      `goodall start`.
+- [ ] Do the same in the Claude desktop app's Code tab. **Not yet
+      confirmed:** that the Code tab runs these hooks the same way. Note
+      whether it is refused.
+- [ ] If the eval uses Antigravity, do the same there, with a prompt you
+      would not mind leaving the Mac: Antigravity names a new conversation
+      from its first prompt, with a model, even when the hook refuses it. It
+      should be refused with a message telling you to run `goodall start`.
+      The gate fails open: if goodall cannot run, or takes too long, the
+      prompt goes through after a retry shown as "model unavailable". Note
+      which of the two you saw.
 
-      [[contributors]]
-      id = "ada-lovelace"
-      display_name = "Ada Lovelace"
-
-      [[scope]]
-      repository = "github.com/your-org/your-repo"
-      paths = ["**"]
-      ```
-
-      At least one `[[scope]]` entry is required, and its `repository` must
-      look like `host/owner/name`. Goodall checks it but does not use it
-      yet, so for an eval whose work is not in a repository, name the one
-      you would keep its files in.
-
-- [ ] In it, write `CONSTRUCT.md`: the question this eval sets out to
-      measure, in a sentence or two.
-- [ ] Commit both files.
-- [ ] Create the log directory, outside any repository, with a name ending
-      in `.noindex` so Spotlight leaves it alone (ADR 0019). **Still
-      unconfirmed on a real Mac:** that the `.noindex` name works on the
-      current macOS (the one attempt, on macOS 26.6, could not run: see
-      goodall-ayy.8). `goodall doctor` now asks Spotlight, with `mdfind`,
-      whether it can find anything inside the log directory, and warns if it
-      can. If it warns about a folder that already ends in `.noindex`, add the
-      folder to Spotlight's Search Privacy list (System Settings, then
-      Spotlight) instead. To check by hand, put a file with an unusual name
-      inside it, wait a minute, and search for that name in Spotlight; it
-      should not be found. Test in a folder Spotlight indexes: it skips
-      folders whose path has a hidden part, such as `.claude`, and the system
-      temporary folder.
-
-      ```
-      mkdir -p ~/evals/domain-test-logs.noindex
-      chmod 700 ~/evals/domain-test-logs.noindex
-      ```
-
-- [ ] Write local settings at `~/.config/goodall/local-settings.toml`.
-      `secrets_manager` must be present even when the eval has no secrets.
-
-      ```toml
-      schema_version = 1
-      contributor = "ada-lovelace"
-      main_workstream = "research"
-      record_repo = "~/evals/domain-test-records"
-      log_directory = "~/evals/domain-test-logs.noindex"
-      secrets_manager = "1password"
-      activitywatch_port = 5610
-      activitywatch_device_id = "8d3f2c1e-4b5a-4c6d-9e7f-0a1b2c3d4e5f"
-      ```
-
-- [ ] If the eval uses secrets, write the env file beside local settings,
-      `~/.config/goodall/.env`, one `NAME=op://vault/item/field` line per
-      secret, and make it readable by this account only:
-      `chmod 600 ~/.config/goodall/.env`.
-- [ ] Run `goodall status`. It names any setting it cannot read and shows a
-      correct example line.
-
-### Mixed account mode: trying goodall in an account you also use for other things
-
-Everything above sets up **dedicated account mode**: an eval account, where
-signing in means recording. That is the recommended setup. **Mixed account
-mode** is a second choice, for trying goodall out on your own work in a
-macOS user account you also use for other things (ADR 0021). To use it, do
-Parts 2, 4, 5 and 6 in that account, skip Part 3, and add one line to local
-settings (with goodall onboard, write `account_mode = "mixed"` in the
-answers file instead):
-
-```toml
-account_mode = "mixed"
-```
-
-The other value is `"dedicated"`, which is also what leaving the line out
-means. Anything else is refused, with the correct line shown.
-
-What changes in mixed account mode:
-
-- **The prompt gate is off.** Your prompts are never refused for want of a
-  work block. Nothing is recorded unless you run `goodall start`, and work
-  outside a work block is left alone.
-- **Any agent conversation held during a work block is copied, whatever it
-  was about.** If any part of a conversation with an agent happens while a
-  work block is active, goodall copies that whole conversation when the
-  work block ends, including the parts from before you started and anything
-  personal in it. Run `goodall stop` before you turn to something that is
-  not for the eval, and start a new conversation for it.
-- **ActivityWatch is not used**, even when `eval.toml` says
-  `activitywatch = true`, because it records the whole account all the
-  time. Goodall asks it nothing and copies nothing from it, and the
-  `activitywatch_port` and `activitywatch_device_id` lines are not needed.
-- **`goodall doctor` warns, and does not fail,** when the account is an
-  administrator account. An eval account is still the recommended setup.
-- Every work block record says which mode it was recorded in
-  (`account_mode`), and `goodall status` shows the mode.
-
-Of the safeguards ADR 0021 plans for mixed account mode, the menu bar icon
-is built: it turns orange while a work block is active. So are the
-notifications, shown when recording starts or stops without your own
-command (docs/work-block-endings.md). The automatic timeout is not built
-yet, so nothing tells you a work block has been left running until goodall
-closes it as idle; glance at the icon, or run `goodall status`, when
-unsure.
-
-## Part 5: The Claude Code and Antigravity hooks
-
-The prompt gate and transcript copying run from Claude Code's hooks.
-`goodall onboard` adds them for you; by hand:
-
-- [ ] Add the `hooks` block shown in
-      [claude-code-hooks.md](claude-code-hooks.md) to
-      `~/.claude/settings.json` in the eval account, merging it with anything
-      already there. Replace the example path with the full path from Part 2.
-- [ ] **Not yet confirmed:** that the Claude desktop app's Code tab runs
-      these hooks the same way Claude Code in a terminal does. Part 6 checks
-      it.
-
-- [ ] Add goodall's Antigravity hooks to `~/.gemini/config/hooks.json` as
-      [antigravity-hooks.md](antigravity-hooks.md) shows, with the same full
-      path to goodall. Do this even if Antigravity is not installed yet.
-
-Codex has no hooks to add, and goodall does not record Codex sessions yet
+Codex has no hooks, and goodall does not record Codex sessions yet
 (goodall-fs9.25).
 
-## Part 6: Check it
+## Part 6: Check recording
 
 From here on, start, pause and stop work blocks **only from the menu bar
 icon**, never with `goodall start`, `goodall pause` or `goodall stop` in
-Terminal. The trial is also the icon's first real use. If a menu item does
-not work, stop there and do not do the same thing in Terminal instead. Signs
-that it did not work:
+Terminal. If a menu item does not work, stop there and do not do the same
+thing in Terminal instead. Signs that it did not work:
 
 - a `!` beside the icon;
 - gray lines in the menu naming the item that failed;
@@ -428,40 +389,35 @@ Note what you chose, what you saw and the time, and keep
 `~/Library/Logs/goodall/menu-bar-icon.log`. We fix it, then you go on.
 
 The menu has no item for journal entries, interventions, the timeline or
-analysis, so those stay in Terminal. Journal entries and interventions have
-to be written in the Terminal app, not inside Claude Code.
+analysis, so those stay in Terminal (goodall-fs9.38 asks whether
+interventions and journal entries can be lower friction). Journal entries
+and interventions have to be written in the Terminal app, not inside Claude
+Code.
 
-- [ ] Run `goodall doctor`. It changes nothing. Fix what it reports and run
-      it again. One warning is expected today and can be left: there is no
-      shared env file (`.env.shared`) in the record repo.
-- [ ] With no work block active, send any prompt in Claude Code in a
-      terminal. It should be refused with a message telling you to run
-      `goodall start`. (In mixed account mode it should go through, and
-      nothing should appear in the log directory.)
-- [ ] Do the same in the Claude desktop app's Code tab. Note whether it is
-      refused.
-- [ ] Start the menu bar icon. Nothing starts it at sign-in yet, so run this
-      once in Terminal. It starts the icon without starting a work block:
-
-      ```
-      open -g --env GOODALL_COMMAND="$(command -v goodall)" /Applications/goodall.app
-      ```
-
-      goodall's binoculars appear in the menu bar with empty lenses. If
-      macOS asks whether goodall may send notifications, allow it. Run the
-      same line again if you ever choose **Quit goodall**.
-- [ ] From the icon's menu, choose **Record work block** and a workstream.
-      The binoculars turn orange, and the menu's first line says what is
-      being recorded and since when. Send a prompt in Claude Code in a
-      terminal and in the Code tab, then choose **Stop recording**. The
-      lenses go empty again. The menu shows no message when a command
-      works, so the checks below look at what it left behind. Telemetry is
-      not recorded yet: Claude Code sends it only when it is started with
-      goodall's settings, and nothing starts it that way yet. The transcripts
-      are still copied.
+- [ ] Add a workstream from the menu. Choose **Settings…**: the setup page
+      opens with your current answers. Add a workstream named `rehearsal`
+      and press **Save settings**. The **Record work block** submenu should
+      now list it, and `git log` in the record repo should show one new
+      commit changing `eval.toml`.
+- [ ] From the menu, choose **Record work block** ▸ **rehearsal**. The
+      binoculars turn orange, and the menu's first line says what is being
+      recorded and since when. Send a prompt in Claude Code in a terminal
+      and in the Code tab, then choose **Stop recording**. The lenses go
+      empty again. The menu shows no message when a command works, so the
+      checks below look at what it left behind. Telemetry is not recorded
+      yet: Claude Code sends it only when it is started with goodall's
+      settings, and nothing starts it that way yet. The transcripts are
+      still copied.
 - [ ] Check that the log directory's `transcripts/` folder holds a copy of
       each session, and that the record repo's `work-blocks/` folder holds
       one new file.
+- [ ] If the eval uses Antigravity, record one more work block from the menu
+      and send a prompt in a **new** Antigravity conversation (a refused
+      prompt stays in its conversation, and the model reads it with the
+      next one). It should go through. After **Stop recording**, the log
+      directory's `gemini/` folder should hold a copy of the conversation,
+      and the work block's record should list it under
+      `antigravity_conversation_ids`.
 - [ ] Check each menu item against `goodall status`. Choose **Record work
       block** and a workstream, then **Pause**, then **Record work block**
       again, then **Stop recording**. After each, run `goodall status` in
@@ -469,11 +425,32 @@ to be written in the Terminal app, not inside Claude Code.
       the first line says what it is doing and every item is gray.
 - [ ] Inside a work block started from the menu, try `goodall journal` and
       `goodall intervene` once each in Terminal.
+- [ ] Correct a work block's workstream. Take the id of a rehearsal work
+      block from the file names in the record repo's `work-blocks/` folder,
+      and record that it was really for your main workstream:
+
+      ```
+      goodall fixblock <work block id> --workstream research
+      ```
+
+      A fix file appears in the record repo's `work-block-fixes/` folder,
+      and the work block's own record is left unchanged.
+- [ ] Delete one rehearsal work block's captured data. Run
+      `goodall delete <work block id>` to see what it would delete, then
+      the same with `--delete-captured-data`. Its raw copies and anything
+      derived from them go; a record saying it was deleted stays. Delete
+      only a rehearsal block.
+- [ ] Quit and restart the icon. Choose **Quit goodall**: the icon goes, and
+      does not come back by itself, because quitting is not a crash. Sign
+      out and sign in again: the icon comes back, a work block starts on
+      your main workstream with a notification, as at the first sign-in,
+      and no setup step repeats. Note whether signing out stopped the work
+      block that was running, if one was (item 15 of the administrator
+      install's hand test). Choose **Stop recording**.
 - [ ] If the eval includes ActivityWatch, check its copy. **Stop recording**
-      shows nothing when it works, so look at the files it left, with the
-      log directory from Part 4
-      (these commands print counts and file names only, never a title or an
-      address; the file names hold the Mac's name):
+      shows nothing when it works, so look at the files it left, in the log
+      directory (these commands print counts and file names only, never a
+      title or an address; the file names hold the Mac's name):
 
       ```
       cd ~/evals/domain-test-logs.noindex
@@ -482,12 +459,12 @@ to be written in the Terminal app, not inside Claude Code.
       jq '.buckets[] | {start_at, end_at}' activitywatch-sync/copies/*.json
       ```
 
-      Expect one folder named after the moment of the stop, holding
-      `info.json`, `buckets.json` and one events file for each bucket; every
-      file `-rw-------`; a count of events above zero for each; and `start_at`
-      and `end_at` both `null`, because a bucket's first copy holds everything.
-      After a second work block, a second folder appears, and its `start_at`
-      is ten minutes before the first copy's moment.
+      Expect one folder for each stop, holding `info.json`, `buckets.json`
+      and one events file for each bucket; every file `-rw-------`; a count
+      of events above zero for each; and, in the first copy, `start_at` and
+      `end_at` both `null`, because a bucket's first copy holds everything.
+      Each later copy's `start_at` is ten minutes before the previous
+      copy's moment.
 - [ ] See for yourself what ActivityWatch recorded of your browsing. This
       prints, for each window that had a page address, the time (in UTC), how many
       seconds it was in front, the app, the window title and the address.
@@ -531,7 +508,6 @@ to be written in the Terminal app, not inside Claude Code.
       `goodall status` in Terminal that no warning about ActivityWatch is
       left, and that a new folder is in `activitywatch/` in the log
       directory. Choose **Stop recording**.
-
 - [ ] Read the timeline. **Stop recording** builds it. Run:
 
       ```
@@ -617,9 +593,9 @@ mistake (ADR 0018), and later analysis is checked against it.
       what you would count as a delegation that went well and one that went
       badly in this task, and what you expect the trial to show: roughly how
       much of the work you will hand to the agent, and where you expect to
-      step in.
-      Commit it in the record repo, so its commit time shows it was written
-      first.
+      step in. Commit it in the record repo, so its commit time shows it was
+      written first. Signing in starts a work block, so stop that one from
+      the menu first if this is a fresh sign-in.
 - [ ] Start, pause and stop only from the menu bar icon, as in Part 6. Use
       **Pause** for a break you will come back from, and **Stop recording**
       at the end. If a menu item does not work, stop the trial there, as
@@ -674,12 +650,65 @@ mistake (ADR 0018), and later analysis is checked against it.
 - [ ] Keep everything. goodall-acp.14 turns this work block's records into
       test fixtures, so don't delete it with `goodall delete`.
 
+## What stays by hand, and why
+
+| Step | Why by hand | Until |
+|---|---|---|
+| Removing an earlier install | `goodall teardown` is not built | goodall-ayy.4 |
+| Installing git, uv, ActivityWatch, the source applications and 1Password | On purpose: it needs an administrator, and goodall installs no other software (ADR 0022) | |
+| Installing goodall root-owned, and building and copying the menu bar icon | Not built: one command for both | goodall-ayy.17 |
+| Putting goodall on every account's PATH | Not built: the administrator install should write `/etc/paths.d/goodall` | goodall-ayy.16 |
+| Installing Claude Code in the eval account | On purpose: goodall makes no network calls and downloads nothing (ADR 0011) | |
+| Signing in to Claude, Antigravity, Codex and 1Password | On purpose: goodall never holds a password or a sign-in (invariant 4) | |
+| Giving ActivityWatch its own port, and recording its identifier | Not built, though ADR 0016 says onboarding does it | goodall-ayy.15 |
+| ActivityWatch's Accessibility and Automation permissions | On purpose: only the person can grant them | |
+| Starting ActivityWatch at sign-in and after a crash | Not built: ActivityWatch's own option does not restart it | goodall-ayy.14 |
+| Writing journal entries and interventions in Terminal | The menu asks nothing (ADR 0024); a lower-friction way is undecided | goodall-fs9.38 |
+| Reading the timeline and analysis in Terminal | On purpose: they are checks, and the menu holds no logic of its own (ADR 0024) | |
+
+## Mixed account mode: trying goodall in an account you also use for other things
+
+Everything above sets up **dedicated account mode**: an eval account, where
+signing in means recording. That is the recommended setup. **Mixed account
+mode** is a second choice, for trying goodall out on your own work in a
+macOS user account you also use for other things (ADR 0021). To use it,
+install goodall in that account (`uv tool install`, as [README.md](../README.md)
+shows), run `goodall onboard` there, and choose **Try it out** on the setup
+page. Then do Parts 4 to 6 in that account, and skip Parts 2 and 3. The
+answers file line is `account_mode = "mixed"`; the other value is
+`"dedicated"`, which is also what leaving the line out means.
+
+What changes in mixed account mode:
+
+- **The prompt gate is off.** Your prompts are never refused for want of a
+  work block. Nothing is recorded unless you start a work block, and work
+  outside one is left alone.
+- **Any agent conversation held during a work block is copied, whatever it
+  was about.** If any part of a conversation with an agent happens while a
+  work block is active, goodall copies that whole conversation when the
+  work block ends, including the parts from before you started and anything
+  personal in it. Stop recording before you turn to something that is not
+  for the eval, and start a new conversation for it.
+- **ActivityWatch is not used**, even when `eval.toml` says
+  `activitywatch = true`, because it records the whole account all the
+  time. Goodall asks it nothing and copies nothing from it.
+- **Nothing starts at sign-in.**
+- **`goodall doctor` warns, and does not fail,** when the account is an
+  administrator account. An eval account is still the recommended setup.
+- Every work block record says which mode it was recorded in
+  (`account_mode`), and `goodall status` shows the mode.
+
+The menu bar icon and the notifications work as in an eval account. The
+automatic timeout is not built yet (goodall-fs9.30), so nothing tells you a
+work block has been left running until goodall closes it as idle; glance at
+the icon, or run `goodall status`, when unsure.
+
 ## What goodall records today, and what it does not
 
 | Source | Recorded today? |
 |---|---|
 | Claude Code in a terminal | Yes: transcripts, and the prompt gate applies |
-| Claude desktop app, Code tab | Expected to be the same; Part 6 confirms |
+| Claude desktop app, Code tab | Expected to be the same; Part 5 confirms |
 | Claude desktop app, Cowork and chat | No. Their sessions are kept in your Claude account, not on the Mac (ADR 0019) |
 | Antigravity (the app, `agy` and the IDE) | Yes: conversations copied when a work block ends, and the prompt gate applies, though it lets prompts through if goodall cannot run ([antigravity-hooks.md](antigravity-hooks.md)). Not yet in the timeline (goodall-fs9.36) |
 | Codex | Not yet (goodall-fs9.25) |

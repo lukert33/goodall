@@ -140,10 +140,11 @@ uv tool install ./goodall
 goodall status
 ```
 
-Setting up an eval account is still partly manual. Follow
-[docs/setup-by-hand.md](docs/setup-by-hand.md), and
-[docs/administrator-install.md](docs/administrator-install.md) to create the
-account. `goodall doctor` checks the result.
+To set up an eval account, follow
+[docs/setup-by-hand.md](docs/setup-by-hand.md). It uses goodall's
+administrator install to create the account
+([docs/administrator-install.md](docs/administrator-install.md)) and says
+which steps are still by hand, and why. `goodall doctor` checks the result.
 
 ## Docs
 

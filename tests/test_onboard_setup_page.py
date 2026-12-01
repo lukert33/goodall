@@ -44,7 +44,7 @@ class NoKeyboard(io.StringIO):
 
 @pytest.fixture(autouse=True)
 def git_identity(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Give git a name and email in the temporary home folder, as Part 2 of docs/setup-by-hand.md asks."""
+    """Give git a name and email in the temporary home folder, as a person may have done in their own account."""
     for name in list(os.environ):
         if name.startswith("GIT_"):
             monkeypatch.delenv(name)

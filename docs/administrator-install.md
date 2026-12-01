@@ -22,9 +22,10 @@ It is three steps:
    finishes setting up the account by itself and starts recording. Every
    later sign-in starts recording too.
 
-Creating the eval account by hand (Part 1 of
-[setup-by-hand.md](setup-by-hand.md)) still works; then nothing here is
-needed.
+[setup-by-hand.md](setup-by-hand.md) is the checklist that runs these three
+steps on a real Mac, with the by-hand steps around them. An eval account
+made by hand in System Settings still works: run plain `goodall onboard` in
+it and answer "I already made it" ([setup-page.md](setup-page.md)).
 
 ## 1. Install goodall and the menu bar icon for every account
 
