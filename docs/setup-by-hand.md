@@ -217,8 +217,14 @@ eval account's watchers send their data to the other account's server.
       macOS then shows a notice about background activity, named after the
       app's developer rather than ActivityWatch. Sign out and back in, then
       repeat step 3: it should answer on 5610 again. ActivityWatch is not
-      restarted if it quits or crashes, so check its menu-bar icon is there
-      before each work block.
+      restarted if it quits or crashes. Every `goodall start`, typed or
+      chosen from goodall's menu bar icon, checks it and opens it if nothing
+      answers on its port (`docs/activitywatch-rules.md`, "Making sure it
+      runs when a work block starts"), so you need not check its icon before
+      each work block. A work block that is already running is not watched:
+      if ActivityWatch quits in the middle of one, open it again from
+      Applications (or run `goodall start` in Terminal, which checks it
+      again without starting a second work block).
 - [ ] 7. If another account on the Mac runs ActivityWatch on 5600, check the
       two stay apart. This should print `different`:
 
@@ -500,14 +506,28 @@ to be written in the Terminal app, not inside Claude Code.
       windows appear with no title and no address, and this prints nothing
       for them. `goodall timeline` lists the same moments as
       `application_focus` lines naming only the app.
-- [ ] See what happens when ActivityWatch is not running. Quit ActivityWatch
-      from its own menu-bar icon, then choose **Record work block** and
-      **Stop recording** from goodall's. The stop should still work: the
+- [ ] See goodall start ActivityWatch. Quit ActivityWatch from its own
+      menu-bar icon, then choose **Record work block** from goodall's.
+      Expect a few seconds with the menu's items gray while goodall waits
+      for ActivityWatch to answer. Then ActivityWatch's icon should come
+      back without taking the keyboard, goodall's binoculars turn orange,
+      and no `!` appears. goodall says that it started ActivityWatch only in
+      Terminal, so nothing else appears on screen. If goodall could not get
+      ActivityWatch recording, the work block still starts, and a
+      notification says "ActivityWatch is not recording"; write down that
+      it appeared, and run `goodall start` in Terminal to see why. Choose
+      **Stop recording**.
+- [ ] See what happens when ActivityWatch quits during a work block. Choose
+      **Record work block**, quit ActivityWatch from its own menu-bar icon,
+      then choose **Stop recording**. The stop should still work: the
       lenses go empty and no `!` appears. goodall treats the missing copy as
       a warning, and the menu shows only failures, so expect nothing on
       screen to say the data was not copied. Write down whether anything
-      did. Then start ActivityWatch again and run `goodall status` in
-      Terminal: it should say it copied the data.
+      did. Then choose **Record work block** again: goodall should start
+      ActivityWatch again, and take the copy the stop could not. Check with
+      `goodall status` in Terminal that no warning about ActivityWatch is
+      left, and that a new folder is in `activitywatch/` in the log
+      directory. Choose **Stop recording**.
 
 - [ ] Read the timeline. **Stop recording** builds it. Run:
 

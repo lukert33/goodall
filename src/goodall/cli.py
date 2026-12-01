@@ -116,7 +116,15 @@ def build_parser() -> argparse.ArgumentParser:
 
     # The three work-block commands are top-level, not grouped, because a
     # contributor types them every day and the shortest names win.
-    start = commands.add_parser("start", help="Begin a work block, which opens the prompt gate.")
+    start = commands.add_parser(
+        "start",
+        help="Begin a work block, which opens the prompt gate.",
+        description=(
+            "Begin a work block, which opens the prompt gate. If the eval includes ActivityWatch, goodall first "
+            "checks that this account's ActivityWatch answers on its port, and opens it if nothing does. A work "
+            "block starts even when ActivityWatch cannot be started; a warning then says why."
+        ),
+    )
     start.add_argument(
         "--workstream",
         metavar="<name>",

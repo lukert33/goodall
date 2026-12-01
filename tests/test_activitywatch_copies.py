@@ -6,8 +6,11 @@ runner. The fake runner hands every `curl` to `SimulatedActivityWatch`
 below, which answers as the real server did in the hand test of 2026-11-26
 (Beads issue goodall-fs9.19): the bucket list needs its trailing slash, a
 bucket's events must not have one, a raw `+` in a time is refused, and a
-range clips the event that crosses its start. The second half pins the
-pieces of goodall.activitywatch_copies one at a time.
+range clips the event that crosses its start. It also hands it every
+`open -g -a ActivityWatch`, which `goodall start` runs when nothing answers
+(goodall.activitywatch_running). The second half pins the pieces of
+goodall.activitywatch_copies and goodall.activitywatch_running one at a
+time.
 
 Nothing here contacts a real ActivityWatch, and every title, page address,
 hostname and identifier is made up.
@@ -26,7 +29,7 @@ from urllib.parse import parse_qsl, unquote, urlsplit
 
 import pytest
 
-from goodall import activitywatch_copies, cli
+from goodall import activitywatch_copies, activitywatch_running, cli, menu_bar_icon
 from goodall.fake_runner import FakeRunner, PretendProgram, ScriptedAnswer
 from goodall.runner import Command, CommandOutcome, OutputMode
 from goodall.terminal import Terminal
@@ -123,6 +126,13 @@ class SimulatedActivityWatch:
     request, in order. Set `answering` to False for a server that is not
     running, and `failing_events_of` to a bucket id whose events it fails
     to send.
+
+    `open -g -a ActivityWatch` brings the server up, as it does on a Mac
+    where ActivityWatch is installed. Set `installed` to False for a Mac
+    without it, where `open` fails as macOS's does, and
+    `comes_up_when_opened` to False for an ActivityWatch that opens but
+    whose server never answers. `times_opened` counts the opens, and
+    `curl_arguments` keeps the arguments of every `curl`, answered or not.
     """
 
     port: int = PORT
@@ -134,6 +144,10 @@ class SimulatedActivityWatch:
     failing_events_of: str | None = None
     # A decoration the server's info answer carries, so its bytes are not what goodall would write itself.
     info_extra: str = "Café ✓"
+    installed: bool = True
+    comes_up_when_opened: bool = True
+    times_opened: int = 0
+    curl_arguments: list[list[str]] = field(default_factory=list)
 
     def add_bucket(self, bucket_id: str, bucket_type: str, events: list[dict[str, object]]) -> None:
         self.buckets[bucket_id] = bucket_type
@@ -219,6 +233,7 @@ class SimulatedActivityWatch:
     def curl(self, command: Command) -> ScriptedAnswer:
         """What `curl` does with `command`: check it is a request goodall may make, then answer as the server would."""
         arguments = command.arguments
+        self.curl_arguments.append(list(arguments))
         assert arguments[:2] == ["curl", "--disable"], "--disable must come first, so curl reads no settings file"
         assert "--fail" in arguments, "without --fail an error page would be taken for an answer"
         assert arguments[arguments.index("--noproxy") + 1] == "*"
@@ -244,6 +259,28 @@ class SimulatedActivityWatch:
             Path(arguments[arguments.index("--output") + 1]).write_bytes(answer)
             return ScriptedAnswer(CommandOutcome.COMPLETED, exit_code=0)
         return ScriptedAnswer(CommandOutcome.COMPLETED, exit_code=0, standard_output=answer.decode("utf-8"))
+
+    def open(self, command: Command) -> ScriptedAnswer:
+        """What macOS's `open` does with `open -g -a ActivityWatch`: start ActivityWatch, or say it is not there.
+
+        The `open` that brings goodall's menu bar icon back, once its helper
+        is installed, is answered as working and not counted.
+        """
+        if command.arguments[-1] != "ActivityWatch":
+            assert command.arguments[-1].endswith("goodall.app"), command.arguments
+            return ScriptedAnswer(CommandOutcome.COMPLETED, exit_code=0)
+        assert command.arguments == ["open", "-g", "-a", "ActivityWatch"], command.arguments
+        self.times_opened += 1
+        if not self.installed:
+            # What macOS's `open` printed and exited with on 2026-12-01 for an app it could not find.
+            return ScriptedAnswer(
+                CommandOutcome.COMPLETED,
+                exit_code=1,
+                standard_error="Unable to find application named 'ActivityWatch'\n",
+            )
+        if self.comes_up_when_opened:
+            self.answering = True
+        return ScriptedAnswer(CommandOutcome.COMPLETED, exit_code=0)
 
 
 def working_server() -> SimulatedActivityWatch:
@@ -360,11 +397,32 @@ class GoodallRun:
     exit_code: int
     standard_output: str
     standard_error: str
+    calls: list[Command] = field(default_factory=list)
 
     @property
     def everything_printed(self) -> str:
         """Both streams, with each run of spaces and line breaks made one space, for phrase checks."""
         return " ".join((self.standard_output + "\n" + self.standard_error).split())
+
+    def notifications(self) -> list[list[str]]:
+        """The title and body each time goodall asked the menu bar icon's helper to show a notification."""
+        found = []
+        for command in self.calls:
+            if command.arguments[0] == str(helper_program()):
+                assert command.arguments[1] == "--notify"
+                found.append(command.arguments[2:])
+        return found
+
+
+def helper_program() -> Path:
+    """The program inside goodall.app, in the test's own Applications folder, that shows a notification."""
+    return menu_bar_icon.APPLICATIONS_FOLDER / "goodall.app" / "Contents" / "MacOS" / "goodall-menu-bar-icon"
+
+
+def install_helper() -> None:
+    """Pretend the menu bar icon's helper is installed, so goodall asks it to show notifications."""
+    helper_program().parent.mkdir(parents=True)
+    helper_program().write_text("")
 
 
 def make_runner(server: SimulatedActivityWatch | None) -> FakeRunner:
@@ -377,6 +435,10 @@ def make_runner(server: SimulatedActivityWatch | None) -> FakeRunner:
     )
     if server is not None:
         runner.answer_with("curl", server.curl)
+        runner.answer_with("open", server.open)
+    # The helper shows every notification it is asked for. Unless a test
+    # installs it, goodall never runs it.
+    runner.answer_with(str(helper_program()), lambda command: ScriptedAnswer(CommandOutcome.COMPLETED, exit_code=0))
     return runner
 
 
@@ -395,8 +457,9 @@ def run_goodall(
     standard_output = io.StringIO()
     standard_error = io.StringIO()
     terminal = Terminal(standard_output=standard_output, standard_error=standard_error)
-    exit_code = cli.main(arguments, terminal=terminal, runner=make_runner(server), clock=lambda: now)
-    return GoodallRun(exit_code, standard_output.getvalue(), standard_error.getvalue())
+    runner = make_runner(server)
+    exit_code = cli.main(arguments, terminal=terminal, runner=runner, clock=lambda: now)
+    return GoodallRun(exit_code, standard_output.getvalue(), standard_error.getvalue(), runner.calls)
 
 
 def files_and_bytes(folder: Path) -> dict[str, bytes]:
@@ -466,6 +529,9 @@ def test_nothing_is_asked_while_the_work_block_runs_and_requests_use_the_shapes_
     server = working_server()
 
     run_goodall(eval_account, monkeypatch, ["start"], BLOCK_START, server)
+    # goodall start asks only whether this account's ActivityWatch is running.
+    assert server.requests == ["/api/0/info"]
+    server.requests.clear()
     run_goodall(eval_account, monkeypatch, ["status"], BLOCK_START + timedelta(minutes=30), server)
     assert server.requests == []
     run_goodall(eval_account, monkeypatch, ["stop"], BLOCK_END, server)
@@ -530,9 +596,9 @@ def test_the_second_copy_starts_where_the_first_ended_less_a_small_overlap_with_
     second_start = BLOCK_END + timedelta(hours=2)
     second_end = second_start + timedelta(minutes=45)
     server.events[WINDOW_BUCKET_ID].append(window_event(3, second_start + timedelta(minutes=5), 120.0))
-    server.requests.clear()
 
     run_goodall(eval_account, monkeypatch, ["start"], second_start, server)
+    server.requests.clear()
     stop = run_goodall(eval_account, monkeypatch, ["stop"], second_end, server)
 
     assert stop.exit_code == 0, stop.standard_error
@@ -597,6 +663,7 @@ def test_another_accounts_activitywatch_on_the_port_stops_the_copy_and_none_of_i
     server = working_server()
     server.device_id = OTHER_ACCOUNTS_DEVICE_ID
     run_goodall(eval_account, monkeypatch, ["start"], BLOCK_START, server)
+    server.requests.clear()
 
     stop = run_goodall(eval_account, monkeypatch, ["stop"], BLOCK_END, server)
 
@@ -632,13 +699,16 @@ def test_local_settings_without_the_port_and_identifier_are_a_warning_that_names
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     eval_account = make_eval_account(tmp_path, device_id=None)
-    run_goodall(eval_account, monkeypatch, ["start"], BLOCK_START, None)
+    # With no server, any curl at all fails the test: without a port there is nothing to ask.
+    start = run_goodall(eval_account, monkeypatch, ["start"], BLOCK_START, None)
 
     stop = run_goodall(eval_account, monkeypatch, ["stop"], BLOCK_END, None)
 
-    assert stop.exit_code == 0
-    assert "activitywatch_port" in stop.everything_printed
-    assert "activitywatch_device_id" in stop.everything_printed
+    assert (start.exit_code, stop.exit_code) == (0, 0)
+    assert "Started a work block on research" in start.everything_printed
+    for run in [start, stop]:
+        assert "activitywatch_port" in run.everything_printed
+        assert "activitywatch_device_id" in run.everything_printed
 
 
 def test_in_mixed_account_mode_activitywatch_is_never_asked_and_nothing_of_it_is_copied(
@@ -706,8 +776,9 @@ def test_a_copy_that_fails_at_stop_is_a_warning_and_the_next_status_takes_it(
 ) -> None:
     eval_account = make_eval_account(tmp_path)
     server = working_server()
-    server.answering = False
     run_goodall(eval_account, monkeypatch, ["start"], BLOCK_START, server)
+    # ActivityWatch quits during the work block.
+    server.answering = False
 
     stop = run_goodall(eval_account, monkeypatch, ["stop"], BLOCK_END, server)
 
@@ -781,6 +852,7 @@ def test_goodall_stop_for_a_work_block_nobody_stopped_takes_one_copy(
     eval_account = make_eval_account(tmp_path)
     server = working_server()
     run_goodall(eval_account, monkeypatch, ["start"], BLOCK_START, server)
+    server.requests.clear()
 
     stop = run_goodall(eval_account, monkeypatch, ["stop"], BLOCK_START + timedelta(hours=4), server)
 
@@ -795,7 +867,9 @@ def test_goodall_stop_with_an_earlier_copy_still_wanted_takes_one_copy_after_the
 ) -> None:
     eval_account = make_eval_account(tmp_path)
     server = working_server()
+    # ActivityWatch is down, and opening it does not bring its server up.
     server.answering = False
+    server.comes_up_when_opened = False
     run_goodall(eval_account, monkeypatch, ["start"], BLOCK_START, server)
     run_goodall(eval_account, monkeypatch, ["stop"], BLOCK_END, server)
     run_goodall(eval_account, monkeypatch, ["start"], BLOCK_END + timedelta(hours=1), server)
@@ -815,14 +889,256 @@ def test_goodall_stop_with_an_earlier_copy_still_wanted_takes_one_copy_after_the
 def test_status_as_json_carries_a_failed_copy_as_a_warning(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     eval_account = make_eval_account(tmp_path)
     server = working_server()
-    server.answering = False
     run_goodall(eval_account, monkeypatch, ["start"], BLOCK_START, server)
+    server.answering = False
     run_goodall(eval_account, monkeypatch, ["stop"], BLOCK_END, server)
 
     status = run_goodall(eval_account, monkeypatch, ["status", "--json"], BLOCK_END + timedelta(minutes=5), server)
 
     document = json.loads(status.standard_output)
     assert [warning["kind"] for warning in document["warnings"]] == ["activitywatch_not_copied"]
+
+
+# ---------------------------------------------------------------------------
+# goodall start makes sure this account's ActivityWatch is running
+
+
+def test_goodall_start_with_this_accounts_activitywatch_answering_opens_nothing_and_says_nothing_of_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    eval_account = make_eval_account(tmp_path)
+    server = working_server()
+
+    start = run_goodall(eval_account, monkeypatch, ["start"], BLOCK_START, server)
+
+    assert start.exit_code == 0, start.standard_error
+    assert server.requests == ["/api/0/info"]
+    assert server.times_opened == 0
+    assert "ActivityWatch" not in start.everything_printed
+    assert start.standard_error == ""
+
+
+def test_goodall_start_opens_activitywatch_when_nothing_answers_then_starts_the_work_block(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    eval_account = make_eval_account(tmp_path)
+    server = working_server()
+    server.answering = False
+
+    start = run_goodall(eval_account, monkeypatch, ["start"], BLOCK_START, server)
+
+    assert start.exit_code == 0, start.standard_error
+    assert server.times_opened == 1
+    assert "ActivityWatch was not running, so goodall started it." in start.everything_printed
+    assert "Started a work block on research" in start.everything_printed
+    assert "WARN" not in start.everything_printed
+    # It was asked once before opening, which nothing answered, and once after.
+    assert len(server.curl_arguments) == 2
+    assert server.requests == ["/api/0/info"]
+
+
+def test_after_opening_activitywatch_goodall_waits_a_bounded_time_for_it_to_answer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    eval_account = make_eval_account(tmp_path)
+    server = working_server()
+    server.answering = False
+
+    run_goodall(eval_account, monkeypatch, ["start"], BLOCK_START, server)
+
+    asked_before, asked_after = server.curl_arguments
+    # The first question is a single try: nothing answering is the usual reason to open it.
+    assert "--retry" not in asked_before
+    # The second is retried by curl itself while the connection is refused, for a bounded time.
+    assert "--retry-connrefused" in asked_after
+    retry_seconds = int(asked_after[asked_after.index("--retry-max-time") + 1])
+    assert 5 <= retry_seconds <= 30
+
+
+def test_when_activitywatch_is_not_installed_start_warns_with_a_next_step_and_still_starts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    eval_account = make_eval_account(tmp_path)
+    server = working_server()
+    server.answering = False
+    server.installed = False
+
+    start = run_goodall(eval_account, monkeypatch, ["start"], BLOCK_START, server)
+    status = run_goodall(eval_account, monkeypatch, ["status"], BLOCK_START + timedelta(minutes=1), server)
+
+    assert start.exit_code == 0, start.standard_error
+    assert "Started a work block on research" in start.everything_printed
+    assert "WARN" in start.everything_printed
+    assert "ActivityWatch is not recording" in start.everything_printed
+    assert "could not open ActivityWatch" in start.everything_printed
+    assert "Unable to find application named 'ActivityWatch'" in start.everything_printed
+    assert "Applications" in start.everything_printed
+    assert "goodall start" in start.everything_printed
+    assert status.exit_code == 0
+    assert "Workstream research" in status.everything_printed
+
+
+def test_when_activitywatch_opens_but_never_answers_start_warns_and_still_starts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    eval_account = make_eval_account(tmp_path)
+    server = working_server()
+    server.answering = False
+    server.comes_up_when_opened = False
+
+    start = run_goodall(eval_account, monkeypatch, ["start"], BLOCK_START, server)
+
+    assert start.exit_code == 0, start.standard_error
+    assert server.times_opened == 1
+    assert "Started a work block on research" in start.everything_printed
+    assert "ActivityWatch is not recording" in start.everything_printed
+    assert "goodall opened ActivityWatch, but it did not answer" in start.everything_printed
+    assert "ActivityWatch was not running, so goodall started it." not in start.everything_printed
+
+
+def test_another_accounts_activitywatch_at_start_is_a_warning_and_nothing_is_opened(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    eval_account = make_eval_account(tmp_path)
+    server = working_server()
+    server.device_id = OTHER_ACCOUNTS_DEVICE_ID
+
+    start = run_goodall(eval_account, monkeypatch, ["start"], BLOCK_START, server)
+
+    assert start.exit_code == 0, start.standard_error
+    assert server.times_opened == 0
+    assert server.requests == ["/api/0/info"]
+    assert "Started a work block on research" in start.everything_printed
+    assert "ActivityWatch is not recording" in start.everything_printed
+    assert "reports a different device_id" in start.everything_printed
+    assert_nothing_private_in(start.standard_output + start.standard_error)
+
+
+def test_goodall_start_with_a_work_block_already_active_starts_activitywatch_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    eval_account = make_eval_account(tmp_path)
+    server = working_server()
+    run_goodall(eval_account, monkeypatch, ["start"], BLOCK_START, server)
+    # ActivityWatch quits during the work block.
+    server.answering = False
+
+    again = run_goodall(eval_account, monkeypatch, ["start"], BLOCK_START + timedelta(minutes=20), server)
+
+    assert again.exit_code == 0, again.standard_error
+    assert "already active" in again.everything_printed
+    assert server.times_opened == 1
+    assert "ActivityWatch was not running, so goodall started it." in again.everything_printed
+
+
+def test_goodall_start_opens_activitywatch_before_taking_a_copy_that_is_still_wanted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    eval_account = make_eval_account(tmp_path)
+    server = working_server()
+    run_goodall(eval_account, monkeypatch, ["start"], BLOCK_START, server)
+    server.answering = False
+    run_goodall(eval_account, monkeypatch, ["stop"], BLOCK_END, server)
+
+    start = run_goodall(eval_account, monkeypatch, ["start"], BLOCK_END + timedelta(hours=1), server)
+
+    # Opened first, so the copy the stop could not take is taken now, with no warning.
+    assert start.exit_code == 0, start.standard_error
+    assert server.times_opened == 1
+    assert "Copied ActivityWatch's data" in start.everything_printed
+    assert "WARN" not in start.everything_printed
+
+
+# A notification, because a start from the menu bar icon shows no warning (ADR 0021, 2026-12-01)
+
+
+def test_a_start_that_leaves_activitywatch_not_recording_shows_one_notification_naming_the_workstream(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    install_helper()
+    eval_account = make_eval_account(tmp_path)
+    server = working_server()
+    server.answering = False
+    server.installed = False
+
+    # Typed or chosen from the menu bar icon: goodall cannot tell them apart, and both show it.
+    start = run_goodall(eval_account, monkeypatch, ["start"], BLOCK_START, server)
+
+    assert start.exit_code == 0, start.standard_error
+    assert start.notifications() == [
+        ["ActivityWatch is not recording", "On research. Run goodall start in Terminal for details."]
+    ]
+    assert "could not show a notification" not in start.everything_printed
+
+
+@pytest.mark.parametrize("running", ["answering", "started by goodall"])
+def test_a_start_that_finds_or_starts_activitywatch_shows_no_notification(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, running: str
+) -> None:
+    install_helper()
+    eval_account = make_eval_account(tmp_path)
+    server = working_server()
+    if running == "started by goodall":
+        server.answering = False
+
+    start = run_goodall(eval_account, monkeypatch, ["start"], BLOCK_START, server)
+
+    assert start.exit_code == 0, start.standard_error
+    assert start.notifications() == []
+
+
+def test_a_start_inside_an_active_work_block_names_that_work_blocks_workstream(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    install_helper()
+    eval_account = make_eval_account(tmp_path)
+    server = working_server()
+    run_goodall(eval_account, monkeypatch, ["start"], BLOCK_START, server)
+    server.answering = False
+    server.comes_up_when_opened = False
+
+    again = run_goodall(eval_account, monkeypatch, ["start"], BLOCK_START + timedelta(minutes=20), server)
+
+    assert again.notifications() == [
+        ["ActivityWatch is not recording", "On research. Run goodall start in Terminal for details."]
+    ]
+
+
+def test_a_background_start_shows_that_recording_started_and_then_that_activitywatch_is_not_recording(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    install_helper()
+    eval_account = make_eval_account(tmp_path)
+    server = working_server()
+    server.device_id = OTHER_ACCOUNTS_DEVICE_ID
+
+    start = run_goodall(eval_account, monkeypatch, ["start", "--background", "sign-in"], BLOCK_START, server)
+
+    assert start.exit_code == 0, start.standard_error
+    assert start.notifications() == [
+        ["Recording started", "On research, because you signed in."],
+        ["ActivityWatch is not recording", "On research. Run goodall start in Terminal for details."],
+    ]
+    assert_nothing_private_in(" ".join(" ".join(shown) for shown in start.notifications()))
+
+
+def test_a_notification_that_could_not_be_shown_is_a_warning_naming_activitywatch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # No helper installed: the warning about ActivityWatch is still printed, and so is why no notification came.
+    eval_account = make_eval_account(tmp_path)
+    server = working_server()
+    server.answering = False
+    server.installed = False
+
+    start = run_goodall(eval_account, monkeypatch, ["start"], BLOCK_START, server)
+
+    assert start.exit_code == 0
+    assert "ActivityWatch is not recording" in start.everything_printed
+    assert (
+        "could not show a notification that ActivityWatch is not recording: the menu bar icon is not installed"
+        in start.everything_printed
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -1093,3 +1409,72 @@ def test_what_a_killed_copy_left_half_done_is_cleared_before_the_next(log_direct
     [copy_folder] = (log_directory / "activitywatch").iterdir()
     assert not (copy_folder / "events" / "left-behind.json").exists()
     assert not (log_directory / "activitywatch-sync" / "copy-in-progress").exists()
+
+
+# ---------------------------------------------------------------------------
+# The pieces of goodall.activitywatch_running
+
+
+def check_running(runner: FakeRunner, tmp_path: Path) -> activitywatch_running.RunningCheck:
+    """Make sure ActivityWatch runs, as goodall start does, with the port and identifier the tests record."""
+    return activitywatch_running.make_sure_it_runs(runner, PORT, DEVICE_ID, tmp_path / "local-settings.toml")
+
+
+@pytest.mark.parametrize(
+    ("curl_answer", "expected_kind"),
+    [
+        (ScriptedAnswer(CommandOutcome.NOT_FOUND), "activitywatch_curl_unavailable"),
+        (ScriptedAnswer(CommandOutcome.TIMED_OUT), "activitywatch_not_answering"),
+        # curl's code for an error status under --fail: something answers on the port, and it is not this.
+        (ScriptedAnswer(CommandOutcome.COMPLETED, exit_code=22), "activitywatch_not_answering"),
+        (
+            ScriptedAnswer(CommandOutcome.COMPLETED, exit_code=0, standard_output="<html>"),
+            "activitywatch_answer_unfamiliar",
+        ),
+        (
+            ScriptedAnswer(CommandOutcome.COMPLETED, exit_code=0, standard_output='{"hostname": "x"}'),
+            "activitywatch_answer_unfamiliar",
+        ),
+    ],
+)
+def test_activitywatch_is_opened_only_when_nothing_is_listening_on_its_port(
+    tmp_path: Path, curl_answer: ScriptedAnswer, expected_kind: str
+) -> None:
+    # No `open` is scripted, so opening ActivityWatch would fail the test.
+    runner = FakeRunner()
+    runner.answer_with("curl", lambda command: curl_answer)
+
+    check = check_running(runner, tmp_path)
+
+    assert not check.started
+    assert check.problem is not None
+    assert check.problem.kind == expected_kind
+    assert len(runner.calls) == 1
+
+
+def test_the_wait_after_opening_is_bounded_by_the_runner_too(tmp_path: Path) -> None:
+    server = working_server()
+    server.answering = False
+    runner = make_runner(server)
+
+    check = check_running(runner, tmp_path)
+
+    assert check.started
+    assert check.problem is None
+    asked_after = runner.calls[-1]
+    retry_seconds = int(asked_after.arguments[asked_after.arguments.index("--retry-max-time") + 1])
+    max_seconds = int(asked_after.arguments[asked_after.arguments.index("--max-time") + 1])
+    # The runner waits for curl's last try to finish, and no longer than that and a little.
+    assert retry_seconds + max_seconds < asked_after.timeout_seconds <= retry_seconds + max_seconds + 5
+
+
+def test_opening_activitywatch_never_takes_the_keyboard(tmp_path: Path) -> None:
+    server = working_server()
+    server.answering = False
+    runner = make_runner(server)
+
+    check_running(runner, tmp_path)
+
+    [open_command] = [command for command in runner.calls if command.arguments[0] == "open"]
+    # -g: macOS starts it without bringing it to the front.
+    assert open_command.arguments == ["open", "-g", "-a", "ActivityWatch"]

@@ -1,10 +1,11 @@
 """How goodall asks the eval account's ActivityWatch server a question, and what it says when it cannot.
 
-Two callers ask: `goodall doctor`'s checks (goodall.activitywatch_checks),
-which read the answer, and the copy taken when a work block ends
-(goodall.activitywatch_copies), which has `curl` write the answer straight
-to a file. Both build their request here, so there is one place that
-decides how goodall talks to a local server.
+Three callers ask: `goodall doctor`'s checks (goodall.activitywatch_checks)
+and `goodall start`'s check that ActivityWatch is running
+(goodall.activitywatch_running), which read the answer, and the copy taken
+when a work block ends (goodall.activitywatch_copies), which has `curl`
+write the answer straight to a file. All build their request here, so
+there is one place that decides how goodall talks to a local server.
 
 How it asks (ADR 0011, amended 2026-11-18): `curl` through the runner, to
 `http://127.0.0.1:<port>/api/0/...`, with
@@ -95,13 +96,25 @@ def events_path(
     return path
 
 
-def local_get(port: int, path: str, output_file: Path | None = None, max_seconds: int = CURL_MAX_SECONDS) -> Command:
+def local_get(
+    port: int,
+    path: str,
+    output_file: Path | None = None,
+    max_seconds: int = CURL_MAX_SECONDS,
+    retry_seconds: int | None = None,
+) -> Command:
     """The `curl` that reads `path` from the ActivityWatch server on this Mac's `port`, with no credentials.
 
     With `output_file`, curl writes the answer straight into that file and
     goodall is handed none of it (ADR 0011): the caller creates the file
     first, readable only by this account, and curl keeps those permissions.
     Without it the answer comes back as the command's captured output.
+
+    With `retry_seconds`, curl itself tries again, once a second, while
+    nothing is listening on the port yet, for up to that many seconds. It
+    is how goodall waits for an ActivityWatch it has just opened
+    (goodall.activitywatch_running) without a loop of its own. Each try
+    still has `max_seconds`, and the runner allows for the whole wait.
     """
     arguments = [
         "curl",
@@ -115,12 +128,28 @@ def local_get(port: int, path: str, output_file: Path | None = None, max_seconds
         "--max-time",
         str(max_seconds),
     ]
+    timeout_seconds = max_seconds + RUNNER_EXTRA_SECONDS
+    if retry_seconds is not None:
+        arguments.extend(
+            [
+                # Without this, curl does not count "connection refused" as worth trying again.
+                "--retry-connrefused",
+                # A count well above the seconds, so the time limit is what ends the wait.
+                "--retry",
+                str(retry_seconds * 2),
+                "--retry-delay",
+                "1",
+                "--retry-max-time",
+                str(retry_seconds),
+            ]
+        )
+        timeout_seconds += retry_seconds
     output = OutputMode.CAPTURE
     if output_file is not None:
         arguments.extend(["--output", str(output_file)])
         output = OutputMode.DISCARD
     arguments.append(f"http://127.0.0.1:{port}{path}")
-    return Command(arguments=arguments, output=output, timeout_seconds=max_seconds + RUNNER_EXTRA_SECONDS)
+    return Command(arguments=arguments, output=output, timeout_seconds=timeout_seconds)
 
 
 def curl_unavailable_failure() -> Failure:

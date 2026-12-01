@@ -66,9 +66,18 @@ and a test must not ask it for the real bundle. Also open: whether an
 ad-hoc signed rebuild keeps a permission given to the build before it, and
 anything in `/Applications` or a standard account.
 
+One notification is not about a start or stop (ADR 0021, consequence of
+2026-12-01): when `goodall start`, typed or chosen from the menu bar icon,
+leaves this account's ActivityWatch not recording
+(goodall.activitywatch_running), it shows "ActivityWatch is not recording".
+The menu shows only commands that failed, and this start succeeded, so a
+warning in its output would reach nobody who clicked. Goodall cannot tell a
+click from a typed command, so a typed one shows it too, beside the same
+warning in the terminal.
+
 Everything the person reads is decided here: the title ("Recording
-started" or "Recording stopped"), and a body giving the workstream and the
-reason. No word of it is "eval" (ADR 0021). The notification asks nothing
+started", "Recording stopped" or "ActivityWatch is not recording"), and a
+body giving the workstream and the reason. No word of it is "eval" (ADR 0021). The notification asks nothing
 and has no buttons. The first-time question macOS asks for permission is
 macOS's own; the helper asks for it when it starts and goodall says setup
 is usable (goodall.icon_state, `ask_notification_permission`), never here,
@@ -106,6 +115,7 @@ NOTIFY_TIMEOUT_SECONDS = 15.0
 
 RECORDING_STARTED = "Recording started"
 RECORDING_STOPPED = "Recording stopped"
+ACTIVITYWATCH_NOT_RECORDING = "ActivityWatch is not recording"
 
 # The reasons a command may give with --background, and the words the body
 # gives for each. A start, a stop and a pause each have their own, because
@@ -127,7 +137,15 @@ class Notification:
 
     @property
     def what_it_said(self) -> str:
-        """`recording started` or `recording stopped`, for the warning when it could not be shown."""
+        """What the notification said, as the warning puts it when it could not be shown: `recording started`.
+
+        The title's first letter is made lowercase to fit inside a sentence,
+        except when its first word is a name with capitals of its own, such
+        as ActivityWatch.
+        """
+        first_word = self.title.split()[0]
+        if first_word[1:] != first_word[1:].lower():
+            return self.title
         return self.title[0].lower() + self.title[1:]
 
 
@@ -171,6 +189,17 @@ def closed_when_unreadable(workstream: str) -> Notification:
     )
 
 
+def activitywatch_not_recording(workstream: str) -> Notification:
+    """The notification for a `goodall start` that left ActivityWatch not recording (ADR 0021, 2026-12-01).
+
+    Shown for typed starts and menu bar icon starts alike, because goodall
+    cannot tell them apart and the icon's menu shows no warnings. The
+    details stay in the terminal's warning; the notification only points
+    there.
+    """
+    return Notification(ACTIVITYWATCH_NOT_RECORDING, f"On {workstream}. Run goodall start in Terminal for details.")
+
+
 def show(runner: Runner, notification: Notification) -> Failure | None:
     """Ask the menu bar icon's helper to show `notification`; a warning when it was not shown, else None."""
     helper = menu_bar_icon.installed_helper()
@@ -199,8 +228,8 @@ def notification_not_shown_failure(notification: Notification, problem: str) -> 
         kind="notification_not_shown",
         what_happened=f"goodall could not show a notification that {notification.what_it_said}: {problem}.",
         why=(
-            "goodall shows one whenever recording starts or stops without your own command, so you always know. "
-            "The work block itself is as this command says."
+            "goodall shows one whenever recording starts or stops without your own command, and when ActivityWatch "
+            "is not recording at a start, so you always know. The work block itself is as this command says."
         ),
         what_to_do_next=(
             "Run goodall status to see whether goodall is recording. If the menu bar icon is not installed, ask "
