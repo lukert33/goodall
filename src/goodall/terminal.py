@@ -493,6 +493,16 @@ class Terminal:
         """
         self.standard_output.write(json.dumps({"systemMessage": message}) + "\n")
 
+    def show_antigravity_hook_answer(self, answer: dict[str, object]) -> None:
+        """Write a hook's answer for Antigravity: one JSON object, on one line, on standard output, and nothing else.
+
+        Used by `goodall hook antigravity` (goodall.antigravity_hook).
+        Antigravity acts only on this object: it ignores exit codes, and
+        takes output that is not JSON as a failed hook and goes on as if
+        there were none. An empty object means "carry on".
+        """
+        self.standard_output.write(json.dumps(answer) + "\n")
+
     def show_failures(self, failures: list[Failure]) -> None:
         """Write several failures to standard error, one after another, with a blank line between them."""
         for position, failure in enumerate(failures):

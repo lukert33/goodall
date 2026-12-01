@@ -46,7 +46,7 @@ from goodall.delete_command import run_delete
 from goodall.doctor import run_doctor
 from goodall.entries import DECISION_MEANINGS, EntryRequest, InterventionDetails, run_intervene, run_journal
 from goodall.fixblock import run_fixblock
-from goodall.hook import run_hook
+from goodall.hook import run_hook_words
 from goodall.icon_state import run_icon_state
 from goodall.onboard import run_onboard
 from goodall.runner import RealRunner, Runner
@@ -356,7 +356,11 @@ def build_parser() -> argparse.ArgumentParser:
     # Optional to argparse so a missing event name is reported by
     # goodall.hook, which exits 1 rather than argparse's 2: Claude Code reads
     # 2 as "refuse the prompt" or "do not stop" (see goodall.hook).
-    hook.add_argument("event_name", nargs="?", help="The Claude Code hook event, for example UserPromptSubmit.")
+    hook.add_argument(
+        "event_words",
+        nargs="*",
+        help="The Claude Code hook event, for example UserPromptSubmit, or antigravity and an Antigravity hook event.",
+    )
     hook.set_defaults(command_name="hook")
 
     # Named for its caller, as `hook` is: the first-run script runs it at
@@ -599,7 +603,7 @@ def main(
         return run_analyze(terminal, clock, AnalyzeRequest(layer_name=arguments.layer_name, as_json=arguments.json))
 
     if command_name == "hook":
-        return run_hook(arguments.event_name, terminal, clock)
+        return run_hook_words(arguments.event_words, terminal, clock)
 
     if command_name == "sign-in":
         return run_sign_in(terminal, runner, clock)

@@ -207,7 +207,9 @@ class WorkBlockRecord:
     `continues_work_block_id` is the id of the work block this one continues:
     the one that was paused when this one started (`goodall pause`,
     ADR 0021). None for a work block that continues none, which is most of
-    them.
+    them. `antigravity_conversation_ids` holds the ids of the Antigravity
+    conversations whose hooks left a heartbeat in it (goodall.antigravity_hook),
+    empty when there were none.
     """
 
     schema_version: int
@@ -222,6 +224,7 @@ class WorkBlockRecord:
     telemetry: str | None = None
     account_mode: str | None = None
     continues_work_block_id: str | None = None
+    antigravity_conversation_ids: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -384,6 +387,7 @@ def build_work_block_record(
     telemetry: str | None = None,
     account_mode: str | None = None,
     continues_work_block_id: str | None = None,
+    antigravity_conversation_ids: Collection[str] = (),
 ) -> WorkBlockRecord:
     """Build a work block record, giving it an id from the time it started.
 
@@ -407,6 +411,7 @@ def build_work_block_record(
         telemetry=telemetry,
         account_mode=account_mode,
         continues_work_block_id=continues_work_block_id,
+        antigravity_conversation_ids=tuple(antigravity_conversation_ids),
     )
 
 
@@ -530,10 +535,11 @@ def _render_work_block_record(record: WorkBlockRecord) -> str:
 
     Unlike TOML, JSON has null, so an empty optional field is written as null
     rather than left out: a reader sees every field the schema has. The
-    exceptions are `telemetry`, `account_mode` and `continues_work_block_id`,
-    added after records were already being written: each is left out when
-    it has nothing to say, so a record without it looks exactly as before,
-    and `schema_version` did not need raising.
+    exceptions are `telemetry`, `account_mode`, `continues_work_block_id`
+    and `antigravity_conversation_ids`, added after records were already
+    being written: each is left out when it has nothing to say (the last
+    when it is empty), so a record without it looks exactly as before, and
+    `schema_version` did not need raising.
     """
     ended_at = None
     if record.ended_at is not None:
@@ -561,6 +567,8 @@ def _render_work_block_record(record: WorkBlockRecord) -> str:
         values["account_mode"] = record.account_mode
     if record.continues_work_block_id is not None:
         values["continues_work_block_id"] = record.continues_work_block_id
+    if record.antigravity_conversation_ids:
+        values["antigravity_conversation_ids"] = list(record.antigravity_conversation_ids)
     return json.dumps(values, indent=2, ensure_ascii=False) + "\n"
 
 
@@ -878,6 +886,7 @@ def parse_work_block_record(text: str) -> ParseResult[WorkBlockRecord]:
     telemetry = reader.optional_text("telemetry")
     account_mode = reader.optional_text("account_mode")
     continues_work_block_id = reader.optional_text("continues_work_block_id")
+    antigravity_conversation_ids = reader.optional_text_list("antigravity_conversation_ids")
     reader.report_unknown_keys()
 
     required_values = [schema_version, record_id, contributor_id, workstream, started_at, machine, claude_session_ids]
@@ -900,6 +909,7 @@ def parse_work_block_record(text: str) -> ParseResult[WorkBlockRecord]:
         telemetry=telemetry,
         account_mode=account_mode,
         continues_work_block_id=continues_work_block_id,
+        antigravity_conversation_ids=tuple(antigravity_conversation_ids or ()),
     )
     return ParseResult(record=work_block, problems=problems)
 
@@ -1055,6 +1065,13 @@ class _FieldReader:
                 return None
         return value
 
+    def optional_text_list(self, key: str) -> list[str] | None:
+        """A list of text that may be left out; None when it is, or when it is not a list of text (reported)."""
+        if key not in self.values:
+            self.keys_read.add(key)
+            return None
+        return self.text_list(key)
+
     def timestamp(self, key: str) -> datetime | None:
         self.keys_read.add(key)
         if key not in self.values:
@@ -1204,6 +1221,8 @@ def _validate_work_block_record(
         checker.required_text("machine.claude_code_version", machine.claude_code_version)
     for claude_session in record.claude_session_ids:
         checker.claude_session("claude_session_ids", claude_session)
+    for conversation in record.antigravity_conversation_ids:
+        checker.antigravity_conversation("antigravity_conversation_ids", conversation)
     if record.telemetry is not None and record.telemetry not in TELEMETRY_STATES:
         checker.add(
             "telemetry",
@@ -1350,6 +1369,16 @@ class _Checker:
                 field,
                 f"{field} must hold a Claude Code session id, a lowercase UUID like "
                 "0f6c1d2e-3a4b-4c5d-8e9f-a0b1c2d3e4f5; copy it from the transcript's file name.",
+            )
+
+    def antigravity_conversation(self, field: str, value: str) -> None:
+        if not self.publishable(field, value):
+            return
+        if not CLAUDE_SESSION_ID_PATTERN.fullmatch(value):
+            self.add(
+                field,
+                f"{field} must hold an Antigravity conversation id, a lowercase UUID like "
+                "1e0d7dfc-3e57-4071-a268-b61dedefea2e; copy it from the conversation's folder name in brain/.",
             )
 
     def required_text(self, field: str, value: str) -> None:

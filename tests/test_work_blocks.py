@@ -74,6 +74,7 @@ paths = ["**"]
 MONDAY_MORNING = datetime(2026, 11, 16, 9, 30, tzinfo=UTC)
 
 CLAUDE_SESSION = "0f6c1d2e-3a4b-4c5d-8e9f-a0b1c2d3e4f5"
+ANTIGRAVITY_CONVERSATION = "1e0d7dfc-3e57-4071-a268-b61dedefea2e"
 OTHER_CLAUDE_SESSION = "5b8e2a71-9c04-4d3f-b6a2-17e0c9d4f8a3"
 
 # How every command that goodall runs to start its telemetry receiver begins.
@@ -397,6 +398,40 @@ def use_mixed_account_mode(eval_account: EvalAccount) -> None:
     """Add `account_mode = "mixed"` to the account's local settings (ADR 0021)."""
     with (eval_account.config_directory / "local-settings.toml").open("a") as settings_file:
         settings_file.write('account_mode = "mixed"\n')
+
+
+def test_stop_records_the_antigravity_conversations_beside_the_claude_sessions(eval_account: EvalAccount) -> None:
+    run_goodall(eval_account, ["start"])
+    # Antigravity's hooks leave heartbeats naming the conversation
+    # (goodall.antigravity_hook), Claude Code's the Claude session.
+    work_blocks.record_heartbeat(eval_account.log_directory, MONDAY_MORNING + timedelta(minutes=5), CLAUDE_SESSION)
+    for minutes in [10, 20]:
+        work_blocks.record_heartbeat(
+            eval_account.log_directory,
+            MONDAY_MORNING + timedelta(minutes=minutes),
+            antigravity_conversation=ANTIGRAVITY_CONVERSATION,
+        )
+    eval_account.clock.advance(timedelta(hours=1))
+
+    stop = run_goodall(eval_account, ["stop"])
+
+    assert stop.exit_code == exit_codes.SUCCESS, stop.standard_error
+    [record] = eval_account.work_block_records()
+    assert record["claude_session_ids"] == [CLAUDE_SESSION]
+    assert record["antigravity_conversation_ids"] == [ANTIGRAVITY_CONVERSATION]
+
+
+def test_a_work_block_with_no_antigravity_conversation_has_a_record_without_the_field(
+    eval_account: EvalAccount,
+) -> None:
+    run_goodall(eval_account, ["start"])
+    work_blocks.record_heartbeat(eval_account.log_directory, MONDAY_MORNING + timedelta(minutes=5), CLAUDE_SESSION)
+    eval_account.clock.advance(timedelta(hours=1))
+
+    run_goodall(eval_account, ["stop"])
+
+    [record] = eval_account.work_block_records()
+    assert "antigravity_conversation_ids" not in record
 
 
 def test_a_work_block_recorded_in_mixed_account_mode_says_so_in_its_record_and_status_shows_the_mode(
@@ -1609,6 +1644,7 @@ def test_status_json_while_a_work_block_is_active_describes_it(eval_account: Eva
             "started_at": "2026-11-16T09:30:00Z",
             "last_heartbeat_at": "2026-11-16T09:55:00Z",
             "claude_session_ids": [CLAUDE_SESSION],
+            "antigravity_conversation_ids": [],
             "telemetry_receiver": {"running": True, "port": receiver_port_shown(start)},
         },
         "ended_work_blocks": [],

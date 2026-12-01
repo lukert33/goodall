@@ -121,6 +121,19 @@ def claude_code_settings(goodall_program: str = HOOK_GOODALL) -> dict[str, objec
     return {"env": {"ANTHROPIC_API_KEY": SYNTHETIC_SETTINGS_KEY}, "model": "opus", "hooks": hooks}
 
 
+def antigravity_hooks(goodall_program: str = HOOK_GOODALL) -> dict[str, object]:
+    """Antigravity's hooks file as docs/antigravity-hooks.md shows it, beside an entry of someone else's."""
+    entry: dict[str, object] = {}
+    for event in ["PreInvocation", "SessionStart", "PostToolUse", "Stop"]:
+        command = {"type": "command", "command": f"{goodall_program} hook antigravity {event}"}
+        if event == "PostToolUse":
+            entry[event] = [{"matcher": "*", "hooks": [command]}]
+        else:
+            entry[event] = [command]
+    linter = {"PostToolUse": [{"matcher": "run_command", "hooks": [{"command": "./lint.sh"}]}]}
+    return {"my-linter-hook": linter, "goodall": entry}
+
+
 def healthy_runner() -> FakeRunner:
     """A fake runner for a Mac where every program is installed and the account is a standard one.
 
@@ -208,6 +221,10 @@ class EvalAccount:
     def claude_settings_file(self) -> Path:
         return self.claude_config_directory / "settings.json"
 
+    @property
+    def antigravity_hooks_file(self) -> Path:
+        return self.home_folder / ".gemini" / "config" / "hooks.json"
+
     def write_claude_settings(self, settings: dict[str, object]) -> None:
         self.claude_settings_file.write_text(json.dumps(settings, indent=2) + "\n")
 
@@ -252,6 +269,8 @@ def healthy_account(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> EvalAcco
         folder.mkdir(parents=True)
     account.claude_config_directory.mkdir()
     account.write_claude_settings(claude_code_settings())
+    account.antigravity_hooks_file.parent.mkdir(parents=True)
+    account.antigravity_hooks_file.write_text(json.dumps(antigravity_hooks()))
     account.settings_file.write_text(account.settings_text())
     account.eval_config_file.write_text(VALID_EVAL_CONFIG_TEXT)
     account.env_file.write_text(VALID_ENV_FILE_TEXT)
@@ -319,6 +338,9 @@ Claude Code
   pass        Claude Code's user settings run goodall's hooks
   pass        The goodall that the hooks run starts
 
+Antigravity
+  pass        Antigravity runs goodall's hooks
+
 Telemetry
   pass        The telemetry receiver is running for the active work block
               No work block is active, so there is no receiver to check. Running
@@ -353,7 +375,7 @@ First sign-in
               administrator install has not been run.
 
 All checks passed. One thing goodall cannot check without reading a secret.
-30 passed, 0 warned, 0 failed, 0 skipped, 1 unverified
+31 passed, 0 warned, 0 failed, 0 skipped, 1 unverified
 """
 
 
@@ -434,6 +456,10 @@ Claude Code
   skip        The goodall that the hooks run starts
               Waiting for: Local settings are found
 
+Antigravity
+  skip        Antigravity runs goodall's hooks
+              Waiting for: Local settings are found
+
 Telemetry
   skip        The telemetry receiver is running for the active work block
               Waiting for: Local settings are found
@@ -467,7 +493,7 @@ First sign-in
               nothing to check: this account was set up by hand, or the
               administrator install has not been run.
 
-5 passed, 0 warned, 1 failed, 25 skipped, 0 unverified
+5 passed, 0 warned, 1 failed, 26 skipped, 0 unverified
 """
 
 
@@ -533,6 +559,7 @@ ALL_CHECK_IDS = [
     "secrets.referenced_fields_exist",
     "claude_code.hooks_installed",
     "claude_code.hooks_run_goodall",
+    "antigravity.hooks_installed",
     "telemetry.receiver_running",
     "activitywatch.server_is_this_accounts",
     "activitywatch.window_and_afk_buckets_exist",
@@ -549,7 +576,7 @@ def test_healthy_setup_as_json_gives_the_same_results(healthy_account: EvalAccou
 
     assert exit_code == exit_codes.SUCCESS
     assert document["schema_version"] == 2
-    assert document["summary"] == {"passed": 30, "warned": 0, "failed": 0, "skipped": 0, "unverified": 1}
+    assert document["summary"] == {"passed": 31, "warned": 0, "failed": 0, "skipped": 0, "unverified": 1}
     checks = document["checks"]
     assert isinstance(checks, list)
     assert checks[0] == {
@@ -575,7 +602,7 @@ def test_missing_local_settings_as_json_names_what_each_skip_waited_for(settings
     exit_code, document = doctor_json()
 
     assert exit_code == exit_codes.ERROR
-    assert document["summary"] == {"passed": 5, "warned": 0, "failed": 1, "skipped": 25, "unverified": 0}
+    assert document["summary"] == {"passed": 5, "warned": 0, "failed": 1, "skipped": 26, "unverified": 0}
     checks = document["checks"]
     assert isinstance(checks, list)
     failed_check = checks[0]
@@ -611,7 +638,7 @@ def test_invalid_local_settings_fail_once_and_name_every_problem(healthy_account
     assert "favorite_color" in standard_output
     assert standard_output.count("        Next: ") == 2
     assert "Waiting for: Local settings are valid" in standard_output
-    assert standard_output.endswith("6 passed, 0 warned, 1 failed, 24 skipped, 0 unverified\n")
+    assert standard_output.endswith("6 passed, 0 warned, 1 failed, 25 skipped, 0 unverified\n")
 
 
 def test_relative_settings_folder_override_fails_the_found_check(
@@ -677,6 +704,7 @@ def test_missing_record_repo_skips_the_eval_config_but_still_checks_the_log_dire
         "secrets.referenced_fields_exist": "unverified",
         "claude_code.hooks_installed": "pass",
         "claude_code.hooks_run_goodall": "pass",
+        "antigravity.hooks_installed": "pass",
         # The receiver writes to the log directory, not the record repo.
         "telemetry.receiver_running": "pass",
         "activitywatch.server_is_this_accounts": "skip",
@@ -808,7 +836,7 @@ def test_unreachable_log_directory_is_a_warning_with_a_next_step_and_exits_0(hea
     assert exit_code == exit_codes.SUCCESS
     assert "  warn        The log directory can be written to\n              Not recording:" in standard_output
     assert "        Next: If the log directory is on an external drive, connect it." in standard_output
-    assert standard_output.endswith("29 passed, 1 warned, 0 failed, 0 skipped, 1 unverified\n")
+    assert standard_output.endswith("30 passed, 1 warned, 0 failed, 0 skipped, 1 unverified\n")
 
     json_exit_code, document = doctor_json()
     assert json_exit_code == exit_code
@@ -835,7 +863,7 @@ def test_contributor_and_main_workstream_are_reported_as_separate_checks(healthy
     exit_code, document = doctor_json()
 
     assert exit_code == exit_codes.ERROR
-    assert document["summary"] == {"passed": 28, "warned": 0, "failed": 2, "skipped": 0, "unverified": 1}
+    assert document["summary"] == {"passed": 29, "warned": 0, "failed": 2, "skipped": 0, "unverified": 1}
     checks = document["checks"]
     assert isinstance(checks, list)
     assert [failure["kind"] for failure in checks[6]["failures"]] == ["contributor_not_in_roster"]
@@ -1005,7 +1033,7 @@ def test_missing_git_is_one_failure_and_the_record_repo_check_waits_for_it(healt
 
     assert exit_code == exit_codes.ERROR
     document = json.loads(standard_output)
-    assert document["summary"] == {"passed": 27, "warned": 0, "failed": 1, "skipped": 2, "unverified": 1}
+    assert document["summary"] == {"passed": 28, "warned": 0, "failed": 1, "skipped": 2, "unverified": 1}
     git_check = check_document(document, "tools.git_installed")
     assert git_check["status"] == "fail"
     assert isinstance(git_check["next_step"], str)
@@ -1021,7 +1049,7 @@ def test_missing_op_fails_the_secrets_manager_check_naming_1password(healthy_acc
 
     assert exit_code == exit_codes.ERROR
     document = json.loads(standard_output)
-    assert document["summary"] == {"passed": 27, "warned": 0, "failed": 1, "skipped": 3, "unverified": 0}
+    assert document["summary"] == {"passed": 28, "warned": 0, "failed": 1, "skipped": 3, "unverified": 0}
     secrets_manager_check = check_document(document, "tools.secrets_manager_installed")
     assert secrets_manager_check["status"] == "fail"
     assert isinstance(secrets_manager_check["detail"], str)
@@ -1098,7 +1126,7 @@ def test_an_administrator_account_fails_with_why_a_standard_account_is_required(
     # The reason, so a researcher does not wave it away as fussiness.
     assert "cannot reach other accounts' files or install software" in report_text
     assert "safe to hand to an agent" in report_text
-    assert standard_output.endswith("29 passed, 0 warned, 1 failed, 0 skipped, 1 unverified\n")
+    assert standard_output.endswith("30 passed, 0 warned, 1 failed, 0 skipped, 1 unverified\n")
 
 
 @pytest.mark.parametrize(
@@ -1143,7 +1171,7 @@ def test_in_mixed_account_mode_an_administrator_account_is_a_warning_that_recomm
     assert "is an administrator (it is in the admin group)" in report_text
     assert "mixed account mode" in report_text
     assert "An eval account is the recommended setup" in report_text
-    assert standard_output.endswith("29 passed, 1 warned, 0 failed, 0 skipped, 1 unverified\n")
+    assert standard_output.endswith("30 passed, 1 warned, 0 failed, 0 skipped, 1 unverified\n")
 
 
 def test_in_mixed_account_mode_a_standard_account_passes(healthy_account: EvalAccount) -> None:
@@ -1190,7 +1218,7 @@ def test_a_record_repo_folder_that_is_not_a_git_repository_fails(healthy_account
 
     assert exit_code == exit_codes.ERROR
     document = json.loads(standard_output)
-    assert document["summary"] == {"passed": 28, "warned": 0, "failed": 1, "skipped": 1, "unverified": 1}
+    assert document["summary"] == {"passed": 29, "warned": 0, "failed": 1, "skipped": 1, "unverified": 1}
     git_repository_check = check_document(document, "record_repo.is_git_repository")
     assert git_repository_check["status"] == "fail"
     assert isinstance(git_repository_check["detail"], str)
@@ -1263,7 +1291,7 @@ def test_an_account_check_that_never_finishes_is_reported_as_timed_out_and_docto
     assert isinstance(account_check["detail"], str)
     assert "`/usr/bin/id -Gn` timed out after 10 s" in account_check["detail"]
     # Every other check still ran.
-    assert document["summary"] == {"passed": 29, "warned": 0, "failed": 1, "skipped": 0, "unverified": 1}
+    assert document["summary"] == {"passed": 30, "warned": 0, "failed": 1, "skipped": 0, "unverified": 1}
 
 
 # A recognisable fake key. If any part of it shows up in goodall's output,
@@ -1858,7 +1886,7 @@ def test_a_report_whose_only_unverified_check_needs_a_secret_reads_as_healthy(he
     last_lines = standard_output.splitlines()[-2:]
     assert last_lines == [
         "All checks passed. One thing goodall cannot check without reading a secret.",
-        "30 passed, 0 warned, 0 failed, 0 skipped, 1 unverified",
+        "31 passed, 0 warned, 0 failed, 0 skipped, 1 unverified",
     ]
     # The check itself keeps its status and says when a wrong field shows up.
     assert "  unverified  Each secret reference names a field that exists\n" in standard_output
@@ -1867,7 +1895,7 @@ def test_a_report_whose_only_unverified_check_needs_a_secret_reads_as_healthy(he
         report_text
     )
     # --json is unchanged: the count is still there, and nothing calls it a pass.
-    assert document["summary"] == {"passed": 30, "warned": 0, "failed": 0, "skipped": 0, "unverified": 1}
+    assert document["summary"] == {"passed": 31, "warned": 0, "failed": 0, "skipped": 0, "unverified": 1}
     assert check_document(document, "secrets.referenced_fields_exist")["status"] == "unverified"
 
 
@@ -1892,7 +1920,7 @@ def test_a_report_with_a_warning_has_no_all_passed_line(healthy_account: EvalAcc
 
     assert exit_code == exit_codes.SUCCESS
     assert "All checks passed" not in standard_output
-    assert standard_output.splitlines()[-1] == "29 passed, 1 warned, 0 failed, 0 skipped, 1 unverified"
+    assert standard_output.splitlines()[-1] == "30 passed, 1 warned, 0 failed, 0 skipped, 1 unverified"
 
 
 def test_an_env_file_with_no_references_has_no_field_to_leave_unverified(healthy_account: EvalAccount) -> None:
@@ -2358,7 +2386,7 @@ def test_doctor_passes_on_a_mac_without_gh_and_never_runs_it(healthy_account: Ev
     exit_code, document = doctor_json(runner)
 
     assert exit_code == exit_codes.SUCCESS
-    assert document["summary"] == {"passed": 30, "warned": 0, "failed": 0, "skipped": 0, "unverified": 1}
+    assert document["summary"] == {"passed": 31, "warned": 0, "failed": 0, "skipped": 0, "unverified": 1}
     for command in runner.calls:
         assert Path(command.arguments[0]).name != "gh"
 
@@ -3164,7 +3192,7 @@ def test_a_healthy_activitywatch_passes_every_check(healthy_account: EvalAccount
 
     assert exit_code == exit_codes.SUCCESS
     assert activitywatch_statuses(document) == ["pass", "pass", "pass", "pass"]
-    assert document["summary"] == {"passed": 30, "warned": 0, "failed": 0, "skipped": 0, "unverified": 1}
+    assert document["summary"] == {"passed": 31, "warned": 0, "failed": 0, "skipped": 0, "unverified": 1}
 
 
 def test_activitywatch_is_asked_only_through_credential_free_local_reads_that_skip_proxies(
@@ -3419,3 +3447,63 @@ def test_the_activitywatch_checks_wait_for_the_port_and_identifier_to_be_recorde
     assert statuses(document)[ACTIVITYWATCH_CHECK] == "fail"
     assert activitywatch_statuses(document) == ["skip", "skip", "skip", "skip"]
     assert check_document(document, SERVER_CHECK)["waiting_for_check_id"] == ACTIVITYWATCH_CHECK
+
+
+# ---------------------------------------------------------------------------
+# Antigravity's hooks (goodall.antigravity_checks)
+
+
+def test_a_missing_antigravity_hooks_file_warns_that_antigravity_prompts_would_go_through_ungated(
+    healthy_account: EvalAccount,
+) -> None:
+    healthy_account.antigravity_hooks_file.unlink()
+
+    exit_code, document = doctor_json()
+
+    assert exit_code == exit_codes.SUCCESS
+    assert check_document(document, "antigravity.hooks_installed")["status"] == "warn"
+    assert failure_kinds(document, "antigravity.hooks_installed") == ["antigravity_hooks_missing"]
+    next_step = check_document(document, "antigravity.hooks_installed")["next_step"]
+    assert isinstance(next_step, str)
+    assert "goodall onboard" in next_step
+
+
+def test_an_antigravity_hook_missing_for_one_event_warns_naming_it(healthy_account: EvalAccount) -> None:
+    hooks = antigravity_hooks()
+    entry = hooks["goodall"]
+    assert isinstance(entry, dict)
+    del entry["PreInvocation"]
+    healthy_account.antigravity_hooks_file.write_text(json.dumps(hooks))
+
+    _, document = doctor_json()
+
+    detail = check_document(document, "antigravity.hooks_installed")["detail"]
+    assert isinstance(detail, str)
+    assert "PreInvocation" in detail
+    assert "SessionStart" not in detail
+
+
+def test_antigravity_hooks_turned_off_warn(healthy_account: EvalAccount) -> None:
+    hooks = antigravity_hooks()
+    entry = hooks["goodall"]
+    assert isinstance(entry, dict)
+    entry["enabled"] = False
+    healthy_account.antigravity_hooks_file.write_text(json.dumps(hooks))
+
+    _, document = doctor_json()
+
+    assert failure_kinds(document, "antigravity.hooks_installed") == ["antigravity_hooks_turned_off"]
+
+
+def test_an_antigravity_hooks_file_that_is_not_json_warns_by_line_number_without_showing_it(
+    healthy_account: EvalAccount,
+) -> None:
+    healthy_account.antigravity_hooks_file.write_text(f'{{\n  "secret": {SYNTHETIC_SETTINGS_KEY}\n}}\n')
+
+    _, document = doctor_json()
+
+    assert failure_kinds(document, "antigravity.hooks_installed") == ["antigravity_hooks_file_unusable"]
+    detail = check_document(document, "antigravity.hooks_installed")["detail"]
+    assert isinstance(detail, str)
+    assert "line 2" in detail
+    assert SYNTHETIC_SETTINGS_KEY not in json.dumps(document)

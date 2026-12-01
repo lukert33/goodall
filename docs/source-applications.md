@@ -127,9 +127,11 @@ content. Two conversations held 175 steps.
   place, so each later copy usually keeps the earlier one aside in
   `superseded-gemini/`. Whether the transcript holds everything the
   database does has not been checked.
-- **A prompt gate.** Antigravity runs no goodall hook, so nothing stops a
-  prompt sent outside a work block; such a conversation is copied only if it
-  also has a step inside one.
+- **A prompt gate that cannot fail.** Goodall's Antigravity hooks refuse a
+  prompt sent outside a work block ([antigravity-hooks.md](antigravity-hooks.md)),
+  but Antigravity lets a prompt through whenever a hook fails or times out,
+  so a goodall that cannot run gates nothing. A refused prompt also stays
+  in the conversation, and Gemini reads it with the next one let through.
 - **Anything written after the copy**, and **conversations kept only in
   the person's Google account**, as for the Claude family.
 

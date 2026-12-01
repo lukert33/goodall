@@ -44,6 +44,7 @@ needing attention, and so reads a new one correctly.
 
 from goodall import exit_codes
 from goodall.activitywatch_checks import ACTIVITYWATCH_CHECKS
+from goodall.antigravity_checks import ANTIGRAVITY_CHECKS
 from goodall.checks import Check, CheckContext, run_checks
 from goodall.claude_code_checks import CLAUDE_CODE_CHECKS
 from goodall.first_sign_in_checks import FIRST_SIGN_IN_CHECKS
@@ -75,6 +76,7 @@ DOCTOR_CHECKS: list[Check] = [
     *PROGRAM_CHECKS,
     *SECRETS_CHECKS,
     *CLAUDE_CODE_CHECKS,
+    *ANTIGRAVITY_CHECKS,
     *TELEMETRY_CHECKS,
     *ACTIVITYWATCH_CHECKS,
     *FIRST_SIGN_IN_CHECKS,

@@ -392,7 +392,7 @@ yet, so nothing tells you a work block has been left running until goodall
 closes it as idle; glance at the icon, or run `goodall status`, when
 unsure.
 
-## Part 5: The Claude Code hooks
+## Part 5: The Claude Code and Antigravity hooks
 
 The prompt gate and transcript copying run from Claude Code's hooks.
 `goodall onboard` adds them for you; by hand:
@@ -405,9 +405,12 @@ The prompt gate and transcript copying run from Claude Code's hooks.
       these hooks the same way Claude Code in a terminal does. Part 6 checks
       it.
 
-Antigravity and Codex have no hooks to add. Goodall copies Antigravity's
-conversations when a work block ends, with nothing to set up; it does not
-record Codex sessions yet (goodall-fs9.25).
+- [ ] Add goodall's Antigravity hooks to `~/.gemini/config/hooks.json` as
+      [antigravity-hooks.md](antigravity-hooks.md) shows, with the same full
+      path to goodall. Do this even if Antigravity is not installed yet.
+
+Codex has no hooks to add, and goodall does not record Codex sessions yet
+(goodall-fs9.25).
 
 ## Part 6: Check it
 
@@ -678,7 +681,7 @@ mistake (ADR 0018), and later analysis is checked against it.
 | Claude Code in a terminal | Yes: transcripts, and the prompt gate applies |
 | Claude desktop app, Code tab | Expected to be the same; Part 6 confirms |
 | Claude desktop app, Cowork and chat | No. Their sessions are kept in your Claude account, not on the Mac (ADR 0019) |
-| Antigravity (the app, `agy` and the IDE) | Yes: conversations copied when a work block ends; no prompt gate. Not yet in the timeline (goodall-fs9.36) |
+| Antigravity (the app, `agy` and the IDE) | Yes: conversations copied when a work block ends, and the prompt gate applies, though it lets prompts through if goodall cannot run ([antigravity-hooks.md](antigravity-hooks.md)). Not yet in the timeline (goodall-fs9.36) |
 | Codex | Not yet (goodall-fs9.25) |
 | ActivityWatch (apps, windows, page addresses) | Yes, copied when a work block ends, if the eval config says `activitywatch = true`. Not yet confirmed on a real eval account. The timeline lists the copies |
 | Journal entries and interventions | Yes |
