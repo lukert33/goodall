@@ -50,7 +50,8 @@ keeps:
   Code makes of files it edits.
 - Which app and window were in front and which pages were open, from
   ActivityWatch.
-- Notes, written with `goodall annotate`: the person's own account of a
+- Notes, written with the menu bar icon's **Add note…** or with
+  `goodall annotate`: the person's own account of a
   moment in the work, such as a decision and who proposed it, or a time
   they stepped in on an agent's work. A note is never edited; a new note
   corrects the record.

@@ -187,6 +187,10 @@ _Avoid_: Local config, machine config, pointer file
 The page goodall opens in a browser to ask a person the questions needed to set up an eval account. Nothing is listening behind it.
 _Avoid_: Wizard, onboarding form, web app, dashboard
 
+**Note form**:
+The page goodall opens in a browser, from the menu bar icon's Add note… or `goodall annotate --page`, to ask for one note: its prose and the moment it is about. Like the setup page, nothing is listening behind it (ADR 0030).
+_Avoid_: Note dialog, note window, journal form, intervention form
+
 **Answers file**:
 The file holding one person's answers to the setup questions, produced by the setup page or written by hand for unattended setup.
 _Avoid_: Config file, setup file, response file
