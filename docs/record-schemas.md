@@ -2,13 +2,13 @@
 
 This page describes the files goodall and contributors write into an eval's
 record repo: **work block records**, **journal entries**,
-**interventions**, **work block fixes** and **deleted work blocks**. These are goodall's own records,
+**interventions**, **work block fixes**, **deleted work blocks** and **teardowns**. These are goodall's own records,
 the middle of the three
 layers in ADR 0003. Raw records (transcripts, telemetry) are kept elsewhere,
 byte for byte, and are not described here.
 
 The code that builds, writes, reads and checks these files is
-`src/goodall/records.py`. The five examples on this page are read by the
+`src/goodall/records.py`. The six examples on this page are read by the
 tests, so if this page and the code disagree, a test fails.
 
 > **Provisional.** Every shape on this page is a first draft, chosen so that
@@ -34,8 +34,10 @@ never has to merge one.
 │   └── 20261116T100500Z-ada-lovelace-7f3a9c2e.md
 ├── interventions/
 │   └── 20261116T112013Z-ada-lovelace-1c2d3e4f.md
-└── work-block-fixes/
-    └── 20261116T140210Z-ada-lovelace-5e6f7a8b.json
+├── work-block-fixes/
+│   └── 20261116T140210Z-ada-lovelace-5e6f7a8b.json
+└── teardowns/
+    └── 20261130T170000Z-ada-lovelace-3c4d5e6f.json
 ```
 
 ### File names
@@ -50,7 +52,7 @@ parts joined by hyphens:
 | Eight random hexadecimal characters | `0a1b2c3d` | The same contributor writing twice in one second (two terminals, two agents) gets different names. |
 
 The time comes from `started_at` for a work block, `written_at` for a journal
-entry and a work block fix, and `occurred_at` for an intervention, so an intervention written down
+entry and a work block fix, `removed_at` for a teardown, and `occurred_at` for an intervention, so an intervention written down
 later still sorts where it happened.
 
 The name is safe on macOS disks: it has no colon (Finder shows a colon as a
@@ -64,7 +66,7 @@ under the 255-byte limit.
 | Field | Required | Value |
 | --- | --- | --- |
 | `schema_version` | yes | `2` |
-| `record_type` | yes | `work_block`, `journal_entry`, `intervention`, `work_block_fix` or `deleted_work_block`. Makes a file self-describing if it is moved out of its folder. |
+| `record_type` | yes | `work_block`, `journal_entry`, `intervention`, `work_block_fix`, `deleted_work_block` or `teardown`. Makes a file self-describing if it is moved out of its folder. |
 | `id` | yes | The record id described above; the file name without its extension. |
 | `contributor_id` | yes | The contributor id from the roster in `eval.toml`: lowercase letters, digits and hyphens, at most 64 characters. A contributor is always a person; agents are never contributors. |
 
@@ -205,6 +207,54 @@ block was deleted.
   "deleted_at": "2026-11-17T08:12:30Z",
   "other_work_block_ids_that_lost_transcripts": [
     "20261116T140000Z-ada-lovelace-9e8d7c6b"
+  ]
+}
+```
+
+## Teardown (JSON)
+
+What `goodall teardown --remove-setup` removed when an eval was wound down
+in one macOS user account, and when. Teardown removes only what goodall
+installed or added (its hooks, its local settings and env file, and, from
+an administrator account, what the administrator install staged); it never
+touches the record repo or the log directory, and writes this record into
+the record repo as its last step. A run that removes nothing writes none.
+
+| Field | Required | Value |
+| --- | --- | --- |
+| `removed_at` | yes | When teardown ran. |
+| `removed` | yes | What this run removed, in the order it removed them: names from the list below. |
+| `left_in_place` | yes | What it found and did not remove, `[]` if nothing: the administrator install's files when teardown ran in an account that is not an administrator, and `installed_goodall` and `menu_bar_icon_application` unless the administrator asked for them. |
+
+The names are `claude_code_hooks`, `antigravity_hooks`,
+`first_sign_in_marker`, `env_file`, `local_settings`, `first_run_agent`,
+`menu_bar_icon_agent`, `paths_entry`, `staged_answers`, `first_run_script`,
+`staging_folder`, `installed_goodall` and `menu_bar_icon_application`. A
+teardown holds no path, because a path names the macOS user account.
+`contributor_id` is the contributor whose account teardown ran in.
+
+<!-- example: teardown -->
+```json
+{
+  "schema_version": 2,
+  "record_type": "teardown",
+  "id": "20261130T170000Z-ada-lovelace-3c4d5e6f",
+  "contributor_id": "ada-lovelace",
+  "removed_at": "2026-11-30T17:00:00Z",
+  "removed": [
+    "claude_code_hooks",
+    "antigravity_hooks",
+    "first_sign_in_marker",
+    "env_file",
+    "local_settings"
+  ],
+  "left_in_place": [
+    "first_run_agent",
+    "menu_bar_icon_agent",
+    "paths_entry",
+    "staged_answers",
+    "first_run_script",
+    "staging_folder"
   ]
 }
 ```

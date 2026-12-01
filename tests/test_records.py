@@ -780,6 +780,50 @@ def test_a_deleted_work_block_naming_something_that_is_not_a_work_block_id_is_in
     assert problem.field == "other_work_block_ids_that_lost_transcripts"
 
 
+# ---------------------------------------------------------------------------
+# Teardowns
+# ---------------------------------------------------------------------------
+
+
+def test_a_teardown_says_what_goodall_removed_and_left_and_when_in_a_file_of_its_own() -> None:
+    teardown = records.build_teardown(
+        contributor_id=ADA,
+        removed_at=LATER,
+        removed=["claude_code_hooks", "local_settings"],
+        left_in_place=["first_run_agent"],
+        suffix="5e6f7a8b",
+    )
+
+    assert teardown.id == "20261116T114510Z-ada-lovelace-5e6f7a8b"
+    assert str(records.relative_path_for(teardown)) == f"teardowns/{teardown.id}.json"
+    parsed = records.parse_teardown(records.render_record(teardown))
+    assert parsed.problems == []
+    assert parsed.record == teardown
+    assert records.json_record_type(records.render_record(teardown)) == "teardown"
+
+
+def test_a_teardown_naming_something_goodall_never_installs_is_invalid() -> None:
+    teardown = records.build_teardown(
+        contributor_id=ADA, removed_at=LATER, removed=["record_repo"], left_in_place=[], suffix="5e6f7a8b"
+    )
+
+    [problem] = records.validate_record(teardown)
+    assert problem.field == "removed"
+
+
+def test_a_teardown_written_by_a_newer_goodall_is_refused() -> None:
+    teardown = records.build_teardown(
+        contributor_id=ADA, removed_at=LATER, removed=["env_file"], left_in_place=[], suffix="5e6f7a8b"
+    )
+    newer = json.loads(records.render_record(teardown))
+    newer["schema_version"] = records.SCHEMA_VERSION + 1
+
+    parsed = records.parse_teardown(json.dumps(newer))
+
+    assert parsed.record is not None
+    assert [problem.field for problem in records.validate_record(parsed.record)] == ["schema_version"]
+
+
 def test_the_record_type_of_a_file_is_read_without_parsing_the_rest() -> None:
     deleted = records.build_deleted_work_block(
         work_block_id=DELETED_BLOCK_ID,
@@ -983,9 +1027,20 @@ def test_the_schema_document_has_one_example_of_each_record_type() -> None:
         "deleted_work_block",
         "intervention",
         "journal_entry",
+        "teardown",
         "work_block",
         "work_block_fix",
     ]
+
+
+def test_the_documented_teardown_example_parses_validates_and_is_what_goodall_would_write() -> None:
+    example = examples_in_schema_document()["teardown"]
+    parsed = records.parse_teardown(example)
+
+    assert parsed.problems == []
+    assert parsed.record is not None
+    assert records.validate_record(parsed.record, contributor_ids=ROSTER) == []
+    assert records.render_record(parsed.record) == example
 
 
 def test_the_documented_deleted_work_block_example_parses_validates_and_is_what_goodall_would_write() -> None:
