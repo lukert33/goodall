@@ -591,8 +591,9 @@ mistake (ADR 0018), and later analysis is checked against it.
 
 - [ ] Before you first choose **Record work block**, add to `CONSTRUCT.md`
       what you would count as a delegation that went well and one that went
-      badly in this task, and what you expect the trial to show: roughly how much of the
-      work you will hand to the agent, and where you expect to step in.
+      badly in this task, and what you expect the trial to show: roughly how
+      much of the work you will hand to the agent, and where you expect to
+      step in.
       Commit it in the record repo, so its commit time shows it was written
       first.
 - [ ] Start, pause and stop only from the menu bar icon, as in Part 6. Use
