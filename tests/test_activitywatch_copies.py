@@ -123,11 +123,10 @@ class EvalAccount:
 
 
 EVAL_CONFIG_TEXT = """\
-schema_version = 1
+schema_version = 2
 name = "goodall-pilot"
 description = "A test eval."
 workstreams = ["research"]
-intervention_categories = ["infrastructure"]
 
 [[contributors]]
 id = "ada-lovelace"

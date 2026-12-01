@@ -35,11 +35,10 @@ from goodall.scout_additions import EXPORT_RULES_VERSION
 from goodall.terminal import Terminal
 
 EVAL_CONFIG_TEXT = """\
-schema_version = 1
+schema_version = 2
 name = "goodall-pilot"
 description = "A test eval."
 workstreams = ["engineering", "research"]
-intervention_categories = ["policy-mandated", "infrastructure", "agent-limitation", "freely-delegable"]
 
 [[contributors]]
 id = "ada-lovelace"

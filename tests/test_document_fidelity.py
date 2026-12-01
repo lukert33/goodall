@@ -52,11 +52,10 @@ SECOND_PROMPT = "SYNTHETIC-PROMPT rewrite the shortlist with prices"
 PRIVATE_TEXTS = ["SYNTHETIC", "shortlist", "/Users/ada", "domain"]
 
 EVAL_CONFIG_TEXT = f"""\
-schema_version = 1
+schema_version = 2
 name = "goodall-pilot"
 description = "A test eval."
 workstreams = ["{WORKSTREAM}"]
-intervention_categories = ["infrastructure", "agent-limitation"]
 
 [[contributors]]
 id = "ada-lovelace"

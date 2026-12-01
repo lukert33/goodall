@@ -42,11 +42,10 @@ FIRST_RUN_AT = BLOCK_END + timedelta(minutes=5)
 SECOND_RUN_AT = BLOCK_END + timedelta(minutes=10)
 
 EVAL_CONFIG_TEXT = f"""\
-schema_version = 1
+schema_version = 2
 name = "goodall-pilot"
 description = "A test eval."
 workstreams = ["{WORKSTREAM}"]
-intervention_categories = ["infrastructure", "agent-limitation"]
 
 [[contributors]]
 id = "ada-lovelace"

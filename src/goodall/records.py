@@ -116,10 +116,6 @@ TELEMETRY_STATES = ("captured", "incomplete", "missing")
 # writes a work block fix beside the record (see `effective_workstreams`).
 UNKNOWN_WORKSTREAM = "unknown"
 
-# The intervention categories an eval config starts with. The eval config's
-# own list is the one that counts; these are only its defaults.
-DEFAULT_INTERVENTION_CATEGORIES = ("policy-mandated", "infrastructure", "agent-limitation", "freely-delegable")
-
 
 @dataclass(frozen=True)
 class RecordProblem:

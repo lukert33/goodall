@@ -34,11 +34,10 @@ from goodall.fake_runner import FakeBackgroundPrograms, FakeRunner, InProcessTel
 from goodall.terminal import Terminal
 
 EVAL_CONFIG_TEXT = """\
-schema_version = 1
+schema_version = 2
 name = "goodall-pilot"
 description = "A test eval."
 workstreams = ["engineering", "research", "go-to-market"]
-intervention_categories = ["infrastructure"]
 
 [[contributors]]
 id = "ada-lovelace"

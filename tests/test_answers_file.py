@@ -78,12 +78,6 @@ def test_a_new_eval_s_answers_are_read_with_their_defaults() -> None:
     assert answers.eval_choice == "new"
     assert answers.new_eval is not None
     assert answers.new_eval.workstreams == ["engineering", "research"]
-    assert answers.new_eval.intervention_categories == [
-        "policy-mandated",
-        "infrastructure",
-        "agent-limitation",
-        "freely-delegable",
-    ]
     assert answers.new_eval.activitywatch is False
     assert answers.contributor_id == "ada-lovelace"
     assert answers.record_repo.as_written == "~/evals/goodall-pilot-records"
@@ -161,6 +155,19 @@ def test_a_raw_key_anywhere_else_is_refused_and_never_repeated() -> None:
     assert raw_key not in all_text(failures)
     assert failures[0].kind == "answers_secret_value"
     assert "[new_eval] description" in failures[0].what_happened
+
+
+def test_intervention_categories_are_no_longer_an_answer() -> None:
+    # Notes replaced interventions (ADR 0029), so a new eval has no intervention categories.
+    text = NEW_EVAL_ANSWERS.replace(
+        'workstreams = ["engineering", "research"]\n',
+        'workstreams = ["engineering", "research"]\nintervention_categories = ["infrastructure"]\n',
+    )
+
+    failures = failures_of(text)
+
+    assert [failure.kind for failure in failures] == ["answers_key_unknown"]
+    assert "intervention_categories" in failures[0].what_happened
 
 
 def test_an_unknown_key_that_could_be_a_secret_is_not_named() -> None:

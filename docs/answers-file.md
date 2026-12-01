@@ -122,8 +122,6 @@ eval = "new"
 name = "goodall-pilot"
 description = "Building a product to first recurring revenue with AI agents."
 workstreams = ["engineering", "research", "go-to-market"]
-# Optional; these four are the default.
-intervention_categories = ["policy-mandated", "infrastructure", "agent-limitation", "freely-delegable"]
 # Optional; false when left out. Ignored in mixed account mode. See
 # "ActivityWatch" below.
 activitywatch = false
@@ -178,7 +176,7 @@ The rules, which are those of the files the answers become, so that goodall
 onboard can never write a file that `goodall status` or `goodall doctor`
 would refuse:
 
-- Names (the eval's `name`, `id`, workstreams, intervention categories) are
+- Names (the eval's `name`, `id` and workstreams) are
   lowercase letters, digits and hyphens, such as `go-to-market`.
   `unknown` is not a workstream: goodall keeps it for itself.
 - `main_workstream` must be one of the eval's workstreams.

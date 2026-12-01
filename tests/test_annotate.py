@@ -31,11 +31,10 @@ from goodall.fake_runner import FakeRunner
 from goodall.terminal import Terminal
 
 EVAL_CONFIG_TEXT = """\
-schema_version = 1
+schema_version = 2
 name = "goodall-pilot"
 description = "Building a SaaS product to first recurring revenue with AI."
 workstreams = ["engineering", "research", "go-to-market"]
-intervention_categories = ["policy-mandated", "infrastructure", "agent-limitation", "freely-delegable"]
 
 [[contributors]]
 id = "ada-lovelace"
