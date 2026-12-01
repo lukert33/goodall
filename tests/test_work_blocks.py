@@ -1704,6 +1704,78 @@ def test_a_note_written_during_a_work_block_names_it_and_one_after_does_not(
     assert "work_block" not in notes_by_text["Wrote up the day."]
 
 
+def moment_text(moment: datetime) -> str:
+    """A moment as `goodall annotate --at` takes it, in UTC."""
+    return moment.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def test_a_note_written_after_stop_about_a_moment_inside_the_work_block_names_that_work_block(
+    eval_account: EvalAccount,
+) -> None:
+    started_at = eval_account.clock.now
+    run_goodall(eval_account, ["start"])
+    eval_account.clock.advance(timedelta(minutes=40))
+    run_goodall(eval_account, ["stop"])
+    [record] = eval_account.work_block_records()
+    eval_account.clock.advance(timedelta(minutes=5))
+
+    inside = run_goodall(eval_account, ["annotate", "--at", moment_text(started_at + timedelta(minutes=10)), "Inside."])
+    after = run_goodall(eval_account, ["annotate", "--at", moment_text(started_at + timedelta(minutes=42)), "After."])
+    before = run_goodall(eval_account, ["annotate", "--at", moment_text(started_at - timedelta(minutes=1)), "Before."])
+
+    assert inside.exit_code == after.exit_code == before.exit_code == exit_codes.SUCCESS, inside.standard_error
+    notes_by_text = note_texts(eval_account)
+    assert f'work_block_id = "{record["id"]}"' in notes_by_text["Inside."]
+    assert "work_block" not in notes_by_text["After."]
+    assert "work_block" not in notes_by_text["Before."]
+
+
+def test_a_note_about_a_pause_names_no_work_block_and_one_after_it_names_the_next(eval_account: EvalAccount) -> None:
+    started_at = eval_account.clock.now
+    run_goodall(eval_account, ["start"])
+    eval_account.clock.advance(timedelta(minutes=30))
+    run_goodall(eval_account, ["pause"])
+    eval_account.clock.advance(timedelta(minutes=20))
+    run_goodall(eval_account, ["start"])
+    eval_account.clock.advance(timedelta(minutes=20))
+    running = work_blocks.read_marker(eval_account.log_directory)
+    assert isinstance(running, work_blocks.RunningWorkBlock)
+
+    during_pause = run_goodall(
+        eval_account, ["annotate", "--at", moment_text(started_at + timedelta(minutes=40)), "On a break."]
+    )
+    after_pause = run_goodall(
+        eval_account, ["annotate", "--at", moment_text(started_at + timedelta(minutes=55)), "Back at it."]
+    )
+
+    assert during_pause.exit_code == after_pause.exit_code == exit_codes.SUCCESS, during_pause.standard_error
+    notes_by_text = note_texts(eval_account)
+    assert "work_block" not in notes_by_text["On a break."]
+    assert f'work_block_id = "{running.id}"' in notes_by_text["Back at it."]
+
+
+def test_a_forgotten_work_block_names_only_notes_about_moments_before_its_inferred_end(
+    eval_account: EvalAccount,
+) -> None:
+    started_at = eval_account.clock.now
+    run_goodall(eval_account, ["start"])
+    running = work_blocks.read_marker(eval_account.log_directory)
+    assert isinstance(running, work_blocks.RunningWorkBlock)
+    # Seen working an hour in, then forgotten overnight: its end is inferred from that last sign of work.
+    work_blocks.record_heartbeat(eval_account.log_directory, started_at + timedelta(hours=1))
+    eval_account.clock.advance(timedelta(hours=14))
+
+    last_night = run_goodall(
+        eval_account, ["annotate", "--at", moment_text(started_at + timedelta(minutes=30)), "Last night."]
+    )
+    this_morning = run_goodall(eval_account, ["annotate", "This morning."])
+
+    assert last_night.exit_code == this_morning.exit_code == exit_codes.SUCCESS, last_night.standard_error
+    notes_by_text = note_texts(eval_account)
+    assert f'work_block_id = "{running.id}"' in notes_by_text["Last night."]
+    assert "work_block" not in notes_by_text["This morning."]
+
+
 def test_a_note_about_a_moment_before_the_active_work_block_began_names_no_work_block(
     eval_account: EvalAccount,
 ) -> None:

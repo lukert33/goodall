@@ -17,8 +17,9 @@ this order:
 2. Find this account's eval: local settings, the record repo folder, the
    eval config, and this account's contributor in its roster.
 3. Build the note (goodall.records), stamped with the contributor, the
-   moment it is about, when it was written and the work block active at
-   that moment (`work_block_id_at`), and check it against the eval config.
+   moment it is about, when it was written and this contributor's work
+   block whose span holds that moment, ended or not (`work_block_id_at`),
+   and check it against the eval config.
    Nothing a person writes is refused except what the records module
    refuses: email addresses and secrets. No failure ever repeats the text.
 4. Write it through goodall.record_repo, which writes the file and commits
@@ -127,7 +128,7 @@ def add_note(terminal: Terminal, runner: Runner, clock: Clock, request: NoteRequ
         occurred_at=occurred_at,
         written_at=now,
         body=text,
-        work_block_id=work_block_id_at(eval_reading, occurred_at),
+        work_block_id=work_block_id_at(eval_reading, occurred_at, now),
     )
     return check_and_write(runner, eval_reading, note)
 
@@ -237,23 +238,76 @@ def moment_in_future_failure() -> Failure:
     )
 
 
-def work_block_id_at(eval_for_this_account: EvalForThisAccount, moment: datetime) -> str | None:
-    """The id of the work block this account had active at `moment`, or None when there was none goodall can name.
+def work_block_id_at(eval_for_this_account: EvalForThisAccount, moment: datetime, now: datetime) -> str | None:
+    """The id of this contributor's work block whose span holds `moment`, or None when none does.
 
-    The one place a note learns its work block. It asks the same question as
-    the prompt gate (goodall.work_blocks), judged at `moment`, so a
-    forgotten work block that was overdue by then, or one whose log
-    directory is unplugged, gives None: a note written the next morning does
-    not join last night's work block. Only the work block running now can
-    be named: a note about a moment before it began gets None, even if an
-    earlier work block was running then. Analysis joins a note to the
-    timeline by its moment alone (ADR 0029), so nothing is lost.
+    The one place a note learns its work block. A span runs from the work
+    block's start to its end, both ends included, and a work block counts
+    whether it has ended or not, so a note written right after **Stop
+    recording** about a moment during the work block names it, the commonest
+    case. The spans, from `work_block_spans`:
+
+    - an ended work block's, from its record in the record repo or still
+      waiting in the log directory, ending at its recorded end, whether that
+      end was clean, abnormal or inferred;
+    - the running work block's, open-ended while it is active now (judged
+      as the prompt gate judges it), and ending at its last sign of work once
+      it is overdue. So a forgotten work block never takes in a note written
+      the next morning: it ends where goodall would infer its end.
+
+    A moment in no span (before the first work block, during a pause, after
+    a stop) gives None. If two spans ever overlap, the work block that
+    started later wins. Analysis can still join any note to the timeline by
+    its moment alone (ADR 0029).
     """
-    log_directory = eval_for_this_account.local_settings.log_directory.path
-    active = work_blocks.active_work_block(log_directory, moment)
-    if active is None or moment < active.record.started_at:
+    contributor_id = eval_for_this_account.contributor.id
+    found: tuple[datetime, str] | None = None
+    for started_at, ended_at, work_block_id, owner_id in work_block_spans(eval_for_this_account, now):
+        if owner_id != contributor_id or moment < started_at:
+            continue
+        if ended_at is not None and moment > ended_at:
+            continue
+        if found is None or (started_at, work_block_id) > found:
+            found = (started_at, work_block_id)
+    if found is None:
         return None
-    return active.id
+    return found[1]
+
+
+def work_block_spans(
+    eval_for_this_account: EvalForThisAccount, now: datetime
+) -> list[tuple[datetime, datetime | None, str, str]]:
+    """Every work block goodall can find, as (start, end, id, contributor id); end None while active now.
+
+    Reads the work block records in the record repo, the ended ones still
+    waiting in the log directory, and the running one's marker. A deleted
+    work block (`goodall delete`) no longer says when it ran, and a file that
+    cannot be read says nothing, so both are passed over without a problem:
+    a note is never refused for want of its work block.
+    """
+    record_repo = eval_for_this_account.local_settings.record_repo.path
+    log_directory = eval_for_this_account.local_settings.log_directory.path
+    record_files = sorted((record_repo / records.WORK_BLOCKS_FOLDER).glob("*.json"))
+    record_files.extend(work_blocks.unrecorded_files(log_directory))
+    spans: list[tuple[datetime, datetime | None, str, str]] = []
+    for record_file in record_files:
+        try:
+            text = record_file.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        if records.json_record_type(text) != records.WORK_BLOCK_RECORD_TYPE:
+            continue
+        record = records.parse_work_block_record(text).record
+        if record is None or record.ended_at is None:
+            continue
+        spans.append((record.started_at, record.ended_at, record.id, record.contributor_id))
+    running = work_blocks.read_marker(log_directory)
+    if isinstance(running, work_blocks.RunningWorkBlock):
+        running_end: datetime | None = None
+        if running.is_overdue(now):
+            running_end = running.last_heartbeat_at
+        spans.append((running.record.started_at, running_end, running.id, running.record.contributor_id))
+    return spans
 
 
 def stopped(exit_code: int, failures: list[Failure]) -> NoteResult:

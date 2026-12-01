@@ -220,7 +220,7 @@ later note.
 | --- | --- | --- |
 | `occurred_at` | yes | The moment the note is about. When the person began writing it, unless they gave an earlier moment. Never later than `written_at`. |
 | `written_at` | yes | When the note was written. |
-| `work_block_id` | no | The id of the work block that was active at `occurred_at`. Left out when there was none. |
+| `work_block_id` | no | The id of the contributor's work block whose span holds `occurred_at`: it started at or before that moment and ended at or after it, or is still active. An ended work block counts, so a note written after **Stop recording** about a moment during the work block names it. A span ends at the work block's recorded end, or, for a forgotten work block not yet closed, at its last sign of work, so it never takes in a note about the next morning. If two spans overlap, the later-starting work block is named. Left out when the moment is in no work block: before the first, during a pause, or after a stop. |
 | body | yes | Everything after the header: the note itself, in Markdown. Must not be empty. |
 
 A note has no other field: no agent session, category or decision. The
