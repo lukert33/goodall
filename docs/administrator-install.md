@@ -184,6 +184,17 @@ everything `goodall sign-in` prints also goes to
 the first sign-in, and whenever setup fails, goodall opens that log in
 your text editor, so you can read what it did and what to do next.
 
+When the eval includes ActivityWatch, first sign-in setup also gives this
+account's ActivityWatch a port of its own and records the identifier it
+reports, which the staged answers cannot carry because the account did not
+exist when they were written: it sets the port in ActivityWatch's two
+settings files before ActivityWatch first starts in the account, opens it,
+and records its port and identifier in local settings
+([answers-file.md](answers-file.md), "ActivityWatch"). If ActivityWatch is
+not installed or does not answer within 15 seconds, setup still finishes,
+and the log says what to do. Installing ActivityWatch, and the macOS
+permissions its window watcher needs, stay by hand.
+
 Setup commits the record repo's first files, so git needs a name and email,
 and a new account has none. Goodall sets them in the record repo's own
 settings only: your display name, and your contributor id at
@@ -261,3 +272,4 @@ note what really happened. The same list is a comment on that issue.
 - [ ] 15. Whether anything runs dependably at sign-out, so `goodall stop --background sign-out` can be triggered; what fast user switching and closing the lid do to a work block started at sign-in (Q81).
 - [ ] 16. `dscl . -list /Users` lists every local account, and a home folder left by a deleted account is found at `/Users/<name>`.
 - [ ] 17. A new Terminal window in the eval account finds goodall: `command -v goodall` prints `/usr/local/goodall/bin/goodall`, and so does a new window in the administrator account.
+- [ ] 18. For an eval that includes ActivityWatch, with ActivityWatch installed and never run in the new account: first sign-in setup writes `~/Library/Application Support/activitywatch/aw-server/aw-server.toml` and `aw-client/aw-client.toml` holding `port = "5610"`, `open -g -a ActivityWatch` starts it on 5610 without a macOS dialog (note any that appears, and whether it answers within 15 seconds), local settings gain `activitywatch_port` and `activitywatch_device_id`, and no "ActivityWatch is not recording" notification follows. ActivityWatch keeps its own defaults for every other setting (its source says so: `load_config_toml` in aw-core). With another account's ActivityWatch on 5600 meanwhile, `curl -s http://127.0.0.1:5600/api/0/info` and the same on 5610 report different `device_id`s.

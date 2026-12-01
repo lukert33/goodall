@@ -104,9 +104,6 @@ Then goodall creates the eval account.
       Install 1Password and its `op` command only if the eval will use
       secrets. *By hand, on purpose:* installing for every account needs an
       administrator, and goodall never installs other software.
-- [ ] If ActivityWatch also runs in another macOS user account on this Mac,
-      quit it there until Part 3's step 3 is done, then start it again on
-      its usual port, 5600. Part 3 says why.
 - [ ] Install goodall where every account can run it and only root can
       change it, so that neither the eval account nor an agent working in it
       can change what records it ([administrator-install.md](administrator-install.md),
@@ -168,12 +165,15 @@ sets the account up by itself (administrator-install.md, section 3).
         on your main workstream because you signed in;
       - a notification saying so, under goodall's name. macOS may first ask
         whether goodall may send notifications: allow it.
-      - if the eval includes ActivityWatch, a second notification, "ActivityWatch
-        is not recording". That is expected until Part 3 gives it its own
-        port.
+      - if the eval includes ActivityWatch, its icon in the menu bar, and
+        no "ActivityWatch is not recording" notification. The sign-in log
+        says goodall gave it its own port and recorded its identifier.
+        macOS may ask for permissions for it; Part 3 covers them.
 
-      Tick items 7 to 13 of the administrator install's hand test. If setup
-      failed, the log says why and what to do; stop there.
+      Tick items 7 to 13, and 18 if the eval includes ActivityWatch, of the
+      administrator install's hand test. If setup failed, or the log has a
+      warning about ActivityWatch (not installed, or no answer in 15
+      seconds), the log says what to do; stop there.
 - [ ] Choose **Stop recording** from the menu bar icon. This first work
       block holds only setup. The binoculars' lenses go empty.
 - [ ] Open Terminal. `command -v goodall` should print
@@ -201,45 +201,38 @@ identity of its own, your display name and an address that reaches nobody,
 and left this account's global git settings alone
 ([answers-file.md](answers-file.md), "The record repo's git identity").
 
-## Part 3: ActivityWatch on its own port
+## Part 3: ActivityWatch
 
-Skip this part for an eval without ActivityWatch. *By hand until
-goodall-ayy.15*, except step 5, which stays by hand on purpose.
+Skip this part for an eval without ActivityWatch.
 
 ActivityWatch silently joins any copy of itself already answering on its
 port, including one in another macOS user account, so the eval account's copy
-must use a port of its own (ADR 0016). These steps were followed on
-2026-11-26 with ActivityWatch 0.14.3 on macOS 26 in a standard account (hand
-test goodall-fs9.19), and each held as written.
+must use a port of its own (ADR 0016). The first sign-in setup gave it one
+before ActivityWatch ever started in this account: it wrote `port = "5610"`
+under `[server]` in `~/Library/Application Support/activitywatch/aw-server/aw-server.toml`
+and `aw-client/aw-client.toml`, started ActivityWatch, and recorded
+`activitywatch_port` and `activitywatch_device_id` in local settings
+([answers-file.md](answers-file.md), "ActivityWatch"). **Not yet confirmed**
+against a real ActivityWatch (item 18 of the administrator install's hand
+test). The checks below were first written for a hand test on 2026-11-26
+with ActivityWatch 0.14.3 on macOS 26 in a standard account
+(goodall-fs9.19).
 
-**Order matters.** Move the eval account's copy off port 5600 (steps 1 to 3)
-before ActivityWatch starts in any other account on the Mac. If another
-account's copy is already on 5600 when the eval account's first starts, the
-eval account's watchers send their data to the other account's server.
-Goodall does not open ActivityWatch until its port is in local settings, so
-nothing so far has started it.
-
-- [ ] 1. Start ActivityWatch once (from Applications) and wait for its icon
-      in the menu bar. Its settings files are created then, in
-      `~/Library/Application Support/activitywatch/`:
-      `aw-server/aw-server.toml` and `aw-client/aw-client.toml`. Every line
-      in them starts commented out with `#`. Quit ActivityWatch from its
-      menu-bar icon.
-- [ ] 2. In **both** files, under `[server]`, change `#port = "5600"` to
-      `port = "5610"` (or another free port that is not 5600): remove the
-      `#` and keep the quotes. Leave `[server-testing]` alone. Start
-      ActivityWatch again. Its launcher and both watchers follow the new
-      port with no other change.
-- [ ] 3. Confirm the server answers on the new port and note its
-      `device_id` for step 7. Use `127.0.0.1`, not `localhost`: the server
-      listens only there.
+- [ ] 1. Confirm the server answers on its own port, and that it is this
+      account's. Use `127.0.0.1`, not `localhost`: the server listens only
+      there. This should print the same `device_id` as
+      `activitywatch_device_id` in `~/.config/goodall/local-settings.toml`:
 
       ```
       curl -s http://127.0.0.1:5610/api/0/info | jq -r .device_id
       ```
 
-- [ ] 4. Confirm the window watcher and the away-from-keyboard watcher are
-      sending to the new port. The trailing `/` is needed: without it the
+      If a settings file already set another port, setup changed neither
+      file and recorded nothing, and its warning in the sign-in log says
+      what to do: change the port line, or set `[activitywatch] port` in
+      the answers, then run onboarding again. Stop there.
+- [ ] 2. Confirm the window watcher and the away-from-keyboard watcher are
+      sending to its own port. The trailing `/` is needed: without it the
       server answers with a redirect, not the list.
 
       ```
@@ -248,7 +241,7 @@ nothing so far has started it.
 
       It should list a `currentwindow` and an `afkstatus` bucket, each
       updated in the last minute.
-- [ ] 5. Allow the permissions the window watcher needs. *By hand, on
+- [ ] 3. Allow the permissions the window watcher needs. *By hand, on
       purpose:* only the person can grant these, in System Settings. Every
       entry is named **ActivityWatch**:
       - **Accessibility** (System Settings, Privacy & Security). It applies
@@ -260,7 +253,7 @@ nothing so far has started it.
         control ...). Allow it. This is per account. Without it, Safari's
         windows are recorded with no title and no address.
       - Screen Recording is not needed.
-- [ ] 6. Make it start at sign-in: in ActivityWatch's menu-bar menu, turn
+- [ ] 4. Make it start at sign-in: in ActivityWatch's menu-bar menu, turn
       on its start-at-login option. No administrator password is needed.
       macOS then shows a notice about background activity, named after the
       app's developer rather than ActivityWatch. ActivityWatch is not
@@ -268,35 +261,7 @@ nothing so far has started it.
       `goodall start`, typed or chosen from the menu bar icon, opens it if
       nothing answers on its port (`docs/activitywatch-rules.md`, "Making
       sure it runs when a work block starts").
-- [ ] 7. Give goodall the port and the identifier, by running onboarding
-      again with them added. Start from the answers the administrator
-      install staged:
-
-      ```
-      cp '/Library/Application Support/goodall/eval-account-answers.toml' ~/goodall-answers.toml
-      chmod 600 ~/goodall-answers.toml
-      ```
-
-      Add this section to `~/goodall-answers.toml`, with your own port and
-      the `device_id` from step 3:
-
-      ```toml
-      [activitywatch]
-      port = 5610
-      device_id = "8d3f2c1e-4b5a-4c6d-9e7f-0a1b2c3d4e5f"
-      ```
-
-      Then see the plan, and make it:
-
-      ```
-      goodall onboard --answers ~/goodall-answers.toml --plan
-      goodall onboard --answers ~/goodall-answers.toml
-      ```
-
-      The plan should change local settings only, and say `unchanged` on
-      every other line, both sets of hooks included. If it would change
-      anything else, stop there.
-- [ ] 8. If another account on the Mac runs ActivityWatch on 5600, check the
+- [ ] 5. If another account on the Mac runs ActivityWatch on 5600, check the
       two stay apart. This should print `different`:
 
       ```
@@ -306,7 +271,7 @@ nothing so far has started it.
       Both accounts' buckets have the same names, because the names come
       from the Mac's name, so the `device_id` is the only thing that tells
       them apart.
-- [ ] 9. Do **not** install the ActivityWatch browser extension. It can only
+- [ ] 6. Do **not** install the ActivityWatch browser extension. It can only
       send to port 5600.
 
 Know what ActivityWatch records before you rely on it:
@@ -485,7 +450,7 @@ Code.
       window in front is recorded, about once a second, so a page that was
       in front for under a second may be missing, and a background tab
       never appears. Safari's private windows appear like any other.
-      Without the Automation permission from Part 3, step 5, Safari's
+      Without the Automation permission from Part 3, step 3, Safari's
       windows appear with no title and no address, and this prints nothing
       for them. `goodall timeline` lists the same moments as
       `application_focus` lines naming only the app.
@@ -662,7 +627,6 @@ mistake (ADR 0018), and later analysis is checked against it.
 | Installing goodall root-owned, and building and copying the menu bar icon | Not built: one command for both | goodall-ayy.17 |
 | Installing Claude Code in the eval account | On purpose: goodall makes no network calls and downloads nothing (ADR 0011) | |
 | Signing in to Claude, Antigravity, Codex and 1Password | On purpose: goodall never holds a password or a sign-in (invariant 4) | |
-| Giving ActivityWatch its own port, and recording its identifier | Not built, though ADR 0016 says onboarding does it | goodall-ayy.15 |
 | ActivityWatch's Accessibility and Automation permissions | On purpose: only the person can grant them | |
 | Starting ActivityWatch at sign-in and after a crash | Not built: ActivityWatch's own option does not restart it | goodall-ayy.14 |
 | Writing journal entries and interventions in Terminal | The menu asks nothing (ADR 0024); a lower-friction way is undecided | goodall-fs9.38 |

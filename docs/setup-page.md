@@ -154,8 +154,11 @@ behind it (ADR 0012).
 `goodall settings` shows only the about-you, where, and secrets questions and
 the workstreams of the eval already here.
 
-It does not ask, yet: ActivityWatch's own port (Part 3 of
-[setup-by-hand.md](setup-by-hand.md)), or the mixed account mode timeout.
+It does not ask ActivityWatch's own port: goodall onboard gives the
+account's ActivityWatch port 5610 and records the identifier it reports, by
+itself ([answers-file.md](answers-file.md), "ActivityWatch"). ActivityWatch
+must still be installed by hand, and its macOS permissions granted by the
+person. It does not ask, yet, the mixed account mode timeout.
 
 ### "Create it for me": the eval account that does not exist yet
 

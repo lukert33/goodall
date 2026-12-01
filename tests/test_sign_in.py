@@ -26,6 +26,7 @@ from pathlib import Path
 
 import pytest
 
+from activitywatch_simulation import DEVICE_ID, SimulatedActivityWatch
 from goodall import cli, exit_codes, system_places
 from goodall.claude_code_checks import goodall_hook_commands_by_event
 from goodall.fake_runner import FakeBackgroundPrograms, FakeRunner, InProcessTelemetryReceiver, ScriptedAnswer
@@ -156,7 +157,8 @@ class GoodallRun:
         return found
 
 
-def run_goodall(mac: Mac, arguments: list[str]) -> GoodallRun:
+def run_goodall(mac: Mac, arguments: list[str], activitywatch: SimulatedActivityWatch | None = None) -> GoodallRun:
+    """Run goodall as launchd would; with `activitywatch`, every `curl` and `open -g -a ActivityWatch` reaches it."""
     runner = FakeRunner(real_programs=["git"], background=mac.background)
     runner.answer(["claude", "--version"], standard_output="2.3.4 (Claude Code)\n")
     runner.answer_background(RECEIVER_COMMAND_START, InProcessTelemetryReceiver)
@@ -164,7 +166,11 @@ def run_goodall(mac: Mac, arguments: list[str]) -> GoodallRun:
     def works(command: Command) -> ScriptedAnswer:
         return ScriptedAnswer(outcome=CommandOutcome.COMPLETED, exit_code=0)
 
-    runner.answer_with("open", works)
+    if activitywatch is None:
+        runner.answer_with("open", works)
+    else:
+        runner.answer_with("open", activitywatch.open)
+        runner.answer_with("curl", activitywatch.curl)
     runner.answer_with("/usr/bin/open", works)
     runner.answer_with(str(system_places.menu_bar_icon_program()), works)
     standard_output = io.StringIO()
@@ -230,6 +236,37 @@ def test_the_first_sign_in_sets_up_the_eval_account_and_starts_recording_with_a_
     marker = json.loads(mac.marker_file().read_text())
     assert marker["workstream"] == "research"
     assert run.notifications() == [["Recording started", "On research, because you signed in."]]
+
+
+def test_a_first_sign_in_for_an_eval_with_activitywatch_gives_it_its_own_port_and_starts_recording_with_it(
+    mac: Mac,
+) -> None:
+    # The administrator install staged these answers before the account existed, so they
+    # cannot carry ActivityWatch's identifier: the first sign-in has to find it.
+    staged_answers = system_places.staged_answers_file()
+    staged_answers.write_text(
+        staged_answers.read_text().replace(
+            'workstreams = ["engineering", "research"]\n',
+            'workstreams = ["engineering", "research"]\nactivitywatch = true\n',
+        )
+    )
+    activitywatch_folder = mac.home / "Library" / "Application Support" / "activitywatch"
+    activitywatch = SimulatedActivityWatch(port=5600, answering=False, data_folder=activitywatch_folder)
+    mac.sign_in_as(EVAL_ACCOUNT_NAME)
+
+    run = run_goodall(mac, ["sign-in"], activitywatch)
+
+    assert run.exit_code == exit_codes.SUCCESS, run.screen
+    settings = read_local_settings()
+    assert isinstance(settings, LocalSettings), settings
+    assert settings.activitywatch_port == 5610
+    assert settings.activitywatch_device_id == DEVICE_ID
+    # Opened once, by onboarding, on its own port; the work block's start then found it answering.
+    assert activitywatch.times_opened == 1
+    assert activitywatch.port == 5610
+    assert mac.marker_file().exists()
+    assert run.notifications() == [["Recording started", "On research, because you signed in."]]
+    assert "WARN" not in run.screen
 
 
 def test_the_first_sign_in_says_what_it_does_at_each_step_and_shows_it_to_the_person(mac: Mac) -> None:

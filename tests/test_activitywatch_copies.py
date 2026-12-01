@@ -3,7 +3,7 @@
 The first half runs goodall commands the way a person would, in this
 process, with a captured terminal, a clock the test sets, and the fake
 runner. The fake runner hands every `curl` to `SimulatedActivityWatch`
-below, which answers as the real server did in the hand test of 2026-11-26
+(tests/activitywatch_simulation.py), which answers as the real server did in the hand test of 2026-11-26
 (Beads issue goodall-fs9.19): the bucket list needs its trailing slash, a
 bucket's events must not have one, a raw `+` in a time is refused, and a
 range clips the event that crosses its start. It also hands it every
@@ -25,21 +25,23 @@ import sys
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from urllib.parse import parse_qsl, unquote, urlsplit
 
 import pytest
 
+from activitywatch_simulation import (
+    DEVICE_ID,
+    OTHER_ACCOUNTS_DEVICE_ID,
+    PORT,
+    SYNTHETIC_HOSTNAME,
+    SimulatedActivityWatch,
+    as_served_json,
+)
 from goodall import activitywatch_copies, activitywatch_running, cli, menu_bar_icon
 from goodall.fake_runner import FakeRunner, PretendProgram, ScriptedAnswer
-from goodall.runner import Command, CommandOutcome, OutputMode
+from goodall.runner import Command, CommandOutcome
 from goodall.terminal import Terminal
 
-PORT = 5610
-DEVICE_ID = "8d3f2c1e-4b5a-4c6d-9e7f-0a1b2c3d4e5f"
-OTHER_ACCOUNTS_DEVICE_ID = "11111111-2222-4333-8444-555555555555"
-
 # Text that must never reach goodall's terminal output or the record repo.
-SYNTHETIC_HOSTNAME = "synthetic-hostname-7"
 SYNTHETIC_WINDOW_TITLE = "SYNTHETIC-TITLE-domain-shortlist.txt"
 SYNTHETIC_PAGE_ADDRESS = "https://synthetic.example/private/SYNTHETIC-PAGE"
 PRIVATE_TEXTS = [
@@ -58,29 +60,9 @@ AFK_BUCKET_ID = f"aw-watcher-afk_{SYNTHETIC_HOSTNAME}"
 BLOCK_START = datetime(2026, 11, 16, 9, 30, tzinfo=UTC)
 BLOCK_END = BLOCK_START + timedelta(hours=1)
 
-# The flags that would add credentials, change the request from a GET, or follow a redirect elsewhere.
-FORBIDDEN_CURL_FLAGS = [
-    "-u",
-    "--user",
-    "-H",
-    "--header",
-    "-X",
-    "--request",
-    "-d",
-    "--data",
-    "-b",
-    "--cookie",
-    "-n",
-    "--netrc",
-    "-L",
-    "--location",
-    "-K",
-    "--config",
-]
-
 
 # ---------------------------------------------------------------------------
-# A simulated ActivityWatch server, reached only through the fake runner's `curl`
+# Events for the simulated server to hold
 
 
 def event(event_id: int, started: datetime, seconds: float, data: dict[str, object]) -> dict[str, object]:
@@ -102,185 +84,6 @@ def window_event(event_id: int, started: datetime, seconds: float) -> dict[str, 
 
 def afk_event(event_id: int, started: datetime, seconds: float) -> dict[str, object]:
     return event(event_id, started, seconds, {"status": "not-afk"})
-
-
-def as_served_json(answer: object) -> bytes:
-    """An answer's bytes, spaced unlike Python's own JSON and with text that is not ASCII left as it is.
-
-    A copy that parsed the answer and wrote it out again would not match
-    these bytes, so a test comparing them proves the copy is byte for byte.
-    """
-    return (json.dumps(answer, indent=3, separators=(" ,", " : "), ensure_ascii=False) + "\n").encode("utf-8")
-
-
-def read_time(text: str) -> datetime:
-    return datetime.fromisoformat(text)
-
-
-@dataclass
-class SimulatedActivityWatch:
-    """What the fake runner's `curl` reaches: one account's ActivityWatch server on one port of this Mac.
-
-    `buckets` maps each bucket id to its type; `events` maps it to its
-    events, in any order. `requests` keeps the path and query of every
-    request, in order. Set `answering` to False for a server that is not
-    running, and `failing_events_of` to a bucket id whose events it fails
-    to send.
-
-    `open -g -a ActivityWatch` brings the server up, as it does on a Mac
-    where ActivityWatch is installed. Set `installed` to False for a Mac
-    without it, where `open` fails as macOS's does, and
-    `comes_up_when_opened` to False for an ActivityWatch that opens but
-    whose server never answers. `times_opened` counts the opens, and
-    `curl_arguments` keeps the arguments of every `curl`, answered or not.
-    """
-
-    port: int = PORT
-    device_id: str = DEVICE_ID
-    buckets: dict[str, str] = field(default_factory=dict)
-    events: dict[str, list[dict[str, object]]] = field(default_factory=dict)
-    requests: list[str] = field(default_factory=list)
-    answering: bool = True
-    failing_events_of: str | None = None
-    # A decoration the server's info answer carries, so its bytes are not what goodall would write itself.
-    info_extra: str = "Café ✓"
-    installed: bool = True
-    comes_up_when_opened: bool = True
-    times_opened: int = 0
-    curl_arguments: list[list[str]] = field(default_factory=list)
-
-    def add_bucket(self, bucket_id: str, bucket_type: str, events: list[dict[str, object]]) -> None:
-        self.buckets[bucket_id] = bucket_type
-        self.events[bucket_id] = list(events)
-
-    def info_bytes(self) -> bytes:
-        info = {
-            "hostname": SYNTHETIC_HOSTNAME,
-            "version": "v0.14.3",
-            "testing": False,
-            "device_id": self.device_id,
-            "profile": self.info_extra,
-        }
-        return as_served_json(info)
-
-    def buckets_bytes(self) -> bytes:
-        listed: dict[str, object] = {}
-        for bucket_id, bucket_type in self.buckets.items():
-            listed[bucket_id] = {
-                "id": bucket_id,
-                "created": "2026-11-01T08:00:00.000000+00:00",
-                "name": None,
-                "type": bucket_type,
-                "client": bucket_id.split("_")[0],
-                "hostname": SYNTHETIC_HOSTNAME,
-                "data": {},
-                "last_updated": "2026-11-16T10:29:58.000000+00:00",
-            }
-        return as_served_json(listed)
-
-    def events_in_range(self, bucket_id: str, start: datetime | None, end: datetime | None) -> list[dict[str, object]]:
-        """The bucket's events, newest first; one that crosses the range is clipped and keeps its id."""
-        answered = []
-        for stored in self.events[bucket_id]:
-            started = read_time(str(stored["timestamp"]))
-            duration = stored["duration"]
-            assert isinstance(duration, int | float)
-            ended = started + timedelta(seconds=duration)
-            if start is not None and ended < start:
-                continue
-            if end is not None and started > end:
-                continue
-            clipped = dict(stored)
-            if start is not None and started < start:
-                started = start
-            if end is not None and ended > end:
-                ended = end
-            clipped["timestamp"] = started.strftime("%Y-%m-%dT%H:%M:%S.%f+00:00")
-            clipped["duration"] = (ended - started).total_seconds()
-            answered.append(clipped)
-        answered.sort(key=lambda answered_event: str(answered_event["timestamp"]), reverse=True)
-        return answered
-
-    def answer_for(self, path_and_query: str) -> bytes | int:
-        """The body the server answers with, or the HTTP status of an answer that is not a 200."""
-        split = urlsplit(path_and_query)
-        if split.path == "/api/0/info":
-            return self.info_bytes()
-        if split.path == "/api/0/buckets":
-            # The real server redirects to the form with a trailing slash.
-            return 308
-        if split.path == "/api/0/buckets/":
-            return self.buckets_bytes()
-        parts = split.path.split("/")
-        if len(parts) == 6 and parts[:4] == ["", "api", "0", "buckets"] and parts[5] == "events":
-            bucket_id = unquote(parts[4])
-            if bucket_id not in self.buckets:
-                return 404
-            if bucket_id == self.failing_events_of:
-                return 500
-            times: dict[str, datetime | None] = {"start": None, "end": None}
-            # Split by hand: the real server reads a raw `+` as a space and then cannot read the time.
-            for name, value in parse_qsl(split.query, keep_blank_values=True):
-                if name not in times:
-                    return 400
-                if " " in value:
-                    return 400
-                times[name] = read_time(value)
-            return as_served_json(self.events_in_range(bucket_id, times["start"], times["end"]))
-        # Among others: a bucket's events asked for with a trailing slash.
-        return 404
-
-    def curl(self, command: Command) -> ScriptedAnswer:
-        """What `curl` does with `command`: check it is a request goodall may make, then answer as the server would."""
-        arguments = command.arguments
-        self.curl_arguments.append(list(arguments))
-        assert arguments[:2] == ["curl", "--disable"], "--disable must come first, so curl reads no settings file"
-        assert "--fail" in arguments, "without --fail an error page would be taken for an answer"
-        assert arguments[arguments.index("--noproxy") + 1] == "*"
-        for forbidden_flag in FORBIDDEN_CURL_FLAGS:
-            assert forbidden_flag not in arguments, f"goodall must not pass {forbidden_flag} to curl"
-        url = arguments[-1]
-        origin = f"http://127.0.0.1:{self.port}"
-        if not url.startswith("http://127.0.0.1:"):
-            raise AssertionError("goodall asked for an address that is not on this Mac")
-        if not url.startswith(origin + "/") or not self.answering:
-            # Nothing is listening: curl's "could not connect".
-            return ScriptedAnswer(CommandOutcome.COMPLETED, exit_code=7)
-        path_and_query = url.removeprefix(origin)
-        self.requests.append(path_and_query)
-        answer = self.answer_for(path_and_query)
-        if isinstance(answer, int):
-            if answer >= 400:
-                # What --fail makes of an error status.
-                return ScriptedAnswer(CommandOutcome.COMPLETED, exit_code=22)
-            answer = b""
-        if "--output" in arguments:
-            assert command.output == OutputMode.DISCARD, "a copy written to a file must not also be captured"
-            Path(arguments[arguments.index("--output") + 1]).write_bytes(answer)
-            return ScriptedAnswer(CommandOutcome.COMPLETED, exit_code=0)
-        return ScriptedAnswer(CommandOutcome.COMPLETED, exit_code=0, standard_output=answer.decode("utf-8"))
-
-    def open(self, command: Command) -> ScriptedAnswer:
-        """What macOS's `open` does with `open -g -a ActivityWatch`: start ActivityWatch, or say it is not there.
-
-        The `open` that brings goodall's menu bar icon back, once its helper
-        is installed, is answered as working and not counted.
-        """
-        if command.arguments[-1] != "ActivityWatch":
-            assert command.arguments[-1].endswith("goodall.app"), command.arguments
-            return ScriptedAnswer(CommandOutcome.COMPLETED, exit_code=0)
-        assert command.arguments == ["open", "-g", "-a", "ActivityWatch"], command.arguments
-        self.times_opened += 1
-        if not self.installed:
-            # What macOS's `open` printed and exited with on 2026-12-01 for an app it could not find.
-            return ScriptedAnswer(
-                CommandOutcome.COMPLETED,
-                exit_code=1,
-                standard_error="Unable to find application named 'ActivityWatch'\n",
-            )
-        if self.comes_up_when_opened:
-            self.answering = True
-        return ScriptedAnswer(CommandOutcome.COMPLETED, exit_code=0)
 
 
 def working_server() -> SimulatedActivityWatch:

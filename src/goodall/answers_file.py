@@ -1185,7 +1185,7 @@ def activitywatch_default_port_failure(answers_file: Path) -> Failure:
             "ActivityWatch already answering on its port, so this account's record could mix with another's."
         ),
         what_to_do_next=(
-            "Choose another port nothing else on this Mac uses, such as port = 5610, set it in ActivityWatch's "
-            "own settings as Part 3 of docs/setup-by-hand.md shows, and write the same port here."
+            "Choose another port nothing else on this Mac uses, such as port = 5610, or leave port out: goodall "
+            "onboard then uses 5610 and sets it in ActivityWatch's own settings."
         ),
     )

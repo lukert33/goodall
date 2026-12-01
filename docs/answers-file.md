@@ -35,9 +35,13 @@ In the order goodall does it:
 | `local_settings` | `local-settings.toml` in `~/.config/goodall/`. | The same. |
 | `claude_code_hooks` | Goodall's five hooks in Claude Code's user settings, `~/.claude/settings.json`, beside anything already there ([claude-code-hooks.md](claude-code-hooks.md)). | The same. |
 | `antigravity_hooks` | Goodall's entry in Antigravity's hooks file, `~/.gemini/config/hooks.json`, beside every other entry ([antigravity-hooks.md](antigravity-hooks.md)). Written whether or not Antigravity is installed yet. | The same; an entry turned off is turned on again. |
+| `activitywatch_server_settings` | Only when the eval includes ActivityWatch, in dedicated account mode: `port = "5610"` (or your `[activitywatch] port`) under `[server]` in ActivityWatch's server settings, `~/Library/Application Support/activitywatch/aw-server/aw-server.toml`. See "ActivityWatch" below. | The same. |
+| `activitywatch_watcher_settings` | The same port in its watchers' settings, `.../activitywatch/aw-client/aw-client.toml`. | The same. |
+| `activitywatch_identifier` | `activitywatch_port` and `activitywatch_device_id` in local settings, from asking ActivityWatch, which is opened first if nothing answers. | The same. |
 
-The hooks come last: in dedicated account mode, once they are in, Claude
-Code refuses prompts until you run `goodall start`.
+The hooks come after local settings: in dedicated account mode, once they
+are in, Claude Code refuses prompts until you run `goodall start`.
+ActivityWatch comes last, because it is the one step that can only warn.
 
 Goodall onboard does **not** do these; they stay by-hand steps in
 [setup-by-hand.md](setup-by-hand.md):
@@ -48,10 +52,10 @@ Goodall onboard does **not** do these; they stay by-hand steps in
 - Install Claude Code in the eval account, and sign in to it (Part 2).
   Git's name and email are not needed: see "The record repo's git
   identity" below.
-- Give ActivityWatch its own port (Part 3). When the eval includes
-  ActivityWatch, follow Part 3, then add its port and identifier to the
-  answers file (below) and run goodall onboard again. Until then the plan
-  warns that `goodall doctor` will report them missing.
+- Grant the macOS permissions ActivityWatch's window watcher needs, and
+  turn on its start-at-login option (Part 3). Only the person can grant
+  those. Installing it is part of Part 1; giving it its own port and
+  recording its identifier are done for you (see "ActivityWatch" below).
 - Write the shared env file, `.env.shared`. What it should hold is not
   decided yet, so `goodall doctor` keeps warning that it is missing.
 
@@ -76,8 +80,9 @@ Running goodall onboard again is safe:
   of its hooks that is missing, and replaces an older goodall hook (one
   that runs another goodall, say) rather than adding a second. The file is
   written back as indented JSON.
-- A setting the answers leave out (such as the ActivityWatch ones) is left
-  as it is in local settings.
+- A setting the answers leave out is left as it is in local settings. The
+  ActivityWatch ones are the exception when they are missing: goodall asks
+  ActivityWatch for them (below). Once recorded, they are not asked again.
 - If a change fails part way, goodall stops there and says which changes it
   made. Fix what it names and run the same command again: it makes only
   what is still missing.
@@ -85,8 +90,8 @@ Running goodall onboard again is safe:
 ## The format
 
 An answers file is TOML. The setup page writes exactly this format; it
-leaves out `[activitywatch]` (set up by hand, Part 3 of
-[setup-by-hand.md](setup-by-hand.md)), always uses `paths = ["**"]` for
+leaves out `[activitywatch]` (goodall onboard finds what it needs, see
+"ActivityWatch" below), always uses `paths = ["**"]` for
 each scope repository, and writes `[claude_code]` only when the hooks
 already run a goodall by its full path. Every value below is an example; use your own. Keys
 not marked optional are required.
@@ -119,7 +124,8 @@ description = "Building a product to first recurring revenue with AI agents."
 workstreams = ["engineering", "research", "go-to-market"]
 # Optional; these four are the default.
 intervention_categories = ["policy-mandated", "infrastructure", "agent-limitation", "freely-delegable"]
-# Optional; false when left out. See Part 3 of setup-by-hand.md.
+# Optional; false when left out. Ignored in mixed account mode. See
+# "ActivityWatch" below.
 activitywatch = false
 # Optional. When given, goodall writes CONSTRUCT.md.
 construct = """
@@ -149,7 +155,8 @@ manager = "1password"   # optional; 1password is the only one supported
 [secrets.references]
 ANTHROPIC_API_KEY_RESEARCH = "op://goodall-eval/anthropic-research/credential"
 
-# Optional: this account's own ActivityWatch, from Part 3 of setup-by-hand.md.
+# Optional: this account's own ActivityWatch. Both are usually left out:
+# goodall onboard uses port 5610 and asks ActivityWatch for its device_id.
 [activitywatch]
 port = 5610
 device_id = "8d3f2c1e-4b5a-4c6d-9e7f-0a1b2c3d4e5f"
@@ -198,6 +205,52 @@ would refuse:
   letter, then lowercase letters, digits and single hyphens. Goodall checks
   that no account on the Mac has it before creating anything. A name with
   `create = false` is refused, because it would have no effect.
+
+### ActivityWatch
+
+When the eval includes ActivityWatch (`activitywatch = true`), in dedicated
+account mode only, goodall onboard gives this account's ActivityWatch a port
+of its own and records the identifier it reports (ADR 0016). Mixed account
+mode leaves ActivityWatch out (ADR 0021), and touches none of its files.
+
+1. **The port.** `[activitywatch] port` if the answers give one, else the
+   port local settings already record, else 5610. Never 5600: ports are
+   shared by every account on the Mac, and ActivityWatch silently joins any
+   copy of itself already answering on its port.
+2. **ActivityWatch's two settings files**, in
+   `~/Library/Application Support/activitywatch/`: `aw-server/aw-server.toml`
+   (its server) and `aw-client/aw-client.toml` (its watchers). Each gets
+   `port = "5610"` under `[server]`, quoted as ActivityWatch's own defaults
+   write it. These files are ActivityWatch's, so goodall changes one line:
+   - A missing file is written holding only that, and ActivityWatch keeps
+     its own defaults for everything else. Goodall writes them before
+     ActivityWatch first starts in the account, so it never starts on 5600.
+   - In a file ActivityWatch wrote, the commented-out `#port = "5600"` under
+     `[server]` becomes `port = "5610"`. Every other line stays as it was.
+   - A file that already sets another port, or that goodall cannot read, is
+     left alone. Goodall then changes neither file and records nothing, and
+     a warning says what to do: the server and its watchers must agree.
+3. **The identifier.** Goodall asks `http://127.0.0.1:5610/api/0/info`, a
+   credential-free request to this Mac (ADR 0011). If nothing answers, it
+   opens ActivityWatch with `open -g -a ActivityWatch` and waits up to 15
+   seconds. It records `activitywatch_port` and `activitywatch_device_id` in
+   local settings only when the identifier ActivityWatch reports is the one
+   in this account's own ActivityWatch folder (`aw-server/device_id`), so an
+   answer from another account's ActivityWatch is never recorded. Once
+   recorded, a later run asks nothing.
+
+If ActivityWatch is not installed, does not answer in time, or is not this
+account's, onboarding still succeeds, with a warning that says what to do,
+and local settings are left without the two settings (`goodall doctor`
+reports them missing). Usually the fix is to install or restart
+ActivityWatch and run goodall onboard again with the same answers file: the
+settings files already name the port, so only the identifier step runs.
+
+Still by hand: installing ActivityWatch (Part 1 of
+[setup-by-hand.md](setup-by-hand.md)), and its macOS Accessibility and
+Automation permissions and start-at-login option (Part 3). Goodall sets up ActivityWatch's
+Python server, the one macOS runs by default; its Rust server keeps its
+settings elsewhere and is not set up.
 
 ### `[eval_account]`: the administrator install
 
