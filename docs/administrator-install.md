@@ -253,8 +253,36 @@ gives the `sudo chown` and `sudo chmod` commands to fix it from an
 administrator account, or says to run the administrator install again,
 which writes each file back exactly.
 
-Not built yet: `goodall teardown` (ADR 0022 says it removes these files, `/etc/paths.d/goodall` among them),
-and anything that runs at sign-out.
+Not built yet: anything that runs at sign-out.
+
+## Removing it again: goodall teardown
+
+`goodall teardown` shows everything it would remove, with every command,
+and changes nothing; `goodall teardown --remove-setup` removes it. It never
+touches the record repo, the log directory or ActivityWatch's data, and
+prints where they are.
+
+- **In any account** it ends a work block that is recording, as Quit goodall
+  does, quits the menu bar icon (`launchctl bootout` when its LaunchAgent
+  started it, so it is not started again until the next sign-in), takes
+  goodall's hooks out of Claude Code's and Antigravity's settings, and
+  removes local settings, the env file and the first sign-in marker. It
+  commits a teardown record to the record repo
+  ([record-schemas.md](record-schemas.md)).
+- **From an administrator account** it also removes, each with `sudo` and
+  the terminal handed over, both LaunchAgents, `/etc/paths.d/goodall`, the
+  staged answers file and the first-run script, then the staging folder
+  (with `rmdir`, so a folder holding anything goodall did not put there is
+  left, with a warning). With `--include-installed-goodall` it then removes
+  `/usr/local/goodall` and `/Applications/goodall.app`. Every account that
+  still uses goodall runs those, so do that last.
+- **In the eval account**, which is a standard account, it leaves the
+  administrator install's files and says to run it from an administrator
+  account. It keeps the first sign-in marker until they are gone: without
+  the marker, the next sign-in would set the account up again.
+
+Deleting the eval account, revoking its tokens and API keys, and a final
+export stay by hand; teardown lists them and does none (goodall-ayy.4).
 
 ## Not yet confirmed: the hand test checklist
 
@@ -280,3 +308,5 @@ note what really happened. The same list is a comment on that issue.
 - [ ] 16. `dscl . -list /Users` lists every local account, and a home folder left by a deleted account is found at `/Users/<name>`.
 - [ ] 17. A new Terminal window in the eval account finds goodall: `command -v goodall` prints `/usr/local/goodall/bin/goodall`, and so does a new window in the administrator account.
 - [ ] 18. For an eval that includes ActivityWatch, with ActivityWatch installed and never run in the new account: first sign-in setup writes `~/Library/Application Support/activitywatch/aw-server/aw-server.toml` and `aw-client/aw-client.toml` holding `port = "5610"`, `open -g -a ActivityWatch` starts it on 5610 without a macOS dialog (note any that appears, and whether it answers within 15 seconds), local settings gain `activitywatch_port` and `activitywatch_device_id`, and no "ActivityWatch is not recording" notification follows. ActivityWatch keeps its own defaults for every other setting (its source says so: `load_config_toml` in aw-core). With another account's ActivityWatch on 5600 meanwhile, `curl -s http://127.0.0.1:5600/api/0/info` and the same on 5610 report different `device_id`s.
+- [ ] 19. `goodall teardown --remove-setup` in an account where the menu bar icon was started at sign-in: `pgrep -U <uid> -f /Applications/goodall.app/Contents/MacOS/goodall-menu-bar-icon` finds the helper, `launchctl print gui/<uid>/io.github.lukert33.goodall.menu-bar-icon` succeeds without `sudo`, and `launchctl bootout` on the same name removes the icon and it does not come back. After **Quit goodall** and `goodall start`, which opens it with `open`, `pkill` with the same `-U` and `-f` ends it.
+- [ ] 20. `goodall teardown --remove-setup --include-installed-goodall`, run from the administrator account with `/usr/local/goodall/bin/goodall`, removes that folder and `/Applications/goodall.app` last and still prints its whole report, although its own program is gone by then.

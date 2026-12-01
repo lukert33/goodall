@@ -41,27 +41,40 @@ Two rules while you work:
 
 ## Before you start: removing an earlier install
 
-Skip this on a Mac that has never had goodall or ActivityWatch. By hand,
-because `goodall teardown` is not built yet (goodall-ayy.4). To start again
+Skip this on a Mac that has never had goodall or ActivityWatch. `goodall
+teardown` removes what goodall installed or added; the records,
+ActivityWatch and the old eval account stay by hand, below. To start again
 from nothing, do these in this order. Nothing here touches your Claude,
 Antigravity or Codex sign-ins.
 
 - [ ] **Keep or delete the old records first.** An old eval's record repo
-      and log directory are its records; goodall never deletes them. Move
-      them somewhere safe, or delete them, before anything else.
-- [ ] **In each macOS user account that ran goodall:**
-      - Quit goodall from the menu bar icon, if it is there.
-      - Remove goodall's hooks from `~/.claude/settings.json`: delete each
-        entry whose command runs `goodall hook`. Until they are gone, Claude
-        Code refuses every prompt in that account.
-      - Remove the entry named `goodall` from
-        `~/.gemini/config/hooks.json`, if that file is there.
-      - Remove a goodall installed in that account, and its local settings:
+      and log directory are its records; goodall never deletes them, and
+      `goodall teardown` prints where they are. Move them somewhere safe, or
+      delete them, before anything else.
+- [ ] **In each macOS user account that ran goodall**, see what teardown
+      would remove, then remove it:
 
-        ```
-        uv tool uninstall goodall
-        rm -rf ~/.config/goodall
-        ```
+      ```
+      goodall teardown
+      goodall teardown --remove-setup
+      ```
+
+      It ends any work block, quits the menu bar icon, takes goodall's hooks
+      out of Claude Code's and Antigravity's settings (every other hook
+      stays), and removes goodall's local settings and env file. Until the
+      hooks are gone, Claude Code refuses every prompt in that account. It
+      commits a note of what it removed to the record repo, if that is
+      still there. In an eval account it also warns that the administrator
+      install's files are left, and keeps the first sign-in marker until
+      they are gone; the administrator step below removes them. Then, if
+      that account had a goodall of its own from `uv tool install`, remove
+      it with `uv tool uninstall goodall`.
+
+      If `goodall teardown` says it is not built yet, that goodall is older
+      than teardown. Do its part by hand instead: quit goodall from the
+      menu bar icon; in `~/.claude/settings.json`, delete each entry whose
+      command runs `goodall hook`; in `~/.gemini/config/hooks.json`, delete
+      the entry named `goodall`; then `rm -rf ~/.config/goodall`.
 
 - [ ] **In each macOS user account that ran ActivityWatch:** turn off its
       start-at-login option in its menu-bar menu, then quit it from there.
@@ -73,17 +86,30 @@ Antigravity or Codex sign-ins.
       rm -f ~/Library/LaunchAgents/net.activitywatch.aw-qt.plist
       ```
 
-- [ ] **From an administrator account:** move `/Applications/ActivityWatch.app`
-      and `/Applications/goodall.app` (the menu bar icon) to the Trash. In
-      System Settings, Privacy & Security, Accessibility, select
-      ActivityWatch and remove it with the minus button. If the
-      administrator install was run before, remove what it installed and
-      staged:
+- [ ] **From an administrator account, last:** remove what the
+      administrator install staged, goodall itself and the menu bar icon,
+      and goodall's setup in this account too:
 
       ```
-      sudo rm -rf /usr/local/goodall '/Library/Application Support/goodall'
+      goodall teardown --include-installed-goodall
+      goodall teardown --remove-setup --include-installed-goodall
+      ```
+
+      It shows every `sudo` command before running it, and hands each the
+      terminal, so macOS asks for your password; goodall never sees it.
+      Without `--include-installed-goodall` it leaves `/usr/local/goodall`
+      and `/Applications/goodall.app`, which every account that still uses
+      goodall runs. If that goodall is older than teardown, remove the same
+      files by hand:
+
+      ```
+      sudo rm -rf /usr/local/goodall '/Library/Application Support/goodall' /Applications/goodall.app
       sudo rm -f /Library/LaunchAgents/io.github.lukert33.goodall.first-run.plist /Library/LaunchAgents/io.github.lukert33.goodall.menu-bar-icon.plist /etc/paths.d/goodall
       ```
+
+      Then, by hand: move `/Applications/ActivityWatch.app` to the Trash,
+      and in System Settings, Privacy & Security, Accessibility, select
+      ActivityWatch and remove it with the minus button.
 
 - [ ] **An old eval account** can be deleted in System Settings, Users &
       Groups, which also deletes its home folder. A fresh account is
@@ -624,7 +650,7 @@ mistake (ADR 0018), and later analysis is checked against it.
 
 | Step | Why by hand | Until |
 |---|---|---|
-| Removing an earlier install | `goodall teardown` is not built | goodall-ayy.4 |
+| Removing an earlier install: the old records, ActivityWatch and the old eval account | On purpose: `goodall teardown` removes only what goodall installed or added, never records or another application's data. Deleting the eval account and revoking its keys are to become guided steps | goodall-ayy.4 |
 | Installing git, uv, ActivityWatch, the source applications and 1Password | On purpose: it needs an administrator, and goodall installs no other software (ADR 0022) | |
 | Installing goodall root-owned, and building and copying the menu bar icon | Not built: one command for both | goodall-ayy.17 |
 | Installing Claude Code in the eval account | On purpose: goodall makes no network calls and downloads nothing (ADR 0011) | |
@@ -686,4 +712,4 @@ the icon, or run `goodall status`, when unsure.
 `goodall timeline` shows a work block in time order (`docs/timeline.md`);
 it has not been run in a real eval account yet, and neither has `goodall
 analyze document_fidelity` (`docs/analysis-layers.md`). There is no `goodall
-dry-run` and no `goodall teardown`.
+dry-run`.
