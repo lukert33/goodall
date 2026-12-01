@@ -26,10 +26,12 @@ What it does, in order:
    setup fails, nothing is noted, and the next sign-in tries again; running
    it again repeats nothing already done.
 3. In the eval account, at every later sign-in: if the eval includes
-   ActivityWatch and local settings still lack its port or identifier
-   (ActivityWatch was not installed yet at the first, say), give it its
-   port and record them, as onboarding does (`finish_activitywatch_setup`).
-   Only that part runs again. A warning there never stops the sign-in.
+   ActivityWatch and its setup is not finished (local settings still lack
+   its port or identifier, because ActivityWatch was not installed yet at
+   the first, say, or goodall's LaunchAgent for it is not written, as in
+   an account set up before goodall wrote one), finish it as onboarding
+   does (`finish_activitywatch_setup`). Only that part runs again. A
+   warning there never stops the sign-in.
 4. In the eval account, every time: start a work block on the main
    workstream as a background start (`goodall start --background
    sign-in`), which shows a notification. When one is already active,
@@ -67,11 +69,12 @@ import os
 from pathlib import Path
 from typing import TextIO, cast
 
-from goodall import administrator_install, exit_codes, notifications, system_places
+from goodall import activitywatch_launch_agent, administrator_install, exit_codes, notifications, system_places
 from goodall.answers_file import Answers, read_answers_file
 from goodall.eval_config import activitywatch_is_used, read_eval_config
 from goodall.local_settings import (
     MIXED_ACCOUNT_MODE,
+    LocalSettings,
     RelativeConfigDirectoryError,
     find_local_settings_location,
     read_local_settings,
@@ -192,23 +195,25 @@ def read_staged_answers(terminal: Terminal) -> Answers | None:
 
 
 def finish_activitywatch_setup(terminal: Terminal, runner: Runner, clock: Clock) -> None:
-    """At a later sign-in, give ActivityWatch its own port and record its identifier, if setup has not yet.
+    """At a later sign-in, finish ActivityWatch's setup if an earlier one did not: its port, identifier and LaunchAgent.
 
     First sign-in setup counts as done even when ActivityWatch's part ended
     in a warning, typically because ActivityWatch was not installed yet or
     did not answer in time, so that nothing else in setup is repeated. This
     retries that one part at every sign-in until local settings hold both
     `activitywatch_port` and `activitywatch_device_id` (the owner's
-    decision, 2026-12-01). It never stops the sign-in: what is still wrong
-    is a warning, and recording starts regardless. Nothing is done for an
-    eval without ActivityWatch, or in mixed account mode, where it is not
-    used (goodall.eval_config.activitywatch_is_used).
+    decision, 2026-12-01) and goodall's LaunchAgent for ActivityWatch is
+    written as goodall writes it, which also gives an account set up before
+    goodall wrote one its LaunchAgent. It never stops the sign-in: what is
+    still wrong is a warning, and recording starts regardless. Nothing is
+    done for an eval without ActivityWatch, or in mixed account mode, where
+    it is not used (goodall.eval_config.activitywatch_is_used).
     """
     settings = read_local_settings()
     if isinstance(settings, list):
         # start_recording reads them next and shows what is wrong.
         return
-    if settings.activitywatch_port is not None and settings.activitywatch_device_id is not None:
+    if activitywatch_setup_is_finished(settings):
         return
     eval_config = read_eval_config(settings.record_repo.path, settings.settings_file)
     if isinstance(eval_config, list):
@@ -216,18 +221,26 @@ def finish_activitywatch_setup(terminal: Terminal, runner: Runner, clock: Clock)
     if not activitywatch_is_used(settings, eval_config):
         return
     terminal.show_paragraph(
-        "ActivityWatch was not set up at an earlier sign-in, so goodall tries again: it gives ActivityWatch a "
-        "port of its own and records its identifier. Each change is listed below before it is made."
+        "ActivityWatch's setup was not finished at an earlier sign-in, so goodall finishes it now: a port of its "
+        "own, its identifier, and the LaunchAgent that starts it at sign-in and again after a crash. Each change "
+        "is listed below before it is made."
     )
     answers = read_staged_answers(terminal)
     if answers is not None:
         activitywatch_report(terminal, runner, clock, answers, settings)
     after = read_local_settings()
-    if isinstance(after, list) or after.activitywatch_device_id is None:
+    if isinstance(after, list) or not activitywatch_setup_is_finished(after):
         terminal.show_paragraph(
             "ActivityWatch is still not set up. Do what the message above says; goodall tries again the next time "
             "you sign in. Recording starts regardless."
         )
+
+
+def activitywatch_setup_is_finished(settings: LocalSettings) -> bool:
+    """True when local settings hold ActivityWatch's port and identifier and goodall's LaunchAgent for it is written."""
+    if settings.activitywatch_port is None or settings.activitywatch_device_id is None:
+        return False
+    return activitywatch_launch_agent.agent_is_written()
 
 
 def setup_not_finished_sentence() -> str:

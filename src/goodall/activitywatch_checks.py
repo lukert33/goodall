@@ -1,7 +1,8 @@
 """The diagnostic checks of the eval account's ActivityWatch, under the heading "ActivityWatch".
 
 `goodall doctor` runs `ACTIVITYWATCH_CHECKS` after the settings checks
-(goodall.doctor). Four checks, each waiting for the one before it:
+(goodall.doctor). Four checks that ask ActivityWatch, each waiting for the
+one before it, and a fifth that only looks at files:
 
 1. "ActivityWatch answers and is this eval account's copy": the server on
    the recorded port answers `/api/0/info`, and the `device_id` it reports
@@ -14,8 +15,15 @@
 4. "No browser watcher is installed": a warning when a `web.tab.current`
    bucket exists, because ADR 0016 says the browser extension is not
    installed in an eval account.
+5. "ActivityWatch is started at sign-in, and again after a crash, by
+   goodall's LaunchAgent alone": a warning when goodall's LaunchAgent for
+   it is missing or not as goodall writes it, or when ActivityWatch's own
+   start-at-login option is on beside it, so two copies would start at
+   every sign-in (goodall.activitywatch_launch_agent). It reads the two
+   files and runs nothing, so it waits only for the eval config; it never
+   asks launchd anything and never changes either file.
 
-When the eval does not include ActivityWatch (ADR 0016) all four pass,
+When the eval does not include ActivityWatch (ADR 0016) all five pass,
 the first with a note saying so, and nothing is asked of anything. The same
 holds in mixed account mode, which leaves ActivityWatch out even when the
 eval config includes it (ADR 0021); the note then says that plainly.
@@ -52,6 +60,7 @@ event with each heartbeat).
 import json
 from datetime import UTC, datetime, timedelta
 
+from goodall import activitywatch_launch_agent, system_places
 from goodall.activitywatch_server import (
     BUCKETS_PATH,
     INFO_PATH,
@@ -65,7 +74,12 @@ from goodall.activitywatch_server import (
 from goodall.checks import Check, CheckContext, CheckOutcome, failed, passed, warned
 from goodall.eval_config import activitywatch_is_used
 from goodall.runner import CommandOutcome
-from goodall.settings_checks import ACTIVITYWATCH_SETTINGS_RECORDED, valid_eval_config, valid_local_settings
+from goodall.settings_checks import (
+    ACTIVITYWATCH_SETTINGS_RECORDED,
+    EVAL_CONFIG_VALID,
+    valid_eval_config,
+    valid_local_settings,
+)
 from goodall.terminal import Failure
 
 GROUP = "ActivityWatch"
@@ -74,6 +88,7 @@ SERVER_IS_THIS_ACCOUNTS = "activitywatch.server_is_this_accounts"
 WINDOW_AND_AFK_BUCKETS_EXIST = "activitywatch.window_and_afk_buckets_exist"
 AFK_BUCKET_IS_RECENT = "activitywatch.afk_bucket_is_recent"
 NO_BROWSER_WATCHER = "activitywatch.no_browser_watcher"
+STARTED_AT_SIGN_IN = "activitywatch.started_at_sign_in"
 
 # The bucket types that ActivityWatch's watchers write (docs/activitywatch-rules.md).
 WINDOW_BUCKET_TYPE = "currentwindow"
@@ -230,6 +245,25 @@ def check_no_browser_watcher(context: CheckContext) -> CheckOutcome:
     return passed()
 
 
+def check_started_at_sign_in(context: CheckContext) -> CheckOutcome:
+    """goodall's LaunchAgent starts ActivityWatch at sign-in and after a crash, and ActivityWatch's own one is off.
+
+    Warnings, not failures: without the LaunchAgent every `goodall start`
+    still opens ActivityWatch when it is not running, so only the minutes
+    after a crash inside a work block go unrecorded.
+    """
+    if checks_have_nothing_to_ask(context):
+        return passed()
+    problems: list[Failure] = []
+    if not activitywatch_launch_agent.agent_is_written():
+        problems.append(launch_agent_missing_failure())
+    if activitywatch_launch_agent.own_start_at_login_is_on():
+        problems.append(activitywatch_launch_agent.own_start_at_login_warning())
+    if problems:
+        return warned(problems)
+    return passed()
+
+
 def recorded_port(context: CheckContext) -> int:
     """The port local settings record for ActivityWatch; a check that needs it waits for the first check."""
     port = valid_local_settings(context).activitywatch_port
@@ -343,6 +377,27 @@ def browser_watcher_found_failure(bucket_count: int) -> Failure:
     )
 
 
+def launch_agent_missing_failure() -> Failure:
+    """The warning for goodall's LaunchAgent for ActivityWatch missing, or not as goodall writes it."""
+    agent_file = system_places.activitywatch_agent_file()
+    return Failure(
+        kind="activitywatch_launch_agent_missing",
+        what_happened=(
+            f"goodall's LaunchAgent for ActivityWatch, {agent_file}, is missing or is not as goodall writes it."
+        ),
+        why=(
+            "It starts ActivityWatch at sign-in and again if it crashes. Without it, a crash during a work block "
+            "goes unnoticed until the next goodall start opens ActivityWatch, and the minutes between are never "
+            "recorded."
+        ),
+        what_to_do_next=(
+            "Run goodall onboard again with your answers file, which writes it again. In an eval account the "
+            "administrator install set up, signing out and in again does the same. ActivityWatch must be in the "
+            "Applications folder for goodall to write it."
+        ),
+    )
+
+
 ACTIVITYWATCH_CHECKS = [
     Check(
         id=SERVER_IS_THIS_ACCOUNTS,
@@ -371,5 +426,12 @@ ACTIVITYWATCH_CHECKS = [
         summary="No ActivityWatch browser watcher is installed",
         prerequisites=[WINDOW_AND_AFK_BUCKETS_EXIST],
         run=check_no_browser_watcher,
+    ),
+    Check(
+        id=STARTED_AT_SIGN_IN,
+        group=GROUP,
+        summary="ActivityWatch is started at sign-in, and again after a crash, by goodall's LaunchAgent alone",
+        prerequisites=[EVAL_CONFIG_VALID],
+        run=check_started_at_sign_in,
     ),
 ]

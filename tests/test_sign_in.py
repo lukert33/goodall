@@ -158,7 +158,7 @@ class GoodallRun:
 
 
 def run_goodall(mac: Mac, arguments: list[str], activitywatch: SimulatedActivityWatch | None = None) -> GoodallRun:
-    """Run goodall as launchd would; with `activitywatch`, every `curl` and `open -g -a ActivityWatch` reaches it."""
+    """Run goodall as launchd would; with `activitywatch`, every curl, open, launchctl and pgrep reaches it."""
     runner = FakeRunner(real_programs=["git"], background=mac.background)
     runner.answer(["claude", "--version"], standard_output="2.3.4 (Claude Code)\n")
     runner.answer_background(RECEIVER_COMMAND_START, InProcessTelemetryReceiver)
@@ -169,8 +169,7 @@ def run_goodall(mac: Mac, arguments: list[str], activitywatch: SimulatedActivity
     if activitywatch is None:
         runner.answer_with("open", works)
     else:
-        runner.answer_with("open", activitywatch.open)
-        runner.answer_with("curl", activitywatch.curl)
+        activitywatch.script(runner)
     runner.answer_with("/usr/bin/open", works)
     runner.answer_with(str(system_places.menu_bar_icon_program()), works)
     standard_output = io.StringIO()
@@ -261,9 +260,13 @@ def test_a_first_sign_in_for_an_eval_with_activitywatch_gives_it_its_own_port_an
     assert isinstance(settings, LocalSettings), settings
     assert settings.activitywatch_port == 5610
     assert settings.activitywatch_device_id == DEVICE_ID
-    # Opened once, by onboarding, on its own port; the work block's start then found it answering.
-    assert activitywatch.times_opened == 1
+    # Started once, by launchd, when onboarding loaded the LaunchAgent it wrote, on its own port;
+    # the work block's start then found it answering.
+    assert activitywatch.times_started_by_launchd == 1
+    assert activitywatch.times_opened == 0
+    assert activitywatch.running_under_launchd
     assert activitywatch.port == 5610
+    assert (mac.home / "Library" / "LaunchAgents" / "io.github.lukert33.goodall.activitywatch.plist").exists()
     assert mac.marker_file().exists()
     assert run.notifications() == [["Recording started", "On research, because you signed in."]]
     assert "WARN" not in run.screen
@@ -296,7 +299,8 @@ def test_a_later_sign_in_gives_activitywatch_its_port_when_the_first_sign_in_cou
     assert before.activitywatch_device_id is None
     mac.now = MONDAY_MORNING + timedelta(hours=1)
     run_goodall(mac, ["stop", "--background", "sign-out"], activitywatch)
-    activitywatch.installed = True
+    activitywatch.set_installed(True)
+    activitywatch.sign_out_and_in()
     mac.now = MONDAY_MORNING + timedelta(days=1)
 
     second = run_goodall(mac, ["sign-in"], activitywatch)
@@ -307,6 +311,8 @@ def test_a_later_sign_in_gives_activitywatch_its_port_when_the_first_sign_in_cou
     assert settings.activitywatch_port == 5610
     assert settings.activitywatch_device_id == DEVICE_ID
     assert activitywatch.port == 5610
+    assert activitywatch.running_under_launchd
+    assert activitywatch.competing_copies == 0
     assert mac.marker_file().exists()
     assert second.notifications() == [["Recording started", "On research, because you signed in."]]
     log = " ".join(mac.sign_in_log.read_text().split())
@@ -347,7 +353,10 @@ def test_a_later_sign_in_with_activitywatch_already_set_up_changes_nothing(mac: 
     run_goodall(mac, ["stop", "--background", "sign-out"], activitywatch)
     settings_file = Path(os.environ["GOODALL_CONFIG_DIR"]) / "local-settings.toml"
     before = snapshot(activitywatch_folder)
+    launch_agents_before = snapshot(mac.home / "Library" / "LaunchAgents")
     settings_before = settings_file.read_bytes()
+    activitywatch.sign_out_and_in()
+    activitywatch.launchctl_calls.clear()
     mac.now = MONDAY_MORNING + timedelta(days=1)
 
     second = run_goodall(mac, ["sign-in"], activitywatch)
@@ -355,7 +364,43 @@ def test_a_later_sign_in_with_activitywatch_already_set_up_changes_nothing(mac: 
     assert second.exit_code == exit_codes.SUCCESS, second.screen
     assert settings_file.read_bytes() == settings_before
     assert snapshot(activitywatch_folder) == before
+    assert snapshot(mac.home / "Library" / "LaunchAgents") == launch_agents_before
     assert "Setting up this macOS user account" not in second.screen
+    # launchd started it at sign-in, and the work block's start found it answering.
+    assert activitywatch.launchctl_calls == []
+    assert activitywatch.competing_copies == 0
+    assert "WARN" not in second.screen
+
+
+def test_a_later_sign_in_writes_the_launch_agent_in_an_eval_account_set_up_before_goodall_wrote_one(
+    mac: Mac,
+) -> None:
+    # An eval account set up by an earlier goodall: port and identifier recorded, no LaunchAgent,
+    # and ActivityWatch's own start-at-login turned on by hand, as the setup checklist then said.
+    include_activitywatch_in_staged_answers()
+    activitywatch_folder = mac.home / "Library" / "Application Support" / "activitywatch"
+    activitywatch = SimulatedActivityWatch(port=5600, answering=False, data_folder=activitywatch_folder)
+    mac.sign_in_as(EVAL_ACCOUNT_NAME)
+    run_goodall(mac, ["sign-in"], activitywatch)
+    mac.now = MONDAY_MORNING + timedelta(hours=1)
+    run_goodall(mac, ["stop", "--background", "sign-out"], activitywatch)
+    agent_file = mac.home / "Library" / "LaunchAgents" / "io.github.lukert33.goodall.activitywatch.plist"
+    own_agent_file = mac.home / "Library" / "LaunchAgents" / "net.activitywatch.aw-qt.plist"
+    agent_file.unlink()
+    own_agent_file.write_text("ActivityWatch's own LaunchAgent, which goodall leaves alone\n")
+    activitywatch.sign_out_and_in()
+    mac.now = MONDAY_MORNING + timedelta(days=1)
+
+    second = run_goodall(mac, ["sign-in"], activitywatch)
+
+    assert second.exit_code == exit_codes.SUCCESS, second.screen
+    assert agent_file.exists()
+    assert own_agent_file.read_text() == "ActivityWatch's own LaunchAgent, which goodall leaves alone\n"
+    # ActivityWatch's own LaunchAgent already started it, so goodall's is loaded at the next sign-in.
+    assert activitywatch.competing_copies == 0
+    assert "WARN" in second.screen
+    assert "start at login" in second.screen.lower()
+    assert mac.marker_file().exists()
 
 
 def test_the_first_sign_in_says_what_it_does_at_each_step_and_shows_it_to_the_person(mac: Mac) -> None:
