@@ -249,7 +249,7 @@ def build_parser() -> argparse.ArgumentParser:
             "Write a note: your own prose about the work, tied to one moment on the timeline. The moment is now, "
             "unless --at names an earlier one. Say what happened and who proposed or decided what: for example "
             "each time you step in for or over an agent, and at each decision. Run it yourself in the Terminal "
-            "app: it refuses to run from inside Claude Code, because a note is your own account. "
+            "app: it refuses to run from inside Claude Code, because a note is your own account.\n\n"
             + CORRECTING_THE_RECORD
         ),
         epilog=(
