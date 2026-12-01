@@ -29,7 +29,7 @@ from urllib.parse import parse_qsl, unquote, urlsplit
 
 import pytest
 
-from goodall import activitywatch_copies, activitywatch_running, cli
+from goodall import activitywatch_copies, activitywatch_running, cli, menu_bar_icon
 from goodall.fake_runner import FakeRunner, PretendProgram, ScriptedAnswer
 from goodall.runner import Command, CommandOutcome, OutputMode
 from goodall.terminal import Terminal
@@ -261,7 +261,14 @@ class SimulatedActivityWatch:
         return ScriptedAnswer(CommandOutcome.COMPLETED, exit_code=0, standard_output=answer.decode("utf-8"))
 
     def open(self, command: Command) -> ScriptedAnswer:
-        """What macOS's `open` does with `open -g -a ActivityWatch`: start ActivityWatch, or say it is not there."""
+        """What macOS's `open` does with `open -g -a ActivityWatch`: start ActivityWatch, or say it is not there.
+
+        The `open` that brings goodall's menu bar icon back, once its helper
+        is installed, is answered as working and not counted.
+        """
+        if command.arguments[-1] != "ActivityWatch":
+            assert command.arguments[-1].endswith("goodall.app"), command.arguments
+            return ScriptedAnswer(CommandOutcome.COMPLETED, exit_code=0)
         assert command.arguments == ["open", "-g", "-a", "ActivityWatch"], command.arguments
         self.times_opened += 1
         if not self.installed:
@@ -390,11 +397,32 @@ class GoodallRun:
     exit_code: int
     standard_output: str
     standard_error: str
+    calls: list[Command] = field(default_factory=list)
 
     @property
     def everything_printed(self) -> str:
         """Both streams, with each run of spaces and line breaks made one space, for phrase checks."""
         return " ".join((self.standard_output + "\n" + self.standard_error).split())
+
+    def notifications(self) -> list[list[str]]:
+        """The title and body each time goodall asked the menu bar icon's helper to show a notification."""
+        found = []
+        for command in self.calls:
+            if command.arguments[0] == str(helper_program()):
+                assert command.arguments[1] == "--notify"
+                found.append(command.arguments[2:])
+        return found
+
+
+def helper_program() -> Path:
+    """The program inside goodall.app, in the test's own Applications folder, that shows a notification."""
+    return menu_bar_icon.APPLICATIONS_FOLDER / "goodall.app" / "Contents" / "MacOS" / "goodall-menu-bar-icon"
+
+
+def install_helper() -> None:
+    """Pretend the menu bar icon's helper is installed, so goodall asks it to show notifications."""
+    helper_program().parent.mkdir(parents=True)
+    helper_program().write_text("")
 
 
 def make_runner(server: SimulatedActivityWatch | None) -> FakeRunner:
@@ -408,6 +436,9 @@ def make_runner(server: SimulatedActivityWatch | None) -> FakeRunner:
     if server is not None:
         runner.answer_with("curl", server.curl)
         runner.answer_with("open", server.open)
+    # The helper shows every notification it is asked for. Unless a test
+    # installs it, goodall never runs it.
+    runner.answer_with(str(helper_program()), lambda command: ScriptedAnswer(CommandOutcome.COMPLETED, exit_code=0))
     return runner
 
 
@@ -426,8 +457,9 @@ def run_goodall(
     standard_output = io.StringIO()
     standard_error = io.StringIO()
     terminal = Terminal(standard_output=standard_output, standard_error=standard_error)
-    exit_code = cli.main(arguments, terminal=terminal, runner=make_runner(server), clock=lambda: now)
-    return GoodallRun(exit_code, standard_output.getvalue(), standard_error.getvalue())
+    runner = make_runner(server)
+    exit_code = cli.main(arguments, terminal=terminal, runner=runner, clock=lambda: now)
+    return GoodallRun(exit_code, standard_output.getvalue(), standard_error.getvalue(), runner.calls)
 
 
 def files_and_bytes(folder: Path) -> dict[str, bytes]:
@@ -1015,6 +1047,98 @@ def test_goodall_start_opens_activitywatch_before_taking_a_copy_that_is_still_wa
     assert server.times_opened == 1
     assert "Copied ActivityWatch's data" in start.everything_printed
     assert "WARN" not in start.everything_printed
+
+
+# A notification, because a start from the menu bar icon shows no warning (ADR 0021, 2026-12-01)
+
+
+def test_a_start_that_leaves_activitywatch_not_recording_shows_one_notification_naming_the_workstream(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    install_helper()
+    eval_account = make_eval_account(tmp_path)
+    server = working_server()
+    server.answering = False
+    server.installed = False
+
+    # Typed or chosen from the menu bar icon: goodall cannot tell them apart, and both show it.
+    start = run_goodall(eval_account, monkeypatch, ["start"], BLOCK_START, server)
+
+    assert start.exit_code == 0, start.standard_error
+    assert start.notifications() == [
+        ["ActivityWatch is not recording", "On research. Run goodall start in Terminal for details."]
+    ]
+    assert "could not show a notification" not in start.everything_printed
+
+
+@pytest.mark.parametrize("running", ["answering", "started by goodall"])
+def test_a_start_that_finds_or_starts_activitywatch_shows_no_notification(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, running: str
+) -> None:
+    install_helper()
+    eval_account = make_eval_account(tmp_path)
+    server = working_server()
+    if running == "started by goodall":
+        server.answering = False
+
+    start = run_goodall(eval_account, monkeypatch, ["start"], BLOCK_START, server)
+
+    assert start.exit_code == 0, start.standard_error
+    assert start.notifications() == []
+
+
+def test_a_start_inside_an_active_work_block_names_that_work_blocks_workstream(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    install_helper()
+    eval_account = make_eval_account(tmp_path)
+    server = working_server()
+    run_goodall(eval_account, monkeypatch, ["start"], BLOCK_START, server)
+    server.answering = False
+    server.comes_up_when_opened = False
+
+    again = run_goodall(eval_account, monkeypatch, ["start"], BLOCK_START + timedelta(minutes=20), server)
+
+    assert again.notifications() == [
+        ["ActivityWatch is not recording", "On research. Run goodall start in Terminal for details."]
+    ]
+
+
+def test_a_background_start_shows_that_recording_started_and_then_that_activitywatch_is_not_recording(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    install_helper()
+    eval_account = make_eval_account(tmp_path)
+    server = working_server()
+    server.device_id = OTHER_ACCOUNTS_DEVICE_ID
+
+    start = run_goodall(eval_account, monkeypatch, ["start", "--background", "sign-in"], BLOCK_START, server)
+
+    assert start.exit_code == 0, start.standard_error
+    assert start.notifications() == [
+        ["Recording started", "On research, because you signed in."],
+        ["ActivityWatch is not recording", "On research. Run goodall start in Terminal for details."],
+    ]
+    assert_nothing_private_in(" ".join(" ".join(shown) for shown in start.notifications()))
+
+
+def test_a_notification_that_could_not_be_shown_is_a_warning_naming_activitywatch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # No helper installed: the warning about ActivityWatch is still printed, and so is why no notification came.
+    eval_account = make_eval_account(tmp_path)
+    server = working_server()
+    server.answering = False
+    server.installed = False
+
+    start = run_goodall(eval_account, monkeypatch, ["start"], BLOCK_START, server)
+
+    assert start.exit_code == 0
+    assert "ActivityWatch is not recording" in start.everything_printed
+    assert (
+        "could not show a notification that ActivityWatch is not recording: the menu bar icon is not installed"
+        in start.everything_printed
+    )
 
 
 # ---------------------------------------------------------------------------

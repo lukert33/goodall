@@ -113,9 +113,14 @@ first (`src/goodall/activitywatch_running.py`):
 The work block starts either way. When ActivityWatch is still not
 recording, `goodall start` exits 0 with a warning (`activitywatch_not_recording`)
 that says why and what to do; running `goodall start` again checks once
-more, even inside a work block that is already active. It runs before
-`goodall start` takes any copy still wanted, so a copy an earlier
-`goodall stop` could not take is taken as soon as ActivityWatch is back.
+more, even inside a work block that is already active. Because a start
+from the menu bar icon shows no warnings, goodall also shows a
+notification, "ActivityWatch is not recording", naming the workstream and
+pointing to `goodall start` in Terminal (ADR 0021, amended 2026-12-01). It
+is shown for typed starts too, and never when ActivityWatch is recording.
+The check runs before `goodall start` takes any copy still wanted, so a
+copy an earlier `goodall stop` could not take is taken as soon as
+ActivityWatch is back.
 
 Goodall does not restart ActivityWatch if it quits or crashes during a
 work block. Its own start-at-login option (`docs/setup-by-hand.md`, Part 3)

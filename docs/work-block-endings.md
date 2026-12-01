@@ -97,6 +97,21 @@ the workstream, and why:
 Nothing starts a work block at sign-in or stops one at sign-out yet; the
 words are ready for when something does.
 
+One more notification is not about a start or stop. When `goodall start`,
+typed or chosen from the menu bar icon, leaves ActivityWatch not recording
+in an eval that includes it, the work block still starts, and this appears
+(ADR 0021, amended 2026-12-01):
+
+| What happened | The notification says |
+| --- | --- |
+| `goodall start` could not get ActivityWatch recording | ActivityWatch is not recording. On research. Run goodall start in Terminal for details. |
+
+Running `goodall start` in Terminal prints the warning with what went wrong
+and what to do ([activitywatch-rules.md](activitywatch-rules.md), "Making
+sure it runs when a work block starts"). It appears only when something is
+wrong: not when ActivityWatch is running, and not when goodall opened it
+and it answered.
+
 A notification never asks a question and has no buttons. It comes from the
 menu bar icon's helper, under goodall's own name (ADR 0024,
 [menu-bar-icon.md](menu-bar-icon.md)). macOS asks you once whether goodall

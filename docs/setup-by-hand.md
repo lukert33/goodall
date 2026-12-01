@@ -481,9 +481,10 @@ record Codex sessions yet (goodall-fs9.25).
       Expect a few seconds' wait while goodall waits for it to answer. Then
       choose **Stop recording** in goodall's menu bar icon, quit
       ActivityWatch again, choose **Record work block**, and check that
-      ActivityWatch's icon comes back. The menu shows nothing when
-      ActivityWatch could not be started; `goodall start` in Terminal shows
-      the warning.
+      ActivityWatch's icon comes back. If goodall cannot get ActivityWatch
+      recording, the work block still starts and a notification says
+      "ActivityWatch is not recording"; `goodall start` in Terminal shows
+      why.
 - [ ] To see the copy warning, run `goodall start`, then quit ActivityWatch
       from its menu-bar icon and run `goodall stop`: stop should still
       succeed, with a warning that ActivityWatch's data was not copied. Run

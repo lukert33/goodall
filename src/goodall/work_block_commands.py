@@ -11,7 +11,9 @@ What each command does, in order:
   the eval config); check the workstream, which defaults to this account's
   main workstream; for an eval that includes ActivityWatch, make sure this
   account's ActivityWatch is running, opening it if nothing answers on its
-  port (goodall.activitywatch_running), and warn if it still is not; settle
+  port (goodall.activitywatch_running), and warn if it still is not (and,
+  once the work block has started or been found active, show a
+  notification, because the menu bar icon shows no warnings); settle
   what earlier work blocks left behind (below); then, unless a work block
   is already active, observe the machine and create the marker. With one already active it changes nothing, says which
   one and since when, and exits 0, so running it twice is harmless. Either
@@ -158,7 +160,7 @@ def run_start(
 
     # Before settling, so a copy of ActivityWatch's data that is still
     # wanted can be taken once goodall has opened it.
-    make_sure_activitywatch_runs(terminal, runner, eval_reading)
+    activitywatch_recording = make_sure_activitywatch_runs(terminal, runner, eval_reading)
     now = clock()
     settling = settle(runner, eval_reading, now)
     show_settling(terminal, settling)
@@ -170,6 +172,8 @@ def run_start(
         exit_code = report_already_active(terminal, active, workstream)
         make_sure_receiver_runs(terminal, runner, log_directory, active.id, telemetry_port, now)
         show_icon_brought_back(terminal, runner)
+        if not activitywatch_recording:
+            show_notification(terminal, runner, notifications.activitywatch_not_recording(active.record.workstream))
         return exit_code
 
     continues_work_block_id = None
@@ -219,19 +223,24 @@ def run_start(
     show_icon_brought_back(terminal, runner)
     if background is not None:
         show_notification(terminal, runner, notifications.background_start(workstream, background))
+    if not activitywatch_recording:
+        # Last, after any "Recording started", so the two read in order.
+        show_notification(terminal, runner, notifications.activitywatch_not_recording(workstream))
     return exit_codes.SUCCESS
 
 
-def make_sure_activitywatch_runs(terminal: Terminal, runner: Runner, eval_reading: EvalForThisAccount) -> None:
-    """Open this account's ActivityWatch if it is not running, and warn if it is still not recording.
+def make_sure_activitywatch_runs(terminal: Terminal, runner: Runner, eval_reading: EvalForThisAccount) -> bool:
+    """Open this account's ActivityWatch if it is not running; False, after a warning, if it is still not recording.
 
     Only for an eval that includes ActivityWatch, outside mixed account mode
     (goodall.eval_config.activitywatch_is_used); otherwise nothing is asked
-    or opened. Never stops the work block from starting: what is wrong
-    becomes a warning (goodall.activitywatch_running says why).
+    or opened, and the answer is True. Never stops the work block from
+    starting: what is wrong becomes a warning here (goodall.activitywatch_running
+    says why), and the caller shows a notification once the work block has
+    started, because a start from the menu bar icon shows no warning.
     """
     if not activitywatch_is_used_by(eval_reading):
-        return
+        return True
     local_settings = eval_reading.local_settings
     port = local_settings.activitywatch_port
     device_id = local_settings.activitywatch_device_id
@@ -239,16 +248,18 @@ def make_sure_activitywatch_runs(terminal: Terminal, runner: Runner, eval_readin
         missing_settings = missing_activitywatch_settings(local_settings, eval_reading.eval_config)
         problem = activitywatch_settings_missing_failure(local_settings, eval_reading.eval_config, missing_settings)
         terminal.show_warnings([activitywatch_not_recording_failure(problem)])
-        return
+        return False
     check = activitywatch_running.make_sure_it_runs(runner, port, device_id, local_settings.settings_file)
     if check.started:
         terminal.show_paragraph("ActivityWatch was not running, so goodall started it.")
     if check.problem is not None:
         terminal.show_warnings([activitywatch_not_recording_failure(check.problem)])
+        return False
+    return True
 
 
 def show_notification(terminal: Terminal, runner: Runner, notification: notifications.Notification) -> None:
-    """Show a notification for a background start or stop, and warn if it could not be shown.
+    """Show a notification (goodall.notifications), and warn if it could not be shown.
 
     Called once the work block has started or ended, so a notification
     that fails can never undo either.

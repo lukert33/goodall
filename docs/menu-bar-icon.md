@@ -167,8 +167,11 @@ The helper also shows goodall's notifications, under goodall's own name.
 Goodall shows one whenever recording starts or stops without the person's
 own command: signing in or out, a script or schedule, or goodall closing a
 work block by itself ([work-block-endings.md](work-block-endings.md) lists
-each and its words). A menu item is the person's own command, so the menu
-never causes one. Goodall never uses `osascript`, whose notifications come
+each and its words). A menu item is the person's own command, so starting
+or stopping from the menu never causes one, with one exception: when
+**Record work block** leaves ActivityWatch not recording, goodall shows
+"ActivityWatch is not recording", because the menu shows only commands that
+failed and this one succeeded (ADR 0021, amended 2026-12-01). Goodall never uses `osascript`, whose notifications come
 from Script Editor and are often dropped (ADR 0024).
 
 **How goodall hands one over.** Goodall runs the helper's own program a
