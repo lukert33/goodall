@@ -645,3 +645,37 @@ def test_scouts_own_validator_accepts_the_exported_database(pretend_eval: Preten
     )
     assert completed.returncode == 0, completed.stderr
     assert "Schema validation passed." in completed.stdout
+
+
+@needs_scout
+def test_a_notes_prose_appears_nowhere_in_the_export(pretend_eval: PretendEval) -> None:
+    # ADR 0031: a note's prose may hold an email address, and until the
+    # redaction policy exists no export carries a note's prose. The event
+    # keeps when the note was written, its moment and its work block, so an
+    # analyst still sees that a note was written and when.
+    prose = "Asked grace.hopper@example.com about the unusual zebra pricing."
+    note = records.build_note(
+        "ada-lovelace", moment(10, 10), moment(10, 12), prose, pretend_eval.research_block, "00000010"
+    )
+    write_record(pretend_eval.record_repo, note)
+
+    run = run_goodall(["export", "scout"])
+
+    assert run.exit_code == exit_codes.SUCCESS, run.standard_error
+    everything = ""
+    for transcript in read_transcripts(pretend_eval.default_database).values():
+        everything += transcript.model_dump_json()
+    for written in pretend_eval.default_database.rglob("*"):
+        if written.is_file():
+            everything += written.read_bytes().decode("utf-8", errors="replace")
+    for piece in ["grace.hopper", "example.com", "zebra", "Chose the example design"]:
+        assert piece not in everything
+    research = read_transcripts(pretend_eval.default_database)[work_block_transcript_id(pretend_eval.research_block)]
+    [event] = [info for info in events_of_type(research, "info") if info.data.get("id") == note.id]
+    assert event.source == "goodall.note"
+    assert event.timestamp == moment(10, 10)
+    assert "body" not in event.data
+    assert event.data["work_block_id"] == pretend_eval.research_block
+    assert event.data["occurred_at"] == "2026-11-16T10:10:00Z"
+    assert event.data["written_at"] == "2026-11-16T10:12:00Z"
+    assert event.metadata["goodall_note_prose"] == "left_out"

@@ -11,7 +11,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from goodall import records
-from goodall.scout_additions import AddedEvent, gather_additions
+from goodall.scout_additions import NOTE_PROSE_LEFT_OUT, AddedEvent, event_for_note, gather_additions
 
 FIXTURES = Path(__file__).parent / "fixtures" / "claude_code_transcripts"
 SESSION = "11111111-2222-4333-8444-555555555555"
@@ -273,7 +273,7 @@ def test_records_an_older_goodall_wrote_are_exported_under_todays_names_and_left
     assert session_metadata["goodall_work_block_ids"] == [work_block_id]
     assert session_metadata["goodall_contributor_id"] == "ada-lovelace"
     assert session_metadata["goodall_contributor_ids"] == ["ada-lovelace"]
-    assert session_metadata["goodall_export_rules_version"] == "3"
+    assert session_metadata["goodall_export_rules_version"] == "4"
     assert session_metadata["goodall_workstream"] == "engineering"
     [transcript] = additions.work_block_transcripts
     assert transcript.metadata["goodall_claude_session_ids"] == [SESSION]
@@ -288,3 +288,21 @@ def test_records_an_older_goodall_wrote_are_exported_under_todays_names_and_left
     assert transcript.events[0].fields["data"]["claude_session_ids"] == [SESSION]
     for path, text in version_1_files.items():
         assert path.read_text() == text
+
+
+def test_a_notes_event_keeps_its_moment_and_work_block_but_not_its_prose() -> None:
+    # ADR 0031: no export carries a note's prose until redaction exists.
+    occurred_at = datetime(2026, 11, 16, 10, 10, tzinfo=UTC)
+    work_block_id = "20261116T093000Z-ada-lovelace-0000000a"
+    note = records.build_note(
+        "ada-lovelace", occurred_at, occurred_at, "Asked grace.hopper@example.com first.", work_block_id
+    )
+
+    event = event_for_note(note)
+
+    assert "body" not in event.fields["data"]
+    assert "grace.hopper" not in repr(event)
+    assert event.timestamp == occurred_at
+    assert event.fields["data"]["work_block_id"] == work_block_id
+    assert event.fields["data"]["id"] == note.id
+    assert event.metadata["goodall_note_prose"] == NOTE_PROSE_LEFT_OUT
