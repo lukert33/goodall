@@ -214,6 +214,24 @@ facts are the provenance.
   merged with merge commits so authorship survives.
 - Pull request descriptions fill in every heading of
   `.github/pull_request_template.md`.
+- **A pull request that changes what a person sees shows it.** That covers
+  the setup page, the menu bar icon and its menu, notifications, and any
+  other window or page goodall shows. Its description includes screenshots
+  from before and after the change, or after alone when the screen is new.
+  When getting there takes more than one step, also show each state along
+  the way: a form being filled in, a menu while a command runs, an error
+  and what the person does next. Terminal output is text, so show it as
+  text: the output before and after, in code blocks.
+  - Screenshots are as public as the repository. Use made-up values, as the
+    docs' examples do; never a real account's names, window titles, page
+    addresses or secrets.
+  - `gh` cannot attach an image to a pull request. Commit the images to a
+    branch of their own that is never merged, named `screenshots-` plus your
+    branch's name with each `/` made `-`. Make it with `git switch --orphan`
+    and link each image by its raw address:
+    `https://github.com/lukert33/goodall/raw/screenshots-claude-my-change/menu-while-stopping.png`.
+  - When you cannot take a screenshot (no display, for example), say so
+    under "How was it verified?", and say what the owner should look at.
 - Wherever a person will read it (a message, a pull request description, a
   comment, a hand-off), a pull request or GitHub issue is a full link,
   `[lukert33/goodall#93](https://github.com/lukert33/goodall/pull/93)`,
