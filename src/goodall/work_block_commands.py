@@ -623,6 +623,7 @@ def end_work_block(
         ended_at=ended_at,
         end_state=end_state,
         claude_session_ids=work_blocks.read_claude_sessions(log_directory, running.id),
+        antigravity_conversation_ids=work_blocks.read_antigravity_conversations(log_directory, running.id),
         telemetry=telemetry,
     )
     agent_session_copies.note_work_block_to_copy(log_directory, ended_record.id, ended_record.started_at, ended_at)
@@ -1008,6 +1009,7 @@ def recover_work_block(
         end_state="abnormal",
         machine=recover_machine_facts(runner, values.get("machine")),
         claude_session_ids=work_blocks.read_claude_sessions(log_directory, work_block_id),
+        antigravity_conversation_ids=work_blocks.read_antigravity_conversations(log_directory, work_block_id),
         account_mode=account_mode,
     )
     if records.validate_record(recovered):

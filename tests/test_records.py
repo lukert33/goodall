@@ -1087,3 +1087,37 @@ def test_the_import_check_notices_a_third_party_package() -> None:
 
 def test_importing_records_loads_only_the_standard_library() -> None:
     assert third_party_modules_loaded_by("goodall.records") == set()
+
+
+def test_a_work_block_record_with_antigravity_conversations_reads_back_as_written() -> None:
+    machine = records.MachineFacts("eval-mac-01", "26.1", "0.0.1", None)
+    record = records.build_work_block_record(
+        "ada-lovelace",
+        "research",
+        datetime(2026, 11, 16, 9, 30, tzinfo=UTC),
+        machine,
+        ended_at=datetime(2026, 11, 16, 10, 30, tzinfo=UTC),
+        end_state="clean",
+        antigravity_conversation_ids=["1e0d7dfc-3e57-4071-a268-b61dedefea2e"],
+    )
+
+    parsed = records.parse_work_block_record(records.render_record(record))
+
+    assert parsed.problems == []
+    assert parsed.record == record
+    assert records.validate_record(record) == []
+
+
+def test_an_antigravity_conversation_id_that_is_not_a_uuid_makes_the_record_invalid() -> None:
+    machine = records.MachineFacts("eval-mac-01", "26.1", "0.0.1", None)
+    record = records.build_work_block_record(
+        "ada-lovelace",
+        "research",
+        datetime(2026, 11, 16, 9, 30, tzinfo=UTC),
+        machine,
+        antigravity_conversation_ids=["not-a-conversation"],
+    )
+
+    problems = records.validate_record(record)
+
+    assert [problem.field for problem in problems] == ["antigravity_conversation_ids"]
