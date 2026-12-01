@@ -420,3 +420,16 @@ def test_page_takes_nothing_else_and_opens_nothing(record_repo: Path, extra_argu
     assert run.exit_code == exit_codes.USAGE_ERROR
     assert person.opened_pages == []
     assert "--page" in run.standard_error
+
+
+def test_a_refusal_the_form_can_fix_says_to_fix_it_on_the_form_not_to_run_the_command_again(
+    record_repo: Path, no_real_waiting: list[float]
+) -> None:
+    person = press_save_note(text="I wrote to ada@example.org.")
+
+    run = run_goodall(["annotate", "--page"], person)
+
+    errors = one_line(run.standard_error)
+    assert "email address" in errors
+    assert "press Save note again" in errors
+    assert "run the command again" not in errors

@@ -55,6 +55,7 @@ Decisions a reader would otherwise reverse-engineer:
   a note is the person's own account.
 """
 
+import dataclasses
 import os
 import shlex
 import tomllib
@@ -97,6 +98,9 @@ PORTABLE_PART_PLACE = "/*GOODALL_PORTABLE_PART*/"
 # The kinds of refusal the person can put right on the form, which is still
 # open, so goodall keeps waiting for a corrected note.
 FIXABLE_ON_THE_FORM = ["record_refused", "note_text_empty", "note_text_too_long", "note_form_moment_later"]
+
+# The next step for any of those, in place of the terminal's "run the command again".
+FIX_ON_THE_FORM = "Change your note on the note form, which is still open, and press Save note again."
 
 
 @dataclass(frozen=True)
@@ -258,9 +262,16 @@ def refused(terminal: Terminal, runner: Runner, note_file: Path, failures: list[
     """Say why the note was not recorded, there and in a notification, and remove its file.
 
     Goodall keeps waiting (None) when the person can put it right on the
-    form; otherwise the command ends with exit 1.
+    form; otherwise the command ends with exit 1. A refusal shared with
+    `goodall annotate` ends "run the command again", which is wrong here,
+    so for one the person fixes on the form that step names the form.
     """
-    terminal.show_failures(failures)
+    shown = []
+    for failure in failures:
+        if failure.kind in FIXABLE_ON_THE_FORM:
+            failure = dataclasses.replace(failure, what_to_do_next=FIX_ON_THE_FORM, commands_to_try=())
+        shown.append(failure)
+    terminal.show_failures(shown)
     show_notification(terminal, runner, notifications.note_not_saved(failures[0].kind))
     remove_downloaded_file(terminal, note_file, "the note form still holds your text")
     if failures[0].kind in FIXABLE_ON_THE_FORM:
