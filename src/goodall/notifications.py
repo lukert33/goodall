@@ -140,6 +140,20 @@ NOTE_REFUSAL_REASONS = {
     "note_form_moment_later": "The moment it is about is later than when you opened the form.",
 }
 
+# Why, for a failure the person cannot fix on the form. These end the form's
+# command, so the body points at where the full message is: the menu bar
+# icon's log, which the icon writes as soon as the command ends, or the same
+# command run in Terminal. Any kind not listed is a problem with the record
+# repo (it cannot be found, read or committed to).
+NOTE_FAILURE_REASONS = {
+    "note_file_unreadable": "goodall could not read the file the note form saved.",
+}
+NOTE_FAILURE_REASON_OTHERWISE = "goodall could not put it in the record repo."
+
+# Where the menu bar icon writes what a command that failed printed
+# (menu-bar-icon/main.swift, docs/menu-bar-icon.md).
+MENU_BAR_ICON_LOG = "~/Library/Logs/goodall/menu-bar-icon.log"
+
 RECORDING_STARTED = "Recording started"
 RECORDING_STOPPED = "Recording stopped"
 ACTIVITYWATCH_NOT_RECORDING = "ActivityWatch is not recording"
@@ -228,18 +242,24 @@ def activitywatch_not_recording(workstream: str) -> Notification:
 
 
 def note_not_saved(failure_kind: str) -> Notification:
-    """The notification for a note from the note form that goodall did not save.
+    """The notification for a note from the note form that goodall did not save, whatever stopped it.
 
+    The owner's decision on lukert33/goodall#119: every failure that leaves
+    the note unwritten shows this, so the person never has to wonder.
     `failure_kind` is the kind of the failure that stopped it. The kinds in
     NOTE_REFUSAL_REASONS keep goodall waiting for a corrected note; any
-    other ends the form's command, so the body says what to do instead.
+    other ends the form's command, so the body says why in a few words and
+    where the full message is. A note written but not committed has its
+    own notification (`note_not_committed`): it is on disk, and "not
+    saved" would lead the person to write it twice.
     """
     reason = NOTE_REFUSAL_REASONS.get(failure_kind)
     if reason is None:
+        failure_reason = NOTE_FAILURE_REASONS.get(failure_kind, NOTE_FAILURE_REASON_OTHERWISE)
         return Notification(
             NOTE_NOT_SAVED,
-            "goodall could not put it in the record repo. Copy your note from the form, then run goodall annotate "
-            "in Terminal to see why.",
+            f"{failure_reason} Copy your note from the form. The full message is in {MENU_BAR_ICON_LOG}, or run "
+            "goodall annotate --page in Terminal to see it.",
         )
     return Notification(
         NOTE_NOT_SAVED, f"{reason} Change it on the form, which is still open, and press Save note again."

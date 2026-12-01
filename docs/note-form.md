@@ -79,8 +79,11 @@ opened. If goodall still refuses what the form saved:
   too.
 - When the problem is not in the note (the record repo cannot be found, or
   git will not commit), the command ends with exit code 1, so the menu shows
-  that **Add note…** did not work, and its log says why. Copy your note from
-  the form and write it with `goodall annotate` once that is fixed. A note
+  that **Add note…** did not work. The "Note not saved" notification still
+  appears, says why in a few words, and points at the full message: the
+  menu bar icon's log, `~/Library/Logs/goodall/menu-bar-icon.log`, or
+  `goodall annotate --page` run in Terminal. Copy your note from the form
+  and write it with `goodall annotate` once that is fixed. A note
   that was written into the record repo but not committed ends it too, with
   a "Note not committed" notification: the note is in the record repo, for
   you to commit by hand.

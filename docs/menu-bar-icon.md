@@ -76,9 +76,9 @@ work. It goes away when you open the menu.
   form is open in your browser.", until the command ends. A note form and
   the settings page can be open at the same time, each with its line. When
   the note is recorded the item simply comes back; nothing says so in the
-  menu, because a command that works shows nothing. If goodall refuses the
-  note, a notification, "Note not saved", says why, and the form stays good
-  for a corrected note. If the wait runs out with nothing saved, the item
+  menu, because a command that works shows nothing. Whenever a note the
+  form saved is not recorded, a notification, "Note not saved", says why,
+  and the form stays good for a corrected note when the fix is in the note. If the wait runs out with nothing saved, the item
   comes back and counts as one that did not work, and the log says that no
   note was recorded. So a form closed without saving keeps **Add note…**
   gray for up to an hour; until then, run `goodall annotate` in Terminal.
@@ -193,10 +193,13 @@ or stopping from the menu never causes one, with one exception: when
 **Record work block** leaves ActivityWatch not recording, goodall shows
 "ActivityWatch is not recording", because the menu shows only commands that
 failed and this one succeeded (ADR 0021, amended 2026-12-01). Two more are
-about a note, not a work block: when goodall refuses a note the note form
-saved, it shows "Note not saved" with the reason, because the command is
-still waiting and nothing else would reach the person; and "Note not
-committed" when git would not commit one ([note-form.md](note-form.md)). Goodall never uses `osascript`, whose notifications come
+about a note, not a work block: whenever a note the note form saved is
+not recorded, for any reason, it shows "Note not saved" with the reason in a
+few words and what to do next, because nothing else would reach the person
+while the command waits (owner decision on lukert33/goodall#119); and "Note
+not committed" when git would not commit one, because that note is in the
+record repo and "not saved" would lead the person to write it twice
+([note-form.md](note-form.md)). Goodall never uses `osascript`, whose notifications come
 from Script Editor and are often dropped (ADR 0024).
 
 **How goodall hands one over.** Goodall runs the helper's own program a
