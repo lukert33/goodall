@@ -39,24 +39,36 @@ Goodall goes in `/usr/local/goodall`, with its command at
 puts software for the whole Mac; on a Mac with an Apple chip Homebrew uses
 `/opt/homebrew` instead, so `/usr/local` belongs to root. Goodall's own
 folder keeps its Python and its whole environment together, owned by root,
-and easy to remove. Goodall cannot install itself there. From an
-administrator account, with `uv` installed (Part 1 of setup-by-hand.md):
+and easy to remove. Goodall cannot install itself there, so an
+administrator runs one script from a clone of goodall, with `uv` (0.13.4 or
+newer) and Apple's Command Line Tools installed (Part 1 of
+setup-by-hand.md):
 
 ```
 git clone https://github.com/lukert33/goodall.git ~/goodall-source
-sudo env UV_TOOL_DIR=/usr/local/goodall/tools UV_TOOL_BIN_DIR=/usr/local/goodall/bin \
-  UV_PYTHON_INSTALL_DIR=/usr/local/goodall/python \
-  "$(command -v uv)" tool install --managed-python ~/goodall-source
+~/goodall-source/scripts/install-for-every-account.sh
 ```
 
-`--managed-python` and `UV_PYTHON_INSTALL_DIR` put the Python goodall runs
-on inside the same root-owned folder; a Python from Homebrew would be one
-the administrator account can change. `"$(command -v uv)"` is there because
-`sudo` does not search Homebrew's folder.
+It checks first that the account is an administrator, that `uv` is new
+enough and that the Command Line Tools are there; prints each command before
+it runs it; and stops at the first failure, saying what to do next. `sudo`
+asks for the password itself. Running it again after a `git pull` updates
+goodall. It does three things:
 
-Then build the menu bar icon and copy it to `/Applications`, as Part 1 of
-[setup-by-hand.md](setup-by-hand.md) shows. The administrator install
-refuses to go on without either, and says so.
+1. Installs goodall from the clone, with
+   `sudo env UV_TOOL_DIR=/usr/local/goodall/tools UV_TOOL_BIN_DIR=/usr/local/goodall/bin UV_PYTHON_INSTALL_DIR=/usr/local/goodall/python uv tool install --managed-python --reinstall <clone>`.
+   `--managed-python` and `UV_PYTHON_INSTALL_DIR` put the Python goodall
+   runs on inside the same root-owned folder; a Python from Homebrew would
+   be one the administrator account can change. The script names `uv` by its
+   full path because `sudo` does not search Homebrew's folder.
+2. Builds the menu bar icon with `menu-bar-icon/build.sh`, as the
+   administrator, not root. It is built from the clone because the built
+   icon is not shipped inside goodall's package (ADR 0024).
+3. Copies it to `/Applications/goodall.app` with `sudo`, so root owns it.
+
+The script does not put goodall on every PATH: the administrator install does
+that with `/etc/paths.d/goodall`. The administrator install refuses to go on
+without goodall or the icon, and says so.
 
 ## 2. Run the administrator install
 

@@ -104,26 +104,22 @@ Then goodall creates the eval account.
       Install 1Password and its `op` command only if the eval will use
       secrets. *By hand, on purpose:* installing for every account needs an
       administrator, and goodall never installs other software.
-- [ ] Install goodall where every account can run it and only root can
+- [ ] Install goodall and the menu bar icon for every account, from a clone
+      of goodall: goodall where every account can run it and only root can
       change it, so that neither the eval account nor an agent working in it
-      can change what records it ([administrator-install.md](administrator-install.md),
-      section 1). *By hand until goodall-ayy.17:*
+      can change what records it, and the icon in `/Applications`
+      ([administrator-install.md](administrator-install.md), section 1).
+      Building the icon needs Apple's Command Line Tools
+      (`xcode-select --install` if `xcode-select -p` prints nothing). One
+      script does it all. It first checks that this is an administrator
+      account, that `uv` is 0.13.4 or newer and that the Command Line Tools
+      are there, prints each command before it runs it, and stops at the
+      first failure. `sudo` asks for your password. To update goodall later,
+      run `git pull` and the script again:
 
       ```
       git clone https://github.com/lukert33/goodall.git ~/goodall-source
-      sudo env UV_TOOL_DIR=/usr/local/goodall/tools UV_TOOL_BIN_DIR=/usr/local/goodall/bin \
-        UV_PYTHON_INSTALL_DIR=/usr/local/goodall/python \
-        "$(command -v uv)" tool install --managed-python ~/goodall-source
-      ```
-
-- [ ] Build goodall's menu bar icon and put it in `/Applications`, where
-      every account can run it and only an administrator can change it.
-      Building needs Apple's Command Line Tools (`xcode-select --install`
-      if `xcode-select -p` prints nothing). *By hand until goodall-ayy.17:*
-
-      ```
-      ~/goodall-source/menu-bar-icon/build.sh
-      cp -R ~/goodall-source/menu-bar-icon/build/goodall.app /Applications/
+      ~/goodall-source/scripts/install-for-every-account.sh
       ```
 
 - [ ] Run goodall by its full path, because it is not on this account's
@@ -626,7 +622,7 @@ mistake (ADR 0018), and later analysis is checked against it.
 |---|---|---|
 | Removing an earlier install | `goodall teardown` is not built | goodall-ayy.4 |
 | Installing git, uv, ActivityWatch, the source applications and 1Password | On purpose: it needs an administrator, and goodall installs no other software (ADR 0022) | |
-| Installing goodall root-owned, and building and copying the menu bar icon | Not built: one command for both | goodall-ayy.17 |
+| Cloning goodall and running `scripts/install-for-every-account.sh` | On purpose: it needs an administrator's password, which goodall never handles (invariant 4); the script is the one command | |
 | Installing Claude Code in the eval account | On purpose: goodall makes no network calls and downloads nothing (ADR 0011) | |
 | Signing in to Claude, Antigravity, Codex and 1Password | On purpose: goodall never holds a password or a sign-in (invariant 4) | |
 | ActivityWatch's Accessibility and Automation permissions | On purpose: only the person can grant them | |
