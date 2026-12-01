@@ -451,24 +451,52 @@ def onboarding_report_from_answers(
         show_report(terminal, report, as_json)
         return report
     plan = planning
+    return show_and_make_plan(terminal, runner, plan, plan_only=plan_only, as_json=as_json)
 
+
+def activitywatch_report(
+    terminal: Terminal,
+    runner: Runner,
+    clock: Callable[[], datetime],
+    answers: Answers,
+    local_settings: LocalSettings,
+) -> OnboardingReport:
+    """Plan and make ActivityWatch's changes alone, in an account onboarding has already set up.
+
+    goodall.sign_in calls this at a later sign-in when the first one could
+    not finish ActivityWatch's setup, for example because ActivityWatch was
+    not installed yet. Only this part runs again, not the whole of
+    onboarding: the staged answers can be older than the account's own
+    files (Settings… may have added a workstream since), and running them
+    again in full could undo that. `local_settings` are the account's as
+    they are now; `answers` are the staged ones, which the plan names.
+    """
+    planning = Planning(answers=answers, runner=runner, now=clock())
+    plan_activitywatch(planning, local_settings)
+    plan = OnboardingPlan(answers=answers, changes=planning.changes, warnings=planning.warnings)
+    return show_and_make_plan(terminal, runner, plan, plan_only=False, as_json=False)
+
+
+def show_and_make_plan(
+    terminal: Terminal, runner: Runner, plan: OnboardingPlan, *, plan_only: bool, as_json: bool
+) -> OnboardingReport:
+    """Show `plan`, make its changes unless `plan_only`, and show and return how that ended."""
+    answers_file = plan.answers.answers_file
     if not as_json:
         show_plan(terminal, plan)
     if plan_only:
-        report = OnboardingReport(answers_file=answers.answers_file, plan_only=True, outcome="planned", plan=plan)
+        report = OnboardingReport(answers_file=answers_file, plan_only=True, outcome="planned", plan=plan)
         show_report(terminal, report, as_json)
         return report
     if not plan.changes_to_make:
-        report = OnboardingReport(
-            answers_file=answers.answers_file, plan_only=False, outcome="nothing_to_change", plan=plan
-        )
+        report = OnboardingReport(answers_file=answers_file, plan_only=False, outcome="nothing_to_change", plan=plan)
         show_report(terminal, report, as_json)
         return report
 
     applied = apply_plan(plan, runner)
     if applied.failure is not None:
         report = OnboardingReport(
-            answers_file=answers.answers_file,
+            answers_file=answers_file,
             plan_only=False,
             outcome="stopped",
             plan=plan,
@@ -479,7 +507,7 @@ def onboarding_report_from_answers(
         show_report(terminal, report, as_json)
         return report
     report = OnboardingReport(
-        answers_file=answers.answers_file,
+        answers_file=answers_file,
         plan_only=False,
         outcome="applied",
         plan=plan,

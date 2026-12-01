@@ -351,7 +351,8 @@ def not_opened_warning(problem: str, port: int) -> Failure:
         what_to_do_next=(
             "Check that ActivityWatch is in the Applications folder and opens from there. If it is missing, ask "
             "whoever set up this Mac to install it (docs/setup-by-hand.md). Then run goodall onboard again with "
-            "the same answers file, which opens it and records them."
+            "the same answers file, which opens it and records them. In an eval account the administrator install "
+            "set up, signing in again does the same: each sign-in tries until it is done."
         ),
     )
 
@@ -371,7 +372,8 @@ def not_answering_warning(port: int) -> Failure:
         what_to_do_next=(
             "If ActivityWatch's icon is in the menu bar, quit it from its menu-bar icon and open it again from "
             "Applications. Then run goodall onboard again with the same answers file, which records its port and "
-            "identifier."
+            "identifier. In an eval account the administrator install set up, signing in again does the same: each "
+            "sign-in tries until it is done."
         ),
     )
 
