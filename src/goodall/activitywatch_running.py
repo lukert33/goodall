@@ -10,6 +10,8 @@ Who calls it: goodall.work_block_commands, at every `goodall start` for an
 eval whose config includes ActivityWatch, outside mixed account mode (ADR
 0021). Never a hook, and never `goodall doctor`, whose checks change
 nothing (AGENTS.md invariant 5) and so never start a program.
+`goodall onboard` uses steps 1 and 3 below (`ask_opening_if_needed`) to
+find the identifier it records (goodall.activitywatch_setup).
 
 What it does:
 
@@ -92,6 +94,45 @@ class RunningCheck:
     problem: Failure | None = None
 
 
+@dataclass(frozen=True)
+class InfoAsked:
+    """What asking `/api/0/info`, and opening ActivityWatch first if nothing answered, came to.
+
+    `answer` is the last answer curl gave, or None when `open` failed and
+    nothing was asked again. `opened` is True when goodall ran `open`, and
+    `open_problem` says why `open` did not work, when it did not.
+    """
+
+    answer: CommandResult | None
+    opened: bool = False
+    open_problem: str | None = None
+
+    @property
+    def nothing_answered_after_opening(self) -> bool:
+        """True when goodall opened ActivityWatch and still nothing answered in time."""
+        if not self.opened or self.answer is None:
+            return False
+        return could_not_connect(self.answer) or self.answer.outcome == CommandOutcome.TIMED_OUT
+
+
+def ask_opening_if_needed(runner: Runner, port: int) -> InfoAsked:
+    """Ask `/api/0/info` on `port`; if nothing is listening, open ActivityWatch and ask again, waiting a while.
+
+    Steps 1 and 3 of the module docstring, shared by `goodall start`
+    (make_sure_it_runs) and `goodall onboard`, which asks for the
+    identifier to record (goodall.activitywatch_setup). Judging the answer
+    is the caller's: the two compare it with different things.
+    """
+    first_answer = runner.run(local_get(port, INFO_PATH))
+    if not could_not_connect(first_answer):
+        return InfoAsked(answer=first_answer)
+    opened = runner.run(Command(["open", "-g", "-a", APPLICATION_NAME], timeout_seconds=OPEN_TIMEOUT_SECONDS))
+    if opened.problem is not None:
+        return InfoAsked(answer=None, opened=True, open_problem=opened.problem)
+    answer_after_opening = runner.run(local_get(port, INFO_PATH, retry_seconds=WAIT_SECONDS))
+    return InfoAsked(answer=answer_after_opening, opened=True)
+
+
 def make_sure_it_runs(runner: Runner, port: int, recorded_device_id: str, settings_file: Path) -> RunningCheck:
     """Check that this account's ActivityWatch answers on `port`, opening it if nothing does.
 
@@ -100,21 +141,16 @@ def make_sure_it_runs(runner: Runner, port: int, recorded_device_id: str, settin
     there. Never raises for anything about ActivityWatch: what went wrong
     is the result's `problem`.
     """
-    first_answer = runner.run(local_get(port, INFO_PATH))
-    if not could_not_connect(first_answer):
-        return RunningCheck(problem=problem_with(first_answer, recorded_device_id, settings_file))
-
-    opened = runner.run(Command(["open", "-g", "-a", APPLICATION_NAME], timeout_seconds=OPEN_TIMEOUT_SECONDS))
-    if opened.problem is not None:
-        return RunningCheck(problem=not_opened_failure(opened.problem))
-
-    answer_after_opening = runner.run(local_get(port, INFO_PATH, retry_seconds=WAIT_SECONDS))
-    if could_not_connect(answer_after_opening) or answer_after_opening.outcome == CommandOutcome.TIMED_OUT:
+    asked = ask_opening_if_needed(runner, port)
+    if asked.open_problem is not None:
+        return RunningCheck(problem=not_opened_failure(asked.open_problem))
+    if asked.nothing_answered_after_opening:
         return RunningCheck(problem=opened_but_not_answering_failure(settings_file))
-    problem = problem_with(answer_after_opening, recorded_device_id, settings_file)
+    assert asked.answer is not None
+    problem = problem_with(asked.answer, recorded_device_id, settings_file)
     if problem is not None:
         return RunningCheck(problem=problem)
-    return RunningCheck(started=True)
+    return RunningCheck(started=asked.opened)
 
 
 def could_not_connect(result: CommandResult) -> bool:
@@ -128,16 +164,27 @@ def problem_with(result: CommandResult, recorded_device_id: str, settings_file: 
         return curl_unavailable_failure()
     if not result.succeeded:
         return not_answering_failure(timed_out=result.outcome == CommandOutcome.TIMED_OUT, settings_file=settings_file)
+    device_id = device_id_in(result)
+    if device_id is None:
+        return answer_unfamiliar_failure()
+    if device_id != recorded_device_id:
+        return device_id_changed_failure(settings_file)
+    return None
+
+
+def device_id_in(result: CommandResult) -> str | None:
+    """The `device_id` in an answer to `/api/0/info`, in lowercase, or None when the answer is not shaped as one.
+
+    Lowercase because local settings record it so (goodall.local_settings).
+    """
     try:
         info = json.loads(result.standard_output)
     except json.JSONDecodeError:
-        return answer_unfamiliar_failure()
+        return None
     if not isinstance(info, dict) or not isinstance(info.get("device_id"), str):
-        return answer_unfamiliar_failure()
-    # Local settings record the identifier in lowercase (goodall.local_settings).
-    if info["device_id"].lower() != recorded_device_id:
-        return device_id_changed_failure(settings_file)
-    return None
+        return None
+    device_id: str = info["device_id"]
+    return device_id.lower()
 
 
 def not_opened_failure(problem: str) -> Failure:
@@ -151,7 +198,7 @@ def not_opened_failure(problem: str) -> Failure:
         ),
         what_to_do_next=(
             "Check that ActivityWatch is in the Applications folder and opens from there. If it is missing, ask "
-            "whoever set up this Mac to install it (docs/setup-by-hand.md, Part 3)."
+            "whoever set up this Mac to install it (docs/setup-by-hand.md)."
         ),
     )
 
