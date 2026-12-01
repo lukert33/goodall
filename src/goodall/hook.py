@@ -8,6 +8,12 @@ is reached through goodall.entry_point, which hands `goodall hook` straight to
 `run_hook_command` without loading the rest of goodall; goodall.cli also
 routes it here, so both paths behave the same.
 
+`goodall hook antigravity <event>` is Antigravity's hook, not Claude Code's:
+run_hook_words hands it to goodall.antigravity_hook, which speaks
+Antigravity's protocol (JSON answers, exit codes ignored). The checks every
+prompt gate shares are decide_gate here, so both apps refuse in the same
+cases and order; what follows describes Claude Code's side.
+
 Two jobs, by event:
 
 - UserPromptSubmit is the prompt gate. When a work block is active it leaves

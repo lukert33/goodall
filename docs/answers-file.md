@@ -34,6 +34,7 @@ In the order goodall does it:
 | `env_file` | The env file, `.env` beside local settings, readable by this account only, holding secret references only. | The same. |
 | `local_settings` | `local-settings.toml` in `~/.config/goodall/`. | The same. |
 | `claude_code_hooks` | Goodall's five hooks in Claude Code's user settings, `~/.claude/settings.json`, beside anything already there ([claude-code-hooks.md](claude-code-hooks.md)). | The same. |
+| `antigravity_hooks` | Goodall's entry in Antigravity's hooks file, `~/.gemini/config/hooks.json`, beside every other entry ([antigravity-hooks.md](antigravity-hooks.md)). Written whether or not Antigravity is installed yet. | The same; an entry turned off is turned on again. |
 
 The hooks come last: in dedicated account mode, once they are in, Claude
 Code refuses prompts until you run `goodall start`.
