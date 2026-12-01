@@ -10,6 +10,15 @@ and the first answer about itself writes its device_id file there. So a
 test that ends with ActivityWatch answering on 5610 proves goodall wrote
 the port before ActivityWatch started.
 
+The same tests cover the LaunchAgent onboarding writes so that launchd
+starts ActivityWatch at each sign-in and again after a crash
+(goodall.activitywatch_launch_agent). The simulation stands in for
+launchd too: loading the LaunchAgent starts ActivityWatch, and starting a
+second copy next to a running one is counted, because the real second
+copy exits at once and launchd would keep starting it again. When
+ActivityWatch has to be started to ask for its identifier, goodall loads
+the LaunchAgent to do it, so the copy that runs is launchd's.
+
 The second half pins goodall.activitywatch_setup's reading and editing of
 ActivityWatch's settings files, one case at a time.
 
@@ -21,6 +30,8 @@ every identifier is made up.
 import io
 import json
 import os
+import plistlib
+import stat
 import tomllib
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -35,7 +46,7 @@ from activitywatch_simulation import (
     OTHER_ACCOUNTS_DEVICE_ID,
     SimulatedActivityWatch,
 )
-from goodall import activitywatch_setup, cli, exit_codes
+from goodall import activitywatch_setup, cli, exit_codes, menu_bar_icon
 from goodall.activitywatch_setup import PortSettingState
 from goodall.fake_runner import FakeRunner
 from goodall.local_settings import LocalSettings, read_local_settings
@@ -67,6 +78,21 @@ def server_settings_file() -> Path:
 
 def client_settings_file() -> Path:
     return activitywatch_folder() / "aw-client" / "aw-client.toml"
+
+
+def agent_file() -> Path:
+    """The LaunchAgent goodall writes for ActivityWatch, in this account's own LaunchAgents folder."""
+    return Path(os.environ["HOME"]) / "Library" / "LaunchAgents" / "io.github.lukert33.goodall.activitywatch.plist"
+
+
+def activitywatch_own_agent_file() -> Path:
+    """The LaunchAgent ActivityWatch's own start-at-login option writes."""
+    return Path(os.environ["HOME"]) / "Library" / "LaunchAgents" / "net.activitywatch.aw-qt.plist"
+
+
+def activitywatch_program() -> Path:
+    """ActivityWatch's launcher inside its application, in the test's own Applications folder."""
+    return menu_bar_icon.APPLICATIONS_FOLDER / "ActivityWatch.app" / "Contents" / "MacOS" / "aw-qt"
 
 
 def this_accounts_activitywatch() -> SimulatedActivityWatch:
@@ -127,13 +153,12 @@ class OnboardRun:
 def run_onboard(
     tmp_path: Path, text: str, server: SimulatedActivityWatch | None, extra_arguments: list[str] | None = None
 ) -> OnboardRun:
-    """Run `goodall onboard --answers` with the answers `text`; with no server, any curl or open fails the test."""
+    """Run `goodall onboard --answers` with the answers `text`; with no server, any curl, open or launchctl fails."""
     answers_file = tmp_path / "answers.toml"
     answers_file.write_text(text)
     runner = FakeRunner()
     if server is not None:
-        runner.answer_with("curl", server.curl)
-        runner.answer_with("open", server.open)
+        server.script(runner)
     standard_output = io.StringIO()
     standard_error = io.StringIO()
     terminal = Terminal(standard_output, standard_error)
@@ -168,7 +193,10 @@ def test_a_fresh_eval_account_ends_onboarding_with_activitywatch_on_its_own_port
     # Written before ActivityWatch ever started, so it came up on its own port and never on 5600.
     assert port_in(server_settings_file()) == "5610"
     assert port_in(client_settings_file()) == "5610"
-    assert server.times_opened == 1
+    # Loading goodall's LaunchAgent started it, so there was nothing left to open.
+    assert server.times_started_by_launchd == 1
+    assert server.times_opened == 0
+    assert server.competing_copies == 0
     assert server.port == 5610
     settings = settings_after()
     assert settings.activitywatch_port == 5610
@@ -190,6 +218,8 @@ def test_the_plan_shows_each_activitywatch_change_before_it_is_made(tmp_path: Pa
     assert printed.index('port = "5610"') < done_position
     assert printed.index("open -g -a ActivityWatch") < done_position
     assert printed.index("activitywatch_device_id") < done_position
+    assert printed.index(str(agent_file())) < done_position
+    assert printed.index("launchctl bootstrap") < done_position
 
 
 def test_running_onboarding_again_with_the_same_answers_changes_nothing_and_asks_nothing(tmp_path: Path) -> None:
@@ -198,6 +228,7 @@ def test_running_onboarding_again_with_the_same_answers_changes_nothing_and_asks
     server_text = server_settings_file().read_bytes()
     client_text = client_settings_file().read_bytes()
     settings_text = settings_after().settings_file.read_bytes()
+    agent_text = agent_file().read_bytes()
     asked_before = len(server.curl_arguments)
 
     again = run_onboard(tmp_path, answers_text(tmp_path), server)
@@ -207,8 +238,10 @@ def test_running_onboarding_again_with_the_same_answers_changes_nothing_and_asks
     assert server_settings_file().read_bytes() == server_text
     assert client_settings_file().read_bytes() == client_text
     assert settings_after().settings_file.read_bytes() == settings_text
+    assert agent_file().read_bytes() == agent_text
     assert len(server.curl_arguments) == asked_before
-    assert server.times_opened == 1
+    assert server.times_started_by_launchd == 1
+    assert server.times_opened == 0
 
 
 def test_settings_files_activitywatch_wrote_itself_have_only_their_port_line_changed(tmp_path: Path) -> None:
@@ -257,6 +290,9 @@ def test_a_settings_file_already_on_another_port_is_left_alone_with_a_warning_an
     assert not client_settings_file().exists()
     assert server.curl_arguments == []
     assert server.times_opened == 0
+    # Nothing starts it at sign-in on a port goodall did not choose.
+    assert not agent_file().exists()
+    assert server.launchctl_calls == []
     settings = settings_after()
     assert settings.activitywatch_port is None
     assert settings.activitywatch_device_id is None
@@ -267,35 +303,52 @@ def test_a_settings_file_already_on_another_port_is_left_alone_with_a_warning_an
     assert "goodall onboard again" in printed
 
 
+def install_activitywatch_program() -> None:
+    activitywatch_program().parent.mkdir(parents=True)
+    activitywatch_program().write_text("")
+
+
 def test_mixed_account_mode_touches_nothing_of_activitywatch(tmp_path: Path) -> None:
+    install_activitywatch_program()
+
     run = run_onboard(tmp_path, answers_text(tmp_path, account_mode="mixed"), server=None)
 
     assert run.exit_code == exit_codes.SUCCESS, run.everything_printed
     assert not activitywatch_folder().exists()
+    assert not agent_file().exists()
     assert "ActivityWatch" not in run.everything_printed
 
 
 def test_an_eval_without_activitywatch_touches_nothing_of_it(tmp_path: Path) -> None:
+    install_activitywatch_program()
+
     run = run_onboard(tmp_path, answers_text(tmp_path, includes_activitywatch=False), server=None)
 
     assert run.exit_code == exit_codes.SUCCESS, run.everything_printed
     assert not activitywatch_folder().exists()
+    assert not agent_file().exists()
     assert "ActivityWatch" not in run.everything_printed
 
 
 def test_plan_only_shows_the_activitywatch_changes_and_makes_and_asks_nothing(tmp_path: Path) -> None:
-    run = run_onboard(tmp_path, answers_text(tmp_path), server=None, extra_arguments=["--plan"])
+    server = this_accounts_activitywatch()
+
+    run = run_onboard(tmp_path, answers_text(tmp_path), server, extra_arguments=["--plan"])
 
     assert run.exit_code == exit_codes.SUCCESS, run.everything_printed
     assert not activitywatch_folder().exists()
+    assert not agent_file().exists()
     assert str(server_settings_file()) in run.everything_printed
+    assert str(agent_file()) in run.everything_printed
+    assert server.curl_arguments == []
+    assert server.launchctl_calls == []
 
 
 def test_when_activitywatch_is_not_installed_onboarding_succeeds_with_a_warning_and_a_later_run_records_it(
     tmp_path: Path,
 ) -> None:
     server = this_accounts_activitywatch()
-    server.installed = False
+    server.set_installed(False)
 
     run = run_onboard(tmp_path, answers_text(tmp_path), server, extra_arguments=["--json"])
 
@@ -303,10 +356,13 @@ def test_when_activitywatch_is_not_installed_onboarding_succeeds_with_a_warning_
     document = json.loads(run.standard_output)
     assert document["outcome"] == "applied"
     warning_kinds = [warning["kind"] for warning in document["warnings"]]
-    assert warning_kinds == ["activitywatch_setup_not_opened"]
-    [warning] = document["warnings"]
+    assert warning_kinds == ["activitywatch_application_missing", "activitywatch_setup_not_opened"]
+    warning = document["warnings"][1]
     assert "Unable to find application named 'ActivityWatch'" in warning["what_happened"]
     assert "goodall onboard" in warning["what_to_do_next"]
+    # launchd would try and fail to start a program that is not there, so no LaunchAgent is written yet.
+    assert not agent_file().exists()
+    assert server.launchctl_calls == []
     identifier_change = [change for change in document["changes"] if change["id"] == "activitywatch_identifier"]
     assert identifier_change[0]["done"] is False
     # The port is in ActivityWatch's own settings already, so once installed it starts there.
@@ -315,12 +371,14 @@ def test_when_activitywatch_is_not_installed_onboarding_succeeds_with_a_warning_
     assert settings.activitywatch_port is None
     assert settings.activitywatch_device_id is None
 
-    server.installed = True
+    server.set_installed(True)
     again = run_onboard(tmp_path, answers_text(tmp_path), server)
 
     assert again.exit_code == exit_codes.SUCCESS, again.everything_printed
     assert settings_after().activitywatch_device_id == DEVICE_ID
     assert settings_after().activitywatch_port == 5610
+    assert agent_file().exists()
+    assert server.agent_loaded
 
 
 def test_when_activitywatch_opens_but_never_answers_onboarding_succeeds_with_a_warning(tmp_path: Path) -> None:
@@ -330,7 +388,10 @@ def test_when_activitywatch_opens_but_never_answers_onboarding_succeeds_with_a_w
     run = run_onboard(tmp_path, answers_text(tmp_path), server)
 
     assert run.exit_code == exit_codes.SUCCESS, run.everything_printed
-    assert server.times_opened == 1
+    # launchd started it; goodall waited for it rather than open a second copy.
+    assert server.times_started_by_launchd == 1
+    assert server.times_opened == 0
+    assert server.competing_copies == 0
     printed = run.everything_printed
     assert "WARN" in printed
     assert "did not answer" in printed
@@ -346,6 +407,8 @@ def test_another_accounts_activitywatch_on_the_port_is_not_recorded_and_nothing_
 
     assert run.exit_code == exit_codes.SUCCESS, run.everything_printed
     assert server.times_opened == 0
+    # Something answers on the port, so nothing is started: this account's copy would join that one.
+    assert server.launchctl_calls == []
     settings = settings_after()
     assert settings.activitywatch_port is None
     assert settings.activitywatch_device_id is None
@@ -368,6 +431,13 @@ def test_this_accounts_activitywatch_already_running_on_its_port_is_recorded_wit
     assert run.exit_code == exit_codes.SUCCESS, run.everything_printed
     assert server.times_opened == 0
     assert settings_after().activitywatch_device_id == DEVICE_ID
+    # Already running, started some other way: loading the LaunchAgent now would start a second copy,
+    # so launchd loads it at the next sign-in.
+    assert server.competing_copies == 0
+    assert not server.agent_loaded
+    assert agent_file().exists()
+    assert server.launchctl_calls == []
+    assert "WARN" not in run.everything_printed
 
 
 def test_an_identifier_in_the_answers_that_this_accounts_activitywatch_does_not_report_is_not_replaced(
@@ -385,6 +455,74 @@ def test_an_identifier_in_the_answers_that_this_accounts_activitywatch_does_not_
     settings = settings_after()
     assert settings.activitywatch_device_id == OTHER_ACCOUNTS_DEVICE_ID
     assert settings.activitywatch_port is None
+
+
+# ---------------------------------------------------------------------------
+# The LaunchAgent that starts ActivityWatch at sign-in and again after a crash
+
+
+def test_onboarding_writes_a_launch_agent_that_restarts_activitywatch_after_a_crash_but_not_after_quit(
+    tmp_path: Path,
+) -> None:
+    server = this_accounts_activitywatch()
+
+    run = run_onboard(tmp_path, answers_text(tmp_path), server)
+
+    assert run.exit_code == exit_codes.SUCCESS, run.everything_printed
+    agent = plistlib.loads(agent_file().read_bytes())
+    assert agent["Label"] == "io.github.lukert33.goodall.activitywatch"
+    assert agent["ProgramArguments"] == [str(activitywatch_program())]
+    assert agent["RunAtLoad"] is True
+    # Restarted when it ends with an error, as a crash does; not when Quit ActivityWatch ends it with 0.
+    assert agent["KeepAlive"] == {"SuccessfulExit": False}
+    # launchd refuses an agent other accounts could change.
+    assert stat.S_IMODE(agent_file().stat().st_mode) == 0o644
+    assert server.agent_loaded
+
+
+def test_activitywatch_started_by_its_launch_agent_comes_up_on_its_own_port(tmp_path: Path) -> None:
+    server = this_accounts_activitywatch()
+
+    run_onboard(tmp_path, answers_text(tmp_path), server)
+
+    # The settings files were written before launchd first started it.
+    assert server.running_under_launchd
+    assert server.port == 5610
+
+
+def test_activitywatchs_own_start_at_login_is_left_alone_with_a_warning_saying_to_turn_it_off(tmp_path: Path) -> None:
+    activitywatch_own_agent_file().parent.mkdir(parents=True)
+    own_agent_text = plistlib.dumps({"Label": "net.activitywatch.aw-qt", "RunAtLoad": True, "KeepAlive": False})
+    activitywatch_own_agent_file().write_bytes(own_agent_text)
+    server = this_accounts_activitywatch()
+
+    run = run_onboard(tmp_path, answers_text(tmp_path), server, extra_arguments=["--json"])
+
+    assert run.exit_code == exit_codes.SUCCESS, run.everything_printed
+    assert activitywatch_own_agent_file().read_bytes() == own_agent_text
+    document = json.loads(run.standard_output)
+    warnings = [warning for warning in document["warnings"] if warning["kind"] == "activitywatch_own_start_at_login"]
+    assert len(warnings) == 1
+    assert str(activitywatch_own_agent_file()) in warnings[0]["what_happened"]
+    assert "start at login" in warnings[0]["what_to_do_next"].lower()
+    assert agent_file().exists()
+
+
+def test_a_launch_agent_from_an_earlier_goodall_is_written_again_and_takes_effect_at_the_next_sign_in(
+    tmp_path: Path,
+) -> None:
+    server = this_accounts_activitywatch()
+    run_onboard(tmp_path, answers_text(tmp_path), server)
+    agent_file().write_bytes(plistlib.dumps({"Label": "io.github.lukert33.goodall.activitywatch", "RunAtLoad": True}))
+    calls_before = len(server.launchctl_calls)
+
+    again = run_onboard(tmp_path, answers_text(tmp_path), server)
+
+    assert again.exit_code == exit_codes.SUCCESS, again.everything_printed
+    assert plistlib.loads(agent_file().read_bytes())["KeepAlive"] == {"SuccessfulExit": False}
+    # Reloading now would stop the ActivityWatch that is recording; launchd reads the file again at sign-in.
+    assert len(server.launchctl_calls) == calls_before
+    assert "next sign-in" in again.everything_printed
 
 
 # ---------------------------------------------------------------------------
