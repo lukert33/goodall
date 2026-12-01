@@ -1197,7 +1197,7 @@ def find_write(writes: list[UnrecordedWrite], work_block_id: str) -> UnrecordedW
     return None
 
 
-# Said once a work block's record is committed, as journal entries say it.
+# Said once a work block's record is committed, as notes say it.
 RECORD_COMMITTED = "Its record is committed in the record repo on this Mac."
 
 

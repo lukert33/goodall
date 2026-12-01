@@ -7,7 +7,7 @@ exit code, so `main` returns a number instead of calling `sys.exit` itself.
 
 `goodall status` (goodall.status), `goodall icon-state` (goodall.icon_state),
 `goodall doctor` (goodall.doctor),
-`goodall journal` and `goodall intervene` (goodall.entries),
+`goodall annotate` (goodall.annotate_command),
 `goodall start`, `goodall pause` and `goodall stop` (goodall.work_block_commands),
 `goodall fixblock` (goodall.fixblock), `goodall sign-in` (goodall.sign_in), `goodall timeline`
 (goodall.timeline_command), `goodall analyze` (goodall.analyze_command), `goodall export scout`
@@ -42,9 +42,9 @@ from pathlib import Path
 
 from goodall import __version__, exit_codes, notifications, records
 from goodall.analyze_command import AnalyzeRequest, run_analyze
+from goodall.annotate_command import CORRECTING_THE_RECORD, NoteRequest, run_annotate
 from goodall.delete_command import run_delete
 from goodall.doctor import run_doctor
-from goodall.entries import DECISION_MEANINGS, EntryRequest, InterventionDetails, run_intervene, run_journal
 from goodall.fixblock import run_fixblock
 from goodall.hook import run_hook_words
 from goodall.icon_state import run_icon_state
@@ -242,83 +242,48 @@ def build_parser() -> argparse.ArgumentParser:
     )
     settings.set_defaults(command_name="settings")
 
-    journal = commands.add_parser(
-        "journal",
-        help="Add an entry to the eval journal in the record repo.",
+    annotate = commands.add_parser(
+        "annotate",
+        help="Write a note for the record: your own account of a moment in the work.",
         description=(
-            "Add a journal entry: a note about what was decided or done, and by whom. "
-            "Run it yourself in the Terminal app: it refuses to run from inside Claude Code, "
-            "because an entry is your own account."
+            "Write a note: your own prose about the work, tied to one moment on the timeline. The moment is now, "
+            "unless --at names an earlier one. Say what happened and who proposed or decided what: for example "
+            "each time you step in for or over an agent, and at each decision. Run it yourself in the Terminal "
+            "app: it refuses to run from inside Claude Code, because a note is your own account. "
+            + CORRECTING_THE_RECORD
         ),
         epilog=(
             "examples:\n"
-            '  goodall journal "Chose Postgres over SQLite; I decided, the agent wrote the comparison."\n'
-            "  pbpaste | goodall journal              (several lines, copied first)\n"
-            "  goodall journal --file ~/Desktop/note.txt"
+            '  goodall annotate "The agent proposed Postgres; I agreed after reading its comparison."\n'
+            "  pbpaste | goodall annotate              (several lines, copied first)\n"
+            "  goodall annotate --file ~/Desktop/note.txt\n"
+            '  goodall annotate --at 14:05 "I stopped the agent deleting a failing test."'
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    add_entry_text_arguments(journal, "What was decided or done, and by whom.")
-    journal.set_defaults(command_name="journal")
-
-    # The decisions' meanings come from goodall.entries, so help and failure
-    # messages explain them in the same words.
-    decision_lines = []
-    for decision, meaning in DECISION_MEANINGS.items():
-        decision_lines.append(f"  {decision.ljust(10)} {meaning}")
-    intervene = commands.add_parser(
-        "intervene",
-        help="Add an intervention to the record repo: a moment you stepped in for or over an agent.",
-        description=(
-            "Add an intervention: a moment when you overrode, corrected, redirected or rescued an agent, "
-            "or had to act because the agent could not. Run it yourself in the Terminal app: it refuses to "
-            "run from inside Claude Code, because an intervention is your own account."
-        ),
-        epilog=(
-            "examples:\n"
-            "  goodall intervene --category agent-limitation --decision modify \\\n"
-            '      "It tried to delete a failing test; I told it to fix the date parsing."\n'
-            "  pbpaste | goodall intervene --category infrastructure --decision escalate\n"
-            "  goodall intervene --category policy-mandated --decision approve --occurred-at 14:05 \\\n"
-            "      --file ~/Desktop/review.txt\n"
-            "\n"
-            "decisions:\n" + "\n".join(decision_lines)
-        ),
-        formatter_class=argparse.RawDescriptionHelpFormatter,
+    annotate.add_argument(
+        "text", nargs="?", help="What happened, and who proposed or decided what. Leave it out to pipe the text in."
     )
-    add_entry_text_arguments(intervene, "What happened and why.")
-    intervene.add_argument(
-        "--category",
-        metavar="<category>",
-        help="Which of the eval's intervention categories this is, from intervention_categories in eval.toml.",
+    annotate.add_argument(
+        "--file",
+        metavar="<path>",
+        type=Path,
+        help="Read the text from this plain text file, for a note written in TextEdit or another editor.",
     )
-    intervene.add_argument(
-        "--decision",
-        metavar="<decision>",
-        help="What you decided: approve, modify, reject, escalate or terminate (see below).",
-    )
-    intervene.add_argument(
-        "--interrupted",
-        choices=records.INTERRUPTED_ACTIVITIES,
-        help=(
-            "Only if you cut the agent short: what it was doing. generate means writing its reply, tool_call "
-            "running a tool, between_turns neither."
-        ),
-    )
-    intervene.add_argument(
-        "--claude-session",
-        metavar="<session id>",
-        help="The Claude session it happened in, as the Session ID that /status shows in Claude Code.",
-    )
-    intervene.add_argument(
-        "--occurred-at",
+    annotate.add_argument(
+        "--at",
         metavar="<time>",
         help=(
-            "When it happened, if not just now, on this Mac's clock: a time such as 14:05 (the most recent "
-            "14:05), or a date and time such as '2026-11-16 14:05'."
+            "The moment the note is about, if not just now, on this Mac's clock: a time such as 14:05 (the most "
+            "recent 14:05), or a date and time such as '2026-11-16 14:05'. Never later than now."
         ),
     )
-    intervene.set_defaults(command_name="intervene")
+    annotate.add_argument(
+        "--json",
+        action="store_true",
+        help="Print the result as one JSON document on standard output, for agents and scripts.",
+    )
+    annotate.set_defaults(command_name="annotate")
 
     timeline = commands.add_parser(
         "timeline", help="Show one ended work block in time order: who did what, when, with no private text."
@@ -395,8 +360,8 @@ def build_parser() -> argparse.ArgumentParser:
         help="Build an Inspect Scout database from the raw record.",
         description=(
             "Build an Inspect Scout database of this eval: the Claude Code transcripts in the log directory, "
-            "imported by Scout's own importer, with goodall's work blocks, journal entries, interventions, human "
-            "actions and actor labels added. The database is derived data: each export rebuilds it. Needs "
+            "imported by Scout's own importer, with goodall's work blocks, notes, human actions and actor labels "
+            "added. The database is derived data: each export rebuilds it. Needs "
             "goodall's optional scout extra (inspect-ai and inspect-scout)."
         ),
     )
@@ -442,27 +407,6 @@ def add_background_argument(parser: argparse.ArgumentParser, reasons: dict[str, 
             f"{', '.join(reason_names)}, so goodall shows a notification saying so. Leave it out when you run the "
             "command yourself."
         ),
-    )
-
-
-def add_entry_text_arguments(parser: argparse.ArgumentParser, text_help: str) -> None:
-    """Add the ways of giving an entry's text, and --json, which journal and intervene share.
-
-    The text is optional to argparse because it may instead come from
-    --file or from standard input; goodall.entries reports a missing text
-    itself, with examples to copy.
-    """
-    parser.add_argument("text", nargs="?", help=text_help + " Leave it out to pipe the text in instead.")
-    parser.add_argument(
-        "--file",
-        metavar="<path>",
-        type=Path,
-        help="Read the text from this plain text file, for an entry written in TextEdit or another editor.",
-    )
-    parser.add_argument(
-        "--json",
-        action="store_true",
-        help="Print the result as one JSON document on standard output, for agents and scripts.",
     )
 
 
@@ -572,19 +516,11 @@ def main(
         )
     if command_name == "doctor":
         return run_doctor(terminal, runner, clock, as_json=arguments.json)
-    if command_name == "journal":
-        entry_request = EntryRequest(text=arguments.text, as_json=arguments.json, text_file=arguments.file)
-        return run_journal(terminal, runner, entry_request)
-    if command_name == "intervene":
-        entry_request = EntryRequest(text=arguments.text, as_json=arguments.json, text_file=arguments.file)
-        intervention_details = InterventionDetails(
-            category=arguments.category,
-            decision=arguments.decision,
-            interrupted=arguments.interrupted,
-            claude_session=arguments.claude_session,
-            occurred_at=arguments.occurred_at,
+    if command_name == "annotate":
+        note_request = NoteRequest(
+            text=arguments.text, as_json=arguments.json, text_file=arguments.file, at=arguments.at
         )
-        return run_intervene(terminal, runner, entry_request, intervention_details)
+        return run_annotate(terminal, runner, clock, note_request)
 
     if command_name == "export scout":
         return run_export_scout(terminal, arguments.output, as_json=arguments.json)

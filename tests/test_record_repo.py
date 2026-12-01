@@ -1,6 +1,6 @@
 """Tests for goodall.record_repo: putting a record into the record repo.
 
-These drive `write_record` the way `goodall journal`, `goodall intervene`
+These drive `write_record` the way `goodall annotate`, `goodall fixblock`
 and the work-block commands do: hand it a runner, the record repo folder
 and a record, and read back the outcome. git runs for real, through the
 fake runner, in temporary folders: a record repo with no remote, and one
@@ -74,28 +74,28 @@ def set_identity(folder: Path, contributor_name: str) -> None:
     git(folder, "config", "user.email", contributor_name.lower().replace(" ", ".") + "@example.org")
 
 
-def journal_entry(
-    body: str = "Chose Postgres over SQLite.", contributor: str = ADA, suffix: str = "7f3a9c2e"
-) -> records.JournalEntry:
-    return records.build_journal_entry(contributor_id=contributor, written_at=MORNING, body=body, suffix=suffix)
+def note(body: str = "Chose Postgres over SQLite.", contributor: str = ADA, suffix: str = "7f3a9c2e") -> records.Note:
+    return records.build_note(
+        contributor_id=contributor, occurred_at=MORNING, written_at=MORNING, body=body, suffix=suffix
+    )
 
 
 def commit_subjects(folder: Path, revision: str = "HEAD") -> list[str]:
     return git(folder, "log", "--format=%s", revision).splitlines()
 
 
-def test_a_journal_entry_is_written_and_committed_in_a_record_repo_without_a_remote(tmp_path: Path) -> None:
+def test_a_note_is_written_and_committed_in_a_record_repo_without_a_remote(tmp_path: Path) -> None:
     record_repo = make_record_repo(tmp_path / "records")
-    entry = journal_entry()
+    entry = note()
 
     outcome = write_record(FakeRunner(), record_repo, entry)
 
-    expected_path = record_repo / "journal" / "20261116T093000Z-ada-lovelace-7f3a9c2e.md"
+    expected_path = record_repo / "notes" / "20261116T093000Z-ada-lovelace-7f3a9c2e.md"
     assert outcome.failures == []
     assert outcome.path == expected_path
     assert outcome.committed
     assert expected_path.read_text() == records.render_record(entry)
-    assert commit_subjects(record_repo)[0] == "Add journal entry 20261116T093000Z-ada-lovelace-7f3a9c2e"
+    assert commit_subjects(record_repo)[0] == "Add note 20261116T093000Z-ada-lovelace-7f3a9c2e"
     assert git(record_repo, "log", "-1", "--format=%an <%ae>") == "Ada Lovelace <ada.lovelace@example.org>\n"
     assert git(record_repo, "status", "--porcelain") == ""
 
@@ -115,11 +115,11 @@ def test_a_record_repo_with_a_remote_set_by_hand_gets_a_local_commit_and_nothing
     remote, record_repo = make_remote_and_clone(tmp_path)
     runner = FakeRunner()
 
-    outcome = write_record(runner, record_repo, journal_entry())
+    outcome = write_record(runner, record_repo, note())
 
     assert outcome.failures == []
     assert outcome.committed
-    assert commit_subjects(record_repo)[0] == "Add journal entry 20261116T093000Z-ada-lovelace-7f3a9c2e"
+    assert commit_subjects(record_repo)[0] == "Add note 20261116T093000Z-ada-lovelace-7f3a9c2e"
     assert commit_subjects(remote, "main") == ["Start the record repo"]
     for command in runner.calls:
         for word in ["push", "fetch", "remote", "merge"]:
@@ -128,10 +128,10 @@ def test_a_record_repo_with_a_remote_set_by_hand_gets_a_local_commit_and_nothing
 
 def test_a_record_whose_file_already_exists_is_refused_and_the_file_left_alone(tmp_path: Path) -> None:
     record_repo = make_record_repo(tmp_path / "records")
-    write_record(FakeRunner(), record_repo, journal_entry(body="The original note."))
+    write_record(FakeRunner(), record_repo, note(body="The original note."))
     commits_before = git(record_repo, "rev-list", "--count", "HEAD")
 
-    outcome = write_record(FakeRunner(), record_repo, journal_entry(body="A different note with the same id."))
+    outcome = write_record(FakeRunner(), record_repo, note(body="A different note with the same id."))
 
     assert [failure.kind for failure in outcome.failures] == ["record_already_exists"]
     assert not outcome.written
@@ -144,10 +144,10 @@ def test_a_record_whose_folder_leads_outside_the_record_repo_is_refused(tmp_path
     record_repo = make_record_repo(tmp_path / "records")
     elsewhere = tmp_path / "elsewhere"
     elsewhere.mkdir()
-    # A link where the journal folder should be would carry the record out of the record repo.
-    (record_repo / "journal").symlink_to(elsewhere)
+    # A link where the notes folder should be would carry the record out of the record repo.
+    (record_repo / "notes").symlink_to(elsewhere)
 
-    outcome = write_record(FakeRunner(), record_repo, journal_entry())
+    outcome = write_record(FakeRunner(), record_repo, note())
 
     assert [failure.kind for failure in outcome.failures] == ["record_path_outside_record_repo"]
     assert not outcome.written
@@ -161,7 +161,7 @@ def test_a_record_repo_without_a_configured_identity_gets_a_failure_saying_how_t
     git(record_repo, "config", "--unset", "user.email")
     commits_before = git(record_repo, "rev-list", "--count", "HEAD")
 
-    outcome = write_record(FakeRunner(), record_repo, journal_entry())
+    outcome = write_record(FakeRunner(), record_repo, note())
 
     assert [failure.kind for failure in outcome.failures] == ["record_repo_identity_missing"]
     assert "git config" in outcome.failures[0].what_to_do_next
@@ -175,7 +175,7 @@ def test_a_folder_that_is_not_a_git_repository_gets_a_failure_and_no_file(tmp_pa
     folder = tmp_path / "not-a-repository"
     folder.mkdir()
 
-    outcome = write_record(FakeRunner(), folder, journal_entry())
+    outcome = write_record(FakeRunner(), folder, note())
 
     assert [failure.kind for failure in outcome.failures] == ["record_repo_not_git_repository"]
     assert not outcome.written
@@ -187,7 +187,7 @@ def test_a_folder_inside_another_git_repository_is_not_taken_for_the_record_repo
     folder = outer_repository / "records"
     folder.mkdir()
 
-    outcome = write_record(FakeRunner(), folder, journal_entry())
+    outcome = write_record(FakeRunner(), folder, note())
 
     assert [failure.kind for failure in outcome.failures] == ["record_repo_not_git_repository"]
     assert list(folder.iterdir()) == []
@@ -200,11 +200,11 @@ def test_only_the_record_is_committed_and_the_contributors_other_changes_are_lef
     git(record_repo, "add", "eval.toml")
     (record_repo / "draft.md").write_text("Not ready yet.\n")
 
-    outcome = write_record(FakeRunner(), record_repo, journal_entry())
+    outcome = write_record(FakeRunner(), record_repo, note())
 
     assert outcome.committed
     committed_files = git(record_repo, "show", "--name-only", "--format=", "HEAD").splitlines()
-    assert committed_files == ["journal/20261116T093000Z-ada-lovelace-7f3a9c2e.md"]
+    assert committed_files == ["notes/20261116T093000Z-ada-lovelace-7f3a9c2e.md"]
     assert git(record_repo, "status", "--porcelain").splitlines() == ["M  eval.toml", "?? draft.md"]
 
 
@@ -215,7 +215,7 @@ def test_a_commit_refused_by_the_contributors_own_hook_leaves_the_record_written
     hook.chmod(0o755)
     commits_before = git(record_repo, "rev-list", "--count", "HEAD")
 
-    outcome = write_record(FakeRunner(), record_repo, journal_entry())
+    outcome = write_record(FakeRunner(), record_repo, note())
 
     assert [failure.kind for failure in outcome.failures] == ["record_commit_failed"]
     assert "commits are frozen today" in outcome.failures[0].what_happened
@@ -236,10 +236,10 @@ def test_stray_git_variables_in_the_environment_cannot_redirect_the_write(
     monkeypatch.setenv("GIT_INDEX_FILE", str(other_repository / ".git" / "index"))
     monkeypatch.setenv("GIT_AUTHOR_NAME", "Not The Contributor")
 
-    outcome = write_record(FakeRunner(), record_repo, journal_entry())
+    outcome = write_record(FakeRunner(), record_repo, note())
 
     assert outcome.failures == []
-    assert commit_subjects(record_repo)[0] == "Add journal entry 20261116T093000Z-ada-lovelace-7f3a9c2e"
+    assert commit_subjects(record_repo)[0] == "Add note 20261116T093000Z-ada-lovelace-7f3a9c2e"
     assert git(record_repo, "log", "-1", "--format=%an") == "Ada Lovelace\n"
     assert commit_subjects(other_repository) == ["Start the record repo"]
 
@@ -248,7 +248,7 @@ def test_every_git_command_is_bounded_in_time_and_cannot_prompt(tmp_path: Path) 
     record_repo = make_record_repo(tmp_path / "records")
     runner = FakeRunner()
 
-    write_record(runner, record_repo, journal_entry())
+    write_record(runner, record_repo, note())
 
     assert runner.calls != []
     for command in runner.calls:
@@ -259,13 +259,13 @@ def test_every_git_command_is_bounded_in_time_and_cannot_prompt(tmp_path: Path) 
 
 def test_a_record_folder_goodall_may_not_write_in_gets_a_failure_not_an_exception(tmp_path: Path) -> None:
     record_repo = make_record_repo(tmp_path / "records")
-    journal_folder = record_repo / "journal"
-    journal_folder.mkdir()
-    journal_folder.chmod(0o555)
+    notes_folder = record_repo / "notes"
+    notes_folder.mkdir()
+    notes_folder.chmod(0o555)
     try:
-        outcome = write_record(FakeRunner(), record_repo, journal_entry())
+        outcome = write_record(FakeRunner(), record_repo, note())
     finally:
-        journal_folder.chmod(0o755)
+        notes_folder.chmod(0o755)
 
     assert [failure.kind for failure in outcome.failures] == ["record_not_written"]
     assert not outcome.written

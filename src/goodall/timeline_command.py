@@ -52,6 +52,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from goodall import exit_codes, records, timeline
+from goodall.annotate_command import CORRECTING_THE_RECORD
 from goodall.terminal import Failure, Terminal
 from goodall.timeline_entries import KIND_ENTRY, KIND_UNFAMILIAR_ENTRY, TimelineEntry, TimelineWorkBlock
 from goodall.work_block_commands import (
@@ -233,10 +234,6 @@ def show_work_block(
         closing.append("Add --pointers to see where each entry is in a raw record.")
     terminal.show_paragraph(" ".join(closing))
     terminal.show_paragraph(CORRECTING_THE_RECORD)
-
-
-# Said wherever goodall shows the timeline or a set of notes (ADR 0029).
-CORRECTING_THE_RECORD = "A note is never edited: to correct the record, add a new note with goodall annotate."
 
 
 def describe_what(entry: TimelineEntry) -> str:

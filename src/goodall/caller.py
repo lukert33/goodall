@@ -1,6 +1,6 @@
 """Who started this command: a question goodall can answer only from the environment.
 
-Called by goodall.entries today, and by any later command that must be run
+Called by goodall.annotate_command today, and by any later command that must be run
 by a person rather than an agent. It imports nothing from goodall, so any
 module can use it cheaply, including code on the hook path.
 

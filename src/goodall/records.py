@@ -1,13 +1,13 @@
-"""Goodall's own records: work blocks, journal entries, interventions, work block fixes and deleted work blocks.
+"""Goodall's own records: work blocks, notes, work block fixes and deleted work blocks.
 
-This module defines the five kinds of record that goodall and contributors
+This module defines the four kinds of record that goodall and contributors
 write into an eval's record repo, and turns each between a Python value and
-the text of its file. The commands that write records (`goodall journal`,
-`goodall intervene`, the work-block commands `goodall start` and
-`goodall stop`, and `goodall fixblock`) and the export to Inspect will call
-it. It reads and writes no
-files and runs no programs: every function here takes values or text and
-returns values or text, so it is easy to test and safe to call anywhere.
+the text of its file. The commands that write records (`goodall annotate`,
+the work-block commands `goodall start` and `goodall stop`, `goodall
+fixblock` and `goodall delete`) and the export to Inspect call it. It reads
+and writes no files and runs no programs: every function here takes values
+or text and returns values or text, so it is easy to test and safe to call
+anywhere.
 
 The schemas are described for people in docs/record-schemas.md, and every
 shape here is PROVISIONAL: each record carries `schema_version` so a later
@@ -29,17 +29,16 @@ Design decisions a reader would otherwise have to reverse-engineer:
   the work block and gives the corrected value (ADR 0014). Analysis asks
   `effective_workstreams` which workstream each work block counts towards.
 - Work block records and work block fixes are data, so they are JSON.
-  Journal entries and
-  interventions are prose written by people, so they are Markdown with a
-  metadata header. The header is TOML between two `+++` lines: the standard
+  Notes are prose written by people, so they are Markdown with a metadata
+  header. The header is TOML between two `+++` lines: the standard
   library can read TOML (`tomllib`), the project already uses TOML for its
   settings, and YAML would need a third-party package. The standard library
   cannot write TOML, so this module has a writer of its own that covers only
   the value types records use (whole numbers, strings and UTC timestamps).
-- Field values are borrowed from Inspect's event types (ApprovalEvent's
-  decision, InterruptEvent's `interrupted`, InputEvent's outcome) so an export
-  can map records to Inspect events without a translation table. Goodall does
-  not import inspect-ai; the values are copied here as plain strings.
+- Journal entries and interventions, which contributors wrote before notes
+  replaced them (ADR 0029), are still read, as notes (`parse_note`), and
+  never written or rewritten (ADR 0028). Only their step functions know
+  their shapes.
 - Bad input never raises. Parsing returns the record (when one could be
   built) together with a list of problems; validating returns a list of
   problems. Each problem says what to fix. Rendering is the exception: it
@@ -73,10 +72,13 @@ SCHEMA_VERSION = 2
 # self-describing even when it is moved out of its folder.
 WORK_BLOCK_RECORD_TYPE = "work_block"
 NOTE_RECORD_TYPE = "note"
-JOURNAL_ENTRY_RECORD_TYPE = "journal_entry"
-INTERVENTION_RECORD_TYPE = "intervention"
 WORK_BLOCK_FIX_RECORD_TYPE = "work_block_fix"
 DELETED_WORK_BLOCK_RECORD_TYPE = "deleted_work_block"
+
+# The `record_type` of the two kinds of file a note was written as before
+# notes replaced them (ADR 0029). Goodall reads them as notes, never writes them.
+JOURNAL_ENTRY_RECORD_TYPE = "journal_entry"
+INTERVENTION_RECORD_TYPE = "intervention"
 
 # The folder, inside the record repo, that holds each kind of record.
 WORK_BLOCKS_FOLDER = "work-blocks"
@@ -113,17 +115,6 @@ TELEMETRY_STATES = ("captured", "incomplete", "missing")
 # A person says which workstream it was with `goodall fixblock`, which
 # writes a work block fix beside the record (see `effective_workstreams`).
 UNKNOWN_WORKSTREAM = "unknown"
-
-# What the person decided, in Inspect's ApprovalEvent `decision` values.
-DECISIONS = ("approve", "modify", "reject", "escalate", "terminate")
-
-# What the agent was doing when the person cut it short, in Inspect's
-# InterruptEvent `interrupted` values.
-INTERRUPTED_ACTIVITIES = ("generate", "tool_call", "between_turns")
-
-# How a question the agent asked the person ended, in Inspect's InputEvent
-# `outcome` values.
-QUESTION_OUTCOMES = ("accepted", "declined", "cancelled")
 
 # The intervention categories an eval config starts with. The eval config's
 # own list is the one that counts; these are only its defaults.
@@ -170,43 +161,6 @@ class Note:
     body: str
     upgraded_from: str | None = None
     kept_fields: dict[str, str] = field(default_factory=dict)
-
-
-@dataclass(frozen=True)
-class JournalEntry:
-    """A contributor's written note about what was decided or done, and by whom."""
-
-    schema_version: int
-    id: str
-    contributor_id: str
-    written_at: datetime
-    work_block_id: str | None
-    body: str
-
-
-@dataclass(frozen=True)
-class Intervention:
-    """A moment when a person overrode, corrected, redirected or rescued an agent.
-
-    `occurred_at` is when it happened; `written_at` is when the contributor
-    wrote it down, which can be later. The three Inspect-shaped fields say
-    what the person decided (`decision`), what the agent was doing if the
-    person cut it short (`interrupted`), and how it ended if the moment was
-    the person answering the agent's question (`question_outcome`).
-    """
-
-    schema_version: int
-    id: str
-    contributor_id: str
-    occurred_at: datetime
-    written_at: datetime
-    work_block_id: str | None
-    claude_session_id: str | None
-    category: str
-    decision: str
-    interrupted: str | None
-    question_outcome: str | None
-    body: str
 
 
 @dataclass(frozen=True)
@@ -288,7 +242,7 @@ class DeletedWorkBlock:
     """What is left of a work block whose captured data a person deleted: that it was, and when.
 
     It takes the work block record's place, at the same file name and with
-    the same `id`, so journal entries, interventions and fixes that name the
+    the same `id`, so notes and fixes that name the
     work block still name something, and so does a later work block that
     names it in `continues_work_block_id`. Everything else the record held
     (its times, workstream, machine facts, Claude sessions, account mode and
@@ -307,7 +261,7 @@ class DeletedWorkBlock:
 
 
 # Any one of goodall's own records.
-Record = WorkBlockRecord | Note | JournalEntry | Intervention | WorkBlockFix | DeletedWorkBlock
+Record = WorkBlockRecord | Note | WorkBlockFix | DeletedWorkBlock
 
 
 @dataclass(frozen=True)
@@ -378,60 +332,6 @@ def build_note(
         occurred_at=occurred_at,
         written_at=_as_utc(written_at),
         work_block_id=work_block_id,
-        body=_tidy_body(body),
-    )
-
-
-def build_journal_entry(
-    contributor_id: str,
-    written_at: datetime,
-    body: str,
-    work_block_id: str | None = None,
-    suffix: str | None = None,
-) -> JournalEntry:
-    """Build a new journal entry, giving it an id from the time it was written."""
-    written_at = _as_utc(written_at)
-    return JournalEntry(
-        schema_version=SCHEMA_VERSION,
-        id=make_record_id(written_at, contributor_id, suffix),
-        contributor_id=contributor_id,
-        written_at=written_at,
-        work_block_id=work_block_id,
-        body=_tidy_body(body),
-    )
-
-
-def build_intervention(
-    contributor_id: str,
-    occurred_at: datetime,
-    written_at: datetime,
-    category: str,
-    decision: str,
-    body: str,
-    work_block_id: str | None = None,
-    claude_session_id: str | None = None,
-    interrupted: str | None = None,
-    question_outcome: str | None = None,
-    suffix: str | None = None,
-) -> Intervention:
-    """Build a new intervention, giving it an id from the time it happened.
-
-    The id uses `occurred_at`, not `written_at`, so an intervention written
-    down later still sorts where it happened.
-    """
-    occurred_at = _as_utc(occurred_at)
-    return Intervention(
-        schema_version=SCHEMA_VERSION,
-        id=make_record_id(occurred_at, contributor_id, suffix),
-        contributor_id=contributor_id,
-        occurred_at=occurred_at,
-        written_at=_as_utc(written_at),
-        work_block_id=work_block_id,
-        claude_session_id=claude_session_id,
-        category=category,
-        decision=decision,
-        interrupted=interrupted,
-        question_outcome=question_outcome,
         body=_tidy_body(body),
     )
 
@@ -523,7 +423,7 @@ def build_deleted_work_block(
 def relative_path_for(record: Record) -> PurePosixPath:
     """Return where `record`'s file goes, relative to the record repo's top folder.
 
-    For example `journal/20261116T093000Z-ada-lovelace-7f3a9c2e.md`. The
+    For example `notes/20261116T093000Z-ada-lovelace-7f3a9c2e.md`. The
     path uses forward slashes whatever the machine, because it names a place
     inside a git repository.
     """
@@ -531,11 +431,7 @@ def relative_path_for(record: Record) -> PurePosixPath:
         return PurePosixPath(WORK_BLOCKS_FOLDER) / f"{record.id}.json"
     if isinstance(record, Note):
         return PurePosixPath(NOTES_FOLDER) / f"{record.id}.md"
-    if isinstance(record, JournalEntry):
-        return PurePosixPath(JOURNAL_FOLDER) / f"{record.id}.md"
-    if isinstance(record, WorkBlockFix):
-        return PurePosixPath(WORK_BLOCK_FIXES_FOLDER) / f"{record.id}.json"
-    return PurePosixPath(INTERVENTIONS_FOLDER) / f"{record.id}.md"
+    return PurePosixPath(WORK_BLOCK_FIXES_FOLDER) / f"{record.id}.json"
 
 
 def render_record(record: Record) -> str:
@@ -570,42 +466,16 @@ def _render_without_checks(record: Record) -> str:
         return _render_work_block_fix(record)
     if isinstance(record, DeletedWorkBlock):
         return _render_deleted_work_block(record)
-    if isinstance(record, Note):
-        note_header: list[tuple[str, object]] = [
-            ("schema_version", record.schema_version),
-            ("record_type", NOTE_RECORD_TYPE),
-            ("id", record.id),
-            ("contributor_id", record.contributor_id),
-            ("occurred_at", record.occurred_at),
-            ("written_at", record.written_at),
-            ("work_block_id", record.work_block_id),
-        ]
-        return _render_markdown_record(note_header, record.body)
-    if isinstance(record, JournalEntry):
-        header_values: list[tuple[str, object]] = [
-            ("schema_version", record.schema_version),
-            ("record_type", JOURNAL_ENTRY_RECORD_TYPE),
-            ("id", record.id),
-            ("contributor_id", record.contributor_id),
-            ("written_at", record.written_at),
-            ("work_block_id", record.work_block_id),
-        ]
-        return _render_markdown_record(header_values, record.body)
-    header_values = [
+    note_header: list[tuple[str, object]] = [
         ("schema_version", record.schema_version),
-        ("record_type", INTERVENTION_RECORD_TYPE),
+        ("record_type", NOTE_RECORD_TYPE),
         ("id", record.id),
         ("contributor_id", record.contributor_id),
         ("occurred_at", record.occurred_at),
         ("written_at", record.written_at),
         ("work_block_id", record.work_block_id),
-        ("claude_session_id", record.claude_session_id),
-        ("category", record.category),
-        ("decision", record.decision),
-        ("interrupted", record.interrupted),
-        ("question_outcome", record.question_outcome),
     ]
-    return _render_markdown_record(header_values, record.body)
+    return _render_markdown_record(note_header, record.body)
 
 
 def _render_work_block_record(record: WorkBlockRecord) -> str:
@@ -860,83 +730,6 @@ def parse_note(text: str) -> ParseResult[Note]:
         kept_fields=kept_fields,
     )
     return ParseResult(record=note, problems=problems)
-
-
-def parse_journal_entry(text: str) -> ParseResult[JournalEntry]:
-    """Read the text of a journal entry file."""
-    problems: list[RecordProblem] = []
-    split = _split_markdown_record(text, problems)
-    if split is None:
-        return ParseResult(record=None, problems=problems)
-    header, body = split
-
-    reader = _FieldReader(upgrade_to_current_schema(header), problems)
-    _check_record_type(reader, JOURNAL_ENTRY_RECORD_TYPE)
-    schema_version = reader.schema_version()
-    record_id = reader.text("id")
-    contributor_id = reader.text("contributor_id")
-    written_at = reader.timestamp("written_at")
-    work_block_id = reader.optional_text("work_block_id")
-    reader.report_unknown_keys()
-
-    if schema_version is None or record_id is None or contributor_id is None or written_at is None:
-        return ParseResult(record=None, problems=problems)
-    entry = JournalEntry(
-        schema_version=schema_version,
-        id=record_id,
-        contributor_id=contributor_id,
-        written_at=written_at,
-        work_block_id=work_block_id,
-        body=body,
-    )
-    return ParseResult(record=entry, problems=problems)
-
-
-def parse_intervention(text: str) -> ParseResult[Intervention]:
-    """Read the text of an intervention file."""
-    problems: list[RecordProblem] = []
-    split = _split_markdown_record(text, problems)
-    if split is None:
-        return ParseResult(record=None, problems=problems)
-    header, body = split
-
-    reader = _FieldReader(upgrade_to_current_schema(header), problems)
-    _check_record_type(reader, INTERVENTION_RECORD_TYPE)
-    schema_version = reader.schema_version()
-    record_id = reader.text("id")
-    contributor_id = reader.text("contributor_id")
-    occurred_at = reader.timestamp("occurred_at")
-    written_at = reader.timestamp("written_at")
-    work_block_id = reader.optional_text("work_block_id")
-    claude_session_id = reader.optional_text("claude_session_id")
-    category = reader.text("category")
-    decision = reader.text("decision")
-    interrupted = reader.optional_text("interrupted")
-    question_outcome = reader.optional_text("question_outcome")
-    reader.report_unknown_keys()
-
-    required_values = [schema_version, record_id, contributor_id, occurred_at, written_at, category, decision]
-    if None in required_values:
-        return ParseResult(record=None, problems=problems)
-    # The checks above guarantee these; the asserts tell the type checker.
-    assert schema_version is not None and record_id is not None and contributor_id is not None
-    assert occurred_at is not None and written_at is not None
-    assert category is not None and decision is not None
-    intervention = Intervention(
-        schema_version=schema_version,
-        id=record_id,
-        contributor_id=contributor_id,
-        occurred_at=occurred_at,
-        written_at=written_at,
-        work_block_id=work_block_id,
-        claude_session_id=claude_session_id,
-        category=category,
-        decision=decision,
-        interrupted=interrupted,
-        question_outcome=question_outcome,
-        body=body,
-    )
-    return ParseResult(record=intervention, problems=problems)
 
 
 def parse_work_block_fix(text: str) -> ParseResult[WorkBlockFix]:
@@ -1293,7 +1086,7 @@ class _FieldReader:
 # Validating a record's values
 # ---------------------------------------------------------------------------
 
-# A contributor id, workstream or intervention category: lowercase words
+# A contributor id or a workstream: lowercase words
 # joined by hyphens, like `ada-lovelace` or `go-to-market`. They appear in
 # file names, so they are kept to characters every filesystem accepts, and an
 # email address can never pass for one.
@@ -1330,14 +1123,12 @@ def validate_record(
     record: Record,
     contributor_ids: Collection[str] | None = None,
     workstreams: Collection[str] | None = None,
-    intervention_categories: Collection[str] | None = None,
 ) -> list[RecordProblem]:
     """Return every problem with `record`'s values; an empty list means it is valid.
 
-    The three optional lists come from the eval config: its roster's ids, its
-    workstreams and its intervention categories. Pass them to check the
-    record against this eval; leave one out (None) to check only that the
-    value is well formed. Never raises.
+    The two optional lists come from the eval config: its roster's ids and
+    its workstreams. Pass them to check the record against this eval; leave
+    one out (None) to check only that the value is well formed. Never raises.
     """
     checker = _Checker()
     checker.schema_version(record.schema_version)
@@ -1352,14 +1143,8 @@ def validate_record(
         checker.timestamp("deleted_at", record.deleted_at)
         for other_work_block in record.other_work_block_ids_that_lost_transcripts:
             checker.record_id("other_work_block_ids_that_lost_transcripts", other_work_block)
-    elif isinstance(record, Note):
-        _validate_note(checker, record)
-    elif isinstance(record, JournalEntry):
-        checker.timestamp("written_at", record.written_at)
-        checker.optional_record_id("work_block_id", record.work_block_id)
-        checker.body(record.body)
     else:
-        _validate_intervention(checker, record, intervention_categories)
+        _validate_note(checker, record)
     return checker.problems
 
 
@@ -1450,25 +1235,6 @@ def _validate_note(checker: "_Checker", record: Note) -> None:
     # may never be published.
     for key, value in record.kept_fields.items():
         checker.publishable(key, value)
-    checker.body(record.body)
-
-
-def _validate_intervention(
-    checker: "_Checker", record: Intervention, intervention_categories: Collection[str] | None
-) -> None:
-    occurred_at_valid = checker.timestamp("occurred_at", record.occurred_at)
-    written_at_valid = checker.timestamp("written_at", record.written_at)
-    if occurred_at_valid and written_at_valid and record.written_at < record.occurred_at:
-        checker.add("written_at", "written_at is before occurred_at; correct whichever time is wrong.")
-    checker.optional_record_id("work_block_id", record.work_block_id)
-    if record.claude_session_id is not None:
-        checker.claude_session("claude_session_id", record.claude_session_id)
-    checker.identifier("category", record.category, intervention_categories, "the intervention_categories in eval.toml")
-    checker.one_of("decision", record.decision, DECISIONS)
-    if record.interrupted is not None:
-        checker.one_of("interrupted", record.interrupted, INTERRUPTED_ACTIVITIES)
-    if record.question_outcome is not None:
-        checker.one_of("question_outcome", record.question_outcome, QUESTION_OUTCOMES)
     checker.body(record.body)
 
 

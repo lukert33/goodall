@@ -1,13 +1,13 @@
 """Tests for goodall.records: goodall's own records and their files.
 
-These drive the module the way the later `goodall journal`, `goodall
-intervene` and work-block commands will: build a record, render it to the
-text of its file, parse that text back, and validate it. They never touch the
-disk; the module works on text and values only.
+These drive the module the way `goodall annotate` and the work-block
+commands do: build a record, render it to the text of its file, parse that
+text back, and validate it. They never touch the disk; the module works on
+text and values only.
 
 Expected values are written out as literals (a known file, a known name)
 rather than recomputed the way the module computes them, so a test can
-disagree with the code. The three documented examples are read from
+disagree with the code. The documented examples are read from
 docs/record-schemas.md, so the page cannot drift from the code.
 
 The standard-library check starts a fresh Python with `subprocess` directly,
@@ -31,44 +31,6 @@ from goodall import records
 ADA = "ada-lovelace"
 MORNING = datetime(2026, 11, 16, 9, 30, 0, tzinfo=UTC)
 LATER = datetime(2026, 11, 16, 11, 45, 10, tzinfo=UTC)
-
-
-def test_journal_entry_survives_render_and_parse() -> None:
-    entry = records.build_journal_entry(
-        contributor_id=ADA,
-        written_at=MORNING,
-        body="Chose Postgres over SQLite.\n\nThe agent proposed it; I agreed after reading the trade-offs.",
-        work_block_id="20261116T090000Z-ada-lovelace-0a1b2c3d",
-        suffix="7f3a9c2e",
-    )
-
-    text = records.render_record(entry)
-    parsed = records.parse_journal_entry(text)
-
-    assert parsed.problems == []
-    assert parsed.record == entry
-
-
-def test_intervention_survives_render_and_parse() -> None:
-    intervention = records.build_intervention(
-        contributor_id=ADA,
-        occurred_at=MORNING,
-        written_at=LATER,
-        category="agent-limitation",
-        decision="modify",
-        body='The agent tried to "fix" the test by deleting it.\nI stopped it and rewrote the assertion.',
-        work_block_id="20261116T090000Z-ada-lovelace-0a1b2c3d",
-        claude_session_id="0f6c1d2e-3a4b-4c5d-8e9f-a0b1c2d3e4f5",
-        interrupted="tool_call",
-        question_outcome=None,
-        suffix="1c2d3e4f",
-    )
-
-    text = records.render_record(intervention)
-    parsed = records.parse_intervention(text)
-
-    assert parsed.problems == []
-    assert parsed.record == intervention
 
 
 def test_work_block_record_survives_render_and_parse() -> None:
@@ -160,16 +122,12 @@ def test_record_ids_sort_in_time_order() -> None:
 
 
 def test_each_kind_of_record_has_its_own_folder_and_extension() -> None:
-    entry = records.build_journal_entry(ADA, MORNING, "Note.", suffix="7f3a9c2e")
-    intervention = records.build_intervention(
-        ADA, MORNING, LATER, "infrastructure", "reject", "Why.", suffix="1c2d3e4f"
-    )
+    note = records.build_note(ADA, MORNING, LATER, "Note.", suffix="7f3a9c2e")
     work_block = records.build_work_block_record(
         ADA, "research", MORNING, records.MachineFacts("eval-mac-01", "26.1", "0.0.1", None), suffix="0a1b2c3d"
     )
 
-    assert str(records.relative_path_for(entry)) == "journal/20261116T093000Z-ada-lovelace-7f3a9c2e.md"
-    assert str(records.relative_path_for(intervention)) == "interventions/20261116T093000Z-ada-lovelace-1c2d3e4f.md"
+    assert str(records.relative_path_for(note)) == "notes/20261116T093000Z-ada-lovelace-7f3a9c2e.md"
     assert str(records.relative_path_for(work_block)) == "work-blocks/20261116T093000Z-ada-lovelace-0a1b2c3d.json"
 
 
@@ -190,23 +148,24 @@ def test_the_toml_writer_escapes_awkward_text_so_tomllib_reads_it_back() -> None
 
 
 def test_a_body_containing_the_header_fence_survives_render_and_parse() -> None:
-    entry = records.build_journal_entry(ADA, MORNING, "Before\n+++\nafter", suffix="7f3a9c2e")
+    note = records.build_note(ADA, MORNING, MORNING, "Before\n+++\nafter", suffix="7f3a9c2e")
 
-    parsed = records.parse_journal_entry(records.render_record(entry))
+    parsed = records.parse_note(records.render_record(note))
 
-    assert parsed.record == entry
+    assert parsed.record == note
 
 
 # ---------------------------------------------------------------------------
 # Broken files give readable problems, never exceptions
 # ---------------------------------------------------------------------------
 
-GOOD_JOURNAL_TEXT = """+++
+GOOD_NOTE_TEXT = """+++
 schema_version = 2
-record_type = "journal_entry"
+record_type = "note"
 id = "20261116T093000Z-ada-lovelace-7f3a9c2e"
 contributor_id = "ada-lovelace"
-written_at = 2026-11-16T09:30:00Z
+occurred_at = 2026-11-16T09:30:00Z
+written_at = 2026-11-16T09:45:00Z
 +++
 
 A note.
@@ -219,32 +178,32 @@ def only_problem(problems: list[records.RecordProblem]) -> records.RecordProblem
 
 
 def test_a_file_without_a_header_is_reported() -> None:
-    parsed = records.parse_journal_entry("Just a note.\n")
+    parsed = records.parse_note("Just a note.\n")
 
     assert parsed.record is None
     assert "put the metadata header first" in only_problem(parsed.problems).message
 
 
 def test_a_header_that_is_never_closed_is_reported() -> None:
-    parsed = records.parse_journal_entry("+++\nschema_version = 1\n\nA note.\n")
+    parsed = records.parse_note("+++\nschema_version = 1\n\nA note.\n")
 
     assert parsed.record is None
     assert "add a `+++` line" in only_problem(parsed.problems).message
 
 
 def test_invalid_toml_names_the_line_of_the_file() -> None:
-    text = GOOD_JOURNAL_TEXT.replace('contributor_id = "ada-lovelace"', "contributor_id = ada-lovelace")
+    text = GOOD_NOTE_TEXT.replace('contributor_id = "ada-lovelace"', "contributor_id = ada-lovelace")
 
-    parsed = records.parse_journal_entry(text)
+    parsed = records.parse_note(text)
 
     assert parsed.record is None
     assert "line 5 of the file" in only_problem(parsed.problems).message
 
 
 def test_a_missing_field_is_reported_by_name() -> None:
-    text = GOOD_JOURNAL_TEXT.replace('contributor_id = "ada-lovelace"\n', "")
+    text = GOOD_NOTE_TEXT.replace('contributor_id = "ada-lovelace"\n', "")
 
-    parsed = records.parse_journal_entry(text)
+    parsed = records.parse_note(text)
 
     assert parsed.record is None
     problem = only_problem(parsed.problems)
@@ -253,9 +212,9 @@ def test_a_missing_field_is_reported_by_name() -> None:
 
 
 def test_an_unknown_key_is_reported_but_the_record_is_still_read() -> None:
-    text = GOOD_JOURNAL_TEXT.replace("written_at", 'contributer = "x"\nwritten_at')
+    text = GOOD_NOTE_TEXT.replace("written_at", 'contributer = "x"\nwritten_at')
 
-    parsed = records.parse_journal_entry(text)
+    parsed = records.parse_note(text)
 
     assert parsed.record is not None
     problem = only_problem(parsed.problems)
@@ -264,16 +223,16 @@ def test_an_unknown_key_is_reported_but_the_record_is_still_read() -> None:
 
 
 def test_a_file_of_the_wrong_kind_is_reported() -> None:
-    parsed = records.parse_intervention(GOOD_JOURNAL_TEXT)
+    parsed = records.parse_note(GOOD_NOTE_TEXT.replace('record_type = "note"', 'record_type = "work_block_fix"'))
 
     record_type_problems = [problem for problem in parsed.problems if problem.field == "record_type"]
     assert "move the file to the right folder" in only_problem(record_type_problems).message
 
 
 def test_a_timestamp_without_a_time_zone_is_reported() -> None:
-    text = GOOD_JOURNAL_TEXT.replace("2026-11-16T09:30:00Z", "2026-11-16T09:30:00")
+    text = GOOD_NOTE_TEXT.replace("2026-11-16T09:45:00Z", "2026-11-16T09:45:00")
 
-    parsed = records.parse_journal_entry(text)
+    parsed = records.parse_note(text)
 
     problem = only_problem(parsed.problems)
     assert problem.field == "written_at"
@@ -461,20 +420,6 @@ WORKSTREAMS = ["engineering", "research", "go-to-market"]
 MACHINE = records.MachineFacts("eval-mac-01", "26.1", "0.0.1", "2.3.4")
 
 
-def good_intervention(**changes: object) -> records.Intervention:
-    """A valid intervention, with any fields replaced by `changes`."""
-    intervention = records.build_intervention(
-        contributor_id=ADA,
-        occurred_at=MORNING,
-        written_at=LATER,
-        category="agent-limitation",
-        decision="modify",
-        body="I rewrote the assertion.",
-        suffix="1c2d3e4f",
-    )
-    return dataclasses.replace(intervention, **changes)  # type: ignore[arg-type]
-
-
 def good_work_block(**changes: object) -> records.WorkBlockRecord:
     """A valid, ended work block record, with any fields replaced by `changes`."""
     work_block = records.build_work_block_record(
@@ -491,26 +436,14 @@ def good_work_block(**changes: object) -> records.WorkBlockRecord:
 
 def problem_with(record: records.Record, field: str) -> records.RecordProblem:
     """Validate `record` against the example eval config and return its one problem with `field`."""
-    problems = records.validate_record(
-        record,
-        contributor_ids=ROSTER,
-        workstreams=WORKSTREAMS,
-        intervention_categories=records.DEFAULT_INTERVENTION_CATEGORIES,
-    )
+    problems = records.validate_record(record, contributor_ids=ROSTER, workstreams=WORKSTREAMS)
     return only_problem([problem for problem in problems if problem.field == field])
 
 
 def test_valid_records_have_no_problems() -> None:
-    entry = records.build_journal_entry(ADA, MORNING, "A note.", suffix="7f3a9c2e")
-    valid_records: list[records.Record] = [entry, good_intervention(), good_work_block()]
+    valid_records: list[records.Record] = [good_note(), good_work_block()]
     for record in valid_records:
         assert records.validate_record(record, contributor_ids=ROSTER, workstreams=WORKSTREAMS) == []
-
-
-def test_a_decision_inspect_does_not_know_is_reported_with_the_allowed_values() -> None:
-    message = problem_with(good_intervention(decision="overrode"), "decision").message
-
-    assert "approve, modify, reject, escalate, terminate" in message
 
 
 def test_an_abnormal_work_block_may_have_the_unknown_workstream_though_the_eval_lists_no_such_workstream() -> None:
@@ -526,39 +459,21 @@ def test_only_an_abnormal_work_block_may_have_the_unknown_workstream() -> None:
     assert "abnormal" in message
 
 
-def test_an_unknown_interrupted_activity_is_reported() -> None:
-    message = problem_with(good_intervention(interrupted="thinking"), "interrupted").message
-
-    assert "generate, tool_call, between_turns" in message
-
-
-def test_an_unknown_question_outcome_is_reported() -> None:
-    message = problem_with(good_intervention(question_outcome="ignored"), "question_outcome").message
-
-    assert "accepted, declined, cancelled" in message
-
-
-def test_a_category_missing_from_the_eval_config_is_reported() -> None:
-    message = problem_with(good_intervention(category="tooling"), "category").message
-
-    assert "intervention_categories in eval.toml" in message
-
-
 def test_a_contributor_missing_from_the_roster_is_reported() -> None:
-    message = problem_with(good_intervention(contributor_id="alan-turing"), "contributor_id").message
+    message = problem_with(good_note(contributor_id="alan-turing"), "contributor_id").message
 
     assert "roster" in message
 
 
 def test_a_contributor_id_that_is_an_email_address_is_refused_without_echoing_it() -> None:
-    message = problem_with(good_intervention(contributor_id="ada@example.com"), "contributor_id").message
+    message = problem_with(good_note(contributor_id="ada@example.com"), "contributor_id").message
 
     assert "email address" in message
     assert "ada@example.com" not in message
 
 
 def test_a_contributor_id_with_capitals_or_spaces_is_reported() -> None:
-    message = problem_with(good_intervention(contributor_id="Ada Lovelace"), "contributor_id").message
+    message = problem_with(good_note(contributor_id="Ada Lovelace"), "contributor_id").message
 
     assert "lowercase letters, digits and hyphens" in message
 
@@ -587,43 +502,37 @@ def test_a_work_block_that_ends_before_it_starts_is_reported() -> None:
     assert "before" in message
 
 
-def test_an_intervention_written_before_it_happened_is_reported() -> None:
-    record = good_intervention(written_at=datetime(2026, 11, 16, 8, 0, tzinfo=UTC))
-
-    assert "before" in problem_with(record, "written_at").message
-
-
 def test_a_timestamp_with_no_time_zone_is_reported_when_building_in_code() -> None:
-    record = good_intervention(occurred_at=datetime(2026, 11, 16, 9, 30))
+    record = good_note(occurred_at=datetime(2026, 11, 16, 9, 30))
 
     assert "time zone" in problem_with(record, "occurred_at").message
 
 
 def test_an_empty_body_is_reported() -> None:
-    assert "write what happened" in problem_with(good_intervention(body=""), "body").message
+    assert "write what happened" in problem_with(good_note(body=""), "body").message
 
 
 def test_a_claude_session_that_is_not_a_session_id_is_reported() -> None:
-    message = problem_with(good_intervention(claude_session_id="yesterday"), "claude_session_id").message
+    message = problem_with(good_work_block(claude_session_ids=("yesterday",)), "claude_session_ids").message
 
     assert "Claude Code session id" in message
 
 
 def test_a_malformed_record_id_is_reported() -> None:
-    record = good_intervention(id="my intervention")
+    record = good_note(id="my note")
 
     assert "20261116T093000Z-ada-lovelace-7f3a9c2e" in problem_with(record, "id").message
 
 
 def test_a_record_from_a_newer_goodall_is_reported() -> None:
-    record = good_intervention(schema_version=3)
+    record = good_note(schema_version=3)
 
     assert "newer goodall" in problem_with(record, "schema_version").message
 
 
 def test_an_email_address_in_a_body_is_refused_without_echoing_it() -> None:
     body = "Fine.\nI emailed grace.hopper@example.com about it."
-    message = problem_with(good_intervention(body=body), "body").message
+    message = problem_with(good_note(body=body), "body").message
 
     assert "email address" in message
     assert "line 2" in message
@@ -632,7 +541,7 @@ def test_an_email_address_in_a_body_is_refused_without_echoing_it() -> None:
 
 def test_a_secret_looking_value_in_a_body_is_refused_without_echoing_it() -> None:
     fake_key = "sk-ant-api03-" + "x" * 40
-    message = problem_with(good_intervention(body=f"The agent printed {fake_key} oops"), "body").message
+    message = problem_with(good_note(body=f"The agent printed {fake_key} oops"), "body").message
 
     assert "secret" in message
     assert fake_key not in message
@@ -640,14 +549,14 @@ def test_a_secret_looking_value_in_a_body_is_refused_without_echoing_it() -> Non
 
 def test_a_secret_looking_value_in_a_header_field_is_refused() -> None:
     fake_token = "ghp_" + "a" * 36
-    record = good_intervention(work_block_id=fake_token)
+    record = good_note(work_block_id=fake_token)
 
     assert "secret" in problem_with(record, "work_block_id").message
 
 
 def test_rendering_an_invalid_record_is_refused() -> None:
-    with pytest.raises(ValueError, match="decision"):
-        records.render_record(good_intervention(decision="overrode"))
+    with pytest.raises(ValueError, match="body is empty"):
+        records.render_record(good_note(body=""))
 
 
 # ---------------------------------------------------------------------------
@@ -915,37 +824,11 @@ def test_a_version_1_deleted_work_block_reads_in_the_current_shape() -> None:
     assert records.validate_record(parsed.record, contributor_ids=ROSTER) == []
 
 
-def test_a_version_1_journal_entry_reads_in_the_current_shape() -> None:
-    parsed = records.parse_journal_entry(VERSION_1_JOURNAL_ENTRY)
-
-    assert parsed.problems == []
-    assert parsed.record == records.build_journal_entry(
-        contributor_id=ADA,
-        written_at=MORNING,
-        body="Chose Postgres over SQLite.",
-        work_block_id="20261116T090000Z-ada-lovelace-0a1b2c3d",
-        suffix="7f3a9c2e",
-    )
-    assert records.validate_record(parsed.record, contributor_ids=ROSTER) == []
-
-
-def test_a_version_1_intervention_reads_in_the_current_shape() -> None:
-    parsed = records.parse_intervention(VERSION_1_INTERVENTION)
-
-    assert parsed.problems == []
-    assert parsed.record == good_intervention(
-        work_block_id="20261116T090000Z-ada-lovelace-0a1b2c3d",
-        claude_session_id="0f6c1d2e-3a4b-4c5d-8e9f-a0b1c2d3e4f5",
-        interrupted="tool_call",
-    )
-    assert records.validate_record(parsed.record, contributor_ids=ROSTER) == []
-
-
 def test_a_version_2_file_that_uses_a_version_1_name_is_reported() -> None:
     # Only a version 1 file is upgraded; a current file must use today's names.
     text = VERSION_1_JOURNAL_ENTRY.replace("schema_version = 1", "schema_version = 2")
 
-    parsed = records.parse_journal_entry(text)
+    parsed = records.parse_note(text)
 
     assert sorted(problem.field for problem in parsed.problems) == ["contributor", "contributor_id", "work_block"]
 
@@ -1015,41 +898,32 @@ def test_the_documented_work_block_example_parses_and_validates() -> None:
     assert records.validate_record(parsed.record, contributor_ids=ROSTER, workstreams=WORKSTREAMS) == []
 
 
-def test_the_documented_journal_entry_example_parses_and_validates() -> None:
-    parsed = records.parse_journal_entry(examples_in_schema_document()["journal_entry"])
+def test_the_documented_journal_entry_example_reads_as_a_note_and_validates() -> None:
+    parsed = records.parse_note(examples_in_schema_document()["journal_entry"])
 
     assert parsed.problems == []
     assert parsed.record is not None
     assert records.validate_record(parsed.record, contributor_ids=ROSTER) == []
 
 
-def test_the_documented_intervention_example_parses_and_validates() -> None:
-    parsed = records.parse_intervention(examples_in_schema_document()["intervention"])
+def test_the_documented_intervention_example_reads_as_a_note_and_validates() -> None:
+    parsed = records.parse_note(examples_in_schema_document()["intervention"])
 
     assert parsed.problems == []
     assert parsed.record is not None
-    problems = records.validate_record(
-        parsed.record,
-        contributor_ids=ROSTER,
-        intervention_categories=records.DEFAULT_INTERVENTION_CATEGORIES,
-    )
-    assert problems == []
+    assert parsed.record.upgraded_from == "intervention"
+    assert records.validate_record(parsed.record, contributor_ids=ROSTER) == []
 
 
 def test_the_documented_examples_are_exactly_what_goodall_would_write() -> None:
     # So the documents show the real layout, not a hand-tidied version of it.
     examples = examples_in_schema_document()
     work_block = records.parse_work_block_record(examples["work_block"]).record
-    journal_entry = records.parse_journal_entry(examples["journal_entry"]).record
-    intervention = records.parse_intervention(examples["intervention"]).record
     work_block_fix = records.parse_work_block_fix(examples["work_block_fix"]).record
-    assert work_block is not None and journal_entry is not None and intervention is not None
-    assert work_block_fix is not None
+    assert work_block is not None and work_block_fix is not None
 
     assert records.render_record(work_block_fix) == examples["work_block_fix"]
     assert records.render_record(work_block) == examples["work_block"]
-    assert records.render_record(journal_entry) == examples["journal_entry"]
-    assert records.render_record(intervention) == examples["intervention"]
 
 
 # ---------------------------------------------------------------------------

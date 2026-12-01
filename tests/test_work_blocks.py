@@ -1674,47 +1674,55 @@ def test_status_json_reports_a_work_block_it_closed_and_recorded(eval_account: E
 
 
 # ---------------------------------------------------------------------------
-# Journal entries and interventions name the work block they fall in
+# Notes name the work block active at the moment they are about
 # ---------------------------------------------------------------------------
 
 
-def test_a_journal_entry_written_during_a_work_block_names_it_and_one_after_does_not(
+def note_texts(eval_account: EvalAccount) -> dict[str, str]:
+    """Every note file in the record repo, by its text."""
+    notes_by_text = {}
+    for note_file in (eval_account.record_repo / "notes").glob("*.md"):
+        note_text = note_file.read_text()
+        notes_by_text[note_text.rsplit("+++", 1)[1].strip()] = note_text
+    return notes_by_text
+
+
+def test_a_note_written_during_a_work_block_names_it_and_one_after_does_not(
     eval_account: EvalAccount,
 ) -> None:
-    # goodall journal reads the real clock, so the work block starts now.
     eval_account.clock.now = datetime.now(UTC)
     run_goodall(eval_account, ["start"])
     running = work_blocks.read_marker(eval_account.log_directory)
     assert isinstance(running, work_blocks.RunningWorkBlock)
 
-    during = run_goodall(eval_account, ["journal", "Chose Postgres; I decided."])
+    during = run_goodall(eval_account, ["annotate", "Chose Postgres; I decided."])
     run_goodall(eval_account, ["stop"])
-    after = run_goodall(eval_account, ["journal", "Wrote up the day."])
+    after = run_goodall(eval_account, ["annotate", "Wrote up the day."])
 
     assert during.exit_code == after.exit_code == exit_codes.SUCCESS
-    entries_by_text = {}
-    for entry_file in (eval_account.record_repo / "journal").glob("*.md"):
-        entry_text = entry_file.read_text()
-        entries_by_text[entry_text.rsplit("+++", 1)[1].strip()] = entry_text
-    assert f'work_block_id = "{running.id}"' in entries_by_text["Chose Postgres; I decided."]
-    assert "work_block" not in entries_by_text["Wrote up the day."]
+    notes_by_text = note_texts(eval_account)
+    assert f'work_block_id = "{running.id}"' in notes_by_text["Chose Postgres; I decided."]
+    assert "work_block" not in notes_by_text["Wrote up the day."]
 
 
-def test_an_intervention_that_happened_before_the_active_work_block_began_names_no_work_block(
+def test_a_note_about_a_moment_before_the_active_work_block_began_names_no_work_block(
     eval_account: EvalAccount,
 ) -> None:
     eval_account.clock.now = datetime.now(UTC)
     run_goodall(eval_account, ["start"])
+    running = work_blocks.read_marker(eval_account.log_directory)
+    assert isinstance(running, work_blocks.RunningWorkBlock)
     an_hour_ago = (eval_account.clock.now - timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    a_minute_in = (eval_account.clock.now + timedelta(minutes=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    eval_account.clock.advance(timedelta(minutes=5))
 
-    intervene = run_goodall(
-        eval_account,
-        ["intervene", "--category", "infrastructure", "--decision", "escalate", "--occurred-at", an_hour_ago, "VPN."],
-    )
+    before = run_goodall(eval_account, ["annotate", "--at", an_hour_ago, "VPN was down."])
+    inside = run_goodall(eval_account, ["annotate", "--at", a_minute_in, "Stopped the agent."])
 
-    assert intervene.exit_code == exit_codes.SUCCESS, intervene.standard_error
-    [intervention_file] = (eval_account.record_repo / "interventions").glob("*.md")
-    assert "work_block" not in intervention_file.read_text()
+    assert before.exit_code == inside.exit_code == exit_codes.SUCCESS, before.standard_error + inside.standard_error
+    notes_by_text = note_texts(eval_account)
+    assert "work_block" not in notes_by_text["VPN was down."]
+    assert f'work_block_id = "{running.id}"' in notes_by_text["Stopped the agent."]
 
 
 # ---------------------------------------------------------------------------
@@ -2061,10 +2069,8 @@ def test_a_record_repo_with_a_remote_set_by_hand_is_committed_to_and_never_pushe
     commits_before = len(eval_account.commit_subjects())
 
     runs = [run_goodall(eval_account, ["start"])]
-    runs.append(run_goodall(eval_account, ["journal", "Chose Postgres."]))
-    runs.append(
-        run_goodall(eval_account, ["intervene", "--category", "infrastructure", "--decision", "modify", "Stopped it."])
-    )
+    runs.append(run_goodall(eval_account, ["annotate", "Chose Postgres."]))
+    runs.append(run_goodall(eval_account, ["annotate", "Stopped it."]))
     runs.append(run_goodall(eval_account, ["status"]))
     eval_account.clock.advance(timedelta(minutes=40))
     runs.append(run_goodall(eval_account, ["stop"]))
@@ -2076,6 +2082,6 @@ def test_a_record_repo_with_a_remote_set_by_hand_is_committed_to_and_never_pushe
         assert programs_that_reach_a_remote(run) == []
         assert "shared record repo" not in run.everything_printed
         assert run.standard_error == ""
-    # Journal entry, intervention, work block record and fix: each a local commit.
+    # Two notes, a work block record and a fix: each a local commit.
     assert len(eval_account.commit_subjects()) == commits_before + 4
     assert git(remote, "log", "--format=%s", "main").splitlines() == ["Start the record repo"]
