@@ -8,48 +8,35 @@ carries the same code, and passes it to goodall.onboard, which shows the
 plan, makes the changes and reports, exactly as `goodall onboard --answers`
 does. The terminal only prints; it never asks.
 
-cli.main calls `run_setup_page_onboarding` when `goodall onboard` has no `--answers`. A later
-`goodall settings` (Beads goodall-ayy.13) should call
-`ask_on_setup_page(...)` with `starting_answers_from_this_account()`, the
-same pair onboarding uses, giving its own `page_title`.
+cli.main calls `run_setup_page_onboarding` when `goodall onboard` has no
+`--answers`; goodall.settings_command calls `ask_on_setup_page(...)` with
+`starting_answers_from_this_account()` and its own `page_title`.
 
-Decisions a reader would otherwise reverse-engineer:
+What the setup page shares with goodall's other page, the note form, is in
+goodall.pages: the one-time code, the private folder the page is written
+into, the look, and the wait on the Downloads folder, with the reasons for
+each. What is the setup page's own:
 
-- Where the page is written. In a new folder made by `tempfile.mkdtemp`,
-  which on macOS is inside this account's own temporary folder and can be
-  opened by this account only; the page itself is readable by this account
-  only too, because it carries the one-time code and any secret references
-  already in the env file. The folder is removed when the command ends,
-  however it ends, Control-C included. A browser that already has the page
-  open keeps it.
-- Where the answers file arrives, and how it is found. A page opened from a
-  file can only hand the browser a download: there is nothing listening to
-  send it to, and the File System Access API, which could write to a
-  folder goodall chose, is missing from Safari and Firefox. Every browser
-  saves downloads to the Downloads folder unless the person changed that or
-  it asks each time, so goodall looks in `~/Downloads`, once a second, for
-  a file named `goodall-answers` followed by anything a browser adds to
-  tell a second download from the first (`goodall-answers (1).toml`,
-  `goodall-answers-2.toml`), ending in `.toml`, or in `.toml.txt` for a
-  browser that adds its own ending to text. What is not robust: a browser
-  set to save somewhere else. The page and the terminal both say to move
-  the file into Downloads, or to run `goodall onboard --answers` with its
-  path, which needs no code. Goodall cannot read where each browser saves.
+- The answers file's names. The page asks the browser to save
+  `goodall-answers.toml`; goodall also takes what a browser makes of a
+  second download (`goodall-answers (1).toml`, `goodall-answers-2.toml`),
+  and `.toml.txt` from a browser that adds its own ending to text. What is
+  not robust: a browser set to save somewhere else. The page and the
+  terminal both say to move the file into Downloads, or to run `goodall
+  onboard --answers` with its path, which needs no code.
 - Which file counts. Only one carrying this run's one-time code. A file a
   browser is still writing, and an answers file left from an earlier run,
   carry no code or another one and are passed over; files that were
   already there when the page opened are mentioned once, so a person is
-  not puzzled by them. Each file is read again only when its size or time
-  changes, so a download that lands in pieces is read once it is whole.
+  not puzzled by them.
 - What happens when the answers are refused. If the file breaks a rule, or
   the machine says no (a record repo folder that is not empty, say), goodall
   shows why and keeps waiting: the page is still open with every answer in
   it, so the person changes the one answer and presses Finish setup again,
   which saves a second file with the same code. Once a run has made changes,
   or found nothing to change, or stopped part way, it ends.
-- How long it waits. Up to WAIT_LIMIT_SECONDS, counted in looks at the
-  folder rather than by the clock, so time a Mac spends asleep does not
-  count against the person. It prints a reminder every REMINDER_SECONDS.
+- How long it waits. Up to goodall.pages.WAIT_LIMIT_SECONDS, an hour,
+  with a reminder every ten minutes.
 - Control-C stops it cleanly: the page is removed, nothing is left half
   written by this module, and it says whether onboarding had started making
   changes (each change is made in one step and running again is safe).
@@ -78,25 +65,19 @@ Decisions a reader would otherwise reverse-engineer:
   an agent or a script writes the answers file itself. Waiting would
   otherwise print one JSON document per refused attempt.
 
-The page's script has a portable part, setup_page_answers.js, with no page
-code in it, which tests/test_setup_page_script.py runs with the JavaScript
-macOS comes with. The page decides nothing goodall does not check again:
-every answers file goes through goodall.answers_file and goodall.onboard.
+The page's script has a portable part, page_toml.js and
+setup_page_answers.js, with no page code in it, which
+tests/test_setup_page_script.py runs with the JavaScript macOS comes with.
+The page decides nothing goodall does not check again: every answers file
+goes through goodall.answers_file and goodall.onboard.
 """
 
-import json
-import secrets
-import shutil
-import stat
-import tempfile
-import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
-from importlib import resources
 from pathlib import Path
 
-from goodall import administrator_install, exit_codes, system_places
+from goodall import administrator_install, exit_codes, pages, system_places
 from goodall.administrator_install import InstallReport
 from goodall.answers_file import FORMAT_DOCUMENT, NEW_EVAL, read_answers_file
 from goodall.claude_code_checks import (
@@ -117,7 +98,8 @@ from goodall.local_settings import (
     read_local_settings_file,
 )
 from goodall.onboard import OnboardingReport, onboarding_report_from_answers, report_exit_code, show_report
-from goodall.runner import Command, Runner
+from goodall.pages import as_written_for_people, downloads_folder
+from goodall.runner import Runner
 from goodall.secrets_checks import ENV_FILE_NAME
 from goodall.secrets_manager import is_well_formed_secret_reference
 from goodall.terminal import Failure, Terminal
@@ -125,10 +107,8 @@ from goodall.terminal import Failure, Terminal
 # The name the page asks the browser to save the answers file under.
 ANSWERS_FILE_NAME = "goodall-answers.toml"
 
-# The start of every name a browser may give that file, and the endings
-# that count (see the module docstring).
-ANSWERS_FILE_NAME_START = "goodall-answers"
-ANSWERS_FILE_ENDINGS = [".toml", ".toml.txt"]
+# Every name a browser may give that file (see the module docstring).
+ANSWERS_FILE_NAMES = pages.SavedFileNames("goodall-answers", (".toml", ".toml.txt"))
 
 # The largest answers file goodall reads. A real one is a few hundred bytes.
 LARGEST_ANSWERS_FILE_BYTES = 1_000_000
@@ -136,16 +116,8 @@ LARGEST_ANSWERS_FILE_BYTES = 1_000_000
 # The page's own file name, inside the folder made for it.
 PAGE_FILE_NAME = "goodall-setup.html"
 
-# Readable and writable by this macOS user account only.
-PRIVATE_FILE = 0o600
-
-# How often goodall looks in the Downloads folder, how long it waits in all,
-# and how often it reminds the person it is still waiting.
-POLL_SECONDS = 1.0
-WAIT_LIMIT_SECONDS = 60 * 60.0
-REMINDER_SECONDS = 10 * 60.0
-
-# The marked places in setup_page.html that goodall fills in.
+# The marked places in setup_page.html that goodall fills in, besides the
+# look goodall.pages fills in for every page.
 STARTING_ANSWERS_PLACE = "GOODALL_STARTING_ANSWERS"
 PORTABLE_PART_PLACE = "/*GOODALL_PORTABLE_PART*/"
 
@@ -157,11 +129,6 @@ DEFAULT_WORKSTREAMS = ["engineering", "research", "go-to-market"]
 
 # The kind of failure for an answers file carrying another page's code.
 ONE_TIME_CODE_MISMATCH = "answers_one_time_code_mismatch"
-
-
-def pause(seconds: float) -> None:
-    """Wait between two looks at the Downloads folder. Tests replace it, so they never wait."""
-    time.sleep(seconds)
 
 
 @dataclass(frozen=True)
@@ -265,32 +232,14 @@ def program_the_hooks_run() -> str | None:
     return program
 
 
-def new_one_time_code() -> str:
-    """A fresh code for one setup page: 16 hexadecimal characters, which no key format goodall knows matches."""
-    return secrets.token_hex(8)
-
-
 def portable_script_text() -> str:
-    """The page's portable part, setup_page_answers.js, as shipped inside goodall."""
-    return resources.files("goodall").joinpath("setup_page_answers.js").read_text(encoding="utf-8")
+    """The page's portable part, page_toml.js then setup_page_answers.js, as shipped inside goodall."""
+    return pages.packaged_text("page_toml.js") + "\n" + pages.packaged_text("setup_page_answers.js")
 
 
 def page_template_text() -> str:
-    """The setup page with its two places still to fill in, setup_page.html."""
-    return resources.files("goodall").joinpath("setup_page.html").read_text(encoding="utf-8")
-
-
-def as_written_for_people(path: Path) -> str:
-    """`path` with the home folder written as ~, as the page shows paths."""
-    home = Path.home()
-    if path == home or home in path.parents:
-        return "~/" + str(path.relative_to(home))
-    return str(path)
-
-
-def downloads_folder() -> Path:
-    """Where browsers save downloads unless the person has changed it."""
-    return Path.home() / "Downloads"
+    """The setup page with its places still to fill in, setup_page.html."""
+    return pages.packaged_text("setup_page.html")
 
 
 def page_document(starting: StartingAnswers, one_time_code: str, page_title: str) -> dict[str, object]:
@@ -350,92 +299,41 @@ def page_document(starting: StartingAnswers, one_time_code: str, page_title: str
     }
 
 
-def json_for_a_script_element(document: dict[str, object]) -> str:
-    """`document` as JSON that cannot end the <script> element it is written into.
-
-    Trap: a value holding "</script>" would end the element early and let the
-    rest be read as page code. Writing every <, > and & as a \\u escape keeps
-    the JSON the same to JSON.parse and leaves no tag in the page's text.
-    """
-    text = json.dumps(document, ensure_ascii=False, indent=1)
-    return text.replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
-
-
 def write_setup_page(
     folder: Path, starting: StartingAnswers, one_time_code: str, page_title: str = ONBOARD_PAGE_TITLE
 ) -> Path:
     """Write the setup page into `folder`, readable by this account only, and return its path."""
-    template = page_template_text()
-    for place in [STARTING_ANSWERS_PLACE, PORTABLE_PART_PLACE]:
-        if template.count(place) != 1:
-            raise ValueError(f"setup_page.html must hold {place} exactly once")
-    page_text = template.replace(
-        STARTING_ANSWERS_PLACE, json_for_a_script_element(page_document(starting, one_time_code, page_title))
+    page_text = pages.filled_page(
+        "setup_page.html",
+        {
+            STARTING_ANSWERS_PLACE: pages.json_for_a_script_element(page_document(starting, one_time_code, page_title)),
+            PORTABLE_PART_PLACE: portable_script_text(),
+        },
     )
-    page_text = page_text.replace(PORTABLE_PART_PLACE, portable_script_text())
-    page = folder / PAGE_FILE_NAME
-    # Made private before anything is written into it.
-    page.touch(mode=PRIVATE_FILE)
-    page.chmod(PRIVATE_FILE)
-    page.write_text(page_text, encoding="utf-8")
-    return page
-
-
-def answers_file_candidates(folder: Path) -> list[Path]:
-    """The files in `folder` a browser may have saved the page's answers file as; none if there is no folder."""
-    candidates: list[Path] = []
-    try:
-        entries = sorted(folder.iterdir())
-    except OSError:
-        return candidates
-    for entry in entries:
-        if not entry.name.startswith(ANSWERS_FILE_NAME_START):
-            continue
-        if not has_answers_file_ending(entry.name):
-            continue
-        if not entry.is_file():
-            continue
-        candidates.append(entry)
-    return candidates
-
-
-def has_answers_file_ending(name: str) -> bool:
-    """True when `name` ends as an answers file a browser saved does."""
-    for ending in ANSWERS_FILE_ENDINGS:
-        if name.endswith(ending):
-            return True
-    return False
-
-
-def file_signature(path: Path) -> tuple[int, int] | None:
-    """The size and modification time of `path`, to tell when it has changed; None when it cannot be read."""
-    try:
-        status = path.stat()
-    except OSError:
-        return None
-    if not stat.S_ISREG(status.st_mode):
-        return None
-    return status.st_size, status.st_mtime_ns
+    return pages.write_private_page(folder, PAGE_FILE_NAME, page_text)
 
 
 @dataclass
 class Waiting:
     """Where one run of the setup page has got to. Mutable on purpose: the waiting loop updates it.
 
-    `seen` holds the signature each answers file had when it was last
-    read, so an unchanged file is not read twice. `changes_started` is True
-    once goodall.onboard has been handed answers, so Control-C can say
-    whether anything may have changed.
+    `watch` is what the wait has seen in the Downloads folder.
+    `changes_started` is True once goodall.onboard has been handed answers,
+    so Control-C can say whether anything may have changed.
     """
 
     one_time_code: str
-    downloads: Path
+    watch: pages.DownloadsWatch
     plan_only: bool
     # The command that is waiting, as a person typed it or the menu bar
     # icon ran it: "onboard" or "settings". It only changes what is said.
     command_name: str = "onboard"
-    seen: dict[Path, tuple[int, int]] = field(default_factory=dict)
     changes_started: bool = False
+
+    @property
+    def downloads(self) -> Path:
+        """The Downloads folder the wait looks in."""
+        return self.watch.downloads
 
 
 def run_setup_page_onboarding(
@@ -464,38 +362,21 @@ def ask_on_setup_page(
     happens; the answers file is left where the browser saved it.
     """
     waiting = Waiting(
-        one_time_code=new_one_time_code(),
-        downloads=downloads_folder(),
+        one_time_code=pages.new_one_time_code(),
+        watch=pages.DownloadsWatch(downloads_folder(), ANSWERS_FILE_NAMES, {}),
         plan_only=plan_only,
         command_name=command_name,
     )
-    page_folder = Path(tempfile.mkdtemp(prefix="goodall-setup-page-"))
     try:
-        page = write_setup_page(page_folder, starting, waiting.one_time_code, page_title)
-        earlier_files = note_earlier_answers_files(waiting)
-        open_result = runner.run(Command(["open", str(page)]))
-        show_opening(terminal, page, open_result.problem, earlier_files, waiting)
-        return wait_for_answers(terminal, runner, clock, waiting)
+        with pages.private_page_folder("goodall-setup-page-") as page_folder:
+            page = write_setup_page(page_folder, starting, waiting.one_time_code, page_title)
+            earlier_files = waiting.watch.note_earlier_files()
+            open_problem = pages.open_in_browser(runner, page)
+            show_opening(terminal, page, open_problem, earlier_files, waiting)
+            return wait_for_answers(terminal, runner, clock, waiting)
     except KeyboardInterrupt:
         terminal.show_paragraph(stopped_words(waiting))
         return exit_codes.ERROR
-    finally:
-        shutil.rmtree(page_folder, ignore_errors=True)
-
-
-def note_earlier_answers_files(waiting: Waiting) -> list[Path]:
-    """Mark every answers file already in the Downloads folder as seen, and return them.
-
-    They cannot be from this page, which is not open yet, so they are never
-    read, unless one changes later.
-    """
-    earlier_files = []
-    for candidate in answers_file_candidates(waiting.downloads):
-        signature = file_signature(candidate)
-        if signature is not None:
-            waiting.seen[candidate] = signature
-            earlier_files.append(candidate)
-    return earlier_files
 
 
 def show_opening(
@@ -520,37 +401,33 @@ def show_opening(
             f"Goodall leaves alone the answers files already in {downloads} ({', '.join(names)}): they came from "
             "an earlier setup page."
         )
-    minutes = round(WAIT_LIMIT_SECONDS / 60)
-    terminal.show_paragraph(f"Waiting up to {minutes} minutes. Press Control-C to stop without changing anything.")
+    terminal.show_paragraph(
+        f"Waiting up to {pages.wait_limit_minutes()} minutes. Press Control-C to stop without changing anything."
+    )
 
 
 def wait_for_answers(terminal: Terminal, runner: Runner, clock: Callable[[], datetime], waiting: Waiting) -> int:
     """Look for this page's answers file until one is used, or the wait runs out."""
-    waited_seconds = 0.0
-    next_reminder = REMINDER_SECONDS
-    while waited_seconds < WAIT_LIMIT_SECONDS:
-        for candidate in answers_file_candidates(waiting.downloads):
-            signature = file_signature(candidate)
-            if signature is None or waiting.seen.get(candidate) == signature:
-                continue
-            waiting.seen[candidate] = signature
-            report = try_answers_file(terminal, runner, clock, waiting, candidate)
-            if report is None:
-                continue
-            if report.outcome == "rejected":
-                show_keep_waiting(terminal)
-                continue
-            show_answers_file_left(terminal, candidate)
-            return report_exit_code(report)
-        pause(POLL_SECONDS)
-        waited_seconds += POLL_SECONDS
-        if waited_seconds >= next_reminder and waited_seconds < WAIT_LIMIT_SECONDS:
-            minutes_left = round((WAIT_LIMIT_SECONDS - waited_seconds) / 60)
-            terminal.show_paragraph(
-                f"Still waiting for {ANSWERS_FILE_NAME} in {as_written_for_people(waiting.downloads)} "
-                f"({minutes_left} minutes left). Press Control-C to stop."
-            )
-            next_reminder += REMINDER_SECONDS
+
+    def use_answers_file(candidate: Path) -> int | None:
+        report = try_answers_file(terminal, runner, clock, waiting, candidate)
+        if report is None:
+            return None
+        if report.outcome == "rejected":
+            show_keep_waiting(terminal)
+            return None
+        show_answers_file_left(terminal, candidate)
+        return report_exit_code(report)
+
+    def reminder(minutes_left: int) -> str:
+        return (
+            f"Still waiting for {ANSWERS_FILE_NAME} in {as_written_for_people(waiting.downloads)} "
+            f"({minutes_left} minutes left). Press Control-C to stop."
+        )
+
+    exit_code = pages.wait_for_saved_file(terminal, waiting.watch, use_answers_file, reminder)
+    if exit_code is not None:
+        return exit_code
     terminal.show_failures([wait_ran_out_failure(waiting.downloads, waiting.command_name)])
     return exit_codes.ERROR
 
@@ -640,7 +517,7 @@ def page_not_opened_warning(page: Path, problem: str) -> Failure:
 
 def wait_ran_out_failure(downloads: Path, command_name: str) -> Failure:
     """The failure when no answers file from this page arrived in time."""
-    minutes = round(WAIT_LIMIT_SECONDS / 60)
+    minutes = pages.wait_limit_minutes()
     return Failure(
         kind="setup_page_wait_ran_out",
         what_happened=(

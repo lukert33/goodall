@@ -1,6 +1,7 @@
 // The setup page's portable part: the answers, the checks on them, and the
 // answers file they become. goodall.setup_page copies this file, unchanged,
-// into the setup page it writes, ahead of the page's own script.
+// into the setup page it writes, ahead of the page's own script and after
+// page_toml.js, whose tomlString and tomlMultilineString it uses.
 //
 // Why it is a file of its own: nothing here touches the page (no document,
 // no window), so tests/test_setup_page_script.py can run these same
@@ -362,44 +363,6 @@ function textsToSearch(state) {
     texts.push({ place: "new_eval.repositories", value: state.new_eval.repositories.join(" ") });
   }
   return texts;
-}
-
-// A TOML basic string: in double quotes, with backslashes, quotes and
-// control characters escaped.
-function tomlString(value) {
-  return '"' + escapedForToml(String(value), false) + '"';
-}
-
-// A TOML multi-line basic string, for the construct, whose line breaks are
-// kept as written so the saved file stays readable.
-function tomlMultilineString(value) {
-  return '"""\n' + escapedForToml(String(value), true) + '"""';
-}
-
-function escapedForToml(text, keepLineBreaks) {
-  var escaped = "";
-  for (var index = 0; index < text.length; index++) {
-    var character = text.charAt(index);
-    var code = text.charCodeAt(index);
-    if (character === "\\") {
-      escaped += "\\\\";
-    } else if (character === '"') {
-      escaped += '\\"';
-    } else if (character === "\n" && keepLineBreaks) {
-      escaped += "\n";
-    } else if (character === "\n") {
-      escaped += "\\n";
-    } else if (character === "\t") {
-      escaped += "\\t";
-    } else if (character === "\r") {
-      escaped += "\\r";
-    } else if (code < 0x20 || code === 0x7f) {
-      escaped += "\\u" + ("0000" + code.toString(16)).slice(-4);
-    } else {
-      escaped += character;
-    }
-  }
-  return escaped;
 }
 
 // A TOML key: bare when it can be, quoted otherwise, so the file always
