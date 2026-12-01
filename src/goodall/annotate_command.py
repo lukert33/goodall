@@ -28,6 +28,12 @@ this order:
    how to correct the record: a note is never edited, and a correction is
    a new note (CORRECTING_THE_RECORD).
 
+`goodall annotate --page` opens the note form instead, a page in the
+browser that asks for the text and the moment (goodall.note_form, ADR
+0030). Whatever the form saves goes through `write_note` and
+`check_note_text` here, so a note from the form meets the same checks and
+gets the same commit as one typed in the terminal.
+
 Exit codes: 0 once the note is committed, because from then on it is safe;
 1 when it was not committed; 2 for a mistake in how the command was run,
 including the text and `--at`, so nothing was attempted.
@@ -88,12 +94,16 @@ class NoteResult:
       to write.
     - `facts` are the labeled lines shown under the summary on success.
     - `failures` are the problems that stopped the note being kept.
+    - `written` is True when the note's file was written into the record
+      repo, committed or not: goodall never deletes a record, so a note
+      written but not committed is still there for the person to commit.
     """
 
     exit_code: int
     note: records.Note | None = None
     path: Path | None = None
     committed: bool = False
+    written: bool = False
     facts: list[tuple[str, str]] = field(default_factory=list)
     failures: list[Failure] = field(default_factory=list)
 
@@ -120,15 +130,25 @@ def add_note(terminal: Terminal, runner: Runner, clock: Clock, request: NoteRequ
         if isinstance(moment_or_failure, Failure):
             return stopped(exit_codes.USAGE_ERROR, [moment_or_failure])
         occurred_at = moment_or_failure
+    return write_note(runner, text, occurred_at, now)
+
+
+def write_note(runner: Runner, text: str, occurred_at: datetime, written_at: datetime) -> NoteResult:
+    """Find this account's eval, build the note, check it and commit it: the one way any note is written.
+
+    `goodall annotate` and the note form (goodall.note_form) both end here,
+    with text that has passed `check_note_text` and a moment no later than
+    `written_at`.
+    """
     eval_reading = find_eval_for_this_account()
     if isinstance(eval_reading, list):
         return stopped(exit_codes.ERROR, eval_reading)
     note = records.build_note(
         contributor_id=eval_reading.contributor.id,
         occurred_at=occurred_at,
-        written_at=now,
+        written_at=written_at,
         body=text,
-        work_block_id=work_block_id_at(eval_reading, occurred_at, now),
+        work_block_id=work_block_id_at(eval_reading, occurred_at, written_at),
     )
     return check_and_write(runner, eval_reading, note)
 
@@ -322,7 +342,7 @@ def check_and_write(runner: Runner, eval_for_this_account: EvalForThisAccount, n
         return stopped(exit_codes.ERROR, problems)
     outcome = write_record(runner, eval_for_this_account.local_settings.record_repo.path, note)
     if not outcome.committed:
-        return stopped(exit_codes.ERROR, outcome.failures)
+        return NoteResult(exit_code=exit_codes.ERROR, failures=outcome.failures, written=outcome.written)
 
     contributor = eval_for_this_account.contributor
     facts = [
@@ -337,6 +357,7 @@ def check_and_write(runner: Runner, eval_for_this_account: EvalForThisAccount, n
         note=note,
         path=outcome.path,
         committed=True,
+        written=True,
         facts=facts,
     )
 
@@ -364,6 +385,11 @@ def get_note_text(terminal: Terminal, request: NoteRequest) -> str | Failure:
             return piped_text_not_plain_text_failure()
     if text is None:
         return text_missing_failure()
+    return check_note_text(text)
+
+
+def check_note_text(text: str) -> str | Failure:
+    """`text` when a note may hold it, or why not: it is empty, or longer than MAXIMUM_TEXT_CHARACTERS."""
     if text.strip() == "":
         return text_empty_failure()
     if len(text) > MAXIMUM_TEXT_CHARACTERS:

@@ -7,7 +7,7 @@ exit code, so `main` returns a number instead of calling `sys.exit` itself.
 
 `goodall status` (goodall.status), `goodall icon-state` (goodall.icon_state),
 `goodall doctor` (goodall.doctor),
-`goodall annotate` (goodall.annotate_command),
+`goodall annotate` (goodall.annotate_command, and goodall.note_form for `--page`),
 `goodall start`, `goodall pause` and `goodall stop` (goodall.work_block_commands),
 `goodall fixblock` (goodall.fixblock), `goodall sign-in` (goodall.sign_in), `goodall timeline`
 (goodall.timeline_command), `goodall analyze` (goodall.analyze_command), `goodall export scout`
@@ -48,6 +48,7 @@ from goodall.doctor import run_doctor
 from goodall.fixblock import run_fixblock
 from goodall.hook import run_hook_words
 from goodall.icon_state import run_icon_state
+from goodall.note_form import run_note_form
 from goodall.onboard import run_onboard
 from goodall.runner import RealRunner, Runner
 from goodall.scout_export import run_export_scout
@@ -258,7 +259,8 @@ def build_parser() -> argparse.ArgumentParser:
             '  goodall annotate "The agent proposed Postgres; I agreed after reading its comparison."\n'
             "  pbpaste | goodall annotate              (several lines, copied first)\n"
             "  goodall annotate --file ~/Desktop/note.txt\n"
-            '  goodall annotate --at 14:05 "I stopped the agent deleting a failing test."'
+            '  goodall annotate --at 14:05 "I stopped the agent deleting a failing test."\n'
+            "  goodall annotate --page                 (a note form in your browser, as Add note… opens)"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -283,6 +285,14 @@ def build_parser() -> argparse.ArgumentParser:
         "--json",
         action="store_true",
         help="Print the result as one JSON document on standard output, for agents and scripts.",
+    )
+    annotate.add_argument(
+        "--page",
+        action="store_true",
+        help=(
+            "Write the note on a note form in your browser instead, as the menu bar icon's Add note… does: goodall "
+            "waits for the form's Save note, then records the note (docs/note-form.md). Takes no text."
+        ),
     )
     annotate.set_defaults(command_name="annotate")
 
@@ -544,6 +554,8 @@ def main(
         note_request = NoteRequest(
             text=arguments.text, as_json=arguments.json, text_file=arguments.file, at=arguments.at
         )
+        if arguments.page:
+            return run_note_form(terminal, runner, clock, note_request)
         return run_annotate(terminal, runner, clock, note_request)
 
     if command_name == "export scout":
