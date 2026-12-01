@@ -383,32 +383,21 @@ does not import Inspect. Checked against the `inspect_ai` source
 | `started_at` | `SpanBeginEvent.timestamp` | |
 | `ended_at` | `SpanEndEvent.timestamp` | No `SpanEndEvent` while the work block is running. |
 | `end_state`, `contributor_id`, `machine`, `claude_session_ids`, `telemetry`, `account_mode`, `continues_work_block_id` | `metadata` | Inspect has no field for these. `claude_session_ids` says which transcripts (Inspect samples) the span covers. |
-| **Journal entry** | `InfoEvent` | |
-| `record_type` | `InfoEvent.source` = `"goodall/journal_entry"` | |
-| `written_at` | `InfoEvent.timestamp` | |
-| body | `InfoEvent.data` | |
+| **Note** | `InfoEvent` | |
+| `record_type` | `InfoEvent.source` = `"goodall.note"` | |
+| `occurred_at` | `InfoEvent.timestamp` | |
+| body, `written_at` | `InfoEvent.data` | With the other fields. |
 | `work_block_id` | `span_id` | |
 | `id`, `contributor_id` | `metadata` | |
-| **Intervention** | `ApprovalEvent`, plus `InterruptEvent` when `interrupted` is set, plus `InputEvent` when `question_outcome` is set | |
-| `decision` | `ApprovalEvent.decision` | Same five values. |
-| `contributor_id` | `ApprovalEvent.approver` | |
-| body | `ApprovalEvent.explanation` | |
-| `occurred_at` | `timestamp` of each event | |
-| `interrupted` | `InterruptEvent.interrupted` | Same three values. `InterruptEvent.source` is `"user_cancel"`. |
-| `question_outcome` | `InputEvent.outcome` | Same three values. |
-| `work_block_id` | `span_id` | |
-| `claude_session_id` | the sample the events belong to | Picks which transcript the events are added to. |
-| `id`, `category`, `written_at` | `metadata` | |
 
 A work block fix has no Inspect event of its own: an export applies it
 first, giving the work block's `SpanBeginEvent.name` from
 `effective_workstreams`, and may keep the fix's id in `metadata`.
 
-Gaps an export will have to decide: `ApprovalEvent` requires the tool call
-being approved (`call`) and the model's `message`, which goodall does not
-record (an intervention need not be about a tool call), and `InputEvent`
-requires the input text (`input`, `input_ansi`), for which the body is the
-nearest thing goodall has.
+A note is never an `ApprovalEvent`, even one read from an intervention,
+which has a `decision`: an approval needs the tool call being approved
+(`call`), and a note names none. An intervention's own fields are kept in
+the event's `data` (see "Older shapes" below).
 
 ## Problems and how they are reported
 

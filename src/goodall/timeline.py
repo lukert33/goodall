@@ -3,8 +3,9 @@
 The timeline (GLOSSARY.md, ADR 0019) is one SQLite file in the log
 directory, `timeline/timeline.sqlite3`, readable only by this macOS user
 account. It lists every entry from every source application's copied
-transcripts, from the copies of ActivityWatch's data, and from journal
-entries and interventions. An entry holds only times, numbers and values
+transcripts, from the copies of ActivityWatch's data, and from notes
+(including journal entries and interventions written before notes
+existed). An entry holds only times, numbers and values
 from fixed lists, plus a pointer to its place in a raw record
 (goodall.timeline_entries is that rule).
 
@@ -95,7 +96,7 @@ from goodall.verbatim_copies import FILE_PERMISSIONS, TEMPORARY_SUFFIX, describe
 
 # Raise this whenever the tables or columns below change. A file with
 # another version is built again, so nothing has to be converted.
-SCHEMA_VERSION = "3"
+SCHEMA_VERSION = "4"
 
 # Where the timeline is, inside the log directory.
 TIMELINE_FOLDER_NAME = "timeline"
@@ -134,7 +135,6 @@ CREATE TABLE entries (
     tool TEXT,
     application TEXT,
     category TEXT,
-    intervention_category TEXT,
     outcome TEXT,
     in_subagent INTEGER NOT NULL,
     raw_record_id INTEGER NOT NULL REFERENCES raw_records (id),
@@ -231,9 +231,7 @@ def parse_time(text: str) -> datetime:
     return datetime.fromisoformat(text)
 
 
-def build_timeline(
-    log_directory: Path, record_repo: Path, intervention_categories: tuple[str, ...], now: datetime
-) -> BuildResult:
+def build_timeline(log_directory: Path, record_repo: Path, now: datetime) -> BuildResult:
     """Build the eval's timeline again from its raw records, and replace the file with the new one.
 
     Never raises, whatever goes wrong: it becomes one of the result's
@@ -241,7 +239,7 @@ def build_timeline(
     """
     result = BuildResult(timeline_file_in(log_directory))
     try:
-        gather_and_write(result, log_directory, record_repo, intervention_categories, now)
+        gather_and_write(result, log_directory, record_repo, now)
     except Exception as error:
         # Catching every error is deliberate, and this is the one place the
         # timeline does it. The timeline is built once a work block has
@@ -258,13 +256,7 @@ def build_timeline(
     return result
 
 
-def gather_and_write(
-    result: BuildResult,
-    log_directory: Path,
-    record_repo: Path,
-    intervention_categories: tuple[str, ...],
-    now: datetime,
-) -> None:
+def gather_and_write(result: BuildResult, log_directory: Path, record_repo: Path, now: datetime) -> None:
     """Read every raw record, check every entry against the column rule, and write the new file; fill in `result`.
 
     What it expects to go wrong (a file that cannot be read, an entry off
@@ -274,7 +266,7 @@ def gather_and_write(
     gathered = SourceEntries()
     gathered.add(timeline_claude.entries_from_transcripts(log_directory))
     gathered.add(timeline_activitywatch.entries_from_activitywatch_copies(log_directory))
-    gathered.add(timeline_records.entries_from_records(record_repo, intervention_categories))
+    gathered.add(timeline_records.entries_from_records(record_repo))
     result.problems.extend(gathered.problems)
     work_blocks = timeline_records.ended_work_blocks(record_repo, log_directory, result.problems)
 
@@ -282,7 +274,7 @@ def gather_and_write(
     columns_off_their_lists: set[str] = set()
     refused_count = 0
     for entry in sorted(gathered.entries, key=time_order):
-        problems = entry_problems(entry, intervention_categories)
+        problems = entry_problems(entry)
         if problems:
             refused_count += 1
             columns_off_their_lists.update(problems)
@@ -434,8 +426,8 @@ def insert_everything(
             ended_at = entry.started_at + timedelta(seconds=entry.duration_seconds)
         connection.execute(
             "INSERT INTO entries (started_at, ended_at, duration_seconds, source, source_application, actor, kind, "
-            "line_type, label_rule, tool, application, category, intervention_category, outcome, in_subagent, "
-            "raw_record_id, position, content_block) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "line_type, label_rule, tool, application, category, outcome, in_subagent, "
+            "raw_record_id, position, content_block) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 format_time(entry.started_at),
                 format_time(ended_at),
@@ -449,7 +441,6 @@ def insert_everything(
                 entry.tool,
                 entry.application,
                 entry.category,
-                entry.intervention_category,
                 entry.outcome,
                 1 if entry.in_subagent else 0,
                 raw_record_number(entry.raw_record),
@@ -525,7 +516,7 @@ def read_entries_overlapping(timeline_file: Path, started_at: datetime, ended_at
     try:
         rows = connection.execute(
             "SELECT started_at, duration_seconds, source, kind, actor, kept_in, path, position, source_application, "
-            "line_type, label_rule, tool, application, category, intervention_category, outcome, in_subagent, "
+            "line_type, label_rule, tool, application, category, outcome, in_subagent, "
             "content_block FROM entries JOIN raw_records ON raw_records.id = entries.raw_record_id "
             "WHERE started_at < ? AND ended_at >= ? ORDER BY started_at, entries.id",
             (format_time(ended_at + timedelta(seconds=1)), format_time(started_at)),
@@ -549,10 +540,9 @@ def read_entries_overlapping(timeline_file: Path, started_at: datetime, ended_at
                 tool=row[11],
                 application=row[12],
                 category=row[13],
-                intervention_category=row[14],
-                outcome=row[15],
-                in_subagent=row[16] == 1,
-                content_block=row[17],
+                outcome=row[14],
+                in_subagent=row[15] == 1,
+                content_block=row[16],
             )
         )
     return entries

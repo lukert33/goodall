@@ -1,10 +1,10 @@
-# The timeline: rules version 2, schema version 3
+# The timeline: rules version 3, schema version 4
 
 The timeline is a derived record, one for each eval, that lists in time order
 what happened: what the person did in each application, what they asked an
-agent, which tools the agent used and how they ended, and the journal entries
-and interventions written (`GLOSSARY.md`, ADR 0019). This page says what it
-holds, the rules that decide that, and how to read it.
+agent, which tools the agent used and how they ended, and the notes written
+(`GLOSSARY.md`, ADR 0019, ADR 0029). This page says what it holds, the rules
+that decide that, and how to read it.
 
 It is one SQLite file in the log directory, `timeline/timeline.sqlite3`,
 readable only by the macOS user account the eval runs in. Nothing is stored
@@ -52,7 +52,12 @@ at its time of day, with who did it, what it was and where it came from.
 What it prints is only what the timeline holds, so no private text is printed.
 To read the text of an entry, open the file its pointer names: for a
 transcript, the line with that number; for a copy of ActivityWatch's events,
-the event at that place in the file's list, counting from 0.
+the event at that place in the file's list, counting from 0; for a note, the
+whole file.
+
+Below the entries it says how to correct the record: a note is never edited,
+and to correct the record you add a new note with `goodall annotate`
+(ADR 0029).
 
 Any program that reads SQLite can read the file too. For example, to count
 the whole eval's entries by who did them and what they were:
@@ -157,14 +162,13 @@ fails, names the address, and leaves the last good timeline in place.
 | `source` | `claude`, `activitywatch` or `record_repo` |
 | `source_application` | `claude_desktop_code_tab`, `claude_code_terminal`, `claude_code_sdk` or `other_source_application`; empty when the record does not say |
 | `actor` | `human`, `ai` or `harness`; empty when no rule could say |
-| `kind` | A human action's kind (`docs/human-action-categories.md`), or `tool_call`, `tool_result`, `message_text`, `thinking`, `entry`, `unfamiliar_entry`, `journal_entry`, `intervention` |
+| `kind` | A human action's kind (`docs/human-action-categories.md`), or `tool_call`, `tool_result`, `message_text`, `thinking`, `entry`, `unfamiliar_entry`, `note` |
 | `line_type` | For a transcript line, its type as Claude Code writes it (`user`, `assistant`, `system` and so on) |
 | `label_rule` | For a transcript line, the name of the rule that gave its actor label (`docs/actor-label-rules.md`) |
 | `tool` | A tool goodall lists, `mcp_tool` or `other_tool` |
 | `application` | An application goodall lists, or `other_application` |
 | `category` | A human action's provisional category (`docs/human-action-categories.md`) |
-| `intervention_category` | One of the eval config's intervention categories, or `other_category` |
-| `outcome` | `ok` or `error` for a tool result; the person's decision for an intervention (`approve`, `modify`, `reject`, `escalate`, `terminate`) |
+| `outcome` | `ok` or `error` for a tool result |
 | `in_subagent` | 1 for a line of a subagent's transcript, otherwise 0 |
 | `raw_record_id`, `position` | The pointer: the raw record, and the place in it. A transcript line's number, counting from 1; an event's place in its file's list, counting from 0; empty for a record that is one file |
 | `content_block` | For an entry made from one content block of a transcript line (a `tool_call`, `tool_result`, `message_text` or `thinking`, or a human action a rule read from one tool result, such as a `tool_call_rejection`), the block's place in the line's `message.content` list, counting from 0 as Claude Code numbered it. Empty for anything else: a human action read from the line as a whole (a prompt, a marker, a permission decision), a whole line, a line whose content is text, an ActivityWatch event, a record in the record repo |
@@ -226,10 +230,17 @@ Read from `activitywatch/` in the log directory (`docs/activitywatch-rules.md`,
 
 ### The record repo (`src/goodall/timeline_records.py`)
 
-1. A journal entry is one `journal_entry`, by `human`, when it was written.
-2. An intervention is one `intervention`, by `human`, when it happened, with
-   its category and the person's decision.
-3. A work block is not an entry. Each ended one is a row of `work_blocks`,
+Notes are read from `notes/`, and from `journal/` and `interventions/`,
+which hold journal entries and interventions written before notes replaced
+them (ADR 0029). Goodall reads each of those as a note and never rewrites it
+(ADR 0028).
+
+1. A note is one `note`, by `human`, at the moment it is about
+   (`occurred_at`), not when it was written. A journal entry is a note about
+   the moment it was written, and an intervention a note about the moment it
+   happened. Nothing else about it is in the entry: not its text, and not an
+   intervention's category or decision, which stay in its file.
+2. A work block is not an entry. Each ended one is a row of `work_blocks`,
    including one whose record is still waiting in the log directory. A work
    block still running is not in the timeline. Neither is a deleted work
    block (`goodall delete`): its record no longer says when it ran, so it is

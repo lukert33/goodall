@@ -1,21 +1,23 @@
 """Timeline entries from what a person wrote on purpose, and the work blocks the timeline is read by.
 
-Reads the record repo: journal entries, interventions and work block
-records (docs/record-schemas.md). It also reads the ended work blocks'
-records still waiting in the log directory, so a work block whose record
-has not reached the record repo yet is in the timeline all the same.
+Reads the record repo: notes and work block records
+(docs/record-schemas.md). It also reads the ended work blocks' records
+still waiting in the log directory, so a work block whose record has not
+reached the record repo yet is in the timeline all the same.
 
 Who calls it: goodall.timeline, when it builds the timeline. The rules
 below are numbered in docs/timeline.md; change both together and raise
 TIMELINE_RULES_VERSION (goodall.timeline_entries).
 
-1. A journal entry is one entry, of kind `journal_entry`, at the moment it
-   was written. Its actor is `human`: `goodall journal` refuses to run
-   inside an agent.
-2. An intervention is one entry, of kind `intervention`, at the moment it
-   happened (not when it was written down). It keeps its category, when
-   the eval config lists it, and the person's decision as its outcome.
-3. A work block is not an entry. Each ended one is kept beside the
+1. A note is one entry, of kind `note`, at the moment it is about
+   (`occurred_at`), not when it was written. Its actor is `human`:
+   `goodall annotate` refuses to run inside an agent. A journal entry or
+   an intervention written before notes existed is read as a note
+   (records.parse_note, ADR 0029), so it is a `note` entry too: a journal
+   entry at the moment it was written, an intervention at the moment it
+   happened. Nothing else about it, such as an intervention's category or
+   decision, is in the entry.
+2. A work block is not an entry. Each ended one is kept beside the
    entries, with when it ran and how it ended, so that a reader can ask
    for the entries of one work block. A work block still running is not
    in the timeline, and neither is a deleted work block (`goodall delete`,
@@ -32,9 +34,7 @@ from goodall import records, work_blocks
 from goodall.timeline_entries import (
     IN_LOG_DIRECTORY,
     IN_RECORD_REPO,
-    KIND_INTERVENTION,
-    KIND_JOURNAL_ENTRY,
-    OTHER_INTERVENTION_CATEGORY,
+    KIND_NOTE,
     SOURCE_RECORD_REPO,
     RawRecordPointer,
     SourceEntries,
@@ -80,44 +80,23 @@ def read_record_files[RecordType](
     return found
 
 
-def entries_from_records(record_repo: Path, intervention_categories: tuple[str, ...]) -> SourceEntries:
-    """An entry for every journal entry and every intervention in the record repo (rules 1 and 2)."""
+def entries_from_records(record_repo: Path) -> SourceEntries:
+    """An entry for every note in the record repo, including those written before notes existed (rule 1)."""
     gathered = SourceEntries()
-    journal_entries = read_record_files(
-        record_repo, records.JOURNAL_FOLDER, "*.md", records.parse_journal_entry, gathered.problems
-    )
-    for journal_entry, raw_record in journal_entries:
-        gathered.entries.append(
-            TimelineEntry(
-                started_at=journal_entry.written_at,
-                duration_seconds=None,
-                source=SOURCE_RECORD_REPO,
-                kind=KIND_JOURNAL_ENTRY,
-                actor="human",
-                raw_record=raw_record,
-                position=None,
+    for folder_name in records.NOTE_FOLDERS:
+        notes = read_record_files(record_repo, folder_name, "*.md", records.parse_note, gathered.problems)
+        for note, raw_record in notes:
+            gathered.entries.append(
+                TimelineEntry(
+                    started_at=note.occurred_at,
+                    duration_seconds=None,
+                    source=SOURCE_RECORD_REPO,
+                    kind=KIND_NOTE,
+                    actor="human",
+                    raw_record=raw_record,
+                    position=None,
+                )
             )
-        )
-    interventions = read_record_files(
-        record_repo, records.INTERVENTIONS_FOLDER, "*.md", records.parse_intervention, gathered.problems
-    )
-    for intervention, raw_record in interventions:
-        category = intervention.category
-        if category not in intervention_categories:
-            category = OTHER_INTERVENTION_CATEGORY
-        gathered.entries.append(
-            TimelineEntry(
-                started_at=intervention.occurred_at,
-                duration_seconds=None,
-                source=SOURCE_RECORD_REPO,
-                kind=KIND_INTERVENTION,
-                actor="human",
-                raw_record=raw_record,
-                position=None,
-                intervention_category=category,
-                outcome=intervention.decision,
-            )
-        )
     return gathered
 
 

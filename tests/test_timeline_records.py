@@ -1,4 +1,4 @@
-"""Unit tests for goodall.timeline_records: entries from journal entries and interventions, and the work blocks."""
+"""Unit tests for goodall.timeline_records: entries from notes, and the work blocks."""
 
 import dataclasses
 from datetime import UTC, datetime, timedelta
@@ -39,55 +39,78 @@ def ended_work_block(started_at: datetime, minutes: int, end_state: str = "clean
     return dataclasses.replace(running, ended_at=started_at + timedelta(minutes=minutes), end_state=end_state)
 
 
-def test_a_journal_entry_is_an_entry_at_the_moment_it_was_written_with_none_of_its_words(record_repo: Path) -> None:
-    path = write_record(record_repo, records.build_journal_entry("ada-lovelace", NINE, "SYNTHETIC decided."))
+def test_a_note_is_an_entry_at_the_moment_it_is_about_with_none_of_its_words(record_repo: Path) -> None:
+    note = records.build_note("ada-lovelace", NINE, NINE + timedelta(hours=3), "SYNTHETIC decided.")
+    path = write_record(record_repo, note)
 
-    gathered = timeline_records.entries_from_records(record_repo, ("infrastructure",))
+    gathered = timeline_records.entries_from_records(record_repo)
 
     [entry] = gathered.entries
-    assert (entry.started_at, entry.kind, entry.actor, entry.source) == (NINE, "journal_entry", "human", "record_repo")
+    assert (entry.started_at, entry.kind, entry.actor, entry.source) == (NINE, "note", "human", "record_repo")
     assert (entry.raw_record.kept_in, str(entry.raw_record.path), entry.position) == ("record_repo", path, None)
+    assert entry.outcome is None
     assert "SYNTHETIC" not in repr(entry)
 
 
-def test_an_intervention_is_an_entry_at_the_moment_it_happened_with_its_category_and_decision(
+OLDER_JOURNAL_ENTRY = """+++
+schema_version = 2
+record_type = "journal_entry"
+id = "20261116T090000Z-ada-lovelace-7f3a9c2e"
+contributor_id = "ada-lovelace"
+written_at = 2026-11-16T09:00:00Z
++++
+
+SYNTHETIC chose Postgres.
+"""
+
+OLDER_INTERVENTION = """+++
+schema_version = 2
+record_type = "intervention"
+id = "20261116T090100Z-ada-lovelace-1c2d3e4f"
+contributor_id = "ada-lovelace"
+occurred_at = 2026-11-16T09:01:00Z
+written_at = 2026-11-16T12:00:00Z
+category = "infrastructure"
+decision = "reject"
++++
+
+SYNTHETIC stopped it.
+"""
+
+
+def test_journal_entries_and_interventions_written_before_notes_are_note_entries_at_their_moments(
     record_repo: Path,
 ) -> None:
-    listed = records.build_intervention(
-        "ada-lovelace", NINE, NINE + timedelta(hours=3), "infrastructure", "reject", "SYNTHETIC stopped it."
-    )
-    unlisted = records.build_intervention(
-        "ada-lovelace",
-        NINE + timedelta(minutes=1),
-        NINE + timedelta(hours=3),
-        "a-category-another-eval-lists",
-        "modify",
-        "x",
-    )
-    write_record(record_repo, listed)
-    write_record(record_repo, unlisted)
+    (record_repo / "journal").mkdir()
+    (record_repo / "journal" / "20261116T090000Z-ada-lovelace-7f3a9c2e.md").write_text(OLDER_JOURNAL_ENTRY)
+    (record_repo / "interventions").mkdir()
+    (record_repo / "interventions" / "20261116T090100Z-ada-lovelace-1c2d3e4f.md").write_text(OLDER_INTERVENTION)
 
-    gathered = timeline_records.entries_from_records(record_repo, ("infrastructure",))
+    gathered = timeline_records.entries_from_records(record_repo)
 
-    assert [
-        (entry.started_at, entry.kind, entry.intervention_category, entry.outcome) for entry in gathered.entries
-    ] == [
-        (NINE, "intervention", "infrastructure", "reject"),
-        (NINE + timedelta(minutes=1), "intervention", "other_category", "modify"),
+    assert gathered.problems == []
+    assert [(entry.started_at, entry.kind, entry.actor, entry.outcome) for entry in gathered.entries] == [
+        (NINE, "note", "human", None),
+        (NINE + timedelta(minutes=1), "note", "human", None),
     ]
+    assert [str(entry.raw_record.path) for entry in gathered.entries] == [
+        "journal/20261116T090000Z-ada-lovelace-7f3a9c2e.md",
+        "interventions/20261116T090100Z-ada-lovelace-1c2d3e4f.md",
+    ]
+    assert "SYNTHETIC" not in repr(gathered.entries)
 
 
 def test_a_record_that_cannot_be_read_is_a_problem_naming_the_file_and_the_others_are_still_read(
     record_repo: Path,
 ) -> None:
-    write_record(record_repo, records.build_journal_entry("ada-lovelace", NINE, "A note."))
-    (record_repo / "journal" / "20261116T100000Z-ada-lovelace-00000000.md").write_text("SYNTHETIC not a record")
+    write_record(record_repo, records.build_note("ada-lovelace", NINE, NINE, "A note."))
+    (record_repo / "notes" / "20261116T100000Z-ada-lovelace-00000000.md").write_text("SYNTHETIC not a record")
 
-    gathered = timeline_records.entries_from_records(record_repo, ())
+    gathered = timeline_records.entries_from_records(record_repo)
 
     assert len(gathered.entries) == 1
     assert gathered.problems == [
-        "The record journal/20261116T100000Z-ada-lovelace-00000000.md in the record repo could not be read."
+        "The record notes/20261116T100000Z-ada-lovelace-00000000.md in the record repo could not be read."
     ]
 
 
@@ -116,7 +139,7 @@ def test_ended_work_blocks_come_from_the_record_repo_and_from_those_still_waitin
 def test_with_an_empty_record_repo_there_is_nothing_and_no_problem(record_repo: Path, log_directory: Path) -> None:
     problems: list[str] = []
 
-    assert timeline_records.entries_from_records(record_repo, ()).entries == []
+    assert timeline_records.entries_from_records(record_repo).entries == []
     assert timeline_records.ended_work_blocks(record_repo, log_directory, problems) == []
     assert problems == []
 

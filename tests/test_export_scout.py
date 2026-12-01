@@ -1,7 +1,8 @@
 """Outside-in tests for `goodall export scout`, driven through `cli.main`.
 
 Each test builds a pretend eval inside tmp_path: local settings, a record
-repo holding work block records, journal entries and interventions, and a
+repo holding work block records, notes and an intervention written before
+notes replaced interventions, and a
 log directory whose `transcripts/` folder holds hand-written Claude Code
 transcripts (synthetic: a real transcript holds a person's private prompts
 and is never copied into a test). It then runs `goodall export scout` the way
@@ -222,8 +223,8 @@ class PretendEval:
     log_directory: Path
     research_block: str
     engineering_block: str
-    intervention_in_session: str
-    intervention_outside_work_blocks: str
+    note_from_an_intervention: str
+    note_outside_work_blocks: str
 
     @property
     def default_database(self) -> Path:
@@ -273,38 +274,52 @@ def pretend_eval(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> PretendEval
     write_record(record_repo, engineering_block)
     write_record(
         record_repo,
-        records.build_journal_entry(
-            "ada-lovelace", moment(10, 0), "Chose the example design; I decided.", research_block.id, "0000000c"
+        records.build_note(
+            "ada-lovelace",
+            moment(10, 0),
+            moment(10, 0),
+            "Chose the example design; I decided.",
+            research_block.id,
+            "0000000c",
         ),
     )
     write_record(
         record_repo,
-        records.build_journal_entry(
-            "ada-lovelace", moment(14, 30), "Wrote the example release notes myself.", engineering_block.id, "0000000d"
+        records.build_note(
+            "ada-lovelace",
+            moment(14, 30),
+            moment(14, 30),
+            "Wrote the example release notes myself.",
+            engineering_block.id,
+            "0000000d",
         ),
     )
-    intervention_in_session = records.build_intervention(
-        "ada-lovelace",
-        occurred_at=moment(9, 32, 30),
-        written_at=moment(9, 40),
-        category="agent-limitation",
-        decision="modify",
-        body="It tried to delete the example; I told it to keep it.",
-        work_block_id=research_block.id,
-        claude_session_id=WORKING_SESSION,
-        suffix="0000000e",
+    # Written by `goodall intervene` before notes replaced interventions (ADR 0029).
+    note_from_an_intervention = "20261116T093230Z-ada-lovelace-0000000e"
+    (record_repo / "interventions").mkdir()
+    (record_repo / "interventions" / f"{note_from_an_intervention}.md").write_text(
+        "+++\n"
+        "schema_version = 2\n"
+        'record_type = "intervention"\n'
+        f'id = "{note_from_an_intervention}"\n'
+        'contributor_id = "ada-lovelace"\n'
+        "occurred_at = 2026-11-16T09:32:30Z\n"
+        "written_at = 2026-11-16T09:40:00Z\n"
+        f'work_block_id = "{research_block.id}"\n'
+        f'claude_session_id = "{WORKING_SESSION}"\n'
+        'category = "agent-limitation"\n'
+        'decision = "modify"\n'
+        "+++\n\n"
+        "It tried to delete the example; I told it to keep it.\n"
     )
-    intervention_outside_work_blocks = records.build_intervention(
+    note_outside_work_blocks = records.build_note(
         "ada-lovelace",
         occurred_at=moment(18, 0),
         written_at=moment(18, 5),
-        category="infrastructure",
-        decision="escalate",
         body="Fixed the example build machine by hand.",
         suffix="0000000f",
     )
-    write_record(record_repo, intervention_in_session)
-    write_record(record_repo, intervention_outside_work_blocks)
+    write_record(record_repo, note_outside_work_blocks)
 
     transcripts = log_directory / "transcripts" / PROJECT_FOLDER
     write_jsonl(transcripts / f"{WORKING_SESSION}.jsonl", working_session_entries())
@@ -323,8 +338,8 @@ def pretend_eval(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> PretendEval
         log_directory=log_directory,
         research_block=research_block.id,
         engineering_block=engineering_block.id,
-        intervention_in_session=intervention_in_session.id,
-        intervention_outside_work_blocks=intervention_outside_work_blocks.id,
+        note_from_an_intervention=note_from_an_intervention,
+        note_outside_work_blocks=note_outside_work_blocks.id,
     )
 
 
@@ -396,7 +411,7 @@ def test_export_makes_a_database_scout_can_filter_by_work_block(pretend_eval: Pr
 
 
 @needs_scout
-def test_export_can_be_filtered_by_actor_label_and_intervention_category(pretend_eval: PretendEval) -> None:
+def test_export_can_be_filtered_by_actor_label_and_by_notes(pretend_eval: PretendEval) -> None:
     run_goodall(["export", "scout"])
     from inspect_scout import columns
 
@@ -407,14 +422,16 @@ def test_export_can_be_filtered_by_actor_label_and_intervention_category(pretend
     assert working.metadata["goodall_actor_label_rules_version"] == ACTOR_LABEL_RULES_VERSION
     assert working.metadata["goodall_human_action_rules_version"] == HUMAN_ACTION_RULES_VERSION
 
-    agent_limitation = read_transcripts(
-        pretend_eval.default_database, columns.goodall_intervention_categories.like('%"agent-limitation"%')
+    with_two_notes = read_transcripts(pretend_eval.default_database, columns.goodall_notes == 2)
+    assert list(with_two_notes) == [work_block_transcript_id(pretend_eval.research_block)]
+    with_notes = read_transcripts(pretend_eval.default_database, columns.goodall_notes > 0)
+    assert sorted(with_notes) == sorted(
+        [
+            work_block_transcript_id(pretend_eval.research_block),
+            work_block_transcript_id(pretend_eval.engineering_block),
+            "goodall-outside-work-blocks",
+        ]
     )
-    assert sorted(agent_limitation) == sorted([WORKING_SESSION, work_block_transcript_id(pretend_eval.research_block)])
-    infrastructure = read_transcripts(
-        pretend_eval.default_database, columns.goodall_intervention_categories.like('%"infrastructure"%')
-    )
-    assert list(infrastructure) == ["goodall-outside-work-blocks"]
 
 
 @needs_scout
@@ -443,7 +460,7 @@ def test_approvals_and_rejections_become_approval_events_with_the_tool_call(pret
 
 
 @needs_scout
-def test_journal_entries_and_interventions_become_info_events_not_approvals(pretend_eval: PretendEval) -> None:
+def test_notes_become_info_events_at_their_moment_not_approvals(pretend_eval: PretendEval) -> None:
     run_goodall(["export", "scout"])
 
     transcripts = read_transcripts(pretend_eval.default_database)
@@ -452,20 +469,21 @@ def test_journal_entries_and_interventions_become_info_events_not_approvals(pret
     sources = []
     for info in events_of_type(research, "info"):
         sources.append(info.source)
-    # In time order: the block started at 09:30, the intervention happened at
-    # 09:32 and the journal entry was written at 10:00.
-    assert sources == ["goodall.work_block", "goodall.intervention", "goodall.journal_entry"]
+    # In time order: the block started at 09:30, the intervention read as a
+    # note happened at 09:32 and the other note is about 10:00.
+    assert sources == ["goodall.work_block", "goodall.note", "goodall.note"]
     assert research.metadata["goodall_workstream"] == "research"
+    from_an_intervention = events_of_type(research, "info")[1]
+    assert from_an_intervention.data["id"] == pretend_eval.note_from_an_intervention
+    assert from_an_intervention.data["kept_fields"]["category"] == "agent-limitation"
+    assert from_an_intervention.data["kept_fields"]["decision"] == "modify"
+    assert from_an_intervention.metadata["goodall_upgraded_from"] == "intervention"
+    assert from_an_intervention.metadata["goodall_actor_label"] == "human"
 
+    # A note is tied to a moment, not to an agent session (ADR 0029).
     working = transcripts[WORKING_SESSION]
-    interventions = []
     for info in events_of_type(working, "info"):
-        if info.source == "goodall.intervention":
-            interventions.append(info.data)
-    assert len(interventions) == 1
-    assert interventions[0]["id"] == pretend_eval.intervention_in_session
-    assert interventions[0]["category"] == "agent-limitation"
-    assert interventions[0]["decision"] == "modify"
+        assert info.source != "goodall.note"
 
 
 @needs_scout
@@ -539,7 +557,7 @@ def test_export_json_has_a_stable_shape(pretend_eval: PretendEval, tmp_path: Pat
     assert document["exported"] is True
     assert document["database"] == str(database)
     assert document["transcripts"] == {"claude_code": 1, "work_blocks": 2, "outside_work_blocks": 1}
-    assert document["records"] == {"work_blocks": 2, "journal_entries": 2, "interventions": 2}
+    assert document["records"] == {"work_blocks": 2, "notes": 4}
     assert document["events_added"]["approval"] == 2
     assert document["rules_versions"] == {
         "actor_labels": ACTOR_LABEL_RULES_VERSION,

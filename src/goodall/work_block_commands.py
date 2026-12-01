@@ -930,7 +930,6 @@ def build_timeline(eval_reading: EvalForThisAccount, now: datetime) -> timeline.
     return timeline.build_timeline(
         eval_reading.local_settings.log_directory.path,
         eval_reading.local_settings.record_repo.path,
-        tuple(eval_reading.eval_config.intervention_categories),
         now,
     )
 

@@ -1,4 +1,4 @@
-# The Scout export, version 2
+# The Scout export, version 3
 
 `goodall export scout` builds an Inspect Scout transcript database of one
 eval. It is derived data (ADR 0003): every run deletes the last database
@@ -8,6 +8,8 @@ The mapping below is `EXPORT_RULES_VERSION` in
 Version 2 renamed the metadata keys that name other records to end in `_id`
 or `_ids` (`goodall_work_block` became `goodall_work_block_id`), matching the
 record files, and so did the fields of the records copied into `data`.
+Version 3 exports notes (ADR 0029) in place of journal entries and
+interventions, which are read as notes, and drops the intervention metadata.
 
 It needs the optional `scout` extra (inspect-ai and inspect-scout, see
 DEPENDENCIES.md). Without it the command says how to install it, and nothing
@@ -26,8 +28,8 @@ writes inside `transcripts/` or `superseded-transcripts/`. Open it with
 | Transcript | `source_type` | `transcript_id` | Holds |
 |---|---|---|---|
 | One per Claude session (or per part, when /clear split it) | `claude_code` | Scout's own | What Scout's `claude_code` importer made of `<log directory>/transcripts`, plus goodall's events and metadata below |
-| One per work block | `goodall` | `goodall-work-block-<id>` | The work block, its journal entries and its interventions, as info events; no messages |
-| Records outside work blocks | `goodall` | `goodall-outside-work-blocks` | Journal entries and interventions with no recorded work block, and prompts the prompt gate refused in Claude sessions Scout made no transcript of; only when there are any |
+| One per work block | `goodall` | `goodall-work-block-<id>` | The work block and its notes, as info events; no messages |
+| Records outside work blocks | `goodall` | `goodall-outside-work-blocks` | Notes with no recorded work block, and prompts the prompt gate refused in Claude sessions Scout made no transcript of; only when there are any |
 
 ## Events goodall adds
 
@@ -42,8 +44,15 @@ metadata, and an id that stays the same from one export to the next.
 | Interruption | `InterruptEvent`, source `user_cancel` | Inspect has no value for a person pressing Escape; `user_cancel` is the nearest. |
 | Every other human action, including `blocked_prompt` (refused by the prompt gate) | `InfoEvent`, source `goodall.human_action` | `data` holds the action's fields, as in human-action-rules.md. |
 | Work block | `InfoEvent`, source `goodall.work_block` | At its start; `data.effective_workstream` applies any work block fix. Label `harness`. |
-| Journal entry | `InfoEvent`, source `goodall.journal_entry` | At the time written. Label `human`. |
-| Intervention | `InfoEvent`, source `goodall.intervention` | At the time it happened; also added to the Claude session it names. Not an approval event: it names no tool call. Label `human`. |
+| Note | `InfoEvent`, source `goodall.note` | At `occurred_at`, the moment it is about. `data` holds the note's fields and its text. Not tied to a Claude session, and not an approval event: it names no tool call. Label `human`. |
+
+A journal entry or an intervention written before notes existed is exported
+as a note (`docs/record-schemas.md`, "Older shapes"): a journal entry at the
+moment it was written, an intervention at the moment it happened.
+`goodall_upgraded_from` in the event's metadata says which it was, and is
+empty for a note written as one. An intervention's `category`, `decision`,
+`interrupted`, `question_outcome` and `claude_session_id` are in
+`data.kept_fields`, as they were written.
 
 Scout's own events carry no actor label: the importer does not keep which
 transcript line each came from.
@@ -53,7 +62,7 @@ transcript line each came from.
 Each key is a column Scout can filter on, for example
 `columns.goodall_work_block_id == "<id>"`. Lists are stored as JSON text, so
 filter them with `like`, for example
-`columns.goodall_intervention_categories.like('%"agent-limitation"%')`.
+`columns.goodall_work_block_ids.like('%"<id>"%')`.
 
 | Key | On | Value |
 |---|---|---|
@@ -63,10 +72,10 @@ filter them with `like`, for example
 | `goodall_work_block_id`, `goodall_work_block_ids` | all | The one work block, or empty when there are none or several; and the list of all |
 | `goodall_workstream`, `goodall_workstreams` | all | The same, for effective workstreams |
 | `goodall_contributor_id`, `goodall_contributor_ids` | all | The same, for contributors |
-| `goodall_interventions`, `goodall_intervention_categories`, `goodall_intervention_decisions` | all | How many interventions, and their categories and decisions |
 | `goodall_human_entries`, `goodall_ai_entries`, `goodall_harness_entries`, `goodall_unlabeled_entries` | Claude sessions | Entries of the session's own transcript by actor label (actor-label-rules.md) |
 | `goodall_human_actions`, `goodall_human_actions_by_kind`, `goodall_refused_prompts`, `goodall_unfamiliar_entries` | Claude sessions | Human actions from the session and its subagents |
-| `goodall_started_at`, `goodall_ended_at`, `goodall_end_state`, `goodall_claude_session_ids`, `goodall_journal_entries` | work blocks | From the work block record |
+| `goodall_started_at`, `goodall_ended_at`, `goodall_end_state`, `goodall_claude_session_ids` | work blocks | From the work block record |
+| `goodall_notes` | `goodall` transcripts | How many notes the transcript holds |
 | `goodall_actor_label_rules_version`, `goodall_human_action_rules_version`, `goodall_export_rules_version` | all | The rules that made the values |
 
 ## Not exported yet

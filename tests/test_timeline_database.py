@@ -112,7 +112,7 @@ def test_a_build_that_fails_leaves_the_last_good_timeline_and_nothing_half_writt
 
     monkeypatch.setattr(timeline, "insert_everything", fail)
 
-    build = timeline.build_timeline(log_directory, record_repo, (), NINE)
+    build = timeline.build_timeline(log_directory, record_repo, NINE)
 
     assert not build.built
     assert build.problems == ["The timeline could not be written: database or disk is full."]
@@ -133,7 +133,7 @@ def test_an_entry_that_breaks_the_column_rule_is_left_out_and_the_build_says_whi
 
     monkeypatch.setattr(timeline_claude, "entries_from_transcripts", entries_with_a_fault)
 
-    build = timeline.build_timeline(log_directory, record_repo, (), NINE)
+    build = timeline.build_timeline(log_directory, record_repo, NINE)
 
     assert build.built
     assert build.entry_count == 1
@@ -167,7 +167,7 @@ def test_an_error_nobody_expected_while_building_names_its_kind_never_its_messag
 
     monkeypatch.setattr(timeline_claude, "entries_from_transcripts", raise_unexpected)
 
-    build = timeline.build_timeline(log_directory, record_repo, (), NINE)
+    build = timeline.build_timeline(log_directory, record_repo, NINE)
 
     assert not build.built
     assert build.problems == ["Goodall met an error it did not expect while building it (KeyError)."]
@@ -175,9 +175,9 @@ def test_an_error_nobody_expected_while_building_names_its_kind_never_its_messag
     assert [path.name for path in timeline_file.parent.iterdir()] == ["timeline.sqlite3"]
 
 
-def journal_entry(started_at: datetime) -> TimelineEntry:
-    journal = RawRecordPointer("record_repo", PurePosixPath("journal/one.md"))
-    return TimelineEntry(started_at, None, "record_repo", "journal_entry", "human", journal, None)
+def note(started_at: datetime) -> TimelineEntry:
+    notes = RawRecordPointer("record_repo", PurePosixPath("notes/one.md"))
+    return TimelineEntry(started_at, None, "record_repo", "note", "human", notes, None)
 
 
 def test_the_file_itself_refuses_two_entries_with_one_event_address_even_where_parts_of_it_are_empty(
@@ -187,7 +187,7 @@ def test_the_file_itself_refuses_two_entries_with_one_event_address_even_where_p
     clashing_pairs = [
         (prompt(NINE, 2), prompt(NINE + timedelta(seconds=1), 2)),
         (tool_call, dataclasses.replace(tool_call, tool="Bash")),
-        (journal_entry(NINE), journal_entry(NINE + timedelta(seconds=1))),
+        (note(NINE), note(NINE + timedelta(seconds=1))),
     ]
     for first, second in clashing_pairs:
         with pytest.raises(sqlite3.IntegrityError):
@@ -219,7 +219,7 @@ def test_a_build_that_would_give_two_entries_one_event_address_writes_nothing_an
 
     monkeypatch.setattr(timeline_claude, "entries_from_transcripts", entries_that_clash)
 
-    build = timeline.build_timeline(log_directory, record_repo, (), NINE)
+    build = timeline.build_timeline(log_directory, record_repo, NINE)
 
     assert not build.built
     assert build.problems == [

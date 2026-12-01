@@ -42,8 +42,9 @@ what belongs to the work block, and how goodall can tell:
   `goodall stop`.
 - In the record repo: the work block's record is replaced by a deleted work
   block (goodall.records), and its work block fixes are removed in the
-  same commit (goodall.record_repo). Journal entries and interventions that
-  name it are the person's own writing, not captured data, and are left.
+  same commit (goodall.record_repo). Notes that name it (and journal
+  entries and interventions written before notes existed) are the person's
+  own writing, not captured data, and are left.
   So is the record of a work block that names this one in
   `continues_work_block_id`: records are never rewritten, and the deleted work
   block keeps the id, so that pointer still names a file. The deleted work
@@ -459,23 +460,17 @@ def fix_files_of(record_repo: Path, work_block_id: str) -> list[Path]:
     return fix_files
 
 
-def entries_naming(record_repo: Path, work_block_id: str) -> int:
-    """How many journal entries and interventions in the record repo name this work block."""
+def notes_naming(record_repo: Path, work_block_id: str) -> int:
+    """How many notes in the record repo name this work block, counting journal entries and interventions too."""
     count = 0
-    for entry_file in sorted((record_repo / records.JOURNAL_FOLDER).glob("*.md")):
-        try:
-            entry = records.parse_journal_entry(entry_file.read_text(encoding="utf-8")).record
-        except (OSError, UnicodeDecodeError):
-            continue
-        if entry is not None and entry.work_block_id == work_block_id:
-            count += 1
-    for intervention_file in sorted((record_repo / records.INTERVENTIONS_FOLDER).glob("*.md")):
-        try:
-            intervention = records.parse_intervention(intervention_file.read_text(encoding="utf-8")).record
-        except (OSError, UnicodeDecodeError):
-            continue
-        if intervention is not None and intervention.work_block_id == work_block_id:
-            count += 1
+    for folder_name in records.NOTE_FOLDERS:
+        for note_file in sorted((record_repo / folder_name).glob("*.md")):
+            try:
+                note = records.parse_note(note_file.read_text(encoding="utf-8")).record
+            except (OSError, UnicodeDecodeError):
+                continue
+            if note is not None and note.work_block_id == work_block_id:
+                count += 1
     return count
 
 
@@ -500,9 +495,9 @@ def what_is_left_in_place(plan: DeletionPlan, record_repo: Path, log_directory: 
             left.append(shared_copies_left_failure(app_family))
     if (log_directory / ACTIVITYWATCH_COPIES_FOLDER_NAME).exists():
         left.append(activitywatch_left_failure())
-    entry_count = entries_naming(record_repo, plan.work_block.id)
-    if entry_count > 0:
-        left.append(entries_left_failure(entry_count))
+    note_count = notes_naming(record_repo, plan.work_block.id)
+    if note_count > 0:
+        left.append(notes_left_failure(note_count))
     if plan.agent_sessions:
         left.append(exports_elsewhere_failure())
     return left
@@ -562,13 +557,20 @@ def activitywatch_left_failure() -> Failure:
     )
 
 
-def entries_left_failure(entry_count: int) -> Failure:
-    """Said when journal entries or interventions name the work block: they are the person's writing, and stay."""
+def notes_left_failure(note_count: int) -> Failure:
+    """Said when notes name the work block: they are the person's own writing, and stay.
+
+    Journal entries and interventions written before notes existed are
+    counted with them, since goodall reads them as notes.
+    """
     return Failure(
-        kind="entries_left",
-        what_happened=f"{entry_count} journal entry or intervention file(s) in the record repo name this work block.",
+        kind="notes_left",
+        what_happened=f"{note_count} note file(s) in the record repo name this work block.",
         why="They are what you wrote on purpose, not what goodall captured, so goodall leaves them as they are.",
-        what_to_do_next="If you want one gone, delete its file from the record repo yourself and commit.",
+        what_to_do_next=(
+            "A note is never edited: to correct the record, add a new note with goodall annotate. If you want a "
+            "note gone, delete its file from the record repo yourself and commit."
+        ),
     )
 
 

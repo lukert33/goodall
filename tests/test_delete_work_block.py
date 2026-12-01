@@ -483,19 +483,33 @@ def test_a_work_block_whose_record_is_still_waiting_gets_its_deleted_record_in_t
     assert git(eval_account.record_repo, "status", "--porcelain") == ""
 
 
-def test_fixes_go_with_the_record_and_journal_entries_and_activitywatch_copies_stay_and_are_named(
+def test_fixes_go_with_the_record_and_notes_and_activitywatch_copies_stay_and_are_named(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     eval_account = make_eval_account(tmp_path)
     work_block_id = record_a_morning_work_block(eval_account, monkeypatch)
     fix = run_goodall(eval_account, monkeypatch, ["fixblock", work_block_id, "--workstream", "research"], MORNING_END)
     assert fix.exit_code == 0, fix.everything_printed
-    entry = records.build_journal_entry("ada-lovelace", MORNING_END, "Chose Postgres.", work_block_id=work_block_id)
-    entry_file = eval_account.record_repo / records.relative_path_for(entry)
-    entry_file.parent.mkdir()
-    entry_file.write_text(records.render_record(entry))
+    note = records.build_note("ada-lovelace", MORNING_END, MORNING_END, "Chose Postgres.", work_block_id=work_block_id)
+    note_file = eval_account.record_repo / records.relative_path_for(note)
+    note_file.parent.mkdir()
+    note_file.write_text(records.render_record(note))
+    # Written by `goodall journal` before notes replaced journal entries (ADR 0029): a note all the same.
+    journal_entry_file = eval_account.record_repo / "journal" / "20261116T103000Z-ada-lovelace-7f3a9c2e.md"
+    journal_entry_file.parent.mkdir()
+    journal_entry_file.write_text(
+        "+++\n"
+        "schema_version = 2\n"
+        'record_type = "journal_entry"\n'
+        'id = "20261116T103000Z-ada-lovelace-7f3a9c2e"\n'
+        'contributor_id = "ada-lovelace"\n'
+        "written_at = 2026-11-16T10:30:00Z\n"
+        f'work_block_id = "{work_block_id}"\n'
+        "+++\n\n"
+        "Chose SQLite after all.\n"
+    )
     git(eval_account.record_repo, "add", ".")
-    git(eval_account.record_repo, "commit", "--quiet", "-m", "Add a journal entry")
+    git(eval_account.record_repo, "commit", "--quiet", "-m", "Add two notes")
     activitywatch_copy = eval_account.log_directory / "activitywatch" / "20261116T103000.000000Z" / "buckets.json"
     activitywatch_copy.parent.mkdir(parents=True)
     activitywatch_copy.write_text("{}\n")
@@ -508,10 +522,14 @@ def test_fixes_go_with_the_record_and_journal_entries_and_activitywatch_copies_s
     document = json.loads(delete.standard_output)
     assert {"kind": "work_block_fixes", "files": 1, "rebuild_command": None} in document["kinds"]
     assert list((eval_account.record_repo / "work-block-fixes").glob("*.json")) == []
-    assert entry_file.exists()
+    assert note_file.exists()
+    assert journal_entry_file.exists()
     assert activitywatch_copy.exists()
     left_kinds = [left["kind"] for left in document["left_in_place"]]
-    assert "entries_left" in left_kinds
+    assert "notes_left" in left_kinds
+    [notes_left] = [left for left in document["left_in_place"] if left["kind"] == "notes_left"]
+    assert notes_left["what_happened"].startswith("2 note file(s)")
+    assert "goodall annotate" in notes_left["what_to_do_next"]
     assert "activitywatch_copies_left" in left_kinds
     assert git(eval_account.record_repo, "status", "--porcelain") == ""
 

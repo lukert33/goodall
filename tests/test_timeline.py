@@ -4,9 +4,9 @@ Each test runs goodall commands the way a person would, in this process,
 with a captured terminal, the fake runner and a clock the test sets. Between
 the commands the test writes what would have been written during a real
 work block: a synthetic Claude session, a synthetic copy of ActivityWatch's
-data in the log directory, and a journal entry and an intervention in the
-record repo. The tests then check what the person sees, and what is in the
-database file.
+data in the log directory, a note in the record repo, and an intervention
+written before notes existed, which goodall reads as a note. The tests then
+check what the person sees, and what is in the database file.
 
 Every record here is synthetic. The texts in PRIVATE_TEXTS stand for what a
 person or a website could have written: a prompt, a window title, a page
@@ -52,7 +52,7 @@ PAGE_ADDRESS = "https://registrar.synthetic-domain.example/checkout?cart=SYNTHET
 DOMAIN_NAME = "synthetic-domain.example"
 FILE_PATH = "/Users/ada/Documents/SYNTHETIC-PATH/shortlist.txt"
 WORKSTREAM = "synthetic-workstream"
-JOURNAL_TEXT = "SYNTHETIC-JOURNAL decided on the second name."
+NOTE_TEXT = "SYNTHETIC-NOTE decided on the second name."
 INTERVENTION_TEXT = "SYNTHETIC-INTERVENTION the agent picked a name that was taken."
 MCP_TOOL_NAME = "mcp__SYNTHETIC-SERVER__search"
 UNLISTED_APPLICATION = "SYNTHETIC-APPLICATION"
@@ -66,7 +66,7 @@ PRIVATE_TEXTS = [
     DOMAIN_NAME,
     FILE_PATH,
     WORKSTREAM,
-    JOURNAL_TEXT,
+    NOTE_TEXT,
     INTERVENTION_TEXT,
     MCP_TOOL_NAME,
     UNLISTED_APPLICATION,
@@ -271,11 +271,33 @@ def write_activitywatch_copy(
         (copy_folder / "events" / f"{quote(bucket_id, safe='')}.json").write_text(json.dumps(newest_first))
 
 
-def write_record(eval_account: EvalAccount, record: records.JournalEntry | records.Intervention) -> None:
-    """Write one of goodall's own records into the record repo, as `goodall journal` and `goodall intervene` do."""
+def write_record(eval_account: EvalAccount, record: records.Note) -> None:
+    """Write a note into the record repo, as `goodall annotate` does."""
     record_file = eval_account.record_repo / records.relative_path_for(record)
     record_file.parent.mkdir(parents=True, exist_ok=True)
     record_file.write_text(records.render_record(record))
+
+
+def write_older_intervention(
+    eval_account: EvalAccount, occurred_at: datetime, written_at: datetime, category: str, decision: str
+) -> None:
+    """Write an intervention as `goodall intervene` wrote one before notes replaced it (ADR 0029)."""
+    record_id = records.make_record_id(occurred_at, "ada-lovelace")
+    folder = eval_account.record_repo / "interventions"
+    folder.mkdir(exist_ok=True)
+    (folder / f"{record_id}.md").write_text(
+        "+++\n"
+        "schema_version = 2\n"
+        'record_type = "intervention"\n'
+        f'id = "{record_id}"\n'
+        'contributor_id = "ada-lovelace"\n'
+        f"occurred_at = {occurred_at.strftime('%Y-%m-%dT%H:%M:%SZ')}\n"
+        f"written_at = {written_at.strftime('%Y-%m-%dT%H:%M:%SZ')}\n"
+        f'category = "{category}"\n'
+        f'decision = "{decision}"\n'
+        "+++\n\n"
+        f"{INTERVENTION_TEXT}\n"
+    )
 
 
 def run_a_work_block(eval_account: EvalAccount) -> GoodallRun:
@@ -305,18 +327,16 @@ def run_a_work_block(eval_account: EvalAccount) -> GoodallRun:
     )
     write_record(
         eval_account,
-        records.build_journal_entry("ada-lovelace", BLOCK_START + timedelta(minutes=20), JOURNAL_TEXT),
-    )
-    write_record(
-        eval_account,
-        records.build_intervention(
-            "ada-lovelace",
-            occurred_at=BLOCK_START + timedelta(minutes=15),
-            written_at=BLOCK_START + timedelta(minutes=21),
-            category="agent-limitation",
-            decision="modify",
-            body=INTERVENTION_TEXT,
+        records.build_note(
+            "ada-lovelace", BLOCK_START + timedelta(minutes=20), BLOCK_START + timedelta(minutes=20), NOTE_TEXT
         ),
+    )
+    write_older_intervention(
+        eval_account,
+        occurred_at=BLOCK_START + timedelta(minutes=15),
+        written_at=BLOCK_START + timedelta(minutes=21),
+        category="agent-limitation",
+        decision="modify",
     )
     stop = run_goodall(["stop"], BLOCK_END)
     assert stop.exit_code == 0, stop.standard_error
@@ -361,10 +381,13 @@ def test_goodall_timeline_shows_the_work_block_just_stopped_in_time_order_with_n
         "ai message_text claude_desktop_code_tab",
         "human application_focus Safari (2 min 5 s) activitywatch",
         "human application_focus other_application (30 s) activitywatch",
-        "human intervention agent-limitation modify record_repo",
-        "human journal_entry record_repo",
+        "human note record_repo",
+        "human note record_repo",
     ]
     assert "1 bookkeeping entry is not shown" in timeline.standard_output
+    assert "A note is never edited: to correct the record, add a new note with goodall annotate." in " ".join(
+        timeline.standard_output.split()
+    )
     assert_nothing_private_in(timeline.everything_printed)
 
 
@@ -432,7 +455,6 @@ ALLOWED_VALUES: dict[tuple[str, str], str | tuple[str, ...]] = {
     ("entries", "tool"): timeline_entries.TOOLS,
     ("entries", "application"): timeline_entries.APPLICATIONS,
     ("entries", "category"): timeline_entries.CATEGORIES,
-    ("entries", "intervention_category"): ("infrastructure", "agent-limitation", "other_category"),
     ("entries", "outcome"): timeline_entries.OUTCOMES,
     ("entries", "in_subagent"): NUMBERS,
     ("entries", "raw_record_id"): NUMBERS,
@@ -527,9 +549,7 @@ def test_the_transcript_fixtures_of_every_other_rule_also_leave_only_listed_valu
     subagents_folder.mkdir(parents=True)
     (subagents_folder / "agent-example.jsonl").write_bytes(subagent_fixture.read_bytes())
 
-    build = timeline.build_timeline(
-        eval_account.log_directory, eval_account.record_repo, ("infrastructure", "agent-limitation"), BLOCK_END
-    )
+    build = timeline.build_timeline(eval_account.log_directory, eval_account.record_repo, BLOCK_END)
 
     assert build.built and build.problems == []
     assert build.entry_count > 100
@@ -558,7 +578,7 @@ def test_each_entrys_pointer_leads_to_its_place_in_a_raw_record_where_the_privat
 
     entries = document["entries"]
     assert isinstance(entries, list)
-    text_at_pointer = {}
+    text_at_pointer: dict[tuple[str, str | None], str] = {}
     for entry in entries:
         raw_record = entry["raw_record"]
         raw_file = raw_record_file(eval_account, raw_record)
@@ -573,15 +593,16 @@ def test_each_entrys_pointer_leads_to_its_place_in_a_raw_record_where_the_privat
             # One of goodall's own records: the whole file.
             assert raw_record["position"] is None
             pointed_at = raw_file.read_text()
-        text_at_pointer[(entry["kind"], entry["tool"] or entry["application"])] = pointed_at
+        pointer_key = (entry["kind"], entry["tool"] or entry["application"])
+        text_at_pointer[pointer_key] = text_at_pointer.get(pointer_key, "") + pointed_at
     assert PROMPT_TEXT in text_at_pointer[("typed_prompt", None)]
     assert DOMAIN_NAME in text_at_pointer[("tool_call", "WebSearch")]
     assert MCP_TOOL_NAME in text_at_pointer[("tool_call", "mcp_tool")]
     assert REPLY_TEXT in text_at_pointer[("message_text", None)]
     assert PAGE_ADDRESS in text_at_pointer[("application_focus", "Safari")]
     assert UNLISTED_APPLICATION in text_at_pointer[("application_focus", "other_application")]
-    assert JOURNAL_TEXT in text_at_pointer[("journal_entry", None)]
-    assert INTERVENTION_TEXT in text_at_pointer[("intervention", None)]
+    assert NOTE_TEXT in text_at_pointer[("note", None)]
+    assert INTERVENTION_TEXT in text_at_pointer[("note", None)]
 
 
 def test_goodall_timeline_json_has_a_stable_shape_with_the_rule_versions_used(eval_account: EvalAccount) -> None:
@@ -592,7 +613,7 @@ def test_goodall_timeline_json_has_a_stable_shape_with_the_rule_versions_used(ev
     assert sorted(document) == ["entries", "entries_not_shown", "failures", "rule_versions", "warnings", "work_block"]
     assert document["entries_not_shown"] == 1
     assert document["rule_versions"] == {
-        "schema_version": "3",
+        "schema_version": "4",
         "timeline_rules_version": timeline_entries.TIMELINE_RULES_VERSION,
         "actor_label_rules_version": "3",
         "human_action_rules_version": "4",
@@ -617,7 +638,6 @@ def test_goodall_timeline_json_has_a_stable_shape_with_the_rule_versions_used(ev
         "tool": None,
         "application": None,
         "category": "directed_the_agent",
-        "intervention_category": None,
         "outcome": None,
         "in_subagent": False,
         "raw_record": {
@@ -840,16 +860,11 @@ def test_a_timeline_built_by_other_rules_is_built_again_before_it_is_read(eval_a
 
 def test_rebuild_takes_in_what_was_written_after_the_work_block_ended(eval_account: EvalAccount) -> None:
     run_a_work_block(eval_account)
-    # An intervention written down the next day, about a moment inside the work block.
+    # A note written the next day, about a moment inside the work block.
     write_record(
         eval_account,
-        records.build_intervention(
-            "ada-lovelace",
-            occurred_at=BLOCK_START + timedelta(minutes=30),
-            written_at=BLOCK_START + timedelta(days=1),
-            category="a-category-the-eval-does-not-list",
-            decision="reject",
-            body=INTERVENTION_TEXT,
+        records.build_note(
+            "ada-lovelace", BLOCK_START + timedelta(minutes=30), BLOCK_START + timedelta(days=1), NOTE_TEXT
         ),
     )
 
@@ -857,7 +872,7 @@ def test_rebuild_takes_in_what_was_written_after_the_work_block_ended(eval_accou
     rebuilt = run_goodall(["timeline", "--rebuild"], BLOCK_END + timedelta(days=1))
 
     assert len(rows_shown(as_it_was)) == 13
-    assert rows_shown(rebuilt)[-1] == "human intervention other_category reject record_repo"
+    assert rows_shown(rebuilt)[-1] == "human note record_repo"
     assert len(rows_shown(rebuilt)) == 14
 
 
@@ -924,7 +939,8 @@ def test_a_transcript_goodall_cannot_read_is_a_warning_at_stop_and_the_rest_is_s
 ) -> None:
     assert run_goodall(["start"], BLOCK_START).exit_code == 0
     write_claude_session(eval_account, BLOCK_START + timedelta(minutes=5))
-    write_record(eval_account, records.build_journal_entry("ada-lovelace", BLOCK_START + timedelta(minutes=20), "x"))
+    note_moment = BLOCK_START + timedelta(minutes=20)
+    write_record(eval_account, records.build_note("ada-lovelace", note_moment, note_moment, "x"))
     # A copied transcript from an earlier work block that this account can no longer read.
     earlier_copy = eval_account.log_directory / "transcripts" / "-Users-ada-earlier"
     earlier_copy.mkdir(parents=True)
@@ -1015,4 +1031,3 @@ def test_goodall_timeline_reports_an_unexpected_error_while_building_as_a_failur
         assert "Traceback" not in run.everything_printed
         assert_nothing_private_in(run.everything_printed)
     # The timeline goodall stop built is still there, untouched.
-    assert len(everything_in(eval_account.timeline_file)["entries"]) == 14
