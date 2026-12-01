@@ -173,6 +173,13 @@ account:
   `~/.config/goodall/first-sign-in-done`, and no later sign-in repeats a
   setup step. When setup fails, nothing is noted and the next sign-in tries
   again.
+- **In the eval account, at every later sign-in**, if the eval includes
+  ActivityWatch and its port or identifier is still missing from local
+  settings (it was not installed yet at the first sign-in, or did not
+  answer in time), goodall gives it its port and records them, as
+  onboarding does. Only that part of setup runs again, never the rest:
+  the staged answers may be older than the account's own files. A warning
+  there never stops the sign-in, and the next sign-in tries again.
 - **In the eval account, every time**, it starts a work block on your main
   workstream, as a background start, with a notification saying recording
   started because you signed in. If a work block is already active it

@@ -173,7 +173,9 @@ sets the account up by itself (administrator-install.md, section 3).
       Tick items 7 to 13, and 18 if the eval includes ActivityWatch, of the
       administrator install's hand test. If setup failed, or the log has a
       warning about ActivityWatch (not installed, or no answer in 15
-      seconds), the log says what to do; stop there.
+      seconds), the log says what to do; stop there. Once the cause is
+      fixed, signing out and in again retries ActivityWatch's part of setup,
+      and only that part.
 - [ ] Choose **Stop recording** from the menu bar icon. This first work
       block holds only setup. The binoculars' lenses go empty.
 - [ ] Open Terminal. `command -v goodall` should print

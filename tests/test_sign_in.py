@@ -269,6 +269,95 @@ def test_a_first_sign_in_for_an_eval_with_activitywatch_gives_it_its_own_port_an
     assert "WARN" not in run.screen
 
 
+def include_activitywatch_in_staged_answers() -> None:
+    """Make the staged eval one that includes ActivityWatch, as the administrator install would have staged it."""
+    staged_answers = system_places.staged_answers_file()
+    staged_answers.write_text(
+        staged_answers.read_text().replace(
+            'workstreams = ["engineering", "research"]\n',
+            'workstreams = ["engineering", "research"]\nactivitywatch = true\n',
+        )
+    )
+
+
+def test_a_later_sign_in_gives_activitywatch_its_port_when_the_first_sign_in_could_not(mac: Mac) -> None:
+    # ActivityWatch was not installed yet at the first sign-in: setup finished with a warning
+    # and left the port and identifier out. The person installs it; the next sign-in finishes the job.
+    include_activitywatch_in_staged_answers()
+    activitywatch_folder = mac.home / "Library" / "Application Support" / "activitywatch"
+    activitywatch = SimulatedActivityWatch(
+        port=5600, answering=False, data_folder=activitywatch_folder, installed=False
+    )
+    mac.sign_in_as(EVAL_ACCOUNT_NAME)
+    first = run_goodall(mac, ["sign-in"], activitywatch)
+    assert first.exit_code == exit_codes.SUCCESS, first.screen
+    before = read_local_settings()
+    assert isinstance(before, LocalSettings), before
+    assert before.activitywatch_device_id is None
+    mac.now = MONDAY_MORNING + timedelta(hours=1)
+    run_goodall(mac, ["stop", "--background", "sign-out"], activitywatch)
+    activitywatch.installed = True
+    mac.now = MONDAY_MORNING + timedelta(days=1)
+
+    second = run_goodall(mac, ["sign-in"], activitywatch)
+
+    assert second.exit_code == exit_codes.SUCCESS, second.screen
+    settings = read_local_settings()
+    assert isinstance(settings, LocalSettings), settings
+    assert settings.activitywatch_port == 5610
+    assert settings.activitywatch_device_id == DEVICE_ID
+    assert activitywatch.port == 5610
+    assert mac.marker_file().exists()
+    assert second.notifications() == [["Recording started", "On research, because you signed in."]]
+    log = " ".join(mac.sign_in_log.read_text().split())
+    assert "ActivityWatch" in log
+
+
+def test_a_later_sign_in_that_still_cannot_set_up_activitywatch_starts_recording_and_tries_again_next_time(
+    mac: Mac,
+) -> None:
+    include_activitywatch_in_staged_answers()
+    activitywatch_folder = mac.home / "Library" / "Application Support" / "activitywatch"
+    activitywatch = SimulatedActivityWatch(
+        port=5600, answering=False, data_folder=activitywatch_folder, installed=False
+    )
+    mac.sign_in_as(EVAL_ACCOUNT_NAME)
+    run_goodall(mac, ["sign-in"], activitywatch)
+    mac.now = MONDAY_MORNING + timedelta(hours=1)
+    run_goodall(mac, ["stop", "--background", "sign-out"], activitywatch)
+    mac.now = MONDAY_MORNING + timedelta(days=1)
+
+    second = run_goodall(mac, ["sign-in"], activitywatch)
+
+    assert second.exit_code == exit_codes.SUCCESS, second.screen
+    assert mac.marker_file().exists()
+    assert "tries again the next time you sign in" in " ".join(second.screen.split())
+    settings = read_local_settings()
+    assert isinstance(settings, LocalSettings), settings
+    assert settings.activitywatch_device_id is None
+
+
+def test_a_later_sign_in_with_activitywatch_already_set_up_changes_nothing(mac: Mac) -> None:
+    include_activitywatch_in_staged_answers()
+    activitywatch_folder = mac.home / "Library" / "Application Support" / "activitywatch"
+    activitywatch = SimulatedActivityWatch(port=5600, answering=False, data_folder=activitywatch_folder)
+    mac.sign_in_as(EVAL_ACCOUNT_NAME)
+    run_goodall(mac, ["sign-in"], activitywatch)
+    mac.now = MONDAY_MORNING + timedelta(hours=1)
+    run_goodall(mac, ["stop", "--background", "sign-out"], activitywatch)
+    settings_file = Path(os.environ["GOODALL_CONFIG_DIR"]) / "local-settings.toml"
+    before = snapshot(activitywatch_folder)
+    settings_before = settings_file.read_bytes()
+    mac.now = MONDAY_MORNING + timedelta(days=1)
+
+    second = run_goodall(mac, ["sign-in"], activitywatch)
+
+    assert second.exit_code == exit_codes.SUCCESS, second.screen
+    assert settings_file.read_bytes() == settings_before
+    assert snapshot(activitywatch_folder) == before
+    assert "Setting up this macOS user account" not in second.screen
+
+
 def test_the_first_sign_in_says_what_it_does_at_each_step_and_shows_it_to_the_person(mac: Mac) -> None:
     mac.sign_in_as(EVAL_ACCOUNT_NAME)
 

@@ -25,7 +25,12 @@ What it does, in order:
    beside local settings), so a later sign-in repeats no setup step. If
    setup fails, nothing is noted, and the next sign-in tries again; running
    it again repeats nothing already done.
-3. In the eval account, every time: start a work block on the main
+3. In the eval account, at every later sign-in: if the eval includes
+   ActivityWatch and local settings still lack its port or identifier
+   (ActivityWatch was not installed yet at the first, say), give it its
+   port and record them, as onboarding does (`finish_activitywatch_setup`).
+   Only that part runs again. A warning there never stops the sign-in.
+4. In the eval account, every time: start a work block on the main
    workstream as a background start (`goodall start --background
    sign-in`), which shows a notification. When one is already active,
    nothing starts and no notification is shown. Nothing starts when local
@@ -63,7 +68,8 @@ from pathlib import Path
 from typing import TextIO, cast
 
 from goodall import administrator_install, exit_codes, notifications, system_places
-from goodall.answers_file import read_answers_file
+from goodall.answers_file import Answers, read_answers_file
+from goodall.eval_config import activitywatch_is_used, read_eval_config
 from goodall.local_settings import (
     MIXED_ACCOUNT_MODE,
     RelativeConfigDirectoryError,
@@ -71,7 +77,7 @@ from goodall.local_settings import (
     read_local_settings,
     relative_config_directory_failure,
 )
-from goodall.onboard import onboard_from_answers
+from goodall.onboard import activitywatch_report, onboard_from_answers
 from goodall.runner import Command, Runner
 from goodall.terminal import Failure, Terminal
 from goodall.work_block_commands import Clock, describe_moment, run_start
@@ -135,6 +141,7 @@ def sign_in_to_eval_account(terminal: Terminal, runner: Runner, clock: Clock, ac
             return setup_exit_code
     else:
         terminal.show_paragraph("First sign-in setup finished at an earlier sign-in, so no setup step runs again.")
+        finish_activitywatch_setup(terminal, runner, clock)
 
     exit_code = start_recording(terminal, runner, clock)
     if first_sign_in:
@@ -149,20 +156,10 @@ def first_sign_in_setup(terminal: Terminal, runner: Runner, clock: Clock, done_f
         f"First sign-in: goodall sets up this account from the answers file staged at {staged_file}. Each change "
         "is listed below before it is made."
     )
-    protection_problem = administrator_install.describe_protection(staged_file)
-    if protection_problem is not None:
-        terminal.show_failure(staged_answers_unprotected_failure(staged_file, protection_problem))
-        return exit_codes.ERROR
-    reading = read_answers_file(staged_file)
-    if isinstance(reading, list):
-        terminal.show_failures(reading)
+    answers = read_staged_answers(terminal)
+    if answers is None:
         terminal.show_paragraph(setup_not_finished_sentence())
         return exit_codes.ERROR
-    answers = reading
-    if answers.goodall_program is None:
-        # launchd's PATH has no goodall on it, and the hooks must run the
-        # goodall this account cannot change (goodall.system_places).
-        answers = dataclasses.replace(answers, goodall_program=str(system_places.installed_goodall()))
     exit_code = onboard_from_answers(terminal, runner, clock, answers)
     if exit_code != exit_codes.SUCCESS:
         terminal.show_paragraph(setup_not_finished_sentence())
@@ -173,6 +170,64 @@ def first_sign_in_setup(terminal: Terminal, runner: Runner, clock: Clock, done_f
         "recording and shows a notification saying so."
     )
     return exit_codes.SUCCESS
+
+
+def read_staged_answers(terminal: Terminal) -> Answers | None:
+    """The staged answers file, read and checked; None, after saying why, if it is not root's alone or is wrong."""
+    staged_file = system_places.staged_answers_file()
+    protection_problem = administrator_install.describe_protection(staged_file)
+    if protection_problem is not None:
+        terminal.show_failure(staged_answers_unprotected_failure(staged_file, protection_problem))
+        return None
+    reading = read_answers_file(staged_file)
+    if isinstance(reading, list):
+        terminal.show_failures(reading)
+        return None
+    answers = reading
+    if answers.goodall_program is None:
+        # launchd's PATH has no goodall on it, and the hooks must run the
+        # goodall this account cannot change (goodall.system_places).
+        answers = dataclasses.replace(answers, goodall_program=str(system_places.installed_goodall()))
+    return answers
+
+
+def finish_activitywatch_setup(terminal: Terminal, runner: Runner, clock: Clock) -> None:
+    """At a later sign-in, give ActivityWatch its own port and record its identifier, if setup has not yet.
+
+    First sign-in setup counts as done even when ActivityWatch's part ended
+    in a warning, typically because ActivityWatch was not installed yet or
+    did not answer in time, so that nothing else in setup is repeated. This
+    retries that one part at every sign-in until local settings hold both
+    `activitywatch_port` and `activitywatch_device_id` (the owner's
+    decision, 2026-12-01). It never stops the sign-in: what is still wrong
+    is a warning, and recording starts regardless. Nothing is done for an
+    eval without ActivityWatch, or in mixed account mode, where it is not
+    used (goodall.eval_config.activitywatch_is_used).
+    """
+    settings = read_local_settings()
+    if isinstance(settings, list):
+        # start_recording reads them next and shows what is wrong.
+        return
+    if settings.activitywatch_port is not None and settings.activitywatch_device_id is not None:
+        return
+    eval_config = read_eval_config(settings.record_repo.path, settings.settings_file)
+    if isinstance(eval_config, list):
+        return
+    if not activitywatch_is_used(settings, eval_config):
+        return
+    terminal.show_paragraph(
+        "ActivityWatch was not set up at an earlier sign-in, so goodall tries again: it gives ActivityWatch a "
+        "port of its own and records its identifier. Each change is listed below before it is made."
+    )
+    answers = read_staged_answers(terminal)
+    if answers is not None:
+        activitywatch_report(terminal, runner, clock, answers, settings)
+    after = read_local_settings()
+    if isinstance(after, list) or after.activitywatch_device_id is None:
+        terminal.show_paragraph(
+            "ActivityWatch is still not set up. Do what the message above says; goodall tries again the next time "
+            "you sign in. Recording starts regardless."
+        )
 
 
 def setup_not_finished_sentence() -> str:
