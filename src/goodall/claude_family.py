@@ -86,7 +86,14 @@ from datetime import datetime
 from pathlib import Path
 
 from goodall import records
-from goodall.source_applications import AgentSession, AppFamily, FoundAgentSessions, is_inside_work_block
+from goodall.source_applications import (
+    AgentSession,
+    AppFamily,
+    FoundAgentSessions,
+    file_has_record_inside,
+    time_under_key,
+    zoned_time,
+)
 from goodall.verbatim_copies import (
     FILE_PERMISSIONS,
     SYNC_FOLDER_NAME,
@@ -367,46 +374,14 @@ def has_record_inside(agent_session: AgentSession, started_at: datetime, ended_a
         if subagent_file.suffix == ".jsonl":
             record_files.append(subagent_file)
     for record_file in record_files:
-        if file_has_record_inside(agent_session.folder / record_file, started_at, ended_at):
+        if file_has_record_inside(agent_session.folder / record_file, started_at, ended_at, record_time):
             return True
     return False
 
 
-def file_has_record_inside(transcript: Path, started_at: datetime, ended_at: datetime) -> bool:
-    """True when one transcript file has a record whose time is inside the work block.
-
-    A file that is missing, is not a regular file, or was last changed
-    before the work block began is not opened (see the module docstring).
-    The file is read as bytes, a line at a time, because a transcript may
-    hold bytes that are not valid text.
-    """
-    transcript_status = status_or_none(transcript)
-    if transcript_status is None or not stat.S_ISREG(transcript_status.st_mode):
-        return False
-    if transcript_status.st_mtime < started_at.timestamp():
-        return False
-    # O_NOFOLLOW refuses a symbolic link put in the file's place since the
-    # check above; O_NONBLOCK keeps a named pipe put there from waiting.
-    descriptor = os.open(transcript, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-    with os.fdopen(descriptor, "rb") as lines:
-        for line in lines:
-            moment = record_time(line)
-            if moment is not None and is_inside_work_block(moment, started_at, ended_at):
-                return True
-    return False
-
-
 def record_time(line: bytes) -> datetime | None:
-    """The time one transcript record carries, from its top-level `timestamp`; None when it carries none.
-
-    None, too, for a line that is not a JSON object, or whose `timestamp`
-    is not a time with a zone: goodall guesses no zone for a record.
-    """
-    try:
-        record = json.loads(line)
-    except ValueError:
-        return None
-    return time_in_record(record)
+    """The time one transcript record carries, from its top-level `timestamp`; None when it carries none."""
+    return time_under_key(line, "timestamp")
 
 
 def time_in_record(record: object) -> datetime | None:
@@ -416,18 +391,7 @@ def time_in_record(record: object) -> datetime | None:
     that decides whether an agent session is copied and the time an entry
     is listed at are read by one rule.
     """
-    if not isinstance(record, dict):
-        return None
-    timestamp = record.get("timestamp")
-    if not isinstance(timestamp, str):
-        return None
-    try:
-        moment = datetime.fromisoformat(timestamp)
-    except ValueError:
-        return None
-    if moment.tzinfo is None:
-        return None
-    return moment
+    return zoned_time(record, "timestamp")
 
 
 def copy_agent_session(agent_session: AgentSession, log_directory: Path, now: datetime) -> Copying:
