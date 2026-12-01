@@ -33,10 +33,18 @@ What it writes, in this order (each is one `PlannedChange`):
    whatever else is there.
 9. The Antigravity hooks, goodall's entry in Antigravity's hooks file
    (`~/.gemini/config/hooks.json`), beside every other entry there.
+10. For an eval that includes ActivityWatch, in dedicated account mode
+    only: a port of its own in ActivityWatch's two settings files, then its
+    port and identifier in local settings, found by asking it, and opening
+    it first if nothing answers (goodall.activitywatch_setup, ADR 0016).
 
 Local settings come late and the hooks last on purpose: until local
 settings exist, goodall does not treat the account as set up, and once the
 hooks are in, an eval account refuses prompts until a work block starts.
+ActivityWatch comes after everything else because it is the one step that
+can only warn: when ActivityWatch is not installed or does not answer in
+time, onboarding still succeeds, with a warning that says what to do, and
+the rest of the account is already set up.
 
 How confirmation works without a question: the terminal never asks
 (ADR 0012), so supplying the answers file is the confirmation. The whole
@@ -64,6 +72,10 @@ Safe to run again, and what that means for each kind of file:
   owns the entry named `goodall` and replaces it whole, so an entry a
   person turned off with "enabled": false is turned on again; every other
   entry is kept as it was.
+- ActivityWatch's settings files are ActivityWatch's. Goodall adds one
+  `port` line to each and changes nothing else; a file that already sets
+  another port is left alone, with a warning. Its identifier is asked for
+  only while local settings lack it, so a second run asks nothing.
 
 Every file goodall would write is first read back through that file's own
 reader (goodall.local_settings, goodall.eval_config), so onboarding can never
@@ -74,9 +86,9 @@ names, this module hands the answers to goodall.administrator_install,
 which creates the eval account and stages its first sign-in setup instead
 of setting up this account (ADR 0022).
 
-Two kinds of step are not done here, on purpose: ActivityWatch's own port
-settings stay a by-hand step (docs/setup-by-hand.md, Part 3), and the
-shared env file is not written, because what it should hold is not decided.
+Not done here, on purpose: installing ActivityWatch and granting the macOS
+permissions its window watcher needs, which stay by hand; and the shared env
+file, because what it should hold is not decided.
 """
 
 import copy
@@ -91,7 +103,10 @@ from datetime import datetime
 from enum import StrEnum
 from pathlib import Path
 
-from goodall import administrator_install, exit_codes
+from goodall import activitywatch_setup, administrator_install, exit_codes
+from goodall.activitywatch_running import WAIT_SECONDS
+from goodall.activitywatch_server import INFO_PATH
+from goodall.activitywatch_setup import PortSetting, PortSettingState
 from goodall.answers_file import NEW_EVAL, Answers, NewEval, read_answers_file
 from goodall.antigravity_checks import read_antigravity_hooks
 from goodall.antigravity_hook import HOOKS_ENTRY_NAME, antigravity_hooks_file, goodall_hooks_entry
@@ -105,12 +120,12 @@ from goodall.env_files import EnvEntry, EnvFileNotRead, read_env_file, variable_
 from goodall.eval_config import (
     EVAL_CONFIG_FILE_NAME,
     EvalConfig,
+    activitywatch_is_used,
     check_eval_config_table,
     contributor_not_in_roster_failure,
     find_this_contributor,
     main_workstream_is_known,
     main_workstream_unknown_failure,
-    missing_activitywatch_settings,
     read_eval_config,
 )
 from goodall.hook import KNOWN_EVENTS
@@ -223,7 +238,33 @@ class SetGitSetting:
     value: str
 
 
-Step = MakeFolder | MakeGitRepository | WriteFile | SetPermissions | CommitFiles | SetGitSetting
+@dataclass(frozen=True)
+class RecordActivityWatchIdentifier:
+    """Ask ActivityWatch on `port` for its identifier, then record the port and identifier in local settings.
+
+    ActivityWatch is opened first if nothing answers. The one step whose
+    problems are warnings, not failures: what it found is
+    goodall.activitywatch_setup's to judge. `recorded_device_id` is the
+    identifier local settings already hold or the answers give, which a
+    different answer never replaces. `now` dates the block of lines it adds.
+    """
+
+    port: int
+    settings_file: Path
+    own_device_id_file: Path
+    recorded_device_id: str | None
+    now: datetime
+
+
+Step = (
+    MakeFolder
+    | MakeGitRepository
+    | WriteFile
+    | SetPermissions
+    | CommitFiles
+    | SetGitSetting
+    | RecordActivityWatchIdentifier
+)
 
 
 @dataclass(frozen=True)
@@ -291,6 +332,9 @@ class OnboardingReport:
     plan: OnboardingPlan | None = None
     done_ids: list[str] = field(default_factory=list)
     failures: list[Failure] = field(default_factory=list)
+    # Warnings that arose while the changes were made, after the plan was
+    # shown: only ActivityWatch's step makes any.
+    warnings_while_applying: list[Failure] = field(default_factory=list)
 
     def as_json(self) -> dict[str, object]:
         """The stable `--json` document."""
@@ -301,6 +345,8 @@ class OnboardingReport:
                 changes.append(change.as_json(change.id in self.done_ids))
             for warning in self.plan.warnings:
                 warnings.append(warning.as_json())
+        for warning in self.warnings_while_applying:
+            warnings.append(warning.as_json())
         failures = []
         for failure in self.failures:
             failures.append(failure.as_json())
@@ -419,20 +465,26 @@ def onboarding_report_from_answers(
         show_report(terminal, report, as_json)
         return report
 
-    done_ids, failure = apply_plan(plan, runner)
-    if failure is not None:
+    applied = apply_plan(plan, runner)
+    if applied.failure is not None:
         report = OnboardingReport(
             answers_file=answers.answers_file,
             plan_only=False,
             outcome="stopped",
             plan=plan,
-            done_ids=done_ids,
-            failures=[failure],
+            done_ids=applied.done_ids,
+            failures=[applied.failure],
+            warnings_while_applying=applied.warnings,
         )
         show_report(terminal, report, as_json)
         return report
     report = OnboardingReport(
-        answers_file=answers.answers_file, plan_only=False, outcome="applied", plan=plan, done_ids=done_ids
+        answers_file=answers.answers_file,
+        plan_only=False,
+        outcome="applied",
+        plan=plan,
+        done_ids=applied.done_ids,
+        warnings_while_applying=applied.warnings,
     )
     show_report(terminal, report, as_json)
     return report
@@ -485,6 +537,8 @@ def plan_onboarding(answers: Answers, runner: Runner, now: datetime) -> Onboardi
         check_settings_against_eval(planning, local_settings, eval_config)
     plan_claude_code_hooks(planning)
     plan_antigravity_hooks(planning)
+    if local_settings is not None and eval_config is not None and activitywatch_is_used(local_settings, eval_config):
+        plan_activitywatch(planning, local_settings)
 
     if planning.failures:
         return planning.failures
@@ -1004,24 +1058,11 @@ def plan_local_settings(planning: Planning, location: LocalSettingsLocation) -> 
         planning.failures.append(local_settings_unusable_failure(settings_file))
         return None
 
-    text = existing_text
-    details = []
-    lines_to_append = []
-    for key, value in wanted.items():
-        if key not in existing_table:
-            lines_to_append.append(toml_setting_line(key, value))
-            details.append(f"adds {key} = {shown_value(value)}, in a block marked as added by goodall onboard")
-            continue
-        if same_setting(key, existing_table[key], value):
-            continue
-        replaced = replace_top_level_line(text, key, toml_setting_line(key, value))
-        if replaced is None:
-            planning.failures.append(local_setting_not_replaceable_failure(settings_file, key, value))
-            continue
-        text = replaced
-        details.append(f"{key} changes to {shown_value(value)}")
-    if lines_to_append:
-        text = append_marked_block(text, added_marker(planning.now), lines_to_append)
+    edit = edit_local_settings(existing_text, existing_table, wanted, planning.now)
+    for key in edit.keys_not_replaceable:
+        planning.failures.append(local_setting_not_replaceable_failure(settings_file, key, wanted[key]))
+    text = edit.text
+    details = edit.details
 
     local_settings = local_settings_as_written(planning, settings_file, text)
     if not details:
@@ -1043,12 +1084,56 @@ def plan_local_settings(planning: Planning, location: LocalSettingsLocation) -> 
     return local_settings
 
 
+@dataclass(frozen=True)
+class LocalSettingsEdit:
+    """Local settings' text with some settings changed, what changed, and which settings could not be."""
+
+    text: str
+    details: list[str]
+    keys_not_replaceable: list[str]
+
+
+def edit_local_settings(
+    existing_text: str, existing_table: dict[str, object], wanted: dict[str, TomlValue], now: datetime
+) -> LocalSettingsEdit:
+    """`existing_text` with each setting in `wanted` set, as the module docstring says goodall changes a file.
+
+    A setting that differs has its one line replaced; one that is missing is
+    appended in a block marked as added by goodall onboard on `now`'s date;
+    every other line stays as it was. A setting whose line cannot be
+    replaced on its own is left as it was and named in
+    `keys_not_replaceable`, for the caller to say so.
+    """
+    text = existing_text
+    details = []
+    lines_to_append = []
+    keys_not_replaceable = []
+    for key, value in wanted.items():
+        if key not in existing_table:
+            lines_to_append.append(toml_setting_line(key, value))
+            details.append(f"adds {key} = {shown_value(value)}, in a block marked as added by goodall onboard")
+            continue
+        if same_setting(key, existing_table[key], value):
+            continue
+        replaced = replace_top_level_line(text, key, toml_setting_line(key, value))
+        if replaced is None:
+            keys_not_replaceable.append(key)
+            continue
+        text = replaced
+        details.append(f"{key} changes to {shown_value(value)}")
+    if lines_to_append:
+        text = append_marked_block(text, added_marker(now), lines_to_append)
+    return LocalSettingsEdit(text=text, details=details, keys_not_replaceable=keys_not_replaceable)
+
+
 def wanted_local_settings(answers: Answers) -> dict[str, TomlValue]:
     """The local settings the answers call for, in the order goodall writes them.
 
     Folders are kept as the answers wrote them, so `~/` stays `~/`. A setting
     the answers do not give (the ActivityWatch ones) is left out, so a value
-    already in the file stays as it is.
+    already in the file stays as it is. When the answers leave the
+    ActivityWatch ones out, onboarding finds them by asking ActivityWatch
+    (plan_activitywatch) and records them in a step of their own.
     """
     wanted: dict[str, TomlValue] = {
         "schema_version": 1,
@@ -1101,9 +1186,6 @@ def check_settings_against_eval(planning: Planning, local_settings: LocalSetting
         planning.failures.append(contributor_not_in_roster_failure(local_settings, eval_config))
     if not main_workstream_is_known(local_settings, eval_config):
         planning.failures.append(main_workstream_unknown_failure(local_settings, eval_config))
-    missing = missing_activitywatch_settings(local_settings, eval_config)
-    if missing:
-        planning.warnings.append(activitywatch_by_hand_warning(missing))
 
 
 def hooks_goodall_program(planning: Planning) -> str | None:
@@ -1245,6 +1327,108 @@ def plan_antigravity_hooks(planning: Planning) -> None:
                 WriteFile(hooks_file, json.dumps(hooks, indent=2) + "\n", mode),
             ],
         )
+    )
+
+
+def plan_activitywatch(planning: Planning, local_settings: LocalSettings) -> None:
+    """Plan ActivityWatch's port in its two settings files, then recording its port and identifier.
+
+    Called only for an eval that includes ActivityWatch, in dedicated account
+    mode. `local_settings` are as they will be once this run has written
+    them. The port is the one they hold, from the answers or an earlier run,
+    or else DEFAULT_EVAL_ACCOUNT_PORT. goodall.activitywatch_setup says why
+    each file is changed the way it is.
+    """
+    port = local_settings.activitywatch_port
+    if port is None:
+        port = activitywatch_setup.DEFAULT_EVAL_ACCOUNT_PORT
+    settings_files = [
+        ("activitywatch_server_settings", "ActivityWatch server settings", activitywatch_setup.server_settings_file()),
+        (
+            "activitywatch_watcher_settings",
+            "ActivityWatch watcher settings",
+            activitywatch_setup.client_settings_file(),
+        ),
+    ]
+    readings = []
+    for _, _, settings_file in settings_files:
+        readings.append(activitywatch_setup.read_port_setting(settings_file, port))
+    left_alone = False
+    for reading in readings:
+        if reading.state in [PortSettingState.OTHER_PORT, PortSettingState.UNREADABLE]:
+            planning.warnings.append(activitywatch_setup.settings_left_alone_warning(reading, port))
+            left_alone = True
+    if left_alone:
+        return
+
+    for (change_id, what, _), reading in zip(settings_files, readings, strict=True):
+        planning.changes.append(activitywatch_settings_change(change_id, what, reading, port))
+
+    settings_file = local_settings.settings_file
+    if local_settings.activitywatch_port is not None and local_settings.activitywatch_device_id is not None:
+        planning.changes.append(
+            PlannedChange(
+                id="activitywatch_identifier",
+                what="ActivityWatch identifier",
+                path=settings_file,
+                action=ChangeAction.UNCHANGED,
+            )
+        )
+        return
+    planning.changes.append(
+        PlannedChange(
+            id="activitywatch_identifier",
+            what="ActivityWatch identifier",
+            path=settings_file,
+            action=ChangeAction.CHANGE,
+            details=[
+                f"asks ActivityWatch for its identifier at http://127.0.0.1:{port}{INFO_PATH}, first opening it "
+                f"with open -g -a ActivityWatch if nothing answers there and waiting up to {WAIT_SECONDS} seconds",
+                "checks that the identifier is the one in this account's own ActivityWatch folder, not another "
+                "account's",
+                f"then adds activitywatch_port = {port} and activitywatch_device_id to local settings, in a block "
+                "marked as added by goodall onboard",
+                "if ActivityWatch is not installed or does not answer, onboarding still succeeds and says what to do",
+            ],
+            steps=[
+                RecordActivityWatchIdentifier(
+                    port=port,
+                    settings_file=settings_file,
+                    own_device_id_file=activitywatch_setup.device_id_file(),
+                    recorded_device_id=local_settings.activitywatch_device_id,
+                    now=planning.now,
+                )
+            ],
+        )
+    )
+
+
+def activitywatch_settings_change(change_id: str, what: str, reading: PortSetting, port: int) -> PlannedChange:
+    """The planned change for one of ActivityWatch's settings files, which sets no other port."""
+    path = reading.path
+    if reading.state == PortSettingState.SAME:
+        return PlannedChange(id=change_id, what=what, path=path, action=ChangeAction.UNCHANGED)
+    assert reading.new_text is not None
+    if reading.state == PortSettingState.MISSING:
+        return PlannedChange(
+            id=change_id,
+            what=what,
+            path=path,
+            action=ChangeAction.CREATE,
+            details=[
+                f'a new file holding only port = "{port}" under [server]',
+                "ActivityWatch reads it when it starts and keeps its own defaults for everything else",
+            ],
+            steps=[MakeFolder(path.parent, PRIVATE_FOLDER), WriteFile(path, reading.new_text, PRIVATE_FILE)],
+        )
+    mode = stat.S_IMODE(path.stat().st_mode)
+    return PlannedChange(
+        id=change_id,
+        what=what,
+        path=path,
+        action=ChangeAction.CHANGE,
+        details=[f'sets port = "{port}" under [server] on one line; every other line stays as it was'],
+        steps=[WriteFile(path, reading.new_text, mode)],
     )
 
 
@@ -1393,16 +1577,68 @@ def added_marker(now: datetime) -> str:
 # that fails.
 
 
-def apply_plan(plan: OnboardingPlan, runner: Runner) -> tuple[list[str], Failure | None]:
-    """Make every change in `plan`; return the ids of those made, and the failure that stopped it, if any."""
-    done_ids: list[str] = []
+@dataclass
+class AppliedPlan:
+    """What applying a plan came to: the ids of the changes made, the failure that stopped it, and any warnings."""
+
+    done_ids: list[str] = field(default_factory=list)
+    failure: Failure | None = None
+    warnings: list[Failure] = field(default_factory=list)
+
+
+def apply_plan(plan: OnboardingPlan, runner: Runner) -> AppliedPlan:
+    """Make every change in `plan`, stopping at the first that fails.
+
+    A change whose step ended in a warning (ActivityWatch's) is not counted
+    as made, and the changes after it are still made.
+    """
+    applied = AppliedPlan()
     for change in plan.changes_to_make:
+        made = True
         for step in change.steps:
-            failure = apply_step(step, runner)
-            if failure is not None:
-                return done_ids, stopped_failure(change, failure)
-        done_ids.append(change.id)
-    return done_ids, None
+            if isinstance(step, RecordActivityWatchIdentifier):
+                warning = record_activitywatch_identifier(step, runner)
+                if warning is not None:
+                    applied.warnings.append(warning)
+                    made = False
+                continue
+            problem = apply_step(step, runner)
+            if problem is not None:
+                applied.failure = stopped_failure(change, problem)
+                return applied
+        if made:
+            applied.done_ids.append(change.id)
+    return applied
+
+
+def record_activitywatch_identifier(step: RecordActivityWatchIdentifier, runner: Runner) -> Failure | None:
+    """Ask ActivityWatch for its identifier and record it, with its port, in local settings; a warning if not.
+
+    Local settings were written earlier in this run, so they are read again
+    here, changed only in the two settings, and checked by their own reader
+    before they are written back.
+    """
+    found = activitywatch_setup.find_identifier(runner, step.port, step.own_device_id_file)
+    if isinstance(found, Failure):
+        return found
+    if step.recorded_device_id is not None and found != step.recorded_device_id:
+        return activitywatch_setup.identifier_differs_warning(step.settings_file)
+    wanted: dict[str, TomlValue] = {"activitywatch_port": step.port, "activitywatch_device_id": found}
+    try:
+        existing_text = step.settings_file.read_text(encoding="utf-8")
+        existing_table = tomllib.loads(existing_text)
+        edit = edit_local_settings(existing_text, existing_table, wanted, step.now)
+        if edit.keys_not_replaceable:
+            key = edit.keys_not_replaceable[0]
+            return local_setting_not_replaceable_failure(step.settings_file, key, wanted[key])
+        checked = check_settings_table(step.settings_file, tomllib.loads(edit.text))
+        if isinstance(checked, list):
+            return checked[0]
+        mode = stat.S_IMODE(step.settings_file.stat().st_mode)
+        write_file_in_one_step(step.settings_file, edit.text, mode)
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
+        return local_settings_unusable_failure(step.settings_file)
+    return None
 
 
 def apply_step(step: Step, runner: Runner) -> str | None:
@@ -1428,6 +1664,8 @@ def apply_step(step: Step, runner: Runner) -> str | None:
         if not result.succeeded:
             return f"git init did not work: {result.problem}"
         return None
+    if isinstance(step, RecordActivityWatchIdentifier):
+        raise AssertionError("apply_plan records ActivityWatch's identifier itself, because it can only warn")
     if isinstance(step, SetGitSetting):
         result = run_git(runner, step.record_repo, ["config", "--local", step.setting, step.value])
         if not result.succeeded:
@@ -1488,6 +1726,8 @@ def show_report(terminal: Terminal, report: OnboardingReport, as_json: bool) -> 
     if as_json:
         terminal.write_json(report.as_json())
         return
+    if report.warnings_while_applying:
+        terminal.show_warnings(report.warnings_while_applying)
     if report.failures:
         terminal.show_failures(report.failures)
     if report.outcome == "planned":
@@ -1811,23 +2051,4 @@ def hooks_disabled_warning(settings_file: Path) -> Failure:
         what_happened=f"Claude Code's settings at {settings_file} turn every hook off with disableAllHooks.",
         why="With hooks off, the prompt gate never runs, so nothing is recorded and no prompt is refused.",
         what_to_do_next="Goodall left that setting alone. Remove the disableAllHooks line from that file by hand.",
-    )
-
-
-def activitywatch_by_hand_warning(missing: list[str]) -> Failure:
-    """The warning for an eval that includes ActivityWatch when its settings are not in the answers yet."""
-    return Failure(
-        kind="activitywatch_by_hand",
-        what_happened=(
-            f"The eval includes ActivityWatch, and the answers do not give {' or '.join(missing)} yet, so goodall "
-            "doctor will report them missing."
-        ),
-        why=(
-            "This account's ActivityWatch needs a port of its own (ADR 0016). Goodall onboard does not set that up "
-            "yet; it stays a by-hand step."
-        ),
-        what_to_do_next=(
-            "Follow Part 3 of docs/setup-by-hand.md, then add [activitywatch] port and device_id to the answers file "
-            "and run goodall onboard again."
-        ),
     )

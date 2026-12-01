@@ -987,10 +987,12 @@ def activitywatch_settings_missing_failure(
             "account's ActivityWatch and not another account's."
         ),
         what_to_do_next=(
-            f"Add {' and '.join(example_lines)} to {local_settings.settings_file}, with this account's own values: "
-            "the port set in ActivityWatch's own settings, and the device_id that ActivityWatch shows at "
-            f"{ACTIVITYWATCH_INFO_PATH} on that port. If this eval should not include ActivityWatch, ask whoever "
-            f"runs it to remove activitywatch from {eval_config.config_file}."
+            "Run goodall onboard again with your answers file: it gives ActivityWatch its own port and records "
+            f"both, opening ActivityWatch if it is not running. Or add {' and '.join(example_lines)} to "
+            f"{local_settings.settings_file} by hand, with this account's own values: the port set in "
+            f"ActivityWatch's own settings, and the device_id that ActivityWatch shows at {ACTIVITYWATCH_INFO_PATH} "
+            "on that port. If this eval should not include ActivityWatch, ask whoever runs it to remove "
+            f"activitywatch from {eval_config.config_file}."
         ),
     )
 

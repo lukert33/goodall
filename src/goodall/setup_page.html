@@ -271,7 +271,7 @@ function evalItemBody() {
     chipsField("new_eval.repositories", "Where the work is", "The repositories the eval's work is in, by name: host/owner/name. Every path in them counts.", "github.com/your-org/goodall-pilot-app", "new_eval.repositories");
   if (state.account_mode === "dedicated") {
     html += checkboxField("new_eval.activitywatch", "Also record which apps and windows are in front, with ActivityWatch",
-      "ActivityWatch has to be installed and given its own port by hand first (Part 3 of setup-by-hand.md in goodall's documentation). Leave this off if you are not sure.");
+      "ActivityWatch has to be installed on this Mac first, and its macOS permissions allowed by hand (Part 3 of setup-by-hand.md in goodall's documentation). Goodall gives it a port of its own in this account and starts it. Leave this off if you are not sure.");
   }
   return html;
 }
