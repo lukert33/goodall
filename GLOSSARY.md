@@ -136,7 +136,7 @@ Something computed from raw records and goodall's own records, which can always 
 _Avoid_: Processed data, output
 
 **Timeline**:
-The derived record, one per eval, that lists in time order every entry from every source application's transcripts, from ActivityWatch, and from journal entries and interventions. Each entry holds only times, numbers and values from fixed lists, plus a pointer to its place in a raw record; anything a person or a website could have written stays in the raw record.
+The derived record, one per eval, that lists in time order every entry from every source application's transcripts, from ActivityWatch, and from notes. Each entry holds only times, numbers and values from fixed lists, plus a pointer to its place in a raw record; anything a person or a website could have written stays in the raw record.
 _Avoid_: Rich local log, local log, event log, index
 
 **Analysis layer**:
@@ -171,12 +171,12 @@ _Avoid_: Collector, OTel server, listener
 The file `receipts.jsonl` beside the telemetry files, where goodall's receiver records each request it stored: a sequence number, when it arrived, where its line is, and the length and hash of the body as sent (ADR 0013). A raw record, because none of it can be regenerated.
 _Avoid_: Index, manifest, audit log
 
-**Journal entry**:
-A contributor's written note about what was decided or done, and by whom.
-_Avoid_: Log entry, diary entry, note
+**Note**:
+A contributor's own prose about the work, written by them and never by an agent, and associated with one moment on the timeline, not a stretch of time. The prose may describe the time over which things played out. Writing one is to **annotate** the timeline.
+_Avoid_: Annotation (as a noun), journal entry, log entry, diary entry, comment
 
 **Eval config**:
-The settings that are true for every contributor to one eval: its name, roster, workstreams, declared scope, intervention categories, and whether it includes ActivityWatch.
+The settings that are true for every contributor to one eval: its name, roster, workstreams, declared scope, and whether it includes ActivityWatch.
 _Avoid_: Project config, project file, settings
 
 **Local settings**:
@@ -214,8 +214,12 @@ _Avoid_: Dataset boundary, org
 ### Attribution
 
 **Intervention**:
-A moment when a person overrode, corrected, redirected or rescued an agent, or had to act because the agent could not.
+A moment when a person overrode, corrected, redirected or rescued an agent, or had to act because the agent could not. Interventions are detected by analysis of the raw record; in the timeline one may show as a mixture of entries, such as a human transcript action, a note and a window in front, that is not fixed ahead of time.
 _Avoid_: Override, correction, human-in-the-loop event
+
+**Human transcript action**:
+Something the person did in an agent session that the source application wrote into its transcript, such as a prompt typed, a tool call refused or a reply interrupted, found by versioned rules. A prompt sent through the SDK is not one until a rule can tell a person from a script.
+_Avoid_: Human action, user event, human turn
 
 **Actor label**:
 The answer, for one entry in a record, to who produced it: human, AI or harness.

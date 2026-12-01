@@ -87,8 +87,8 @@ first.
    with a fake for tests, and goodall makes no network calls of its own,
    except credential-free requests to a local server on the same Mac
    (ADR 0011). All terminal output goes through one UI module. The terminal never asks a
-   question: the setup page is the only place goodall asks a person for
-   answers, and unattended setup reads an answers file. The menu bar icon
+   question: goodall asks a person for answers only on its own pages
+   (ADR 0030), and unattended setup reads an answers file. The menu bar icon
    takes commands and shows state; it asks nothing and holds no logic of its
    own (ADR 0024).
 
