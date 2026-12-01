@@ -177,6 +177,17 @@ everything `goodall sign-in` prints also goes to
 the first sign-in, and whenever setup fails, goodall opens that log in
 your text editor, so you can read what it did and what to do next.
 
+When the eval includes ActivityWatch, first sign-in setup also gives this
+account's ActivityWatch a port of its own and records the identifier it
+reports, which the staged answers cannot carry because the account did not
+exist when they were written: it sets the port in ActivityWatch's two
+settings files before ActivityWatch first starts in the account, opens it,
+and records its port and identifier in local settings
+([answers-file.md](answers-file.md), "ActivityWatch"). If ActivityWatch is
+not installed or does not answer within 15 seconds, setup still finishes,
+and the log says what to do. Installing ActivityWatch, and the macOS
+permissions its window watcher needs, stay by hand.
+
 Setup commits the record repo's first files, so git needs a name and email,
 and a new account has none. Goodall sets them in the record repo's own
 settings only: your display name, and your contributor id at

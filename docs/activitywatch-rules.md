@@ -88,6 +88,43 @@ buckets, and `unfamiliar_records`. Every action has:
 Durations are kept as written. Events that overlap (an application focus and
 a browser page at the same time) are separate actions; nothing is merged.
 
+## Giving it its own port, at onboarding
+
+For an eval whose config says `activitywatch = true`, in dedicated account
+mode only, `goodall onboard`, and so the first sign-in setup, sets up this
+account's ActivityWatch (`src/goodall/activitywatch_setup.py`, ADR 0016).
+Each step is in the plan before it is made:
+
+1. It sets `port = "5610"` (or the answers' `[activitywatch] port`) under
+   `[server]` in ActivityWatch's two settings files,
+   `~/Library/Application Support/activitywatch/aw-server/aw-server.toml`
+   and `.../aw-client/aw-client.toml`. A missing file is written holding
+   only that; in a file ActivityWatch wrote, only the commented-out port
+   line under `[server]` changes. A file that already sets another port is
+   left alone, and then so is the other file, with a warning.
+2. It asks `/api/0/info` on that port, opening ActivityWatch with
+   `open -g -a ActivityWatch` if nothing answers and waiting up to 15
+   seconds, as `goodall start` does (below).
+3. It records `activitywatch_port` and `activitywatch_device_id` in local
+   settings, but only when the `device_id` in the answer is the one in this
+   account's own `aw-server/device_id` file, which ActivityWatch's server
+   writes the first time it is asked `/api/0/info`. Another account's
+   server writes that file in its own account, so its answer is never
+   recorded here.
+
+Writing the files before ActivityWatch first starts is what keeps it off
+5600: ActivityWatch writes its commented-out defaults only into a settings
+file that is missing, and otherwise reads the file and lays it over its
+defaults (`load_config_toml` in aw-core's `aw_core/config.py`, commit
+`14dd37cc`, the aw-core of ActivityWatch v0.14.3). Read in its source on
+2026-12-01, not yet run against a real ActivityWatch.
+
+When ActivityWatch is not installed, does not answer in time, or is not
+this account's, onboarding succeeds with a warning saying what to do, and
+the two local settings stay missing; running onboarding again once that is
+fixed records them. Once recorded, onboarding asks nothing. Installing
+ActivityWatch and its macOS permissions stay by hand.
+
 ## Making sure it runs when a work block starts
 
 ActivityWatch records only while it runs. Its history lets goodall copy
@@ -123,7 +160,7 @@ copy an earlier `goodall stop` could not take is taken as soon as
 ActivityWatch is back.
 
 Goodall does not restart ActivityWatch if it quits or crashes during a
-work block. Its own start-at-login option (`docs/setup-by-hand.md`, Part 3)
+work block. Its own start-at-login option (`docs/setup-by-hand.md`)
 starts it at sign-in; it is not restarted after a crash.
 
 ## Copies in the log directory
