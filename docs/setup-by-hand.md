@@ -358,11 +358,11 @@ thing in Terminal instead. Signs that it did not work:
 Note what you chose, what you saw and the time, and keep
 `~/Library/Logs/goodall/menu-bar-icon.log`. We fix it, then you go on.
 
-The menu has no item for journal entries, interventions, the timeline or
-analysis, so those stay in Terminal (goodall-fs9.38 asks whether
-interventions and journal entries can be lower friction). Journal entries
-and interventions have to be written in the Terminal app, not inside Claude
-Code.
+The menu has no item for notes, the timeline or analysis yet, so those
+stay in Terminal (goodall-fs9.38 adds an **Add note…** item). A note has to
+be written in the Terminal app with `goodall annotate`, not inside Claude
+Code: it is your own account, so goodall refuses to take one from an agent.
+A note is never edited: to correct the record, add a new note.
 
 - [ ] Add a workstream from the menu. Choose **Settings…**: the setup page
       opens with your current answers. Add a workstream named `rehearsal`
@@ -393,8 +393,18 @@ Code.
       again, then **Stop recording**. After each, run `goodall status` in
       Terminal and check that it agrees with the icon. While a command runs,
       the first line says what it is doing and every item is gray.
-- [ ] Inside a work block started from the menu, try `goodall journal` and
-      `goodall intervene` once each in Terminal.
+- [ ] Inside a work block started from the menu, try `goodall annotate`
+      twice in Terminal: once about now, and once about a moment a few
+      minutes earlier, with `--at`:
+
+      ```
+      goodall annotate "Rehearsal: a note about now."
+      goodall annotate --at 14:05 "Rehearsal: a note about 14:05."
+      ```
+
+      Use a time a few minutes ago instead of 14:05. Both should say they
+      are committed and name the work block, and the record repo's `notes/`
+      folder should hold two new files.
 - [ ] Correct a work block's workstream. Take the id of a rehearsal work
       block from the file names in the record repo's `work-blocks/` folder,
       and record that it was really for your main workstream:
@@ -487,11 +497,11 @@ Code.
       Expect the work block you just stopped, one line for each thing that
       happened, in time order: `human typed_prompt` for each prompt you
       sent, `ai tool_call` and `harness tool_result` lines for what the
-      agent did, `human journal_entry` and `human intervention` for what you
-      wrote, and, if the eval includes ActivityWatch, `human
+      agent did, `human note` for each note you wrote, at the moment it is
+      about, and, if the eval includes ActivityWatch, `human
       application_focus` lines naming the application that was in front.
       Expect no text of yours on any line: no prompt, no window title, no
-      page address. An application or tool goodall has no name for shows as
+      page address, no note. An application or tool goodall has no name for shows as
       `other_application` or `other_tool`.
 - [ ] Follow one pointer. Run `goodall timeline --pointers`, pick a
       `typed_prompt` line, and note its file and line number. This prints
@@ -574,33 +584,35 @@ mistake (ADR 0018), and later analysis is checked against it.
       something to measure: an open-world eval is only worth something if
       the work is real. If you would keep a shortlist in a file anyway, keep
       it there; if not, don't.
-- [ ] Each time you step in on the agent's work, record it in Terminal with
-      `goodall intervene`, and say which decision it was. Stepping in
-      includes correcting it in a prompt, refusing a tool call, stopping it
-      mid-reply, redoing what it did, and doing a step it could not:
+- [ ] Each time you step in on the agent's work, write a note in Terminal
+      with `goodall annotate`, saying what the agent did, what you did
+      about it and why. Stepping in includes correcting it in a prompt,
+      refusing a tool call, stopping it mid-reply, redoing what it did, and
+      doing a step it could not:
 
       ```
-      goodall intervene --category agent-limitation --decision modify \
-          "It listed names already taken; I told it to check availability first."
+      goodall annotate "I stepped in: it listed names already taken, so I told it to check availability first."
       ```
 
-      If stopping would break your flow, note the time and add it later with
-      `--occurred-at 14:05`. `goodall intervene --help` explains each
-      decision and category.
-- [ ] At each decision, add a journal entry saying what was decided and who
-      proposed it, you or the agent:
+      If stopping would break your flow, note the time and write the note
+      later with `--at 14:05`, so it is tied to the moment you stepped in.
+- [ ] At each decision, write a note saying what was decided and who
+      proposed what, you or the agent:
 
       ```
-      goodall journal "Narrowed to three names; the agent proposed two, I added one."
+      goodall annotate "Narrowed to three names; the agent proposed two, I added one."
       ```
 
-- [ ] When you buy the domain, add a journal entry that names it and says
-      who first proposed it. This is the trial's outcome, the one point
-      later analysis ties the agent's research to (goodall-acp.15):
+- [ ] When you buy the domain, write a note that names it and says who
+      first proposed it. This is the trial's outcome, the one point later
+      analysis ties the agent's research to (goodall-acp.15):
 
       ```
-      goodall journal "Bought example.com. The agent first suggested it."
+      goodall annotate "Bought example.com. The agent first suggested it."
       ```
+
+- [ ] A note is never edited. If one is wrong, write a new note that
+      corrects it, rather than changing the file.
 
 - [ ] If Claude Code compacts the conversation (it says so, or you run
       `/compact`), write down the time somewhere outside the eval. It goes
@@ -609,9 +621,9 @@ mistake (ADR 0018), and later analysis is checked against it.
 - [ ] After **Stop recording**, run the timeline and analysis checks from
       Part 6 on this work block, and write down the `goodall analyze
       document_fidelity` headline.
-- [ ] Compare your interventions with what goodall found by itself. In
-      `goodall timeline`, find each `human intervention` line and look at
-      what comes just before it. Note whether goodall also found that moment
+- [ ] Compare the times you stepped in with what goodall found by itself.
+      In `goodall timeline`, find each `human note` line for a note that
+      describes stepping in, and look at what comes just before it. Note whether goodall also found that moment
       as a human action of its own (a `tool_call_rejection`, an
       `interruption`, a `permission_prompt_dismissal`), shows it only as an
       ordinary `typed_prompt`, or shows nothing. Write down the three counts.
@@ -631,7 +643,7 @@ mistake (ADR 0018), and later analysis is checked against it.
 | Signing in to Claude, Antigravity, Codex and 1Password | On purpose: goodall never holds a password or a sign-in (invariant 4) | |
 | ActivityWatch's Accessibility and Automation permissions | On purpose: only the person can grant them | |
 | Starting ActivityWatch at sign-in and after a crash | Not built: ActivityWatch's own option does not restart it | goodall-ayy.14 |
-| Writing journal entries and interventions in Terminal | The menu asks nothing (ADR 0024); a lower-friction way is undecided | goodall-fs9.38 |
+| Writing notes in Terminal | The menu's **Add note…** form is not built yet (ADR 0030) | goodall-fs9.38 |
 | Reading the timeline and analysis in Terminal | On purpose: they are checks, and the menu holds no logic of its own (ADR 0024) | |
 
 ## Mixed account mode: trying goodall in an account you also use for other things
@@ -681,7 +693,7 @@ the icon, or run `goodall status`, when unsure.
 | Antigravity (the app, `agy` and the IDE) | Yes: conversations copied when a work block ends, and the prompt gate applies, though it lets prompts through if goodall cannot run ([antigravity-hooks.md](antigravity-hooks.md)). Not yet in the timeline (goodall-fs9.36) |
 | Codex | Not yet (goodall-fs9.25) |
 | ActivityWatch (apps, windows, page addresses) | Yes, copied when a work block ends, if the eval config says `activitywatch = true`. Not yet confirmed on a real eval account. The timeline lists the copies |
-| Journal entries and interventions | Yes |
+| Notes (`goodall annotate`) | Yes |
 
 `goodall timeline` shows a work block in time order (`docs/timeline.md`);
 it has not been run in a real eval account yet, and neither has `goodall

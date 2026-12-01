@@ -143,7 +143,7 @@ What the staged files say:
 - The **PATH file** is one line, `/usr/local/goodall/bin`. macOS's
   `path_helper` reads every file in `/etc/paths.d` for each account's login
   shell, so a new Terminal window in any account, the eval account included,
-  finds `goodall` (`goodall journal`, `goodall intervene`). A shell profile
+  finds `goodall` (`goodall annotate`, `goodall status`). A shell profile
   would reach only the account it belongs to, and the account could change
   it; this file is root's alone.
 - The **first-run script** is a few lines of comment and one command,

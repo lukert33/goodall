@@ -50,8 +50,10 @@ keeps:
   Code makes of files it edits.
 - Which app and window were in front and which pages were open, from
   ActivityWatch.
-- Journal entries about decisions, and interventions, the times the person
-  stepped in on an agent's work.
+- Notes, written with `goodall annotate`: the person's own account of a
+  moment in the work, such as a decision and who proposed it, or a time
+  they stepped in on an agent's work. A note is never edited; a new note
+  corrects the record.
 
 Nothing is recorded outside a work block. In the recommended setup, Claude
 Code refuses prompts until one is running.
@@ -62,7 +64,7 @@ Code refuses prompts until one is running.
 flowchart LR
     subgraph mac["The person's Mac, in an eval account"]
         raw["Raw records<br/>agent sessions and ActivityWatch data,<br/>copied verbatim"]
-        repo["Record repo<br/>construct, journal, interventions"]
+        repo["Record repo<br/>construct, notes"]
         timeline["Timeline<br/>every event in order,<br/>no private text"]
         layers["Analysis layers<br/>one database each"]
         raw --> timeline

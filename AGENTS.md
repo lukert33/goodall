@@ -59,8 +59,8 @@ the sections below are what apply to you while building it.
 Each of these is a contract. A change that breaks one needs a new decision
 first.
 
-1. **Goodall holds no instance data.** An eval's config, construct, journal
-   and intervention log live in that eval's record repo; raw logs live in its
+1. **Goodall holds no instance data.** An eval's config, construct and
+   notes live in that eval's record repo; raw logs live in its
    log directory.
 2. **Raw records stay verbatim.** Captured transcripts and collector output
    are copied, kept in their original layout, and left unmodified. Everything
