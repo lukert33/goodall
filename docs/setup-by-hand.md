@@ -535,9 +535,10 @@ sessions yet (issues goodall-fs9.24 and goodall-fs9.25).
       Your words appear nowhere in it. Write down the headline: it is the
       first answer to whether the data is good enough to analyze. The layer
       has edits to measure only if the agent edited files during the work
-      block. Keeping the shortlist and the reasons for your choice in a file
-      the agent edits is what gives it some. A file the agent created counts
-      as analyzable only from its second edit on (goodall-acp.11.6).
+      block. Don't add files to the work only to give it some: Part 7 says
+      why. A file the agent created counts as analyzable only from its
+      second edit on, until goodall-acp.11.6 is built; the raw records keep
+      the first edit, so it will be counted when the layer runs again.
 - [ ] Check the layer's output. `ls -l analyses/document_fidelity/` should
       show one file, `-rw-------`. The same word as in the timeline check
       should print `0` here too:
@@ -545,6 +546,71 @@ sessions yet (issues goodall-fs9.24 and goodall-fs9.25).
       ```
       grep -c '<the word>' analyses/document_fidelity/document_fidelity.sqlite3
       ```
+
+## Part 7: During the trial work block
+
+Parts 1 to 6 check that goodall records. This part is for the trial itself:
+the real work block, such as choosing and buying a domain name with Claude
+Code. Everything goodall computes can be computed again from the raw
+records, but what you write down while you work cannot be added afterwards.
+Your own account of the work is the only record of where you caught a
+mistake (ADR 0018), and later analysis is checked against it.
+
+- [ ] Before the first `goodall start`, add to `CONSTRUCT.md` what you would
+      count as a delegation that went well and one that went badly in this
+      task, and what you expect the trial to show: roughly how much of the
+      work you will hand to the agent, and where you expect to step in.
+      Commit it in the record repo, so its commit time shows it was written
+      first.
+- [ ] Work as you normally would. Don't change how you work to give goodall
+      something to measure: an open-world eval is only worth something if
+      the work is real. If you would keep a shortlist in a file anyway, keep
+      it there; if not, don't.
+- [ ] Each time you step in on the agent's work, record it in Terminal with
+      `goodall intervene`, and say which decision it was. Stepping in
+      includes correcting it in a prompt, refusing a tool call, stopping it
+      mid-reply, redoing what it did, and doing a step it could not:
+
+      ```
+      goodall intervene --category agent-limitation --decision modify \
+          "It listed names already taken; I told it to check availability first."
+      ```
+
+      If stopping would break your flow, note the time and add it later with
+      `--occurred-at 14:05`. `goodall intervene --help` explains each
+      decision and category.
+- [ ] At each decision, add a journal entry saying what was decided and who
+      proposed it, you or the agent:
+
+      ```
+      goodall journal "Narrowed to three names; the agent proposed two, I added one."
+      ```
+
+- [ ] When you buy the domain, add a journal entry that names it and says
+      who first proposed it. This is the trial's outcome, the one point
+      later analysis ties the agent's research to (goodall-acp.15):
+
+      ```
+      goodall journal "Bought example.com. The agent first suggested it."
+      ```
+
+- [ ] If Claude Code compacts the conversation (it says so, or you run
+      `/compact`), write down the time somewhere outside the eval. It goes
+      into goodall-fs9.10, which asks what compaction does to the
+      transcript.
+- [ ] After `goodall stop`, run the timeline and analysis checks from Part 6
+      on this work block, and write down the `goodall analyze
+      document_fidelity` headline.
+- [ ] Compare your interventions with what goodall found by itself. In
+      `goodall timeline`, find each `human intervention` line and look at
+      what comes just before it. Note whether goodall also found that moment
+      as a human action of its own (a `tool_call_rejection`, an
+      `interruption`, a `permission_prompt_dismissal`), shows it only as an
+      ordinary `typed_prompt`, or shows nothing. Write down the three counts.
+      They are the first measure of how much of your oversight goodall can
+      see without your help.
+- [ ] Keep everything. goodall-acp.14 turns this work block's records into
+      test fixtures, so don't delete it with `goodall delete`.
 
 ## What goodall records today, and what it does not
 
