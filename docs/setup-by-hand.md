@@ -398,8 +398,9 @@ The prompt gate and transcript copying run from Claude Code's hooks.
       these hooks the same way Claude Code in a terminal does. Part 6 checks
       it.
 
-Antigravity and Codex have no hooks to add. Goodall does not record their
-sessions yet (issues goodall-fs9.24 and goodall-fs9.25).
+Antigravity and Codex have no hooks to add. Goodall copies Antigravity's
+conversations when a work block ends, with nothing to set up; it does not
+record Codex sessions yet (goodall-fs9.25).
 
 ## Part 6: Check it
 
@@ -553,7 +554,7 @@ sessions yet (issues goodall-fs9.24 and goodall-fs9.25).
 | Claude Code in a terminal | Yes: transcripts, and the prompt gate applies |
 | Claude desktop app, Code tab | Expected to be the same; Part 6 confirms |
 | Claude desktop app, Cowork and chat | No. Their sessions are kept in your Claude account, not on the Mac (ADR 0019) |
-| Antigravity | Not yet (goodall-fs9.24) |
+| Antigravity (the app, `agy` and the IDE) | Yes: conversations copied when a work block ends; no prompt gate. Not yet in the timeline (goodall-fs9.36) |
 | Codex | Not yet (goodall-fs9.25) |
 | ActivityWatch (apps, windows, page addresses) | Yes, copied when a work block ends, if the eval config says `activitywatch = true`. Not yet confirmed on a real eval account. The timeline lists the copies |
 | Journal entries and interventions | Yes |

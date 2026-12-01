@@ -11,11 +11,13 @@ page says what that is, one family at a time.
 | App family | Source applications | Copied to, in the log directory | Code |
 | --- | --- | --- | --- |
 | Claude | The Claude desktop app's Code tab; Claude Code in a terminal | `transcripts/`, `claude-config/` | `src/goodall/claude_family.py` |
+| Antigravity | The Antigravity desktop app; `agy`, its command-line tool; the Antigravity IDE | `gemini/` | `src/goodall/antigravity_family.py` |
 
-The Antigravity family (`goodall-fs9.24`) and the Codex family
-(`goodall-fs9.25`) are not built yet. Each adds a row here and a section
-below, and a module that turns its copies into timeline entries
-(`docs/timeline.md`).
+The Codex family (`goodall-fs9.25`) is not built yet. It adds a row here
+and a section below, and a module that turns its copies into timeline
+entries (`docs/timeline.md`). The Antigravity family has no such module
+yet (`goodall-fs9.36`): its conversations are copied but are not in the
+timeline.
 
 ## The Claude family
 
@@ -78,6 +80,58 @@ held 485,685 records, dated from July to November 2026.
 What only Claude Code adds on top of the baseline, through its hooks: the
 prompt gate and heartbeats (`docs/claude-code-hooks.md`), and telemetry
 (ADR 0002). None of them is needed for an agent session to be copied.
+
+## The Antigravity family
+
+Google's agent for Gemini models, in three source applications: the
+Antigravity desktop app, `agy` (which replaced Gemini CLI in 2026), and
+the Antigravity IDE. Each keeps its own folder in `~/.gemini`
+(`antigravity/`, `antigravity-cli/`, `antigravity-ide/`), laid out the same
+way, and goodall copies a conversation's places from each folder into
+`gemini/` in the log directory at the same paths: its folder
+`brain/<conversation id>/`, its database `conversations/<conversation
+id>.db`, and its title `annotations/<conversation id>.pbtxt`. Nothing else
+in `~/.gemini` is read; the list is at the top of
+`src/goodall/antigravity_family.py`.
+
+The structure below was observed in the development account on 2026-12-01,
+Antigravity app 2.35.2: key names, record types and counts only, never
+content. Two conversations held 175 steps.
+
+- **The transcript** is `brain/<id>/.system_generated/logs/transcript_full.jsonl`,
+  one step per line. Every step has `step_index`, `source` (`USER_EXPLICIT`,
+  `MODEL`, `SYSTEM`), `type` (`USER_INPUT`, `PLANNER_RESPONSE`, `GENERIC`,
+  `SYSTEM_MESSAGE`, `ERROR_MESSAGE`), `status` and `created_at`. Model steps
+  may carry `content`, `thinking`, `tool_calls` (each a `name` and `args`)
+  and token counts. `transcript.jsonl` beside it is a shortened form, and
+  `chunks/` holds both again in numbered pieces.
+- **When a step was written** is its `created_at`, in UTC to the whole
+  second. It is the only field goodall reads when it decides whether a
+  conversation belongs to a work block, from the whole transcript and from
+  its chunks, because `agy` writes the whole transcript only after a turn
+  ends.
+
+### What the Antigravity record is known to lack
+
+- **The system prompt and the instruction files.** Neither is in the
+  transcript, although the agent follows `AGENTS.md` and `GEMINI.md`
+  (spike of 2026-11-26).
+- **An interrupted turn**, beyond the person's prompt: there is no event
+  saying it was stopped.
+- **Times finer than a second.** Steps written in the same second cannot
+  be ordered by time, only by `step_index`.
+- **Pasted images inline.** A pasted image is a path into
+  `brain/<id>/.user_uploaded/`; goodall copies that folder with the rest.
+- **A database known to open.** The SQLite database is copied byte for
+  byte while Antigravity may be writing it, and Antigravity rewrites it in
+  place, so each later copy usually keeps the earlier one aside in
+  `superseded-gemini/`. Whether the transcript holds everything the
+  database does has not been checked.
+- **A prompt gate.** Antigravity runs no goodall hook, so nothing stops a
+  prompt sent outside a work block; such a conversation is copied only if it
+  also has a step inside one.
+- **Anything written after the copy**, and **conversations kept only in
+  the person's Google account**, as for the Claude family.
 
 ## Deleting what one work block captured
 

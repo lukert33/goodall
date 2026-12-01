@@ -484,3 +484,108 @@ def test_everything_goodall_keeps_about_copying_is_readable_by_this_macos_user_a
         for path in [top_folder, *top_folder.rglob("*")]:
             expected_permissions = 0o700 if path.is_dir() else 0o600
             assert stat.S_IMODE(path.stat().st_mode) == expected_permissions, path
+
+
+# ---------------------------------------------------------------------------
+# The Antigravity family: Gemini in the Antigravity desktop app, in its
+# command-line tool `agy` and in its IDE. Each keeps a conversation as a
+# folder in `brain/`, a database in `conversations/` and a title in
+# `annotations/`, inside its own folder in `~/.gemini`. The layout and the
+# key names (`step_index`, `source`, `type`, `created_at`) are those seen in
+# the development account on 2026-12-01, keys and counts only
+# (docs/source-applications.md).
+
+APP_CONVERSATION = "4a3e57b5-f0cd-4f57-a7d7-6aec01ccd812"
+COMMAND_LINE_CONVERSATION = "b4eaea45-9fd4-4fb5-b30f-de0389b95392"
+EARLIER_CONVERSATION = "9d1c2b3a-4e5f-4a6b-8c7d-0e1f2a3b4c5d"
+
+
+def antigravity_step(step_index: int, moment: datetime) -> bytes:
+    """One step as Antigravity writes it in `transcript_full.jsonl`: a JSON object on a line, in whole UTC seconds."""
+    step = {
+        "step_index": step_index,
+        "source": "USER_EXPLICIT" if step_index == 0 else "MODEL",
+        "type": "USER_INPUT" if step_index == 0 else "PLANNER_RESPONSE",
+        "status": "DONE",
+        "created_at": moment.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "content": "synthetic",
+    }
+    return json.dumps(step).encode("utf-8") + b"\n"
+
+
+def write_antigravity_conversation(
+    gemini_folder: Path, root_folder_name: str, conversation: str, moments: list[datetime]
+) -> dict[str, bytes]:
+    """Write one conversation as Antigravity keeps it; return each file, by its path in `~/.gemini`, with its bytes."""
+    transcript = b""
+    for step_index, moment in enumerate(moments):
+        transcript += antigravity_step(step_index, moment)
+    # Bytes that are not valid UTF-8, so a copy that decoded anything would not match.
+    transcript += b'{"step_index":99,"content":"Caf\xc3\xa9 \xff"}\n'
+    system_generated = f"{root_folder_name}/brain/{conversation}/.system_generated"
+    files = {
+        f"{system_generated}/logs/transcript_full.jsonl": transcript,
+        f"{system_generated}/logs/transcript.jsonl": transcript[:40],
+        f"{system_generated}/logs/chunks/transcript_full/00000000.jsonl": transcript,
+        f"{system_generated}/steps/1/output.txt": b"synthetic tool output\n",
+        f"{root_folder_name}/brain/{conversation}/.user_uploaded/media_1_ab12.png": b"\x89PNG synthetic",
+        f"{root_folder_name}/conversations/{conversation}.db": b"SQLite format 3\x00 synthetic \xff",
+        f"{root_folder_name}/annotations/{conversation}.pbtxt": b'title: "synthetic"\n',
+    }
+    for relative_path, contents in files.items():
+        write_session_file(gemini_folder / relative_path, contents, moments[-1])
+    return files
+
+
+def test_a_work_block_with_the_antigravity_app_and_agy_ends_with_both_conversations_copied_and_nothing_else(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    eval_account = make_eval_account(tmp_path)
+    home_folder = tmp_path / "home"
+    monkeypatch.setenv("HOME", str(home_folder))
+    gemini_folder = home_folder / ".gemini"
+    # A conversation from the evening before, and what Antigravity keeps
+    # for every conversation or for none: neither is copied.
+    write_antigravity_conversation(
+        gemini_folder, "antigravity", EARLIER_CONVERSATION, [BLOCK_START - timedelta(hours=14)]
+    )
+    for shared_file in ["antigravity/conversation_summaries.db", "antigravity/installation_id", "config/config.json"]:
+        write_session_file(gemini_folder / shared_file, b"synthetic", BLOCK_START + timedelta(minutes=1))
+
+    start = run_goodall(eval_account, monkeypatch, ["start"], BLOCK_START)
+    app_files = write_antigravity_conversation(
+        gemini_folder,
+        "antigravity",
+        APP_CONVERSATION,
+        [BLOCK_START + timedelta(minutes=5), BLOCK_START + timedelta(minutes=6)],
+    )
+    command_line_files = write_antigravity_conversation(
+        gemini_folder, "antigravity-cli", COMMAND_LINE_CONVERSATION, [BLOCK_START + timedelta(minutes=30)]
+    )
+    stop = run_goodall(eval_account, monkeypatch, ["stop"], BLOCK_END)
+
+    assert (start.exit_code, stop.exit_code) == (0, 0), start.standard_error + stop.standard_error
+    assert files_and_bytes(eval_account.log_directory / "gemini") == {**app_files, **command_line_files}
+    assert "Agent sessions copied 2" in stop.everything_printed
+
+
+def test_an_antigravity_conversation_whose_transcript_is_only_in_chunks_is_still_copied(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    eval_account = make_eval_account(tmp_path)
+    home_folder = tmp_path / "home"
+    monkeypatch.setenv("HOME", str(home_folder))
+    gemini_folder = home_folder / ".gemini"
+    run_goodall(eval_account, monkeypatch, ["start"], BLOCK_START)
+    files = write_antigravity_conversation(
+        gemini_folder, "antigravity-cli", COMMAND_LINE_CONVERSATION, [BLOCK_START + timedelta(minutes=5)]
+    )
+    # agy writes its transcript late; here only the chunk of it is there yet.
+    whole_transcript = f"antigravity-cli/brain/{COMMAND_LINE_CONVERSATION}/.system_generated/logs/transcript_full.jsonl"
+    (gemini_folder / whole_transcript).unlink()
+    del files[whole_transcript]
+
+    stop = run_goodall(eval_account, monkeypatch, ["stop"], BLOCK_END)
+
+    assert stop.exit_code == 0, stop.standard_error
+    assert files_and_bytes(eval_account.log_directory / "gemini") == files

@@ -890,3 +890,53 @@ def test_goodall_fixblock_says_a_deleted_work_block_was_deleted(
     assert f"What work block {work_block_id} captured was deleted" in fixblock.everything_printed
     assert "No work block record with the id" not in fixblock.everything_printed
     assert git(eval_account.record_repo, "rev-list", "--count", "HEAD") == commits_before
+
+
+# ---------------------------------------------------------------------------
+# The Antigravity family (goodall.antigravity_family)
+
+ANTIGRAVITY_CONVERSATION = "4a3e57b5-f0cd-4f57-a7d7-6aec01ccd812"
+
+
+def write_antigravity_conversation(gemini_folder: Path, moments: list[datetime]) -> None:
+    """Write one conversation of the Antigravity app, with a step at each of `moments`."""
+    transcript = b""
+    for moment in moments:
+        transcript += (
+            json.dumps({"step_index": 0, "created_at": moment.strftime("%Y-%m-%dT%H:%M:%SZ")}).encode() + b"\n"
+        )
+    application_folder = gemini_folder / "antigravity"
+    logs = application_folder / "brain" / ANTIGRAVITY_CONVERSATION / ".system_generated" / "logs"
+    write_session_file(logs / "transcript_full.jsonl", transcript, moments[-1])
+    write_session_file(application_folder / "conversations" / f"{ANTIGRAVITY_CONVERSATION}.db", b"SQLite", moments[-1])
+
+
+def test_deleting_a_work_block_removes_its_antigravity_conversations_and_they_are_never_copied_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    eval_account = make_eval_account(tmp_path)
+    home_folder = tmp_path / "home"
+    monkeypatch.setenv("HOME", str(home_folder))
+    gemini_folder = home_folder / ".gemini"
+    run_goodall(eval_account, monkeypatch, ["start"], MORNING_START)
+    write_antigravity_conversation(gemini_folder, [MORNING_START + timedelta(minutes=5)])
+    run_goodall(eval_account, monkeypatch, ["stop"], MORNING_END)
+    [work_block_id] = work_block_ids(eval_account)
+    assert files_under(eval_account.log_directory / "gemini") != []
+
+    delete = run_goodall(
+        eval_account, monkeypatch, ["delete", work_block_id, "--delete-captured-data"], AFTERNOON_START
+    )
+
+    assert delete.exit_code == 0, delete.everything_printed
+    assert files_under(eval_account.log_directory / "gemini") == []
+    # The person goes on with the same conversation in a later work block.
+    run_goodall(eval_account, monkeypatch, ["start"], AFTERNOON_START)
+    write_antigravity_conversation(
+        gemini_folder, [MORNING_START + timedelta(minutes=5), AFTERNOON_START + timedelta(minutes=5)]
+    )
+    stop = run_goodall(eval_account, monkeypatch, ["stop"], AFTERNOON_END)
+
+    assert stop.exit_code == 0, stop.everything_printed
+    assert files_under(eval_account.log_directory / "gemini") == []
+    assert "1, because you deleted its copies with goodall delete" in stop.standard_output
