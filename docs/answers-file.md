@@ -21,7 +21,7 @@ page).
 
 ## What goodall onboard sets up
 
-This is Parts 4 and 5 of [setup-by-hand.md](setup-by-hand.md), done for you.
+Parts 4 and 5 of [setup-by-hand.md](setup-by-hand.md) check what it made.
 In the order goodall does it:
 
 | Change | What | For an existing eval |
@@ -41,10 +41,12 @@ Code refuses prompts until you run `goodall start`.
 Goodall onboard does **not** do these; they stay by-hand steps in
 [setup-by-hand.md](setup-by-hand.md):
 
-- Create the eval account, or install anything for the whole Mac (Part 1).
-- Install goodall, git's name and email, and Claude Code (Part 2). Git's
-  name and email are optional now: see "The record repo's git identity"
-  below.
+- Install anything for the whole Mac, goodall included (Part 1). Creating
+  the eval account is done by the administrator install, from an
+  administrator account ([administrator-install.md](administrator-install.md)).
+- Install Claude Code in the eval account, and sign in to it (Part 2).
+  Git's name and email are not needed: see "The record repo's git
+  identity" below.
 - Give ActivityWatch its own port (Part 3). When the eval includes
   ActivityWatch, follow Part 3, then add its port and identifier to the
   answers file (below) and run goodall onboard again. Until then the plan

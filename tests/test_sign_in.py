@@ -106,7 +106,7 @@ class Mac:
         return self.log_directory / "work-blocks" / "active-work-block.json"
 
     def give_git_an_identity(self) -> None:
-        """What Part 2 of docs/setup-by-hand.md asks of the eval account; see the known gap in sign_in."""
+        """Give the eval account a git identity of its own, as a person may have set one."""
         (self.home / ".gitconfig").write_text("[user]\n\tname = Ada Lovelace\n\temail = ada@example.org\n")
 
 
