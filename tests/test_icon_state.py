@@ -197,7 +197,7 @@ def test_icon_state_when_not_recording_gives_the_whole_documented_shape(account:
             {"name": "engineering", "main": False},
             {"name": "go-to-market", "main": False},
         ],
-        "enabled": {"record_work_block": True, "pause": False, "stop_recording": False},
+        "enabled": {"record_work_block": True, "pause": False, "stop_recording": False, "add_note": True},
         "setup": {"usable": True, "reason": None},
         # No work block has ever started, so the folder that will hold the
         # marker is not there yet: the icon watches the one it will appear in.
@@ -223,7 +223,7 @@ def test_icon_state_while_recording_names_the_work_block_its_workstream_and_its_
         "started_at": "2026-11-16T09:30:00Z",
     }
     assert document["paused_work_block"] is None
-    assert document["enabled"] == {"record_work_block": False, "pause": True, "stop_recording": True}
+    assert document["enabled"] == {"record_work_block": False, "pause": True, "stop_recording": True, "add_note": True}
     assert document["watch_folder"] == str(account.work_blocks_folder)
 
 
@@ -244,7 +244,7 @@ def test_icon_state_while_paused_names_the_paused_work_block(account: Account) -
         "paused_at": "2026-11-16T10:10:00Z",
     }
     # Stop recording is offered while paused: `goodall stop` then forgets the pause.
-    assert document["enabled"] == {"record_work_block": True, "pause": False, "stop_recording": True}
+    assert document["enabled"] == {"record_work_block": True, "pause": False, "stop_recording": True, "add_note": True}
 
 
 def test_icon_state_after_stop_is_not_recording_again(account: Account) -> None:
@@ -290,7 +290,7 @@ def test_a_work_block_idle_past_the_idle_limit_is_shown_as_not_recording(account
 
     assert document["state"] == "not_recording"
     assert document["work_block"] is None
-    assert document["enabled"] == {"record_work_block": True, "pause": False, "stop_recording": False}
+    assert document["enabled"] == {"record_work_block": True, "pause": False, "stop_recording": False, "add_note": True}
 
 
 # ---------------------------------------------------------------------------
@@ -370,7 +370,7 @@ def test_icon_state_without_local_settings_says_setup_is_not_usable_and_exits_1(
         "work_block": None,
         "paused_work_block": None,
         "workstreams": [],
-        "enabled": {"record_work_block": False, "pause": False, "stop_recording": False},
+        "enabled": {"record_work_block": False, "pause": False, "stop_recording": False, "add_note": False},
         "setup": {
             "usable": False,
             "reason": (
@@ -395,7 +395,12 @@ def test_icon_state_with_an_unreachable_log_directory_says_goodall_cannot_record
         "usable": False,
         "reason": "goodall cannot record right now. Run goodall status in Terminal to see why.",
     }
-    assert run.document["enabled"] == {"record_work_block": False, "pause": False, "stop_recording": False}
+    assert run.document["enabled"] == {
+        "record_work_block": False,
+        "pause": False,
+        "stop_recording": False,
+        "add_note": False,
+    }
 
 
 def test_nothing_the_icon_shows_says_eval(account: Account) -> None:

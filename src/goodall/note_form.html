@@ -12,7 +12,7 @@ waiting command picks up from the Downloads folder, records, and deletes.
 
 It asks for two things only, the prose and the moment the note is about
 (ADR 0029). It is written for a person in the middle of a task: the text box
-has the focus when the form opens, Command-Return saves from anywhere, and
+has the focus when the form opens, ⌘+Return saves from anywhere, and
 every field is named for a screen reader by its visible title and help
 (tests/test_note_form_accessibility.py checks the names). Unlike the setup
 page, the form is written here in full and its script only fills it in.
@@ -47,7 +47,7 @@ page, the form is written here in full and its script only fills it in.
   <div class="card">
     <div class="field">
       <label class="name" for="note-text" id="note-text-name">Your note</label>
-      <span class="help" id="note-text-help">What happened, and who proposed or decided what. Press Command-Return to save.</span>
+      <span class="help" id="note-text-help">What happened, and who proposed or decided what. Press ⌘+Return to save.</span>
       <textarea id="note-text" aria-labelledby="note-text-name" aria-describedby="note-text-help note-text-problem" aria-required="true" autofocus></textarea>
       <div class="problem" id="note-text-problem"></div>
     </div>
@@ -202,7 +202,7 @@ document.addEventListener("click", function (event) {
   }
 });
 
-// Command-Return (Control-Return elsewhere) saves from anywhere on the form.
+// ⌘+Return (Ctrl+Return elsewhere) saves from anywhere on the form.
 document.addEventListener("keydown", function (event) {
   if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
     event.preventDefault();

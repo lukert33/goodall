@@ -69,3 +69,18 @@ def test_the_form_says_a_note_is_never_edited_and_to_allow_the_download(tmp_path
     assert "A note is never edited. To correct the record, add a new note." in text
     assert "may ask whether this page may download a file. Allow it" in text
     assert "deletes that downloaded file" in text
+
+
+def test_the_text_box_help_names_the_save_shortcut_as_a_screen_reader_reads_it(tmp_path: Path) -> None:
+    # The owner's wording: the symbol and a plus sign, "⌘+Return". VoiceOver
+    # reads ⌘ as "command", so the help is announced with the text box, and
+    # it must not be hidden from a screen reader.
+    root = parse(written_form(tmp_path))
+    text_box = element_with_id(root, "note-text")
+    help_ids = text_box.attributes["aria-describedby"].split()
+
+    help_text = element_with_id(root, help_ids[0])
+
+    assert "Press ⌘+Return to save." in help_text.text()
+    assert help_text.attributes.get("aria-hidden") != "true"
+    assert "Command-Return" not in written_form(tmp_path)

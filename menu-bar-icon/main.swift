@@ -170,10 +170,11 @@ final class MenuBarIcon: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // the menu bar never freezes while goodall works. Drawing always happens on the main thread.
     let goodallQueue = DispatchQueue(label: "goodall commands")
 
-    // A command the model says waits for the person (Settings…, `holdsTheMenu` false) runs
-    // here instead, so the state questions and the other commands are not stuck behind it
-    // while the setup page is open. The model lets only one start at a time.
-    let waitingQueue = DispatchQueue(label: "goodall commands that wait for the person")
+    // A command the model says waits for the person (Settings…, Add note…: `holdsTheMenu`
+    // false) runs here instead, so the state questions and the other commands are not stuck
+    // behind it while its page is open. The queue is ".concurrent" so that a note form and
+    // the settings page can wait at the same time; the model lets only one of each start.
+    let waitingQueue = DispatchQueue(label: "goodall commands that wait for the person", attributes: .concurrent)
 
     // The folder being watched, the watch on it, and the question waiting to be asked.
     var watchedFolder: String?
