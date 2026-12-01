@@ -271,12 +271,18 @@ later note.
 | `occurred_at` | yes | The moment the note is about. When the person began writing it, unless they gave an earlier moment. Never later than `written_at`. |
 | `written_at` | yes | When the note was written. |
 | `work_block_id` | no | The id of the contributor's work block whose span holds `occurred_at`: it started at or before that moment and ended at or after it, or is still active. An ended work block counts, so a note written after **Stop recording** about a moment during the work block names it. A span ends at the work block's recorded end, or, for a forgotten work block not yet closed, at its last sign of work, so it never takes in a note about the next morning. If two spans overlap, the later-starting work block is named. Left out when the moment is in no work block: before the first, during a pause, or after a stop. |
-| body | yes | Everything after the header: the note itself, in Markdown. Must not be empty. |
+| body | yes | Everything after the header: the note itself, in Markdown. Must not be empty. May hold email addresses (ADR 0031); never a secret. |
 
 A note has no other field: no agent session, category or decision. The
 prose says who proposed what and who decided, and analysis joins a note to
 the timeline by its moment. The file is named from `occurred_at`, so a note
 written later about an earlier moment sorts where that moment was.
+
+A note's prose may name people and hold their email addresses: it is the
+person's own account, and an email address is often the plainest way to
+say who (ADR 0031). It stays on this Mac in the record repo, never reaches
+the timeline or an analysis layer's database, and is left out of the Scout
+export until goodall's redaction policy decides how it may be shared.
 
 <!-- example: note -->
 ````markdown
@@ -322,15 +328,19 @@ header, because TOML has no `null`.
 
 Records are meant to be publishable after redaction, so:
 
-- **No email addresses.** People are named by contributor id; display names
-  live in the roster in `eval.toml`.
+- **No email addresses, except in a note's prose.** People are named by
+  contributor id; display names live in the roster in `eval.toml`. Every
+  structured value refuses an email address. A note's prose is the one
+  exception: it is the person's own account, and is left out of every
+  export until redaction exists (ADR 0031).
 - **No secrets and no secret references.** Values that look like an API key,
   token or private key are refused, and the problem message never repeats
   them.
 - **No billing.** Goodall does not track billing.
 
-Validation checks every field, and every line of a body, for email addresses
-and common secret shapes. This is a safety net, not a guarantee: the hostname
+Validation checks every field for email addresses and common secret shapes,
+and every line of a note's body for secret shapes. This is a safety net, not
+a guarantee: the hostname
 in a work block record, for instance, may still name a person and may need
 redacting before publication.
 
@@ -353,7 +363,8 @@ does not import Inspect. Checked against the `inspect_ai` source
 | **Note** | `InfoEvent` | |
 | `record_type` | `InfoEvent.source` = `"goodall.note"` | |
 | `occurred_at` | `InfoEvent.timestamp` | |
-| body, `written_at` | `InfoEvent.data` | With the other fields. |
+| `written_at` | `InfoEvent.data` | With the other fields. |
+| body | none | Left out of every export until the redaction policy exists (ADR 0031). `metadata.goodall_note_prose` is `"left_out"`. |
 | `work_block_id` | `span_id` | |
 | `id`, `contributor_id` | `metadata` | |
 

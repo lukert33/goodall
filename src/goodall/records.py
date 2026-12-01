@@ -1218,9 +1218,11 @@ EXAMPLE_RECORD_ID = "20261116T093000Z-ada-lovelace-7f3a9c2e"
 # A Claude Code session id, which is a UUID.
 CLAUDE_SESSION_ID_PATTERN = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
-# Something that looks like an email address. Records are meant to be
-# published after redaction, so none may hold one (the roster identifies
-# people by contributor id instead).
+# Something that looks like an email address. No structured value in a
+# record may hold one: the roster identifies people by contributor id. A
+# note's prose is the one exception (ADR 0031): it is the person's own
+# account, an email address is often the plainest way to say who, and the
+# Scout export leaves a note's prose out until redaction exists.
 EMAIL_PATTERN = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
 
 # Shapes of common secret values: model API keys, GitHub, AWS and Slack
@@ -1359,7 +1361,7 @@ def _validate_note(checker: "_Checker", record: Note) -> None:
     # may never be published.
     for key, value in record.kept_fields.items():
         checker.publishable(key, value)
-    checker.body(record.body)
+    checker.note_body(record.body)
 
 
 class _Checker:
@@ -1367,7 +1369,8 @@ class _Checker:
 
     Every text value is first checked for an email address or a secret. If
     one is found, that is the only problem reported for the field: it is the
-    one that matters, and the format rules would only add noise.
+    one that matters, and the format rules would only add noise. A note's
+    body is checked for secrets only (`note_body`, ADR 0031).
     """
 
     def __init__(self) -> None:
@@ -1378,6 +1381,19 @@ class _Checker:
 
     def publishable(self, field: str, value: str, where: str = "") -> bool:
         """Report an email address or secret in `value`; True if there is none."""
+        if not self.secret_free(field, value, where):
+            return False
+        if EMAIL_PATTERN.search(value):
+            self.add(
+                field,
+                f"{field}{where} looks like it contains an email address. Records are meant to be published, "
+                "so remove it, or name the person by their contributor id.",
+            )
+            return False
+        return True
+
+    def secret_free(self, field: str, value: str, where: str = "") -> bool:
+        """Report a secret in `value`; True if there is none. Secrets are refused everywhere (invariant 4)."""
         for pattern in SECRET_PATTERNS:
             if pattern.search(value):
                 self.add(
@@ -1386,13 +1402,6 @@ class _Checker:
                     "Remove it, and if it was real, revoke it in the service that issued it.",
                 )
                 return False
-        if EMAIL_PATTERN.search(value):
-            self.add(
-                field,
-                f"{field}{where} looks like it contains an email address. Records are meant to be published, "
-                "so remove it, or name the person by their contributor id.",
-            )
-            return False
         return True
 
     def schema_version(self, schema_version: int) -> None:
@@ -1472,7 +1481,14 @@ class _Checker:
         if value.strip() == "":
             self.add(field, f"{field} is empty; fill it in.")
 
-    def body(self, body: str) -> None:
+    def note_body(self, body: str) -> None:
+        """Check a note's prose: not empty, and no secret on any line.
+
+        An email address is allowed here and only here (ADR 0031): the note
+        is the person's own account, and the record repo stays on this Mac.
+        A journal entry or intervention read as a note gets the same rule,
+        since it is read as one. Only a note has a body.
+        """
         if body.strip() == "":
             self.add("body", "body is empty; write what happened below the metadata header.")
             return
@@ -1481,7 +1497,7 @@ class _Checker:
         line_number = 0
         for line in body.split("\n"):
             line_number += 1
-            if not self.publishable("body", line, where=f" line {line_number}"):
+            if not self.secret_free("body", line, where=f" line {line_number}"):
                 return
 
 

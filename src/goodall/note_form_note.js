@@ -17,9 +17,9 @@
 // that count. When a rule changes there, change it here too; the tests say
 // so if the two disagree on the samples.
 
-// goodall.records.EMAIL_PATTERN and SECRET_PATTERNS, which goodall uses to
-// keep email addresses and secrets out of every record.
-var EMAIL_PATTERN = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/;
+// goodall.records.SECRET_PATTERNS, which goodall uses to keep secrets out of
+// every record, a note's prose included. There is no email check: a note's
+// prose may hold an email address (ADR 0031).
 var SECRET_PATTERNS = [
   /sk-[A-Za-z0-9_-]{20,}/,
   /(ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{30,}/,
@@ -99,9 +99,7 @@ function problemsIn(state, maximumCharacters) {
   } else if (state.text.length > maximumCharacters) {
     problems.text = "This is longer than a note may be. If it is a transcript or a log, write a short note that says where it is kept.";
   } else if (looksLikeASecret(state.text)) {
-    problems.text = "Take out what looks like a secret, such as an API key: notes are made to be published. If it was real, revoke it.";
-  } else if (EMAIL_PATTERN.test(state.text)) {
-    problems.text = "Take out the email address: notes are made to be published. Name a person by their contributor id instead.";
+    problems.text = "Take out what looks like a secret, such as an API key. If it was real, revoke it.";
   }
   if (state.moment === null || isNaN(state.moment.getTime())) {
     problems.moment = "Enter the date and time the note is about.";

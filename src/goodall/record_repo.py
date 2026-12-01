@@ -117,9 +117,10 @@ def record_repo_unusable_failure(settings: LocalSettings, problem: str) -> Failu
 def check_record(record: records.Record, eval_for_this_account: EvalForThisAccount) -> list[Failure]:
     """Check `record` against the records rules and this eval's config, as one failure per problem.
 
-    The records module refuses email addresses and secrets anywhere in a
-    record, and its messages never repeat what they found, so neither do
-    these. Nothing a person writes is refused for any other reason.
+    The records module refuses secrets anywhere in a record, and email
+    addresses everywhere but a note's prose (ADR 0031); its messages never
+    repeat what they found, so neither do these. Nothing a person writes is
+    refused for any other reason.
     """
     eval_config = eval_for_this_account.eval_config
     contributor_ids = []
@@ -144,8 +145,8 @@ def record_problem_failure(record_type_name: str, problem: records.RecordProblem
         kind="record_refused",
         what_happened=f"Goodall did not record the {record_type_name}. {message}",
         why=(
-            "Records are meant to be published, so goodall keeps email addresses and secrets out of them, and "
-            "keeps every value in the shape the eval config expects."
+            "Goodall keeps secrets out of every record, and email addresses out of every value but a note's "
+            "prose, and keeps every value in the shape the eval config expects."
         ),
         what_to_do_next="Change what the message above names, then run the command again.",
     )

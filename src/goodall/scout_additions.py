@@ -39,6 +39,14 @@ Design decisions a reader would otherwise reverse-engineer:
   existed is read as a note (records.parse_note) and exported as one; an
   intervention's category, decision and Claude session stay in the note's
   `kept_fields`, in its data.
+- A note's prose is left out (ADR 0031). It may hold email addresses and
+  names, and no export carries it until the redaction policy decides how
+  it may (goodall-5rj.1), as ADR 0016 did for window titles and page
+  addresses. The note's event keeps everything else: its id, moment,
+  `written_at`, work block and contributor, so an analyst still sees that
+  a note was written and when. `data` simply has no `body` key, rather than
+  a placeholder in it, so nothing can be mistaken for the person's words;
+  `goodall_note_prose` in the metadata says it was left out on purpose.
 - Event ids are made from where the thing was found, never at random, so
   exporting again gives the same ids: the database is derived data and
   must be regenerable (ADR 0003).
@@ -75,7 +83,11 @@ from goodall.terminal import Failure
 # Raise this whenever the mapping below changes (which record becomes which
 # event, or which metadata key means what), so a database says which mapping
 # made it.
-EXPORT_RULES_VERSION = "3"
+EXPORT_RULES_VERSION = "4"
+
+# What `goodall_note_prose` says on every note's event: its prose is not in
+# the export (ADR 0031). A redaction policy may later add other values.
+NOTE_PROSE_LEFT_OUT = "left_out"
 
 # The transcript that holds goodall's records with no recorded work block.
 OUTSIDE_WORK_BLOCKS_TRANSCRIPT_ID = "goodall-outside-work-blocks"
@@ -565,17 +577,23 @@ def event_for_note(note: records.Note) -> AddedEvent:
     has a `decision`: an approval event needs the tool call that was
     decided, and a note names none. `goodall_upgraded_from` says which kind
     of older file a note was read from, or is None for a note written as one.
+
+    The note's prose, its `body`, is left out (ADR 0031; the module
+    docstring says why), and `goodall_note_prose` says so.
     """
+    data = plain_fields(note)
+    del data["body"]
     return AddedEvent(
         event_type="info",
         uuid=stable_id("record", note.id),
         timestamp=note.occurred_at,
-        fields={"source": "goodall.note", "data": plain_fields(note)},
+        fields={"source": "goodall.note", "data": data},
         metadata={
             "goodall_actor_label": "human",
             "goodall_record_type": records.NOTE_RECORD_TYPE,
             "goodall_record_id": note.id,
             "goodall_upgraded_from": note.upgraded_from,
+            "goodall_note_prose": NOTE_PROSE_LEFT_OUT,
         },
     )
 

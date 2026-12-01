@@ -263,24 +263,29 @@ def test_annotate_refuses_empty_or_blank_text(
     assert eval_account.commit_subjects() == ["Start the record repo"]
 
 
-@pytest.mark.parametrize(
-    ("private_text", "what_is_named"),
-    [
-        ("Line one is fine.\nAsked bob.smith@example.org about pricing.", "email address"),
-        ("Pasted the key sk-ant-abcdefghijklmnopqrstuvwxyz0123 by mistake.", "secret"),
-    ],
-)
-def test_annotate_refuses_an_email_address_or_secret_without_repeating_it(
-    eval_account: EvalAccount, private_text: str, what_is_named: str
-) -> None:
+def test_annotate_refuses_a_secret_without_repeating_it(eval_account: EvalAccount) -> None:
+    private_text = "Line one is fine.\nPasted the key sk-ant-abcdefghijklmnopqrstuvwxyz0123 by mistake."
+
     run = run_goodall(["annotate"], standard_input=io.StringIO(private_text))
 
     assert run.exit_code == exit_codes.ERROR
     assert run.standard_error.startswith("FAIL  Goodall did not record the note")
-    assert what_is_named in run.standard_error
-    assert "bob.smith" not in run.standard_error + run.standard_output
+    assert "secret" in run.standard_error
+    assert "line 2" in run.standard_error
     assert "abcdefghijklmnop" not in run.standard_error + run.standard_output
     assert eval_account.note_files() == []
+
+
+def test_annotate_keeps_an_email_address_in_a_notes_prose(eval_account: EvalAccount) -> None:
+    # ADR 0031: a note is the person's own prose, and an email address is
+    # often the plainest way to say who. The record repo stays on this Mac;
+    # the Scout export leaves a note's prose out until redaction exists.
+    run = run_goodall(["annotate", "Asked bob.smith@example.org about pricing; he said to wait."])
+
+    assert run.exit_code == exit_codes.SUCCESS, run.standard_error
+    [note_file] = eval_account.note_files()
+    assert note_file.read_text().endswith("+++\n\nAsked bob.smith@example.org about pricing; he said to wait.\n")
+    assert eval_account.commit_subjects()[0] == f"Add note {note_file.stem}"
 
 
 def test_annotate_given_both_text_and_a_file_is_a_usage_error(eval_account: EvalAccount, tmp_path: Path) -> None:

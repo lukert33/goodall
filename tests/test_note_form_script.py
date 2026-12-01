@@ -177,9 +177,18 @@ def test_a_fresh_form_has_only_its_empty_note_to_fix(driver_script: Path) -> Non
     ],
 )
 def test_the_form_refuses_exactly_what_goodall_refuses_in_a_note(driver_script: Path, text: str) -> None:
+    # Since ADR 0031 both keep an email address in a note's prose, and both
+    # refuse what looks like a secret.
     note = records.build_note("ada-lovelace", OPENED_AT, OPENED_AT, text)
     goodall_refuses = bool(records.validate_record(note))
 
     found = problems(driver_script, [["text", text]])
 
     assert ("text" in found) == goodall_refuses, found
+
+
+def test_the_form_saves_an_email_address_in_a_note_as_written(driver_script: Path, tmp_path: Path) -> None:
+    text = "I emailed ada@example.org about it."
+
+    assert problems(driver_script, [["text", text]]) == {}
+    assert saved_note(driver_script, tmp_path, [["text", text]]).text == text

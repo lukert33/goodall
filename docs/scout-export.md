@@ -1,4 +1,4 @@
-# The Scout export, version 3
+# The Scout export, version 4
 
 `goodall export scout` builds an Inspect Scout transcript database of one
 eval. It is derived data (ADR 0003): every run deletes the last database
@@ -8,6 +8,13 @@ The mapping below is `EXPORT_RULES_VERSION` in
 Version 2 renamed the metadata keys that name other records to end in `_id`
 or `_ids` (`goodall_work_block` became `goodall_work_block_id`), matching the
 record files, and so did the fields of the records copied into `data`.
+Version 4 leaves a note's prose out (ADR 0031). A note's prose may hold
+email addresses and names, and no export carries it until the redaction
+policy decides how it may (goodall-5rj.1), as window titles and page
+addresses are already left out (ADR 0016). The note's event keeps its
+moment, work block and ids, so an analyst still sees that a note was written
+and when.
+
 Version 3 exports notes (ADR 0029) in place of journal entries and
 interventions, which are read as notes, and drops the intervention metadata.
 
@@ -44,7 +51,7 @@ metadata, and an id that stays the same from one export to the next.
 | Interruption | `InterruptEvent`, source `user_cancel` | Inspect has no value for a person pressing Escape; `user_cancel` is the nearest. |
 | Every other human action, including `blocked_prompt` (refused by the prompt gate) | `InfoEvent`, source `goodall.human_action` | `data` holds the action's fields, as in human-action-rules.md. |
 | Work block | `InfoEvent`, source `goodall.work_block` | At its start; `data.effective_workstream` applies any work block fix. Label `harness`. |
-| Note | `InfoEvent`, source `goodall.note` | At `occurred_at`, the moment it is about. `data` holds the note's fields and its text. Not tied to a Claude session, and not an approval event: it names no tool call. Label `human`. |
+| Note | `InfoEvent`, source `goodall.note` | At `occurred_at`, the moment it is about. `data` holds the note's fields but not its prose: there is no `body` key, and `goodall_note_prose` in the metadata is `"left_out"` (ADR 0031). Not tied to a Claude session, and not an approval event: it names no tool call. Label `human`. |
 
 A journal entry or an intervention written before notes existed is exported
 as a note (`docs/record-schemas.md`, "Older shapes"): a journal entry at the

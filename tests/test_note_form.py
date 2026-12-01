@@ -38,6 +38,9 @@ from goodall.terminal import Terminal
 NOW = datetime(2026, 12, 1, 14, 5, 37, tzinfo=UTC)
 NOTE_TEXT = "The agent proposed dropping the failing test; I said no and asked it to find the cause."
 
+# A made-up key in the shape goodall refuses everywhere, a note's prose included.
+FAKE_KEY = "sk-ant-api03-" + "x" * 40
+
 EVAL_CONFIG_TEXT = """\
 schema_version = 2
 name = "goodall-pilot"
@@ -271,15 +274,15 @@ def test_the_form_is_private_to_this_account_and_removed_when_the_command_ends(r
 def test_a_refused_note_says_why_removes_its_file_and_goodall_waits_for_a_corrected_one(
     record_repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # The form checks for an email address too; this file stands for one
-    # that got past it. Goodall refuses it with the same check as goodall
-    # annotate, says why in a notification, because from the menu bar
-    # nobody sees the terminal, and keeps waiting for the corrected note.
+    # The form checks for a secret too; this file stands for one that got
+    # past it. Goodall refuses it with the same check as goodall annotate,
+    # says why in a notification, because from the menu bar nobody sees the
+    # terminal, and keeps waiting for the corrected note.
     codes: list[str] = []
 
     def save_with_an_email_address(document: dict[str, Any]) -> tuple[str, str]:
         codes.append(document["one_time_code"])
-        return "goodall-note.toml", note_file_text(codes[0], "2026-12-01T14:05:37Z", "I wrote to ada@example.org.")
+        return "goodall-note.toml", note_file_text(codes[0], "2026-12-01T14:05:37Z", f"The key was {FAKE_KEY}.")
 
     def press_again_after_a_moment(seconds: float) -> None:
         if not (downloads_folder() / "goodall-note (1).toml").exists() and not note_files(record_repo):
@@ -292,15 +295,29 @@ def test_a_refused_note_says_why_removes_its_file_and_goodall_waits_for_a_correc
 
     assert run.exit_code == exit_codes.SUCCESS, run.standard_error
     [note_file] = note_files(record_repo)
-    assert "ada@example.org" not in note_file.read_text()
+    assert FAKE_KEY not in note_file.read_text()
     assert list(downloads_folder().iterdir()) == []
-    assert "email address" in one_line(run.standard_error)
+    assert "secret" in one_line(run.standard_error)
+    assert FAKE_KEY not in run.standard_error + run.standard_output
     assert "Save note again" in one_line(run.standard_output)
     [(title, body)] = run.notifications
     assert title == "Note not saved"
-    assert "email address" in body
+    assert "secret" in body
     assert "Save note again" in body
     assert "eval" not in (title + body).lower()
+
+
+def test_a_note_with_an_email_address_is_recorded_as_written(record_repo: Path) -> None:
+    # ADR 0031: a note's prose may hold an email address.
+    person = press_save_note(text="Asked ada@example.org which name she preferred.")
+
+    run = run_goodall(["annotate", "--page"], person)
+
+    assert run.exit_code == exit_codes.SUCCESS, run.standard_error
+    [note_file] = note_files(record_repo)
+    assert "Asked ada@example.org which name she preferred." in note_file.read_text()
+    assert list(downloads_folder().iterdir()) == []
+    assert run.notifications == []
 
 
 def test_a_moment_later_than_when_the_form_opened_is_refused(record_repo: Path, no_real_waiting: list[float]) -> None:
@@ -425,12 +442,12 @@ def test_page_takes_nothing_else_and_opens_nothing(record_repo: Path, extra_argu
 def test_a_refusal_the_form_can_fix_says_to_fix_it_on_the_form_not_to_run_the_command_again(
     record_repo: Path, no_real_waiting: list[float]
 ) -> None:
-    person = press_save_note(text="I wrote to ada@example.org.")
+    person = press_save_note(text=f"The key was {FAKE_KEY}.")
 
     run = run_goodall(["annotate", "--page"], person)
 
     errors = one_line(run.standard_error)
-    assert "email address" in errors
+    assert "secret" in errors
     assert "press Save note again" in errors
     assert "run the command again" not in errors
 

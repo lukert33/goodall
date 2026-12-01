@@ -452,10 +452,13 @@ no new file in the record repo's `notes/` folder.
       **Save note**. The new file in `notes/` should have an `occurred_at`
       five minutes before its `written_at`, and name the work block.
 - [ ] Try the form's checks once: choose **Add note…**, type
-      `I wrote to someone@example.org`, and press **Save note**. The form
-      should say to take the email address out, and save nothing. Change it
-      to `I wrote to Ada.` and press **Save note**: it is recorded as
-      before. Close each form's tab once it is recorded. A form closed
+      `Rehearsal: the key was sk-ant-xxxxxxxxxxxxxxxxxxxxxxxxx` (a made-up
+      key in the shape goodall refuses), and press **Save note**. The form
+      should say to take out what looks like a secret, and save nothing.
+      Change it to `Rehearsal: I asked someone@example.org.` and press
+      **Save note**: it is recorded as before, email address included,
+      because a note's prose may hold one (ADR 0031). Close each form's
+      tab once it is recorded. A form closed
       without saving keeps **Add note…** gray until its wait runs out, up
       to an hour; until then, write notes with `goodall annotate`.
 - [ ] Inside a work block started from the menu, also try `goodall annotate`
