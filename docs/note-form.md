@@ -64,9 +64,10 @@ on the setup page.
 ## When goodall refuses a note
 
 The form checks for what goodall refuses, so this is rare: an empty note,
-one far too long, an email address or something that looks like a secret
-(notes are made to be published), or a moment later than when the form
-opened. If goodall still refuses what the form saved:
+one far too long, something that looks like a secret, such as an API key,
+or a moment later than when the form opened. An email address is fine: a
+note's prose may hold one (ADR 0031), and the Scout export leaves a note's
+prose out until goodall's redaction policy exists. If goodall still refuses what the form saved:
 
 - It says why in Terminal, and in a **notification**, "Note not saved",
   because from the menu bar no Terminal is in sight and the page cannot
@@ -155,7 +156,8 @@ see a browser save the file. **Not yet confirmed** in a real browser:
 - [ ] Press Save note. The file arrives in `~/Downloads` named
       `goodall-note.toml`, not `goodall-note.toml.txt`, and is gone a second
       or two later. Note whether the browser asked to allow the download.
-- [ ] Write a note with an email address in it: the form says to take it
-      out and does not save.
+- [ ] Write a note with an email address in it: it saves and is recorded.
+      Write one with `sk-ant-` followed by forty letters: the form says to
+      take out the secret and does not save.
 - [ ] With VoiceOver on (⌘+F5), the text box is announced as "Your note"
       with its help, and the moment box as "The moment it is about".
