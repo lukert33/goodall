@@ -716,8 +716,8 @@ def eval_config_missing_failure(config_file: Path, local_settings_file: Path) ->
         ),
         what_to_do_next=(
             f"If record_repo in {local_settings_file} points at the wrong folder, correct it. If the folder is right, "
-            "write eval.toml there as docs/setup-by-hand.md in goodall's documentation shows, or ask whoever "
-            "runs the eval for it."
+            "run goodall onboard to write eval.toml there (docs/answers-file.md in goodall's documentation), or "
+            "ask whoever runs the eval for it."
         ),
     )
 

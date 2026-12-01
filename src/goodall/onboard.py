@@ -7,8 +7,8 @@ Plain `goodall onboard` opens the setup page instead (goodall.setup_page),
 which hands the answers file the page saved to
 `onboarding_report_from_answers`, the function `--answers` uses too, so both
 paths write the same files the same way. docs/answers-file.md documents the
-format and what each run does; docs/setup-by-hand.md is the by-hand
-procedure this automates.
+format and what each run does; docs/setup-by-hand.md is the checklist
+that runs it on a real Mac and checks what it made.
 
 What it writes, in this order (each is one `PlannedChange`):
 
