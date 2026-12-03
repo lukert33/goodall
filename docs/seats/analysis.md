@@ -5,28 +5,26 @@ timeline, the analysis layers, and what leaves the Mac in an export.
 
 ## Area
 
-- **Epics**: Attribution and analysis (goodall-acp), Release (goodall-5rj).
-- **Attribution**: `actor_labels.py`, `human_actions.py`,
-  `human_activity.py`, `activitywatch.py`.
-- **The timeline**: `timeline.py`, `timeline_entries.py`,
-  `timeline_claude.py`, `timeline_activitywatch.py`, `timeline_records.py`,
-  `timeline_command.py`.
-- **Analysis layers**: `analyze_command.py` and the `analysis_layers/`
-  package.
-- **The Scout export**: `scout_export.py`, `scout_database.py`,
-  `scout_additions.py`.
-- **Docs**: `docs/actor-label-rules.md`, `docs/human-action-rules.md`,
-  `docs/human-action-categories.md`, `docs/activitywatch-rules.md`,
-  `docs/timeline.md`, `docs/analysis-layers.md`, `docs/analysis-layers/`,
-  `docs/scout-export.md`, `docs/related-work.md`, `docs/research/`.
+Actor labels and the rules behind them; human actions and human activity;
+the timeline; analysis layers; the Scout export; and, when it is built,
+the redaction policy and everything else an export goes through.
+
+- **Directories**: `src/goodall/analysis_layers/`, `docs/analysis-layers/`,
+  `docs/research/`.
+- **Epics today, as examples**: Attribution and analysis (goodall-acp),
+  Release (goodall-5rj).
+
+Goodall's code is not yet divided by directory (goodall-lld). Until it is,
+this seat's part of `src/goodall/`, `tests/` and `docs/` is whatever
+concerns the things named above.
 
 ## Standing duties
 
 - Every rule carries a version, and its doc changes in the same edit as the
   rule.
-- For `inspect_ai` and `inspect_scout`, open the issue upstream before any
-  code, and write code meant for upstream in their style (AGENTS.md,
-  "Upstream contributions").
+- Anything to raise in another open source project is the owner's to hear
+  first, as a top priority (AGENTS.md, "Upstream contributions"). This
+  seat meets it most, in `inspect_ai` and `inspect_scout`.
 - Hold the direction in the owner's strategy briefs: a first report, at
   the end of a work block, of the questions raised and the decisions made.
 - Say plainly what a layer cannot know. A judgmental layer is kept honest
@@ -57,5 +55,4 @@ trusted to find private text.
 
 ## Read first
 
-ADRs 0004, 0017, 0018, 0019, 0026, 0027, 0029 and 0031, then the docs
-listed under Area.
+ADRs 0004, 0017, 0018, 0019, 0026, 0027, 0029 and 0031, then the docs on these subjects in `docs/`.

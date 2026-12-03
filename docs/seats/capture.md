@@ -6,23 +6,19 @@ and goodall's own records in the record repo.
 
 ## Area
 
-- **Epics**: Capture (goodall-fs9), Record repo (goodall-g1k), Antigravity
-  family at parity with the Claude family (goodall-crf).
-- **Hooks**: `hook.py`, `hook_problems.py`, `antigravity_hook.py`.
-- **Work blocks**: `work_blocks.py`, `work_block_commands.py`, `status.py`,
-  `fixblock.py`, `work_block_deletion.py`, `delete_command.py`.
-- **Source applications and their copies**: `source_applications.py`,
-  `claude_family.py`, `antigravity_family.py`, `agent_session_copies.py`,
-  `verbatim_copies.py`.
-- **ActivityWatch while recording**: `activitywatch_server.py`,
-  `activitywatch_running.py`, `activitywatch_launch_agent.py`,
-  `activitywatch_copies.py`.
-- **Telemetry**: `telemetry_capture.py`, `telemetry_receiver.py`,
-  `telemetry_receivers.py`, `telemetry_receipts.py`.
-- **Goodall's own records**: `records.py`, `record_repo.py`.
-- **Docs**: `docs/claude-code-hooks.md`, `docs/antigravity-hooks.md`,
-  `docs/record-schemas.md`, `docs/work-block-endings.md`,
-  `docs/source-applications.md`.
+Hooks and the prompt gate; the work block, from start to stop, and its
+fixes and deletion; each source application and the verbatim copies of its
+agent sessions; ActivityWatch while goodall is recording; the telemetry
+receiver and its receipts; goodall's own records and the record repo.
+
+- **Directories**: none yet.
+- **Epics today, as examples**: Capture (goodall-fs9), Record repo
+  (goodall-g1k), Antigravity family at parity with the Claude family
+  (goodall-crf).
+
+Goodall's code is not yet divided by directory (goodall-lld). Until it is,
+this seat's part of `src/goodall/`, `tests/` and `docs/` is whatever
+concerns the things named above.
 
 ## Standing duties
 
@@ -60,4 +56,4 @@ ADR, never a side effect of another change. Raw records stay on the Mac.
 ## Read first
 
 ADRs 0002, 0003, 0005, 0013, 0014, 0015, 0016, 0019, 0020, 0023 and 0028,
-then the docs listed under Area.
+then the docs on these subjects in `docs/`.

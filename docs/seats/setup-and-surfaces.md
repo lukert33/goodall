@@ -6,30 +6,17 @@ bar icon and notifications.
 
 ## Area
 
-- **Epic**: Setup and verification (goodall-ayy).
-- **Setting up**: `onboard.py`, `setup_page.py`, `settings_command.py`,
-  `answers_file.py`, `activitywatch_setup.py`,
-  `activitywatch_application.py`, and the setup page's own files
-  (`setup_page.html`, `setup_page_answers.js`, `page_toml.js`).
-- **The administrator install and first sign-in**:
-  `administrator_install.py`, `every_account_install.py`,
-  `system_places.py`, `sign_in.py`, and
-  `scripts/install-for-every-account.sh`.
-- **Diagnostics**: `doctor.py`, `checks.py`, `settings_checks.py`,
-  `program_checks.py`, `secrets_checks.py`, `telemetry_checks.py`,
-  `claude_code_checks.py`, `antigravity_checks.py`,
-  `activitywatch_checks.py`, `first_sign_in_checks.py`, `folders.py`.
-- **Secrets**: `secrets_manager.py`, `env_files.py`, `quoting.py`.
-- **Taking down**: `teardown.py`.
-- **Pages**: `pages.py`, `note_form.py`, `annotate_command.py`, and the
-  shared page files (`page_masthead.html`, `page_style.css`,
-  `note_form.html`, `note_form_note.js`).
-- **The menu bar icon and notifications**: `menu_bar_icon.py`,
-  `icon_state.py`, `notifications.py`, and the Swift helper in
-  `menu-bar-icon/`.
-- **Docs**: `docs/setup-page.md`, `docs/setup-by-hand.md`,
-  `docs/answers-file.md`, `docs/administrator-install.md`,
-  `docs/menu-bar-icon.md`, `docs/note-form.md`.
+Onboarding and the setup page; the answers file; the administrator install
+and first sign-in setup; `goodall doctor` and every diagnostic check; the
+secrets manager and the env files; teardown; goodall's own pages, the note
+form among them; the menu bar icon; notifications.
+
+- **Directories**: `menu-bar-icon/`, `scripts/`.
+- **Epics today, as examples**: Setup and verification (goodall-ayy).
+
+Goodall's code is not yet divided by directory (goodall-lld). Until it is,
+this seat's part of `src/goodall/`, `tests/` and `docs/` is whatever
+concerns the things named above.
 
 ## Standing duties
 
@@ -65,4 +52,4 @@ public as the repository.
 ## Read first
 
 ADRs 0006, 0008, 0009, 0010, 0012, 0021, 0022, 0024, 0025, 0029 and 0030,
-then the docs listed under Area.
+then the docs on these subjects in `docs/`.
