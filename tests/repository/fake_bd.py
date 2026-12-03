@@ -9,7 +9,8 @@ and answers only the handful of `bd` commands the seat command uses, in the
 shapes the real `bd` gives (checked by hand against bd on 2026-12-03).
 
 A file named `bd-fails` beside the state file makes every call fail, the way
-`bd` does when it cannot open its database.
+`bd` does when it cannot open its database. A file named `bd-push-fails`
+makes only `bd dolt push` fail, the way it does with no network.
 """
 
 from __future__ import annotations
@@ -96,6 +97,13 @@ def main(arguments: list[str]) -> int:
                 matching.append(issue)
         print(json.dumps(matching))
         return 0
+
+    elif command == "dolt" and arguments[1] == "push":
+        if (state_path.parent / "bd-push-fails").exists():
+            print("fatal: could not reach the remote", file=sys.stderr)
+            return 1
+        pushes = state.setdefault("pushes", {})
+        pushes[str(len(pushes))] = "dolt push"
 
     else:
         print(f"fake bd: no such command {command}", file=sys.stderr)

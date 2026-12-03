@@ -87,6 +87,22 @@ class Workspace:
     def make_bd_fail(self) -> None:
         (self.state_file.parent / "bd-fails").write_text("")
 
+    def make_the_push_fail(self) -> None:
+        (self.state_file.parent / "bd-push-fails").write_text("")
+
+    def push_count(self) -> int:
+        return len(self.state().get("pushes", {}))
+
+    def handoff(self, seat_key: str, session: str, note: str) -> subprocess.CompletedProcess[str]:
+        note_file = self.worktree / "handoff-note.md"
+        note_file.write_text(note)
+        return self.seat("handoff", seat_key, "--session", session, "--note-file", str(note_file))
+
+    def is_held(self, seat_key: str) -> bool:
+        metadata = self.issue(seat_key).get("metadata") or {}
+        assert isinstance(metadata, dict)
+        return "held_session" in metadata
+
 
 @pytest.fixture
 def workspace(tmp_path: Path) -> Workspace:
@@ -287,6 +303,156 @@ def test_releasing_a_seat_nobody_holds_says_so(workspace: Workspace) -> None:
 
     assert result.returncode == 0
     assert "not held" in result.stdout
+
+
+# --- Handing off ----------------------------------------------------------------
+
+
+def test_waking_says_how_to_hand_off_with_this_sessions_id(workspace: Workspace) -> None:
+    result = workspace.wake("capture", "session-one")
+
+    assert "seat.py handoff capture --session session-one --note-file" in result.stdout
+
+
+def test_a_handoff_keeps_the_note_and_frees_the_seat(workspace: Workspace) -> None:
+    workspace.wake("capture", "session-one")
+
+    result = workspace.handoff("capture", "session-one", "Receipts are merged.\n\nNext: the Antigravity hook.\n")
+
+    assert result.returncode == 0, result.stderr
+    assert workspace.comment_texts("capture") == ["Receipts are merged.\n\nNext: the Antigravity hook.\n"]
+    assert not workspace.is_held("capture")
+
+
+def test_the_next_holder_wakes_to_the_note_that_was_handed_off(workspace: Workspace) -> None:
+    workspace.wake("capture", "session-one")
+    workspace.handoff("capture", "session-one", "Next: the Antigravity hook.")
+
+    result = workspace.wake("capture", "session-two")
+
+    assert result.returncode == 0, result.stderr
+    assert "Next: the Antigravity hook." in result.stdout
+    assert "ended without a handoff note" not in result.stdout
+
+
+def test_a_handoff_pushes_the_beads_database(workspace: Workspace) -> None:
+    """The note is the only copy of where the work stands, so it is backed up at once."""
+    workspace.wake("capture", "session-one")
+
+    workspace.handoff("capture", "session-one", "Next: the Antigravity hook.")
+
+    assert workspace.push_count() == 1
+
+
+def test_a_handoff_whose_push_fails_still_happens_and_says_to_push(workspace: Workspace) -> None:
+    workspace.wake("capture", "session-one")
+    workspace.make_the_push_fail()
+
+    result = workspace.handoff("capture", "session-one", "Next: the Antigravity hook.")
+
+    assert result.returncode == 0
+    assert not workspace.is_held("capture")
+    assert "bd dolt push" in result.stderr
+
+
+def test_only_the_agent_session_that_holds_a_seat_can_hand_it_off(workspace: Workspace) -> None:
+    workspace.wake("capture", "session-one")
+
+    result = workspace.handoff("capture", "session-two", "I was never here.")
+
+    assert result.returncode == 1
+    assert "does not hold" in result.stderr
+    assert workspace.comment_texts("capture") == []
+    assert workspace.is_held("capture")
+
+
+@pytest.mark.parametrize("note", ["", "  \n\n"])
+def test_an_empty_handoff_note_is_refused(workspace: Workspace, note: str) -> None:
+    workspace.wake("capture", "session-one")
+
+    result = workspace.handoff("capture", "session-one", note)
+
+    assert result.returncode == 1
+    assert "empty" in result.stderr
+    assert workspace.is_held("capture")
+
+
+def test_a_handoff_note_file_that_is_missing_is_refused(workspace: Workspace) -> None:
+    workspace.wake("capture", "session-one")
+
+    result = workspace.seat("handoff", "capture", "--session", "session-one", "--note-file", "no-such-file.md")
+
+    assert result.returncode == 1
+    assert "no-such-file.md" in result.stderr
+    assert workspace.is_held("capture")
+
+
+# --- An agent session that ends without handing off ---------------------------
+
+
+def test_a_session_that_ends_holding_a_seat_frees_it_and_records_that_no_note_was_left(workspace: Workspace) -> None:
+    workspace.wake("capture", "session-one")
+
+    ended = workspace.seat("session-end", "--session", "session-one")
+    result = workspace.wake("capture", "session-two")
+
+    assert ended.returncode == 0, ended.stderr
+    assert result.returncode == 0, result.stderr
+    assert "ended without a handoff note" in result.stdout
+
+
+def test_a_session_that_ends_after_handing_off_changes_nothing(workspace: Workspace) -> None:
+    workspace.wake("capture", "session-one")
+    workspace.handoff("capture", "session-one", "Next: the Antigravity hook.")
+
+    ended = workspace.seat("session-end", "--session", "session-one")
+
+    assert ended.returncode == 0, ended.stderr
+    assert workspace.comment_texts("capture") == ["Next: the Antigravity hook."]
+
+
+def test_a_session_that_ends_holding_no_seat_changes_nothing(workspace: Workspace) -> None:
+    workspace.wake("capture", "session-one")
+
+    ended = workspace.seat("session-end", "--session", "session-two")
+
+    assert ended.returncode == 0, ended.stderr
+    assert workspace.is_held("capture")
+    assert workspace.comment_texts("capture") == []
+
+
+def test_a_session_that_comes_back_after_ending_gets_its_seat_again(workspace: Workspace) -> None:
+    """Claude Code ends a session when its window closes, and the same session can be resumed later."""
+    workspace.wake("capture", "session-one")
+    workspace.seat("session-end", "--session", "session-one")
+
+    result = workspace.seat("session-start", "--session", "session-one")
+
+    assert result.returncode == 0, result.stderr
+    assert "# The capture seat" in result.stdout
+    assert "This agent session held the seat before" in result.stdout
+    assert workspace.is_held("capture")
+
+
+def test_a_session_that_comes_back_to_a_seat_someone_else_now_holds_is_shown_the_roster(workspace: Workspace) -> None:
+    workspace.wake("capture", "session-one")
+    workspace.seat("session-end", "--session", "session-one")
+    workspace.wake("capture", "session-two")
+
+    result = workspace.seat("session-start", "--session", "session-one")
+
+    assert result.returncode == 0, result.stderr
+    assert "# The capture seat" not in result.stdout
+    assert "This one holds none yet" in result.stdout
+
+
+def test_a_session_does_not_get_back_a_seat_the_owner_released_by_hand(workspace: Workspace) -> None:
+    workspace.wake("capture", "session-one")
+    workspace.seat("release", "capture")
+
+    result = workspace.seat("session-start", "--session", "session-one")
+
+    assert "# The capture seat" not in result.stdout
 
 
 # --- The roster -----------------------------------------------------------------

@@ -38,9 +38,14 @@ contributor.
   - Take an issue with `bd update <id> -a <seat's key> -s in_progress`, in
     place of the `--claim` shown in the Beads sections below, so the seat
     is its assignee.
-  - The handoff command is not built yet. Until it is, end by adding your
-    handoff note with `bd comments add goodall-seat-<key> -f <file>` and
-    telling the owner, who frees the seat with
+  - An agent session ends with a handoff. The owner asks for one, or you
+    ask the owner. In Claude Code, `/handoff` gives the steps
+    (`.claude/skills/handoff/SKILL.md`); in another tool, read that file.
+    It ends with `python3 tools/seat.py handoff <key> --session <id>
+    --note-file <file>`, which keeps your handoff note and frees the seat.
+  - A session that ends with no handoff has its seat freed by a hook
+    (`.claude/hooks/seat_session_end.py`), and the seat's record says no
+    note was left. After a crash, the owner frees a seat with
     `python3 tools/seat.py release <key>`.
 - **The owner's strategy briefs**: `docs/strategy-briefs/human-maintained/`.
   Read them to learn what goodall is for. Only the owner edits that folder:

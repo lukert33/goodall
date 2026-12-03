@@ -109,6 +109,17 @@
           }
         ]
       }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PROJECT_DIR:-.}/.claude/hooks/seat_session_end.py\"",
+            "timeout": 10
+          }
+        ]
+      }
     ]
   }
 }
