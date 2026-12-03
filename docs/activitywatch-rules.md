@@ -140,6 +140,8 @@ launcher, `/Applications/ActivityWatch.app/Contents/MacOS/aw-qt`, with
 - **After you quit it** from its menu-bar icon it stays quit: Quit
   ActivityWatch exits with status 0, which launchd leaves alone. The next
   `goodall start` starts it again (below), and so does the next sign-in.
+- **When a work block ends** goodall quits it the same way (below), so it
+  stays quit until the next work block starts.
 
 Both facts were read in ActivityWatch's source for v0.14.3, not yet seen
 on a real Mac: the launcher's place is `CFBundleExecutable` `MacOS/aw-qt`
@@ -212,6 +214,42 @@ ActivityWatch is back.
 If ActivityWatch crashes during a work block, launchd starts it again
 (above). If a person quits it, it stays quit until the next `goodall
 start`, which starts it again through launchd, or the next sign-in.
+
+## Quitting it when a work block ends
+
+The setup page tells a person that Pause and Quit goodall in the menu bar do
+the same to ActivityWatch. So `goodall stop` and `goodall pause`, including
+the ones the menu bar icon runs (**Stop**, **Pause**, and **Quit goodall**
+while a work block is recording or paused), quit ActivityWatch once its copy
+is taken (`quit_activitywatch` in
+`src/goodall/activitywatch_launch_agent.py`):
+
+1. The copy comes first, because a quit ActivityWatch answers nothing.
+2. goodall sends the launcher a polite request to end,
+   `pkill -TERM -x -U <this account's id> aw-qt`, which never reaches
+   another account's ActivityWatch. The launcher ends its server and
+   watchers and exits with status 0, as it does for Quit ActivityWatch in
+   its own menu, so launchd leaves it quit.
+3. goodall waits up to five seconds for the launcher to be gone. When it is
+   still running, or `pkill` could not be run, the work block has ended all
+   the same and goodall warns (`activitywatch_not_quit`), saying to choose
+   Quit ActivityWatch in its own menu.
+
+An ActivityWatch that was not running is not an error and nothing is said.
+In mixed account mode goodall never quits it: it is the person's own.
+
+Three things follow, and each is a known limit:
+
+- A copy that failed at `goodall stop` is no longer retried by
+  `goodall status`, because ActivityWatch is quit by then. The next
+  `goodall start` takes it, after starting ActivityWatch.
+- ActivityWatch still starts at every sign-in, before any work block. It
+  records from sign-in until the first work block ends. goodall copies only
+  the ranges of work blocks, so those minutes stay in ActivityWatch's own
+  history and are never copied.
+- That the launcher exits with status 0 on this request was read in its
+  source and has not been seen on a real Mac (hand-test item 24 in
+  `docs/administrator-install.md`).
 
 ## Copies in the log directory
 

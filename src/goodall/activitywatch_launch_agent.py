@@ -11,6 +11,13 @@ but not after a person quits it from its menu (system_places says why,
 from ActivityWatch's source). A person who quits it on purpose sees it
 stay quit until the next `goodall start` or sign-in.
 
+Goodall quits it too (`quit_activitywatch`), each time a work block ends:
+`goodall pause`, `goodall stop`, and the menu's Quit goodall, which stops
+first (goodall-ayy.23). The owner decided on 2026-12-03 that pausing or
+quitting goodall does the same to ActivityWatch, so that what goodall is
+not recording, ActivityWatch is not recording either; the setup page says
+so to a person choosing it.
+
 Who calls it: goodall.activitywatch_running, whenever goodall would start
 ActivityWatch: `goodall onboard` asking it for its identifier, and every
 `goodall start` that finds nothing answering on its port. goodall.onboard
@@ -63,12 +70,30 @@ Decisions a reader would otherwise reverse-engineer:
   warn and say to turn it off in ActivityWatch's menu. Goodall never
   changes or deletes that file: it is ActivityWatch's.
 
+- Quitting is `pkill -TERM -x -U <uid> aw-qt`: SIGTERM to the launcher,
+  in this account only, whoever started it. aw-qt answers SIGTERM as it
+  answers Quit in its own menu: it stops its server and watchers and exits
+  with 0 (system_places.activitywatch_agent_text gives the source), so
+  launchd leaves it quit. `launchctl bootout` would also unload the
+  LaunchAgent, and the next start would have to load it again.
+- After asking, goodall waits a few seconds for the launcher to be gone,
+  checking with `pgrep`. A Record work block chosen right after Pause
+  would otherwise find the old copy still on its way out, start nothing,
+  and wait for a server that is shutting down.
+- Not yet confirmed on a real Mac (docs/administrator-install.md, item
+  24): that the server and both watchers end with the launcher, and how
+  long that takes.
+- One gap: with recording at sign-in turned off, launchd still starts
+  ActivityWatch at sign-in, and it records until the first work block
+  ends.
+
 Not done here, on purpose: in mixed account mode, or for an eval without
 ActivityWatch, nothing about it is written or started (ADR 0021); the
 callers check that first.
 """
 
 import os
+import time
 from dataclasses import dataclass
 
 from goodall import system_places
@@ -79,6 +104,7 @@ from goodall.terminal import Failure
 # paths: launchd gives the programs it starts a short PATH.
 LAUNCHCTL = "/bin/launchctl"
 PGREP = "/usr/bin/pgrep"
+PKILL = "/usr/bin/pkill"
 
 # ActivityWatch's launcher as the system lists it: the file name of the
 # program inside its application (system_places).
@@ -93,8 +119,19 @@ OPEN_TIMEOUT_SECONDS = 10.0
 LAUNCHCTL_TIMEOUT_SECONDS = 10.0
 PGREP_TIMEOUT_SECONDS = 5.0
 
-# pgrep's exit code when no program matched.
+# pgrep's exit code when no program matched, and pkill's the same.
 PGREP_NONE_FOUND = 1
+PKILL_NONE_FOUND = 1
+
+# After asking ActivityWatch to quit: how many times goodall looks for its
+# launcher, and how long it waits between looks. Five seconds in all, which
+# a menu click can bear; how long quitting really takes is not yet measured.
+QUIT_CHECKS = 10
+QUIT_CHECK_SECONDS = 0.5
+
+# Waiting between those looks. A name of its own so a test can count the
+# waits and not spend them.
+wait = time.sleep
 
 
 @dataclass(frozen=True)
@@ -137,6 +174,32 @@ def start_activitywatch(runner: Runner) -> StartAttempt:
     if bootstrap.succeeded:
         return StartAttempt(started=True)
     return open_application(runner)
+
+
+def quit_activitywatch(runner: Runner) -> str | None:
+    """Ask this account's ActivityWatch to quit and wait a little for it to be gone; None when it is.
+
+    Otherwise what went wrong, as the end of a sentence. An ActivityWatch
+    that was not running is not a problem. See the module docstring for
+    why SIGTERM, and why the wait.
+    """
+    result = runner.run(
+        Command(
+            [PKILL, "-TERM", "-x", "-U", str(os.getuid()), LAUNCHER_PROCESS_NAME],
+            timeout_seconds=PGREP_TIMEOUT_SECONDS,
+        )
+    )
+    if result.outcome != CommandOutcome.COMPLETED:
+        return result.problem or "pkill could not be run"
+    if result.exit_code == PKILL_NONE_FOUND:
+        return None
+    if result.exit_code != 0:
+        return f"pkill exited with {result.exit_code}"
+    for _ in range(QUIT_CHECKS):
+        if launcher_is_running(runner) is not True:
+            return None
+        wait(QUIT_CHECK_SECONDS)
+    return f"it was asked to quit and was still running {QUIT_CHECKS * QUIT_CHECK_SECONDS:g} seconds later"
 
 
 def open_application(runner: Runner) -> StartAttempt:

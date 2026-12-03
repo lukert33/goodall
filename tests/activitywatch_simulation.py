@@ -158,6 +158,10 @@ class SimulatedActivityWatch:
     times_started_by_launchd: int = 0
     competing_copies: int = 0
     launchctl_calls: list[list[str]] = field(default_factory=list)
+    times_asked_to_quit: int = 0
+    # How many times `pgrep` still finds the launcher after it was asked to quit: a slow exit.
+    slow_to_quit_checks: int = 0
+    pkill_exit_code: int | None = None
 
     def __post_init__(self) -> None:
         self.set_installed(self.installed)
@@ -173,11 +177,12 @@ class SimulatedActivityWatch:
             program.unlink(missing_ok=True)
 
     def script(self, runner: FakeRunner) -> None:
-        """Hand every `curl`, `open`, `launchctl` and `pgrep` the runner is asked to run to this ActivityWatch."""
+        """Hand each `curl`, `open`, `launchctl`, `pgrep` and `pkill` the runner runs to this ActivityWatch."""
         runner.answer_with("curl", self.curl)
         runner.answer_with("open", self.open)
         runner.answer_with(activitywatch_launch_agent.LAUNCHCTL, self.launchctl)
         runner.answer_with(activitywatch_launch_agent.PGREP, self.pgrep)
+        runner.answer_with(activitywatch_launch_agent.PKILL, self.pkill)
 
     def add_bucket(self, bucket_id: str, bucket_type: str, events: list[dict[str, object]]) -> None:
         self.buckets[bucket_id] = bucket_type
@@ -392,9 +397,34 @@ class SimulatedActivityWatch:
             return ScriptedAnswer(CommandOutcome.COMPLETED, exit_code=0)
         raise AssertionError(f"goodall ran launchctl {subcommand}, which no test expects")
 
+    def pkill(self, command: Command) -> ScriptedAnswer:
+        """What `pkill -TERM` does to the launcher in this account: it quits cleanly, as from its menu.
+
+        aw-qt answers SIGTERM as it answers Quit (system_places.activitywatch_agent_text),
+        so launchd does not start it again. Exit 0 when one was running, 1 when none was.
+        """
+        assert command.arguments == [
+            activitywatch_launch_agent.PKILL,
+            "-TERM",
+            "-x",
+            "-U",
+            str(os.getuid()),
+            "aw-qt",
+        ], command.arguments
+        self.times_asked_to_quit += 1
+        if self.pkill_exit_code is not None:
+            return ScriptedAnswer(CommandOutcome.COMPLETED, exit_code=self.pkill_exit_code)
+        if not self.is_running():
+            return ScriptedAnswer(CommandOutcome.COMPLETED, exit_code=1)
+        self.quit()
+        return ScriptedAnswer(CommandOutcome.COMPLETED, exit_code=0)
+
     def pgrep(self, command: Command) -> ScriptedAnswer:
         """What `pgrep` says about ActivityWatch's launcher in this account: 0 when it runs, 1 when it does not."""
         assert command.arguments == [activitywatch_launch_agent.PGREP, "-x", "-U", str(os.getuid()), "aw-qt"]
+        if self.slow_to_quit_checks > 0:
+            self.slow_to_quit_checks -= 1
+            return ScriptedAnswer(CommandOutcome.COMPLETED, exit_code=0, standard_output="4242\n")
         if self.is_running():
             return ScriptedAnswer(CommandOutcome.COMPLETED, exit_code=0, standard_output="4242\n")
         return ScriptedAnswer(CommandOutcome.COMPLETED, exit_code=1)

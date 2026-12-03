@@ -80,6 +80,7 @@ from pathlib import Path
 import goodall
 from goodall import (
     activitywatch_copies,
+    activitywatch_launch_agent,
     activitywatch_running,
     agent_session_copies,
     claude_family,
@@ -581,6 +582,16 @@ def end_active_work_block(
     activitywatch = copy_activitywatch(runner, eval_reading, now)
     if activitywatch.problem is not None:
         copy_warnings.append(activitywatch_not_copied_failure(activitywatch.problem))
+    # After the copy, which asks its server: what goodall is not recording,
+    # ActivityWatch does not record either (goodall-ayy.23). A copy that
+    # failed is taken once the next goodall start has started it again.
+    activitywatch_quit = False
+    if activitywatch_is_used_by(eval_reading):
+        quit_problem = activitywatch_launch_agent.quit_activitywatch(runner)
+        if quit_problem is None:
+            activitywatch_quit = True
+        else:
+            copy_warnings.append(activitywatch_not_quit_failure(quit_problem))
     waiting_file = work_blocks.WorkBlockFiles(log_directory).unrecorded_file(ended_record.id)
     write_of_this_block = write_one_unrecorded_record(runner, eval_reading, waiting_file)
     # Last, because the timeline is worked out from the copies just made
@@ -615,8 +626,14 @@ def end_active_work_block(
     telemetry_description = describe_telemetry(log_directory, ended_record)
     if telemetry_description is not None:
         facts.append(("Telemetry", telemetry_description))
-    if activitywatch.copied:
+    if activitywatch.copied and activitywatch_quit:
+        facts.append(
+            ("ActivityWatch", f"copied, {describe_buckets(activitywatch.bucket_count)}; quit until you record again")
+        )
+    elif activitywatch.copied:
         facts.append(("ActivityWatch", f"copied, {describe_buckets(activitywatch.bucket_count)}"))
+    elif activitywatch_quit:
+        facts.append(("ActivityWatch", "quit until you record again"))
     terminal.show_facts(facts)
     terminal.show_warnings(copy_warnings)
 
@@ -1383,6 +1400,21 @@ def activitywatch_not_copied_failure(problem: Failure) -> Failure:
         ),
         what_to_do_next=problem.what_to_do_next + " Then run goodall status, which takes the copy.",
         commands_to_try=("goodall status",),
+    )
+
+
+def activitywatch_not_quit_failure(problem: str) -> Failure:
+    return Failure(
+        kind="activitywatch_not_quit",
+        what_happened=f"ActivityWatch is still running: {problem}. Your work block has ended all the same.",
+        why=(
+            "While goodall is paused or stopped, ActivityWatch should not be recording window titles and page "
+            "addresses either. What it records now stays in ActivityWatch, and goodall copies only what falls "
+            "inside a work block."
+        ),
+        what_to_do_next=(
+            "Choose Quit ActivityWatch in its own menu-bar menu. Recording a work block starts it again by itself."
+        ),
     )
 
 

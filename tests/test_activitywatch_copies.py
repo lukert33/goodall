@@ -36,7 +36,14 @@ from activitywatch_simulation import (
     SimulatedActivityWatch,
     as_served_json,
 )
-from goodall import activitywatch_copies, activitywatch_running, cli, menu_bar_icon, system_places
+from goodall import (
+    activitywatch_copies,
+    activitywatch_launch_agent,
+    activitywatch_running,
+    cli,
+    menu_bar_icon,
+    system_places,
+)
 from goodall.fake_runner import FakeRunner, PretendProgram, ScriptedAnswer
 from goodall.runner import Command, CommandOutcome
 from goodall.terminal import Terminal
@@ -237,6 +244,11 @@ def make_runner(server: SimulatedActivityWatch | None) -> FakeRunner:
     )
     if server is not None:
         server.script(runner)
+    else:
+        # With no ActivityWatch at all, asking it to quit finds no program to signal.
+        runner.answer_with(
+            activitywatch_launch_agent.PKILL, lambda command: ScriptedAnswer(CommandOutcome.COMPLETED, exit_code=1)
+        )
     # The helper shows every notification it is asked for. Unless a test
     # installs it, goodall never runs it.
     runner.answer_with(str(helper_program()), lambda command: ScriptedAnswer(CommandOutcome.COMPLETED, exit_code=0))
@@ -542,6 +554,120 @@ def test_goodall_pause_copies_activitywatch_data_as_goodall_stop_does(
     assert pause.exit_code == 0, pause.standard_error
     assert "ActivityWatch copied, 2 buckets" in pause.everything_printed
     assert only_copy(eval_account).name == "20261116T103000.000000Z"
+
+
+# Ending a work block quits ActivityWatch (goodall-ayy.23). Pause, Stop recording and Quit goodall
+# in the menu all end one, and the setup page promises that ActivityWatch stops with them. goodall
+# takes its copy first, then asks ActivityWatch's launcher to quit as its own menu would; the next
+# goodall start starts it again.
+
+
+def test_goodall_stop_quits_activitywatch_after_copying_what_it_recorded(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    eval_account = make_eval_account(tmp_path)
+    server = working_server()
+
+    run_goodall(eval_account, monkeypatch, ["start"], BLOCK_START, server)
+    assert server.times_asked_to_quit == 0
+    stop = run_goodall(eval_account, monkeypatch, ["stop"], BLOCK_END, server)
+
+    assert stop.exit_code == 0, stop.standard_error
+    # The copy was taken while it still answered.
+    assert "ActivityWatch copied, 2 buckets" in stop.everything_printed
+    assert server.times_asked_to_quit == 1
+    assert not server.is_running()
+    assert "quit until you record again" in stop.everything_printed
+
+
+def test_goodall_pause_quits_activitywatch_and_recording_again_starts_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    eval_account = make_eval_account(tmp_path)
+    write_activitywatch_launch_agent()
+    server = working_server()
+
+    run_goodall(eval_account, monkeypatch, ["start"], BLOCK_START, server)
+    pause = run_goodall(eval_account, monkeypatch, ["pause"], BLOCK_END, server)
+
+    assert pause.exit_code == 0, pause.standard_error
+    assert not server.is_running()
+
+    start = run_goodall(eval_account, monkeypatch, ["start"], BLOCK_END + timedelta(minutes=20), server)
+
+    assert start.exit_code == 0, start.standard_error
+    assert server.is_running()
+    assert server.running_under_launchd
+    assert server.competing_copies == 0
+
+
+def test_an_eval_without_activitywatch_never_asks_it_to_quit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    eval_account = make_eval_account(tmp_path, includes_activitywatch=False)
+    server = working_server()
+
+    run_goodall(eval_account, monkeypatch, ["start"], BLOCK_START, server)
+    stop = run_goodall(eval_account, monkeypatch, ["stop"], BLOCK_END, server)
+
+    assert stop.exit_code == 0, stop.standard_error
+    assert server.times_asked_to_quit == 0
+
+
+def test_an_activitywatch_that_is_not_running_at_stop_is_nothing_to_report(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    eval_account = make_eval_account(tmp_path)
+    server = working_server()
+    run_goodall(eval_account, monkeypatch, ["start"], BLOCK_START, server)
+    # pkill exits with 1 when it found no program to signal.
+    server.pkill_exit_code = 1
+
+    stop = run_goodall(eval_account, monkeypatch, ["stop"], BLOCK_END, server)
+
+    assert stop.exit_code == 0, stop.standard_error
+    assert "activitywatch_not_quit" not in stop.everything_printed
+    assert "did not quit" not in stop.everything_printed
+
+
+def test_an_activitywatch_that_cannot_be_asked_to_quit_is_a_warning_and_the_work_block_still_ends(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    eval_account = make_eval_account(tmp_path)
+    server = working_server()
+    run_goodall(eval_account, monkeypatch, ["start"], BLOCK_START, server)
+    # pkill's exit code for an error of its own.
+    server.pkill_exit_code = 3
+
+    stop = run_goodall(eval_account, monkeypatch, ["stop"], BLOCK_END, server)
+
+    assert stop.exit_code == 0, stop.standard_error
+    assert "ActivityWatch is still running" in stop.everything_printed
+    assert "Quit ActivityWatch" in stop.everything_printed
+
+
+def test_goodall_waits_a_bounded_time_for_activitywatch_to_finish_quitting(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A Record work block right after Pause must not find the old copy still on its way out.
+    waits: list[float] = []
+    monkeypatch.setattr(activitywatch_launch_agent, "wait", waits.append)
+    eval_account = make_eval_account(tmp_path)
+    server = working_server()
+    run_goodall(eval_account, monkeypatch, ["start"], BLOCK_START, server)
+    server.slow_to_quit_checks = 2
+
+    stop = run_goodall(eval_account, monkeypatch, ["stop"], BLOCK_END, server)
+
+    assert stop.exit_code == 0, stop.standard_error
+    assert len(waits) == 2
+
+    server.slow_to_quit_checks = 1000
+    waits.clear()
+    run_goodall(eval_account, monkeypatch, ["start"], BLOCK_END + timedelta(hours=1), server)
+    never_quits = run_goodall(eval_account, monkeypatch, ["stop"], BLOCK_END + timedelta(hours=2), server)
+
+    assert never_quits.exit_code == 0, never_quits.standard_error
+    assert len(waits) == activitywatch_launch_agent.QUIT_CHECKS
+    assert "ActivityWatch is still running" in never_quits.everything_printed
 
 
 def test_in_mixed_account_mode_pausing_and_continuing_never_asks_activitywatch_and_copies_nothing(
@@ -1030,6 +1156,8 @@ def test_titles_addresses_the_hostname_and_identifiers_never_reach_the_terminal_
     printed.append(run_goodall(eval_account, monkeypatch, ["start"], BLOCK_END + timedelta(hours=1), server))
     printed.append(run_goodall(eval_account, monkeypatch, ["stop"], BLOCK_END + timedelta(hours=2), server))
     server.device_id = DEVICE_ID
+    # goodall stop quit ActivityWatch; the person opens it again, so the copy still wanted can be asked for.
+    server.start()
     server.failing_events_of = WINDOW_BUCKET_ID
     printed.append(run_goodall(eval_account, monkeypatch, ["status"], BLOCK_END + timedelta(hours=3), server))
     printed.append(run_goodall(eval_account, monkeypatch, ["status", "--json"], BLOCK_END + timedelta(hours=4), server))
