@@ -291,10 +291,25 @@ This section takes precedence over the Beads sections below.
   however often it is retried. `bd bootstrap` and `bd dolt pull` work there.
   An issue or memory made or changed in a cloud session therefore exists
   only in that session's container, which is deleted when the session ends.
-  In a cloud session: tell the owner so the first time you change Beads,
-  and for every change give them the `bd` command that makes the same
-  change, to run on their own machine, which can push. The hook's report of
-  a failed push is expected there. Do not look for a way around the proxy.
+  The hook's report of a failed push is expected there. Do not look for a
+  way around the proxy. What to do instead depends on whether the owner's
+  machine is attached to the session:
+  - **Attached:** run every `bd` command that changes something on that
+    machine, in the owner's clone, starting with `bd dolt pull` and ending
+    with `bd dolt push`. That database is the one that reaches the backup,
+    so leave the container's copy unchanged; read from it if you like. The
+    push hook does not run for commands sent to the owner's machine, so the
+    push is yours to run.
+  - **Not attached:** tell the owner so the first time you change Beads,
+    and for every change give them the `bd` command that makes the same
+    change, to run on their own machine.
+  - **To attach:** the owner turns on both "Let your phone and claude.ai
+    start sessions here" and "Let cloud sessions run commands here in auto
+    mode" in the Claude desktop app (Settings, Code, Remote Control), with
+    the clone in its folder list. The second switch lets cloud sessions run
+    commands anywhere on that machine, so it is the owner's to decide.
+    Attaching is refused while the session has a reminder or scheduled task
+    pending.
 - **The repository is public, and so is what you push.** Keep secrets,
   personal details and anything about people outside the project out of
   issues and memories.
