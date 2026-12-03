@@ -2,7 +2,7 @@
 
 Most tests write synthetic transcripts and file-history backups where
 goodall.capture.claude_family copies them in the log directory, build the timeline
-from them with goodall.analysis.timeline, run the layer's build function, and read
+from them with goodall.attribution.timeline, run the layer's build function, and read
 its `delegated_edits` table. The rest test one rule's function directly.
 Every record here is synthetic.
 """
@@ -15,11 +15,11 @@ from pathlib import Path, PurePosixPath
 
 import pytest
 
-from goodall.analysis import timeline
 from goodall.analysis.analysis_layers import document_fidelity
 from goodall.analysis.analysis_layers.document_fidelity import delegated_edits
 from goodall.analysis.analysis_layers.document_fidelity.delegated_edits import NamedBackup, NoticedChange
 from goodall.analysis.analysis_layers.layer import LayerInputs
+from goodall.attribution import timeline
 
 PROJECT_FOLDER_NAME = "-Users-ada-work"
 CLAUDE_SESSION = "0f6c1d2e-3a4b-4c5d-8e9f-a0b1c2d3e4f5"

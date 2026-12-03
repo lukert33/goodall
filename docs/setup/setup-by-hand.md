@@ -294,7 +294,7 @@ with ActivityWatch 0.14.3 on macOS 26 in a standard account
 - [ ] 4. Check that goodall starts it at sign-in and again after a crash.
       Setup wrote a LaunchAgent in this account that does both, and that
       leaves ActivityWatch quit when you quit it from its menu-bar icon
-      (`docs/analysis/activitywatch-rules.md`, "Starting it at sign-in, and again
+      (`docs/attribution/activitywatch-rules.md`, "Starting it at sign-in, and again
       after a crash"). This should print one line naming
       `/Applications/ActivityWatch.app/Contents/MacOS/aw-qt`:
 
@@ -335,7 +335,7 @@ Know what ActivityWatch records before you rely on it:
 
 When a work block ends, goodall copies ActivityWatch's data into the
 `activitywatch` folder of the log directory
-(`docs/analysis/activitywatch-rules.md`, "Copies in the log directory"). **Not yet
+(`docs/attribution/activitywatch-rules.md`, "Copies in the log directory"). **Not yet
 confirmed against a real ActivityWatch:** Part 6 checks it.
 
 ## Part 4: Check what setup made
@@ -782,7 +782,7 @@ the icon, or run `goodall status`, when unsure.
 | ActivityWatch (apps, windows, page addresses) | Yes, copied when a work block ends, if the eval config says `activitywatch = true`. Not yet confirmed on a real eval account. The timeline lists the copies |
 | Notes (`goodall annotate`) | Yes |
 
-`goodall timeline` shows a work block in time order (`docs/analysis/timeline.md`);
+`goodall timeline` shows a work block in time order (`docs/attribution/timeline.md`);
 it has not been run in a real eval account yet, and neither has `goodall
 analyze document_fidelity` (`docs/analysis/analysis-layers.md`). There is no `goodall
 dry-run`.

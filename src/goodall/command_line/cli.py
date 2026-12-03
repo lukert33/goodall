@@ -10,8 +10,8 @@ exit code, so `main` returns a number instead of calling `sys.exit` itself.
 `goodall annotate` (goodall.capture.annotate_command, and goodall.surfaces.note_form for `--page`),
 `goodall start`, `goodall pause` and `goodall stop` (goodall.capture.work_block_commands),
 `goodall fixblock` (goodall.capture.fixblock), `goodall sign-in` (goodall.setup.sign_in), `goodall timeline`
-(goodall.analysis.timeline_command), `goodall analyze` (goodall.analysis.analyze_command), `goodall export scout`
-(goodall.analysis.scout_export), `goodall teardown` (goodall.setup.teardown), and `goodall hook` (goodall.capture.hook)
+(goodall.attribution.timeline_command), `goodall analyze` (goodall.analysis.analyze_command), `goodall export scout`
+(goodall.export.scout_export), `goodall teardown` (goodall.setup.teardown), and `goodall hook` (goodall.capture.hook)
 are built. The `goodall` command itself starts in goodall.command_line.entry_point, which sends `goodall hook`
 to goodall.capture.hook without loading this module, for speed; `main` routes it there too, so both agree.
 Every other subcommand is still a stub: it reports that it is not
@@ -42,8 +42,7 @@ from pathlib import Path
 
 from goodall import __version__
 from goodall.analysis.analyze_command import AnalyzeRequest, run_analyze
-from goodall.analysis.scout_export import run_export_scout
-from goodall.analysis.timeline_command import TimelineRequest, run_timeline
+from goodall.attribution.timeline_command import TimelineRequest, run_timeline
 from goodall.capture import records
 from goodall.capture.annotate_command import CORRECTING_THE_RECORD, NoteRequest, run_annotate
 from goodall.capture.delete_command import run_delete
@@ -54,6 +53,7 @@ from goodall.capture.work_block_commands import Clock, run_pause, run_start, run
 from goodall.core import exit_codes
 from goodall.core.runner import RealRunner, Runner
 from goodall.core.terminal import Failure, Terminal
+from goodall.export.scout_export import run_export_scout
 from goodall.setup.doctor import run_doctor
 from goodall.setup.onboard import run_onboard
 from goodall.setup.sign_in import run_sign_in

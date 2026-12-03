@@ -467,7 +467,7 @@ Folder: `interventions/`. Read as a note about the moment it happened (its
 `occurred_at`). A note has none of its other fields, so `claude_session_id`,
 `category`, `decision`, `interrupted` and `question_outcome` are kept, as
 they were written, in the note's `kept_fields`, where the Scout export puts
-them in the note's `data` (docs/analysis/scout-export.md). They are checked only for
+them in the note's `data` (docs/export/scout-export.md). They are checked only for
 email addresses and secrets: the eval config no longer lists categories.
 
 | Field | Required | Value |

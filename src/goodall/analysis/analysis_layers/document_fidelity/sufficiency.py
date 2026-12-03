@@ -37,8 +37,8 @@ from datetime import datetime, timedelta
 
 from goodall.analysis.analysis_layers.document_fidelity.delegated_edits import EDIT_TOOLS
 from goodall.analysis.analysis_layers.document_fidelity.outcomes import NOT_MEASURED
-from goodall.analysis.timeline import parse_time
-from goodall.analysis.timeline_entries import KIND_TOOL_CALL, SOURCES
+from goodall.attribution.timeline import parse_time
+from goodall.attribution.timeline_entries import KIND_TOOL_CALL, SOURCES
 
 # The groups an agent tool call falls in, a fixed list. A tool not named in
 # TOOL_GROUP_BY_TOOL, including every MCP tool and every tool the timeline
@@ -52,7 +52,7 @@ OTHER = "other"
 TOOL_GROUPS = (FILE_EDIT, FILE_READ, SHELL, WEB_RESEARCH, SUBAGENT, OTHER)
 
 # Which tools are in which group, by the name the timeline keeps
-# (goodall.analysis.timeline_entries.KNOWN_TOOLS). `Task` is the older name of
+# (goodall.attribution.timeline_entries.KNOWN_TOOLS). `Task` is the older name of
 # `Agent`; `SendMessage` continues a subagent already started. The
 # background-task and to-do tools (`TaskCreate`, `TaskOutput` and the rest)
 # are `other`, since what they hand off is not always a subagent.
@@ -248,7 +248,7 @@ def is_inside_a_work_block(
 ) -> bool:
     """Whether any part of something that ran from `started_at` to `ended_at` was inside a work block.
 
-    The rule `goodall timeline` uses (goodall.analysis.timeline.read_entries_overlapping):
+    The rule `goodall timeline` uses (goodall.attribution.timeline.read_entries_overlapping):
     both ends count, and so does the whole of the work block's last second.
     """
     for block_started_at, block_ended_at in work_blocks:

@@ -3,8 +3,8 @@
 ADR 0005 and AGENTS.md invariant 7: the prompt gate runs before every prompt,
 so the code a hook imports must be cheap to load and must not break when a
 third-party package is missing. ADR 0033 made that a rule about directories:
-`capture/` and `core/` hold everything a hook imports, and `analysis/` is the
-only directory that may import a third-party package. So the test imports
+`capture/` and `core/` hold everything a hook imports, and only `export/` and
+`analysis/` may import a third-party package. So the test imports
 every module of the first two, and nobody has to remember to list a new one.
 It starts a fresh interpreter, because the test process itself has pytest
 and much else already loaded.

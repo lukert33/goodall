@@ -42,8 +42,8 @@ public as the repository.
 
 - What is recorded and how: the capture seat. A check here may read what
   capture wrote; it does not change how it is written.
-- What a note means in the timeline and in exports: the analysis seat. This
-  seat owns the form that asks for one.
+- What a note means in the timeline and in exports: the attribution and
+  export seat. This seat owns the form that asks for one.
 - The runner, the command line's skeleton and the terminal module: the
   foundations seat.
 

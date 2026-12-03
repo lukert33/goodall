@@ -19,14 +19,14 @@ Each edit is joined to three things:
     whose actor is `human` and whose kind is one of PROMPT_KINDS, the
     prompts that reached the agent. A blocked prompt never reached it, and a
     prompt sent through the SDK has no actor in the timeline, because whether
-    the person sent it is undecided (docs/analysis/timeline.md, rule 2). "Before" is
+    the person sent it is undecided (docs/attribution/timeline.md, rule 2). "Before" is
     by line number, so two entries at one moment cannot be misordered.
 
 (b) **Its result**: the `tool_result` block, in the same transcript, whose
     `tool_use_id` is the call's `id`. Its event address is the timeline's
     `tool_result` entry for that block. A result line that carries the
     person's decision (an approval or a refusal) gives the timeline that
-    action instead of a tool result (docs/analysis/timeline.md, rule 4), so then the
+    action instead of a tool result (docs/attribution/timeline.md, rule 4), so then the
     address is the person's action on that line. `result_outcome` is read
     from the block's `is_error`.
 
@@ -87,7 +87,7 @@ Then each file's edits are checked against what came after:
     Claude Code also writes an `attachment` line of type `edited_text_file`
     when it notices that a file it had read changed outside the agent. The
     timeline lists that line as a plain `entry` with `line_type`
-    `attachment` (docs/analysis/human-action-rules.md, "Looked for and not made a
+    `attachment` (docs/attribution/human-action-rules.md, "Looked for and not made a
     kind"), so it is read here from the raw line: its `filename` gives the
     file's key and its `timestamp` the moment. A notice counts for a group
     when it falls after the group's first edit and before the agent's first
@@ -141,9 +141,9 @@ from goodall.analysis.analysis_layers.document_fidelity import characteristics, 
 from goodall.analysis.analysis_layers.document_fidelity.characteristics import DocumentCharacteristics
 from goodall.analysis.analysis_layers.document_fidelity.outcomes import EditLines, LaterVersion, Outcome
 from goodall.analysis.analysis_layers.document_fidelity.replays import ReplayStep
-from goodall.analysis.timeline import parse_time
-from goodall.analysis.timeline_claude import numbered_content_blocks
-from goodall.analysis.timeline_entries import IN_LOG_DIRECTORY, KIND_TOOL_CALL, KIND_TOOL_RESULT
+from goodall.attribution.timeline import parse_time
+from goodall.attribution.timeline_claude import numbered_content_blocks
+from goodall.attribution.timeline_entries import IN_LOG_DIRECTORY, KIND_TOOL_CALL, KIND_TOOL_RESULT
 from goodall.capture import claude_family
 from goodall.capture.verbatim_copies import list_folders
 
@@ -889,7 +889,7 @@ def claude_session_transcript(path: PurePosixPath) -> tuple[str, PurePosixPath] 
 def read_transcript_facts(transcript: Path) -> TranscriptFacts:
     """Read one raw transcript, read-only, for its edit calls, tool results and named backups.
 
-    It is read as goodall.analysis.timeline_claude reads it (text with bad bytes
+    It is read as goodall.attribution.timeline_claude reads it (text with bad bytes
     replaced, lines counted from 1, blank lines counted and skipped) so the
     line numbers agree with the timeline's positions. A line that is not a
     JSON object is skipped. Raises OSError when the file cannot be read.

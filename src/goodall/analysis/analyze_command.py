@@ -11,7 +11,7 @@ In order:
    was written against. Nothing is read from the disk until these pass.
 2. Find this account's eval, as `goodall timeline` does.
 3. Build the timeline if it is not current, by the same test and the same
-   build `goodall timeline` uses (goodall.analysis.timeline.is_current).
+   build `goodall timeline` uses (goodall.attribution.timeline.is_current).
 4. Find each lower layer's database and check it was built by the lower
    layer's current rules.
 5. Write the layer's database: a new file holding the `metadata` table,
@@ -50,9 +50,10 @@ from datetime import datetime
 from pathlib import Path
 
 import goodall
-from goodall.analysis import analysis_layers, timeline
+from goodall.analysis import analysis_layers
 from goodall.analysis.analysis_layers.layer import FACTUAL, AnalysisLayer, LayerInputs
-from goodall.analysis.timeline_command import timeline_unreadable_failure
+from goodall.attribution import timeline
+from goodall.attribution.timeline_command import timeline_unreadable_failure
 from goodall.capture.verbatim_copies import (
     FILE_PERMISSIONS,
     FOLDER_PERMISSIONS,
@@ -169,7 +170,7 @@ def run_analyze(terminal: Terminal, clock: Clock, request: AnalyzeRequest) -> in
         else:
             built = build_judgmental_run(layer, sources, metadata, built_at)
     except Exception as error:
-        # Catching every error is deliberate, as in goodall.analysis.timeline: the
+        # Catching every error is deliberate, as in goodall.attribution.timeline: the
         # layer's code reads raw records in shapes nobody has seen yet, and
         # a person running it is owed a sentence and a next step, not a
         # traceback. What it had written is gone; what it read is unchanged.

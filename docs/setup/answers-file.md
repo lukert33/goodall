@@ -243,7 +243,7 @@ mode leaves ActivityWatch out (ADR 0021), and touches none of its files.
    (`~/Library/LaunchAgents/net.activitywatch.aw-qt.plist`), goodall leaves
    that file alone and warns: turn off **Start at login** in ActivityWatch's
    menu-bar menu, or two copies start at every sign-in
-   ([activitywatch-rules.md](../analysis/activitywatch-rules.md), "Starting it at
+   ([activitywatch-rules.md](../attribution/activitywatch-rules.md), "Starting it at
    sign-in, and again after a crash").
 4. **The identifier.** Goodall asks `http://127.0.0.1:5610/api/0/info`, a
    credential-free request to this Mac (ADR 0011). If nothing answers, it

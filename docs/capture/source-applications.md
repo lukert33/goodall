@@ -15,7 +15,7 @@ page says what that is, one family at a time.
 
 The Codex family (`goodall-fs9.25`) is not built yet. It adds a row here
 and a section below, and a module that turns its copies into timeline
-entries (`docs/analysis/timeline.md`). The Antigravity family has no such module
+entries (`docs/attribution/timeline.md`). The Antigravity family has no such module
 yet (`goodall-fs9.36`): its conversations are copied but are not in the
 timeline.
 
@@ -75,7 +75,7 @@ held 485,685 records, dated from July to November 2026.
   no credentials, so it does not capture them (ADR 0019).
 - **What the person saw and did outside the agent session.** Which human
   actions a transcript can and cannot show is in
-  `docs/analysis/human-action-rules.md`.
+  `docs/attribution/human-action-rules.md`.
 
 What only Claude Code adds on top of the baseline, through its hooks: the
 prompt gate and heartbeats (`docs/capture/claude-code-hooks.md`), and telemetry

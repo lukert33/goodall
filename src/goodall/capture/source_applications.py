@@ -18,7 +18,7 @@ To add an app family: write a module that builds one AppFamily, as
 goodall.capture.claude_family and goodall.capture.antigravity_family do at their ends, and add it to APP_FAMILIES in
 goodall.capture.agent_session_copies. For its agent sessions to be in the timeline
 too, write a module that turns its copies into entries, as
-goodall.analysis.timeline_claude does, and call it from goodall.analysis.timeline.
+goodall.attribution.timeline_claude does, and call it from goodall.attribution.timeline.
 
 Nothing here assumes one file per agent session, because applications
 differ: the Claude family keeps a transcript with a folder beside it,
