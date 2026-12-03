@@ -141,6 +141,21 @@ again shows what is saved, and answers goodall refuses keep it waiting for a
 corrected file. The page cannot show goodall's result; it has no server
 behind it (ADR 0012).
 
+## What the page says before it asks
+
+A new person decides on this page whether to let goodall record their
+work, so above the first question it says what goodall does with that work
+and what it never does: it records only while a work block is running, and
+the menu bar icon shows when; it keeps agent sessions and notes, and which
+window was in front only with ActivityWatch; everything stays on this Mac;
+it never sees a password or a key; and `goodall delete` and `goodall
+teardown` take it back. Each line is something goodall keeps today, and
+`tests/surfaces/test_setup_page_promises.py` names the invariant, ADR or
+command behind it: change a line only together with the behavior. The
+eval account choice says what it protects: your own files, mail and
+browsing are not in that account, so goodall cannot record them and an
+agent run there cannot reach them. `goodall settings` leaves the block out.
+
 ## What the page asks
 
 - **How you will record**: an eval account (dedicated account mode, the
@@ -203,9 +218,11 @@ page:
   the record repo, the log directory, `~/.config/goodall/.env`,
   `~/.config/goodall/local-settings.toml` and the hooks in
   `~/.claude/settings.json`. Nothing is set up in the administrator account.
-- **What happens next**, as the page says after Finish setup: in Terminal,
-  goodall shows every change and every command first; macOS asks there for
-  the administrator password, then for the new account's password. Then
+- **What happens next**, as the page says after Finish setup, in numbered
+  steps it scrolls into view: nothing has changed yet; in Terminal,
+  goodall shows every change and every command first; `Password:` there is
+  macOS asking for the administrator password, and Control-C stops with
+  nothing changed; the last step asks for the new account's password. Then
   sign out and sign in to the new account: after macOS's own setup screens,
   goodall finishes setting it up by itself and opens a log of what it did.
   If a step fails, Terminal or that log says what to do next. None of this
