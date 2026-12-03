@@ -17,5 +17,6 @@ docs/brainstorm
 
 # The menu bar icon's helper, as built by menu-bar-icon/build.sh
 menu-bar-icon/build/
+
 # Obsidian vault settings and window state (docs/ is opened as a vault)
 .obsidian/
