@@ -14,8 +14,9 @@ dependencies, and the health of the Beads database (not the issues of
 other seats).
 
 - **Directories**: `src/goodall/core/`, `src/goodall/command_line/`,
-  `tests/core/`, `tests/command_line/`, `tests/repository/`, `.claude/`,
-  `.github/`, `tools/`, `docs/adr/`, `docs/agents/`, `docs/seats/`.
+  `tests/core/`, `tests/command_line/`, `tests/repository/`, `.beads/`,
+  `.claude/`, `.github/`, `tools/`, `docs/adr/`, `docs/agents/`,
+  `docs/seats/`.
 - **Epics today, as examples**: Foundations (goodall-yjt).
 
 ## Standing duties

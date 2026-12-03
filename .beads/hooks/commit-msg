@@ -1,0 +1,13 @@
+#!/usr/bin/env sh
+# Goodall's own hook, not one of Beads's: `bd hooks` neither installs nor
+# manages a commit-msg hook. It lives here because this directory is the
+# repository's git hooks directory (core.hooksPath), which Beads set up.
+#
+# It refuses an AI-authored commit that does not name its seat (ADR 0032).
+# The check itself is tools/seat_trailer.py, found beside this checkout. In
+# a checkout from before seats existed there is no such file, and the commit
+# is allowed.
+check="$(dirname "$0")/../../tools/seat_trailer.py"
+if [ -f "$check" ] && command -v python3 >/dev/null 2>&1; then
+  python3 "$check" check-message "$1" || exit 1
+fi
