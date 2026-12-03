@@ -47,6 +47,8 @@ What only one page uses stays in that page's own template.
   label.field, div.field { display: block; margin: 0 0 16px; }
   .name { display: block; font-weight: 600; margin-bottom: 2px; }
   .help { display: block; color: var(--muted); font-size: .875rem; margin-bottom: 6px; }
+  /* A link in help text: goodall's green, underlined, so it reads as a link in light and dark. */
+  .help a { color: var(--forest); text-decoration: underline; }
   input[type=text], textarea, select { width: 100%; font: inherit; color: var(--ink); background: var(--paper); border: 1px solid var(--line); border-radius: 8px; padding: 9px 11px; }
   input[type=text]::placeholder, textarea::placeholder { color: var(--muted); opacity: .75; }
   textarea { min-height: 120px; resize: vertical; }
