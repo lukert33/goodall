@@ -38,6 +38,10 @@ contributor.
   - Take an issue with `bd update <id> -a <seat's key> -s in_progress`, in
     place of the `--claim` shown in the Beads sections below, so the seat
     is its assignee.
+  - End every commit message with `Seat: <your name> (<key>)`, above the
+    Co-Authored-By trailer. A git hook (`.beads/hooks/commit-msg`) refuses
+    an AI-authored commit without it, and a pull request check looks
+    again (`tools/seat_trailer.py`).
   - An agent session ends with a handoff. The owner asks for one, or you
     ask the owner. In Claude Code, `/handoff` gives the steps
     (`.claude/skills/handoff/SKILL.md`); in another tool, read that file.
