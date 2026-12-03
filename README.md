@@ -146,8 +146,13 @@ uv tool install ./goodall
 goodall onboard
 ```
 
-`goodall onboard` opens the setup page in your browser. It explains what
-goodall records and asks how you want to record:
+If the shell cannot find `goodall`, uv has just said why: the folder it
+installs tools into is not on your PATH. Run `uv tool update-shell`, open a
+new Terminal window, and run `goodall onboard` again.
+
+`goodall onboard` opens the setup page in your browser. It says what
+goodall does with your work and what it never does, and asks how you want
+to record:
 
 - **An eval account (recommended).** A standard macOS user account used
   for this eval and nothing else. Goodall shows every change it is about
