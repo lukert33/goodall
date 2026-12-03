@@ -288,6 +288,24 @@ upstream in their style from the start.
 Pass non-interactive flags (`cp -f`, `mv -f`, `rm -f`, `ssh -o BatchMode=yes`)
 so a command never waits on a prompt.
 
+## The owner's ways of working across projects
+
+The line below imports the owner's private notes on how they like to work
+with agents in every project. The notes live in a separate private
+repository, cloned at `~/repos/workways`, so they are never copied into this
+public one. Where they disagree with a section above, the section above wins:
+it was written for goodall.
+
+@~/repos/workways/AGENTS.md
+
+- Claude Code reads the import by itself. In a tool that does not follow
+  `@` imports, read that file yourself before starting work.
+- When the file is not on this machine, a Claude Code hook
+  (`.claude/hooks/shared_guidance.py`) says so at the start of the session.
+  Carry on with this file alone, and tell the person.
+- Never quote or copy those notes into this repository, an issue, a commit
+  message or a pull request: they are private, and all of those are public.
+
 ## The Beads sections below are generated
 
 Everything from here down is written by `bd` and replaced when it updates.
