@@ -304,3 +304,11 @@ _Avoid_: Persona, system prompt, job description
 **Handoff note**:
 What the agent holding a seat writes as its agent session ends, for whoever holds the seat next: where the work stands and what it would do next.
 _Avoid_: Summary, session log, memory
+
+**Capture**:
+The builders' word for the part of goodall that records work as it happens: the hooks, the work block, the copies of each source application's records, and the telemetry. With a person, goodall says "recording".
+_Avoid_: Collection, ingestion, tracking
+
+**Surface**:
+Anything goodall shows a person outside the terminal: one of its own pages, the menu bar icon and its menu, or a notification.
+_Avoid_: Front end, UI, screen
