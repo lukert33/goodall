@@ -386,8 +386,8 @@ both; for Antigravity it warns rather than fails.
       prompt goes through after a retry shown as "model unavailable". Note
       which of the two you saw.
 
-Codex has no hooks, and goodall does not record Codex sessions yet
-(goodall-fs9.25).
+Goodall has no hooks in Codex (goodall-fs9.46), so nothing is set up for
+it and no prompt is refused: its threads are copied when a work block ends.
 
 ## Part 6: Check recording
 
@@ -778,7 +778,7 @@ the icon, or run `goodall status`, when unsure.
 | Claude desktop app, Code tab | Expected to be the same; Part 5 confirms |
 | Claude desktop app, Cowork and chat | No. Their sessions are kept in your Claude account, not on the Mac (ADR 0019) |
 | Antigravity (the app, `agy` and the IDE) | Yes: conversations copied when a work block ends, and the prompt gate applies, though it lets prompts through if goodall cannot run ([antigravity-hooks.md](../capture/antigravity-hooks.md)). Not yet in the timeline (goodall-fs9.36) |
-| Codex | Not yet (goodall-fs9.25) |
+| Codex (the ChatGPT app and `codex`) | Yes: threads copied when a work block ends ([source-applications.md](../capture/source-applications.md)). No prompt gate (goodall-fs9.46). Not yet in the timeline (goodall-fs9.41), and not yet tried with the desktop window (goodall-fs9.43) |
 | ActivityWatch (apps, windows, page addresses) | Yes, copied when a work block ends, if the eval config says `activitywatch = true`. Not yet confirmed on a real eval account. The timeline lists the copies |
 | Notes (`goodall annotate`) | Yes |
 

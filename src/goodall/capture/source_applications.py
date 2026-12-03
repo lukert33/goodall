@@ -10,8 +10,8 @@ This module holds the words the two sides share and nothing else:
 
 - the baseline (goodall.capture.agent_session_copies) decides when to copy, applies
   the rule below, reports problems, and tries again later;
-- each app family (goodall.capture.claude_family, goodall.capture.antigravity_family) knows where its
-  application keeps agent sessions, how to read a record's time, and where
+- each app family (goodall.capture.claude_family, goodall.capture.antigravity_family,
+  goodall.capture.codex_family) knows where its application keeps agent sessions, how to read a record's time, and where
   its copies go, in the application's own layout.
 
 To add an app family: write a module that builds one AppFamily, as
@@ -26,7 +26,7 @@ another keeps a database and a transcript for each conversation. An
 AgentSession only names the session and the folder it is kept in; the
 family's own functions know the rest.
 
-Both families keep their records as JSON lines, each carrying its time
+Every family so far keeps its records as JSON lines, each carrying its time
 under a key of its own, so reading a file of them for a time inside the
 work block is here (file_has_record_inside), with the key passed in.
 

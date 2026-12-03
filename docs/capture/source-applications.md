@@ -12,12 +12,13 @@ page says what that is, one family at a time.
 | --- | --- | --- | --- |
 | Claude | The Claude desktop app's Code tab; Claude Code in a terminal | `transcripts/`, `claude-config/` | `src/goodall/capture/claude_family.py` |
 | Antigravity | The Antigravity desktop app; `agy`, its command-line tool; the Antigravity IDE | `gemini/` | `src/goodall/capture/antigravity_family.py` |
+| Codex | The ChatGPT desktop app, which carries Codex; `codex`, its command-line tool | `codex/` | `src/goodall/capture/codex_family.py` |
 
-The Codex family (`goodall-fs9.25`) is not built yet. It adds a row here
-and a section below, and a module that turns its copies into timeline
-entries (`docs/attribution/timeline.md`). The Antigravity family has no such module
-yet (`goodall-fs9.36`): its conversations are copied but are not in the
-timeline.
+Copying is one half. For an app family's agent sessions to be in the
+timeline too, a module turns its copies into entries
+(`docs/attribution/timeline.md`). The Claude family has one. The Antigravity
+family (`goodall-fs9.36`) and the Codex family (`goodall-fs9.41`) do not
+yet: their agent sessions are copied but are not in the timeline.
 
 ## The Claude family
 
@@ -134,6 +135,82 @@ content. Two conversations held 175 steps.
   in the conversation, and Gemini reads it with the next one let through.
 - **Anything written after the copy**, and **conversations kept only in
   the person's Google account**, as for the Claude family.
+
+## The Codex family
+
+OpenAI's agent, in two source applications: the ChatGPT desktop app, which
+carries Codex, and `codex`, its command-line tool. Codex calls an agent
+session a thread. Both keep a thread as rollout files in Codex's folder,
+`~/.codex` unless `CODEX_HOME` names another, and goodall copies a
+thread's rollout files into `codex/` in the log directory at the same
+paths. Nothing else in Codex's folder is read; what is left out, and why,
+is at the top of `src/goodall/capture/codex_family.py`.
+
+The structure below was observed in the development account on 2026-12-03,
+codex-cli 0.171.0-alpha.13.2 as the ChatGPT app 26.1120 carries it: key
+names, record types and counts only, never content. Five threads, all
+started by script (`codex exec`), held 291 records. What was run, and what
+was read in Codex's source instead, is in Beads memory
+(`bd memories codex`).
+
+- **A rollout file** is
+  `sessions/<yyyy>/<mm>/<dd>/rollout-<moment>-<thread id>.jsonl`, one record
+  per line, appended to as the thread runs. Continuing a thread on a later
+  day appends to the same file, in the folder of the day it began.
+- **Archiving a thread** moves its file, name and modification time
+  unchanged, to `archived_sessions/`, which has no folders inside. A thread
+  copied before and after it was archived therefore has two copies, one in
+  each place.
+- **A compressed rollout file.** A job Codex runs when it starts
+  compresses each rollout file nothing has written to for seven days, to
+  `rollout-….jsonl.zst` (zstd), keeping its modification time. Before it
+  appends to such a file it makes it plain again; the bytes that were
+  there come back the same. A thread used inside a work block is therefore
+  plain when the work block ends.
+- **A reverted thread** has a second rollout file, named
+  `rollout-<moment>-<thread id>_<rollout id>.jsonl` (from Codex's source;
+  not seen). Goodall takes every file that carries the thread's id as the
+  thread.
+- **When a record was written** is its top-level `timestamp`, in UTC to
+  the millisecond. Every record has one. It is the only field goodall
+  reads when it decides whether a thread belongs to a work block.
+- **What a record is** is its `type`: `session_meta`, `turn_context`,
+  `response_item`, `event_msg`, `token_usage_record` or `world_state`, with
+  the rest in `payload`. `session_meta` says which application started the
+  thread, in `originator` and `source` (`codex_exec` with `exec`, and
+  `codex-tui` with `vscode`, were seen). Goodall copies all alike and
+  reads those fields nowhere.
+
+### What the Codex record is known to lack
+
+- **The model's reasoning.** A `reasoning` record holds `encrypted_content`
+  and a `summary`, and the summary was empty in every record seen. The
+  reasoning itself cannot be read from the record.
+- **A file goodall can always date.** Python before 3.14 cannot read zstd
+  with the standard library, so goodall dates a compressed rollout file by
+  its modification time: last changed before the work block, it is left
+  out; inside it, it is copied, still compressed. Last changed after the
+  work block ended, goodall cannot tell, and says so at every `goodall
+  start`, `stop` and `status` until the copy is made. That takes a work
+  block whose copy has waited more than a week (`goodall-fs9.44`).
+- **The earlier part of a forked thread, possibly.** A thread forked from
+  another may name, in `session_meta`, a part of the other thread's
+  rollout file instead of repeating it (`history_base`, from Codex's
+  source; not seen). The other thread is copied only if it has a record of
+  its own inside the work block.
+- **Everything Codex keeps outside rollout files**: thread names, the
+  prompt history, shell snapshots and its SQLite databases
+  (`goodall-fs9.45`). Codex's source calls the databases rebuildable from
+  the rollout files.
+- **A prompt gate.** Goodall has no hooks in Codex yet (`goodall-fs9.46`):
+  a prompt sent outside a work block is not refused, and the thread is
+  simply not copied. A work block's record lists no Codex thread ids;
+  which threads belong to it is read from the copies.
+- **An interactive thread, checked.** Every thread seen was started by
+  script. What the desktop window writes, and what a subagent, a revert, a
+  fork and compaction leave, is a human test (`goodall-fs9.43`).
+- **Anything written after the copy**, and **tasks run in Codex's cloud**,
+  as for the Claude family.
 
 ## Deleting what one work block captured
 
