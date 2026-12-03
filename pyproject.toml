@@ -90,10 +90,13 @@ select = ["E", "F", "I", "B", "UP", "TID251"]
 ".claude/hooks/branch_merge_status.py" = ["TID251"]
 ".claude/hooks/beads_push.py" = ["TID251"]
 ".claude/hooks/pull_request_status.py" = ["TID251"]
+# The pull request check for the owner's strategy briefs: also repository
+# tooling, run by the workflow with nothing installed.
+".github/scripts/human_maintained_commits.py" = ["TID251"]
 
 [tool.mypy]
 strict = true
-files = ["src", "tests", ".claude/hooks"]
+files = ["src", "tests", ".claude/hooks", ".github/scripts"]
 
 # inspect-ai and inspect-scout are the optional scout extra (AGENTS.md
 # invariant 8), so mypy must pass in a checkout without them. Where they are
