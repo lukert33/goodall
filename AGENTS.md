@@ -26,6 +26,13 @@ contributor.
   proposed edit to this file. Where memory and a version-controlled doc
   disagree, the doc wins.
 - **Tasks**: `bd` (see the Beads sections below).
+- **The owner's strategy briefs**: `docs/strategy-briefs/human-maintained/`.
+  Read them to learn what goodall is for. Only the owner edits that folder:
+  an agent never changes, adds, moves or deletes a file there, and describes
+  a change it would make in its reply or pull request description instead.
+  A Claude Code hook (`.claude/hooks/human_maintained_docs.py`) refuses the
+  edit, and a pull request check fails when a commit with a `Co-Authored-By`
+  trailer touches the folder.
 
 ## Agent skills
 
