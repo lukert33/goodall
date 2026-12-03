@@ -174,7 +174,7 @@ function evalField() {
   ], "stage-how");
 }
 
-// A list of short names shown as chips, for workstreams and repositories.
+// A list of short names shown as chips, for workstreams.
 // The first `lockedCount` chips have no remove button: goodall settings only adds workstreams.
 function chipsField(place, name, help, placeholder, problemPlace, lockedCount) {
   var items = valueAt(place);
@@ -192,8 +192,7 @@ function chipsField(place, name, help, placeholder, problemPlace, lockedCount) {
 function evalItemBody() {
   var html = textField("new_eval.name", "Eval name", "A short name used in file names and reports.", "goodall-pilot") +
     textField("new_eval.description", "What the work is", "One sentence, shown beside the eval's name. It goes in the eval config, which is made to be published, so no email addresses.", "Building a product to first recurring revenue with AI agents.") +
-    chipsField("new_eval.workstreams", "Workstreams", "The divisions of the work, used to attribute effort and cost. Lowercase, with hyphens: go-to-market.", "Add a workstream", "new_eval.workstreams") +
-    chipsField("new_eval.repositories", "Where the work is", "The repositories the eval's work is in, by name: host/owner/name. Every path in them counts.", "github.com/your-org/goodall-pilot-app", "new_eval.repositories");
+    chipsField("new_eval.workstreams", "Workstreams", "The divisions of the work, used to attribute effort and cost. Lowercase, with hyphens: go-to-market.", "Add a workstream", "new_eval.workstreams");
   if (state.account_mode === "dedicated") {
     html += checkboxField("new_eval.activitywatch", "Also record which apps and windows are in front, with ActivityWatch",
       '<a target="_blank" rel="noopener noreferrer" href="https://activitywatch.net/">ActivityWatch</a> records the title and web address of whatever window is in front, and whether you are at the keyboard, for as long as it runs in the eval account. It does not record what is on a page or your keystrokes, but titles and addresses can include what you typed, such as search words. Private browser windows are recorded like any other. Any other account on this Mac can read what ActivityWatch holds. Pause or Quit goodall in the menu bar does the same to ActivityWatch. Leave this off if you are not sure.');
@@ -286,7 +285,7 @@ function itemSummary(id) {
 }
 
 var ITEM_PLACES = {
-  eval: ["new_eval.name", "new_eval.description", "new_eval.workstreams", "new_eval.repositories"],
+  eval: ["new_eval.name", "new_eval.description", "new_eval.workstreams"],
   construct: ["new_eval.construct"],
   workstreams: ["known_workstreams"],
   who: ["contributor.display_name", "contributor.id", "contributor.main_workstream"],

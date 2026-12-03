@@ -148,8 +148,9 @@ behind it (ADR 0012).
   am signed in to it" is for a page opened from an eval account made by
   hand. See below.
 - For a new eval: its name, a one-sentence description, its workstreams,
-  the repositories its work is in, its construct, and, in an eval account,
-  whether it includes ActivityWatch.
+  its construct, and, in an eval account, whether it includes
+  ActivityWatch. It does not ask which repositories the work is in:
+  whatever is cloned or made in the account is recorded.
 - About you: your display name, contributor id and main workstream.
 - Where the record repo and the log directory go on this Mac. For a new
   eval it suggests `~/evals/<name>-records` and

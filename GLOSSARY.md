@@ -212,7 +212,7 @@ The file in the record repo, named `.env.shared`, that lists the non-secret envi
 _Avoid_: Public env file, plain env file, dev env file
 
 **Declared scope**:
-The repositories, and paths inside them, that count as an eval's dataset. Repositories are named by identity, not by where a copy sits on one machine.
+The repositories, and paths inside them, that count as an eval's dataset. Repositories are named by identity, not by where a copy sits on one machine. Declaring one is optional, and recording does not depend on it.
 _Avoid_: Dataset boundary, org
 
 ### Attribution

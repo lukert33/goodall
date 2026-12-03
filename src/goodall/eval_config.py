@@ -32,7 +32,8 @@ Rules a reader might otherwise reverse-engineer:
   lowercase letters, digits and hyphens, such as `go-to-market`. One spelling
   per name means two contributors' records can be compared without guessing
   whether `Research` and `research` are the same workstream.
-- The declared scope names a repository by identity, `host/owner/name`,
+- A declared scope is optional: recording does not depend on it
+  (goodall-ayy.24). When written, it names a repository by identity, `host/owner/name`,
   never by a local path or a web address: a path names one copy on one
   machine, and the scope must mean the same repository for everyone.
   `paths` are patterns inside that repository and may not climb out of it.
@@ -518,7 +519,12 @@ def read_contributors(config_file: Path, table: dict[str, object], problems: lis
 
 
 def read_scope(config_file: Path, table: dict[str, object], problems: list[Failure]) -> list[ScopeEntry] | None:
-    """Return the declared scope, or record problems and return None."""
+    """Return the declared scope, empty when none is declared, or record problems and return None.
+
+    A scope is optional (goodall-ayy.24); one that is written is checked.
+    """
+    if "scope" not in table:
+        return []
     blocks = read_blocks(config_file, table, "scope", SCOPE_KEYS, problems)
     if blocks is None:
         return None

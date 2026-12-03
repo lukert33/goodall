@@ -150,7 +150,6 @@ class StartingAnswers:
     workstreams: list[str] = field(default_factory=lambda: list(DEFAULT_WORKSTREAMS))
     construct: str = ""
     activitywatch: bool = False
-    repositories: list[str] = field(default_factory=list)
     contributor_id: str = ""
     display_name: str = ""
     main_workstream: str = ""
@@ -287,7 +286,6 @@ def page_document(starting: StartingAnswers, one_time_code: str, page_title: str
                 "workstreams": list(starting.workstreams),
                 "construct": starting.construct,
                 "activitywatch": starting.activitywatch,
-                "repositories": list(starting.repositories),
             },
             "contributor": {
                 "id": starting.contributor_id,
