@@ -288,3 +288,19 @@ _Avoid_: Anonymization, scrubbing, sanitizing
 **Export**:
 A redacted or derived layer prepared for sharing, stamped with the versions of the redaction policy and derivation rules that produced it. A raw record is never an export.
 _Avoid_: Release, dump, dataset
+
+### Developing goodall
+
+These terms describe how goodall itself is built. None of them is part of an eval or of what goodall records: a record still identifies an agent by model and tool.
+
+**Seat**:
+A named, lasting role in building goodall, covering one area of it. Every agent session that works on goodall holds one seat, and a seat is held by one agent session at a time. The seat keeps its history when the model or tool behind it changes. A subagent holds no seat: it helps the agent that directs it, and its work counts as that seat's.
+_Avoid_: Agent (when the lasting role is meant), persona, role agent, crew member
+
+**Charter**:
+What the owner has written about one seat: the area it covers, its standing duties, and what it leaves to others.
+_Avoid_: Persona, system prompt, job description
+
+**Handoff note**:
+What the agent holding a seat writes as its agent session ends, for whoever holds the seat next: where the work stands and what it would do next.
+_Avoid_: Summary, session log, memory

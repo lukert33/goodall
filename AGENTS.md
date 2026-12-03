@@ -26,6 +26,11 @@ contributor.
   proposed edit to this file. Where memory and a version-controlled doc
   disagree, the doc wins.
 - **Tasks**: `bd` (see the Beads sections below).
+- **Seats**: `docs/seats/` holds a charter for each seat, the lasting role
+  an agent works from (ADR 0032, and "Developing goodall" in `GLOSSARY.md`).
+  The commands that wake a seat and hand it off are not built yet. Until
+  they are, read the charter for the area you are working in, and treat a
+  change outside that area as the charter says.
 - **The owner's strategy briefs**: `docs/strategy-briefs/human-maintained/`.
   Read them to learn what goodall is for. Only the owner edits that folder:
   an agent never changes, adds, moves or deletes a file there, and describes
