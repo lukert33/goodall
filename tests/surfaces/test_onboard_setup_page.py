@@ -28,6 +28,7 @@ from goodall.core.fake_runner import FakeRunner, ScriptedAnswer
 from goodall.core.local_settings import LocalSettings, read_local_settings
 from goodall.core.runner import Command, CommandOutcome
 from goodall.core.terminal import Terminal
+from goodall.setup import system_places
 from goodall.surfaces import pages
 
 GOODALL_PROGRAM = "/Users/ada/.local/bin/goodall"
@@ -362,3 +363,44 @@ def test_the_page_opens_with_the_answers_already_on_this_mac(tmp_path: Path, mon
     assert starting["answers"]["goodall_program"] == GOODALL_PROGRAM
     assert starting["known_workstreams"] == ["engineering", "research"]
     assert starting["one_time_code"] != starting_answers_in_text(first_visit.page_texts[0])["one_time_code"]
+
+
+def test_a_run_from_the_page_that_stops_gives_the_command_that_carries_on_with_the_same_answers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # An administrator install stopped by a mistyped password. Plain `goodall onboard` again would open an
+    # empty page, because nothing was set up in the administrator account, so the screen gives the command
+    # that uses the answers the browser already saved.
+    monkeypatch.setattr(system_places, "current_account_name", lambda: "goodall-administrator")
+    monkeypatch.setattr(system_places, "ROOT_USER_ID", os.getuid())
+    goodall = system_places.installed_goodall()
+    goodall.parent.mkdir(parents=True)
+    goodall.write_text("#!/bin/sh\n")
+    goodall.chmod(0o755)
+    icon_program = system_places.menu_bar_icon_program()
+    icon_program.parent.mkdir(parents=True)
+    icon_program.write_text("")
+
+    def press_finish_setup(page: Path) -> tuple[str, str]:
+        code = starting_answers_in(page)["one_time_code"]
+        text = answers_text(tmp_path, code)
+        text = text.replace(str(tmp_path / "evals"), "~/evals").replace(GOODALL_PROGRAM, str(goodall))
+        return "goodall-answers (2).toml", text + '\n[eval_account]\ncreate = true\nname = "goodall-eval"\n'
+
+    person = PersonAtTheBrowser(press_finish_setup)
+    standard_output = io.StringIO()
+    terminal = Terminal(standard_output, io.StringIO(), standard_input=NoKeyboard())
+    runner = FakeRunner()
+    runner.answer_with("open", person.open)
+    runner.answer(["/usr/bin/id", "-Gn"], standard_output="staff admin\n")
+    runner.answer(["/usr/bin/dscl", ".", "-list", "/Users"], standard_output="root\ngoodall-administrator\n")
+    runner.answer_with("/usr/bin/sudo", lambda command: ScriptedAnswer(CommandOutcome.COMPLETED, exit_code=1))
+
+    exit_code = cli.main(["onboard"], terminal=terminal, runner=runner, clock=lambda: NOW)
+
+    assert exit_code == exit_codes.ERROR
+    screen = one_line(standard_output.getvalue())
+    saved_file = downloads_folder() / "goodall-answers (2).toml"
+    assert "Stopped after 0 changes" in screen
+    assert f"goodall onboard --answers '{saved_file}'" in screen
+    assert "without answering the setup page again" in screen

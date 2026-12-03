@@ -49,6 +49,12 @@ again with `goodall onboard --answers`, or delete it.
   with every answer in it: change the one answer and press Finish setup
   again. Your browser saves the second file as `goodall-answers (1).toml` or
   `goodall-answers-2.toml`, and goodall finds that too.
+- If a run **stops part way** (a mistyped password, say), goodall ends and
+  gives the command that carries on with the answers your browser already
+  saved, `goodall onboard --answers '<the saved file>'`, so you do not
+  answer the page again. Plain `goodall onboard` would open a new page,
+  and an empty one when the answers were for an eval account that does not
+  exist yet.
 - **An answers file from an earlier run** lying in `~/Downloads` carries
   another code, so goodall leaves it alone, and says so once.
 

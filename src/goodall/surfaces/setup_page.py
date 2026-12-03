@@ -72,6 +72,7 @@ The page decides nothing goodall does not check again: every answers file
 goes through goodall.setup.answers_file and goodall.setup.onboard.
 """
 
+import shlex
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -418,7 +419,7 @@ def wait_for_answers(terminal: Terminal, runner: Runner, clock: Callable[[], dat
         if report.outcome == "rejected":
             show_keep_waiting(terminal)
             return None
-        show_answers_file_left(terminal, candidate)
+        show_answers_file_left(terminal, candidate, report.outcome, waiting.command_name)
         return report_exit_code(report)
 
     def reminder(minutes_left: int) -> str:
@@ -472,8 +473,22 @@ def show_keep_waiting(terminal: Terminal) -> None:
     )
 
 
-def show_answers_file_left(terminal: Terminal, answers_file: Path) -> None:
-    """Say where the answers file is and that goodall leaves it there."""
+def show_answers_file_left(terminal: Terminal, answers_file: Path, outcome: str, command_name: str) -> None:
+    """Say where the answers file is and that goodall leaves it there.
+
+    After a run that stopped part way, also give the command that carries
+    on from that file. "Run the same command again" would be wrong here:
+    plain `goodall onboard` opens a new page, and when the answers were
+    for an eval account that does not exist yet, an empty one.
+    """
+    if outcome == "stopped" and command_name == "onboard":
+        terminal.show_paragraph(
+            f"Your answers are saved in {answers_file}, which holds no secrets. To carry on from where this "
+            "stopped, without answering the setup page again, fix what is named above and run this. It makes "
+            "only the changes still missing."
+        )
+        terminal.show_commands((f"goodall onboard --answers {shlex.quote(str(answers_file))}",))
+        return
     terminal.show_paragraph(
         f"Your answers are in {answers_file}, which goodall leaves where your browser saved it. It holds no "
         "secrets. Keep it to set up the same way again with goodall onboard --answers, or delete it."
