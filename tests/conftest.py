@@ -28,13 +28,18 @@ pointed at fresh empty folders too: `/Users`, `/Library/LaunchAgents`,
 `/Library/Application Support/goodall` and `/usr/local/goodall` are shared
 by the whole Mac, and no test may read what a real install put there, let
 alone write to it.
+
+Goodall is also told it cannot tell which folder it was installed from.
+For real it can (goodall.every_account_install), and in a developer's
+checkout the answer is the checkout itself, whose build script no test
+may run. A test of the administrator install hands it a made-up clone.
 """
 
 from pathlib import Path
 
 import pytest
 
-from goodall import menu_bar_icon, system_places
+from goodall import every_account_install, menu_bar_icon, system_places
 
 
 @pytest.fixture(autouse=True)
@@ -93,3 +98,9 @@ def isolated_homebrew(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pyt
     """Point goodall at a made-up place for Homebrew, with nothing there, so a real `brew` is never found or run."""
     homebrew_folder = Path(tmp_path_factory.mktemp("isolated-homebrew"))
     monkeypatch.setattr(system_places, "HOMEBREW_PROGRAMS", [homebrew_folder / "bin" / "brew"])
+
+
+@pytest.fixture(autouse=True)
+def no_known_clone(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Have goodall find no clone it was installed from, so no test builds or installs from the real checkout."""
+    monkeypatch.setattr(every_account_install, "folder_goodall_was_installed_from", lambda: None)
