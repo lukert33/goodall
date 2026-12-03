@@ -294,9 +294,14 @@ This section takes precedence over the Beads sections below.
 
 ## Upstream contributions
 
+When work turns up something to raise in another open source project (a
+bug, a gap, a question for its maintainers), raise it to the owner as a top
+priority: say so first in your reply, and file it in Beads at priority 0.
+The owner decides when and how it is opened upstream.
+
 `inspect_ai` and `inspect_scout` close pull requests that lack a
-maintainer-accepted issue. Open the issue first, and write code intended for
-upstream in their style from the start.
+maintainer-accepted issue. The issue comes first, and code intended for
+upstream is written in their style from the start.
 
 ## Shell
 
