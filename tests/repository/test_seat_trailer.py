@@ -20,7 +20,9 @@ from pathlib import Path
 
 import pytest
 
-REPOSITORY_ROOT = Path(__file__).resolve().parent.parent
+# This file sits in tests/repository/, with the other tests of repository
+# tooling (ADR 0033), so the repository root is three levels up.
+REPOSITORY_ROOT = Path(__file__).resolve().parent.parent.parent
 TRAILER_CHECK = REPOSITORY_ROOT / "tools" / "seat_trailer.py"
 HOOKS_DIRECTORY = REPOSITORY_ROOT / ".beads" / "hooks"
 
