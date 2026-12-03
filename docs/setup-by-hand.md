@@ -125,8 +125,8 @@ Antigravity or Codex sign-ins.
 
 An eval account cannot install software for the whole Mac, and goodall
 installs none of the programs below for you, so those installs come first,
-by hand. Then goodall creates the eval account, and installs ActivityWatch
-if the eval includes it.
+by hand. Then goodall installs itself for every account, creates the eval
+account, and installs ActivityWatch if the eval includes it.
 
 - [ ] Install, for every account on the Mac: `git` and `uv` (0.13.4 or
       newer). Install the source applications the eval will use: the Claude
@@ -141,29 +141,21 @@ if the eval includes it.
       ActivityWatch"). **Not yet confirmed.** Without Homebrew, download
       ActivityWatch 0.14.3 from <https://activitywatch.net/downloads/> and
       drag it into the Applications folder now.
-- [ ] Install goodall and the menu bar icon for every account, from a clone
-      of goodall: goodall where every account can run it and only root can
-      change it, so that neither the eval account nor an agent working in it
-      can change what records it, and the icon in `/Applications`
-      ([administrator-install.md](administrator-install.md), section 1).
-      Building the icon needs Apple's Command Line Tools
-      (`xcode-select --install` if `xcode-select -p` prints nothing). One
-      script does it all. It first checks that this is an administrator
-      account, that `uv` is 0.13.4 or newer and that the Command Line Tools
-      are there, prints each command before it runs it, and stops at the
-      first failure. `sudo` asks for your password. To update goodall later,
-      run `git pull` and the script again:
+- [ ] Install goodall for yourself, from a clone, as the README shows.
+      Keep the clone: goodall installs itself for every account from it
+      in the next step, and builds the menu bar icon from it, which needs
+      Apple's Command Line Tools (`xcode-select --install` if
+      `xcode-select -p` prints nothing).
 
       ```
-      git clone https://github.com/lukert33/goodall.git ~/goodall-source
-      ~/goodall-source/scripts/install-for-every-account.sh
+      git clone https://github.com/lukert33/goodall.git
+      uv tool install ./goodall
       ```
 
-- [ ] Run goodall by its full path, because it is not on this account's
-      PATH until the administrator install puts it there:
+- [ ] Run:
 
       ```
-      /usr/local/goodall/bin/goodall onboard
+      goodall onboard
       ```
 
       It opens the setup page in your browser
@@ -173,16 +165,23 @@ if the eval includes it.
       whether it includes ActivityWatch. Press **Finish setup**. Goodall
       shows every change and command, then runs them with `sudo`, so macOS
       asks for your password and the new account's; goodall never sees
-      either. If the eval includes ActivityWatch and it is not installed,
-      the first command is `brew install --cask activitywatch`, without
+      either. The first commands install goodall for every account, where
+      only root can change it, so that neither the eval account nor an
+      agent working in it can change what records it, and build the menu
+      bar icon and copy it to `/Applications`
+      ([administrator-install.md](administrator-install.md), section 1):
+      watch that they are listed before they run. **Not yet confirmed.**
+      If the eval includes ActivityWatch and it is not installed,
+      the next command is `brew install --cask activitywatch`, without
       `sudo`: watch that it is listed before it runs, and that
       `/Applications/ActivityWatch.app` is there afterwards. **Not yet
-      confirmed.** Tick items 1 to 6, 16 and 22 of the hand
+      confirmed.** Tick items 1 to 6, 16, 22 and 23 of the hand
       test in [administrator-install.md](administrator-install.md) as you
       go.
-- [ ] Open a new Terminal window. `command -v goodall` should now print
-      `/usr/local/goodall/bin/goodall`: the install put goodall on every
-      account's PATH with `/etc/paths.d/goodall`.
+- [ ] Open a new Terminal window. `cat /etc/paths.d/goodall` should print
+      `/usr/local/goodall/bin`: the install put goodall on every account's
+      PATH. In this account `command -v goodall` may still print the copy
+      in your home folder, which is fine.
 - [ ] Run `goodall doctor` in this administrator account. Under **First
       sign-in**, every check should pass: goodall, the staged files, both
       LaunchAgents and the PATH file are owned by root and no other account
@@ -726,7 +725,7 @@ mistake (ADR 0018), and later analysis is checked against it.
 | Removing an earlier install: the old records, ActivityWatch and the old eval account | On purpose: `goodall teardown` removes only what goodall installed or added, never records or another application's data. Deleting the eval account and revoking its keys are to become guided steps | goodall-ayy.4 |
 | Installing git, uv, the source applications and 1Password | On purpose: it needs an administrator, and they are the person's to choose | |
 | Installing ActivityWatch on a Mac without Homebrew | goodall installs it only through Homebrew, and does not install Homebrew (ADR 0011) | |
-| Cloning goodall and running `scripts/install-for-every-account.sh` | On purpose: it needs an administrator's password, which goodall never handles (invariant 4); the script is the one command | |
+| Cloning goodall and running `uv tool install ./goodall` | On purpose: goodall cannot install itself before it is there. Installing it for every account is then the administrator install's first change | |
 | Installing Claude Code in the eval account | On purpose: goodall makes no network calls of its own (ADR 0011), and its installer is not a package manager's | |
 | Signing in to Claude, Antigravity, Codex and 1Password | On purpose: goodall never holds a password or a sign-in (invariant 4) | |
 | ActivityWatch's Accessibility and Automation permissions | On purpose: only the person can grant them | |

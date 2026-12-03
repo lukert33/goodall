@@ -38,17 +38,21 @@ How it keeps its promises, and why:
   running the same command again creates it, and once it exists a later
   run recognizes it as the one this install made rather than refusing it
   as taken.
-- Goodall checks first that the pieces an administrator installs by hand
-  are in place: goodall itself where every account can run it and only
-  root can change it, and the menu bar icon, which is the recording
-  indicator (ADR 0021). Without them the eval account's first sign-in
-  could not work, so nothing is changed.
-
-- For an eval that includes ActivityWatch, the first change has Homebrew
+- The first changes install what the eval account's first sign-in cannot
+  work without, when it is missing: goodall itself where every account can
+  run it and only root can change it, and the menu bar icon, which is the
+  recording indicator (ADR 0021). A person who followed the README has
+  only a goodall of their own, so goodall installs both from the clone it
+  came from (goodall.every_account_install says how and why). They come
+  first so that a failure leaves nothing staged and no account made. A
+  goodall that is there but that an account other than root can change is
+  refused, not installed over: someone put it there, and goodall does not
+  guess why.
+- For an eval that includes ActivityWatch, the next change has Homebrew
   install it when it is not in the Applications folder
-  (goodall.activitywatch_application says how and why). It comes first so
-  that a Homebrew that fails leaves nothing staged and no account made.
-  It is the one command not run with `sudo`. Without Homebrew the install
+  (goodall.activitywatch_application says how and why), again before
+  anything is staged. Homebrew and the menu bar icon's build are the
+  commands not run with `sudo`. Without Homebrew the install
   warns and goes on, because the eval account's first sign-in copes with a
   missing ActivityWatch. Only a new eval's answers say whether it includes
   ActivityWatch; for an existing eval that is in its record repo, which
@@ -65,7 +69,13 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from goodall import activitywatch_application, activitywatch_launch_agent, exit_codes, menu_bar_icon, system_places
+from goodall import (
+    activitywatch_application,
+    activitywatch_launch_agent,
+    every_account_install,
+    exit_codes,
+    system_places,
+)
 from goodall.answers_file import Answers
 from goodall.local_settings import DEDICATED_ACCOUNT_MODE
 from goodall.program_checks import ACCOUNT_GROUPS_COMMAND, ADMINISTRATOR_GROUPS
@@ -87,6 +97,8 @@ UNCHANGED = "unchanged"
 
 # The id of the change that has Homebrew install ActivityWatch.
 ACTIVITYWATCH_CHANGE_ID = "activitywatch_application"
+GOODALL_CHANGE_ID = "goodall_for_every_account"
+MENU_BAR_ICON_CHANGE_ID = "menu_bar_icon_application"
 
 # Where a person reads about the install, and how to put goodall in place.
 INSTALL_DOCUMENT = "docs/administrator-install.md in goodall's documentation"
@@ -210,7 +222,7 @@ def administrator_install_report(
     # account can open, and the folder goes when the run ends, so `--plan`
     # leaves nothing behind either.
     with tempfile.TemporaryDirectory(prefix="goodall-administrator-install-") as source_folder:
-        changes = plan_changes(answers, Path(source_folder), account_exists)
+        changes = plan_changes(runner, answers, Path(source_folder), account_exists)
         if not as_json:
             show_plan(terminal, answers, changes)
         changes_to_make = []
@@ -253,10 +265,19 @@ def run_change(runner: Runner, change: PrivilegedChange) -> Failure | None:
             problem = result.problem or f"`{command.as_typed}` did not work"
             if change.id == ACTIVITYWATCH_CHANGE_ID:
                 return activitywatch_application.homebrew_failed_failure(command, problem)
+            if change.id in [GOODALL_CHANGE_ID, MENU_BAR_ICON_CHANGE_ID]:
+                return every_account_install.install_failed_failure(change.what, command, problem)
             return stopped_failure(change, problem)
         # Homebrew can finish without an error and still leave nothing where goodall starts ActivityWatch from.
         if change.id == ACTIVITYWATCH_CHANGE_ID and not activitywatch_launch_agent.application_is_installed():
             return activitywatch_application.homebrew_left_nothing_failure(command)
+    # So can uv and the menu bar icon's commands. Checked here because every later change relies on them.
+    if change.id == GOODALL_CHANGE_ID:
+        goodall_problem = describe_protection(system_places.installed_goodall())
+        if goodall_problem is not None:
+            return every_account_install.goodall_install_left_nothing_failure(change.commands[0], goodall_problem)
+    if change.id == MENU_BAR_ICON_CHANGE_ID and every_account_install.menu_bar_icon_is_missing():
+        return every_account_install.menu_bar_icon_install_left_nothing_failure()
     return None
 
 
@@ -292,11 +313,12 @@ def check_ready(runner: Runner, answers: Answers) -> list[Failure]:
     installed_goodall = system_places.installed_goodall()
     if answers.goodall_program is not None and Path(answers.goodall_program) != installed_goodall:
         failures.append(hooks_goodall_not_for_every_account_failure(answers))
-    goodall_problem = describe_protection(installed_goodall)
-    if goodall_problem is not None:
-        failures.append(goodall_not_installed_for_every_account_failure(goodall_problem))
-    if menu_bar_icon.installed_helper() is None:
-        failures.append(menu_bar_icon_not_installed_failure())
+    # A goodall that is missing is installed by the first change; one that is there must be root's alone.
+    if not every_account_install.goodall_is_missing():
+        goodall_problem = describe_protection(installed_goodall)
+        if goodall_problem is not None:
+            failures.append(goodall_not_protected_failure(goodall_problem))
+    failures.extend(every_account_install.check_can_install(runner))
     return failures
 
 
@@ -382,11 +404,15 @@ def eval_account_name_in(answers_file: Path) -> str | None:
 # Planning: work out each change and the commands that make it.
 
 
-def plan_changes(answers: Answers, source_folder: Path, account_exists: bool) -> list[PrivilegedChange]:
-    """Every change, in the order it is made: the staged files first, the account last (see the module docstring)."""
+def plan_changes(runner: Runner, answers: Answers, source_folder: Path, account_exists: bool) -> list[PrivilegedChange]:
+    """Every change, in the order it is made: what is installed, the staged files, and the account last.
+
+    The module docstring gives the reason for the order. `source_folder`
+    is where the text of each staged file is written, to be copied from.
+    """
     assert answers.eval_account is not None and answers.eval_account.name is not None
     account_name = answers.eval_account.name
-    changes = []
+    changes = [plan_goodall_for_every_account(runner), plan_menu_bar_icon_application()]
     if includes_activitywatch(answers):
         activitywatch_change = plan_activitywatch_application()
         if activitywatch_change is not None:
@@ -444,6 +470,32 @@ def plan_changes(answers: Answers, source_folder: Path, account_exists: bool) ->
         changes.append(plan_staged_file(change_id, what, destination, text, mode, detail, source_folder))
     changes.append(plan_eval_account(account_name, account_exists))
     return changes
+
+
+def plan_goodall_for_every_account(runner: Runner) -> PrivilegedChange:
+    """Goodall where every account can run it and only root can change it, installed by uv when it is missing."""
+    what = "goodall for every account"
+    goodall = system_places.installed_goodall()
+    if not every_account_install.goodall_is_missing():
+        return PrivilegedChange(GOODALL_CHANGE_ID, what, goodall, UNCHANGED)
+    command = every_account_install.goodall_install_command(runner)
+    # check_ready refused the install unless uv and the clone were both found.
+    assert command is not None
+    details = every_account_install.goodall_install_details()
+    return PrivilegedChange(GOODALL_CHANGE_ID, what, goodall, CREATE, details, [command])
+
+
+def plan_menu_bar_icon_application() -> PrivilegedChange:
+    """The menu bar icon in the Applications folder, built from the clone when it is missing."""
+    what = "Menu bar icon"
+    application = every_account_install.installed_application()
+    if not every_account_install.menu_bar_icon_is_missing():
+        return PrivilegedChange(MENU_BAR_ICON_CHANGE_ID, what, application, UNCHANGED)
+    commands = every_account_install.menu_bar_icon_commands()
+    # check_ready refused the install unless the clone was found.
+    assert commands is not None
+    details = every_account_install.menu_bar_icon_details()
+    return PrivilegedChange(MENU_BAR_ICON_CHANGE_ID, what, application, CREATE, details, commands)
 
 
 def plan_activitywatch_application() -> PrivilegedChange | None:
@@ -580,9 +632,9 @@ def show_plan(terminal: Terminal, answers: Answers, changes: list[PrivilegedChan
     """The whole plan, then every command goodall will run, before any of them runs."""
     assert answers.eval_account is not None
     terminal.show_paragraph(
-        f"Administrator install from the answers file {answers.answers_file}: goodall stages first sign-in setup "
-        f"for the eval account {answers.eval_account.name} and creates that account. Nothing is set up in this "
-        "account."
+        f"Administrator install from the answers file {answers.answers_file}: goodall installs what is missing "
+        f"for every account on this Mac, stages first sign-in setup for the eval account "
+        f"{answers.eval_account.name} and creates that account. Nothing is set up in this account."
     )
     rows = []
     for change in changes:
@@ -598,7 +650,8 @@ def show_plan(terminal: Terminal, answers: Answers, changes: list[PrivilegedChan
         terminal.show_paragraph(
             "Goodall runs these commands, in this order, each with the terminal handed over to it. macOS asks for "
             "your administrator password, and sysadminctl asks you to choose the new account's password; goodall "
-            "never sees either. Only a Homebrew command, when one is listed, uses the network."
+            "never sees either. Two commands use the network, when they are listed: uv downloads the Python and "
+            "the packages goodall needs, and Homebrew downloads ActivityWatch."
         )
         terminal.show_commands(tuple(commands), label_word="Runs")
 
@@ -668,37 +721,21 @@ def hooks_goodall_not_for_every_account_failure(answers: Answers) -> Failure:
     )
 
 
-def goodall_not_installed_for_every_account_failure(problem: str) -> Failure:
+def goodall_not_protected_failure(problem: str) -> Failure:
     return Failure(
         kind="goodall_not_installed_for_every_account",
         what_happened=(
-            f"goodall is not installed where every account can run it: at {system_places.installed_goodall()}, "
-            f"{problem}. Nothing was changed."
+            f"The goodall at {system_places.installed_goodall()} is not one every account can trust: {problem}. "
+            "Nothing was changed."
         ),
         why=(
             "The eval account's first sign-in, its Claude Code hooks and the menu bar icon all run goodall from "
             "there. It must be owned by root so that neither the eval account nor an agent in it can change "
-            "what runs."
+            "what runs. goodall did not put this one there, so it does not replace it."
         ),
         what_to_do_next=(
-            f"Install goodall there from this administrator account, as {INSTALL_DOCUMENT} shows, then run the "
-            "same goodall onboard command again."
-        ),
-    )
-
-
-def menu_bar_icon_not_installed_failure() -> Failure:
-    helper = menu_bar_icon.APPLICATIONS_FOLDER / menu_bar_icon.APPLICATION_NAME
-    return Failure(
-        kind="menu_bar_icon_not_installed",
-        what_happened=f"The menu bar icon is not installed: there is no {helper}. Nothing was changed.",
-        why=(
-            "In an eval account, signing in means recording, and the menu bar icon is what shows the person that "
-            "goodall is recording (ADR 0021)."
-        ),
-        what_to_do_next=(
-            "Build the menu bar icon and copy it to the Applications folder, as Part 1 of docs/setup-by-hand.md "
-            "shows, then run the same goodall onboard command again."
+            f"From this administrator account, remove it with sudo rm -rf {system_places.GOODALL_INSTALL_FOLDER}, "
+            "then run the same goodall onboard command again, which installs goodall there."
         ),
     )
 

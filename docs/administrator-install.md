@@ -12,12 +12,15 @@ owner's hand test (`goodall-ayy.11`).
 
 It is three steps:
 
-1. **In an administrator account**, install goodall and the menu bar icon
-   for every account (below).
-2. **In the same administrator account**, run `goodall onboard --answers`
+1. **In an administrator account**, install goodall for yourself from a
+   clone, as the README shows: `uv tool install ./goodall`.
+2. **In the same administrator account**, run `goodall onboard` and answer
+   "Create it for me" on the setup page, or run `goodall onboard --answers`
    with an answers file that has an `[eval_account]` section. Goodall shows
-   every change and command, then runs them: it stages the first sign-in
-   setup and creates the eval account as a **standard** account.
+   every change and command, then runs them: it installs goodall and the
+   menu bar icon for every account if they are not there yet (section 1),
+   stages the first sign-in setup and creates the eval account as a
+   **standard** account.
 3. **Sign in to the eval account.** After macOS's own setup screens, goodall
    finishes setting up the account by itself and starts recording. Every
    later sign-in starts recording too.
@@ -27,7 +30,7 @@ steps on a real Mac, with the by-hand steps around them. An eval account
 made by hand in System Settings still works: run plain `goodall onboard` in
 it and answer "I already made it" ([setup-page.md](setup-page.md)).
 
-## 1. Install goodall and the menu bar icon for every account
+## 1. Goodall and the menu bar icon, for every account
 
 The eval account runs goodall at every sign-in, from its Claude Code hooks
 and from the menu bar icon, so goodall must be where every account can run
@@ -39,21 +42,32 @@ Goodall goes in `/usr/local/goodall`, with its command at
 puts software for the whole Mac; on a Mac with an Apple chip Homebrew uses
 `/opt/homebrew` instead, so `/usr/local` belongs to root. Goodall's own
 folder keeps its Python and its whole environment together, owned by root,
-and easy to remove. Goodall cannot install itself there, so an
-administrator runs one script from a clone of goodall, with `uv` (0.13.4 or
-newer) and Apple's Command Line Tools installed (Part 1 of
-setup-by-hand.md):
+and easy to remove.
 
-```
-git clone https://github.com/lukert33/goodall.git ~/goodall-source
-~/goodall-source/scripts/install-for-every-account.sh
-```
+**The administrator install does this itself** when goodall or the icon is
+missing (`goodall.every_account_install`). The goodall you installed with
+`uv tool install ./goodall` is yours alone, in your home folder, where the
+eval account cannot run it. It knows which clone it was installed from,
+because uv records that beside it, and installs from the same clone. The
+commands are the first in the plan, shown before any of them runs. Before
+planning them goodall checks that it can find the clone, that `uv` is
+0.13.4 or newer, and that Apple's Command Line Tools are installed
+(`xcode-select --install`), and refuses with what to do next otherwise.
 
-It checks first that the account is an administrator, that `uv` is new
-enough and that the Command Line Tools are there; prints each command before
-it runs it; and stops at the first failure, saying what to do next. `sudo`
-asks for the password itself. Running it again after a `git pull` updates
-goodall. It does three things:
+- A goodall already at `/usr/local/goodall`, or an icon already in
+  `/Applications`, is left as it is and shown as unchanged.
+- A goodall there that an account other than root can change is refused,
+  not replaced.
+- The goodall in your home folder stays. In the administrator account,
+  typing `goodall` may run either one, depending on your PATH; both read
+  the same files.
+- **To update goodall later**, run `git pull` in the clone, then
+  `uv tool install --reinstall ./goodall` for your own copy and
+  `scripts/install-for-every-account.sh` for the one every account runs.
+  The script runs the same commands as below, whether or not goodall is
+  already installed.
+
+The commands do three things:
 
 1. Installs goodall from the clone, with
    `sudo env UV_TOOL_DIR=/usr/local/goodall/tools UV_TOOL_BIN_DIR=/usr/local/goodall/bin UV_PYTHON_INSTALL_DIR=/usr/local/goodall/python uv tool install --managed-python --reinstall <clone>`.
@@ -66,9 +80,12 @@ goodall. It does three things:
    icon is not shipped inside goodall's package (ADR 0024).
 3. Copies it to `/Applications/goodall.app` with `sudo`, so root owns it.
 
-The script does not put goodall on every PATH: the administrator install does
-that with `/etc/paths.d/goodall`. The administrator install refuses to go on
-without goodall or the icon, and says so.
+`uv` downloads that Python and the packages goodall needs: with Homebrew
+installing ActivityWatch, it is one of the two commands of the install that
+use the network (ADR 0011, amended 2026-12-03). If a command fails, the
+install stops there, before anything is staged and before the account is
+created; running the same `goodall onboard` command again makes only what
+is still missing.
 
 ## 2. Run the administrator install
 
@@ -376,3 +393,4 @@ note what really happened. The same list is a comment on that issue.
 - [ ] 20. `goodall teardown --remove-setup` in an account where the menu bar icon was started at sign-in: `pgrep -U <uid> -f /Applications/goodall.app/Contents/MacOS/goodall-menu-bar-icon` finds the helper, `launchctl print gui/<uid>/io.github.lukert33.goodall.menu-bar-icon` succeeds without `sudo`, and `launchctl bootout` on the same name removes the icon and it does not come back. After **Quit goodall** and `goodall start`, which opens it with `open`, `pkill` with the same `-U` and `-f` ends it.
 - [ ] 21. `goodall teardown --remove-setup --include-installed-goodall`, run from the administrator account with `/usr/local/goodall/bin/goodall`, removes that folder and `/Applications/goodall.app` last and still prints its whole report, although its own program is gone by then.
 - [ ] 22. For a new eval that includes ActivityWatch, with Homebrew installed and no `/Applications/ActivityWatch.app`: the plan lists `/opt/homebrew/bin/brew install --cask activitywatch` first, and it runs before any `sudo` command. Note whether Homebrew asks for a password, whether it works from an administrator account other than the one that installed Homebrew, and which version it installs (a warning follows when it is not 0.14.3). Afterwards `/Applications/ActivityWatch.app/Contents/MacOS/aw-qt` is there. At the eval account's first sign-in, note what macOS shows when goodall's LaunchAgent first starts an ActivityWatch that Homebrew downloaded (a "downloaded from the internet" question, or nothing), and whether ActivityWatch answers within 15 seconds. Run the same `goodall onboard` again: the plan shows ActivityWatch as unchanged and runs no Homebrew command. On a Mac without Homebrew: the install warns with the downloads address and still creates the account.
+- [ ] 23. From a goodall installed with `uv tool install ./goodall` and nothing in `/usr/local/goodall` or `/Applications/goodall.app`: the plan lists the `uv tool install` command first, then the icon's build and copy; `sudo` asks for the password once for all of them; uv, run with `sudo` from your home folder, can read the clone and leaves nothing owned by root in it or in `~/.cache/uv` that later gets in your way; the build runs as you; and afterwards `goodall doctor` passes **First sign-in**. Note how long uv takes and what it prints.

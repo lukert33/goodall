@@ -516,6 +516,8 @@ function changesForANewEvalAccount(state, places) {
   var recordRepo = state.folders.record_repo.trim() || "the record repo";
   var inItsHome = ", made at " + accountName + "'s first sign-in";
   return [
+    [places.goodall_install_folder, "goodall for every account on this Mac, if it is not there already, where only an administrator can change it. uv downloads the Python and the packages it needs"],
+    [places.menu_bar_icon_application, "the menu bar icon, which shows that goodall is recording, if it is not there already. It is built on this Mac, which needs Apple's Command Line Tools"],
     [places.staging_folder, "first sign-in setup, where only an administrator can change it: a copy of these answers and the script that uses them"],
     [places.launch_agents_folder, "two LaunchAgents, for every account: one runs first sign-in setup, one starts the menu bar icon"],
     [places.users_folder + "/" + accountName, "the eval account " + accountName + ", a standard account. In Terminal, macOS asks for your administrator password, then for the new account's password"],
