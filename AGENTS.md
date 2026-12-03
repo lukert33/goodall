@@ -26,11 +26,22 @@ contributor.
   proposed edit to this file. Where memory and a version-controlled doc
   disagree, the doc wins.
 - **Tasks**: `bd` (see the Beads sections below).
-- **Seats**: `docs/seats/` holds a charter for each seat, the lasting role
-  an agent works from (ADR 0032, and "Developing goodall" in `GLOSSARY.md`).
-  The commands that wake a seat and hand it off are not built yet. Until
-  they are, read the charter for the area you are working in, and treat a
-  change outside that area as the charter says.
+- **Seats**: every agent session that works on goodall holds one seat, the
+  lasting role it works from (ADR 0032, and "Developing goodall" in
+  `GLOSSARY.md`). `docs/seats/` holds each seat's charter.
+  - In Claude Code a hook (`.claude/hooks/seat_wake.py`) tells you at the
+    start which seat you hold, or lists the seats and how to take one. To
+    launch a session as a seat, start it with `GOODALL_SEAT=<key>` set. In
+    another tool, run `python3 tools/seat.py roster`, then
+    `python3 tools/seat.py wake <key> --session <id>` with any text that
+    stays the same for the length of your agent session.
+  - Take an issue with `bd update <id> -a <seat's key> -s in_progress`, in
+    place of the `--claim` shown in the Beads sections below, so the seat
+    is its assignee.
+  - The handoff command is not built yet. Until it is, end by adding your
+    handoff note with `bd comments add goodall-seat-<key> -f <file>` and
+    telling the owner, who frees the seat with
+    `python3 tools/seat.py release <key>`.
 - **The owner's strategy briefs**: `docs/strategy-briefs/human-maintained/`.
   Read them to learn what goodall is for. Only the owner edits that folder:
   an agent never changes, adds, moves or deletes a file there, and describes

@@ -13,8 +13,8 @@ seats themselves, the hooks and checks that guard the repository,
 dependencies, and the health of the Beads database (not the issues of
 other seats).
 
-- **Directories**: `.claude/`, `.github/`, `docs/adr/`, `docs/agents/`,
-  `docs/seats/`.
+- **Directories**: `.claude/`, `.github/`, `tools/`, `docs/adr/`,
+  `docs/agents/`, `docs/seats/`.
 - **Epics today, as examples**: Foundations (goodall-yjt).
 
 Goodall's code is not yet divided by directory (goodall-lld). Until it is,

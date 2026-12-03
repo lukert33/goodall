@@ -10,10 +10,11 @@ nobody has to remember.
 Who calls it. Claude Code, through `.claude/settings.json`, after every Bash
 command an agent runs (PostToolUse), with the hook's JSON on standard input.
 
-What it does. If the command the agent just ran claimed an issue
-(`bd update <id> --claim`), closed one (`bd close`), or saved a memory
-(`bd remember`), it runs `bd dolt push` once and waits for it. Every other
-command is ignored.
+What it does. If the command the agent just ran took an issue
+(`bd update <id> --claim`, or `-a <seat's key>` as a seat does, ADR 0032),
+closed one (`bd close`), saved a memory (`bd remember`), or added a comment
+(`bd comments add`, which is how a seat's handoff note is written), it runs
+`bd dolt push` once and waits for it. Every other command is ignored.
 
 Design decisions a reader would otherwise have to reverse-engineer:
 
@@ -79,8 +80,13 @@ def words_of(command_part: str) -> list[str]:
         return command_part.split()
 
 
+# The options of `bd update` that give an issue to someone. A seat takes an
+# issue with `-a <key>`, so that its key is the assignee (ADR 0032).
+TAKING_OPTIONS = ("--claim", "-a", "--assignee")
+
+
 def changes_what_should_be_pushed(command: str) -> bool:
-    """True when the command claimed an issue, closed one, or saved a memory."""
+    """True when the command took an issue, closed one, saved a memory or added a comment."""
     for command_part in COMMAND_SEPARATORS.split(command):
         words = words_of(command_part)
         if len(words) < 2 or words[0] != "bd":
@@ -88,7 +94,11 @@ def changes_what_should_be_pushed(command: str) -> bool:
         subcommand = words[1]
         if subcommand in ("close", "remember"):
             return True
-        if subcommand == "update" and "--claim" in words:
+        if subcommand == "update":
+            for option_that_takes_an_issue in TAKING_OPTIONS:
+                if option_that_takes_an_issue in words:
+                    return True
+        if subcommand == "comments" and len(words) > 2 and words[2] == "add":
             return True
     return False
 
