@@ -269,6 +269,16 @@ This section takes precedence over the Beads sections below.
   before you finish, and say so in your hand-off.
 - **In other tools, push by hand** after claiming or closing an issue or
   saving a memory, and again before you finish.
+- **A Claude Code cloud session cannot push the Beads database.** Its
+  proxy lets a session push branches only (`refs/heads/*`), so
+  `bd dolt push`, which writes `refs/dolt/data`, is refused with an HTTP 403
+  however often it is retried. `bd bootstrap` and `bd dolt pull` work there.
+  An issue or memory made or changed in a cloud session therefore exists
+  only in that session's container, which is deleted when the session ends.
+  In a cloud session: tell the owner so the first time you change Beads,
+  and for every change give them the `bd` command that makes the same
+  change, to run on their own machine, which can push. The hook's report of
+  a failed push is expected there. Do not look for a way around the proxy.
 - **The repository is public, and so is what you push.** Keep secrets,
   personal details and anything about people outside the project out of
   issues and memories.
