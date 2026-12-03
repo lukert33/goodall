@@ -156,8 +156,10 @@ the workstreams of the eval already here.
 
 It does not ask ActivityWatch's own port: goodall onboard gives the
 account's ActivityWatch port 5610 and records the identifier it reports, by
-itself ([answers-file.md](answers-file.md), "ActivityWatch"). ActivityWatch
-must still be installed by hand, and its macOS permissions granted by the
+itself ([answers-file.md](answers-file.md), "ActivityWatch"). When
+ActivityWatch is not on the Mac, the administrator install has Homebrew
+install it ([administrator-install.md](administrator-install.md),
+"Installing ActivityWatch"); its macOS permissions are still granted by the
 person. It does not ask, yet, the mixed account mode timeout.
 
 ### "Create it for me": the eval account that does not exist yet

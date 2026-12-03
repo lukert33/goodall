@@ -541,3 +541,275 @@ def test_the_install_as_json_lists_each_change_with_its_command(tmp_path: Path, 
         "paths_entry",
         "eval_account",
     ]
+
+
+# The ActivityWatch step (goodall-ayy.21). When the answers say the eval
+# includes ActivityWatch and it is not in the Applications folder, the
+# install has Homebrew install it: `brew install --cask activitywatch`,
+# shown in the plan with every other command and run first, without `sudo`.
+# Without Homebrew it warns, with where to download ActivityWatch, and goes
+# on. The pretend `brew` puts a made-up ActivityWatch in the isolated
+# Applications folder, so no real Homebrew runs and nothing is downloaded.
+
+BREW_INSTALL = ["install", "--cask", "activitywatch"]
+
+
+def write_answers_with_activitywatch(tmp_path: Path) -> Path:
+    """The usual answers, for an eval that includes ActivityWatch."""
+    text = answers_text(tmp_path, CREATE_EVAL_ACCOUNT)
+    workstreams_line = 'workstreams = ["engineering", "research"]\n'
+    text = text.replace(workstreams_line, workstreams_line + "activitywatch = true\n")
+    assert "activitywatch = true" in text
+    answers_file = tmp_path / "answers.toml"
+    answers_file.write_text(text)
+    return answers_file
+
+
+def put_activitywatch_in_applications(version: str = system_places.ACTIVITYWATCH_TESTED_VERSION) -> None:
+    """Pretend ActivityWatch is in the Applications folder, saying it is `version`."""
+    program = system_places.activitywatch_program()
+    program.parent.mkdir(parents=True)
+    program.write_text("")
+    with system_places.activitywatch_information_file().open("wb") as information_file:
+        plistlib.dump({"CFBundleShortVersionString": version}, information_file)
+
+
+def install_homebrew() -> Path:
+    """Pretend Homebrew is on this Mac, and return where its `brew` is."""
+    brew = system_places.HOMEBREW_PROGRAMS[0]
+    brew.parent.mkdir(parents=True)
+    brew.write_text("#!/bin/sh\n")
+    brew.chmod(0o755)
+    return brew
+
+
+class MacWithHomebrew(Mac):
+    """A pretend Mac whose `brew install --cask activitywatch` puts ActivityWatch in the Applications folder."""
+
+    brew_exit_code = 0
+    brew_installs_version: str | None = system_places.ACTIVITYWATCH_TESTED_VERSION
+    staged_when_brew_ran: list[Path] | None = None
+
+    def runner(self) -> FakeRunner:
+        runner = super().runner()
+        runner.answer_with(str(system_places.HOMEBREW_PROGRAMS[0]), self.pretend_brew)
+        return runner
+
+    def pretend_brew(self, command: Command) -> ScriptedAnswer:
+        assert command.arguments[1:] == BREW_INSTALL, command.as_typed
+        self.staged_when_brew_ran = []
+        for staged_file in staged_files():
+            if staged_file.exists():
+                self.staged_when_brew_ran.append(staged_file)
+        if self.brew_exit_code == 0 and self.brew_installs_version is not None:
+            put_activitywatch_in_applications(self.brew_installs_version)
+        return ScriptedAnswer(CommandOutcome.COMPLETED, exit_code=self.brew_exit_code)
+
+
+@pytest.fixture
+def mac_with_homebrew() -> MacWithHomebrew:
+    """A Mac ready for the administrator install, with Homebrew and without ActivityWatch."""
+    install_goodall_for_every_account()
+    install_menu_bar_icon()
+    install_homebrew()
+    return MacWithHomebrew()
+
+
+@pytest.fixture
+def mac_without_homebrew() -> Mac:
+    """A Mac ready for the administrator install, with neither Homebrew nor ActivityWatch."""
+    install_goodall_for_every_account()
+    install_menu_bar_icon()
+    return Mac()
+
+
+def brew_commands(runner: FakeRunner) -> list[Command]:
+    found = []
+    for command in runner.calls:
+        if command.arguments[0] == str(system_places.HOMEBREW_PROGRAMS[0]):
+            found.append(command)
+    return found
+
+
+def test_an_eval_with_activitywatch_has_homebrew_install_it_before_anything_is_staged(
+    tmp_path: Path, mac_with_homebrew: MacWithHomebrew
+) -> None:
+    answers_file = write_answers_with_activitywatch(tmp_path)
+
+    run = run_goodall(["onboard", "--answers", str(answers_file)], mac_with_homebrew)
+
+    assert run.exit_code == exit_codes.SUCCESS, run.screen
+    commands = brew_commands(run.runner)
+    assert len(commands) == 1
+    assert commands[0].arguments == [str(system_places.HOMEBREW_PROGRAMS[0]), *BREW_INSTALL]
+    # Homebrew prints its progress and may ask for a password itself, so it gets the terminal.
+    assert commands[0].output == OutputMode.HAND_OVER
+    # First, so a Homebrew that fails leaves nothing staged and no account made.
+    assert mac_with_homebrew.staged_when_brew_ran == []
+    assert system_places.activitywatch_program().is_file()
+    assert (system_places.USERS_FOLDER / EVAL_ACCOUNT_NAME).is_dir()
+
+
+def test_homebrew_is_never_run_with_sudo(tmp_path: Path, mac_with_homebrew: MacWithHomebrew) -> None:
+    # Homebrew refuses to run as root.
+    answers_file = write_answers_with_activitywatch(tmp_path)
+
+    run = run_goodall(["onboard", "--answers", str(answers_file)], mac_with_homebrew)
+
+    for command in run.privileged_commands:
+        assert "brew" not in command.as_typed
+    assert brew_commands(run.runner)[0].arguments[0] != SUDO
+
+
+def test_the_homebrew_command_is_shown_before_it_runs_and_the_plan_runs_none(
+    tmp_path: Path, mac_with_homebrew: MacWithHomebrew
+) -> None:
+    answers_file = write_answers_with_activitywatch(tmp_path)
+
+    run = run_goodall(["onboard", "--answers", str(answers_file), "--plan"], mac_with_homebrew)
+
+    assert run.exit_code == exit_codes.SUCCESS, run.screen
+    assert brew_commands(run.runner) == []
+    assert f"{system_places.HOMEBREW_PROGRAMS[0]} install --cask activitywatch" in run.output
+    assert "downloads" in run.screen
+    assert not system_places.activitywatch_program().exists()
+
+
+def test_an_activitywatch_already_in_applications_is_left_alone(
+    tmp_path: Path, mac_with_homebrew: MacWithHomebrew
+) -> None:
+    put_activitywatch_in_applications()
+    answers_file = write_answers_with_activitywatch(tmp_path)
+
+    run = run_goodall(["onboard", "--answers", str(answers_file), "--json"], mac_with_homebrew)
+
+    assert run.exit_code == exit_codes.SUCCESS, run.screen
+    assert brew_commands(run.runner) == []
+    document = json.loads(run.output)
+    first_change = document["changes"][0]
+    assert first_change["id"] == "activitywatch_application"
+    assert first_change["action"] == "unchanged"
+    assert first_change["commands"] == []
+    assert document["warnings"] == []
+
+
+def test_an_eval_without_activitywatch_plans_nothing_about_it(
+    tmp_path: Path, mac_with_homebrew: MacWithHomebrew
+) -> None:
+    answers_file = tmp_path / "answers.toml"
+    answers_file.write_text(answers_text(tmp_path, CREATE_EVAL_ACCOUNT))
+
+    run = run_goodall(["onboard", "--answers", str(answers_file), "--json"], mac_with_homebrew)
+
+    assert run.exit_code == exit_codes.SUCCESS, run.screen
+    assert brew_commands(run.runner) == []
+    for change in json.loads(run.output)["changes"]:
+        assert change["id"] != "activitywatch_application"
+
+
+def test_without_homebrew_the_install_goes_on_and_warns_where_to_download_activitywatch(
+    tmp_path: Path, mac_without_homebrew: Mac
+) -> None:
+    answers_file = write_answers_with_activitywatch(tmp_path)
+
+    run = run_goodall(["onboard", "--answers", str(answers_file)], mac_without_homebrew)
+
+    assert run.exit_code == exit_codes.SUCCESS, run.screen
+    assert "WARN" in run.errors
+    assert "Homebrew is not on this Mac" in run.screen
+    assert system_places.ACTIVITYWATCH_DOWNLOADS_ADDRESS in run.screen
+    # goodall does not install Homebrew, and the rest of the install is still made.
+    assert not system_places.activitywatch_program().exists()
+    assert (system_places.USERS_FOLDER / EVAL_ACCOUNT_NAME).is_dir()
+
+
+def test_without_homebrew_the_warning_is_in_the_json_and_no_change_is_planned_for_activitywatch(
+    tmp_path: Path, mac_without_homebrew: Mac
+) -> None:
+    answers_file = write_answers_with_activitywatch(tmp_path)
+
+    run = run_goodall(["onboard", "--answers", str(answers_file), "--plan", "--json"], mac_without_homebrew)
+
+    assert run.exit_code == exit_codes.SUCCESS, run.screen
+    document = json.loads(run.output)
+    kinds = []
+    for warning in document["warnings"]:
+        kinds.append(warning["kind"])
+    assert kinds == ["activitywatch_not_installed_and_no_homebrew"]
+    for change in document["changes"]:
+        assert change["id"] != "activitywatch_application"
+
+
+def test_a_homebrew_that_fails_stops_the_install_before_anything_is_staged_and_says_how_to_go_on(
+    tmp_path: Path, mac_with_homebrew: MacWithHomebrew
+) -> None:
+    mac_with_homebrew.brew_exit_code = 1
+    answers_file = write_answers_with_activitywatch(tmp_path)
+
+    run = run_goodall(["onboard", "--answers", str(answers_file)], mac_with_homebrew)
+
+    assert run.exit_code == exit_codes.ERROR
+    assert run.privileged_commands == []
+    for staged_file in staged_files():
+        assert not staged_file.exists()
+    assert not (system_places.USERS_FOLDER / EVAL_ACCOUNT_NAME).exists()
+    assert "ActivityWatch was not installed" in run.screen
+    # The way round a Homebrew that keeps failing: install it by hand, and the same command goes on.
+    assert system_places.ACTIVITYWATCH_DOWNLOADS_ADDRESS in run.screen
+    assert "again" in run.screen
+
+
+def test_a_homebrew_that_succeeds_and_leaves_no_activitywatch_stops_the_install(
+    tmp_path: Path, mac_with_homebrew: MacWithHomebrew
+) -> None:
+    mac_with_homebrew.brew_installs_version = None
+    answers_file = write_answers_with_activitywatch(tmp_path)
+
+    run = run_goodall(["onboard", "--answers", str(answers_file)], mac_with_homebrew)
+
+    assert run.exit_code == exit_codes.ERROR
+    assert run.privileged_commands == []
+    assert str(system_places.activitywatch_program()) in run.screen
+
+
+def test_a_version_goodall_was_not_tested_with_is_a_warning_naming_both_versions(
+    tmp_path: Path, mac_with_homebrew: MacWithHomebrew
+) -> None:
+    mac_with_homebrew.brew_installs_version = "0.15.0"
+    answers_file = write_answers_with_activitywatch(tmp_path)
+
+    run = run_goodall(["onboard", "--answers", str(answers_file)], mac_with_homebrew)
+
+    assert run.exit_code == exit_codes.SUCCESS, run.screen
+    assert "WARN" in run.errors
+    assert "0.15.0" in run.screen
+    assert system_places.ACTIVITYWATCH_TESTED_VERSION in run.screen
+    assert (system_places.USERS_FOLDER / EVAL_ACCOUNT_NAME).is_dir()
+
+
+def test_an_untested_version_already_installed_is_warned_about_in_the_plan(
+    tmp_path: Path, mac_with_homebrew: MacWithHomebrew
+) -> None:
+    put_activitywatch_in_applications("0.13.2")
+    answers_file = write_answers_with_activitywatch(tmp_path)
+
+    run = run_goodall(["onboard", "--answers", str(answers_file), "--plan", "--json"], mac_with_homebrew)
+
+    assert run.exit_code == exit_codes.SUCCESS, run.screen
+    document = json.loads(run.output)
+    assert len(document["warnings"]) == 1
+    assert document["warnings"][0]["kind"] == "activitywatch_version_not_tested"
+    assert "0.13.2" in document["warnings"][0]["what_happened"]
+
+
+def test_running_again_after_homebrew_installed_it_runs_homebrew_no_second_time(
+    tmp_path: Path, mac_with_homebrew: MacWithHomebrew
+) -> None:
+    answers_file = write_answers_with_activitywatch(tmp_path)
+    run_goodall(["onboard", "--answers", str(answers_file)], mac_with_homebrew)
+
+    again = run_goodall(["onboard", "--answers", str(answers_file)], mac_with_homebrew)
+
+    assert again.exit_code == exit_codes.SUCCESS, again.screen
+    assert brew_commands(again.runner) == []
+    assert again.privileged_commands == []

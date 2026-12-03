@@ -124,16 +124,23 @@ Antigravity or Codex sign-ins.
 ## Part 1: From an administrator macOS user account
 
 An eval account cannot install software for the whole Mac, and goodall
-installs nothing for you (ADR 0022), so the installs come first, by hand.
-Then goodall creates the eval account.
+installs none of the programs below for you, so those installs come first,
+by hand. Then goodall creates the eval account, and installs ActivityWatch
+if the eval includes it.
 
-- [ ] Install, for every account on the Mac: `git`, `uv` (0.13.4 or newer)
-      and, if the eval includes ActivityWatch, ActivityWatch. Install the
-      source applications the eval will use: the Claude desktop app,
-      Antigravity, the Codex desktop app (it installs as `ChatGPT.app`).
-      Install 1Password and its `op` command only if the eval will use
-      secrets. *By hand, on purpose:* installing for every account needs an
-      administrator, and goodall never installs other software.
+- [ ] Install, for every account on the Mac: `git` and `uv` (0.13.4 or
+      newer). Install the source applications the eval will use: the Claude
+      desktop app, Antigravity, the Codex desktop app (it installs as
+      `ChatGPT.app`). Install 1Password and its `op` command only if the
+      eval will use secrets. *By hand, on purpose:* installing for every
+      account needs an administrator, and these are yours to choose.
+- [ ] Do **not** install ActivityWatch by hand if this Mac has Homebrew
+      (`ls /opt/homebrew/bin/brew` finds it): when the eval includes
+      ActivityWatch, `goodall onboard` below has Homebrew install it
+      ([administrator-install.md](administrator-install.md), "Installing
+      ActivityWatch"). **Not yet confirmed.** Without Homebrew, download
+      ActivityWatch 0.14.3 from <https://activitywatch.net/downloads/> and
+      drag it into the Applications folder now.
 - [ ] Install goodall and the menu bar icon for every account, from a clone
       of goodall: goodall where every account can run it and only root can
       change it, so that neither the eval account nor an agent working in it
@@ -166,7 +173,11 @@ Then goodall creates the eval account.
       whether it includes ActivityWatch. Press **Finish setup**. Goodall
       shows every change and command, then runs them with `sudo`, so macOS
       asks for your password and the new account's; goodall never sees
-      either. **Not yet confirmed.** Tick items 1 to 6 and 16 of the hand
+      either. If the eval includes ActivityWatch and it is not installed,
+      the first command is `brew install --cask activitywatch`, without
+      `sudo`: watch that it is listed before it runs, and that
+      `/Applications/ActivityWatch.app` is there afterwards. **Not yet
+      confirmed.** Tick items 1 to 6, 16 and 22 of the hand
       test in [administrator-install.md](administrator-install.md) as you
       go.
 - [ ] Open a new Terminal window. `command -v goodall` should now print
@@ -210,8 +221,8 @@ sets the account up by itself (administrator-install.md, section 3).
 - [ ] Install Claude Code for the terminal in this account, with the
       installer from Claude Code's own documentation, then open a new
       Terminal window and run `claude --version`. *By hand, on purpose:*
-      goodall makes no network calls of its own (ADR 0011), so it does not
-      download other software. Its installer puts it in this account's home
+      goodall makes no network calls of its own (ADR 0011), and has a
+      package manager install only what you chose on the setup page. Its installer puts it in this account's home
       folder, so a copy installed in another account is not on this PATH.
 
       ```
@@ -713,9 +724,10 @@ mistake (ADR 0018), and later analysis is checked against it.
 | Step | Why by hand | Until |
 |---|---|---|
 | Removing an earlier install: the old records, ActivityWatch and the old eval account | On purpose: `goodall teardown` removes only what goodall installed or added, never records or another application's data. Deleting the eval account and revoking its keys are to become guided steps | goodall-ayy.4 |
-| Installing git, uv, ActivityWatch, the source applications and 1Password | On purpose: it needs an administrator, and goodall installs no other software (ADR 0022) | |
+| Installing git, uv, the source applications and 1Password | On purpose: it needs an administrator, and they are the person's to choose | |
+| Installing ActivityWatch on a Mac without Homebrew | goodall installs it only through Homebrew, and does not install Homebrew (ADR 0011) | |
 | Cloning goodall and running `scripts/install-for-every-account.sh` | On purpose: it needs an administrator's password, which goodall never handles (invariant 4); the script is the one command | |
-| Installing Claude Code in the eval account | On purpose: goodall makes no network calls and downloads nothing (ADR 0011) | |
+| Installing Claude Code in the eval account | On purpose: goodall makes no network calls of its own (ADR 0011), and its installer is not a package manager's | |
 | Signing in to Claude, Antigravity, Codex and 1Password | On purpose: goodall never holds a password or a sign-in (invariant 4) | |
 | ActivityWatch's Accessibility and Automation permissions | On purpose: only the person can grant them | |
 | Turning off ActivityWatch's own Start at login, if it is on (setup now starts ActivityWatch at sign-in and after a crash; Part 3, step 4) | On purpose: it is ActivityWatch's setting, and goodall never changes ActivityWatch's files | |
