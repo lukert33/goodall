@@ -50,6 +50,8 @@ Design decisions a reader would otherwise have to reverse-engineer:
 - The four seats are listed here and the charters are read from
   `docs/seats/`. A test (`tests/test_seat_charters.py`) keeps the two the
   same.
+- It runs under whichever `python3` the hook or the agent finds, which on
+  a Mac may be an old one, so it avoids newer syntax and library names.
 - Standard library only, and it calls `subprocess` directly. This file is
   repository tooling, not part of the `goodall` package, so the package's
   runner gateway (AGENTS.md invariant 9) does not apply to it.
@@ -63,8 +65,8 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from pathlib import Path
 
 REPOSITORY_ROOT = Path(__file__).resolve().parent.parent
@@ -361,7 +363,7 @@ def wake_text(seat: Seat, session: str) -> str:
 
 
 def now_in_utc() -> str:
-    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 
 
 def wake(seat_key: str, session: str, worktree: Path) -> str:
