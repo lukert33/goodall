@@ -5,8 +5,8 @@ These are outside-in tests: each one runs the hook script as a separate
 process, the way Claude Code does, feeding it the JSON a real SessionEnd hook
 receives. The hook starts the real seat command (`tools/seat.py`) and does not
 wait for it, so each test waits for the seat's record to change. Beads is the
-fake from `tests/fake_bd.py`. What the seat command does when a session ends
-is tested in `tests/test_seat_command.py`.
+fake from `tests/repository/fake_bd.py`. What the seat command does when a session ends
+is tested in `tests/repository/test_seat_command.py`.
 """
 
 import json
@@ -18,7 +18,7 @@ import sys
 import time
 from pathlib import Path
 
-REPOSITORY_ROOT = Path(__file__).resolve().parent.parent
+REPOSITORY_ROOT = Path(__file__).resolve().parent.parent.parent
 HOOK_SCRIPT = REPOSITORY_ROOT / ".claude" / "hooks" / "seat_session_end.py"
 SEAT_COMMAND = REPOSITORY_ROOT / "tools" / "seat.py"
 FAKE_BD = Path(__file__).resolve().parent / "fake_bd.py"
