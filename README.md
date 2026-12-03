@@ -134,51 +134,22 @@ would you need to see before sharing any of it?
 Anyone: related work missing from
 [docs/related-work.md](docs/related-work.md).
 
-## Installing it
+## Trying it
 
-Needs macOS, `git`, and [uv](https://docs.astral.sh/uv/) 0.13.4 or newer.
-There are two ways to install goodall, and they put it in different places.
-Choose one; do not do both in the same account.
-
-### To record in an eval account (recommended)
-
-An eval account is a standard macOS user account used for one eval and
-nothing else. From an **administrator** account, which also needs Apple's
-Command Line Tools (`xcode-select --install`):
-
-```
-git clone https://github.com/lukert33/goodall.git ~/goodall-source
-~/goodall-source/scripts/install-for-every-account.sh
-/usr/local/goodall/bin/goodall onboard
-```
-
-- The script installs goodall and its menu bar icon for every account on
-  the Mac, owned by root, so that neither the eval account nor an agent
-  working in it can change what records it. `sudo` asks for your password.
-- `goodall onboard` opens the setup page in your browser. Choose **An eval
-  account** and **Create it for me**: goodall creates the account and sets
-  it up the first time you sign in to it.
-- [docs/setup-by-hand.md](docs/setup-by-hand.md) is the full checklist,
-  including the steps that are still by hand, and why
-  ([docs/administrator-install.md](docs/administrator-install.md) describes
-  what the install changes). `goodall doctor` checks the result.
-
-### To try it in an account you also use for other things
+Needs macOS, Python 3.12 or newer, and [uv](https://docs.astral.sh/uv/)
+0.13.4 or newer:
 
 ```
 git clone https://github.com/lukert33/goodall.git
 uv tool install ./goodall
-goodall onboard
+goodall status
 ```
 
-- This installs goodall for your own account only, in `~/.local/bin`.
-- On the setup page, choose **Try it out**. Nothing is recorded until you
-  start a work block
-  ([docs/setup-by-hand.md](docs/setup-by-hand.md#mixed-account-mode-trying-goodall-in-an-account-you-also-use-for-other-things)
-  says what changes in this mode).
-- This goodall cannot set up an eval account: the administrator install
-  refuses a goodall that an ordinary account can change. To move to an eval
-  account later, run `uv tool uninstall goodall` and follow the steps above.
+To set up an eval account, follow
+[docs/setup-by-hand.md](docs/setup-by-hand.md). It uses goodall's
+administrator install to create the account
+([docs/administrator-install.md](docs/administrator-install.md)) and says
+which steps are still by hand, and why. `goodall doctor` checks the result.
 
 ## Docs
 
