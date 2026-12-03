@@ -97,6 +97,7 @@ select = ["E", "F", "I", "B", "UP", "TID251"]
 # for the agents that build goodall, run with nothing installed.
 "tools/seat.py" = ["TID251"]
 ".claude/hooks/seat_wake.py" = ["TID251"]
+".claude/hooks/seat_session_end.py" = ["TID251"]
 
 [tool.mypy]
 strict = true
