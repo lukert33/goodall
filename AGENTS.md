@@ -102,10 +102,15 @@ first.
 6. **The record repo is local.** Goodall commits to the record repo and never
    pushes, fetches or adds a remote (ADR 0023). A person shares an eval only
    by making an export.
-7. **The hook path is standard library only.** Code run by a Claude Code hook
-   imports nothing third-party, because the prompt gate runs on every prompt.
-8. **Capture is independent of analysis.** `inspect-ai` and `inspect-scout`
-   are an optional extra, imported only by export code.
+7. **The hook path is standard library only.** Every module in
+   `src/goodall/capture/` and `src/goodall/core/`, which hold all the code a
+   Claude Code hook runs, imports nothing third-party, because the prompt
+   gate runs on every prompt.
+8. **Capture is independent of analysis.** `capture/` and `core/` never
+   import `analysis/`, so recording works when a package analysis needs is
+   missing or broken. `analysis/` is the only directory that imports a
+   third-party package (ADR 0033); `inspect-ai` and `inspect-scout` are an
+   optional extra.
 9. **One gateway each.** All subprocess calls go through one runner module
    with a fake for tests, and goodall makes no network calls of its own,
    except credential-free requests to a local server on the same Mac
@@ -114,6 +119,28 @@ first.
    (ADR 0030), and unattended setup reads an answers file. The menu bar icon
    takes commands and shows state; it asks nothing and holds no logic of its
    own (ADR 0024).
+
+## Where code goes
+
+`src/goodall/` holds six directories and no modules of its own (ADR 0033).
+A module goes where what it does belongs, not where the tool it is about
+belongs: ActivityWatch's code is in three of them.
+
+- `core/`: what the others stand on. The runner and its fake, the terminal
+  module, exit codes, and the reading of eval config and local settings.
+- `command_line/`: where `goodall` starts, and the one place that imports
+  every subcommand.
+- `capture/`: recording work as it happens. A subcommand's module lives in
+  the directory of its area, so `goodall start` is here.
+- `setup/`: onboarding, `goodall doctor` and its checks, secrets, teardown.
+- `surfaces/`: everything shown to a person outside the terminal.
+- `analysis/`: everything computed from the records.
+
+`tests/` and `docs/` use the same names, and `tests/repository/` holds the
+tests of the repository's own tooling. Each directory belongs to one seat,
+named in its charter. A new directory under any of the three needs a seat,
+or the owner's word that it is shared; `tests/repository/` has the tests
+that hold these rules.
 
 ## Command-line conventions
 

@@ -11,14 +11,10 @@ fixes and deletion; each source application and the verbatim copies of its
 agent sessions; ActivityWatch while goodall is recording; the telemetry
 receiver and its receipts; goodall's own records and the record repo.
 
-- **Directories**: none yet.
+- **Directories**: `src/goodall/capture/`, `tests/capture/`, `docs/capture/`.
 - **Epics today, as examples**: Capture (goodall-fs9), Record repo
   (goodall-g1k), Antigravity family at parity with the Claude family
   (goodall-crf).
-
-Goodall's code is not yet divided by directory (goodall-lld). Until it is,
-this seat's part of `src/goodall/`, `tests/` and `docs/` is whatever
-concerns the things named above.
 
 ## Standing duties
 
@@ -56,4 +52,4 @@ ADR, never a side effect of another change. Raw records stay on the Mac.
 ## Read first
 
 ADRs 0002, 0003, 0005, 0013, 0014, 0015, 0016, 0019, 0020, 0023 and 0028,
-then the docs on these subjects in `docs/`.
+then the docs in `docs/capture/`.

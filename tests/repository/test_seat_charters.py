@@ -7,8 +7,10 @@ has, and that a directory a charter claims is real and claimed by one seat
 only.
 
 A charter names directories, never single files, so that an area can deepen
-without its charter changing. A directory no charter claims is allowed: it
-is an invitation to pick a seat for it, which a person decides.
+without its charter changing. Under `src/goodall/`, `tests/` and `docs/`,
+every directory is claimed by one seat or named here as shared (ADR 0033),
+so a new one cannot arrive without a person deciding whose it is. Anywhere
+else, a directory no charter claims is allowed.
 """
 
 import re
@@ -20,6 +22,21 @@ REPOSITORY_ROOT = Path(__file__).resolve().parent.parent.parent
 CHARTERS_DIRECTORY = REPOSITORY_ROOT / "docs" / "seats"
 
 SEAT_KEYS = ["analysis", "capture", "foundations", "setup-and-surfaces"]
+
+# The folders whose directories are divided among the seats (ADR 0033).
+DIVIDED_FOLDERS = ["src/goodall", "tests", "docs"]
+
+# Directories under those folders that no seat owns. Adding one here is a
+# decision for the owner: the other choice is to give it to a seat.
+SHARED_DIRECTORIES = {
+    # Fixtures are used by the tests of more than one seat.
+    "tests/fixtures/",
+    # Any seat writes up research and open questions for its own area (ADR 0032).
+    "docs/research/",
+    "docs/open-questions/",
+    # Only the owner edits the strategy briefs (AGENTS.md, "Where guidance lives").
+    "docs/strategy-briefs/",
+}
 
 CHARTER_HEADINGS = [
     "## Area",
@@ -90,3 +107,26 @@ def test_a_charter_names_no_single_module() -> None:
     """Listing files is what the charters are meant to grow out of."""
     for seat_key in SEAT_KEYS:
         assert re.findall(r"`[a-z_]+\.py`", charter_text(seat_key)) == []
+
+
+def test_every_directory_of_code_tests_and_docs_is_claimed_by_a_seat_or_named_as_shared() -> None:
+    """A new directory is an invitation to pick a seat for it, and this is where the invitation is delivered."""
+    claimed: set[str] = set()
+    for seat_key in SEAT_KEYS:
+        claimed.update(directories_claimed_by(seat_key))
+
+    unowned = []
+    for folder in DIVIDED_FOLDERS:
+        for entry in sorted((REPOSITORY_ROOT / folder).iterdir()):
+            directory = f"{folder}/{entry.name}/"
+            if entry.is_dir() and entry.name != "__pycache__" and directory not in claimed | SHARED_DIRECTORIES:
+                unowned.append(directory)
+
+    assert unowned == []
+
+
+def test_a_shared_directory_exists_and_is_claimed_by_no_seat() -> None:
+    for directory in sorted(SHARED_DIRECTORIES):
+        assert (REPOSITORY_ROOT / directory).is_dir(), f"{directory} is named as shared but is not there"
+        for seat_key in SEAT_KEYS:
+            assert directory not in directories_claimed_by(seat_key)

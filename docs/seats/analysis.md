@@ -9,13 +9,9 @@ Actor labels and the rules behind them; human actions and human activity;
 the timeline; analysis layers; the Scout export; and, when it is built,
 the redaction policy and everything else an export goes through.
 
-- **Directories**: `src/goodall/analysis/analysis_layers/`, `docs/analysis/analysis-layers/`.
+- **Directories**: `src/goodall/analysis/`, `tests/analysis/`, `docs/analysis/`.
 - **Epics today, as examples**: Attribution and analysis (goodall-acp),
   Release (goodall-5rj).
-
-Goodall's code is not yet divided by directory (goodall-lld). Until it is,
-this seat's part of `src/goodall/`, `tests/` and `docs/` is whatever
-concerns the things named above.
 
 ## Standing duties
 
@@ -34,8 +30,9 @@ concerns the things named above.
 - Labels come from versioned rules (invariant 3).
 - No analysis layer changes what it reads, and everything derived can be
   rebuilt (invariant 2, ADR 0026).
-- Capture is independent of analysis: `inspect-ai` and `inspect-scout` are
-  imported only by export code (invariant 8).
+- Capture is independent of analysis: `capture/` and `core/` never import
+  `analysis/`, the only directory that imports a third-party package
+  (invariant 8, ADR 0033).
 
 ## Privacy duty
 
@@ -54,4 +51,5 @@ trusted to find private text.
 
 ## Read first
 
-ADRs 0004, 0017, 0018, 0019, 0026, 0027, 0029 and 0031, then the docs on these subjects in `docs/`.
+ADRs 0004, 0017, 0018, 0019, 0026, 0027, 0029, 0031 and 0033, then the docs
+in `docs/analysis/`.
