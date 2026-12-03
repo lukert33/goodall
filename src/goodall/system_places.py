@@ -135,6 +135,33 @@ ACTIVITYWATCH_OWN_AGENT_IN_HOME = LAUNCH_AGENTS_IN_HOME / "net.activitywatch.aw-
 ACTIVITYWATCH_APPLICATION_NAME = "ActivityWatch.app"
 ACTIVITYWATCH_PROGRAM_IN_APPLICATION = Path("Contents") / "MacOS" / "aw-qt"
 
+# The file inside the application that says which version it is, under the
+# key below. The same `aw.spec` passes `version=` to PyInstaller's `BUNDLE`,
+# which writes it there.
+ACTIVITYWATCH_INFORMATION_IN_APPLICATION = Path("Contents") / "Info.plist"
+ACTIVITYWATCH_VERSION_KEY = "CFBundleShortVersionString"
+
+# The ActivityWatch version goodall's rules were checked against on a real
+# Mac (the hand test of 2026-11-26, goodall-fs9.19). Another version is a
+# warning, never a refusal: it will usually work, and the person should
+# know that nobody has checked.
+ACTIVITYWATCH_TESTED_VERSION = "0.14.3"
+
+# Where a person downloads ActivityWatch by hand: its own downloads page,
+# which also lists the Homebrew cask below as a way to install it.
+ACTIVITYWATCH_DOWNLOADS_ADDRESS = "https://activitywatch.net/downloads/"
+
+# ActivityWatch's name in Homebrew. The cask downloads the project's own
+# disk image from its GitHub release, checks it against a checksum, and
+# copies ActivityWatch.app into the Applications folder (checked
+# 2026-12-03, when the cask was at 0.14.3).
+ACTIVITYWATCH_HOMEBREW_CASK = "activitywatch"
+
+# Where Homebrew puts its `brew` command: the first on a Mac with Apple
+# silicon, the second on a Mac with an Intel processor. Goodall looks only
+# here, by full path, so that what it runs does not depend on the PATH.
+HOMEBREW_PROGRAMS = [Path("/opt/homebrew/bin/brew"), Path("/usr/local/bin/brew")]
+
 
 def installed_goodall() -> Path:
     """Where goodall's own command is, once an administrator has installed it for every account."""
@@ -243,9 +270,27 @@ def activitywatch_own_agent_file() -> Path:
     return Path.home() / ACTIVITYWATCH_OWN_AGENT_IN_HOME
 
 
+def activitywatch_application() -> Path:
+    """ActivityWatch's application in the Applications folder."""
+    return menu_bar_icon.APPLICATIONS_FOLDER / ACTIVITYWATCH_APPLICATION_NAME
+
+
 def activitywatch_program() -> Path:
     """ActivityWatch's launcher, aw-qt, inside its application in the Applications folder."""
-    return menu_bar_icon.APPLICATIONS_FOLDER / ACTIVITYWATCH_APPLICATION_NAME / ACTIVITYWATCH_PROGRAM_IN_APPLICATION
+    return activitywatch_application() / ACTIVITYWATCH_PROGRAM_IN_APPLICATION
+
+
+def activitywatch_information_file() -> Path:
+    """The file inside ActivityWatch's application that says which version it is."""
+    return activitywatch_application() / ACTIVITYWATCH_INFORMATION_IN_APPLICATION
+
+
+def homebrew_program() -> Path | None:
+    """Homebrew's `brew` command on this Mac, or None when Homebrew is not installed."""
+    for program in HOMEBREW_PROGRAMS:
+        if program.is_file():
+            return program
+    return None
 
 
 def activitywatch_agent_text() -> str:

@@ -86,3 +86,10 @@ def isolated_system_places(tmp_path_factory: pytest.TempPathFactory, monkeypatch
     monkeypatch.setattr(system_places, "PATHS_FOLDER", paths_folder)
     monkeypatch.setattr(system_places, "STAGING_FOLDER", system_folder / "Library" / "Application Support" / "goodall")
     monkeypatch.setattr(system_places, "GOODALL_INSTALL_FOLDER", system_folder / "usr" / "local" / "goodall")
+
+
+@pytest.fixture(autouse=True)
+def isolated_homebrew(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Point goodall at a made-up place for Homebrew, with nothing there, so a real `brew` is never found or run."""
+    homebrew_folder = Path(tmp_path_factory.mktemp("isolated-homebrew"))
+    monkeypatch.setattr(system_places, "HOMEBREW_PROGRAMS", [homebrew_folder / "bin" / "brew"])

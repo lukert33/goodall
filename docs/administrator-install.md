@@ -110,7 +110,8 @@ the account it runs in. Before changing anything it checks:
 
 Then it shows the plan and every command, and runs them in this order,
 each with `sudo` and the terminal handed over to it, so macOS asks for the
-passwords and goodall never sees one. With `name = "goodall-eval"`, run
+passwords and goodall never sees one. One command is the exception, and
+comes first when it is planned at all: installing ActivityWatch, below. With `name = "goodall-eval"`, run
 from the administrator account `goodall-administrator`, and `<temporary>`
 standing for a folder only that account can open, which goodall removes
 afterwards:
@@ -133,6 +134,45 @@ afterwards:
 | Menu bar icon LaunchAgent | `/Library/LaunchAgents/io.github.lukert33.goodall.menu-bar-icon.plist` | root:wheel | `0644` |
 | goodall on every account's PATH, one line: `/usr/local/goodall/bin` | `/etc/paths.d/goodall` | root:wheel | `0644` |
 | The eval account, a standard account | `/Users/goodall-eval` | the new account | macOS's own |
+
+### Installing ActivityWatch
+
+When the answers are for a new eval that includes ActivityWatch
+(`activitywatch = true`) and `/Applications/ActivityWatch.app` is not
+there, the first command in the plan has Homebrew install it:
+
+```
+/opt/homebrew/bin/brew install --cask activitywatch
+```
+
+- **Why goodall does this.** ActivityWatch is not installed with goodall,
+  because a person first reads what it records and chooses it on the setup
+  page. Once chosen, it is something goodall needs, so goodall installs it
+  rather than sending the person away to do so (ADR 0011, amended
+  2026-12-03).
+- **What Homebrew does.** Its `activitywatch` cask downloads
+  ActivityWatch's own disk image from its GitHub release, checks it
+  against a checksum, and copies `ActivityWatch.app` into `/Applications`.
+  ActivityWatch's downloads page lists the cask as a way to install it.
+  Goodall itself downloads nothing.
+- **Not with `sudo`.** Homebrew refuses to run as root, so the command
+  runs as the administrator account, with the terminal handed over.
+  Goodall looks for `brew` at `/opt/homebrew/bin/brew` (Apple silicon) and
+  `/usr/local/bin/brew` (Intel).
+- **First, and it stops the install if it fails.** Nothing is staged and
+  no account is created. Fix what Homebrew reported, or install
+  ActivityWatch by hand, and run the same command again.
+- **Without Homebrew** goodall plans nothing for ActivityWatch, warns with
+  where to download it, and makes the rest of the install. Goodall does
+  not install Homebrew. The eval account's first sign-in copes with a
+  missing ActivityWatch, and each later sign-in tries again.
+- **An ActivityWatch already there is left alone.**
+- **The version.** Goodall was tested with ActivityWatch 0.14.3. It reads
+  the installed version from the application and warns when it is another
+  one; it never refuses.
+- **An existing eval.** Whether an existing eval includes ActivityWatch is
+  in its record repo, which the administrator account does not have, so
+  goodall installs nothing: install ActivityWatch by hand first.
 
 - **Never `/Users/Shared`**: every account can write there.
 - **No password is on any command line**, where any program on the Mac
@@ -219,8 +259,9 @@ install places in `/Library/LaunchAgents`, so ActivityWatch never starts
 in any other account. If ActivityWatch is not installed or does not
 answer within 15 seconds, setup still finishes, and the log says what to
 do; each later sign-in finishes ActivityWatch's part once it can.
-Installing ActivityWatch, and the macOS permissions its window watcher
-needs, stay by hand.
+The administrator install has Homebrew install ActivityWatch when it can
+("Installing ActivityWatch" above); the macOS permissions its window
+watcher needs stay by hand.
 
 Setup commits the record repo's first files, so git needs a name and email,
 and a new account has none. Goodall sets them in the record repo's own
@@ -334,3 +375,4 @@ note what really happened. The same list is a comment on that issue.
 - [ ] 19. For an eval that includes ActivityWatch: goodall's LaunchAgent restarts ActivityWatch after a crash and not after a quit, and starts it at sign-in alone. With ActivityWatch running, `launchctl print gui/$(id -u)/io.github.lukert33.goodall.activitywatch` shows it loaded with the aw-qt process's pid, and `pgrep -x -U $(id -u) aw-qt` prints that pid. `kill -9` that pid: within about ten seconds ActivityWatch's icon is back, and `curl -s http://127.0.0.1:5610/api/0/info` answers with the same `device_id`; note whether its watchers were started twice (`ps -U $(id -u) -o pid,command | grep aw-watcher`). Then choose Quit ActivityWatch from its icon: it stays quit for a minute, and the next **Record work block** brings it back with `launchctl kickstart`. Note what macOS shows about background items for this LaunchAgent, and under whose name. Turn on ActivityWatch's own Start at login, sign out and in, and note what happens with two launchers (expected: one aw-qt, and `goodall doctor` warns); turn it off again.
 - [ ] 20. `goodall teardown --remove-setup` in an account where the menu bar icon was started at sign-in: `pgrep -U <uid> -f /Applications/goodall.app/Contents/MacOS/goodall-menu-bar-icon` finds the helper, `launchctl print gui/<uid>/io.github.lukert33.goodall.menu-bar-icon` succeeds without `sudo`, and `launchctl bootout` on the same name removes the icon and it does not come back. After **Quit goodall** and `goodall start`, which opens it with `open`, `pkill` with the same `-U` and `-f` ends it.
 - [ ] 21. `goodall teardown --remove-setup --include-installed-goodall`, run from the administrator account with `/usr/local/goodall/bin/goodall`, removes that folder and `/Applications/goodall.app` last and still prints its whole report, although its own program is gone by then.
+- [ ] 22. For a new eval that includes ActivityWatch, with Homebrew installed and no `/Applications/ActivityWatch.app`: the plan lists `/opt/homebrew/bin/brew install --cask activitywatch` first, and it runs before any `sudo` command. Note whether Homebrew asks for a password, whether it works from an administrator account other than the one that installed Homebrew, and which version it installs (a warning follows when it is not 0.14.3). Afterwards `/Applications/ActivityWatch.app/Contents/MacOS/aw-qt` is there. At the eval account's first sign-in, note what macOS shows when goodall's LaunchAgent first starts an ActivityWatch that Homebrew downloaded (a "downloaded from the internet" question, or nothing), and whether ActivityWatch answers within 15 seconds. Run the same `goodall onboard` again: the plan shows ActivityWatch as unchanged and runs no Homebrew command. On a Mac without Homebrew: the install warns with the downloads address and still creates the account.

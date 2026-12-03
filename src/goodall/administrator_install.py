@@ -44,6 +44,16 @@ How it keeps its promises, and why:
   indicator (ADR 0021). Without them the eval account's first sign-in
   could not work, so nothing is changed.
 
+- For an eval that includes ActivityWatch, the first change has Homebrew
+  install it when it is not in the Applications folder
+  (goodall.activitywatch_application says how and why). It comes first so
+  that a Homebrew that fails leaves nothing staged and no account made.
+  It is the one command not run with `sudo`. Without Homebrew the install
+  warns and goes on, because the eval account's first sign-in copes with a
+  missing ActivityWatch. Only a new eval's answers say whether it includes
+  ActivityWatch; for an existing eval that is in its record repo, which
+  this account does not have, so nothing is installed.
+
 Running it again is safe: a file already in place, with the same text,
 owner and permissions, is "unchanged", and nothing is run for it.
 """
@@ -55,8 +65,9 @@ import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from goodall import exit_codes, menu_bar_icon, system_places
+from goodall import activitywatch_application, activitywatch_launch_agent, exit_codes, menu_bar_icon, system_places
 from goodall.answers_file import Answers
+from goodall.local_settings import DEDICATED_ACCOUNT_MODE
 from goodall.program_checks import ACCOUNT_GROUPS_COMMAND, ADMINISTRATOR_GROUPS
 from goodall.runner import Command, OutputMode, Runner
 from goodall.terminal import Failure, Terminal
@@ -73,6 +84,9 @@ ACCOUNT_LIST_COMMAND = ["/usr/bin/dscl", ".", "-list", "/Users"]
 CREATE = "create"
 CHANGE = "change"
 UNCHANGED = "unchanged"
+
+# The id of the change that has Homebrew install ActivityWatch.
+ACTIVITYWATCH_CHANGE_ID = "activitywatch_application"
 
 # Where a person reads about the install, and how to put goodall in place.
 INSTALL_DOCUMENT = "docs/administrator-install.md in goodall's documentation"
@@ -124,7 +138,11 @@ class PrivilegedChange:
 
 @dataclass(frozen=True)
 class InstallReport:
-    """What one run came to, in the same shape and outcomes as goodall onboard's report."""
+    """What one run came to, in the same shape and outcomes as goodall onboard's report.
+
+    `warnings` did not stop the install: today, only what a person should
+    know about ActivityWatch (goodall.activitywatch_application).
+    """
 
     answers_file: Path
     plan_only: bool
@@ -132,6 +150,7 @@ class InstallReport:
     changes: list[PrivilegedChange] = field(default_factory=list)
     done_ids: list[str] = field(default_factory=list)
     failures: list[Failure] = field(default_factory=list)
+    warnings: list[Failure] = field(default_factory=list)
 
     def as_json(self) -> dict[str, object]:
         changes = []
@@ -140,12 +159,15 @@ class InstallReport:
         failures = []
         for failure in self.failures:
             failures.append(failure.as_json())
+        warnings = []
+        for warning in self.warnings:
+            warnings.append(warning.as_json())
         return {
             "answers_file": str(self.answers_file),
             "plan_only": self.plan_only,
             "outcome": self.outcome,
             "changes": changes,
-            "warnings": [],
+            "warnings": warnings,
             "failures": failures,
         }
 
@@ -196,33 +218,65 @@ def administrator_install_report(
             if change.action != UNCHANGED:
                 changes_to_make.append(change)
         if plan_only:
-            report = InstallReport(answers.answers_file, True, "planned", changes)
+            report = InstallReport(
+                answers.answers_file, True, "planned", changes, warnings=activitywatch_warnings(answers)
+            )
             show_report(terminal, report, account_name, as_json)
             return report
         if not changes_to_make:
-            report = InstallReport(answers.answers_file, False, "nothing_to_change", changes)
+            report = InstallReport(
+                answers.answers_file, False, "nothing_to_change", changes, warnings=activitywatch_warnings(answers)
+            )
             show_report(terminal, report, account_name, as_json)
             return report
         done_ids: list[str] = []
         for change in changes_to_make:
-            for command in change.commands:
-                result = runner.run(command)
-                if not result.succeeded:
-                    problem = result.problem or f"`{command.as_typed}` did not work"
-                    report = InstallReport(
-                        answers.answers_file,
-                        False,
-                        "stopped",
-                        changes,
-                        done_ids,
-                        [stopped_failure(change, problem)],
-                    )
-                    show_report(terminal, report, account_name, as_json)
-                    return report
+            stopped_by = run_change(runner, change)
+            if stopped_by is not None:
+                report = InstallReport(answers.answers_file, False, "stopped", changes, done_ids, [stopped_by])
+                show_report(terminal, report, account_name, as_json)
+                return report
             done_ids.append(change.id)
-    report = InstallReport(answers.answers_file, False, "applied", changes, done_ids)
+    # Judged after the changes, so a version Homebrew has just installed is the one a warning is about.
+    report = InstallReport(
+        answers.answers_file, False, "applied", changes, done_ids, warnings=activitywatch_warnings(answers)
+    )
     show_report(terminal, report, account_name, as_json)
     return report
+
+
+def run_change(runner: Runner, change: PrivilegedChange) -> Failure | None:
+    """Run one change's commands in order; None when all worked, else the failure that stops the install."""
+    for command in change.commands:
+        result = runner.run(command)
+        if not result.succeeded:
+            problem = result.problem or f"`{command.as_typed}` did not work"
+            if change.id == ACTIVITYWATCH_CHANGE_ID:
+                return activitywatch_application.homebrew_failed_failure(command, problem)
+            return stopped_failure(change, problem)
+        # Homebrew can finish without an error and still leave nothing where goodall starts ActivityWatch from.
+        if change.id == ACTIVITYWATCH_CHANGE_ID and not activitywatch_launch_agent.application_is_installed():
+            return activitywatch_application.homebrew_left_nothing_failure(command)
+    return None
+
+
+def includes_activitywatch(answers: Answers) -> bool:
+    """True when these answers are for a new eval that includes ActivityWatch, in an eval account.
+
+    Mixed account mode never uses ActivityWatch (ADR 0021). An existing
+    eval's choice is in its record repo, not in the answers (see the module
+    docstring).
+    """
+    if answers.account_mode != DEDICATED_ACCOUNT_MODE or answers.new_eval is None:
+        return False
+    return answers.new_eval.activitywatch
+
+
+def activitywatch_warnings(answers: Answers) -> list[Failure]:
+    """What a person should know about this Mac's ActivityWatch, when the eval includes it; otherwise nothing."""
+    if not includes_activitywatch(answers):
+        return []
+    return activitywatch_application.warnings_now()
 
 
 # Checking that the Mac is ready, before anything is planned. Each check
@@ -332,7 +386,12 @@ def plan_changes(answers: Answers, source_folder: Path, account_exists: bool) ->
     """Every change, in the order it is made: the staged files first, the account last (see the module docstring)."""
     assert answers.eval_account is not None and answers.eval_account.name is not None
     account_name = answers.eval_account.name
-    changes = [plan_staging_folder()]
+    changes = []
+    if includes_activitywatch(answers):
+        activitywatch_change = plan_activitywatch_application()
+        if activitywatch_change is not None:
+            changes.append(activitywatch_change)
+    changes.append(plan_staging_folder())
     staged_files = [
         (
             "staged_answers",
@@ -385,6 +444,25 @@ def plan_changes(answers: Answers, source_folder: Path, account_exists: bool) ->
         changes.append(plan_staged_file(change_id, what, destination, text, mode, detail, source_folder))
     changes.append(plan_eval_account(account_name, account_exists))
     return changes
+
+
+def plan_activitywatch_application() -> PrivilegedChange | None:
+    """ActivityWatch in the Applications folder, installed by Homebrew; None when there is no Homebrew to ask.
+
+    The one change whose command does not run with `sudo`
+    (goodall.activitywatch_application). With neither ActivityWatch nor
+    Homebrew there is nothing goodall can do, so no change is planned and
+    the report carries a warning instead.
+    """
+    what = "ActivityWatch"
+    application = system_places.activitywatch_application()
+    if activitywatch_launch_agent.application_is_installed():
+        return PrivilegedChange(ACTIVITYWATCH_CHANGE_ID, what, application, UNCHANGED)
+    command = activitywatch_application.homebrew_install_command()
+    if command is None:
+        return None
+    details = activitywatch_application.homebrew_install_details()
+    return PrivilegedChange(ACTIVITYWATCH_CHANGE_ID, what, application, CREATE, details, [command])
 
 
 def plan_staging_folder() -> PrivilegedChange:
@@ -520,7 +598,7 @@ def show_plan(terminal: Terminal, answers: Answers, changes: list[PrivilegedChan
         terminal.show_paragraph(
             "Goodall runs these commands, in this order, each with the terminal handed over to it. macOS asks for "
             "your administrator password, and sysadminctl asks you to choose the new account's password; goodall "
-            "never sees either."
+            "never sees either. Only a Homebrew command, when one is listed, uses the network."
         )
         terminal.show_commands(tuple(commands), label_word="Runs")
 
@@ -532,6 +610,8 @@ def show_report(terminal: Terminal, report: InstallReport, account_name: str, as
         return
     if report.failures:
         terminal.show_failures(report.failures)
+    if report.warnings:
+        terminal.show_warnings(report.warnings)
     if report.outcome == "planned":
         terminal.show_paragraph(
             "Nothing was changed: this was the plan only. Run the same command without --plan to make these changes."
