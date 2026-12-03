@@ -26,6 +26,11 @@ contributor.
   proposed edit to this file. Where memory and a version-controlled doc
   disagree, the doc wins.
 - **Tasks**: `bd` (see the Beads sections below).
+- **Seats**: `docs/seats/` holds a charter for each seat, the lasting role
+  an agent works from (ADR 0032, and "Developing goodall" in `GLOSSARY.md`).
+  The commands that wake a seat and hand it off are not built yet. Until
+  they are, read the charter for the area you are working in, and treat a
+  change outside that area as the charter says.
 - **The owner's strategy briefs**: `docs/strategy-briefs/human-maintained/`.
   Read them to learn what goodall is for. Only the owner edits that folder:
   an agent never changes, adds, moves or deletes a file there, and describes
@@ -289,9 +294,14 @@ This section takes precedence over the Beads sections below.
 
 ## Upstream contributions
 
+When work turns up something to raise in another open source project (a
+bug, a gap, a question for its maintainers), raise it to the owner as a top
+priority: say so first in your reply, and file it in Beads at priority 0.
+The owner decides when and how it is opened upstream.
+
 `inspect_ai` and `inspect_scout` close pull requests that lack a
-maintainer-accepted issue. Open the issue first, and write code intended for
-upstream in their style from the start.
+maintainer-accepted issue. The issue comes first, and code intended for
+upstream is written in their style from the start.
 
 ## Shell
 
