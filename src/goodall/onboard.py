@@ -793,9 +793,13 @@ def eval_config_document(answers: Answers, new_eval: NewEval) -> TomlDocument:
     scope: list[dict[str, TomlValue]] = []
     for scope_entry in new_eval.scope:
         scope.append({"repository": scope_entry.repository, "paths": scope_entry.paths})
+    arrays_of_tables = {"contributors": contributors}
+    # An eval that named no repository gets no [[scope]] at all, not an empty one.
+    if scope:
+        arrays_of_tables["scope"] = scope
     return TomlDocument(
         top_level=top_level,
-        arrays_of_tables={"contributors": contributors, "scope": scope},
+        arrays_of_tables=arrays_of_tables,
         comment_lines=[
             "The eval config: what is true for every contributor to this eval (ADR 0009).",
             "Written by goodall onboard. It may be published as it stands, so it holds no email address or secret.",

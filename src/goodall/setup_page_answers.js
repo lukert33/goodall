@@ -26,7 +26,6 @@ var REFERENCE_PART = "[A-Za-z0-9_.\\-](?:[A-Za-z0-9_.\\- ]*[A-Za-z0-9_.\\-])?";
 var REFERENCE_PATTERN = new RegExp(
   "^op://" + REFERENCE_PART + "/" + REFERENCE_PART + "(?:/" + REFERENCE_PART + ")?/" + REFERENCE_PART + "$"
 );
-var REPOSITORY_PART_PATTERN = /^[A-Za-z0-9._-]+$/;
 
 // The account names goodall creates, as goodall.answers_file has them: a
 // lowercase letter, then lowercase letters, digits and single hyphens.
@@ -74,8 +73,7 @@ function startingState(starting) {
       description: answers.new_eval.description,
       workstreams: answers.new_eval.workstreams.slice(),
       construct: answers.new_eval.construct,
-      activitywatch: answers.new_eval.activitywatch,
-      repositories: answers.new_eval.repositories.slice()
+      activitywatch: answers.new_eval.activitywatch
     },
     contributor: {
       id: answers.contributor.id,
@@ -159,30 +157,6 @@ function isWellFormedReference(value) {
   return REFERENCE_PATTERN.test(value);
 }
 
-// Why a repository identity cannot be used, or "" when it can. The same
-// questions as goodall.eval_config.describe_repository_problem, more briefly.
-function repositoryProblem(repository) {
-  if (repository.indexOf("://") !== -1 || repository.indexOf("@") !== -1 || repository.indexOf(":") !== -1) {
-    return "Write the repository as host/owner/name, such as github.com/your-org/goodall-pilot-app, not as a web or git address.";
-  }
-  if (repository.indexOf("/") === 0 || repository.indexOf("~") === 0 || repository.indexOf(".") === 0) {
-    return "Write the repository's name, such as github.com/your-org/goodall-pilot-app, not a folder on this Mac.";
-  }
-  if (/\.git$/.test(repository)) {
-    return "Leave .git off the end of the repository's name.";
-  }
-  var parts = repository.split("/");
-  if (parts.length < 3 || parts[0].indexOf(".") === -1) {
-    return "Write the repository as host/owner/name, such as github.com/your-org/goodall-pilot-app.";
-  }
-  for (var index = 0; index < parts.length; index++) {
-    if (!REPOSITORY_PART_PATTERN.test(parts[index]) || parts[index] === "." || parts[index] === "..") {
-      return "A repository's name has no spaces or empty parts: host/owner/name.";
-    }
-  }
-  return "";
-}
-
 // The two folders as goodall will use them, for comparing: "~/" stays as
 // written, because the page cannot know the home folder, and trailing
 // slashes go.
@@ -228,16 +202,6 @@ function problemsIn(state) {
     }
     if (!newEval.construct.trim()) {
       problems["new_eval.construct"] = "Write the question this eval sets out to measure. A sentence or two is enough to start.";
-    }
-    if (newEval.repositories.length === 0) {
-      problems["new_eval.repositories"] = "Name at least one repository the work is in, such as github.com/your-org/goodall-pilot-app.";
-    } else {
-      for (var repositoryIndex = 0; repositoryIndex < newEval.repositories.length; repositoryIndex++) {
-        var problem = repositoryProblem(newEval.repositories[repositoryIndex]);
-        if (problem) {
-          problems["new_eval.repositories"] = problem;
-        }
-      }
     }
   }
 
@@ -360,7 +324,6 @@ function textsToSearch(state) {
     texts.push({ place: "new_eval.description", value: state.new_eval.description });
     texts.push({ place: "new_eval.construct", value: state.new_eval.construct });
     texts.push({ place: "contributor.display_name", value: state.contributor.display_name });
-    texts.push({ place: "new_eval.repositories", value: state.new_eval.repositories.join(" ") });
   }
   return texts;
 }
@@ -416,12 +379,6 @@ function answersFileText(state, oneTimeCode) {
     lines.push("activitywatch = " + (newEval.activitywatch && state.account_mode === "dedicated" ? "true" : "false"));
     if (newEval.construct.trim()) {
       lines.push("construct = " + tomlMultilineString(newEval.construct.trim() + "\n"));
-    }
-    for (var repositoryIndex = 0; repositoryIndex < newEval.repositories.length; repositoryIndex++) {
-      lines.push("");
-      lines.push("[[new_eval.scope]]");
-      lines.push("repository = " + tomlString(newEval.repositories[repositoryIndex].trim()));
-      lines.push('paths = ["**"]');
     }
   }
 
@@ -491,7 +448,7 @@ function changesGoodallMakes(state, places) {
   var changes = [];
   if (state.eval === "new") {
     changes.push([recordRepo, "the record repo: a git repository on this Mac, never pushed anywhere"]);
-    changes.push([recordRepo + "/eval.toml", "the eval config: its name, workstreams, scope and you in its roster"]);
+    changes.push([recordRepo + "/eval.toml", "the eval config: its name, workstreams and you in its roster"]);
     changes.push([recordRepo + "/CONSTRUCT.md", "the construct"]);
   } else if (state.settings_run) {
     changes.push([recordRepo, "used as it is, and committed to only if you added a workstream"]);

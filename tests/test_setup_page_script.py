@@ -120,7 +120,6 @@ def new_eval_changes(tmp_path: Path) -> list[list[Any]]:
         ["new_eval.description", "Building a product to first recurring revenue with AI agents."],
         ["new_eval.workstreams", ["engineering", "research"]],
         ["new_eval.construct", "Which parts of the work can be delegated to AI agents?"],
-        ["new_eval.repositories", ["github.com/your-org/goodall-pilot-app"]],
         ["contributor.display_name", "Ada Lovelace"],
         ["contributor.id", "ada-lovelace"],
         ["contributor.main_workstream", "research"],
@@ -146,8 +145,8 @@ def test_a_new_eval_from_the_page_is_an_answers_file_goodall_accepts(driver_scri
     assert answers.new_eval is not None
     assert answers.new_eval.name == "goodall-pilot"
     assert answers.new_eval.workstreams == ["engineering", "research"]
-    assert answers.new_eval.scope[0].repository == "github.com/your-org/goodall-pilot-app"
-    assert answers.new_eval.scope[0].paths == ["**"]
+    # The page asks for no repository (goodall-ayy.24), so the answers declare no scope.
+    assert answers.new_eval.scope == []
     assert answers.new_eval.construct is not None
     assert answers.new_eval.construct.strip() == "Which parts of the work can be delegated to AI agents?"
     assert answers.contributor_id == "ada-lovelace"
@@ -243,7 +242,6 @@ def test_the_page_shows_a_problem_for_each_answer_goodall_would_refuse(driver_sc
     changes = [
         *new_eval_changes(tmp_path),
         ["new_eval.name", "Goodall Pilot"],
-        ["new_eval.repositories", ["https://github.com/your-org/goodall-pilot-app.git"]],
         ["contributor.display_name", "ada@example.org"],
         ["folders.log_directory", str(tmp_path / "evals" / "goodall-pilot-records" / "logs")],
     ]
@@ -255,11 +253,10 @@ def test_the_page_shows_a_problem_for_each_answer_goodall_would_refuse(driver_sc
         "contributor.display_name",
         "folders.log_directory",
         "new_eval.name",
-        "new_eval.repositories",
     ]
     reading = read_answers_text(text, tmp_path / "goodall-answers.toml", CODE)
     assert isinstance(reading, list)
-    assert len(reading) == 4
+    assert len(reading) == 3
 
 
 def onboard_through_the_page(driver_script: Path, changes: list[list[Any]]) -> tuple[int, str]:

@@ -894,12 +894,21 @@ def test_contributor_id_rule_is_explained(eval_account: EvalAccount) -> None:
     assert "lowercase letters, digits and hyphens" in " ".join(standard_error.split())
 
 
-def test_eval_config_without_contributors_or_scope_is_reported(eval_account: EvalAccount) -> None:
+def test_eval_config_without_contributors_is_reported(eval_account: EvalAccount) -> None:
     eval_account.make_valid()
     first_block = VALID_EVAL_CONFIG_TEXT.index("[[contributors]]")
     eval_account.write_eval_config(VALID_EVAL_CONFIG_TEXT[:first_block])
 
-    assert failure_kinds() == ["eval_config_key_missing", "eval_config_key_missing"]
+    # Only the roster is missed: an eval config need not declare a scope.
+    assert failure_kinds() == ["eval_config_key_missing"]
+
+
+def test_an_eval_config_that_declares_no_scope_is_accepted(eval_account: EvalAccount) -> None:
+    eval_account.make_valid()
+    scope_block = VALID_EVAL_CONFIG_TEXT.index("[[scope]]")
+    eval_account.write_eval_config(VALID_EVAL_CONFIG_TEXT[:scope_block])
+
+    assert failure_kinds() == []
 
 
 def test_duplicate_contributor_ids_are_reported(eval_account: EvalAccount) -> None:

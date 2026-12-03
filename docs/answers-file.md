@@ -93,8 +93,7 @@ Running goodall onboard again is safe:
 
 An answers file is TOML. The setup page writes exactly this format; it
 leaves out `[activitywatch]` (goodall onboard finds what it needs, see
-"ActivityWatch" below), always uses `paths = ["**"]` for
-each scope repository, and writes `[claude_code]` only when the hooks
+"ActivityWatch" below), never writes `[[new_eval.scope]]`, and writes `[claude_code]` only when the hooks
 already run a goodall by its full path. Every value below is an example; use your own. Keys
 not marked optional are required.
 
@@ -133,7 +132,10 @@ Which parts of the work needed to reach first recurring revenue can be
 delegated to AI agents, and which human interventions are indispensable?
 """
 
-# At least one: the repositories the eval's work is in, by identity.
+# Optional, and never written by the setup page: the repositories the
+# eval's work is in, by identity. Nothing in goodall reads them yet;
+# recording takes every agent session in a work block, whatever folder it
+# ran in.
 [[new_eval.scope]]
 repository = "github.com/your-org/goodall-pilot-app"
 paths = ["**"]
@@ -190,7 +192,7 @@ would refuse:
   of your files into a repository. The log directory's name should end in
   `.noindex`, so Spotlight leaves goodall's copies out of your searches
   (ADR 0019); the plan warns when it does not.
-- A scope `repository` is `host/owner/name`, never a path or a web address,
+- A scope `repository`, when one is written, is `host/owner/name`, never a path or a web address,
   and `paths` are patterns inside it.
 - `[existing_eval]` is the only way an answers file changes an eval.toml
   goodall did not write, and it changes one line of it, the workstreams

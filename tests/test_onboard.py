@@ -180,6 +180,24 @@ def test_onboard_with_answers_sets_up_a_new_eval_that_goodall_can_read(tmp_path:
     assert str(settings.settings_file) in screen
 
 
+def test_an_eval_that_names_no_repository_is_set_up_and_its_eval_config_has_no_scope(tmp_path: Path) -> None:
+    # Naming where the work is is not required (goodall-ayy.24): recording never depended on it.
+    text = answers_text(tmp_path)
+    scope_block = '[[new_eval.scope]]\nrepository = "github.com/your-org/goodall-pilot-app"\npaths = ["**"]\n'
+    assert scope_block in text
+    answers_file = write_answers(tmp_path, text.replace(scope_block, ""))
+
+    exit_code, output, errors = run_goodall(["onboard", "--answers", str(answers_file)])
+
+    assert exit_code == exit_codes.SUCCESS, errors
+    settings = read_local_settings()
+    assert isinstance(settings, LocalSettings), settings
+    eval_for_this_account = read_eval_for_this_account(settings)
+    assert not isinstance(eval_for_this_account, list), eval_for_this_account
+    assert eval_for_this_account.eval_config.scope == []
+    assert "scope" not in (tmp_path / "evals" / "goodall-pilot-records" / "eval.toml").read_text()
+
+
 def test_onboard_shows_the_whole_plan_before_it_changes_anything(tmp_path: Path) -> None:
     answers_file = write_answers(tmp_path, answers_text(tmp_path))
 

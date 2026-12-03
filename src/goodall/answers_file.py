@@ -143,7 +143,7 @@ EXAMPLE_LINES = {
     "one_time_code": 'one_time_code = "the code the setup page wrote"',
     "account_mode": f'account_mode = "{DEDICATED_ACCOUNT_MODE}"',
     "eval": f'eval = "{NEW_EVAL}"',
-    "new_eval": "[new_eval] with name, description, workstreams and at least one [[new_eval.scope]]",
+    "new_eval": "[new_eval] with name, description and workstreams",
     "contributor": "[contributor] with id and main_workstream (and display_name for a new eval)",
     "folders": "[folders] with record_repo and log_directory",
     "existing_eval": '[existing_eval] with workstreams = ["engineering", "research", "go-to-market"]',
@@ -493,10 +493,15 @@ class AnswersReader:
         )
 
     def read_scope(self, table: dict[str, object]) -> list[ScopeEntry] | None:
-        """The `[[new_eval.scope]]` blocks: at least one, each a repository identity and its path patterns."""
+        """The `[[new_eval.scope]]` blocks, each a repository identity and its path patterns; none is fine.
+
+        Declaring a scope is optional (goodall-ayy.24): recording takes
+        every agent session inside a work block, whatever folder it ran
+        in, so nothing depends on these. One that is written is still
+        checked.
+        """
         if "scope" not in table:
-            self.problems.append(self.key_missing("scope", "new_eval"))
-            return None
+            return []
         blocks = table["scope"]
         if not isinstance(blocks, list) or len(blocks) == 0:
             self.invalid("scope", "new_eval", "must be one or more [[new_eval.scope]] blocks")
