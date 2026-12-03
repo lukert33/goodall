@@ -180,6 +180,10 @@ def test_status_json_reports_the_same_failure_on_standard_output(empty_config_di
     assert failure["kind"] == "local_settings_missing"
     assert str(empty_config_directory / "local-settings.toml") in failure["what_happened"]
     assert "goodall onboard" in failure["what_to_do_next"]
+    # The account may be an administrator's, or one used for other things, so the next step never calls it an
+    # eval account: it says what the setup page will ask.
+    assert "this eval account" not in failure["what_to_do_next"]
+    assert "setup page" in failure["what_to_do_next"]
     assert set(failure) == {"kind", "what_happened", "why", "what_to_do_next"}
 
     # The text screen is a rendering of the same record, so the opening words
