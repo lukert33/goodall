@@ -5,6 +5,12 @@ browser, never in the terminal (ADR 0012). Nothing is listening behind the
 page, and it loads nothing from the internet. The whole exchange is one file
 your browser saves.
 
+The page may hold links to read more, such as ActivityWatch's own site,
+so that a person can make an informed choice (the owner, 2026-12-03). A
+link is only followed when you click it, opens in a new tab so your
+answers stay on the page, and tells the site nothing about where you came
+from.
+
 ```
 goodall onboard          # opens the page, waits, then sets up
 goodall onboard --plan   # the same, but only shows the changes

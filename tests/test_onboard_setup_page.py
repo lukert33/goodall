@@ -182,6 +182,11 @@ def test_the_setup_page_is_removed_when_onboard_ends(tmp_path: Path) -> None:
     assert not page.parent.exists()
 
 
+# How every link on the page starts: it opens in a new tab, so the answers stay on the page, and the
+# site it leads to is told nothing about where the person came from.
+LINK_OPENING = '<a target="_blank" rel="noopener noreferrer" href="https://'
+
+
 def test_the_page_is_self_contained_and_makes_no_network_requests(tmp_path: Path) -> None:
     person = PersonAtTheBrowser(
         lambda page: ("goodall-answers.toml", answers_text(tmp_path, starting_answers_in(page)["one_time_code"]))
@@ -190,8 +195,12 @@ def test_the_page_is_self_contained_and_makes_no_network_requests(tmp_path: Path
     run_onboard(person)
 
     page_text = person.page_texts[0]
+    # The only web addresses are links a person chooses to click (the owner, 2026-12-03: informative
+    # links are welcome). The page loads nothing from one: no script, image, style sheet or request.
     assert "http://" not in page_text
-    assert "https://" not in page_text
+    without_links = page_text.replace(LINK_OPENING, "")
+    assert "https://" not in without_links
+    assert LINK_OPENING in page_text
     assert "Content-Security-Policy" in page_text
     assert "default-src 'none'" in page_text
     assert "Finish setup" in page_text

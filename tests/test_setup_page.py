@@ -196,6 +196,7 @@ def test_the_activitywatch_question_says_what_it_records_and_how_to_pause_it(tmp
     page_text = setup_page.write_setup_page(tmp_path, starting, "0123456789abcdef").read_text()
 
     # What it records, and what it does not, in the words a person choosing it needs.
+    assert 'href="https://activitywatch.net/">ActivityWatch</a>' in page_text
     assert "the title and web address of whatever window is in front" in page_text
     assert "Private browser windows are recorded like any other" in page_text
     assert "Any other account on this Mac can read what ActivityWatch holds" in page_text
