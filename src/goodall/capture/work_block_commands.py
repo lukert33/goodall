@@ -25,7 +25,7 @@ What each command does, in order:
   ActivityWatch's data there too when the eval includes it
   (goodall.capture.activitywatch_copies), write the work block's record into
   the record repo, and build the timeline again from all of it
-  (goodall.analysis.timeline). If the record cannot be
+  (goodall.attribution.timeline). If the record cannot be
   written yet it waits in the log directory, a warning says so, and the
   exit is still 0. With none active it says so and exits 1.
 - `goodall pause`: end the active work block exactly as `goodall stop`
@@ -78,7 +78,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import goodall
-from goodall.analysis import timeline
+from goodall.attribution import timeline
 from goodall.capture import (
     activitywatch_copies,
     activitywatch_launch_agent,
@@ -420,7 +420,7 @@ def run_stop(terminal: Terminal, runner: Runner, clock: Clock, background: str |
     whole work block, not one before its end and another after.
 
     Once the copies are made and the record is written, the timeline is
-    built again (goodall.analysis.timeline); a problem there is a warning too.
+    built again (goodall.attribution.timeline); a problem there is a warning too.
 
     `Claude sessions` counts those the work block's heartbeats named, which
     only Claude Code's hooks leave; `Agent sessions copied` counts those,
@@ -938,7 +938,7 @@ def settle(
 
 
 def build_timeline(eval_reading: EvalForThisAccount, now: datetime) -> timeline.BuildResult:
-    """Build this eval's timeline again, from its log directory and record repo (goodall.analysis.timeline).
+    """Build this eval's timeline again, from its log directory and record repo (goodall.attribution.timeline).
 
     Called once a work block has ended and its copies are made, and by
     `goodall timeline`. Never raises for anything on the disk.

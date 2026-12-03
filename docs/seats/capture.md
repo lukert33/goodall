@@ -44,8 +44,9 @@ ADR, never a side effect of another change. Raw records stay on the Mac.
 - Setting capture up and checking that it is set up: the setup and surfaces
   seat. This seat says what must be true; that seat asks, installs and
   diagnoses.
-- Everything computed from the records (labels, human actions, the
-  timeline, exports): the analysis seat.
+- Everything computed from the records: labels, human actions, the
+  timeline and exports are the attribution and export seat's, and the
+  analysis layers are the analysis seat's.
 - The runner, the command line's skeleton and the terminal module: the
   foundations seat.
 

@@ -20,11 +20,11 @@ from pathlib import Path
 
 import pytest
 
-from goodall.analysis import scout_export
 from goodall.capture import agent_session_copies, hook, records
 from goodall.command_line import cli
 from goodall.core.fake_runner import FakeRunner, PretendProgram
 from goodall.core.terminal import Terminal
+from goodall.export import scout_export
 
 PROJECT_FOLDER_NAME = "-Users-ada-work"
 DELETED_SESSION = "0f6c1d2e-3a4b-4c5d-8e9f-a0b1c2d3e4f5"

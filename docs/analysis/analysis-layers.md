@@ -18,7 +18,7 @@ goodall analyze <layer> --json
 ```
 
 `goodall analyze` builds the timeline first if it is not current, by the same
-test `goodall timeline` uses (`docs/analysis/timeline.md`, "When it is built"). It then
+test `goodall timeline` uses (`docs/attribution/timeline.md`, "When it is built"). It then
 runs the layer and says where its database is.
 
 | Exit code | When |
@@ -173,7 +173,7 @@ timeline's `id`, which every rebuild renumbers.
    layer depends on no judgmental one.
 
 4. **Write a page** for it in `docs/` with its rules and the version they
-   are, as `docs/analysis/timeline.md` does, and give the version in the page's title.
+   are, as `docs/attribution/timeline.md` does, and give the version in the page's title.
 
 5. **Test it** the way `tests/analysis/test_analyze.py` tests the fake layers: run
    `goodall analyze <name>` over a synthetic work block and read the database.

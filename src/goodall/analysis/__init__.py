@@ -1,1 +1,1 @@
-"""Everything computed from the records: actor labels, human actions, the timeline, analysis layers, exports."""
+"""The analysis layers, each one style of analysis run over an eval's record, and `goodall analyze`."""

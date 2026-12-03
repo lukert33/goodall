@@ -97,7 +97,7 @@ into the file's later versions (rule 5), and its document is described
    `tool_use_id` is the call's `id`. The result's address is the timeline's
    `tool_result` entry for that block. A result that carries the person's
    approval or refusal is listed in the timeline as that action
-   (`docs/analysis/timeline.md`, rule 4), so the address is then the person's action
+   (`docs/attribution/timeline.md`, rule 4), so the address is then the person's action
    on that line, such as `tool_call_approval_once` or `tool_call_rejection`.
    `result_outcome` comes from the block's `is_error`.
 3. **Its before-state.** The latest backup of the file that Claude Code took
@@ -437,7 +437,7 @@ What the layer cannot see, or sees only in part:
 | `changed_outside_agent`, `changed_later_by_outside_agent` | Edits whose file changed outside the agent's edit tools before the after backup (rule 4), and edits whose first rework came from outside the agent (rule 5). Defined above |
 | `edits_with_edited_text_file_notices` | Edits with at least one `edited_text_file` notice (rule 4). A count of edits, not of notices, since one notice counts for every edit in its group |
 | `timeline_entries_from_claude`, `timeline_entries_from_activitywatch`, `timeline_entries_from_record_repo` | Timeline entries from each source. Work in other applications shows only as ActivityWatch entries, and none is tied to an edit |
-| `ai_tool_calls_outside_work_blocks` | Agent tool calls no part of which was inside a work block, by the overlap rule `goodall timeline` uses (`docs/analysis/timeline.md`) |
+| `ai_tool_calls_outside_work_blocks` | Agent tool calls no part of which was inside a work block, by the overlap rule `goodall timeline` uses (`docs/attribution/timeline.md`) |
 | `delegated_edits_outside_work_blocks` | Delegated edits made outside every work block, by the same rule |
 | `work_blocks` | Ended work blocks in the timeline |
 

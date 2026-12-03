@@ -167,10 +167,10 @@ permissions. Goodall tells you each one when it comes up, and
 |---|---|
 | Vocabulary | [GLOSSARY.md](GLOSSARY.md) |
 | Decisions | [docs/adr/](docs/adr/) |
-| The timeline | [docs/analysis/timeline.md](docs/analysis/timeline.md) |
+| The timeline | [docs/attribution/timeline.md](docs/attribution/timeline.md) |
 | Analysis layers and `goodall analyze` | [docs/analysis/analysis-layers.md](docs/analysis/analysis-layers.md) |
 | How each source is copied | [docs/capture/source-applications.md](docs/capture/source-applications.md) |
-| Actor labels | [docs/analysis/actor-label-rules.md](docs/analysis/actor-label-rules.md), [docs/analysis/human-action-rules.md](docs/analysis/human-action-rules.md) |
+| Actor labels | [docs/attribution/actor-label-rules.md](docs/attribution/actor-label-rules.md), [docs/attribution/human-action-rules.md](docs/attribution/human-action-rules.md) |
 | Record formats | [docs/capture/record-schemas.md](docs/capture/record-schemas.md) |
 | Related work | [docs/research/related-work.md](docs/research/related-work.md) |
 | Contributing | [AGENTS.md](AGENTS.md) |

@@ -91,7 +91,7 @@ AFK_BUCKET_IS_RECENT = "activitywatch.afk_bucket_is_recent"
 NO_BROWSER_WATCHER = "activitywatch.no_browser_watcher"
 STARTED_AT_SIGN_IN = "activitywatch.started_at_sign_in"
 
-# The bucket types that ActivityWatch's watchers write (docs/analysis/activitywatch-rules.md).
+# The bucket types that ActivityWatch's watchers write (docs/attribution/activitywatch-rules.md).
 WINDOW_BUCKET_TYPE = "currentwindow"
 AFK_BUCKET_TYPE = "afkstatus"
 BROWSER_BUCKET_TYPE = "web.tab.current"
@@ -301,7 +301,7 @@ def bucket_ids_of_type(bucket_types: dict[str, str], wanted_type: str) -> list[s
 def read_event_end(event: object) -> datetime | None:
     """When an event ended, which is its start plus its duration; None when it has no readable time.
 
-    A start with no time zone is taken as UTC, as in goodall.analysis.activitywatch.
+    A start with no time zone is taken as UTC, as in goodall.attribution.activitywatch.
     """
     if not isinstance(event, dict):
         return None

@@ -115,11 +115,12 @@ first.
    `src/goodall/capture/` and `src/goodall/core/`, which hold all the code a
    Claude Code hook runs, imports nothing third-party, because the prompt
    gate runs on every prompt.
-8. **Capture is independent of analysis.** `capture/` and `core/` never
-   import `analysis/`, so recording works when a package analysis needs is
-   missing or broken. `analysis/` is the only directory that imports a
-   third-party package (ADR 0033); `inspect-ai` and `inspect-scout` are an
-   optional extra.
+8. **Capture is independent of what is computed from the records.**
+   `capture/` and `core/` never import `attribution/`, `export/` or
+   `analysis/`, so recording works when a package one of them needs is
+   missing or broken. `export/` and `analysis/` are the only directories
+   that import a third-party package (ADR 0033); `inspect-ai` and
+   `inspect-scout` are an optional extra.
 9. **One gateway each.** All subprocess calls go through one runner module
    with a fake for tests, and goodall makes no network calls of its own,
    except credential-free requests to a local server on the same Mac
@@ -131,7 +132,7 @@ first.
 
 ## Where code goes
 
-`src/goodall/` holds six directories and no modules of its own (ADR 0033).
+`src/goodall/` holds eight directories and no modules of its own (ADR 0033).
 A module goes where what it does belongs, not where the tool it is about
 belongs: ActivityWatch's code is in three of them.
 
@@ -143,7 +144,12 @@ belongs: ActivityWatch's code is in three of them.
   the directory of its area, so `goodall start` is here.
 - `setup/`: onboarding, `goodall doctor` and its checks, secrets, teardown.
 - `surfaces/`: everything shown to a person outside the terminal.
-- `analysis/`: everything computed from the records.
+- `attribution/`: who did what. Actor labels, human actions and human
+  activity, and the timeline built from them. Standard library only.
+- `export/`: what leaves the Mac. The Scout export today; redaction and
+  release when they are built. It may import `attribution/`.
+- `analysis/`: the analysis layers and `goodall analyze`. It may import
+  `attribution/` and `export/`, and neither imports it.
 
 `tests/` and `docs/` use the same names, and `tests/repository/` holds the
 tests of the repository's own tooling. Each directory belongs to one seat,

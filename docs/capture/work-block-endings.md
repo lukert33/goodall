@@ -107,7 +107,7 @@ in an eval that includes it, the work block still starts, and this appears
 | `goodall start` could not get ActivityWatch recording | ActivityWatch is not recording. On research. Run goodall start in Terminal for details. |
 
 Running `goodall start` in Terminal prints the warning with what went wrong
-and what to do ([activitywatch-rules.md](../analysis/activitywatch-rules.md), "Making
+and what to do ([activitywatch-rules.md](../attribution/activitywatch-rules.md), "Making
 sure it runs when a work block starts"). It appears only when something is
 wrong: not when ActivityWatch is running, and not when goodall opened it
 and it answered.

@@ -47,9 +47,8 @@ Design decisions a reader would otherwise have to reverse-engineer:
 - A handoff pushes the Beads database itself. The hook that pushes after an
   agent's `bd` commands does not see the `bd` calls this command makes, and
   a handoff note is the only copy of where the work stands.
-- The four seats are listed here and the charters are read from
-  `docs/seats/`. A test (`tests/repository/test_seat_charters.py`) keeps the two the
-  same.
+- The seats are listed here and the charters are read from `docs/seats/`.
+  A test (`tests/repository/test_seat_command.py`) keeps the two the same.
 - It runs under whichever `python3` the hook or the agent finds, which on
   a Mac may be an old one, so it avoids newer syntax and library names.
 - Standard library only, and it calls `subprocess` directly. This file is
@@ -72,7 +71,7 @@ from pathlib import Path
 REPOSITORY_ROOT = Path(__file__).resolve().parent.parent
 CHARTERS_DIRECTORY = REPOSITORY_ROOT / "docs" / "seats"
 
-SEAT_KEYS = ["analysis", "capture", "foundations", "setup-and-surfaces"]
+SEAT_KEYS = ["analysis", "attribution-and-export", "capture", "foundations", "setup-and-surfaces"]
 
 # How this command is written in what it prints, so an agent can copy it.
 COMMAND = "python3 tools/seat.py"

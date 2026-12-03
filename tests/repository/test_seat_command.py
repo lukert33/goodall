@@ -475,6 +475,17 @@ def test_the_roster_lists_every_seat_with_who_holds_it(workspace: Workspace) -> 
     assert "not yet named" in analysis_line
 
 
+def test_the_roster_has_a_seat_for_every_charter_and_no_other(workspace: Workspace) -> None:
+    """The seat command lists the seats itself, so a new charter needs its key added there."""
+    charter_keys = sorted(path.stem for path in (REPOSITORY_ROOT / "docs" / "seats").glob("*.md"))
+
+    result = workspace.seat("roster")
+
+    assert result.returncode == 0, result.stderr
+    roster_keys = sorted(line[2:].split(" ")[0] for line in result.stdout.splitlines() if line.startswith("- "))
+    assert roster_keys == charter_keys
+
+
 # --- The start of an agent session ---------------------------------------------
 
 

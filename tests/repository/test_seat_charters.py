@@ -21,7 +21,7 @@ import pytest
 REPOSITORY_ROOT = Path(__file__).resolve().parent.parent.parent
 CHARTERS_DIRECTORY = REPOSITORY_ROOT / "docs" / "seats"
 
-SEAT_KEYS = ["analysis", "capture", "foundations", "setup-and-surfaces"]
+SEAT_KEYS = ["analysis", "attribution-and-export", "capture", "foundations", "setup-and-surfaces"]
 
 # The folders whose directories are divided among the seats (ADR 0033).
 DIVIDED_FOLDERS = ["src/goodall", "tests", "docs"]

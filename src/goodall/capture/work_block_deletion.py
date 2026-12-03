@@ -35,7 +35,7 @@ what belongs to the work block, and how goodall can tell:
 - The Scout export in the log directory, which is derived from every
   transcript, so it is deleted whole (only when goodall made it), to be
   rebuilt with `goodall export scout`.
-- The timeline in the log directory (`timeline/`, goodall.analysis.timeline), which
+- The timeline in the log directory (`timeline/`, goodall.attribution.timeline), which
   is derived from every transcript too: it holds the work block's row, its
   entries, and a pointer naming each transcript. It is deleted whole, to be
   built again without the work block by `goodall timeline` or the next
@@ -74,7 +74,7 @@ Decisions a reader would otherwise reverse-engineer:
   module does to every other kind, it cannot fail half-way through reading
   every transcript, and it needs nothing `goodall delete` does not already
   have. Goodall builds a missing timeline by itself the next time it is
-  asked for one (goodall.analysis.timeline.is_current), so nothing is lost. A
+  asked for one (goodall.attribution.timeline.is_current), so nothing is lost. A
   timeline built again while the deletion was under way could still hold
   the work block; the commands that take a work block's id ask
   `read_deleted_work_block` first, so they never show it.
@@ -88,8 +88,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
-from goodall.analysis.scout_export import DEFAULT_EXPORT_FOLDER, EXPORT_MARKER_FILE_NAME
-from goodall.analysis.timeline import TIMELINE_FOLDER_NAME
+from goodall.attribution.timeline import TIMELINE_FOLDER_NAME
 from goodall.capture import agent_session_copies, records, telemetry_capture, work_blocks
 from goodall.capture.activitywatch_copies import COPIES_FOLDER_NAME as ACTIVITYWATCH_COPIES_FOLDER_NAME
 from goodall.capture.antigravity_family import APP_FAMILY as ANTIGRAVITY_APP_FAMILY
@@ -99,6 +98,7 @@ from goodall.capture.source_applications import AgentSession, AppFamily
 from goodall.capture.verbatim_copies import describe_error, held_lock
 from goodall.core.runner import Runner
 from goodall.core.terminal import Failure
+from goodall.export.scout_export import DEFAULT_EXPORT_FOLDER, EXPORT_MARKER_FILE_NAME
 
 # The kinds of thing deleted, each a fixed word for `--json`, with how a
 # person reads it.
