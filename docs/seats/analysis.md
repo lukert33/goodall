@@ -22,7 +22,8 @@ concerns the things named above.
 - Every rule carries a version, and its doc changes in the same edit as the
   rule.
 - Anything to raise in another open source project is the owner's to hear
-  first, as a top priority (AGENTS.md, "Upstream contributions"). This
+  first, as a top priority, and the owner's to lead: this seat prepares
+  and opens nothing there (AGENTS.md, "Upstream contributions"). This
   seat meets it most, in `inspect_ai` and `inspect_scout`.
 - Hold the direction in the owner's strategy briefs: a first report, at
   the end of a work block, of the questions raised and the decisions made.

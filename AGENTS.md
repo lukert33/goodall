@@ -332,7 +332,14 @@ This section takes precedence over the Beads sections below.
 When work turns up something to raise in another open source project (a
 bug, a gap, a question for its maintainers), raise it to the owner as a top
 priority: say so first in your reply, and file it in Beads at priority 0.
-The owner decides when and how it is opened upstream.
+
+The owner leads every contribution to another project. An agent opens no
+issue, pull request, comment or discussion there; the owner decides when it
+is opened, how, and what it says. Many maintainers are worn down by AI-led
+contributions, even well-made ones, so the owner speaks for goodall and
+makes sure what it offers is explained at the right depth. An agent's part
+is to prepare: the evidence, a small reproduction, and a draft for the
+owner to edit.
 
 `inspect_ai` and `inspect_scout` close pull requests that lack a
 maintainer-accepted issue. The issue comes first, and code intended for
