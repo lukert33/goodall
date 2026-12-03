@@ -181,8 +181,10 @@ page:
   way.
 - **The hooks run the goodall installed for every account**, so the page
   leaves out this account's own goodall.
-- **"When you finish, goodall sets up these"** lists the staged first
-  sign-in setup in `/Library/Application Support/goodall`, the two
+- **"When you finish, goodall sets up these"** lists goodall itself in
+  `/usr/local/goodall` and the menu bar icon in `/Applications`, which
+  goodall installs for every account if they are not there already, the
+  staged first sign-in setup in `/Library/Application Support/goodall`, the two
   LaunchAgents in `/Library/LaunchAgents`, the new account in `/Users`, and
   then what the new account's first sign-in makes in its own home folder:
   the record repo, the log directory, `~/.config/goodall/.env`,
