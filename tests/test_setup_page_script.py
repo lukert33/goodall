@@ -32,7 +32,7 @@ from typing import Any
 
 import pytest
 
-from goodall import cli, exit_codes, pages, setup_page, system_places
+from goodall import cli, exit_codes, menu_bar_icon, pages, setup_page, system_places
 from goodall.answers_file import Answers, read_answers_text
 from goodall.fake_runner import FakeRunner, ScriptedAnswer
 from goodall.runner import Command, CommandOutcome
@@ -602,7 +602,10 @@ def test_the_finish_step_lists_the_new_account_s_files_not_this_account_s(
     rows = json.loads(run_page_script(driver_script, document, create_the_eval_account(tmp_path), "changes"))
 
     places = [row[0] for row in rows]
-    assert places[:3] == [
+    # First goodall itself and the menu bar icon, which goodall installs for every account when they are missing.
+    assert places[:5] == [
+        str(system_places.GOODALL_INSTALL_FOLDER),
+        str(menu_bar_icon.APPLICATIONS_FOLDER / menu_bar_icon.APPLICATION_NAME),
         str(system_places.STAGING_FOLDER),
         str(system_places.LAUNCH_AGENTS_FOLDER),
         f"{system_places.USERS_FOLDER}/{EVAL_ACCOUNT_NAME}",
@@ -612,4 +615,5 @@ def test_the_finish_step_lists_the_new_account_s_files_not_this_account_s(
     # Nothing is set up in the account the page is open in.
     for place in places:
         assert "administrator-config" not in place
-    assert "password" in rows[2][1]
+    assert "if it is not there already" in rows[0][1]
+    assert "password" in rows[4][1]

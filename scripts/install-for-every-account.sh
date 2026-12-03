@@ -4,8 +4,9 @@
 #     scripts/install-for-every-account.sh
 #
 # Run it as an administrator, from a clone of goodall: it installs the clone
-# it lives in. It is Part 1 of docs/setup-by-hand.md and section 1 of
-# docs/administrator-install.md, done in one command. It does exactly:
+# it lives in. `goodall onboard` runs the same commands itself the first time
+# (goodall.every_account_install, section 1 of docs/administrator-install.md),
+# so this script is for updating goodall afterwards. It does exactly:
 #
 #   1. install goodall into /usr/local/goodall, owned by root, so that the
 #      eval account (and an agent working in it) cannot change what records it;

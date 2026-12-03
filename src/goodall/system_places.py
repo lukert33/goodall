@@ -24,8 +24,8 @@ Decisions a reader would otherwise reverse-engineer:
   check and to remove. The first-run script, the menu bar icon's
   LaunchAgent and the Claude Code hooks all name its full path, but a
   person typing `goodall annotate` in Terminal needs it on their PATH too:
-  see the next point. Goodall cannot install itself there; an
-  administrator runs the command in docs/administrator-install.md.
+  see the next point. The administrator install puts it there when it is
+  missing (goodall.every_account_install).
 - The folder holding goodall's command is put on every account's PATH by a
   one-line file in `/etc/paths.d` (`paths_entry_file`). macOS's
   `path_helper` reads every file in that folder for each login shell, so a

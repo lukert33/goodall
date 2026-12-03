@@ -24,7 +24,7 @@ from pathlib import Path
 
 import pytest
 
-from goodall import cli, exit_codes, menu_bar_icon, system_places
+from goodall import cli, every_account_install, exit_codes, menu_bar_icon, system_places
 from goodall.fake_runner import FakeRunner, ScriptedAnswer
 from goodall.runner import Command, CommandOutcome, OutputMode
 from goodall.terminal import Terminal
@@ -35,6 +35,9 @@ ADMINISTRATOR_ACCOUNT_NAME = "goodall-administrator"
 SUDO = "/usr/bin/sudo"
 SYSADMINCTL = "/usr/sbin/sysadminctl"
 INSTALL = "/usr/bin/install"
+ENV = "/usr/bin/env"
+REMOVE = "/bin/rm"
+COPY = "/bin/cp"
 ACCOUNT_LIST_COMMAND = ["/usr/bin/dscl", ".", "-list", "/Users"]
 GROUPS_COMMAND = ["/usr/bin/id", "-Gn"]
 
@@ -138,6 +141,8 @@ class Mac:
     accounts: str = OTHER_ACCOUNTS
     groups: str = "staff everyone admin"
     failing_program: str | None = None
+    # False for a pretend uv that finishes without an error and installs nothing.
+    uv_leaves_goodall: bool = True
     screen: io.StringIO = field(default_factory=io.StringIO)
     # What the screen said when the first privileged command ran.
     screen_before_first_privileged_command: str | None = None
@@ -170,6 +175,17 @@ class Mac:
             source, destination = Path(arguments[-2]), Path(arguments[-1])
             shutil.copyfile(source, destination)
             destination.chmod(int(arguments[arguments.index("-m") + 1], 8))
+            return ScriptedAnswer(CommandOutcome.COMPLETED, exit_code=0)
+        if arguments[0] == ENV and "tool" in arguments:
+            # uv installing goodall for every account: what matters to goodall is its command, owned by root.
+            if self.uv_leaves_goodall:
+                install_goodall_for_every_account()
+            return ScriptedAnswer(CommandOutcome.COMPLETED, exit_code=0)
+        if arguments[0] == REMOVE:
+            shutil.rmtree(arguments[-1], ignore_errors=True)
+            return ScriptedAnswer(CommandOutcome.COMPLETED, exit_code=0)
+        if arguments[0] == COPY:
+            shutil.copytree(arguments[-2], arguments[-1])
             return ScriptedAnswer(CommandOutcome.COMPLETED, exit_code=0)
         raise AssertionError(f"The test's pretend sudo does not know {command.as_typed}")
 
@@ -420,18 +436,6 @@ def test_a_standard_account_is_told_to_run_the_install_from_an_administrator_acc
     assert "administrator account" in run.screen
 
 
-def test_goodall_not_installed_for_every_account_is_refused_with_where_to_install_it(tmp_path: Path) -> None:
-    install_menu_bar_icon()
-    answers_file = write_answers(tmp_path)
-
-    run = run_goodall(["onboard", "--answers", str(answers_file)])
-
-    assert run.exit_code == exit_codes.ERROR
-    assert run.privileged_commands == []
-    assert str(system_places.installed_goodall()) in run.screen
-    assert "docs/administrator-install.md" in run.screen
-
-
 def test_goodall_installed_where_others_can_change_it_is_refused(tmp_path: Path, ready_mac: Mac) -> None:
     system_places.installed_goodall().chmod(0o777)
     answers_file = write_answers(tmp_path)
@@ -441,17 +445,6 @@ def test_goodall_installed_where_others_can_change_it_is_refused(tmp_path: Path,
     assert run.exit_code == exit_codes.ERROR
     assert run.privileged_commands == []
     assert "can be changed" in run.screen
-
-
-def test_a_mac_without_the_menu_bar_icon_is_refused_because_it_is_the_recording_indicator(tmp_path: Path) -> None:
-    install_goodall_for_every_account()
-    answers_file = write_answers(tmp_path)
-
-    run = run_goodall(["onboard", "--answers", str(answers_file)])
-
-    assert run.exit_code == exit_codes.ERROR
-    assert run.privileged_commands == []
-    assert str(menu_bar_icon.APPLICATIONS_FOLDER / "goodall.app") in run.screen
 
 
 def test_a_privileged_command_that_fails_stops_the_install_and_says_how_to_go_on(
@@ -528,11 +521,18 @@ def test_the_install_as_json_lists_each_change_with_its_command(tmp_path: Path, 
     ids = []
     for change in document["changes"]:
         ids.append(change["id"])
-        assert change["action"] == "create"
         assert change["done"] is False
-        assert change["commands"] != []
+        if change["id"] in ["goodall_for_every_account", "menu_bar_icon_application"]:
+            # Already installed on this Mac, so there is nothing to run for them.
+            assert change["action"] == "unchanged"
+            assert change["commands"] == []
+        else:
+            assert change["action"] == "create"
+            assert change["commands"] != []
     # The account comes last, so a failed creation can be run again (goodall.administrator_install).
     assert ids == [
+        "goodall_for_every_account",
+        "menu_bar_icon_application",
         "staging_folder",
         "staged_answers",
         "first_run_script",
@@ -686,10 +686,11 @@ def test_an_activitywatch_already_in_applications_is_left_alone(
     assert run.exit_code == exit_codes.SUCCESS, run.screen
     assert brew_commands(run.runner) == []
     document = json.loads(run.output)
-    first_change = document["changes"][0]
-    assert first_change["id"] == "activitywatch_application"
-    assert first_change["action"] == "unchanged"
-    assert first_change["commands"] == []
+    # After goodall and the menu bar icon, which this Mac also has already.
+    activitywatch_change = document["changes"][2]
+    assert activitywatch_change["id"] == "activitywatch_application"
+    assert activitywatch_change["action"] == "unchanged"
+    assert activitywatch_change["commands"] == []
     assert document["warnings"] == []
 
 
@@ -813,3 +814,342 @@ def test_running_again_after_homebrew_installed_it_runs_homebrew_no_second_time(
     assert again.exit_code == exit_codes.SUCCESS, again.screen
     assert brew_commands(again.runner) == []
     assert again.privileged_commands == []
+
+
+# Installing goodall for every account (goodall-ayy.22). A person following
+# the README has only a goodall of their own, from `uv tool install`, and the
+# clone it came from. The administrator install then starts by installing
+# goodall where every account can run it and by building the menu bar icon
+# and copying it to the Applications folder, shown in the plan with every
+# other command. The pretend uv and the pretend build script do to the
+# isolated folders what the real ones do to the Mac; nothing is downloaded
+# or compiled.
+
+UV_VERSION_NEW_ENOUGH = "uv 0.13.4 (abc123 2026-01-01)\n"
+COMMAND_LINE_TOOLS_COMMAND = ["/usr/bin/xcode-select", "-p"]
+
+
+def make_clone(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A made-up clone of goodall, which goodall is told it was installed from."""
+    clone = tmp_path / "goodall-clone"
+    (clone / "menu-bar-icon").mkdir(parents=True)
+    (clone / "pyproject.toml").write_text('[project]\nname = "goodall"\n')
+    (clone / "menu-bar-icon" / "build.sh").write_text("#!/bin/bash\n")
+    monkeypatch.setattr(every_account_install, "folder_goodall_was_installed_from", lambda: clone)
+    return clone
+
+
+@dataclass
+class MacWithOnlyAClone(Mac):
+    """A pretend Mac as the README leaves it: uv, Apple's Command Line Tools, and a clone of goodall."""
+
+    clone: Path = Path()
+    uv_installed: bool = True
+    uv_version: str = UV_VERSION_NEW_ENOUGH
+    command_line_tools_installed: bool = True
+    build_exit_code: int = 0
+
+    def runner(self) -> FakeRunner:
+        runner = super().runner()
+        if self.uv_installed:
+            runner.installed_programs.append("uv")
+            runner.answer([str(self.uv_program()), "--version"], standard_output=self.uv_version)
+        if self.command_line_tools_installed:
+            runner.answer(COMMAND_LINE_TOOLS_COMMAND, standard_output="/Library/Developer/CommandLineTools\n")
+        else:
+            runner.answer(COMMAND_LINE_TOOLS_COMMAND, exit_code=2)
+        runner.answer_with(str(self.build_script()), self.pretend_build)
+        return runner
+
+    def uv_program(self) -> Path:
+        found = FakeRunner(installed_programs=["uv"]).find_program("uv")
+        assert found is not None
+        return found
+
+    def build_script(self) -> Path:
+        return self.clone / "menu-bar-icon" / "build.sh"
+
+    def pretend_build(self, command: Command) -> ScriptedAnswer:
+        """Put a made-up goodall.app in the folder the build script is told to build into."""
+        if self.build_exit_code == 0:
+            program = Path(command.arguments[1]) / "goodall.app" / "Contents" / "MacOS" / "goodall-menu-bar-icon"
+            program.parent.mkdir(parents=True, exist_ok=True)
+            program.write_text("")
+        return ScriptedAnswer(CommandOutcome.COMPLETED, exit_code=self.build_exit_code)
+
+
+@pytest.fixture
+def mac_with_only_a_clone(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> MacWithOnlyAClone:
+    return MacWithOnlyAClone(clone=make_clone(tmp_path, monkeypatch))
+
+
+def commands_that_ran(run: GoodallRun, program: str) -> list[Command]:
+    """Every command, with sudo or without, whose program is `program`."""
+    found = []
+    for command in run.runner.calls:
+        arguments = command.arguments
+        if arguments[0] == SUDO:
+            arguments = arguments[1:]
+        if arguments[0] == program:
+            found.append(command)
+    return found
+
+
+def test_from_a_goodall_of_ones_own_the_install_installs_goodall_for_every_account_first(
+    tmp_path: Path, mac_with_only_a_clone: MacWithOnlyAClone
+) -> None:
+    answers_file = write_answers(tmp_path)
+
+    run = run_goodall(["onboard", "--answers", str(answers_file)], mac_with_only_a_clone)
+
+    assert run.exit_code == exit_codes.SUCCESS, run.screen
+    install_folder = system_places.GOODALL_INSTALL_FOLDER
+    assert run.privileged_commands[0].arguments == [
+        SUDO,
+        ENV,
+        f"UV_TOOL_DIR={install_folder / 'tools'}",
+        f"UV_TOOL_BIN_DIR={install_folder / 'bin'}",
+        f"UV_PYTHON_INSTALL_DIR={install_folder / 'python'}",
+        str(mac_with_only_a_clone.uv_program()),
+        "tool",
+        "install",
+        "--managed-python",
+        "--reinstall",
+        str(mac_with_only_a_clone.clone),
+    ]
+    assert system_places.installed_goodall().is_file()
+    # Then the rest of the install, as on a Mac where goodall was already there.
+    for staged_file in staged_files():
+        assert staged_file.is_file(), staged_file
+    assert (system_places.USERS_FOLDER / EVAL_ACCOUNT_NAME).is_dir()
+
+
+def test_the_menu_bar_icon_is_built_as_this_account_and_copied_to_applications_with_sudo(
+    tmp_path: Path, mac_with_only_a_clone: MacWithOnlyAClone
+) -> None:
+    answers_file = write_answers(tmp_path)
+
+    run = run_goodall(["onboard", "--answers", str(answers_file)], mac_with_only_a_clone)
+
+    assert run.exit_code == exit_codes.SUCCESS, run.screen
+    clone = mac_with_only_a_clone.clone
+    build_folder = clone / "menu-bar-icon" / "build"
+    application = menu_bar_icon.APPLICATIONS_FOLDER / "goodall.app"
+    # Run without sudo: nothing compiled is ever made by root inside the clone. (With sudo, the program
+    # run would be sudo, which the pretend sudo refuses for a build script.)
+    builds = commands_that_ran(run, str(mac_with_only_a_clone.build_script()))
+    assert [build.arguments for build in builds] == [[str(clone / "menu-bar-icon" / "build.sh"), str(build_folder)]]
+    assert builds[0].output == OutputMode.HAND_OVER
+    assert [copy.arguments for copy in commands_that_ran(run, COPY)] == [
+        [SUDO, COPY, "-R", str(build_folder / "goodall.app"), str(application)]
+    ]
+    assert menu_bar_icon.installed_helper() == application
+
+
+def test_the_commands_that_install_goodall_are_shown_before_the_first_runs_and_the_plan_runs_none(
+    tmp_path: Path, mac_with_only_a_clone: MacWithOnlyAClone
+) -> None:
+    answers_file = write_answers(tmp_path)
+
+    planned = run_goodall(["onboard", "--answers", str(answers_file), "--plan"], mac_with_only_a_clone)
+
+    assert planned.exit_code == exit_codes.SUCCESS, planned.screen
+    assert planned.privileged_commands == []
+    assert commands_that_ran(planned, str(mac_with_only_a_clone.build_script())) == []
+    assert not system_places.installed_goodall().exists()
+    assert "tool install --managed-python --reinstall" in planned.screen
+    assert "menu-bar-icon/build.sh" in planned.screen
+
+    applied = run_goodall(["onboard", "--answers", str(answers_file)], mac_with_only_a_clone)
+
+    shown_first = mac_with_only_a_clone.screen_before_first_privileged_command
+    assert shown_first is not None
+    shown_first = " ".join(shown_first.split())
+    assert "tool install --managed-python --reinstall" in shown_first
+    assert "menu-bar-icon/build.sh" in shown_first
+    assert applied.exit_code == exit_codes.SUCCESS, applied.screen
+
+
+def test_the_plan_says_that_installing_goodall_uses_the_network(
+    tmp_path: Path, mac_with_only_a_clone: MacWithOnlyAClone
+) -> None:
+    answers_file = write_answers(tmp_path)
+
+    run = run_goodall(["onboard", "--answers", str(answers_file), "--plan"], mac_with_only_a_clone)
+
+    assert "uv downloads" in run.screen
+
+
+def test_a_goodall_already_installed_for_every_account_is_left_alone_and_only_the_icon_is_installed(
+    tmp_path: Path, mac_with_only_a_clone: MacWithOnlyAClone
+) -> None:
+    install_goodall_for_every_account()
+    answers_file = write_answers(tmp_path)
+
+    run = run_goodall(["onboard", "--answers", str(answers_file)], mac_with_only_a_clone)
+
+    assert run.exit_code == exit_codes.SUCCESS, run.screen
+    assert commands_that_ran(run, ENV) == []
+    assert len(commands_that_ran(run, COPY)) == 1
+
+
+def test_running_again_after_goodall_was_installed_installs_it_no_second_time(
+    tmp_path: Path, mac_with_only_a_clone: MacWithOnlyAClone
+) -> None:
+    answers_file = write_answers(tmp_path)
+    first_run = run_goodall(["onboard", "--answers", str(answers_file)], mac_with_only_a_clone)
+    assert first_run.exit_code == exit_codes.SUCCESS, first_run.screen
+
+    second_run = run_goodall(["onboard", "--answers", str(answers_file)], mac_with_only_a_clone)
+
+    assert second_run.exit_code == exit_codes.SUCCESS, second_run.screen
+    assert second_run.privileged_commands == []
+    assert commands_that_ran(second_run, str(mac_with_only_a_clone.build_script())) == []
+    assert "Nothing to change" in second_run.screen
+
+
+def test_a_goodall_that_cannot_tell_where_it_was_installed_from_is_refused_with_the_install_commands(
+    tmp_path: Path,
+) -> None:
+    # No clone: tests/conftest.py has goodall find none.
+    answers_file = write_answers(tmp_path)
+
+    run = run_goodall(["onboard", "--answers", str(answers_file), "--json"])
+
+    assert run.exit_code == exit_codes.ERROR
+    assert run.privileged_commands == []
+    document = json.loads(run.output)
+    assert document["outcome"] == "rejected"
+    assert [failure["kind"] for failure in document["failures"]] == ["goodall_clone_not_found"]
+    assert "uv tool install --reinstall ./goodall" in document["failures"][0]["what_to_do_next"]
+
+
+def test_a_mac_without_the_menu_bar_icon_and_without_a_clone_is_refused_because_it_is_the_recording_indicator(
+    tmp_path: Path,
+) -> None:
+    install_goodall_for_every_account()
+    answers_file = write_answers(tmp_path)
+
+    run = run_goodall(["onboard", "--answers", str(answers_file)])
+
+    assert run.exit_code == exit_codes.ERROR
+    assert run.privileged_commands == []
+    assert str(menu_bar_icon.APPLICATIONS_FOLDER / "goodall.app") in run.screen
+
+
+def test_without_uv_the_install_is_refused_before_anything_runs(
+    tmp_path: Path, mac_with_only_a_clone: MacWithOnlyAClone
+) -> None:
+    mac_with_only_a_clone.uv_installed = False
+    answers_file = write_answers(tmp_path)
+
+    run = run_goodall(["onboard", "--answers", str(answers_file), "--json"], mac_with_only_a_clone)
+
+    assert run.exit_code == exit_codes.ERROR
+    assert run.privileged_commands == []
+    assert [failure["kind"] for failure in json.loads(run.output)["failures"]] == ["uv_not_found"]
+
+
+def test_a_uv_older_than_goodall_needs_is_refused_naming_both_versions(
+    tmp_path: Path, mac_with_only_a_clone: MacWithOnlyAClone
+) -> None:
+    mac_with_only_a_clone.uv_version = "uv 0.9.30 (abc123 2025-01-01)\n"
+    answers_file = write_answers(tmp_path)
+
+    run = run_goodall(["onboard", "--answers", str(answers_file)], mac_with_only_a_clone)
+
+    assert run.exit_code == exit_codes.ERROR
+    assert run.privileged_commands == []
+    assert "0.9.30" in run.screen
+    assert "0.13.4" in run.screen
+
+
+def test_a_newer_uv_is_compared_part_by_part_as_numbers(
+    tmp_path: Path, mac_with_only_a_clone: MacWithOnlyAClone
+) -> None:
+    # As text, "0.100.0" sorts before "0.13.4".
+    mac_with_only_a_clone.uv_version = "uv 0.100.0\n"
+    answers_file = write_answers(tmp_path)
+
+    run = run_goodall(["onboard", "--answers", str(answers_file), "--plan"], mac_with_only_a_clone)
+
+    assert run.exit_code == exit_codes.SUCCESS, run.screen
+
+
+def test_without_apples_command_line_tools_the_install_is_refused_with_the_command_that_installs_them(
+    tmp_path: Path, mac_with_only_a_clone: MacWithOnlyAClone
+) -> None:
+    mac_with_only_a_clone.command_line_tools_installed = False
+    answers_file = write_answers(tmp_path)
+
+    run = run_goodall(["onboard", "--answers", str(answers_file)], mac_with_only_a_clone)
+
+    assert run.exit_code == exit_codes.ERROR
+    assert run.privileged_commands == []
+    assert "xcode-select --install" in run.screen
+
+
+def test_a_uv_that_fails_stops_the_install_before_anything_is_staged(
+    tmp_path: Path, mac_with_only_a_clone: MacWithOnlyAClone
+) -> None:
+    mac_with_only_a_clone.failing_program = ENV
+    answers_file = write_answers(tmp_path)
+
+    run = run_goodall(["onboard", "--answers", str(answers_file)], mac_with_only_a_clone)
+
+    assert run.exit_code == exit_codes.ERROR
+    assert len(run.privileged_commands) == 1
+    for staged_file in staged_files():
+        assert not staged_file.exists(), staged_file
+    assert not (system_places.USERS_FOLDER / EVAL_ACCOUNT_NAME).exists()
+    assert "run the same goodall onboard command again" in run.screen
+
+
+def test_a_uv_that_succeeds_and_leaves_no_goodall_stops_the_install(
+    tmp_path: Path, mac_with_only_a_clone: MacWithOnlyAClone
+) -> None:
+    mac_with_only_a_clone.uv_leaves_goodall = False
+    answers_file = write_answers(tmp_path)
+
+    run = run_goodall(["onboard", "--answers", str(answers_file), "--json"], mac_with_only_a_clone)
+
+    assert run.exit_code == exit_codes.ERROR
+    document = json.loads(run.output)
+    assert document["outcome"] == "stopped"
+    assert [failure["kind"] for failure in document["failures"]] == ["goodall_install_left_nothing"]
+    assert not (system_places.USERS_FOLDER / EVAL_ACCOUNT_NAME).exists()
+
+
+def test_a_build_that_fails_stops_the_install_with_goodall_installed_and_no_account(
+    tmp_path: Path, mac_with_only_a_clone: MacWithOnlyAClone
+) -> None:
+    mac_with_only_a_clone.build_exit_code = 1
+    answers_file = write_answers(tmp_path)
+
+    run = run_goodall(["onboard", "--answers", str(answers_file)], mac_with_only_a_clone)
+
+    assert run.exit_code == exit_codes.ERROR
+    assert system_places.installed_goodall().is_file()
+    assert menu_bar_icon.installed_helper() is None
+    assert not (system_places.USERS_FOLDER / EVAL_ACCOUNT_NAME).exists()
+    assert "Stopped after 1 changes" in run.screen
+
+
+def test_goodall_reads_the_clone_from_the_record_uv_leaves_of_where_it_was_installed_from(tmp_path: Path) -> None:
+    clone = tmp_path / "a clone"
+    (clone / "menu-bar-icon").mkdir(parents=True)
+    (clone / "pyproject.toml").write_text("")
+    (clone / "menu-bar-icon" / "build.sh").write_text("")
+    record = json.dumps({"url": clone.as_uri(), "dir_info": {}})
+
+    assert every_account_install.clone_named_by(record) == clone
+
+
+def test_a_record_that_names_no_clone_of_goodall_gives_none(tmp_path: Path) -> None:
+    empty_folder = tmp_path / "not-a-clone"
+    empty_folder.mkdir()
+
+    assert every_account_install.clone_named_by(None) is None
+    assert every_account_install.clone_named_by("not json") is None
+    assert every_account_install.clone_named_by(json.dumps({"url": "https://example.org/goodall.whl"})) is None
+    assert every_account_install.clone_named_by(json.dumps({"url": empty_folder.as_uri()})) is None

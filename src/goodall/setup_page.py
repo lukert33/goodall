@@ -77,7 +77,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
-from goodall import administrator_install, exit_codes, pages, system_places
+from goodall import administrator_install, every_account_install, exit_codes, pages, system_places
 from goodall.administrator_install import InstallReport
 from goodall.answers_file import FORMAT_DOCUMENT, NEW_EVAL, read_answers_file
 from goodall.claude_code_checks import (
@@ -262,6 +262,8 @@ def page_document(starting: StartingAnswers, one_time_code: str, page_title: str
             "claude_settings": as_written_for_people(claude_user_settings_file()),
             # Where the administrator install puts things, for answers that
             # create the eval account (goodall.administrator_install).
+            "goodall_install_folder": str(system_places.GOODALL_INSTALL_FOLDER),
+            "menu_bar_icon_application": str(every_account_install.installed_application()),
             "staging_folder": str(system_places.STAGING_FOLDER),
             "launch_agents_folder": str(system_places.LAUNCH_AGENTS_FOLDER),
             "users_folder": str(system_places.USERS_FOLDER),
