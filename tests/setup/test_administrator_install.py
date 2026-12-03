@@ -149,6 +149,8 @@ class Mac:
     screen: io.StringIO = field(default_factory=io.StringIO)
     # What the screen said when the first privileged command ran.
     screen_before_first_privileged_command: str | None = None
+    # What the screen said when each privileged command ran, in order, beside the program it ran.
+    screens_at_privileged_commands: list[tuple[str, str]] = field(default_factory=list)
 
     def runner(self) -> FakeRunner:
         runner = FakeRunner()
@@ -162,6 +164,7 @@ class Mac:
         if self.screen_before_first_privileged_command is None:
             self.screen_before_first_privileged_command = self.screen.getvalue()
         arguments = command.arguments[1:]
+        self.screens_at_privileged_commands.append((arguments[0], " ".join(self.screen.getvalue().split())))
         if arguments[0] == self.failing_program:
             return ScriptedAnswer(CommandOutcome.COMPLETED, exit_code=1)
         if arguments[0] == SYSADMINCTL:
@@ -1156,3 +1159,48 @@ def test_a_record_that_names_no_clone_of_goodall_gives_none(tmp_path: Path) -> N
     assert every_account_install.clone_named_by("not json") is None
     assert every_account_install.clone_named_by(json.dumps({"url": "https://example.org/goodall.whl"})) is None
     assert every_account_install.clone_named_by(json.dumps({"url": empty_folder.as_uri()})) is None
+
+
+def test_before_the_first_command_the_screen_says_nothing_has_changed_yet_and_how_to_stop(
+    tmp_path: Path, ready_mac: Mac
+) -> None:
+    answers_file = write_answers(tmp_path)
+
+    run = run_goodall(["onboard", "--answers", str(answers_file)], ready_mac)
+
+    assert run.exit_code == exit_codes.SUCCESS, run.screen
+    assert ready_mac.screen_before_first_privileged_command is not None
+    before = " ".join(ready_mac.screen_before_first_privileged_command.split())
+    assert "Nothing has changed yet" in before
+    assert "Control-C" in before
+    assert "goodall never sees" in before
+
+
+def test_each_change_is_named_on_the_screen_as_a_numbered_step_before_its_command_runs(
+    tmp_path: Path, ready_mac: Mac
+) -> None:
+    answers_file = write_answers(tmp_path)
+
+    run = run_goodall(["onboard", "--answers", str(answers_file)], ready_mac)
+
+    assert run.exit_code == exit_codes.SUCCESS, run.screen
+    program, screen_then = ready_mac.screens_at_privileged_commands[0]
+    assert program == INSTALL
+    assert screen_then.endswith("Step 1 of 7: Staging folder.")
+    program, screen_then = ready_mac.screens_at_privileged_commands[-1]
+    assert program == SYSADMINCTL
+    assert "Step 7 of 7: Eval account goodall-eval." in screen_then
+    # The last thing on the screen when sysadminctl starts asking says whose passwords it asks for.
+    last_words = screen_then.split("Step 7 of 7:")[1]
+    assert "password" in last_words
+    assert EVAL_ACCOUNT_NAME in last_words
+
+
+def test_json_output_has_no_step_lines(tmp_path: Path, ready_mac: Mac) -> None:
+    answers_file = write_answers(tmp_path)
+
+    run = run_goodall(["onboard", "--answers", str(answers_file), "--json"], ready_mac)
+
+    assert run.exit_code == exit_codes.SUCCESS, run.screen
+    assert json.loads(run.output)["outcome"] == "applied"
+    assert "Step 1 of" not in run.screen

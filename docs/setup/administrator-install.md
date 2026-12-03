@@ -142,6 +142,16 @@ afterwards:
 /usr/bin/sudo /usr/sbin/sysadminctl -addUser goodall-eval -password - -adminUser goodall-administrator -adminPassword -
 ```
 
+After the plan and before the first command, goodall says that nothing has
+changed yet, that the `Password:` prompt about to appear is macOS asking
+(`sudo` itself prints only that one word), and that Control-C there stops
+with nothing changed. The terminal never asks a question (invariant 9), so
+that prompt is where you agree to the plan. Each change is then named as a
+numbered step, `Step 3 of 7: First-run script.`, before its commands run,
+so whatever a command prints or asks has a heading. The last step says
+which two passwords macOS asks for, and to choose one for the new account
+that you use nowhere else and keep in your password manager.
+
 | What | Where | Owner | Permissions |
 |---|---|---|---|
 | Staging folder | `/Library/Application Support/goodall` | root:wheel | `0755` |

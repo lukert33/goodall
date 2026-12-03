@@ -95,6 +95,7 @@ UNCHANGED = "unchanged"
 ACTIVITYWATCH_CHANGE_ID = "activitywatch_application"
 GOODALL_CHANGE_ID = "goodall_for_every_account"
 MENU_BAR_ICON_CHANGE_ID = "menu_bar_icon_application"
+EVAL_ACCOUNT_CHANGE_ID = "eval_account"
 
 # Where a person reads about the install, and how to put goodall in place.
 INSTALL_DOCUMENT = "docs/setup/administrator-install.md in goodall's documentation"
@@ -238,7 +239,11 @@ def administrator_install_report(
             show_report(terminal, report, account_name, as_json)
             return report
         done_ids: list[str] = []
-        for change in changes_to_make:
+        if not as_json:
+            show_before_first_command(terminal)
+        for step_number, change in enumerate(changes_to_make, start=1):
+            if not as_json:
+                show_step(terminal, step_number, len(changes_to_make), change, account_name)
             stopped_by = run_change(runner, change)
             if stopped_by is not None:
                 report = InstallReport(answers.answers_file, False, "stopped", changes, done_ids, [stopped_by])
@@ -567,7 +572,7 @@ def plan_eval_account(account_name: str, account_exists: bool) -> PrivilegedChan
     """The eval account, created as a standard account by `sysadminctl`, which asks for each password itself."""
     home_folder = system_places.USERS_FOLDER / account_name
     if account_exists:
-        return PrivilegedChange("eval_account", f"Eval account {account_name}", home_folder, UNCHANGED)
+        return PrivilegedChange(EVAL_ACCOUNT_CHANGE_ID, f"Eval account {account_name}", home_folder, UNCHANGED)
     command = privileged(
         [
             SYSADMINCTL,
@@ -585,7 +590,9 @@ def plan_eval_account(account_name: str, account_exists: bool) -> PrivilegedChan
         "a standard account, not an administrator",
         "sysadminctl asks you for this account's password, then for the new account's password",
     ]
-    return PrivilegedChange("eval_account", f"Eval account {account_name}", home_folder, CREATE, details, [command])
+    return PrivilegedChange(
+        EVAL_ACCOUNT_CHANGE_ID, f"Eval account {account_name}", home_folder, CREATE, details, [command]
+    )
 
 
 def privileged(arguments: list[str]) -> Command:
@@ -650,6 +657,36 @@ def show_plan(terminal: Terminal, answers: Answers, changes: list[PrivilegedChan
             "the packages goodall needs, and Homebrew downloads ActivityWatch."
         )
         terminal.show_commands(tuple(commands), label_word="Runs")
+
+
+def show_before_first_command(terminal: Terminal) -> None:
+    """The last words before anything changes: what the password prompt below is, and how to stop instead.
+
+    The terminal never asks a question (invariant 9), so the password
+    prompt is where a person agrees to the plan above. `sudo` prints only
+    "Password:", which says neither who is asking nor that stopping is
+    still free, so goodall says both first.
+    """
+    terminal.show_paragraph(
+        "Nothing has changed yet. Goodall starts on these commands now. When the word Password: appears below, "
+        "it is macOS asking for your administrator password, to allow the commands above; goodall never sees "
+        "what you type, and nothing shows as you type it. To stop here instead, press Control-C: nothing will "
+        "have changed."
+    )
+
+
+def show_step(
+    terminal: Terminal, step_number: int, step_count: int, change: PrivilegedChange, account_name: str
+) -> None:
+    """Name the change whose commands run next, so whatever those commands print or ask has a heading."""
+    words = f"Step {step_number} of {step_count}: {change.what}."
+    if change.id == EVAL_ACCOUNT_CHANGE_ID:
+        words += (
+            f" macOS asks for passwords next: yours, as this Mac's administrator, and the one you choose now for "
+            f"{account_name}, which you will sign in to that account with. Choose one you use nowhere else and "
+            "keep it in your password manager; goodall never sees it and cannot recover it."
+        )
+    terminal.show_paragraph(words)
 
 
 def show_report(terminal: Terminal, report: InstallReport, account_name: str, as_json: bool) -> None:
