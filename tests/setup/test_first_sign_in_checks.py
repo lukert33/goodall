@@ -22,6 +22,7 @@ import pytest
 from goodall.command_line import cli
 from goodall.core import exit_codes
 from goodall.core.fake_runner import FakeRunner
+from goodall.core.local_settings import find_local_settings_location
 from goodall.core.terminal import Terminal
 from goodall.setup import system_places
 
@@ -241,3 +242,76 @@ def test_doctor_changes_nothing_in_the_first_sign_in_setup() -> None:
         for path in folder.iterdir():
             after[path] = (path.stat().st_mode, path.read_bytes())
     assert after == before
+
+
+# In the administrator account, after the administrator install (walk-through of 2026-12-03): nothing is
+# set up in that account, on purpose, so the checks of an eval account's own setup have nothing to check.
+
+
+def doctor_document_and_screen(arguments: list[str]) -> tuple[int, str]:
+    standard_output = io.StringIO()
+    terminal = Terminal(standard_output, io.StringIO())
+    runner = FakeRunner()
+    runner.answer(["/usr/bin/id", "-Gn"], standard_output="staff admin\n")
+    exit_code = cli.main(["doctor", *arguments], terminal=terminal, runner=runner)
+    return exit_code, standard_output.getvalue()
+
+
+def test_in_the_account_that_ran_the_administrator_install_doctor_checks_only_what_the_install_left(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(system_places, "current_account_name", lambda: "goodall-administrator")
+    stage_first_sign_in_setup()
+
+    exit_code, output = doctor_document_and_screen(["--json"])
+
+    document = json.loads(output)
+    assert exit_code == exit_codes.SUCCESS, output
+    assert [check["id"] for check in document["checks"]] == CHECK_IDS
+    assert document["summary"]["failed"] == 0
+    assert document["eval_account_checked_elsewhere"] == "goodall-eval"
+
+
+def test_there_the_report_says_which_account_is_the_eval_account_and_where_to_check_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(system_places, "current_account_name", lambda: "goodall-administrator")
+    stage_first_sign_in_setup()
+
+    exit_code, output = doctor_document_and_screen([])
+
+    screen = " ".join(output.split())
+    assert exit_code == exit_codes.SUCCESS, output
+    assert "This is not the eval account: goodall-eval is" in screen
+    assert "sign in to goodall-eval and run goodall doctor there" in screen
+    assert "Local settings are found" not in screen
+    assert "4 passed" in screen
+
+
+def test_in_the_eval_account_itself_doctor_still_runs_every_check(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(system_places, "current_account_name", lambda: "goodall-eval")
+    stage_first_sign_in_setup()
+
+    exit_code, output = doctor_document_and_screen(["--json"])
+
+    document = json.loads(output)
+    assert exit_code == exit_codes.ERROR
+    assert "settings.local_settings_found" in [check["id"] for check in document["checks"]]
+    assert "eval_account_checked_elsewhere" not in document
+
+
+def test_another_account_with_goodall_settings_of_its_own_still_runs_every_check(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Try it out in the administrator's own account, beside an eval account: its own setup is checked.
+    monkeypatch.setattr(system_places, "current_account_name", lambda: "goodall-administrator")
+    stage_first_sign_in_setup()
+    settings_file = find_local_settings_location().settings_file
+    settings_file.parent.mkdir(parents=True, exist_ok=True)
+    settings_file.write_text("schema_version = 1\n")
+
+    exit_code, output = doctor_document_and_screen(["--json"])
+
+    document = json.loads(output)
+    assert len(document["checks"]) > len(CHECK_IDS)
+    assert "eval_account_checked_elsewhere" not in document

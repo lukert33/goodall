@@ -336,6 +336,15 @@ In any account, `goodall doctor` checks, and only checks, under
 - `/etc/paths.d/goodall` is owned by root, no other account can change it,
   and it holds the one line `/usr/local/goodall/bin`.
 
+**In the account that ran the administrator install**, these four are the
+whole report. Nothing of goodall's is set up there, on purpose, so the
+checks of an eval account's own setup would only fail or be skipped.
+Doctor says which account is the eval account, checks what the install put
+on the Mac, and says to sign in to the eval account and run `goodall
+doctor` there for the rest. `--json` then has
+`eval_account_checked_elsewhere`, the eval account's name. An account with
+goodall settings of its own, and the eval account itself, get every check.
+
 On a Mac with none of these files, all four pass with a note. A failure
 gives the `sudo chown` and `sudo chmod` commands to fix it from an
 administrator account, or says to run the administrator install again,
