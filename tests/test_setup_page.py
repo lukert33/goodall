@@ -188,3 +188,18 @@ def test_the_page_includes_the_portable_script_unchanged(tmp_path: Path) -> None
     page = setup_page.write_setup_page(tmp_path, starting, "0123456789abcdef")
 
     assert setup_page.portable_script_text() in page.read_text()
+
+
+def test_the_activitywatch_question_says_what_it_records_and_how_to_pause_it(tmp_path: Path) -> None:
+    starting = setup_page.starting_answers_from_this_account()
+
+    page_text = setup_page.write_setup_page(tmp_path, starting, "0123456789abcdef").read_text()
+
+    # What it records, and what it does not, in the words a person choosing it needs.
+    assert "the title and web address of whatever window is in front" in page_text
+    assert "Private browser windows are recorded like any other" in page_text
+    assert "Any other account on this Mac can read what ActivityWatch holds" in page_text
+    # The way to stop it for a while is goodall's own menu (goodall-ayy.23).
+    assert "Pause or Quit goodall in the menu bar does the same to ActivityWatch" in page_text
+    # Nothing here sends a person to the internal checklist.
+    assert "setup-by-hand.md" not in page_text
