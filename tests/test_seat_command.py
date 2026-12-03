@@ -23,6 +23,7 @@ import pytest
 REPOSITORY_ROOT = Path(__file__).resolve().parent.parent
 SEAT_COMMAND = REPOSITORY_ROOT / "tools" / "seat.py"
 FAKE_BD = Path(__file__).resolve().parent / "fake_bd.py"
+SYSTEM_PYTHON = Path("/usr/bin/python3")
 
 
 class Workspace:
@@ -501,6 +502,30 @@ def test_a_session_that_already_holds_a_seat_gets_it_back(workspace: Workspace) 
 
     assert result.returncode == 0, result.stderr
     assert "# The analysis seat" in result.stdout
+
+
+# --- The Python it runs under -----------------------------------------------------
+
+
+@pytest.mark.skipif(not SYSTEM_PYTHON.exists(), reason="this machine has no /usr/bin/python3")
+def test_the_seat_command_runs_under_the_macs_own_python(workspace: Workspace) -> None:
+    """A hook runs `python3` as it finds it, and on a Mac that can be Python 3.9.
+
+    The command once imported a name that only newer Pythons have, and every
+    session start failed where the old one came first on PATH.
+    """
+    result = subprocess.run(
+        [str(SYSTEM_PYTHON), str(SEAT_COMMAND), "session-start", "--session", "session-one", "--seat", "capture"],
+        capture_output=True,
+        text=True,
+        cwd=workspace.worktree,
+        env=workspace.environment(),
+        timeout=60,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert "# The capture seat" in result.stdout
 
 
 # --- When Beads cannot answer ---------------------------------------------------

@@ -13,7 +13,7 @@ seats themselves, the hooks and checks that guard the repository,
 dependencies, and the health of the Beads database (not the issues of
 other seats).
 
-- **Directories**: `.claude/`, `.github/`, `tools/`, `docs/adr/`,
+- **Directories**: `.beads/`, `.claude/`, `.github/`, `tools/`, `docs/adr/`,
   `docs/agents/`, `docs/seats/`.
 - **Epics today, as examples**: Foundations (goodall-yjt).
 
