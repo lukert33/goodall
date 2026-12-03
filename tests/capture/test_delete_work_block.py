@@ -960,3 +960,49 @@ def test_deleting_a_work_block_removes_its_antigravity_conversations_and_they_ar
     assert stop.exit_code == 0, stop.everything_printed
     assert files_under(eval_account.log_directory / "gemini") == []
     assert "1, because you deleted its copies with goodall delete" in stop.standard_output
+
+
+# ---------------------------------------------------------------------------
+# The Codex family (goodall.capture.codex_family)
+
+CODEX_THREAD = "019ae5b2-7c41-7d83-9f0a-3b1c2d4e5f60"
+
+
+def write_codex_thread(codex_home: Path, moments: list[datetime]) -> None:
+    """Write one Codex thread's rollout file, with a record at each of `moments`."""
+    rollout = b""
+    for moment in moments:
+        timestamp = moment.strftime("%Y-%m-%dT%H:%M:%S.000Z")
+        rollout += json.dumps({"timestamp": timestamp, "type": "event_msg", "payload": {}}).encode() + b"\n"
+    day_folder = codex_home / "sessions" / "2026" / "11" / "16"
+    write_session_file(day_folder / f"rollout-2026-11-16T09-35-00-{CODEX_THREAD}.jsonl", rollout, moments[-1])
+
+
+def test_deleting_a_work_block_removes_its_codex_threads_and_they_are_never_copied_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    eval_account = make_eval_account(tmp_path)
+    home_folder = tmp_path / "home"
+    monkeypatch.setenv("HOME", str(home_folder))
+    monkeypatch.delenv("CODEX_HOME", raising=False)
+    codex_home = home_folder / ".codex"
+    run_goodall(eval_account, monkeypatch, ["start"], MORNING_START)
+    write_codex_thread(codex_home, [MORNING_START + timedelta(minutes=5)])
+    run_goodall(eval_account, monkeypatch, ["stop"], MORNING_END)
+    [work_block_id] = work_block_ids(eval_account)
+    assert files_under(eval_account.log_directory / "codex") != []
+
+    delete = run_goodall(
+        eval_account, monkeypatch, ["delete", work_block_id, "--delete-captured-data"], AFTERNOON_START
+    )
+
+    assert delete.exit_code == 0, delete.everything_printed
+    assert files_under(eval_account.log_directory / "codex") == []
+    # The person goes on with the same thread in a later work block.
+    run_goodall(eval_account, monkeypatch, ["start"], AFTERNOON_START)
+    write_codex_thread(codex_home, [MORNING_START + timedelta(minutes=5), AFTERNOON_START + timedelta(minutes=5)])
+    stop = run_goodall(eval_account, monkeypatch, ["stop"], AFTERNOON_END)
+
+    assert stop.exit_code == 0, stop.everything_printed
+    assert files_under(eval_account.log_directory / "codex") == []
+    assert "1, because you deleted its copies with goodall delete" in stop.standard_output

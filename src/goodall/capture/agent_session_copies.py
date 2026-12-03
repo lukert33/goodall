@@ -64,7 +64,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
-from goodall.capture import antigravity_family, claude_family, work_blocks
+from goodall.capture import antigravity_family, claude_family, codex_family, work_blocks
 from goodall.capture.source_applications import AppFamily
 from goodall.capture.verbatim_copies import (
     FILE_PERMISSIONS,
@@ -80,7 +80,7 @@ from goodall.capture.verbatim_copies import (
 # Every app family goodall captures. To add one, write its module as
 # goodall.capture.claude_family is written and add its APP_FAMILY here; nothing
 # else in goodall needs to change for its agent sessions to be copied.
-APP_FAMILIES: list[AppFamily] = [claude_family.APP_FAMILY, antigravity_family.APP_FAMILY]
+APP_FAMILIES: list[AppFamily] = [claude_family.APP_FAMILY, antigravity_family.APP_FAMILY, codex_family.APP_FAMILY]
 
 # The folder, inside `transcript-sync/` in the log directory, holding one
 # note for each ended work block whose agent sessions are still to be
