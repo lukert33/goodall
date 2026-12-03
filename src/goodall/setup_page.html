@@ -196,7 +196,7 @@ function evalItemBody() {
     chipsField("new_eval.repositories", "Where the work is", "The repositories the eval's work is in, by name: host/owner/name. Every path in them counts.", "github.com/your-org/goodall-pilot-app", "new_eval.repositories");
   if (state.account_mode === "dedicated") {
     html += checkboxField("new_eval.activitywatch", "Also record which apps and windows are in front, with ActivityWatch",
-      '<a href="https://activitywatch.net/" target="_blank" rel="noopener noreferrer">ActivityWatch</a> records the title and web address of whatever window is in front, and whether you are at the keyboard, for as long as it runs in the eval account. It does not record what is on a page or your keystrokes, but titles and addresses can include what you typed, such as search words. Private browser windows are recorded like any other. Any other account on this Mac can read what ActivityWatch holds. Pause or Quit goodall in the menu bar does the same to ActivityWatch. Leave this off if you are not sure.');
+      'ActivityWatch (activitywatch.net) records the title and web address of whatever window is in front, and whether you are at the keyboard, for as long as it runs in the eval account. It does not record what is on a page or your keystrokes, but titles and addresses can include what you typed, such as search words. Private browser windows are recorded like any other. Any other account on this Mac can read what ActivityWatch holds. Pause or Quit goodall in the menu bar does the same to ActivityWatch. Leave this off if you are not sure.');
   }
   return html;
 }
