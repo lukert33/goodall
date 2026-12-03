@@ -12,11 +12,13 @@ Who calls it. Any agent, in any tool, from the repository root:
     python3 tools/seat.py roster
     python3 tools/seat.py wake <key> --session <agent session id>
     python3 tools/seat.py name <key> <name>
+    python3 tools/seat.py handoff <key> --session <id> --note-file <file>
     python3 tools/seat.py release <key>
 
-and the Claude Code hook `.claude/hooks/seat_wake.py`, which runs
-`session-start` when an agent session begins. Everything this command prints
-is written for the agent to read.
+and two Claude Code hooks: `.claude/hooks/seat_wake.py` runs `session-start`
+when an agent session begins, and `.claude/hooks/seat_session_end.py` runs
+`session-end` when one ends. Everything this command prints is written for
+the agent to read.
 
 Design decisions a reader would otherwise have to reverse-engineer:
 
@@ -33,8 +35,18 @@ Design decisions a reader would otherwise have to reverse-engineer:
   session id is used there; another tool may pass any text that stays the
   same for the length of its agent session. The id lets the same session
   wake its seat again after a compaction, and lets a second one be refused.
-- A comment that begins with "[seat]" is this command's own marker (a
-  release with no handoff note), not a handoff note.
+- A comment that begins with "[seat]" is this command's own marker, not a
+  handoff note. It records that an agent session gave up the seat and left
+  no note: it ended (`how=ended`), or the owner released the seat by hand
+  (`how=released`). The marker's first line is written for this command to
+  read back, and the sentence after it for a person.
+- A session that ended can come back: Claude Code ends a session when its
+  window closes and can resume the same one later. If the seat is still
+  free and nothing has been written since, the returning session is given
+  its seat again. A seat the owner released by hand is not given back.
+- A handoff pushes the Beads database itself. The hook that pushes after an
+  agent's `bd` commands does not see the `bd` calls this command makes, and
+  a handoff note is the only copy of where the work stands.
 - The four seats are listed here and the charters are read from
   `docs/seats/`. A test (`tests/test_seat_charters.py`) keeps the two the
   same.
@@ -47,6 +59,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -63,6 +76,10 @@ SEAT_KEYS = ["analysis", "capture", "foundations", "setup-and-surfaces"]
 COMMAND = "python3 tools/seat.py"
 
 MARKER_PREFIX = "[seat]"
+# How a seat was given up with no handoff note, as written in a marker.
+ENDED = "ended"
+RELEASED = "released"
+MARKER_SESSION = re.compile(r"session=(\S+)")
 BEADS_TIMEOUT_SECONDS = 30
 
 EXIT_ERROR = 1
@@ -228,6 +245,32 @@ def charter_summary(seat_key: str) -> str:
 # --- What the agent is told --------------------------------------------------
 
 
+def no_handoff_marker(seat: Seat, how: str) -> str:
+    """The comment that records a seat given up with no handoff note."""
+    first_line = f"{MARKER_PREFIX} no-handoff session={seat.held_session} at={now_in_utc()} how={how}"
+    if how == ENDED:
+        sentence = f"Agent session {seat.held_session} ended without a handoff note."
+    else:
+        sentence = f"The seat was released by hand. Agent session {seat.held_session} left no handoff note."
+    return f"{first_line}\n{sentence} It had held the seat since {seat.held_since}, in {seat.held_worktree}."
+
+
+def session_that_just_ended(comments: list[str]) -> str:
+    """The agent session whose ending is the last thing on a seat's record, or "".
+
+    "" when the latest comment is a handoff note, or a release by hand, or
+    there is no comment at all.
+    """
+    if not comments:
+        return ""
+    latest = comments[-1]
+    first_line = latest.splitlines()[0] if latest else ""
+    if not first_line.startswith(MARKER_PREFIX) or f"how={ENDED}" not in first_line:
+        return ""
+    found = MARKER_SESSION.search(first_line)
+    return found.group(1) if found else ""
+
+
 def latest_handoff_note(comments: list[str]) -> tuple[str, bool]:
     """Return (the latest handoff note, whether a later session left none).
 
@@ -259,7 +302,7 @@ def roster_lines(seats: list[Seat]) -> list[str]:
     return lines
 
 
-def wake_text(seat: Seat) -> str:
+def wake_text(seat: Seat, session: str) -> str:
     """Everything an agent needs on taking a seat."""
     comments = read_comments(seat.key)
     note, ended_without_a_note = latest_handoff_note(comments)
@@ -305,9 +348,11 @@ def wake_text(seat: Seat) -> str:
         "insist.\n"
         "- A subagent you start holds no seat. Its work counts as yours.\n"
         f"- Leave another seat a message with `bd comments add {issue_id_for('<key>')} -f <file>`.\n"
-        "- To end: write a handoff note that someone with no memory of this work could continue from, add it "
-        f"with `bd comments add {seat.issue_id} -f <file>`, and tell the owner, who releases the seat with "
-        f"`{COMMAND} release {seat.key}`."
+        "- To end, hand off. The owner may ask for a handoff, and you may ask the owner for one when your "
+        "context is deep or the work has reached a good place to stop. Finish and push your commit, write a "
+        "handoff note in whatever style you like, with one test (someone with no memory of this work could "
+        f"continue from it), and run `{COMMAND} handoff {seat.key} --session {session} --note-file <file>`. "
+        "That keeps the note and frees the seat."
     )
     return "\n\n".join(parts)
 
@@ -343,7 +388,7 @@ def wake(seat_key: str, session: str, worktree: Path) -> str:
                 f"held_worktree={worktree}",
             ]
         )
-    return wake_text(seat)
+    return wake_text(seat, session)
 
 
 def name_seat(seat_key: str, name: str) -> str:
@@ -373,11 +418,13 @@ def release(seat_key: str) -> str:
     seat = read_seat(seat_key)
     if not seat.is_held:
         return f"The {seat_key} seat is not held. Nothing to release."
-    add_comment(
-        seat_key,
-        f"{MARKER_PREFIX} Released by hand at {now_in_utc()}. Agent session {seat.held_session}, which had held "
-        f"the seat since {seat.held_since} in {seat.held_worktree}, left no handoff note.",
-    )
+    add_comment(seat_key, no_handoff_marker(seat, RELEASED))
+    free_seat(seat)
+    return f"The {seat_key} seat is free. Its record says that agent session {seat.held_session} left no note."
+
+
+def free_seat(seat: Seat) -> None:
+    """Take the holder off a seat's record."""
     bd_or_problem(
         [
             "update",
@@ -390,7 +437,59 @@ def release(seat_key: str) -> str:
             "held_worktree",
         ]
     )
-    return f"The {seat_key} seat is free. Its record says that agent session {seat.held_session} left no note."
+
+
+def handoff(seat_key: str, session: str, note_file: Path) -> tuple[str, str]:
+    """Keep the holder's handoff note and free the seat.
+
+    Returns (what to tell the agent, a warning or ""). The warning is for a
+    push that failed: the handoff itself has happened by then.
+    """
+    seat = read_seat(seat_key)
+    if seat.held_session != session:
+        holder = f"agent session {seat.held_session} holds it" if seat.is_held else "nobody holds it"
+        raise SeatProblem(
+            f"Agent session {session} does not hold the {seat_key} seat ({holder}), so it cannot hand it off.\n"
+            f"Run `{COMMAND} roster` to see who holds what, and hand off the seat this agent session woke."
+        )
+    try:
+        note = note_file.read_text()
+    except OSError as error:
+        raise SeatProblem(
+            f"The handoff note could not be read from {note_file} ({error}).\n"
+            "Write the note to a file and give its path with --note-file."
+        ) from error
+    if not note.strip():
+        raise SeatProblem(
+            f"The handoff note in {note_file} is empty. Write where the work stands and what you would do next, "
+            "so that someone with no memory of it could continue, and run this again."
+        )
+
+    add_comment(seat_key, note)
+    free_seat(seat)
+
+    warning = ""
+    pushed, _output, complaint = run_bd(["dolt", "push"])
+    if not pushed:
+        reason = complaint or "no reason given"
+        warning = (
+            f"Warning: the handoff is done, but the Beads database could not be pushed ({reason}). "
+            "The note is not backed up yet: run `bd dolt push` before you finish, and tell the owner."
+        )
+    return (
+        f"Handed off. The note is kept on {seat.issue_id} and the {seat_key} seat is free. "
+        "Tell the owner the handoff is done, and do no more work as this seat.",
+        warning,
+    )
+
+
+def session_end(session: str) -> None:
+    """Free the seat of an agent session that ended without handing off."""
+    for seat_key in SEAT_KEYS:
+        seat = read_seat(seat_key)
+        if seat.held_session == session:
+            add_comment(seat_key, no_handoff_marker(seat, ENDED))
+            free_seat(seat)
 
 
 def roster() -> str:
@@ -401,9 +500,10 @@ def roster() -> str:
 def session_start(session: str, seat_key: str, worktree: Path) -> str:
     """What an agent session is told as it begins.
 
-    Three cases: the session was launched as a seat; it already holds one
-    (Claude Code starts a session again after a compaction or a resume); or
-    it holds none yet and must take one when the first prompt arrives.
+    Four cases: the session was launched as a seat; it already holds one
+    (Claude Code starts a session again after a compaction); it held one,
+    ended without handing off and has now been resumed; or it holds none
+    yet and must take one when the first prompt arrives.
     """
     if seat_key:
         return wake(seat_key, session, worktree)
@@ -412,6 +512,14 @@ def session_start(session: str, seat_key: str, worktree: Path) -> str:
     for seat in seats:
         if seat.held_session == session:
             return wake(seat.key, session, worktree)
+
+    for seat in seats:
+        if not seat.is_held and session_that_just_ended(read_comments(seat.key)) == session:
+            return (
+                "This agent session held the seat before: it ended without a handoff note and has been "
+                "resumed, so the seat is yours again. The record keeps the note of that ending.\n\n"
+                + wake(seat.key, session, worktree)
+            )
 
     return (
         "Every agent session that works on goodall holds one seat (ADR 0032). This one holds none yet.\n\n"
@@ -441,8 +549,16 @@ def parse_arguments(arguments: list[str]) -> argparse.Namespace:
     name_parser.add_argument("seat")
     name_parser.add_argument("name")
 
+    handoff_parser = subcommands.add_parser("handoff", help="Keep your handoff note and free your seat.")
+    handoff_parser.add_argument("seat")
+    handoff_parser.add_argument("--session", required=True, help="This agent session's id.")
+    handoff_parser.add_argument("--note-file", required=True, type=Path, help="The file your note is in.")
+
     release_parser = subcommands.add_parser("release", help="Free a seat whose agent session left no note.")
     release_parser.add_argument("seat")
+
+    end_parser = subcommands.add_parser("session-end", help="What the session-end hook runs.")
+    end_parser.add_argument("--session", required=True)
 
     start_parser = subcommands.add_parser("session-start", help="What the session-start hook runs.")
     start_parser.add_argument("--session", required=True)
@@ -467,8 +583,15 @@ def main(arguments: list[str]) -> int:
             print(wake(seat_key, parsed.session, worktree))
         elif parsed.subcommand == "name":
             print(name_seat(seat_key, parsed.name))
+        elif parsed.subcommand == "handoff":
+            message, warning = handoff(seat_key, parsed.session, parsed.note_file)
+            print(message)
+            if warning:
+                print(warning, file=sys.stderr)
         elif parsed.subcommand == "release":
             print(release(seat_key))
+        elif parsed.subcommand == "session-end":
+            session_end(parsed.session)
         elif parsed.subcommand == "session-start":
             print(session_start(parsed.session, seat_key, worktree))
     except SeatProblem as problem:
