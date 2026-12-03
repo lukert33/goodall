@@ -539,16 +539,27 @@ def local_settings_missing_failure(location: LocalSettingsLocation) -> Failure:
     does not mention the variable: it is for tests and goodall's own
     development, and ADR 0008 rejected it as the way contributors find their
     eval.
+
+    The next step never calls this account an eval account. It may be an
+    administrator's, about to create one, or an account the person also
+    uses for other things (ADR 0021), and this module cannot ask which: it
+    is on the hook path and runs nothing. So it says what the setup page
+    will ask.
     """
+    setup_page_asks = (
+        "Its setup page asks whether to create an eval account from here, which needs an administrator account, "
+        "to set up the account you are signed in to, or to try goodall out in an account you also use for other "
+        "things."
+    )
     if location.chosen_by_override:
         where_goodall_looked = f"in the folder that {CONFIG_DIRECTORY_VARIABLE} names"
         what_to_do_next = (
-            "Run goodall onboard to set up this eval account, "
-            f"or unset {CONFIG_DIRECTORY_VARIABLE} if your local settings are in your home folder."
+            f"Run goodall onboard, or unset {CONFIG_DIRECTORY_VARIABLE} if your local settings are in your home "
+            f"folder. {setup_page_asks}"
         )
     else:
         where_goodall_looked = "the usual place in this macOS user account's home folder"
-        what_to_do_next = "Run goodall onboard to set up this eval account."
+        what_to_do_next = f"Run goodall onboard. {setup_page_asks}"
 
     return Failure(
         kind="local_settings_missing",

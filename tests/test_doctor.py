@@ -405,8 +405,11 @@ Settings
               No local settings were found. Goodall looked for
               /nonexistent-goodall-test/goodall-config/local-settings.toml, in
               the folder that GOODALL_CONFIG_DIR names.
-              Next: Run goodall onboard to set up this eval account, or unset
-              GOODALL_CONFIG_DIR if your local settings are in your home folder.
+              Next: Run goodall onboard, or unset GOODALL_CONFIG_DIR if your
+              local settings are in your home folder. Its setup page asks
+              whether to create an eval account from here, which needs an
+              administrator account, to set up the account you are signed in to,
+              or to try goodall out in an account you also use for other things.
 
   skip        Local settings are valid
               Waiting for: Local settings are found
