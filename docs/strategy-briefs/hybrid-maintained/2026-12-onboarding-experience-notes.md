@@ -1,0 +1,1 @@
+Ideally, goodall would install ActivityWatch or automate as much of that installation as is convenient and secure.
