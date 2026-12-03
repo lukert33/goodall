@@ -1,7 +1,7 @@
 """A simulated ActivityWatch, for tests that run goodall against one without a real ActivityWatch.
 
-Not a test file itself: tests/test_activitywatch_copies.py and
-tests/test_onboard_activitywatch.py import it. The fake runner hands every
+Not a test file itself: tests/capture/test_activitywatch_copies.py and
+tests/setup/test_onboard_activitywatch.py import it. The fake runner hands every
 `curl` and every `open -g -a ActivityWatch` to `SimulatedActivityWatch`,
 which answers as ActivityWatch 0.14.3 did in the hand test of 2026-11-26
 (Beads issue goodall-fs9.19) and as its source says it does.
@@ -19,7 +19,7 @@ folder), it also behaves as the real one does on disk:
   the first time, as aw-server's `get_device_id` does.
 
 It also stands in for launchd's handling of the LaunchAgent goodall writes
-for it (goodall.activitywatch_launch_agent), and for `pgrep`, which says
+for it (goodall.capture.activitywatch_launch_agent), and for `pgrep`, which says
 whether its launcher `aw-qt` is running: `script` hands all four programs
 to a fake runner. Installed, its program is put where the LaunchAgent
 looks for it, inside the test's own Applications folder. Loading the
@@ -41,9 +41,10 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from urllib.parse import parse_qsl, unquote, urlsplit
 
-from goodall import activitywatch_launch_agent, system_places
-from goodall.fake_runner import FakeRunner, ScriptedAnswer
-from goodall.runner import Command, CommandOutcome, OutputMode
+from goodall.capture import activitywatch_launch_agent
+from goodall.core.fake_runner import FakeRunner, ScriptedAnswer
+from goodall.core.runner import Command, CommandOutcome, OutputMode
+from goodall.setup import system_places
 
 PORT = 5610
 DEVICE_ID = "8d3f2c1e-4b5a-4c6d-9e7f-0a1b2c3d4e5f"

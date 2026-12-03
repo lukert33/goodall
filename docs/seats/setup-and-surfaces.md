@@ -11,12 +11,10 @@ and first sign-in setup; `goodall doctor` and every diagnostic check; the
 secrets manager and the env files; teardown; goodall's own pages, the note
 form among them; the menu bar icon; notifications.
 
-- **Directories**: `menu-bar-icon/`, `scripts/`.
+- **Directories**: `src/goodall/setup/`, `src/goodall/surfaces/`,
+  `tests/setup/`, `tests/surfaces/`, `docs/setup/`, `docs/surfaces/`,
+  `menu-bar-icon/`, `scripts/`.
 - **Epics today, as examples**: Setup and verification (goodall-ayy).
-
-Goodall's code is not yet divided by directory (goodall-lld). Until it is,
-this seat's part of `src/goodall/`, `tests/` and `docs/` is whatever
-concerns the things named above.
 
 ## Standing duties
 
@@ -24,7 +22,7 @@ concerns the things named above.
   values (AGENTS.md, "Git").
 - Every page keeps its accessibility tests passing.
 - Every failure message says what to do next.
-- `docs/setup-by-hand.md` stays in step with what onboarding does.
+- `docs/setup/setup-by-hand.md` stays in step with what onboarding does.
 
 ## Invariants it guards
 
@@ -52,4 +50,4 @@ public as the repository.
 ## Read first
 
 ADRs 0006, 0008, 0009, 0010, 0012, 0021, 0022, 0024, 0025, 0029 and 0030,
-then the docs on these subjects in `docs/`.
+then the docs in `docs/setup/` and `docs/surfaces/`.

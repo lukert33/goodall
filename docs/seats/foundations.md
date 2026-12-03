@@ -13,13 +13,11 @@ seats themselves, the hooks and checks that guard the repository,
 dependencies, and the health of the Beads database (not the issues of
 other seats).
 
-- **Directories**: `.beads/`, `.claude/`, `.github/`, `tools/`, `docs/adr/`,
-  `docs/agents/`, `docs/seats/`.
+- **Directories**: `src/goodall/core/`, `src/goodall/command_line/`,
+  `tests/core/`, `tests/command_line/`, `tests/repository/`, `.beads/`,
+  `.claude/`, `.github/`, `tools/`, `docs/adr/`, `docs/agents/`,
+  `docs/seats/`.
 - **Epics today, as examples**: Foundations (goodall-yjt).
-
-Goodall's code is not yet divided by directory (goodall-lld). Until it is,
-this seat's part of `src/goodall/`, `tests/` and `docs/` is whatever
-concerns the things named above.
 
 ## Standing duties
 
@@ -58,4 +56,4 @@ imported, never copied.
 
 ## Read first
 
-ADRs 0001, 0007, 0011 and 0032, then AGENTS.md from top to bottom.
+ADRs 0001, 0007, 0011, 0032 and 0033, then AGENTS.md from top to bottom.

@@ -48,7 +48,7 @@ Design decisions a reader would otherwise have to reverse-engineer:
   agent's `bd` commands does not see the `bd` calls this command makes, and
   a handoff note is the only copy of where the work stands.
 - The four seats are listed here and the charters are read from
-  `docs/seats/`. A test (`tests/test_seat_charters.py`) keeps the two the
+  `docs/seats/`. A test (`tests/repository/test_seat_charters.py`) keeps the two the
   same.
 - It runs under whichever `python3` the hook or the agent finds, which on
   a Mac may be an old one, so it avoids newer syntax and library names.

@@ -8,7 +8,7 @@
 # It needs only Apple's Command Line Tools (`xcode-select --install`), not
 # Xcode, and builds for Macs with Apple chips, the only Macs goodall supports.
 #
-# This script only builds. It installs nothing: docs/menu-bar-icon.md says
+# This script only builds. It installs nothing: docs/surfaces/menu-bar-icon.md says
 # how to try the result by hand, and installing it is onboarding's job.
 #
 # An application on a Mac is a folder with a fixed layout:

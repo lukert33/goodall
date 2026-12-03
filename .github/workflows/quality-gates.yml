@@ -186,10 +186,10 @@ jobs:
 
       - name: Menu bar icon tests
         timeout-minutes: 10
-        run: uv run pytest tests/test_menu_bar_icon_model.py tests/test_menu_bar_icon_helper.py tests/test_menu_bar_icon.py
+        run: uv run pytest tests/surfaces/test_menu_bar_icon_model.py tests/surfaces/test_menu_bar_icon_helper.py tests/surfaces/test_menu_bar_icon.py
 
       - name: Setup page script tests
         # The setup page's script is run with osascript, which only macOS
-        # has, so the Linux job skips these (goodall.setup_page).
+        # has, so the Linux job skips these (goodall.surfaces.setup_page).
         timeout-minutes: 5
-        run: uv run pytest tests/test_setup_page_script.py
+        run: uv run pytest tests/surfaces/test_setup_page_script.py

@@ -1,0 +1,193 @@
+# Analysis layers
+
+An analysis layer is one style of analysis run over an eval's record, named
+after that style, such as `document_fidelity` (`GLOSSARY.md`, ADR 0026). It
+keeps its conclusions in a SQLite database of its own, points at events by
+their event address, and never changes what it reads: the raw records, the
+record repo, the timeline and other layers' databases stay as they are.
+
+The first layer built is `document_fidelity`
+(`docs/analysis/analysis-layers/document_fidelity.md`). This page says how `goodall
+analyze` runs a layer, and how to add one.
+
+## Running one
+
+```
+goodall analyze <layer>
+goodall analyze <layer> --json
+```
+
+`goodall analyze` builds the timeline first if it is not current, by the same
+test `goodall timeline` uses (`docs/analysis/timeline.md`, "When it is built"). It then
+runs the layer and says where its database is.
+
+| Exit code | When |
+|---|---|
+| 0 | The layer was built. |
+| 1 | It was not: a lower layer's rules version is not the one this layer was written against, a lower layer has not been built or was built by older rules, the timeline could not be built, or the layer's own build failed. The message says what to do next. |
+| 2 | The name given is not a layer goodall has. The message lists the ones it has. |
+
+`--json` prints one document with the keys `layer`, `kind`, `rules_version`,
+`output` (the database's path), `built_at`, `counts` (whatever counts the layer
+reports), `warnings` and `failures`. When nothing was built, `layer`, `kind`,
+`rules_version`, `output` and `built_at` are `null` and `counts` is empty.
+
+Without `--json`, a layer that has a headline shows it after its counts: a
+few sentences built from the counts each time, and never stored. The JSON
+document holds the counts alone.
+
+## Factual and judgmental
+
+Each layer is one of two kinds, decided by one test: would two analysts with
+different theories of good oversight both accept its values as true of the
+record?
+
+- **Factual**: yes. Its database is regenerable, so every run deletes and
+  rebuilds it.
+- **Judgmental**: no, or its values come from a model. A run cannot be rebuilt
+  byte for byte, so every run is kept, and running it again adds a run. A
+  published judgmental layer names its theory and its author (ADR 0027).
+
+## Where the output goes
+
+Everything a layer writes is under `analyses/<layer>/` in the log directory,
+readable only by the eval's macOS user account.
+
+```
+analyses/
+  entry_kinds/                        a factual layer
+    entry_kinds.sqlite3
+  prompt_judgments/                   a judgmental layer: one folder per run
+    20261116T103500.000000Z/
+      prompt_judgments.sqlite3
+    20261116T104000.000000Z/
+      prompt_judgments.sqlite3
+```
+
+A run folder is named for the moment the run began, in UTC with no colons, so
+sorting the names sorts the runs. When another layer reads a judgmental layer,
+it reads the latest run.
+
+Both kinds are built somewhere temporary first and moved into place only when
+the build has finished. So a factual build that fails leaves the last good
+database, and a judgmental run that fails leaves nothing behind.
+
+## What every layer's database holds
+
+A `metadata` table of `id`, `key` and `value`, written by goodall before the
+layer's own build runs:
+
+| key | value |
+|---|---|
+| `layer` | The layer's name |
+| `kind` | `factual` or `judgmental` |
+| `rules_version` | The layer's rules version |
+| `built_at` | When the run began, in UTC |
+| `goodall_version` | The goodall that built it |
+| `timeline_schema_version` | The timeline's `schema_version` |
+| `timeline_rules_version`, `actor_label_rules_version`, `human_action_rules_version`, `activitywatch_rules_version` | Copied from the timeline the layer read |
+| `<lower layer>_rules_version` | One for each layer this one reads |
+| `<lower layer>_run` | For a judgmental lower layer, the name of the run read |
+
+An export that includes a layer reads these for its stamp (ADR 0017).
+
+The layer adds its own tables. They follow the timeline's column rule (ADR
+0019): numbers, values from fixed lists and event addresses, and nothing a
+person or a website wrote. Name them by the conventions in `AGENTS.md`.
+
+## Reading a layer beside the timeline
+
+Attach each database under one fixed schema name: the timeline as `timeline`,
+and each layer under its own name. A query then reads `timeline.entries`
+beside `entry_kinds.kind_counts`. From the log directory:
+
+```
+sqlite3 analyses/prompt_judgments/20261116T104000.000000Z/prompt_judgments.sqlite3
+ATTACH 'timeline/timeline.sqlite3' AS timeline;
+ATTACH 'analyses/entry_kinds/entry_kinds.sqlite3' AS entry_kinds;
+```
+
+A layer's row points at a timeline entry by its event address, never by the
+timeline's `id`, which every rebuild renumbers.
+
+## Adding a layer
+
+1. **Choose its name and kind.** The name says the style of analysis, not where
+   the data comes from. It must be a Python identifier, because it is also the
+   package's name and the schema name the database is attached under, and it
+   may not be `main`, `temp` or `timeline`. Apply the test above for the kind.
+
+2. **Write its package**, `src/goodall/analysis/analysis_layers/<name>/__init__.py`,
+   with a build function:
+
+   ```python
+   from goodall.analysis.analysis_layers.layer import LayerInputs, open_database
+
+   RULES_VERSION = "1"
+
+
+   def build(inputs: LayerInputs) -> dict[str, int]:
+       """What the layer finds, and why each rule is the way it is."""
+       connection = open_database(inputs)
+       try:
+           with connection:
+               connection.execute("CREATE TABLE ...")
+               connection.execute("INSERT INTO ... SELECT ... FROM timeline.entries ...")
+       finally:
+           connection.close()
+       return {"rows": ...}
+   ```
+
+   `inputs` holds the timeline's path, each lower layer's database path by
+   name, the log directory (for reading raw records, never for writing) and
+   `output_file`, the layer's database. `open_database` opens `output_file`
+   with the timeline and every lower layer attached read-only, so a write to
+   what the layer reads fails. The function returns counts worth reporting,
+   or an empty dictionary. Anything it raises is reported by the kind of
+   error alone, so that no raw record is quoted.
+
+3. **List it** in `src/goodall/analysis/analysis_layers/__init__.py`:
+
+   ```python
+   from goodall.analysis.analysis_layers import document_fidelity
+   from goodall.analysis.analysis_layers.layer import FACTUAL, AnalysisLayer, Dependency
+
+   LAYERS: tuple[AnalysisLayer, ...] = (
+       AnalysisLayer(
+           name="document_fidelity",
+           kind=FACTUAL,
+           rules_version=document_fidelity.RULES_VERSION,
+           dependencies=(),
+           build=document_fidelity.build,
+       ),
+   )
+   ```
+
+   A layer that wants a headline also gives `headline=`, a function that
+   turns the counts its build returned into a list of sentences.
+
+   A layer that reads another names it with the rules version it was written
+   against, `Dependency(layer="document_fidelity", rules_version="1")`. The
+   list is checked before any layer runs, and by a test: no two layers share a
+   name, every dependency is listed, dependencies form no cycle, and a factual
+   layer depends on no judgmental one.
+
+4. **Write a page** for it in `docs/` with its rules and the version they
+   are, as `docs/analysis/timeline.md` does, and give the version in the page's title.
+
+5. **Test it** the way `tests/analysis/test_analyze.py` tests the fake layers: run
+   `goodall analyze <name>` over a synthetic work block and read the database.
+   A test registers layers of its own by replacing `LAYERS` with
+   `monkeypatch.setattr`.
+
+When a rule changes, change the function, its page and `RULES_VERSION`
+together. Every layer that pins the old version then refuses to run until
+someone has checked it against the new rules and raised its pin.
+
+To remove a layer, delete its package and its entry in `LAYERS`.
+
+## What is not built yet
+
+- `goodall delete --delete-captured-data` does not yet remove a layer's rows
+  that point into the deleted raw records (ADR 0026).
+- No export reads a layer yet.

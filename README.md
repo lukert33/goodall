@@ -133,7 +133,7 @@ Practitioners: would you record a few weeks of your own work this way? What
 would you need to see before sharing any of it?
 
 Anyone: related work missing from
-[docs/related-work.md](docs/related-work.md).
+[docs/research/related-work.md](docs/research/related-work.md).
 
 ## Installing it
 
@@ -167,12 +167,12 @@ permissions. Goodall tells you each one when it comes up, and
 |---|---|
 | Vocabulary | [GLOSSARY.md](GLOSSARY.md) |
 | Decisions | [docs/adr/](docs/adr/) |
-| The timeline | [docs/timeline.md](docs/timeline.md) |
-| Analysis layers and `goodall analyze` | [docs/analysis-layers.md](docs/analysis-layers.md) |
-| How each source is copied | [docs/source-applications.md](docs/source-applications.md) |
-| Actor labels | [docs/actor-label-rules.md](docs/actor-label-rules.md), [docs/human-action-rules.md](docs/human-action-rules.md) |
-| Record formats | [docs/record-schemas.md](docs/record-schemas.md) |
-| Related work | [docs/related-work.md](docs/related-work.md) |
+| The timeline | [docs/analysis/timeline.md](docs/analysis/timeline.md) |
+| Analysis layers and `goodall analyze` | [docs/analysis/analysis-layers.md](docs/analysis/analysis-layers.md) |
+| How each source is copied | [docs/capture/source-applications.md](docs/capture/source-applications.md) |
+| Actor labels | [docs/analysis/actor-label-rules.md](docs/analysis/actor-label-rules.md), [docs/analysis/human-action-rules.md](docs/analysis/human-action-rules.md) |
+| Record formats | [docs/capture/record-schemas.md](docs/capture/record-schemas.md) |
+| Related work | [docs/research/related-work.md](docs/research/related-work.md) |
 | Contributing | [AGENTS.md](AGENTS.md) |
 | Dependencies | [docs/DEPENDENCIES.md](docs/DEPENDENCIES.md) |
 

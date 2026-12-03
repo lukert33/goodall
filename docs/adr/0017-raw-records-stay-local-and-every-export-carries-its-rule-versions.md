@@ -4,7 +4,7 @@ Raw records never leave the Mac they were captured on: a person shares only a re
 
 ## Consequences
 
-- Any tool goodall builds on must be able to keep its data on the Mac. A tool that sends session records to a git remote or a service by default can be used only if that can be turned off (see `docs/related-work.md` on Entire).
+- Any tool goodall builds on must be able to keep its data on the Mac. A tool that sends session records to a git remote or a service by default can be used only if that can be turned off (see `docs/research/related-work.md` on Entire).
 - The record repo keeps holding only what a person wrote on purpose (work blocks, journal entries, interventions). Raw records stay in the log directory (ADR 0015).
 - An export without its stamp is not a goodall export. The stamp names the redaction policy version, each derivation rule version (actor labels, human actions, and any later layer), and the goodall version.
 - Redaction is a derivation: it is versioned, documented, and can be run again on the same raw record with a different policy.
