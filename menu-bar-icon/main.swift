@@ -9,12 +9,12 @@
 // It asks goodall what to show by running `goodall icon-state --json`, and draws that.
 // Each menu item runs exactly one goodall command. Which items can be chosen, the words
 // of the status line, the list of workstreams and which of them is the main one all come
-// from goodall (src/goodall/icon_state.py). If you want to change what the icon says or
+// from goodall (src/goodall/surfaces/icon_state.py). If you want to change what the icon says or
 // when an item is offered, change the Python, not the Swift.
 //
 // The little the helper does decide (the line shown while a command runs, when a failure
 // is shown, what Quit goodall does first) is in MenuModel.swift, which has no AppKit and
-// is tested by tests/test_menu_bar_icon_model.py (ADR 0025). This file tells the model what
+// is tested by tests/surfaces/test_menu_bar_icon_model.py (ADR 0025). This file tells the model what
 // happened, draws what it says, and runs goodall.
 //
 // What it does, in order:
@@ -458,7 +458,7 @@ func askForNotificationPermission() {
 }
 
 // Notify mode. goodall shows a notification when a work block is started or stopped by
-// something other than the person (src/goodall/notifications.py says when, and why this
+// something other than the person (src/goodall/surfaces/notifications.py says when, and why this
 // way). It runs this same program a second time, as
 //
 //     goodall-menu-bar-icon --notify "Recording started" "On research, because you signed in."

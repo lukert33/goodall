@@ -1,0 +1,380 @@
+# The menu bar icon
+
+Goodall puts one icon in the Mac's menu bar (ADR 0024). It is the recording
+indicator: it shows, for as long as you are signed in, whether goodall is
+recording. Its menu is the way to start, pause and stop a work block, and to
+write a note, without a terminal.
+
+This page describes the first version: what it shows, the command it reads
+its state from, how to build and try it by hand, and what is not built yet.
+**It is not installed by anything yet.** Until onboarding installs it, the
+only way to see it is to build it yourself, as below.
+
+## What it shows
+
+| Look | Meaning |
+| --- | --- |
+| Orange binoculars with a filled dot in each lens | Goodall is recording. |
+| Binoculars with an upright bar in each lens | Recording is paused. Goodall is not recording. |
+| Binoculars with empty lenses | Goodall is not recording. |
+
+The icon shows no running time. Hold the pointer over it, or open the menu,
+to read which workstream is being recorded and since when.
+
+A `!` beside the icon means the last thing you chose from the menu did not
+work. It goes away when you open the menu.
+
+## The menu
+
+| Item | The one command it runs |
+| --- | --- |
+| A gray status line, such as "Recording research since 09:30" | none |
+| **Record work block** ▸ one item per workstream, your main workstream first | `goodall start --workstream NAME` |
+| **Pause** | `goodall pause` |
+| **Stop recording** | `goodall stop` |
+| **Add note…** | `goodall annotate --page` |
+| **Settings…** | `goodall settings` |
+| **Quit goodall** | `goodall stop` if goodall is recording or paused, then the icon leaves |
+
+- Items that make no sense right now are gray: you cannot pause when nothing
+  is recording, or record while a work block is already active.
+- While a command runs, the first line says what it is doing ("Preparing to
+  record…", "Pausing…", "Stopping…") and every item is gray, so a second
+  click starts nothing. **Add note…** and **Settings…** are the exceptions,
+  below. An open menu changes to the new state as soon as goodall has said
+  what the command changed.
+- The menu never asks a question, and it never opens a window or a dialog.
+  The two items that need answers each open one of goodall's own pages in
+  your browser instead (ADR 0030).
+- **Quit goodall** stops any recording cleanly, exactly as **Stop recording**
+  would, and then removes the icon. If stopping fails the icon stays, because
+  goodall would still be recording with nothing on screen to say so. The
+  icon comes back when you next run `goodall start`, and, once onboarding
+  installs its LaunchAgent, when you next sign in.
+- **Settings…** opens the setup page in your browser with your current
+  answers filled in, which is how you add a workstream
+  ([setup-page.md](setup-page.md), "Settings"). The command keeps waiting for
+  the answers file the page saves, for up to 60 minutes, but the menu does
+  not wait with it: Record work block, Pause, Stop recording and Quit goodall
+  go on working, and the status line goes on showing goodall's state. Only
+  Settings… itself is gray, under a gray line saying "Settings… is open in
+  your browser.", until that command ends: a second click opens no second
+  page and starts no second waiting command. If you closed the page without
+  saving, the item comes back when the wait runs out; until then, run
+  `goodall settings` in Terminal. The page says what to expect, because no
+  Terminal window is open. If goodall is not set up in
+  this account, the command stops at once, and counts as one that did not
+  work: its message, which says to run `goodall onboard`, is in the log file
+  named below.
+- **Add note…** opens the **note form** in your browser, which asks for a
+  note and the moment it is about ([note-form.md](note-form.md)). It is
+  offered whenever goodall is set up in this account, whether or not a work
+  block is running, because a note may be about a moment outside any work
+  block. It behaves as **Settings…** does: the command waits up to 60
+  minutes for the note the form saves, the rest of the menu goes on
+  working, and only **Add note…** is gray, under a gray line saying "A note
+  form is open in your browser.", until the command ends. A note form and
+  the settings page can be open at the same time, each with its line. When
+  the note is recorded the item simply comes back; nothing says so in the
+  menu, because a command that works shows nothing. Whenever a note the
+  form saved is not recorded, a notification, "Note not saved", says why,
+  and the form stays good for a corrected note when the fix is in the note. If the wait runs out with nothing saved, the item
+  comes back and counts as one that did not work, and the log says that no
+  note was recorded. So a form closed without saving keeps **Add note…**
+  gray for up to an hour; until then, run `goodall annotate` in Terminal.
+
+### When a command does not work
+
+Nothing pops up. The menu gains two gray lines: which item did not work, and
+where the details are. The icon shows a `!` until you open the menu. Everything
+goodall printed is added to the log file
+`~/Library/Logs/goodall/menu-bar-icon.log`, readable by your macOS user
+account only. Goodall's own message is not shown in the menu because the menu
+has room for a line, not a paragraph, and because those messages use words
+the menu must not (ADR 0021). Running the same command in a terminal shows
+the full message with its next step.
+
+## Where the logic is
+
+The icon is a small program written in Swift, because an icon in the menu
+bar cannot be made with Python's standard library. Its source is two
+commented files, written to be read by someone who does not know Swift:
+[`menu-bar-icon/MenuModel.swift`](../../menu-bar-icon/MenuModel.swift) decides
+what to show, and [`menu-bar-icon/main.swift`](../../menu-bar-icon/main.swift)
+draws it and runs goodall (ADR 0025).
+
+It decides as little as it can. It runs `goodall icon-state --json`, draws
+what the answer says, and runs one goodall command per menu item. The words
+of the status line, which items are enabled, the list of workstreams and
+which is the main one all come from the Python (`src/goodall/surfaces/icon_state.py`).
+To change what the icon says, change the Python. What the helper does
+decide (the line shown while a command runs, the line shown while a page
+waits for the person, when a failure shows, what Quit goodall does first,
+and asking for notification permission only once per run) is in
+`MenuModel.swift`, and
+`tests/surfaces/test_menu_bar_icon_model.py` tests it by running it.
+
+It asks goodall for the state:
+
+- when it starts;
+- whenever the folder named in `watch_folder` changes, which is how a
+  `goodall start` typed in a terminal shows in the icon within a second;
+- after every menu command;
+- once a minute, in case a change was missed, and so that a work block left
+  idle past the idle limit stops showing as recording.
+
+Killing the helper ends nothing: a work block is a file in the log
+directory, and goodall's telemetry receiver is a separate program.
+
+## `goodall icon-state`
+
+`goodall icon-state --json` prints one JSON document saying what the icon
+should show. Without `--json` it prints the status line as text.
+
+It is a command of its own, and the icon does not use `goodall status`,
+because `goodall status` settles what earlier work blocks left behind: it
+can close a forgotten work block, commit to the record repo and copy agent
+sessions. The icon asks every minute without anyone asking it to, so its
+command **only reads**. It writes no file, starts no program, and closes
+nothing. A flag on `goodall status` would have given one command two
+promises, two exit code rules and two documents.
+
+Exit code: `0` when goodall can be used in this account, `1` when it cannot.
+The document is printed either way.
+
+```json
+{
+  "schema_version": 1,
+  "state": "recording",
+  "status_line": "Recording research since 09:30",
+  "account_mode": "dedicated",
+  "work_block": {
+    "id": "20261116T093000Z-ada-lovelace-1a2b3c4d",
+    "workstream": "research",
+    "started_at": "2026-11-16T09:30:00Z"
+  },
+  "paused_work_block": null,
+  "workstreams": [
+    {"name": "research", "main": true},
+    {"name": "engineering", "main": false}
+  ],
+  "enabled": {"record_work_block": false, "pause": true, "stop_recording": true, "add_note": true},
+  "setup": {"usable": true, "reason": null},
+  "watch_folder": "/Volumes/EvalLogs/goodall-pilot/work-blocks",
+  "ask_notification_permission": true
+}
+```
+
+| Key | What it holds |
+| --- | --- |
+| `schema_version` | `1`. Raised when a key changes meaning or goes away. |
+| `state` | `recording`, `paused` or `not_recording`. A work block left idle past the idle limit is `not_recording`, as it is for the prompt gate; this command leaves it for the next `goodall start`, `stop` or `status` to close. |
+| `status_line` | The first line of the menu, in words for a person. Times are in this Mac's local time. |
+| `account_mode` | `dedicated` or `mixed`, from local settings. `null` when setup is not usable. |
+| `work_block` | While recording: the active work block's `id`, `workstream` and `started_at` (UTC). Otherwise `null`. |
+| `paused_work_block` | While paused: the paused work block's `id`, `workstream` and `paused_at` (UTC). Otherwise `null`. |
+| `workstreams` | Every workstream in the eval config, as `name` and `main`. The contributor's main workstream is first and is the only one with `main` true. Empty when setup is not usable. |
+| `enabled` | Which menu items make sense now: `record_work_block`, `pause`, `stop_recording`, `add_note`. `add_note` is true whenever setup is usable, recording or not. All false when setup is not usable. |
+| `setup` | `usable` is false when goodall cannot record in this account at all, for example with no local settings or an unreachable log directory. `reason` is then one sentence for a person, which points at `goodall status`; otherwise `null`. |
+| `watch_folder` | The folder whose changes mean "ask again": the one holding `active-work-block.json` and `pause.json`, or, before the first work block has made that folder, the log directory it will appear in. `null` when setup is not usable. |
+| `ask_notification_permission` | `true` when setup is usable, `false` otherwise. The first time the helper reads `true` in a run, it asks macOS whether goodall may show notifications (see "Notifications" below). |
+
+Nothing in `status_line` or `setup.reason` says "eval": the icon shows them
+as they are.
+
+## Notifications
+
+The helper also shows goodall's notifications, under goodall's own name.
+Goodall shows one whenever recording starts or stops without the person's
+own command: signing in or out, a script or schedule, or goodall closing a
+work block by itself ([work-block-endings.md](../capture/work-block-endings.md) lists
+each and its words). A menu item is the person's own command, so starting
+or stopping from the menu never causes one, with one exception: when
+**Record work block** leaves ActivityWatch not recording, goodall shows
+"ActivityWatch is not recording", because the menu shows only commands that
+failed and this one succeeded (ADR 0021, amended 2026-12-01). Two more are
+about a note, not a work block: whenever a note the note form saved is
+not recorded, for any reason, it shows "Note not saved" with the reason in a
+few words and what to do next, because nothing else would reach the person
+while the command waits (owner decision on lukert33/goodall#119); and "Note
+not committed" when git would not commit one, because that note is in the
+record repo and "not saved" would lead the person to write it twice
+([note-form.md](note-form.md)). Goodall never uses `osascript`, whose notifications come
+from Script Editor and are often dropped (ADR 0024).
+
+**How goodall hands one over.** Goodall runs the helper's own program a
+second time, through its runner:
+
+```sh
+/Applications/goodall.app/Contents/MacOS/goodall-menu-bar-icon --notify "Recording started" "On research, because you signed in."
+```
+
+That second process posts the notification and exits at once. It draws no
+icon, so it works the same whether or not the icon is running, and macOS
+counts it as the same application, so the permission is goodall.app's
+alone. The words are goodall's (`src/goodall/surfaces/notifications.py`); the
+helper only passes them on. Its exit code tells goodall what happened:
+
+| Exit code | Meaning | What goodall does |
+| --- | --- | --- |
+| `0` | Shown | nothing more |
+| `1` | macOS did not answer, or refused the notification | a warning with the reason |
+| `2` | Not given exactly a title and a body | a warning (a mistake in goodall) |
+| `3` | macOS is not letting goodall show notifications | a warning pointing at System Settings > Notifications > goodall |
+| `4` | macOS has not asked yet | a warning saying to bring the icon back with `goodall start` and choose Allow |
+
+A notification that is not shown is never more than a warning: the work
+block has started or ended by then.
+
+Two other ways were compared on 2026-11-27 and set aside:
+
+- `open -g /Applications/goodall.app --args --notify ...`. `open` passes
+  `--args` only to an instance it launches; one already running gets
+  nothing (seen on this Mac). `open -n` does launch a second instance with
+  the arguments, but `open` exits 0 before the helper has tried, so goodall
+  could not warn when a notification failed. It is the fallback if a
+  directly run helper turns out not to be allowed to post.
+- A file in the folder the icon watches. It reaches nobody while the icon
+  is not running, which is exactly when a sign-in start happens, and the
+  helper would need logic to read, show and delete files.
+
+**When macOS asks for permission.** The question is macOS's own; goodall
+adds no dialog of its own. macOS asks only once: a question dismissed or
+left unanswered counts as no, and only System Settings > Notifications >
+goodall changes it (spike `goodall-fs9.29`). So the helper asks when the
+icon starts and `goodall icon-state` first says `ask_notification_permission`
+is true, which is once goodall is set up in the account: the setup page
+can say beforehand that the question is coming, and the person is at the
+screen. It never asks from `--notify`, because a background moment is
+exactly when nobody may be watching. When macOS already has an answer,
+asking again shows nothing.
+
+**Known gaps.**
+
+- Not seen on a Mac yet: a notification shown by a directly run helper.
+  On 2026-11-27 a build in a scratch folder, run directly and through
+  `open -n`, both reported that macOS had not asked yet (exit code 4);
+  posting one needs a person to answer macOS's question first.
+- Untested: `/Applications`, a standard account, and whether an ad-hoc
+  signed rebuild keeps the permission given to the build before it.
+- Clicking a notification opens goodall.app. With the icon running, that
+  is the running icon. With no icon running, macOS starts a new one
+  without `GOODALL_COMMAND`, whose menu says it was not told where goodall
+  is and offers only Quit goodall.
+
+## How the helper finds goodall
+
+Whoever starts the helper tells it where goodall is, in the environment
+variable `GOODALL_COMMAND`: the full path of the `goodall` program. The
+helper is started by `open` or by launchd, which give it almost no `PATH`,
+so it cannot look goodall up, and it never searches.
+
+- `goodall start` sets the variable when it brings the icon back: it names
+  the `goodall` beside the Python that is running it, or failing that the
+  one on its `PATH`.
+- The LaunchAgent that starts the icon at sign-in sets it too, in its
+  `EnvironmentVariables`, to `/usr/local/goodall/bin/goodall`. The
+  administrator install stages it ([administrator-install.md](../setup/administrator-install.md)).
+
+A helper started without the variable, for example by double-clicking
+goodall.app, says so in its menu and offers only **Quit goodall**.
+
+## Where it is installed
+
+`/Applications/goodall.app`, the folder the whole Mac shares. One copy
+serves every macOS user account, in both account modes. Only an
+administrator can change what is in that folder, so an eval account, and
+the agents working in it, cannot swap the recording indicator for one that
+shows something else. The administrator install will put it there
+(ADR 0022). A copy in `~/Applications` is not looked for.
+
+The place also has to be stable: macOS remembers notification permission by
+where an application is, and the spike was refused permission from a
+temporary folder. The spike was given permission from `~/Applications`;
+`/Applications` has not been tried yet.
+
+`goodall start` looks for the helper there. If it finds it, it runs
+`open -g --env GOODALL_COMMAND=... /Applications/goodall.app`, which starts
+the helper without taking the keyboard, and does nothing to one that is
+already running. If it does not find it, it starts no program at all, so
+`goodall start` is no slower on a Mac without the helper. A helper that
+cannot be started is a warning; the work block has started regardless.
+
+## Build it and try it by hand
+
+Building needs Apple's Command Line Tools (`xcode-select --install`), not
+Xcode, and a Mac with an Apple chip.
+
+```sh
+menu-bar-icon/build.sh
+```
+
+This compiles `menu-bar-icon/main.swift` into
+`menu-bar-icon/build/goodall.app` and signs it on this Mac. The `build`
+folder is ignored by git; no compiled program is committed.
+
+To try it against the eval this account is set up for, without installing
+anything:
+
+```sh
+GOODALL_COMMAND="$(command -v goodall)" \
+    menu-bar-icon/build/goodall.app/Contents/MacOS/goodall-menu-bar-icon
+```
+
+The icon appears and the terminal stays busy; press Control-C, or choose
+**Quit goodall**, to end it. Run `goodall start` and `goodall stop` in
+another terminal and watch the icon follow.
+
+Trap: in an account where goodall is set up, the icon asks macOS for
+notification permission when it starts, and macOS remembers the answer
+under the bundle identifier, which every build shares. Dismissing the
+question from a test build counts as no for the installed one too. Answer
+it, or try the icon in an account where goodall is not set up.
+
+To try a notification by hand, run the second process goodall runs; it
+prints why and exits non-zero if macOS would not show it:
+
+```sh
+menu-bar-icon/build/goodall.app/Contents/MacOS/goodall-menu-bar-icon \
+    --notify "goodall test" "A test notification. Nothing is recording."
+echo $?
+```
+
+To try it the way `goodall start` will find it, from an administrator
+account:
+
+```sh
+cp -R menu-bar-icon/build/goodall.app /Applications/
+goodall start
+```
+
+Remove it again with `rm -rf /Applications/goodall.app` after choosing
+**Quit goodall**.
+
+## What is not built yet
+
+- **Installing.** Nothing copies goodall.app to `/Applications`; an
+  administrator does, by hand. The LaunchAgent that starts it at sign-in
+  and brings it back if it dies (`KeepAlive` with `SuccessfulExit` false,
+  so **Quit goodall** is not undone) is staged by the administrator install
+  ([administrator-install.md](../setup/administrator-install.md)), and has not been
+  run on a real Mac yet.
+- **Shipping.** How the built helper travels inside goodall's package, and
+  what that does to the package's platform tag, is not decided (ADR 0024).
+- **Stopping at sign-out.** The notifications for a sign-in start and a
+  sign-out stop are built (`--background sign-in`, `--background
+  sign-out`). `goodall sign-in` passes the first at every sign-in to the
+  eval account; nothing passes the second yet.
+- **The timeout** for mixed account mode, and its "Keep recording"
+  notification.
+- **Settings…** needs the setup page, which should also say, before the
+  icon first starts, that macOS is about to ask about notifications.
+- **`goodall doctor`** does not check the helper yet, nor whether goodall
+  may show notifications.
+- **Tried by a person once.** On 2026-11-27 every menu item was clicked
+  against a throwaway eval, in light and dark menu bars, from a development
+  account. It has not been run in a standard account or from a LaunchAgent.
+  What the menu shows after each event is tested automatically (ADR 0025);
+  what AppKit does with it is not. After changing `main.swift`, check by
+  hand that an open menu changes when a command finishes, and that the
+  three looks are right in light and dark menu bars.

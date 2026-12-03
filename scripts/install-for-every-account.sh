@@ -5,7 +5,7 @@
 #
 # Run it as an administrator, from a clone of goodall: it installs the clone
 # it lives in. `goodall onboard` runs the same commands itself the first time
-# (goodall.every_account_install, section 1 of docs/administrator-install.md),
+# (goodall.setup.every_account_install, section 1 of docs/setup/administrator-install.md),
 # so this script is for updating goodall afterwards. It does exactly:
 #
 #   1. install goodall into /usr/local/goodall, owned by root, so that the
@@ -90,7 +90,7 @@ esac
 
 if ! command -v uv >/dev/null 2>&1; then
     stop_with "uv is not installed." \
-        "Install uv $minimum_uv_version or newer for every account (docs/setup-by-hand.md, Part 1), then run this script again."
+        "Install uv $minimum_uv_version or newer for every account (docs/setup/setup-by-hand.md, Part 1), then run this script again."
 fi
 uv_version="$(uv --version | sed -n 's/^uv \([0-9][0-9.]*\).*/\1/p')"
 if [ -z "$uv_version" ] || ! version_is_at_least "$uv_version" "$minimum_uv_version"; then

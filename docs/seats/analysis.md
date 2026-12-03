@@ -9,7 +9,7 @@ Actor labels and the rules behind them; human actions and human activity;
 the timeline; analysis layers; the Scout export; and, when it is built,
 the redaction policy and everything else an export goes through.
 
-- **Directories**: `src/goodall/analysis_layers/`, `docs/analysis-layers/`.
+- **Directories**: `src/goodall/analysis/analysis_layers/`, `docs/analysis/analysis-layers/`.
 - **Epics today, as examples**: Attribution and analysis (goodall-acp),
   Release (goodall-5rj).
 

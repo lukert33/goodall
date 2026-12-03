@@ -1,0 +1,185 @@
+"""What goodall needs to know about a source application: the seam between the baseline and each app family.
+
+A source application is an application whose agent sessions goodall
+captures (GLOSSARY.md). Applications that write the same files form an app
+family, and goodall handles a family once. For every family the baseline is
+the same (ADR 0019): when a work block ends, goodall copies, byte for byte,
+each agent session that has a record inside the work block.
+
+This module holds the words the two sides share and nothing else:
+
+- the baseline (goodall.capture.agent_session_copies) decides when to copy, applies
+  the rule below, reports problems, and tries again later;
+- each app family (goodall.capture.claude_family, goodall.capture.antigravity_family) knows where its
+  application keeps agent sessions, how to read a record's time, and where
+  its copies go, in the application's own layout.
+
+To add an app family: write a module that builds one AppFamily, as
+goodall.capture.claude_family and goodall.capture.antigravity_family do at their ends, and add it to APP_FAMILIES in
+goodall.capture.agent_session_copies. For its agent sessions to be in the timeline
+too, write a module that turns its copies into entries, as
+goodall.analysis.timeline_claude does, and call it from goodall.analysis.timeline.
+
+Nothing here assumes one file per agent session, because applications
+differ: the Claude family keeps a transcript with a folder beside it,
+another keeps a database and a transcript for each conversation. An
+AgentSession only names the session and the folder it is kept in; the
+family's own functions know the rest.
+
+Both families keep their records as JSON lines, each carrying its time
+under a key of its own, so reading a file of them for a time inside the
+work block is here (file_has_record_inside), with the key passed in.
+
+Standard library only: goodall.capture.claude_family imports this module and is on
+the hook path (ADR 0005).
+"""
+
+import json
+import os
+import stat
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from pathlib import Path
+
+from goodall.capture.verbatim_copies import Copying, status_or_none
+
+
+@dataclass(frozen=True)
+class AgentSession:
+    """One agent session as its source application keeps it.
+
+    `id` is the application's own id for it. `folder` is the folder the
+    application keeps it in; what that folder is, and which files in it
+    belong to this session, is for the app family to say.
+    """
+
+    id: str
+    folder: Path
+
+
+@dataclass(frozen=True)
+class FoundAgentSessions:
+    """The agent sessions an app family found, and a plain sentence for each place it could not look."""
+
+    agent_sessions: list[AgentSession]
+    problems: list[str]
+
+
+@dataclass(frozen=True)
+class AppFamily:
+    """One app family, as the baseline sees it: a name, where its copies go, and three functions.
+
+    - `name` is how goodall names the family to a person: `Claude`.
+    - `copies_folder_names` are the folders, directly inside the log
+      directory, that hold this family's copies in its own layout. No two
+      families share one.
+    - `find_agent_sessions(log_directory)` returns every agent session of
+      the family in this macOS user account, whatever folder it ran in. The
+      log directory is passed because a family may keep notes there about
+      where its application's files are.
+    - `has_record_inside(agent_session, started_at, ended_at)` says whether
+      any of the session's records carries a time inside the work block,
+      using is_inside_work_block. It may raise OSError.
+    - `copy_agent_session(agent_session, log_directory, now)` copies the
+      session's files into the log directory, byte for byte, and returns
+      what it did. It may raise OSError.
+
+    For `goodall delete` (goodall.capture.work_block_deletion), which deletes what
+    one work block captured:
+
+    - `find_copied_agent_sessions(log_directory)` returns the agent sessions
+      whose copies are in the log directory, each with its `folder` in the
+      copies, laid out as the application's own, so `has_record_inside`
+      reads a copy exactly as it reads the original.
+    - `copied_places(log_directory, agent_session_id)` lists every file and
+      folder in the log directory that holds a copy of that one agent
+      session and of nothing else, earlier copies kept aside included.
+      Deleting them deletes the agent session's copies whole.
+    - `shared_copies_left` names, for a person and in the middle of a
+      sentence, the copies several agent sessions share, which `goodall
+      delete` therefore leaves in place; empty when the family has none.
+    """
+
+    name: str
+    copies_folder_names: tuple[str, ...]
+    find_agent_sessions: Callable[[Path], FoundAgentSessions]
+    has_record_inside: Callable[[AgentSession, datetime, datetime], bool]
+    copy_agent_session: Callable[[AgentSession, Path, datetime], Copying]
+    find_copied_agent_sessions: Callable[[Path], FoundAgentSessions]
+    copied_places: Callable[[Path, str], list[Path]]
+    shared_copies_left: str
+
+
+def is_inside_work_block(moment: datetime, started_at: datetime, ended_at: datetime) -> bool:
+    """True when `moment` is inside the work block that ran from `started_at` to `ended_at`.
+
+    This is the one rule that says which records belong to a work block,
+    for every app family. Both ends count. A work block's times are kept in
+    whole seconds, with the end rounded down, so the whole of its last
+    second counts: a record written half a second before `goodall stop`
+    belongs to the work block.
+    """
+    return started_at <= moment < ended_at + timedelta(seconds=1)
+
+
+def file_has_record_inside(
+    record_file: Path, started_at: datetime, ended_at: datetime, record_time: Callable[[bytes], datetime | None]
+) -> bool:
+    """True when one file of records, a JSON object on each line, has a record whose time is inside the work block.
+
+    `record_time` is the app family's own rule for the time one line
+    carries, or None when it carries none. A file that is missing, is not a
+    regular file, or was last changed before the work block began is not
+    opened: a record from inside the work block was written inside it or
+    later, so the file's modification time would say so. This keeps `goodall
+    stop` from reading every record file in the account each time. Trap: a
+    file copied from another Mac by a tool that kept an old modification
+    time would be missed. The file is read as bytes, a line at a time,
+    because a record may hold bytes that are not valid text. Stops at the
+    first such record. Raises OSError when the file is there but cannot be
+    read.
+    """
+    file_status = status_or_none(record_file)
+    if file_status is None or not stat.S_ISREG(file_status.st_mode):
+        return False
+    if file_status.st_mtime < started_at.timestamp():
+        return False
+    # O_NOFOLLOW refuses a symbolic link put in the file's place since the
+    # check above; O_NONBLOCK keeps a named pipe put there from waiting.
+    descriptor = os.open(record_file, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(descriptor, "rb") as lines:
+        for line in lines:
+            moment = record_time(line)
+            if moment is not None and is_inside_work_block(moment, started_at, ended_at):
+                return True
+    return False
+
+
+def time_under_key(line: bytes, key: str) -> datetime | None:
+    """The time one line of records carries under `key`, as ISO 8601 with a zone; None when it carries none.
+
+    None, too, for a line that is not a JSON object, or whose value is not
+    a time with a zone: goodall guesses no zone for a record.
+    """
+    try:
+        record = json.loads(line)
+    except ValueError:
+        return None
+    return zoned_time(record, key)
+
+
+def zoned_time(record: object, key: str) -> datetime | None:
+    """The time a record, already read from its line, carries under `key`; None when it carries none."""
+    if not isinstance(record, dict):
+        return None
+    value = record.get(key)
+    if not isinstance(value, str):
+        return None
+    try:
+        moment = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    if moment.tzinfo is None:
+        return None
+    return moment

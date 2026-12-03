@@ -36,7 +36,7 @@ Design decisions a reader would otherwise have to reverse-engineer:
 - A comment that begins with "[seat]" is this command's own marker (a
   release with no handoff note), not a handoff note.
 - The four seats are listed here and the charters are read from
-  `docs/seats/`. A test (`tests/test_seat_charters.py`) keeps the two the
+  `docs/seats/`. A test (`tests/repository/test_seat_charters.py`) keeps the two the
   same.
 - Standard library only, and it calls `subprocess` directly. This file is
   repository tooling, not part of the `goodall` package, so the package's

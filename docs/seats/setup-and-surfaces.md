@@ -24,7 +24,7 @@ concerns the things named above.
   values (AGENTS.md, "Git").
 - Every page keeps its accessibility tests passing.
 - Every failure message says what to do next.
-- `docs/setup-by-hand.md` stays in step with what onboarding does.
+- `docs/setup/setup-by-hand.md` stays in step with what onboarding does.
 
 ## Invariants it guards
 

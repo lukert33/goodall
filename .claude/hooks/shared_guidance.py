@@ -30,7 +30,7 @@ Design decisions a reader would otherwise have to reverse-engineer:
   the owner's business, and asking the remote would mean a network call at
   the start of every session.
 - The path is also written in AGENTS.md, as the import itself. A test
-  (`tests/test_shared_guidance_hook.py`) keeps the two the same.
+  (`tests/repository/test_shared_guidance_hook.py`) keeps the two the same.
 - Standard library only. This file is repository tooling that runs before
   the `goodall` package is importable.
 """

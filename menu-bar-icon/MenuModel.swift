@@ -2,8 +2,8 @@
 //
 // The helper is two files. This one decides; main.swift draws. Everything here is plain
 // Swift with no AppKit (Apple's library for windows and menus), so it can run without a
-// screen: tests/menu_bar_icon_driver/main.swift feeds it events and prints the menu it
-// would draw, and tests/test_menu_bar_icon_model.py checks that output. main.swift does no
+// screen: tests/surfaces/menu_bar_icon_driver/main.swift feeds it events and prints the menu it
+// would draw, and tests/surfaces/test_menu_bar_icon_model.py checks that output. main.swift does no
 // more than pass the same events in, draw `rows` and `look`, and run goodall.
 //
 // "Decides" is still narrow (ADR 0024). goodall decides what can be done and says so in
@@ -39,7 +39,7 @@ import Foundation
 
 // ---------------------------------------------------------------------------------------
 // Every goodall command the helper runs. Nothing else in the helper names one.
-// tests/test_menu_bar_icon_helper.py reads the "goodall-command:" notes and checks each
+// tests/surfaces/test_menu_bar_icon_helper.py reads the "goodall-command:" notes and checks each
 // is a command goodall has.
 // ---------------------------------------------------------------------------------------
 
@@ -74,7 +74,7 @@ let settingsTitle = "Settings…"
 let quitTitle = "Quit goodall"
 
 // ---------------------------------------------------------------------------------------
-// The document `goodall icon-state --json` prints (docs/menu-bar-icon.md describes it).
+// The document `goodall icon-state --json` prints (docs/surfaces/menu-bar-icon.md describes it).
 // Only the keys the helper draws are listed. `Decodable` lets Swift fill these in from
 // JSON; a key written `status_line` in the JSON arrives here as `statusLine`.
 // ---------------------------------------------------------------------------------------

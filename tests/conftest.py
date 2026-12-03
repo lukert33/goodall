@@ -23,14 +23,14 @@ fresh empty folder as well. The real one is `/Applications`, shared by the
 whole Mac, and a developer who has the helper installed there would
 otherwise have every `goodall start` in a test try to start it.
 
-The places the administrator install uses (goodall.system_places) are
+The places the administrator install uses (goodall.setup.system_places) are
 pointed at fresh empty folders too: `/Users`, `/Library/LaunchAgents`,
 `/Library/Application Support/goodall` and `/usr/local/goodall` are shared
 by the whole Mac, and no test may read what a real install put there, let
 alone write to it.
 
 Goodall is also told it cannot tell which folder it was installed from.
-For real it can (goodall.every_account_install), and in a developer's
+For real it can (goodall.setup.every_account_install), and in a developer's
 checkout the answer is the checkout itself, whose build script no test
 may run. A test of the administrator install hands it a made-up clone.
 """
@@ -39,7 +39,8 @@ from pathlib import Path
 
 import pytest
 
-from goodall import every_account_install, menu_bar_icon, system_places
+from goodall.setup import every_account_install, system_places
+from goodall.surfaces import menu_bar_icon
 
 
 @pytest.fixture(autouse=True)
@@ -60,7 +61,7 @@ def not_inside_claude_code(monkeypatch: pytest.MonkeyPatch) -> None:
     """Start every test as a person at a terminal, even when Claude Code is running the tests.
 
     `goodall annotate` refuses when CLAUDECODE=1
-    (goodall.caller); tests of that refusal set the variable themselves.
+    (goodall.core.caller); tests of that refusal set the variable themselves.
     """
     monkeypatch.delenv("CLAUDECODE", raising=False)
 
