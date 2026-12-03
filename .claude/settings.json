@@ -1,4 +1,9 @@
 {
+  "permissions": {
+    "deny": [
+      "Edit(/docs/strategy-briefs/human-maintained/**)"
+    ]
+  },
   "hooks": {
     "SessionStart": [
       {
@@ -59,6 +64,16 @@
             "type": "command",
             "command": "python3 \"${CLAUDE_PROJECT_DIR:-.}/.claude/hooks/branch_merge_status.py\" gate",
             "timeout": 30
+          }
+        ]
+      },
+      {
+        "matcher": "Edit|Write|NotebookEdit|Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PROJECT_DIR:-.}/.claude/hooks/human_maintained_docs.py\"",
+            "timeout": 10
           }
         ]
       }

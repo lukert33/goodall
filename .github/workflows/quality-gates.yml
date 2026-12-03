@@ -85,6 +85,31 @@ jobs:
       - name: Type check
         run: uv run mypy
 
+  human-maintained-docs:
+    # Only the owner edits docs/strategy-briefs/human-maintained/ (AGENTS.md,
+    # "Where guidance lives"). This fails a pull request in which a commit
+    # with a Co-Authored-By trailer changes that folder. A push to main has
+    # no pull request to judge, so the job is skipped there.
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check out the repository with its history
+        # The check compares the pull request's commits with its base, so it
+        # needs more than the single commit a default checkout fetches.
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: No AI-authored commit changes the owner's strategy briefs
+        # The two commit ids reach the command through the environment, so
+        # nothing from the pull request is pasted into the shell line.
+        env:
+          BASE_COMMIT: ${{ github.event.pull_request.base.sha }}
+          HEAD_COMMIT: ${{ github.event.pull_request.head.sha }}
+        run: python3 .github/scripts/human_maintained_commits.py "$BASE_COMMIT" "$HEAD_COMMIT"
+
   menu-bar-icon:
     # Also runs the setup page's script tests, which need macOS's own
     # JavaScript (osascript) for the same reason.
