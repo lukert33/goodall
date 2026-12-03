@@ -110,9 +110,10 @@ trade secrets.
 - Raw records stay on the Mac. The record repo is a local git repo that
   goodall never pushes
   ([ADR 0023](docs/adr/0023-the-record-repo-is-local-and-never-pushed.md)),
-  and goodall makes no network calls of its own. The one time it has
-  another program use the network is during setup, when you choose
-  ActivityWatch and goodall has Homebrew install it.
+  and goodall makes no network calls of its own. Other programs use the
+  network on its behalf only during setup, to install what you chose: uv
+  downloads what goodall itself needs, and Homebrew downloads ActivityWatch
+  if the eval includes it.
 - Only redacted or derived data is shared. It is stamped with the version of
   every rule that produced it, so anyone can check whether two exports are
   comparable
