@@ -3,11 +3,12 @@
 A charter is what the owner has written about one seat. The command that
 wakes a seat reads these files, and so does every agent that takes one, so
 their shape is checked here: which seats exist, the headings each charter
-has, and that a module a charter names is real and named by one seat only.
+has, and that a directory a charter claims is real and claimed by one seat
+only.
 
-A module that no charter names is allowed. Work that began before seats did
-must not fail because of them, and a new module finds its seat when its
-pull request is reviewed.
+A charter names directories, never single files, so that an area can deepen
+without its charter changing. A directory no charter claims is allowed: it
+is an invitation to pick a seat for it, which a person decides.
 """
 
 import re
@@ -17,7 +18,6 @@ import pytest
 
 REPOSITORY_ROOT = Path(__file__).resolve().parent.parent
 CHARTERS_DIRECTORY = REPOSITORY_ROOT / "docs" / "seats"
-PACKAGE_DIRECTORY = REPOSITORY_ROOT / "src" / "goodall"
 
 SEAT_KEYS = ["analysis", "capture", "foundations", "setup-and-surfaces"]
 
@@ -30,16 +30,20 @@ CHARTER_HEADINGS = [
     "## Read first",
 ]
 
-# A module as a charter writes it: `hook.py`, in backticks.
-MODULE_NAME = re.compile(r"`([a-z_]+\.py)`")
+# The one bullet under "Area" that says which directories a seat owns. It may
+# run over several lines, and ends at the next bullet.
+DIRECTORIES_BULLET = re.compile(r"^- \*\*Directories\*\*:(.*?)(?=^- \*\*|\Z)", re.MULTILINE | re.DOTALL)
+DIRECTORY_NAME = re.compile(r"`([^`]+/)`")
 
 
 def charter_text(seat_key: str) -> str:
     return (CHARTERS_DIRECTORY / f"{seat_key}.md").read_text()
 
 
-def modules_named_in(seat_key: str) -> set[str]:
-    return set(MODULE_NAME.findall(charter_text(seat_key)))
+def directories_claimed_by(seat_key: str) -> set[str]:
+    bullets = DIRECTORIES_BULLET.findall(charter_text(seat_key))
+    assert len(bullets) == 1, "a charter has one Directories bullet, even when it says none yet"
+    return set(DIRECTORY_NAME.findall(bullets[0]))
 
 
 def test_there_is_one_charter_for_each_seat_and_nothing_else() -> None:
@@ -64,19 +68,25 @@ def test_a_charter_is_titled_with_its_seats_key(seat_key: str) -> None:
 
 
 @pytest.mark.parametrize("seat_key", SEAT_KEYS)
-def test_every_module_a_charter_names_exists(seat_key: str) -> None:
-    named_modules = modules_named_in(seat_key)
-    assert named_modules, "a charter names the modules in its area"
+def test_every_directory_a_charter_claims_exists(seat_key: str) -> None:
+    missing = sorted(
+        directory for directory in directories_claimed_by(seat_key) if not (REPOSITORY_ROOT / directory).is_dir()
+    )
 
-    missing = sorted(module for module in named_modules if not (PACKAGE_DIRECTORY / module).is_file())
     assert missing == []
 
 
-def test_no_module_is_named_by_two_seats() -> None:
-    seats_by_module: dict[str, list[str]] = {}
+def test_no_directory_is_claimed_by_two_seats() -> None:
+    seats_by_directory: dict[str, list[str]] = {}
     for seat_key in SEAT_KEYS:
-        for module in modules_named_in(seat_key):
-            seats_by_module.setdefault(module, []).append(seat_key)
+        for directory in directories_claimed_by(seat_key):
+            seats_by_directory.setdefault(directory, []).append(seat_key)
 
-    shared = {module: seats for module, seats in seats_by_module.items() if len(seats) > 1}
+    shared = {directory: seats for directory, seats in seats_by_directory.items() if len(seats) > 1}
     assert shared == {}
+
+
+def test_a_charter_names_no_single_module() -> None:
+    """Listing files is what the charters are meant to grow out of."""
+    for seat_key in SEAT_KEYS:
+        assert re.findall(r"`[a-z_]+\.py`", charter_text(seat_key)) == []

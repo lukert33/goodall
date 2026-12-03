@@ -6,18 +6,20 @@ and ways of working around it.
 
 ## Area
 
-- **Epic**: Foundations (goodall-yjt).
-- **Gateways**: `runner.py`, `fake_runner.py`, `terminal.py`.
-- **The command line's skeleton**: `cli.py`, `entry_point.py`,
-  `exit_codes.py`, `caller.py`.
-- **Config**: `eval_config.py`, `local_settings.py`, `toml_writer.py`.
-- **Ways of working**: `AGENTS.md`, `GLOSSARY.md` as a whole, `docs/adr/`
-  as a whole, `docs/agents/`, and the seats themselves (`docs/seats/`, the
-  commands and hooks that wake a seat and hand it off).
-- **Repository tooling**: `.claude/`, `.github/`, `pyproject.toml`,
-  `uv.lock`, `docs/DEPENDENCIES.md`.
-- **Beads housekeeping**: the health of the issue database and its push,
-  not the issues of other seats.
+Inside goodall: the runner and its fake, the terminal module, the command
+line's skeleton and exit codes, and the reading of eval config and local
+settings. Around it: AGENTS.md, the glossary and the ADRs as a whole, the
+seats themselves, the hooks and checks that guard the repository,
+dependencies, and the health of the Beads database (not the issues of
+other seats).
+
+- **Directories**: `.claude/`, `.github/`, `docs/adr/`, `docs/agents/`,
+  `docs/seats/`.
+- **Epics today, as examples**: Foundations (goodall-yjt).
+
+Goodall's code is not yet divided by directory (goodall-lld). Until it is,
+this seat's part of `src/goodall/`, `tests/` and `docs/` is whatever
+concerns the things named above.
 
 ## Standing duties
 
