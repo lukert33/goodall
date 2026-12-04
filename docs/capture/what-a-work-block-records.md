@@ -1,0 +1,79 @@
+# What a work block records, for the Claude family
+
+**This is the design goodall is working toward, not what it does today.**
+It was agreed with the owner on 2026-12-04 (goodall-css). "What is built"
+below says how today differs. Change this file in the same pull request as
+the behavior.
+
+The rule: goodall records what happens during a work block, and not what
+happens when no work block is recording. It copies only files that belong
+to one agent session, and it copies what an agent was given at the moment
+it was given.
+
+```mermaid
+flowchart TB
+    classDef recorded fill:#E1F5EE,stroke:#0F6E56,color:#085041
+    classDef later fill:#E1F5EE,stroke:#0F6E56,color:#085041,stroke-dasharray:5 3
+    classDef left_out fill:#F1EFE8,stroke:#5F5E5A,color:#444441
+
+    subgraph before["Before the work block"]
+        direction LR
+        a_prompt["Prompt in conversation A"] --> a_prompt_out["Not recorded"]:::left_out
+        a_note["A writes a memory note"] --> a_note_out["Not recorded"]:::left_out
+    end
+
+    subgraph block["Work block: goodall is recording"]
+        direction LR
+        b_start["Conversation B starts,<br/>and Claude Code loads the memory index"] --> b_start_out["Memory index copied,<br/>as it stands at that moment"]:::later
+        b_talk["Prompts and replies in B"] --> b_talk_out["B's transcript,<br/>copied when the work block ends"]:::recorded
+        b_read["Agent reads a memory file"] --> b_read_out["In B's transcript,<br/>with the file's text then"]:::recorded
+        b_edit["Agent edits a memory file"] --> b_edit_out["B's transcript and file-edit backup:<br/>the new text and the old"]:::recorded
+        a_again["Conversation A is continued<br/>with one more prompt"] --> a_again_out["A's transcript, whole,<br/>the earlier prompt included"]:::recorded
+    end
+
+    subgraph after["After the work block ends"]
+        direction LR
+        c_prompt["Prompt in conversation C"] --> c_prompt_out["Not recorded"]:::left_out
+    end
+
+    before --> block --> after
+```
+
+Green is recorded. Gray is not recorded. A dashed green border is recorded
+only once the step that copies the memory index is built.
+
+## The two things that shape it
+
+- **Raw records stay verbatim** (ADR 0003). A copy is never cut, so a
+  conversation continued in a work block is copied whole, including the
+  part from before. This is the one way something from outside a work block
+  reaches the record.
+- **The memory index is copied by a hook.** Claude Code loads a project's
+  `MEMORY.md` into a conversation by itself, and that leaves nothing in the
+  transcript. Goodall's hook for the start of a conversation, which runs
+  only while a work block is active, is where the copy is taken. A
+  conversation that began before the work block has its copy taken at its
+  first prompt inside it. A memory file the agent never opened was not seen
+  by it, and is not copied.
+
+## What is built
+
+| Part of the design | Built? |
+|---|---|
+| A conversation with a record inside the work block is copied whole, with its file-edit backups | Yes |
+| Claude Code's prompt history (`history.jsonl`) is not copied | No. Today it is copied whole when a work block ends |
+| A project's `MEMORY.md` and `memory/` are not copied when a work block ends | No. Today both are copied as they stand then |
+| The memory index is copied when a conversation starts or continues in a work block | No. It waits for a test by hand of what Claude Code loads |
+| The timeline has an entry for each time memory was accessed | No. This is the attribution and export seat's |
+
+The Antigravity and Codex families copy only files that belong to one
+conversation already, and goodall has no hook in either that could copy
+what they load by themselves.
+
+## What was looked at
+
+On 2026-12-04, in one account's own Claude config folder, counting only:
+of 24 conversations that used no tool on a memory file, 23 held none of
+the memory's text, while every read, write or edit of a memory file by a
+tool was in its conversation's transcript. That Claude Code loads the
+whole index and nothing else from memory has not been tested by hand.
