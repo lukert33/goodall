@@ -689,33 +689,22 @@ def test_an_antigravity_hooks_file_that_is_not_a_json_table_is_left_alone_and_re
     assert antigravity_hooks_file().read_text() == "[1, 2"
 
 
-def test_the_plan_says_what_each_claude_code_hook_is_for(tmp_path: Path) -> None:
+def test_the_plan_says_in_one_clause_that_a_prompt_is_refused_when_no_work_block_is_running(tmp_path: Path) -> None:
     answers_file = write_answers(tmp_path, answers_text(tmp_path))
 
     _, raw_output, _ = run_goodall(["onboard", "--plan", "--answers", str(answers_file)])
     output = one_line(raw_output)
 
-    assert "adds the UserPromptSubmit hook, which refuses a prompt when no work block is running" in output
-    assert "adds the PostToolUse hook, which notes that the work block is still active after each tool call" in output
-    assert "adds the Stop hook, which notes that the work block is still active when Claude finishes a reply" in output
-    assert "adds the SessionEnd hook, which notes that a Claude session ended" in output
-    assert "adds the SessionStart hook, which notes which sessions belong to the work block" in output
+    assert output.count("refuses a prompt when no work block is running") == 2
     assert "every other hook of yours is left alone" in output
 
 
-def test_the_plan_says_what_the_antigravity_hooks_are_for(tmp_path: Path) -> None:
+def test_the_plan_leaves_out_what_each_individual_hook_does(tmp_path: Path) -> None:
     answers_file = write_answers(tmp_path, answers_text(tmp_path))
 
     _, raw_output, _ = run_goodall(["onboard", "--plan", "--answers", str(answers_file)])
     output = one_line(raw_output)
 
-    assert "the PreInvocation hook refuses a prompt when no work block is running" in output
-    assert "the other hooks note which conversations belong to the work block" in output
-    assert "every other hook of yours is left alone" in output
-
-
-def test_every_claude_code_hook_event_has_a_stated_purpose() -> None:
-    from goodall.capture.hook import KNOWN_EVENTS
-    from goodall.setup.onboard import CLAUDE_HOOK_PURPOSES
-
-    assert sorted(CLAUDE_HOOK_PURPOSES) == sorted(KNOWN_EVENTS)
+    assert "adds the PostToolUse hook;" in output
+    assert "still active" not in output
+    assert "belong to the work block" not in output
