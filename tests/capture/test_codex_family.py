@@ -9,6 +9,7 @@ account on 2026-12-03 (docs/capture/source-applications.md).
 
 import json
 import os
+import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -385,3 +386,56 @@ def test_a_rollout_that_moved_between_being_listed_and_being_copied_is_noted_so_
 
     [note] = copying.skipped
     assert "moved them while goodall was copying" in note
+
+
+# ---------------------------------------------------------------------------
+# Looking at every thread (goodall-fs9.42)
+
+
+def test_looking_at_every_thread_lists_codexs_folders_once_not_once_per_thread(
+    codex_home: Path, log_directory: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for number in range(5):
+        thread = f"019ae5b2-7c41-7d83-9f0a-3b1c2d4e5f{number:02d}"
+        write_file(codex_home / f"sessions/2026/11/16/rollout-2026-11-16T09-35-00-{thread}.jsonl", b"")
+    listings = []
+    real_list_rollouts = codex_family.list_rollouts
+
+    def counting_list_rollouts(folder: Path) -> tuple[dict[str, list[Path]], list[str]]:
+        listings.append(folder)
+        return real_list_rollouts(folder)
+
+    monkeypatch.setattr(codex_family, "list_rollouts", counting_list_rollouts)
+
+    found = codex_family.find_agent_sessions(log_directory)
+    for found_session in found.agent_sessions:
+        codex_family.has_record_inside(found_session, STARTED_AT, ENDED_AT)
+        codex_family.copy_agent_session(found_session, log_directory, NOW)
+
+    assert len(found.agent_sessions) == 5
+    assert len(listings) == 1
+
+
+def test_looking_at_five_thousand_threads_none_in_the_work_block_takes_under_two_seconds(
+    codex_home: Path, log_directory: Path
+) -> None:
+    folder = codex_home / "sessions/2026/11/01"
+    folder.mkdir(parents=True)
+    before_the_work_block = (STARTED_AT - timedelta(days=5)).timestamp()
+    for number in range(5000):
+        thread = f"019ae5b2-7c41-7d83-9f0a-{number:012d}"
+        rollout = folder / f"rollout-2026-11-01T09-35-00-{thread}.jsonl"
+        rollout.write_bytes(b"")
+        os.utime(rollout, (before_the_work_block, before_the_work_block))
+
+    started = time.monotonic()
+    found = codex_family.find_agent_sessions(log_directory)
+    inside = []
+    for found_session in found.agent_sessions:
+        if codex_family.has_record_inside(found_session, STARTED_AT, ENDED_AT):
+            inside.append(found_session)
+    seconds = time.monotonic() - started
+
+    assert len(found.agent_sessions) == 5000
+    assert inside == []
+    assert seconds < 2

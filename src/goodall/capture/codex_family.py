@@ -93,9 +93,10 @@ Decisions a reader would otherwise reverse-engineer:
 - A `sessions` or `archived_sessions` that is a symbolic link is not
   followed, and is reported, as the Claude family does for its projects
   folder.
-- Finding one thread's files walks both folders, so looking at every
-  thread costs a walk each. An eval account holds few enough threads for
-  that; goodall-fs9.42 is the issue for when it does not.
+- Finding the threads walks each folder once, and each thread carries the
+  files found for it (AgentSession.files), so looking at every thread costs
+  one walk, not one per thread (goodall-fs9.42). A thread's files are as old
+  as that walk; a file moved after it is noted when the copy cannot find it.
 """
 
 import os
@@ -268,7 +269,7 @@ def find_agent_sessions(log_directory: Path) -> FoundAgentSessions:
     for home in homes:
         for thread in sorted(rollouts_in_home.get(home, {})):
             if home_of_thread[thread] == home:
-                agent_sessions.append(AgentSession(id=thread, folder=home))
+                agent_sessions.append(AgentSession(id=thread, folder=home, files=tuple(rollouts_in_home[home][thread])))
     return FoundAgentSessions(agent_sessions, problems)
 
 
@@ -286,7 +287,13 @@ def last_changed(folder: Path, rollouts: list[Path]) -> int:
 
 
 def rollouts_of(agent_session: AgentSession) -> list[Path]:
-    """The rollout files of one thread, by their paths inside its Codex folder. May raise OSError."""
+    """The rollout files of one thread, by their paths inside its Codex folder. May raise OSError.
+
+    Uses the files found along with the thread when there are any, and
+    lists the folder only for a thread made by hand.
+    """
+    if agent_session.files is not None:
+        return list(agent_session.files)
     rollouts, _ = list_rollouts(agent_session.folder)
     return rollouts.get(agent_session.id, [])
 
@@ -394,7 +401,9 @@ def find_copied_agent_sessions(log_directory: Path) -> FoundAgentSessions:
         return FoundAgentSessions([], [f"The copied Codex threads, {copies_folder}: {describe_error(error)}."])
     agent_sessions = []
     for thread in sorted(rollouts):
-        agent_sessions.append(AgentSession(id=thread, folder=copies_folder, is_copy=True))
+        agent_sessions.append(
+            AgentSession(id=thread, folder=copies_folder, is_copy=True, files=tuple(rollouts[thread]))
+        )
     problems = []
     for note in notes:
         problems.append(f"In the copied Codex threads, {copies_folder}, {note}.")
