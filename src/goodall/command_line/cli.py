@@ -42,7 +42,7 @@ from pathlib import Path
 
 from goodall import __version__
 from goodall.analysis.analyze_command import AnalyzeRequest, run_analyze
-from goodall.attribution.timeline_command import TimelineRequest, run_timeline
+from goodall.attribution.timeline_command import TimelineRequest, build_timeline_after_work_block, run_timeline
 from goodall.capture import records
 from goodall.capture.annotate_command import CORRECTING_THE_RECORD, NoteRequest, run_annotate
 from goodall.capture.delete_command import run_delete
@@ -535,7 +535,9 @@ def main(
     if command_name == "settings":
         return run_settings(terminal, runner, clock, arguments.plan)
     if command_name == "status":
-        return run_status(terminal, runner, clock, as_json=arguments.json)
+        return run_status(
+            terminal, runner, clock, as_json=arguments.json, timeline_builder=build_timeline_after_work_block
+        )
     if command_name == "icon-state":
         return run_icon_state(terminal, clock, as_json=arguments.json)
     if command_name == "start":
@@ -546,11 +548,16 @@ def main(
             workstream=arguments.workstream,
             telemetry_port=arguments.telemetry_port,
             background=arguments.background,
+            timeline_builder=build_timeline_after_work_block,
         )
     if command_name == "stop":
-        return run_stop(terminal, runner, clock, background=arguments.background)
+        return run_stop(
+            terminal, runner, clock, background=arguments.background, timeline_builder=build_timeline_after_work_block
+        )
     if command_name == "pause":
-        return run_pause(terminal, runner, clock, background=arguments.background)
+        return run_pause(
+            terminal, runner, clock, background=arguments.background, timeline_builder=build_timeline_after_work_block
+        )
     if command_name == "fixblock":
         return run_fixblock(terminal, runner, clock, arguments.work_block_id, arguments.workstream)
     if command_name == "delete":

@@ -36,6 +36,7 @@ import pytest
 from goodall.capture import records, telemetry_capture, telemetry_receipts, work_block_commands, work_blocks
 from goodall.command_line import cli
 from goodall.core import exit_codes
+from goodall.core.eval_config import EvalForThisAccount
 from goodall.core.fake_runner import (
     SIMULATED_START_TIME,
     FakeBackgroundPrograms,
@@ -45,7 +46,7 @@ from goodall.core.fake_runner import (
     SimulatedProgram,
 )
 from goodall.core.runner import BackgroundProgram, RealRunner
-from goodall.core.terminal import Terminal
+from goodall.core.terminal import Failure, Terminal
 
 EVAL_CONFIG_TEXT = """\
 schema_version = 2
@@ -458,6 +459,52 @@ def test_a_work_block_keeps_the_account_mode_it_started_in_when_local_settings_c
 
     [record] = eval_account.work_block_records()
     assert record["account_mode"] == "dedicated"
+
+
+def stop_directly(
+    eval_account: EvalAccount, timeline_builder: work_block_commands.TimelineBuilder | None
+) -> GoodallRun:
+    """Run capture's own stop, with the timeline builder the command line would pass, or none."""
+    runner = FakeRunner(real_programs=["git"], background=eval_account.background)
+    runner.answer_background(RECEIVER_COMMAND_START, InProcessTelemetryReceiver)
+    standard_output = io.StringIO()
+    standard_error = io.StringIO()
+    terminal = Terminal(standard_output=standard_output, standard_error=standard_error)
+    exit_code = work_block_commands.run_stop(terminal, runner, eval_account.clock, timeline_builder=timeline_builder)
+    return GoodallRun(exit_code, standard_output.getvalue(), standard_error.getvalue(), runner)
+
+
+def test_capture_stops_a_work_block_with_no_timeline_builder_and_says_nothing_of_a_timeline(
+    eval_account: EvalAccount,
+) -> None:
+    run_goodall(eval_account, ["start"])
+    eval_account.clock.advance(timedelta(minutes=30))
+
+    stop = stop_directly(eval_account, None)
+
+    assert stop.exit_code == exit_codes.SUCCESS, stop.standard_error
+    assert "Timeline" not in stop.everything_printed
+
+
+def test_a_problem_the_timeline_builder_reports_is_a_warning_and_stop_still_succeeds(
+    eval_account: EvalAccount,
+) -> None:
+    run_goodall(eval_account, ["start"])
+    eval_account.clock.advance(timedelta(minutes=30))
+
+    def broken_builder(eval_reading: EvalForThisAccount, now: datetime) -> work_block_commands.TimelineOutcome:
+        failure = Failure(
+            kind="timeline_problem",
+            what_happened="The timeline could not be built.",
+            why="A test said so.",
+            what_to_do_next="Run goodall timeline.",
+        )
+        return work_block_commands.TimelineOutcome(built=False, warnings=[failure])
+
+    stop = stop_directly(eval_account, broken_builder)
+
+    assert stop.exit_code == exit_codes.SUCCESS, stop.standard_error
+    assert "The timeline could not be built." in stop.everything_printed
 
 
 def test_stop_with_no_work_block_active_says_so_and_exits_1(eval_account: EvalAccount) -> None:

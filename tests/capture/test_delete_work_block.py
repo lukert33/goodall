@@ -22,9 +22,9 @@ import pytest
 
 from goodall.capture import agent_session_copies, hook, records
 from goodall.command_line import cli
+from goodall.core import derived_folders
 from goodall.core.fake_runner import FakeRunner, PretendProgram
 from goodall.core.terminal import Terminal
-from goodall.export import scout_export
 
 PROJECT_FOLDER_NAME = "-Users-ada-work"
 DELETED_SESSION = "0f6c1d2e-3a4b-4c5d-8e9f-a0b1c2d3e4f5"
@@ -835,9 +835,9 @@ def test_a_scout_export_goodall_made_is_named_with_the_command_that_builds_it_ag
 ) -> None:
     eval_account = make_eval_account(tmp_path)
     work_block_id = record_a_morning_work_block(eval_account, monkeypatch)
-    scout_export_folder = eval_account.log_directory / scout_export.DEFAULT_EXPORT_FOLDER
+    scout_export_folder = eval_account.log_directory / derived_folders.DEFAULT_EXPORT_FOLDER
     scout_export_folder.mkdir(parents=True)
-    (scout_export_folder / scout_export.EXPORT_MARKER_FILE_NAME).write_text("{}\n")
+    (scout_export_folder / derived_folders.EXPORT_MARKER_FILE_NAME).write_text("{}\n")
 
     preview = run_goodall(eval_account, monkeypatch, ["delete", work_block_id], AFTERNOON_START)
     preview_as_json = run_goodall(eval_account, monkeypatch, ["delete", work_block_id, "--json"], AFTERNOON_START)

@@ -89,6 +89,7 @@ import stat
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from goodall.attribution.timeline_command import build_timeline_after_work_block
 from goodall.capture import records, work_blocks
 from goodall.capture.antigravity_hook import HOOKS_ENTRY_NAME, antigravity_hooks_file
 from goodall.capture.record_repo import RecordWriteOutcome, write_record
@@ -765,7 +766,7 @@ def make_removal(removal: Removal, terminal: Terminal, runner: Runner, clock: Cl
 def make_step(step: Step, terminal: Terminal, runner: Runner, clock: Clock) -> str | None:
     """Make one step; None when it was made, else what went wrong."""
     if isinstance(step, StopRecording):
-        if run_stop(terminal, runner, clock) != exit_codes.SUCCESS:
+        if run_stop(terminal, runner, clock, timeline_builder=build_timeline_after_work_block) != exit_codes.SUCCESS:
             return "goodall stop did not end recording, for the reason it gives above"
         return None
     if isinstance(step, RunCommand):

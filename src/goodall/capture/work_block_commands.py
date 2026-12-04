@@ -24,8 +24,8 @@ What each command does, in order:
   into the log directory (goodall.capture.agent_session_copies), copy
   ActivityWatch's data there too when the eval includes it
   (goodall.capture.activitywatch_copies), write the work block's record into
-  the record repo, and build the timeline again from all of it
-  (goodall.attribution.timeline). If the record cannot be
+  the record repo, and have the timeline built again from all of it
+  (by the builder the command line passes in, goodall.attribution.timeline). If the record cannot be
   written yet it waits in the log directory, a warning says so, and the
   exit is still 0. With none active it says so and exits 1.
 - `goodall pause`: end the active work block exactly as `goodall stop`
@@ -78,7 +78,6 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import goodall
-from goodall.attribution import timeline
 from goodall.capture import (
     activitywatch_copies,
     activitywatch_launch_agent,
@@ -110,6 +109,22 @@ from goodall.surfaces import menu_bar_icon, notifications
 # tests pass one they set by hand.
 Clock = Callable[[], datetime]
 
+
+@dataclass
+class TimelineOutcome:
+    """What building the timeline came to, as capture needs to know it: built or not, and the warnings."""
+
+    built: bool = False
+    warnings: list[Failure] = field(default_factory=list)
+
+
+# What the command line passes in to build the timeline once a work block has
+# ended. Capture never imports the timeline (ADR 0033, AGENTS.md invariant 8:
+# recording works when what is computed from the records is broken), so the
+# one place that imports every subcommand supplies it. None means "build
+# nothing": the work block ends the same, with no timeline line.
+TimelineBuilder = Callable[[EvalForThisAccount, datetime], TimelineOutcome]
+
 # A version number at the start of what `claude --version` prints, such as
 # 2.3.4 in "2.3.4 (Claude Code)".
 VERSION_PATTERN = re.compile(r"\d+(\.\d+)+[0-9A-Za-z.+-]*")
@@ -122,6 +137,7 @@ def run_start(
     workstream: str | None,
     telemetry_port: int | None = None,
     background: str | None = None,
+    timeline_builder: TimelineBuilder | None = None,
 ) -> int:
     """Begin a work block and its telemetry receiver, say what happened, and return the exit code.
 
@@ -162,7 +178,7 @@ def run_start(
     # wanted can be taken once goodall has opened it.
     activitywatch_recording = make_sure_activitywatch_runs(terminal, runner, eval_reading)
     now = clock()
-    settling = settle(runner, eval_reading, now)
+    settling = settle(runner, eval_reading, now, timeline_builder=timeline_builder)
     show_settling(terminal, settling)
     # Read again: settling forgets a pause left behind by a work block that
     # was still running, and the new work block must not name that one.
@@ -392,7 +408,13 @@ def workstream_unknown_failure(eval_for_this_account: EvalForThisAccount) -> Fai
     )
 
 
-def run_stop(terminal: Terminal, runner: Runner, clock: Clock, background: str | None = None) -> int:
+def run_stop(
+    terminal: Terminal,
+    runner: Runner,
+    clock: Clock,
+    background: str | None = None,
+    timeline_builder: TimelineBuilder | None = None,
+) -> int:
     """End the active work block cleanly, write its record, say what happened, and return the exit code.
 
     `background` is the reason given with --background when something other
@@ -420,7 +442,8 @@ def run_stop(terminal: Terminal, runner: Runner, clock: Clock, background: str |
     whole work block, not one before its end and another after.
 
     Once the copies are made and the record is written, the timeline is
-    built again (goodall.attribution.timeline); a problem there is a warning too.
+    built again by `timeline_builder`, which the command line passes in
+    (goodall.attribution.timeline); a problem there is a warning too.
 
     `Claude sessions` counts those the work block's heartbeats named, which
     only Claude Code's hooks leave; `Agent sessions copied` counts those,
@@ -440,7 +463,7 @@ def run_stop(terminal: Terminal, runner: Runner, clock: Clock, background: str |
         # closed, or an earlier copy that failed, may still want its copy.
         show_activitywatch_copy(terminal, copy_activitywatch(runner, eval_reading, now))
     if active is None and settling.closings:
-        terminal.show_warnings(timeline_warnings(build_timeline(eval_reading, now)))
+        terminal.show_warnings(build_timeline(timeline_builder, eval_reading, now).warnings)
         # The work block the person meant to stop had been forgotten, and
         # settling has just closed it at its last heartbeat and said so.
         # That is what they asked for. If its record could not be written
@@ -462,13 +485,19 @@ def run_stop(terminal: Terminal, runner: Runner, clock: Clock, background: str |
     if active is None:
         terminal.show_failure(nothing_to_stop_failure())
         return exit_codes.ERROR
-    end_active_work_block(terminal, runner, eval_reading, active, now, "Stopped")
+    end_active_work_block(terminal, runner, eval_reading, active, now, "Stopped", timeline_builder)
     if background is not None:
         show_notification(terminal, runner, notifications.background_stop(active.record.workstream, background))
     return exit_codes.SUCCESS
 
 
-def run_pause(terminal: Terminal, runner: Runner, clock: Clock, background: str | None = None) -> int:
+def run_pause(
+    terminal: Terminal,
+    runner: Runner,
+    clock: Clock,
+    background: str | None = None,
+    timeline_builder: TimelineBuilder | None = None,
+) -> int:
     """End the active work block cleanly and remember that recording is paused; return the exit code.
 
     `background` is as for `run_stop`: a script that pauses ends the work
@@ -506,7 +535,7 @@ def run_pause(terminal: Terminal, runner: Runner, clock: Clock, background: str 
     show_settling(terminal, settling)
     active = work_blocks.active_work_block(log_directory, now)
     if active is not None:
-        end_active_work_block(terminal, runner, eval_reading, active, now, "Paused")
+        end_active_work_block(terminal, runner, eval_reading, active, now, "Paused", timeline_builder)
         work_blocks.write_pause(log_directory, active.id, active.record.workstream, now)
         terminal.show_paragraph(recording_is_paused(eval_reading) + HOW_TO_RECORD_AGAIN)
         if background is not None:
@@ -564,6 +593,7 @@ def end_active_work_block(
     active: work_blocks.RunningWorkBlock,
     now: datetime,
     ended_word: str,
+    timeline_builder: TimelineBuilder | None = None,
 ) -> None:
     """End the active work block cleanly, copy what it captured, write its record, and say what happened.
 
@@ -598,8 +628,8 @@ def end_active_work_block(
     write_of_this_block = write_one_unrecorded_record(runner, eval_reading, waiting_file)
     # Last, because the timeline is worked out from the copies just made
     # and points at the work block's record, wherever that now is.
-    timeline_build = build_timeline(eval_reading, now)
-    copy_warnings.extend(timeline_warnings(timeline_build))
+    timeline_build = build_timeline(timeline_builder, eval_reading, now)
+    copy_warnings.extend(timeline_build.warnings)
     if not write_of_this_block.committed:
         # The work block is ended and its record is safe, so what the person
         # asked for is done: a warning, not a failure, and exit 0. An agent
@@ -847,7 +877,11 @@ class Settling:
 
 
 def settle(
-    runner: Runner, eval_reading: EvalForThisAccount, now: datetime, copy_activitywatch_now: bool = True
+    runner: Runner,
+    eval_reading: EvalForThisAccount,
+    now: datetime,
+    copy_activitywatch_now: bool = True,
+    timeline_builder: TimelineBuilder | None = None,
 ) -> Settling:
     """Tidy up what earlier work blocks left behind, before start, stop or status does its own work.
 
@@ -935,34 +969,24 @@ def settle(
         # A work block has just ended and its copies are made, so the
         # timeline is built again. goodall stop does this itself, after
         # the ActivityWatch copy it takes.
-        built = timeline_warnings(build_timeline(eval_reading, now))
+        built = build_timeline(timeline_builder, eval_reading, now).warnings
         settling = dataclasses.replace(settling, timeline_warnings=built)
     return settling
 
 
-def build_timeline(eval_reading: EvalForThisAccount, now: datetime) -> timeline.BuildResult:
-    """Build this eval's timeline again, from its log directory and record repo (goodall.attribution.timeline).
+def build_timeline(
+    timeline_builder: TimelineBuilder | None, eval_reading: EvalForThisAccount, now: datetime
+) -> TimelineOutcome:
+    """Ask the command line's builder for the timeline; nothing built when it passed none.
 
-    Called once a work block has ended and its copies are made, and by
-    `goodall timeline`. Never raises for anything on the disk.
+    Called once a work block has ended and its copies are made. Always a
+    warning when it has problems, never a failure: the timeline is derived,
+    the raw records it is built from are untouched, and `goodall timeline
+    --rebuild` builds it again.
     """
-    return timeline.build_timeline(
-        eval_reading.local_settings.log_directory.path,
-        eval_reading.local_settings.record_repo.path,
-        now,
-    )
-
-
-def timeline_warnings(build: timeline.BuildResult) -> list[Failure]:
-    """The warning for a timeline build that had problems; none when it had none.
-
-    Always a warning when a work block ends, never a failure: the timeline
-    is derived, the raw records it is built from are untouched, and
-    `goodall timeline --rebuild` builds it again.
-    """
-    if not build.problems:
-        return []
-    return [timeline.build_problems_failure(build)]
+    if timeline_builder is None:
+        return TimelineOutcome()
+    return timeline_builder(eval_reading, now)
 
 
 def close_damaged_work_block(

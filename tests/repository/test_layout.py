@@ -40,12 +40,8 @@ MAY_IMPORT_THIRD_PARTY_PACKAGES = ["analysis", "export"]
 COMPUTED_FROM_THE_RECORDS = ["attribution", "export", "analysis"]
 
 # (the importing module, the module it imports), as paths below src/goodall/
-# without ".py". Removing these is goodall-6ur, for the capture seat.
-CAPTURE_AND_CORE_IMPORTS_OF_WHAT_IS_COMPUTED = {
-    ("capture/work_block_commands", "attribution/timeline"),
-    ("capture/work_block_deletion", "attribution/timeline"),
-    ("capture/work_block_deletion", "export/scout_export"),
-}
+# without ".py". None is left: goodall-6ur removed the last three.
+CAPTURE_AND_CORE_IMPORTS_OF_WHAT_IS_COMPUTED: set[tuple[str, str]] = set()
 
 # Removing these is goodall-2yh, for the foundations seat.
 CORE_IMPORTS_OF_OTHER_DIRECTORIES = {

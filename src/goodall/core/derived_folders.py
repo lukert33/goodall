@@ -1,0 +1,19 @@
+"""Where goodall's derived data sits inside the log directory.
+
+Who calls it: goodall.attribution.timeline and goodall.export.scout_export, which
+write there, and goodall.capture.work_block_deletion, which must find and
+remove what they wrote. The names live here, in `core/`, because capture
+may not import the directories that compute from the records (ADR 0033,
+AGENTS.md invariant 8), and a second copy of a name in each would drift.
+"""
+
+from pathlib import Path
+
+# The timeline's folder, inside the log directory.
+TIMELINE_FOLDER_NAME = "timeline"
+
+# The Scout export's default folder, inside the log directory, and the file
+# whose presence says goodall made the folder (so it is never one of a
+# person's own).
+DEFAULT_EXPORT_FOLDER = Path("exports") / "scout"
+EXPORT_MARKER_FILE_NAME = "goodall-export.json"

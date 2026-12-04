@@ -69,6 +69,7 @@ import os
 from pathlib import Path
 from typing import TextIO, cast
 
+from goodall.attribution.timeline_command import build_timeline_after_work_block
 from goodall.capture import activitywatch_launch_agent
 from goodall.capture.work_block_commands import Clock, describe_moment, run_start
 from goodall.core import exit_codes
@@ -270,7 +271,14 @@ def start_recording(terminal: Terminal, runner: Runner, clock: Clock) -> int:
             "This account is in mixed account mode, where nothing starts unless you start it. Nothing was started."
         )
         return exit_codes.SUCCESS
-    return run_start(terminal, runner, clock, workstream=settings.main_workstream, background=notifications.SIGN_IN)
+    return run_start(
+        terminal,
+        runner,
+        clock,
+        workstream=settings.main_workstream,
+        background=notifications.SIGN_IN,
+        timeline_builder=build_timeline_after_work_block,
+    )
 
 
 def show_log_to_person(terminal: Terminal, runner: Runner, log_file: Path) -> None:
