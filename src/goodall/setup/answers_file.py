@@ -217,6 +217,12 @@ class EvalAccountAnswer:
 class Answers:
     """An answers file that passed every check in this module.
 
+    - `text` is the exact text that was checked. Anything that copies the
+      answers elsewhere (the administrator install stages them for the eval
+      account's first sign-in) copies this and never reads the file again,
+      because a file changed between the two readings would carry text
+      nobody checked.
+
     - `eval_choice` is NEW_EVAL or EXISTING_EVAL; `new_eval` is set exactly
       when it is NEW_EVAL.
     - `display_name` is None for an existing eval, whose roster already has
@@ -234,6 +240,7 @@ class Answers:
     """
 
     answers_file: Path
+    text: str
     account_mode: str
     eval_choice: str
     new_eval: NewEval | None
@@ -284,7 +291,7 @@ def read_answers_text(
         table = tomllib.loads(text)
     except tomllib.TOMLDecodeError as toml_error:
         return [answers_file_not_toml_failure(answers_file, toml_error_as_shown(str(toml_error)))]
-    return AnswersReader(answers_file, table).read(expected_one_time_code)
+    return AnswersReader(answers_file, text, table).read(expected_one_time_code)
 
 
 class AnswersReader:
@@ -294,8 +301,9 @@ class AnswersReader:
     be passed to every small check; each method reads one part of the file.
     """
 
-    def __init__(self, answers_file: Path, table: dict[str, object]) -> None:
+    def __init__(self, answers_file: Path, text: str, table: dict[str, object]) -> None:
         self.answers_file = answers_file
+        self.text = text
         self.table = table
         self.problems: list[Failure] = []
 
@@ -384,6 +392,7 @@ class AnswersReader:
         assert record_repo is not None and log_directory is not None
         return Answers(
             answers_file=self.answers_file,
+            text=self.text,
             account_mode=account_mode,
             eval_choice=eval_choice,
             new_eval=new_eval,

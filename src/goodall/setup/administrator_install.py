@@ -424,7 +424,7 @@ def plan_changes(runner: Runner, answers: Answers, source_folder: Path, account_
             "staged_answers",
             "Answers for the eval account",
             system_places.staged_answers_file(),
-            answers.answers_file.read_text(encoding="utf-8"),
+            answers.text,
             system_places.READABLE_BY_EVERY_ACCOUNT,
             f"a copy of {answers.answers_file}, which {account_name}'s first sign-in sets the account up from",
         ),
