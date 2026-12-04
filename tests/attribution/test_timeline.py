@@ -512,6 +512,7 @@ def assert_every_column_holds_only_what_it_may(timeline_file: Path) -> None:
         "activitywatch_rules_version",
         "actor_label_rules_version",
         "built_at",
+        "codex_actor_label_rules_version",
         "goodall_version",
         "human_action_rules_version",
         "records_without_a_time",
@@ -550,6 +551,15 @@ def test_the_transcript_fixtures_of_every_other_rule_also_leave_only_listed_valu
     subagents_folder = project_folder / "00000000-0000-4000-8000-000000000001" / "subagents"
     subagents_folder.mkdir(parents=True)
     (subagents_folder / "agent-example.jsonl").write_bytes(subagent_fixture.read_bytes())
+
+    # And every synthetic Codex rollout file, where the Codex family copies one.
+    codex_folder = eval_account.log_directory / "codex" / "sessions" / "2026" / "11" / "16"
+    codex_folder.mkdir(parents=True)
+    thread_number = 0
+    for codex_fixture in sorted((Path(__file__).parent.parent / "fixtures" / "codex_rollouts").glob("*.jsonl")):
+        thread_number += 1
+        thread_name = f"rollout-2026-11-16T09-35-00-019ae5b2-7c41-7d83-9f0a-{thread_number:012d}.jsonl"
+        (codex_folder / thread_name).write_bytes(codex_fixture.read_bytes())
 
     build = timeline.build_timeline(eval_account.log_directory, eval_account.record_repo, BLOCK_END)
 
@@ -618,6 +628,7 @@ def test_goodall_timeline_json_has_a_stable_shape_with_the_rule_versions_used(ev
         "schema_version": "4",
         "timeline_rules_version": timeline_entries.TIMELINE_RULES_VERSION,
         "actor_label_rules_version": "3",
+        "codex_actor_label_rules_version": "1",
         "human_action_rules_version": "4",
         "activitywatch_rules_version": "1",
     }
@@ -1033,3 +1044,34 @@ def test_goodall_timeline_reports_an_unexpected_error_while_building_as_a_failur
         assert "Traceback" not in run.everything_printed
         assert_nothing_private_in(run.everything_printed)
     # The timeline goodall stop built is still there, untouched.
+
+
+def test_goodall_timeline_shows_a_codex_thread_copied_in_the_work_block_with_who_did_each_thing(
+    eval_account: EvalAccount, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rollout_name = "rollout-2026-11-16T09-35-00-019ae5b2-7c41-7d83-9f0a-3b1c2d4e5f60.jsonl"
+    fixture = Path(__file__).parent.parent / "fixtures" / "codex_rollouts" / "tui_thread.jsonl"
+    home = tmp_path / "home"
+    rollout = home / ".codex" / "sessions" / "2026" / "11" / "16" / rollout_name
+    rollout.parent.mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.delenv("CODEX_HOME", raising=False)
+    assert run_goodall(["start"], BLOCK_START).exit_code == 0
+    rollout.write_bytes(fixture.read_bytes())
+    last_written = (BLOCK_START + timedelta(minutes=6)).timestamp()
+    os.utime(rollout, (last_written, last_written))
+    assert run_goodall(["stop"], BLOCK_END).exit_code == 0
+
+    timeline = run_goodall(["timeline"], BLOCK_END + timedelta(minutes=1))
+
+    assert timeline.exit_code == 0, timeline.standard_error
+    assert rows_shown(timeline) == [
+        "human typed_prompt codex_tui",
+        "ai thinking codex_tui",
+        "ai message_text codex_tui",
+        "ai tool_call exec codex_tui",
+        "harness tool_result exec codex_tui",
+        "ai message_text codex_tui",
+        "ai message_text codex_tui",
+    ]
+    assert "Fixture" not in timeline.everything_printed

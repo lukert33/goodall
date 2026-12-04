@@ -6,8 +6,8 @@ and the command-line tool `codex`. Codex calls an agent session a thread.
 It is the third app family behind the baseline
 (goodall.capture.agent_session_copies, ADR 0019), which calls the functions
 gathered in APP_FAMILY at the bottom of this file. What the record is known
-to lack is in docs/capture/source-applications.md. Turning the copies into
-timeline entries is not built yet (goodall-fs9.41).
+to lack is in docs/capture/source-applications.md. The copies become
+timeline entries in goodall.attribution.timeline_codex.
 
 What is copied, in the family's own layout, for each thread that has a
 record inside the work block:

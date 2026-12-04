@@ -1,0 +1,175 @@
+"""Unit tests for goodall.attribution.timeline_codex: which entries copied Codex rollout files give.
+
+The rollout files are synthetic fixtures with the shape of what codex-cli
+0.171.0-alpha.13.2 wrote (tests/fixtures/codex_rollouts), placed where
+goodall.capture.codex_family copies a thread to.
+"""
+
+import json
+from pathlib import Path
+
+import pytest
+
+from goodall.attribution import timeline_codex
+from goodall.attribution.timeline_entries import TimelineEntry, entry_problems
+
+FIXTURES = Path(__file__).parent.parent / "fixtures" / "codex_rollouts"
+THREAD = "019ae5b2-7c41-7d83-9f0a-3b1c2d4e5f60"
+ROLLOUT_NAME = f"rollout-2026-11-16T09-35-00-{THREAD}.jsonl"
+DAY_FOLDER = Path("codex") / "sessions" / "2026" / "11" / "16"
+ARCHIVE_FOLDER = Path("codex") / "archived_sessions"
+
+
+@pytest.fixture
+def log_directory(tmp_path: Path) -> Path:
+    folder = tmp_path / "logs"
+    folder.mkdir()
+    return folder
+
+
+def place(log_directory: Path, fixture_name: str, folder: Path = DAY_FOLDER, name: str = ROLLOUT_NAME) -> Path:
+    """Copy one fixture into the log directory as a copied rollout file; return its path there."""
+    rollout = log_directory / folder / name
+    rollout.parent.mkdir(parents=True, exist_ok=True)
+    rollout.write_bytes((FIXTURES / fixture_name).read_bytes())
+    return rollout
+
+
+def in_brief(entries: list[TimelineEntry]) -> list[tuple[int | None, str | None, str, str | None, int | None]]:
+    """Each entry as (line, actor, kind, tool, content block), in line order."""
+    brief = []
+    for entry in sorted(entries, key=lambda entry: (entry.position or 0, entry.content_block or 0)):
+        brief.append((entry.position, entry.actor, entry.kind, entry.tool, entry.content_block))
+    return brief
+
+
+def test_a_scripted_thread_gives_one_entry_for_each_response_item_and_none_for_its_duplicates(
+    log_directory: Path,
+) -> None:
+    place(log_directory, "exec_thread.jsonl")
+
+    gathered = timeline_codex.entries_from_rollouts(log_directory)
+
+    assert gathered.problems == []
+    assert in_brief(gathered.entries) == [
+        (4, "harness", "entry", None, None),
+        (5, "harness", "entry", None, None),
+        (6, "harness", "entry", None, None),
+        (7, None, "sdk_prompt", None, None),
+        (9, "ai", "thinking", None, None),
+        (10, "ai", "message_text", None, 0),
+        (11, "ai", "tool_call", "exec", None),
+        (13, "harness", "tool_result", "exec", None),
+        (14, None, "unfamiliar_entry", None, None),
+        (15, "ai", "message_text", None, 0),
+        (15, "ai", "message_text", None, 1),
+    ]
+
+
+def test_a_prompt_in_an_interactive_thread_is_the_persons(log_directory: Path) -> None:
+    place(log_directory, "tui_thread.jsonl")
+
+    gathered = timeline_codex.entries_from_rollouts(log_directory)
+
+    prompts = [entry for entry in gathered.entries if entry.position == 7]
+    assert [(entry.actor, entry.kind, entry.category) for entry in prompts] == [
+        ("human", "typed_prompt", "directed_the_agent")
+    ]
+    assert prompts[0].source_application == "codex_tui"
+    assert prompts[0].label_rule == "codex_typed_prompt"
+
+
+def test_injected_context_is_the_harness_and_not_the_person_in_an_interactive_thread(log_directory: Path) -> None:
+    place(log_directory, "tui_thread.jsonl")
+
+    gathered = timeline_codex.entries_from_rollouts(log_directory)
+
+    context = [entry for entry in gathered.entries if entry.position == 6]
+    assert [(entry.actor, entry.kind, entry.label_rule) for entry in context] == [
+        ("harness", "entry", "codex_injected_context")
+    ]
+
+
+def test_a_prompt_in_a_thread_that_is_not_known_to_be_interactive_has_no_actor(log_directory: Path) -> None:
+    rollout = place(log_directory, "tui_thread.jsonl")
+    rollout.write_text(rollout.read_text().replace('"codex-tui"', '"some-new-app"'))
+
+    gathered = timeline_codex.entries_from_rollouts(log_directory)
+
+    prompt = [entry for entry in gathered.entries if entry.position == 7][0]
+    assert (prompt.actor, prompt.kind, prompt.source_application) == (None, "sdk_prompt", "other_source_application")
+
+
+def test_a_prompt_in_a_subagents_thread_has_no_actor(log_directory: Path) -> None:
+    rollout = place(log_directory, "tui_thread.jsonl")
+    rollout.write_text(rollout.read_text().replace('"thread_source": "user"', '"thread_source": "subagent"'))
+
+    gathered = timeline_codex.entries_from_rollouts(log_directory)
+
+    prompt = [entry for entry in gathered.entries if entry.position == 7][0]
+    assert (prompt.actor, prompt.kind) == (None, "sdk_prompt")
+
+
+def test_every_entry_passes_the_column_rule_and_points_into_its_copy(log_directory: Path) -> None:
+    place(log_directory, "exec_thread.jsonl")
+
+    gathered = timeline_codex.entries_from_rollouts(log_directory)
+
+    for entry in gathered.entries:
+        assert entry_problems(entry) == []
+        assert entry.source == "codex"
+        assert entry.raw_record.kept_in == "log_directory"
+        assert entry.raw_record.path.as_posix() == f"codex/sessions/2026/11/16/{ROLLOUT_NAME}"
+    assert {entry.source_application for entry in gathered.entries} == {"codex_exec"}
+
+
+def test_a_thread_copied_before_and_after_it_was_archived_is_read_once_from_the_archive(log_directory: Path) -> None:
+    place(log_directory, "exec_thread.jsonl")
+    place(log_directory, "exec_thread.jsonl", ARCHIVE_FOLDER)
+
+    gathered = timeline_codex.entries_from_rollouts(log_directory)
+
+    assert {entry.raw_record.path.parent.as_posix() for entry in gathered.entries} == {"codex/archived_sessions"}
+    assert len(gathered.entries) == 11
+
+
+def test_a_compressed_rollout_file_is_passed_over_and_said_so_without_its_name(log_directory: Path) -> None:
+    place(log_directory, "exec_thread.jsonl", name=ROLLOUT_NAME + ".zst")
+
+    gathered = timeline_codex.entries_from_rollouts(log_directory)
+
+    assert gathered.entries == []
+    assert len(gathered.problems) == 1
+    assert "compressed" in gathered.problems[0]
+    assert THREAD not in gathered.problems[0]
+
+
+def test_a_line_with_no_time_or_no_json_is_counted_and_in_no_entry(log_directory: Path) -> None:
+    rollout = place(log_directory, "exec_thread.jsonl")
+    lines = rollout.read_text().splitlines()
+    record = json.loads(lines[8])
+    del record["timestamp"]
+    lines[8] = json.dumps(record)
+    lines[9] = "not json"
+    rollout.write_text("\n".join(lines) + "\n")
+
+    gathered = timeline_codex.entries_from_rollouts(log_directory)
+
+    assert gathered.without_a_time == 2
+    assert [entry for entry in gathered.entries if entry.position in (9, 10)] == []
+
+
+def test_no_text_from_a_rollout_file_is_in_an_entry_or_a_problem(log_directory: Path) -> None:
+    place(log_directory, "exec_thread.jsonl")
+
+    gathered = timeline_codex.entries_from_rollouts(log_directory)
+
+    shown = repr(gathered.entries) + repr(gathered.problems)
+    for private_text in ("Fixture", "echo", "/Users/ada"):
+        assert private_text not in shown
+
+
+def test_a_log_directory_with_no_codex_copies_gives_nothing(log_directory: Path) -> None:
+    gathered = timeline_codex.entries_from_rollouts(log_directory)
+
+    assert (gathered.entries, gathered.problems, gathered.without_a_time) == ([], [], 0)

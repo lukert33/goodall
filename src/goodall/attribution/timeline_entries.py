@@ -43,11 +43,12 @@ from datetime import UTC, datetime, timedelta
 from pathlib import PurePosixPath
 
 from goodall.attribution.actor_labels import ACTOR_LABEL_RULES
+from goodall.attribution.actor_labels_codex import CODEX_LABEL_RULE_NAMES
 from goodall.attribution.human_actions import claude_code_markers
 from goodall.attribution.human_activity import PROVISIONAL_CATEGORIES, UNCATEGORIZED
 
 # The version of the rules that decide what a timeline entry holds.
-TIMELINE_RULES_VERSION = "3"
+TIMELINE_RULES_VERSION = "4"
 
 # Where a raw record is kept: the log directory (copies of each source
 # application's files, and of ActivityWatch's data) or the record repo
@@ -58,9 +59,10 @@ KEPT_IN = (IN_LOG_DIRECTORY, IN_RECORD_REPO)
 
 # Which kind of raw record an entry came from.
 SOURCE_CLAUDE = "claude"
+SOURCE_CODEX = "codex"
 SOURCE_ACTIVITYWATCH = "activitywatch"
 SOURCE_RECORD_REPO = "record_repo"
-SOURCES = (SOURCE_CLAUDE, SOURCE_ACTIVITYWATCH, SOURCE_RECORD_REPO)
+SOURCES = (SOURCE_CLAUDE, SOURCE_CODEX, SOURCE_ACTIVITYWATCH, SOURCE_RECORD_REPO)
 
 # Which source application wrote a Claude family record, by the value of
 # its `entrypoint` field (docs/capture/source-applications.md).
@@ -69,8 +71,18 @@ SOURCE_APPLICATIONS_BY_ENTRYPOINT = {
     "cli": "claude_code_terminal",
     "sdk-cli": "claude_code_sdk",
 }
+# The same for the Codex family, by the `originator` of a rollout file's
+# `session_meta` (docs/capture/source-applications.md).
+SOURCE_APPLICATIONS_BY_ORIGINATOR = {
+    "codex_exec": "codex_exec",
+    "codex-tui": "codex_tui",
+}
 OTHER_SOURCE_APPLICATION = "other_source_application"
-SOURCE_APPLICATIONS = (*SOURCE_APPLICATIONS_BY_ENTRYPOINT.values(), OTHER_SOURCE_APPLICATION)
+SOURCE_APPLICATIONS = (
+    *SOURCE_APPLICATIONS_BY_ENTRYPOINT.values(),
+    *SOURCE_APPLICATIONS_BY_ORIGINATOR.values(),
+    OTHER_SOURCE_APPLICATION,
+)
 
 # Who produced an entry (ADR 0004). None when no rule could say.
 ACTORS = ("human", "ai", "harness")
@@ -108,7 +120,7 @@ CATEGORIES = (*sorted(set(PROVISIONAL_CATEGORIES.values())), UNCATEGORIZED)
 LINE_TYPES = claude_code_markers().known_entry_types
 
 # The names of the rules that give an actor label (docs/attribution/actor-label-rules.md).
-LABEL_RULES = tuple(rule.name for rule in ACTOR_LABEL_RULES)
+LABEL_RULES = (*(rule.name for rule in ACTOR_LABEL_RULES), *CODEX_LABEL_RULE_NAMES)
 
 # The tools the Claude family provides itself, by the name a transcript
 # gives them. Names seen in the development account on 2026-11-26 (names
@@ -167,9 +179,13 @@ KNOWN_TOOLS = (
     "WebSearch",
     "Write",
 )
+# The tools the Codex family provides itself, by the name a rollout file
+# gives them. Seen 2026-12-03: `exec`. Others exist in Codex's source and
+# are `other_tool` until seen.
+KNOWN_CODEX_TOOLS = ("exec",)
 MCP_TOOL = "mcp_tool"
 OTHER_TOOL = "other_tool"
-TOOLS = (*KNOWN_TOOLS, MCP_TOOL, OTHER_TOOL)
+TOOLS = (*KNOWN_TOOLS, *KNOWN_CODEX_TOOLS, MCP_TOOL, OTHER_TOOL)
 
 # How the name of a tool reached through MCP begins.
 MCP_TOOL_NAME_PREFIX = "mcp__"
@@ -286,7 +302,7 @@ def listed_tool(tool_name: str | None) -> str | None:
     """The word the timeline holds for a tool's name: the name if goodall lists it, `mcp_tool`, or `other_tool`."""
     if tool_name is None:
         return None
-    if tool_name in KNOWN_TOOLS:
+    if tool_name in KNOWN_TOOLS or tool_name in KNOWN_CODEX_TOOLS:
         return tool_name
     if tool_name.startswith(MCP_TOOL_NAME_PREFIX):
         return MCP_TOOL
@@ -298,6 +314,13 @@ def listed_application(application_name: str) -> str:
     if application_name in KNOWN_APPLICATIONS:
         return application_name
     return OTHER_APPLICATION
+
+
+def listed_originator(originator: object) -> str | None:
+    """The source application a Codex `originator` value stands for; None when the record carries none."""
+    if not isinstance(originator, str) or originator == "":
+        return None
+    return SOURCE_APPLICATIONS_BY_ORIGINATOR.get(originator, OTHER_SOURCE_APPLICATION)
 
 
 def listed_source_application(entrypoint: object) -> str | None:

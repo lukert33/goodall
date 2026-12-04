@@ -1,4 +1,4 @@
-# The timeline: rules version 3, schema version 4
+# The timeline: rules version 4, schema version 4
 
 The timeline is a derived record, one for each eval, that lists in time order
 what happened: what the person did in each application, what they asked an
@@ -128,6 +128,7 @@ fails, names the address, and leaves the last good timeline in place.
 | `schema_version` | The version of the tables on this page |
 | `timeline_rules_version` | The version of the rules on this page |
 | `actor_label_rules_version` | `docs/attribution/actor-label-rules.md` |
+| `codex_actor_label_rules_version` | `docs/attribution/actor-label-rules.md`, "The Codex family" |
 | `human_action_rules_version` | `docs/attribution/human-action-rules.md` |
 | `activitywatch_rules_version` | `docs/attribution/activitywatch-rules.md` |
 | `goodall_version` | The goodall that built it |
@@ -159,13 +160,13 @@ fails, names the address, and leaves the last good timeline in place.
 | `started_at` | A time |
 | `ended_at` | `started_at` plus the duration; the same time for a moment |
 | `duration_seconds` | A number, or empty for something that happened at a moment |
-| `source` | `claude`, `activitywatch` or `record_repo` |
-| `source_application` | `claude_desktop_code_tab`, `claude_code_terminal`, `claude_code_sdk` or `other_source_application`; empty when the record does not say |
+| `source` | `claude`, `codex`, `activitywatch` or `record_repo` |
+| `source_application` | `claude_desktop_code_tab`, `claude_code_terminal`, `claude_code_sdk`, `codex_exec`, `codex_tui` or `other_source_application`; empty when the record does not say |
 | `actor` | `human`, `ai` or `harness`; empty when no rule could say |
-| `kind` | A human action's kind (`docs/attribution/human-action-categories.md`), or `tool_call`, `tool_result`, `message_text`, `thinking`, `entry`, `unfamiliar_entry`, `note` |
-| `line_type` | For a transcript line, its type as Claude Code writes it (`user`, `assistant`, `system` and so on) |
+| `kind` | A human action's kind (`docs/attribution/human-action-categories.md`), or `tool_call`, `tool_result`, `message_text`, `thinking`, `entry`, `unfamiliar_entry`, `note` (a Codex prompt is `typed_prompt`, or `sdk_prompt` when the sender is undecided) |
+| `line_type` | For a Claude transcript line, its type as Claude Code writes it (`user`, `assistant`, `system` and so on) |
 | `label_rule` | For a transcript line, the name of the rule that gave its actor label (`docs/attribution/actor-label-rules.md`) |
-| `tool` | A tool goodall lists, `mcp_tool` or `other_tool` |
+| `tool` | A tool goodall lists (Codex's `exec` is the one Codex tool listed), `mcp_tool` or `other_tool` |
 | `application` | An application goodall lists, or `other_application` |
 | `category` | A human action's provisional category (`docs/attribution/human-action-categories.md`) |
 | `outcome` | `ok` or `error` for a tool result |
@@ -210,6 +211,40 @@ transcript and its subagents' transcripts. Earlier copies kept in
    Claude Code gave it. A human action read from one tool result holds that
    block's place too; one read from the line as a whole has none.
 
+### Codex family rollout files (`src/goodall/attribution/timeline_codex.py`)
+
+Read from `codex/` in the log directory: `sessions/<yyyy>/<mm>/<dd>/` and
+`archived_sessions/`. Earlier copies in `superseded-codex/` are not read.
+Who each entry is by is decided by the rules in `actor-label-rules.md`,
+"The Codex family".
+
+1. A line with no time (its top-level `timestamp`), or that is not JSON, is in
+   no entry and is counted in `records_without_a_time`.
+2. Only `response_item` records give entries. Each turn is in the file twice,
+   as `response_item` and as `event_msg` (`item_completed`); reading both
+   would count it twice. Every other record type is bookkeeping and is in no
+   entry (and not counted).
+3. A user message is one entry: `typed_prompt` by `human`, `sdk_prompt` with no
+   actor, or `entry` by `harness` for injected context. An assistant message
+   is one `message_text` for each `output_text` item. `reasoning` is one
+   `thinking`; `custom_tool_call` one `tool_call`; `custom_tool_call_output`
+   one `tool_result` (given its call's tool by `call_id`); a developer
+   message or `additional_tools` one `entry`; any other type one
+   `unfamiliar_entry` with no actor.
+4. An entry made from one item of a message's `content` list holds the
+   item's place, counting from 0, in `content_block`. The position is the
+   line's number, counting from 1.
+5. A tool result has no `outcome`: its record does not say whether the
+   command failed (the `event_msg` copy does, but is not read).
+6. A file in both `sessions/` and `archived_sessions/` (a thread copied before
+   and after it was archived) is read only from `archived_sessions/`.
+7. A compressed file (`.jsonl.zst`) is not read, because Python before 3.14
+   cannot, and each build says how many were passed over (`goodall-fs9.44`).
+
+A reverted thread's second rollout file is read like any other. Whether it
+repeats the first file's records has not been seen, so its entries may be
+there twice, at different addresses.
+
 ### ActivityWatch copies (`src/goodall/attribution/timeline_activitywatch.py`)
 
 Read from `activitywatch/` in the log directory (`docs/attribution/activitywatch-rules.md`,
@@ -253,7 +288,8 @@ them (ADR 0029). Goodall reads each of those as a note and never rewrites it
   command for what was recorded and whether it is intact, and for printing
   a raw record; `goodall timeline` is for what happened, in order.
 - Telemetry. It is copied, and is in no entry.
-- Any source application but the Claude family (`docs/capture/source-applications.md`).
+- Any source application but the Claude family and the Codex family (`docs/capture/source-applications.md`); Antigravity is not read yet.
+- Codex human actions beyond a prompt (an interruption is a `turn_aborted` `event_msg`, and approvals are not seen in any record read).
 - Searching text, redaction, a release, and `goodall export scout` built from
   the timeline.
 
@@ -261,7 +297,7 @@ them (ADR 0029). Goodall reads each of those as a note and never rewrites it
 
 Built and checked against synthetic records only. Not yet run in a real eval
 account: on transcripts a real Claude desktop app or Claude Code wrote, or on
-a real copy of ActivityWatch's data. The lists of tools and applications were
+a real copy of ActivityWatch's data, or on a Codex thread started from an application a person typed in (only `codex exec` threads were observed; the fixtures for a typed prompt are made by changing `originator`). The lists of tools and applications were
 written from names seen in the development account on 2026-11-26 and from
 memory, so a real work block will show which names are missing: they appear
 as `other_tool` and `other_application`.
