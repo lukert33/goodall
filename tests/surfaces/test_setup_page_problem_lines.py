@@ -108,8 +108,26 @@ def test_the_finish_block_keeps_its_list_before_anything_is_typed(tmp_path: Path
     assert "need attention first" in str(report["fresh_finish"])
 
 
-def test_a_problem_line_keeps_its_height_when_it_is_empty() -> None:
-    style = (Path(setup_page.__file__).parent / "page_style.css").read_text()
+def test_the_setup_page_keeps_a_problem_lines_height_when_it_is_empty() -> None:
+    page = (Path(setup_page.__file__).parent / "setup_page.html").read_text()
+    style = page.split("<style>")[1].split("</style>")[0]
 
     assert ".problem:empty { display: none; }" not in style
     assert "min-height" in style.split(".problem {")[1].split("}")[0]
+
+
+def test_the_shared_style_leaves_a_problem_line_without_reserved_height() -> None:
+    """The note form shares page_style.css and showed a permanent blank line."""
+    style = (Path(setup_page.__file__).parent / "page_style.css").read_text()
+
+    assert "min-height" not in style.split(".problem {")[1].split("}")[0]
+
+
+def test_a_blocked_finish_button_is_styled_like_a_disabled_one() -> None:
+    """The button carries aria-disabled, not disabled, so a click still shows the problems."""
+    style = (Path(setup_page.__file__).parent / "page_style.css").read_text()
+
+    assert 'button.finish-button[aria-disabled="true"]' in style
+    disabled_rule = "opacity: .45; cursor: not-allowed;"
+    selectors = 'button.finish-button:disabled, button.finish-button[aria-disabled="true"]'
+    assert selectors + " { " + disabled_rule + " }" in style

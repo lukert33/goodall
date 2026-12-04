@@ -52,6 +52,11 @@ mode (ADR 0021) and a record repo that stays on this Mac (ADR 0023).
   .row input[type=text] { flex: 1 1 200px; width: auto; }
   .reference-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 4px; }
   .reference-row input[type=text] { flex: 1 1 220px; width: auto; }
+  /* On this page an empty problem line keeps one line's height, so the fields
+     below do not jump up when a problem clears and a click aimed at the next
+     box lands. The note form shares .problem and keeps its own, collapsing. */
+  .problem { line-height: 1.25rem; min-height: 1.25rem; }
+  .problem:empty { display: block; }
   .finish { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px; }
   .filelist { width: 100%; border-collapse: collapse; font-size: .875rem; margin-bottom: 16px; }
   .filelist td { padding: 7px 8px; border-top: 1px solid var(--line); vertical-align: top; }

@@ -53,9 +53,8 @@ What only one page uses stays in that page's own template.
   input[type=text]::placeholder, textarea::placeholder { color: var(--muted); opacity: .75; }
   textarea { min-height: 120px; resize: vertical; }
   input:focus, textarea:focus, select:focus, button:focus-visible { outline: 2px solid var(--forest); outline-offset: 1px; }
-  /* An empty problem line keeps one line's height, so the fields below do not
-     jump up when a problem clears and a click aimed at the next box lands. */
-  .problem { color: var(--earth); font-size: .875rem; line-height: 1.25rem; min-height: 1.25rem; margin-top: 4px; }
+  .problem { color: var(--earth); font-size: .875rem; margin-top: 4px; }
+  .problem:empty { display: none; }
   button.plain { font: inherit; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--ink); padding: 8px 14px; cursor: pointer; }
   .note { background: var(--canopy); border-radius: 8px; padding: 10px 12px; font-size: .875rem; margin-bottom: 14px; }
   .note.caution { background: var(--ochre-soft); color: var(--ochre); }
@@ -63,6 +62,8 @@ What only one page uses stays in that page's own template.
   ul.plain { margin: .35rem 0 0; padding-left: 1.1rem; }
 
   button.finish-button { font: inherit; font-weight: 600; font-size: 1.05rem; border: none; border-radius: 9px; background: var(--forest); color: var(--forest-ink); padding: 12px 22px; cursor: pointer; }
-  button.finish-button:disabled { opacity: .45; cursor: not-allowed; }
+  /* The setup page blocks Finish with aria-disabled, not disabled, so a click
+     still reaches the page and shows the problems; it must look disabled too. */
+  button.finish-button:disabled, button.finish-button[aria-disabled="true"] { opacity: .45; cursor: not-allowed; }
   .handed { margin-top: 16px; border-left: 3px solid var(--forest); padding: 4px 0 4px 14px; }
   .noscript { margin: 30px auto; max-width: 780px; padding: 0 16px; }
