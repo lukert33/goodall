@@ -53,7 +53,7 @@ import goodall
 from goodall.analysis import analysis_layers
 from goodall.analysis.analysis_layers.layer import FACTUAL, AnalysisLayer, LayerInputs
 from goodall.attribution import timeline
-from goodall.attribution.timeline_command import timeline_unreadable_failure
+from goodall.attribution.timeline_command import build_timeline, timeline_unreadable_failure
 from goodall.capture.verbatim_copies import (
     FILE_PERMISSIONS,
     FOLDER_PERMISSIONS,
@@ -61,7 +61,7 @@ from goodall.capture.verbatim_copies import (
     format_moment,
     make_folders,
 )
-from goodall.capture.work_block_commands import Clock, build_timeline, describe_moment, find_eval_for_work_blocks
+from goodall.capture.work_block_commands import Clock, describe_moment, find_eval_for_work_blocks
 from goodall.core import exit_codes
 from goodall.core.terminal import Failure, Terminal
 

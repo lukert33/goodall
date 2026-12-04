@@ -68,6 +68,7 @@ from goodall.capture.fixblock import WaitingWorkBlock, waiting_work_blocks
 from goodall.capture.work_block_commands import (
     Clock,
     Settling,
+    TimelineBuilder,
     describe_moment,
     find_eval_for_work_blocks,
     receiver_not_running_failure,
@@ -80,14 +81,20 @@ from goodall.core.runner import Runner
 from goodall.core.terminal import Failure, Terminal
 
 
-def run_status(terminal: Terminal, runner: Runner, clock: Clock, as_json: bool) -> int:
+def run_status(
+    terminal: Terminal,
+    runner: Runner,
+    clock: Clock,
+    as_json: bool,
+    timeline_builder: TimelineBuilder | None = None,
+) -> int:
     """Report the state of this macOS user account's eval and return the exit code."""
     eval_reading = find_eval_for_work_blocks()
     if isinstance(eval_reading, list):
         return report_failures(terminal, eval_reading, as_json)
     now = clock()
     log_directory = eval_reading.local_settings.log_directory.path
-    settling = settle(runner, eval_reading, now)
+    settling = settle(runner, eval_reading, now, timeline_builder=timeline_builder)
     active = work_blocks.active_work_block(log_directory, now)
     receiver = None
     receiver_warnings = []

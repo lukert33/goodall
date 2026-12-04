@@ -49,6 +49,7 @@ way in both, by its id.
 
 import sqlite3
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 
 from goodall.attribution import timeline
@@ -57,13 +58,14 @@ from goodall.capture import records
 from goodall.capture.annotate_command import CORRECTING_THE_RECORD
 from goodall.capture.work_block_commands import (
     Clock,
-    build_timeline,
+    TimelineOutcome,
     describe_duration,
     describe_moment,
     find_eval_for_work_blocks,
 )
 from goodall.capture.work_block_deletion import read_deleted_work_block
 from goodall.core import exit_codes
+from goodall.core.eval_config import EvalForThisAccount
 from goodall.core.terminal import Failure, Terminal
 
 # The kinds left out unless --all is given.
@@ -74,6 +76,35 @@ UNKNOWN_ACTOR = "unknown"
 
 # How many work block ids a failure lists when the one asked for is not there.
 LISTED_WORK_BLOCKS_LIMIT = 5
+
+
+def build_timeline(eval_reading: EvalForThisAccount, now: datetime) -> timeline.BuildResult:
+    """Build this eval's timeline again, from its log directory and record repo (goodall.attribution.timeline).
+
+    Called by `goodall timeline` and `goodall analyze`, and, through
+    `build_timeline_after_work_block`, once a work block has ended and its
+    copies are made. Never raises for anything on the disk.
+    """
+    return timeline.build_timeline(
+        eval_reading.local_settings.log_directory.path,
+        eval_reading.local_settings.record_repo.path,
+        now,
+    )
+
+
+def build_timeline_after_work_block(eval_reading: EvalForThisAccount, now: datetime) -> TimelineOutcome:
+    """The timeline builder the command line hands to goodall start, stop and status.
+
+    Capture may not import this directory (AGENTS.md invariant 8), so it
+    calls this through `TimelineBuilder`. A problem is a warning, never a
+    failure: the timeline is derived, the raw records it is built from are
+    untouched, and `goodall timeline --rebuild` builds it again.
+    """
+    build = build_timeline(eval_reading, now)
+    warnings = []
+    if build.problems:
+        warnings.append(timeline.build_problems_failure(build))
+    return TimelineOutcome(built=build.built, warnings=warnings)
 
 
 @dataclass(frozen=True)

@@ -16,8 +16,9 @@ killed leaves the last good file in place, and a change to its shape needs
 no migration: a file whose versions are not this goodall's is simply built
 again (is_current).
 
-Who calls it: goodall.capture.work_block_commands builds it when a work block has
-ended, and goodall.attribution.timeline_command builds it when asked and reads it.
+Who calls it: goodall.attribution.timeline_command builds it when asked and reads it,
+and builds it when a work block has ended, because the command line passes that
+builder to goodall start, stop and status (capture never imports this file).
 Python's own `sqlite3` is all it needs.
 
 The shape, version SCHEMA_VERSION (docs/attribution/timeline.md has the same list with
@@ -92,14 +93,14 @@ from goodall.attribution.timeline_entries import (
     event_address,
 )
 from goodall.capture.verbatim_copies import FILE_PERMISSIONS, TEMPORARY_SUFFIX, describe_error, make_folders
+from goodall.core.derived_folders import TIMELINE_FOLDER_NAME
 from goodall.core.terminal import Failure
 
 # Raise this whenever the tables or columns below change. A file with
 # another version is built again, so nothing has to be converted.
 SCHEMA_VERSION = "4"
 
-# Where the timeline is, inside the log directory.
-TIMELINE_FOLDER_NAME = "timeline"
+# Where the timeline is, inside the log directory (the folder's name: goodall.core.derived_folders).
 TIMELINE_FILE_NAME = "timeline.sqlite3"
 
 SCHEMA = """

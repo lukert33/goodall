@@ -41,18 +41,19 @@ from typing import Any
 
 from goodall.capture.claude_family import SUPERSEDED_FOLDER_NAME, TRANSCRIPTS_FOLDER_NAME
 from goodall.core import exit_codes
+from goodall.core.derived_folders import DEFAULT_EXPORT_FOLDER, EXPORT_MARKER_FILE_NAME
 from goodall.core.eval_config import read_eval_config
 from goodall.core.folders import describe_folder_problem, record_repo_missing_failure, where_goodall_looked
 from goodall.core.local_settings import LocalSettings, read_local_settings
 from goodall.core.terminal import Failure, Terminal
 from goodall.export.scout_additions import gather_additions, rules_versions
 
-# Where the database goes unless --output says otherwise, inside the log directory.
-DEFAULT_EXPORT_FOLDER = Path("exports") / "scout"
+# Where the database goes unless --output says otherwise, inside the log directory
+# (DEFAULT_EXPORT_FOLDER, in goodall.core.derived_folders).
 
-# The file goodall leaves in every database it builds, so it knows which
+# The file goodall leaves in every database it builds (EXPORT_MARKER_FILE_NAME, in
+# goodall.core.derived_folders), so it knows which
 # folders it may replace. It also says what built the database.
-EXPORT_MARKER_FILE_NAME = "goodall-export.json"
 
 # The suffix of the folder a new database is built in, beside the destination.
 BUILDING_SUFFIX = ".goodall-building"
