@@ -82,6 +82,8 @@ READY_FOR_HUMAN = "ready-for-human"
 PARKED = "parked"
 # A review request under the merge rule (`tools/factory_review.py`). Its seat opens no pull request.
 REVIEW = "review"
+# How the comment begins that says which feedback sent an issue back (`tools/factory_feedback.py`).
+SEND_BACK_COMMENT_START = "[factory] Sent back"
 
 LOOP_TMUX_SESSION = "goodall-factory"
 COMMAND = "python3 tools/factory.py"
@@ -366,7 +368,9 @@ def park(seat_key: str, issue_id: str, last_failure: str) -> None:
 # --- Starting a seat on the top of its queue -----------------------------------
 
 
-def task_for(seat_key: str, issue: dict[str, object], session: str, branch: str, attempt: int) -> str:
+def task_for(
+    seat_key: str, issue: dict[str, object], session: str, branch: str, attempt: int, branch_to_change: str = ""
+) -> str:
     """What the agent session is told. This is its whole first prompt."""
     issue_id = str(issue.get("id"))
     parts: list[str] = []
@@ -399,6 +403,11 @@ def task_for(seat_key: str, issue: dict[str, object], session: str, branch: str,
         parts.append("Do not start a second issue. When you have handed off, stop.")
         return "\n\n".join(parts) + "\n"
 
+    if branch_to_change:
+        parts.append(send_back_steps(seat_key, issue, branch, branch_to_change, handing_off))
+        parts.append("Do not start a second issue. When you have handed off, stop.")
+        return "\n\n".join(parts) + "\n"
+
     parts.append(
         f"1. Take it: `bd update {issue_id} -a {seat_key} -s in_progress`. Read it in full with "
         f"`bd show {issue_id}` and `bd comments {issue_id}`.\n"
@@ -427,18 +436,69 @@ def task_for(seat_key: str, issue: dict[str, object], session: str, branch: str,
     return "\n\n".join(parts) + "\n"
 
 
-def make_worktree(issue_id: str, attempt: int) -> tuple[Path, str]:
-    """Make a worktree and a branch for one attempt, cut from origin's main. Returns (folder, branch)."""
+def send_back_steps(
+    seat_key: str, issue: dict[str, object], branch: str, branch_to_change: str, handing_off: str
+) -> str:
+    """The steps for an issue sent back for feedback on its pull request (`tools/factory_feedback.py`)."""
+    issue_id = str(issue.get("id"))
+    pull_request_url = str(issue.get("external_ref"))
+    number = pull_request_url.rstrip("/").split("/")[-1]
+    feedback = "The feedback is in the latest comment on the issue."
+    for text in reversed(seat_comments_on(issue_id)):
+        if text.startswith(SEND_BACK_COMMENT_START):
+            feedback = "The feedback, which the factory quoted on the issue:\n\n" + text
+            break
+    return (
+        f"This issue was sent back: its pull request {pull_request_url} got feedback after you opened it. "
+        f"{feedback}\n\n"
+        f"1. Take it: `bd update {issue_id} -a {seat_key} -s in_progress`. Read `bd show {issue_id}` and "
+        f"`bd comments {issue_id}`, and read each linked comment on the pull request.\n"
+        f"2. Change the same branch. Open no new pull request. You are in a worktree of your own on the "
+        f"branch `{branch}`, which starts at the tip of `{branch_to_change}`. Make the changes test first, "
+        "pass the four quality gates, commit with your seat's trailer, then push with "
+        f"`git push origin HEAD:{branch_to_change}`.\n"
+        "3. Reply to each piece of feedback on the pull request with `gh pr comment "
+        f"{number} --body-file <file>`. Begin every reply with the line `**Reply from the {seat_key} seat:**`: "
+        "every comment has the owner's login, and the factory tells the owner's comments from a seat's "
+        "replies by that line. A reply without it is taken for the owner's feedback and sends the work back "
+        "again.\n"
+        "4. Ask the seats for a fresh review: `python3 tools/factory.py review "
+        f"{number}`. Then give your own verdict on the changed pull request, as in your first session: "
+        f"`python3 tools/factory.py verdict {number} --seat {seat_key} --file <file>`.\n"
+        '5. Do not merge anything. Merging a pull request waits for the owner (AGENTS.md, "Git").\n'
+        f"6. {handing_off}\n\n"
+        f"If you cannot finish, say why in a comment on the issue (`bd comments add {issue_id} -f <file>`), "
+        "push what you have, and hand off all the same. A decision that is the owner's is not yours to make: "
+        "write it on the issue as a numbered question with the answer you recommend, and hand off."
+    )
+
+
+def seat_comments_on(issue_id: str) -> list[str]:
+    comments = json.loads(seat.bd_or_problem(["comments", issue_id, "--json"]))
+    return [str(comment.get("text") or "") for comment in comments]
+
+
+def make_worktree(issue_id: str, attempt: int, branch_to_change: str = "") -> tuple[Path, str]:
+    """Make a worktree and a branch for one attempt. Returns (folder, branch).
+
+    The branch is cut from origin's main, or, for an issue sent back for feedback, from the tip of the
+    pull request's own branch (`branch_to_change`). The new local branch is named for the attempt, so it
+    never collides with the earlier attempt's worktree, which still has the pull request's branch checked
+    out; the session pushes it back to the pull request's branch.
+    """
     checkout = main_checkout()
     suffix = "" if attempt == 1 else f"-{attempt}"
     worktree = checkout / ".claude" / "worktrees" / f"factory-{issue_id}{suffix}"
     branch = f"factory/{issue_id}{suffix}"
+    start_point = f"origin/{branch_to_change}" if branch_to_change else "origin/main"
 
-    fetched, _output, complaint = run_program(["git", "fetch", "origin", "main"], folder=checkout)
+    fetched, _output, complaint = run_program(["git", "fetch", "origin", branch_to_change or "main"], folder=checkout)
     if not fetched:
-        raise RunnerProblem(f"`git fetch origin main` failed ({complaint or 'no reason given'})")
+        raise RunnerProblem(
+            f"`git fetch origin {branch_to_change or 'main'}` failed ({complaint or 'no reason given'})"
+        )
     made, _output, complaint = run_program(
-        ["git", "worktree", "add", "-b", branch, str(worktree), "origin/main"], folder=checkout
+        ["git", "worktree", "add", "-b", branch, str(worktree), start_point], folder=checkout
     )
     if not made:
         raise RunnerProblem(
@@ -451,10 +511,13 @@ def make_worktree(issue_id: str, attempt: int) -> tuple[Path, str]:
 def start_session(seat_key: str, issue: dict[str, object], report: PassReport) -> None:
     """Start one agent session, as the seat, on one issue."""
     issue_id = str(issue.get("id"))
-    attempt = attempts_so_far(show_issue(issue_id)) + 1
+    current = show_issue(issue_id)
+    attempt = attempts_so_far(current) + 1
     session = str(uuid.uuid4())
+    # Set when `factory_feedback.py` sent the issue back: the pull request's own branch, to change.
+    branch_to_change = metadata_of(current).get("factory_send_back_branch", "")
     try:
-        worktree, branch = make_worktree(issue_id, attempt)
+        worktree, branch = make_worktree(issue_id, attempt, branch_to_change)
     except RunnerProblem as problem:
         report.lines.append(f"{seat_key}: not started on {issue_id}: {problem}.")
         return
@@ -462,7 +525,7 @@ def start_session(seat_key: str, issue: dict[str, object], report: PassReport) -
     sessions_folder = factory_folder() / "sessions"
     task_file = sessions_folder / f"{session}.task.md"
     output_file = sessions_folder / f"{session}.output.jsonl"
-    task_file.write_text(task_for(seat_key, issue, session, branch, attempt))
+    task_file.write_text(task_for(seat_key, current, session, branch, attempt, branch_to_change))
 
     shell_command = (
         f"env GOODALL_SEAT={seat_key} claude -p --session-id {session} --permission-mode {PERMISSION_MODE} "
@@ -480,7 +543,11 @@ def start_session(seat_key: str, issue: dict[str, object], report: PassReport) -
         return
 
     comments_before = len(seat.read_comments(seat_key))
-    seat.bd_or_problem(["update", issue_id, "--set-metadata", f"factory_attempts={attempt}"])
+    stamps = ["--set-metadata", f"factory_attempts={attempt}"]
+    if "factory_feedback_seen_at" not in metadata_of(current):
+        # Feedback on the pull request this session opens is looked for from now on (`factory_feedback.py`).
+        stamps += ["--set-metadata", f"factory_feedback_seen_at={seat.now_in_utc()}"]
+    seat.bd_or_problem(["update", issue_id, *stamps])
     seat.bd_or_problem(
         [
             "update",

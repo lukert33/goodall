@@ -62,6 +62,7 @@ import time
 from pathlib import Path
 
 import factory_calibration
+import factory_feedback
 import factory_review
 import factory_router
 import factory_runner
@@ -191,7 +192,11 @@ def run_tick() -> int:
     if routing.decisions or routing.not_routed:
         print(routing_report_as_text(routing, dry_run=False))
 
+    sent_back = factory_feedback.send_back_feedback()
+    for line in sent_back.lines:
+        print(line)
     passed = factory_runner.one_pass()
+    passed.changed_beads = passed.changed_beads or sent_back.changed_beads
     for line in passed.lines:
         print(line)
     if factory_calibration.is_due():
