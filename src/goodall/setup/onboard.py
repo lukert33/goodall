@@ -1858,7 +1858,7 @@ def show_report(terminal: Terminal, report: OnboardingReport, as_json: bool) -> 
     elif report.outcome == "stopped" and report.plan is not None:
         terminal.show_paragraph(
             f"Stopped after {len(report.done_ids)} of {len(report.plan.changes_to_make)} changes. Running the same "
-            "command again is safe: it makes only the changes still missing."
+            "command again makes only the changes still missing."
         )
 
 
@@ -2160,6 +2160,9 @@ def hooks_disabled_warning(settings_file: Path) -> Failure:
     return Failure(
         kind="claude_code_hooks_disabled",
         what_happened=f"Claude Code's settings at {settings_file} turn every hook off with disableAllHooks.",
-        why="With hooks off, the prompt gate never runs, so nothing is recorded and no prompt is refused.",
+        why=(
+            "With hooks off, the prompt gate never runs, so Claude Code takes a prompt whether or not you are "
+            "recording."
+        ),
         what_to_do_next="Goodall left that setting alone. Remove the disableAllHooks line from that file by hand.",
     )

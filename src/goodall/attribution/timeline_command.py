@@ -229,8 +229,8 @@ def show_work_block(
     elif not_shown_count > 1:
         closing.append(f"{not_shown_count} bookkeeping entries are not shown; add --all to see them.")
     closing.append(
-        "Times are this Mac's local time. The timeline holds no prompts, replies, window titles, page addresses or "
-        "file paths: those stay in the raw records."
+        "Times are this Mac's local time. The timeline holds no prompts, replies, window titles or page "
+        "addresses: those stay in the raw records."
     )
     if not request.show_pointers:
         closing.append("Add --pointers to see where each entry is in a raw record.")

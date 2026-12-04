@@ -2,8 +2,8 @@
 
 Goodall records what a person and their AI agents each do while working
 together on real tasks, over weeks or months. The record stays on the
-person's Mac. They can share redacted or derived versions of it with
-researchers.
+person's Mac. Sharing any of it with researchers is the person's choice,
+made by building an export. Redacted exports are planned and not built yet.
 
 This version of the repository is written for AI safety and evaluation
 researchers, and for software and product people who already work with
@@ -45,19 +45,25 @@ down a construct: the question the eval should answer. The work happens in
 work blocks, started and stopped like a timer. During a work block goodall
 keeps:
 
-- Claude Code's session files, copied byte for byte, from the terminal or
-  the desktop app's Code tab. This includes subagents and the backups Claude
-  Code makes of files it edits.
-- Which app and window were in front and which pages were open, from
-  ActivityWatch.
+- Conversations with agents, copied byte for byte when the work block ends:
+  Claude Code in the terminal or the desktop app's Code tab, Antigravity,
+  and Codex. For Claude Code this includes subagents and the backups it
+  makes of files it edits.
+- The telemetry Claude Code sends about each conversation as it runs:
+  events, measurements and timings.
+- If the eval includes ActivityWatch, the title and web address of the
+  window in front.
 - Notes, written with the menu bar icon's **Add note…** or with
   `goodall annotate`: the person's own account of a
   moment in the work, such as a decision and who proposed it, or a time
   they stepped in on an agent's work. A note is never edited; a new note
   corrects the record.
 
-Nothing is recorded outside a work block. In the recommended setup, Claude
-Code refuses prompts until one is running.
+Recording happens in work blocks, with two things to know. A conversation
+continued during a work block is copied whole, including the part from
+before. ActivityWatch records for as long as it runs in the account, not
+only during a work block. In the recommended setup, Claude Code refuses
+prompts until a work block is running.
 
 ## The layers
 
@@ -72,7 +78,7 @@ flowchart LR
         repo --> timeline
         timeline --> layers
     end
-    timeline --> export["Redacted or derived export,<br/>stamped with rule versions"]
+    timeline --> export["Export,<br/>stamped with rule versions<br/>(redaction is planned)"]
     layers --> export
 ```
 
@@ -105,24 +111,32 @@ People won't share a record of their working life unless they can check
 what leaves their Mac. That record will include clients, payment details and
 trade secrets.
 
-- Each eval runs in its own standard macOS account, and nothing outside it
-  is recorded.
+- The recommended setup gives each eval its own standard macOS account.
+  Goodall records the work done in that account, and not the work done in
+  your own.
 - Raw records stay on the Mac. The record repo is a local git repo that
   goodall never pushes
   ([ADR 0023](docs/adr/0023-the-record-repo-is-local-and-never-pushed.md)),
-  and goodall makes no network calls of its own. Other programs use the
+  and goodall itself sends nothing off the Mac. Other programs use the
   network on its behalf only during setup, to install what you chose: uv
   downloads what goodall itself needs, and Homebrew downloads ActivityWatch
   if the eval includes it.
-- Only redacted or derived data is shared. It is stamped with the version of
-  every rule that produced it, so anyone can check whether two exports are
-  comparable
+- Sharing is the person's choice, made by building an export. The one
+  export today, `goodall export scout`, is a database for Inspect Scout
+  that stays on the Mac until the person sends it somewhere. It holds their
+  Claude Code conversations in full and leaves out the words of their
+  notes. Redaction is not built yet, so read an export before sharing it.
+- An export is stamped with the version of every rule that produced it, so
+  anyone can check whether two exports are comparable
   ([ADR 0017](docs/adr/0017-raw-records-stay-local-and-every-export-carries-its-rule-versions.md)).
-- Secrets stay in 1Password. Files hold only references to them.
+- API keys stay in 1Password. Files hold only references to them. A secret
+  pasted into a conversation with an agent is in the copy of that
+  conversation.
 
-The goal is data that is GDPR-compliant and would pass an ethics review,
-including review of what it reveals about people who never opted in, such as
-a contributor's clients.
+The goal is shared data that is GDPR-compliant and would pass an ethics
+review, including review of what it reveals about people who never opted
+in, such as a contributor's clients. That is where goodall is headed, not a
+claim about today.
 
 ## Feedback wanted
 
@@ -162,7 +176,9 @@ to record:
   it. macOS asks for the password you sign in to this Mac with; goodall
   does not see it.
 - **Try it out.** Record in the account you are in, which you also use for
-  other things. Nothing is recorded until you start a work block.
+  other things. Nothing is copied until a work block ends. Then goodall
+  copies each conversation with an agent that you used during it, whole,
+  including any part from before the work block.
 
 A few steps are yours, such as signing in to Claude and allowing macOS
 permissions. Goodall tells you each one when it comes up, and

@@ -250,7 +250,7 @@ def record_saved_note(
     result = write_note(runner, text, reading.occurred_at, clock())
     if result.committed:
         show_result(terminal, result, as_json=False)
-        remove_downloaded_file(terminal, note_file, "the record repo holds the only copy of your note")
+        remove_downloaded_file(terminal, note_file, "your note is now in the record repo")
         return exit_codes.SUCCESS
     if result.written:
         terminal.show_failures(result.failures)

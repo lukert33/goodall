@@ -170,8 +170,8 @@ def log_directory_in_spotlight_warning(local_settings: LocalSettings) -> Failure
         "your agents' sessions and window titles can appear among the results when you search your Mac."
     )
     why = (
-        "The log directory holds raw records, which may include anything you typed or viewed during a work "
-        "block. Spotlight should not list them with your own files."
+        "The log directory holds raw records: your conversations with agents and, if the eval includes "
+        "ActivityWatch, window titles and web addresses. Spotlight should not list them with your own files."
     )
     if log_directory.path.name.endswith(NO_INDEX_SUFFIX):
         what_to_do_next = (
