@@ -52,7 +52,10 @@ contributor.
     note was left. After a crash, the owner frees a seat with
     `python3 tools/seat.py release <key>`.
 - **The owner's strategy briefs**: `docs/strategy-briefs/human-maintained/`.
-  Read them to learn what goodall is for. Only the owner edits that folder:
+  Read them to learn what goodall is for. `storytelling-context.md` there
+  is the guidance for everything goodall shows or sends a person. Until the
+  owner decides otherwise it is the only place rules for those words are
+  written: point to it, and do not restate them. Only the owner edits that folder:
   an agent never changes, adds, moves or deletes a file there, and describes
   a change it would make in its reply or pull request description instead.
   A Claude Code hook (`.claude/hooks/human_maintained_docs.py`) refuses the
