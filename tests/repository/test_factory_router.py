@@ -148,7 +148,7 @@ def test_route_asks_the_agent_about_one_issue_with_every_charter(workspace: Fact
     question = str(call["question"])
     assert "Copy Codex's records" in question
     assert "Sweep ~/.codex into the log directory." in question
-    for seat_key in ["analysis", "attribution-and-export", "capture", "foundations", "setup-and-surfaces"]:
+    for seat_key in ["analysis", "attribution-and-export", "capture", "foundations", "outreach", "setup-and-surfaces"]:
         charter = (REPOSITORY_ROOT / "docs" / "seats" / f"{seat_key}.md").read_text().strip()
         assert f'<charter seat="{seat_key}">\n{charter}' in question
 
