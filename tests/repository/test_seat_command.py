@@ -217,6 +217,39 @@ def test_waking_lists_the_seats_issues_in_progress(workspace: Workspace) -> None
     assert "goodall-acp.9" not in result.stdout
 
 
+def test_waking_lists_the_issues_queued_for_the_seat_by_label(workspace: Workspace) -> None:
+    workspace.wake("analysis", "session-zero")
+    workspace.add_issue(
+        {
+            "id": "goodall-yjt.12",
+            "title": "Queued for foundations",
+            "status": "open",
+            "labels": ["seat:foundations"],
+        }
+    )
+    workspace.add_issue(
+        {"id": "goodall-ep1", "title": "Queued for capture", "status": "open", "labels": ["seat:capture"]}
+    )
+    workspace.add_issue(
+        {"id": "goodall-x.1", "title": "Closed one", "status": "closed", "labels": ["seat:foundations"]}
+    )
+
+    result = workspace.wake("foundations", "session-one")
+
+    queue = result.stdout.split("## Your queue")[1].split("\n## ")[0]
+    assert "goodall-yjt.12" in queue
+    assert "Queued for foundations" in queue
+    assert "goodall-ep1" not in queue
+    assert "goodall-x.1" not in queue
+
+
+def test_waking_says_the_queue_is_empty_when_nothing_is_labeled_for_the_seat(workspace: Workspace) -> None:
+    result = workspace.wake("capture", "session-one")
+
+    queue = result.stdout.split("## Your queue")[1].split("\n## ")[0]
+    assert "None." in queue
+
+
 def test_waking_gives_one_line_about_each_other_seat(workspace: Workspace) -> None:
     result = workspace.wake("capture", "session-one")
 

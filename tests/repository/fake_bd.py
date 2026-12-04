@@ -180,9 +180,14 @@ def main(arguments: list[str]) -> int:
         status = first_option_value(arguments, ["--status"])
         metadata_key = first_option_value(arguments, ["--has-metadata-key"])
         external_reference = first_option_value(arguments, ["--external-ref"])
+        label = first_option_value(arguments, ["--label"])
         matching = []
         for issue in issues.values():
             assert isinstance(issue, dict)
+            issue_labels = issue.get("labels") or []
+            assert isinstance(issue_labels, list)
+            if label and label not in issue_labels:
+                continue
             if assignee and issue.get("assignee") != assignee:
                 continue
             if status and issue.get("status") != status:

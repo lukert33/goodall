@@ -38,6 +38,12 @@ contributor.
   - Take an issue with `bd update <id> -a <seat's key> -s in_progress`, in
     place of the `--claim` shown in the Beads sections below, so the seat
     is its assignee.
+  - Work queued for a seat carries the label `seat:<key>` and no assignee
+    until the seat takes it: the label says whose queue it is in, the
+    assignee who is working on it. List a queue with
+    `bd list --status open --label seat:<key>`; `seat.py wake` shows it too.
+    Moving work to another seat changes the label and says why in a comment
+    (`docs/agents/triage-labels.md`).
   - End every commit message with `Seat: <your name> (<key>)`, above the
     Co-Authored-By trailer. A git hook (`.beads/hooks/commit-msg`) refuses
     an AI-authored commit without it, and a pull request check looks
