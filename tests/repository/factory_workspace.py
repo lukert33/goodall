@@ -297,6 +297,24 @@ class FactoryWorkspace:
         state["pull_requests"][str(number)] = pull_request
         self.gh_state_file.write_text(json.dumps(state))
 
+    def add_pull_request_comment(self, number: int, body: str, created_at: str, login: str = "owner") -> None:
+        """Add a comment to a pull request as `gh pr view --json comments` shows it.
+
+        Every comment has the owner's login, because the seats post with the owner's account.
+        """
+        state = json.loads(self.gh_state_file.read_text())
+        pull_request = state["pull_requests"][str(number)]
+        comments = pull_request.setdefault("comments", [])
+        comments.append(
+            {
+                "author": {"login": login},
+                "body": body,
+                "createdAt": created_at,
+                "url": f"https://github.com/example/goodall/pull/{number}#issuecomment-{len(comments) + 1}",
+            }
+        )
+        self.gh_state_file.write_text(json.dumps(state))
+
     def pull_request(self, number: int) -> dict[str, object]:
         pull_request: dict[str, object] = json.loads(self.gh_state_file.read_text())["pull_requests"][str(number)]
         return pull_request

@@ -153,6 +153,9 @@ def main(arguments: list[str]) -> int:
         external_reference = first_option_value(arguments, ["--external-ref"])
         if external_reference:
             issue["external_ref"] = external_reference
+        priority = first_option_value(arguments, ["-p", "--priority"])
+        if priority:
+            issue["priority"] = int(priority)
         labels = issue.setdefault("labels", [])
         for label in option_values(arguments, "--add-label"):
             if label not in labels:

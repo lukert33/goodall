@@ -95,6 +95,14 @@ WAITS_FOR_OWNER = "waits_for_owner"
 REVIEW_LABEL = "review"
 PULL_REQUEST_METADATA_KEY = "factory_review_pull_request"
 ROLE_METADATA_KEY = "factory_review_role"
+ROUND_METADATA_KEY = "factory_review_round"
+
+# How each comment the factory and its seats post on a pull request begins. Every comment has the
+# owner's login, so `tools/factory_feedback.py` tells an owner's comment from these by the first line.
+VERDICT_COMMENT_START = "**Verdict from"
+OUTCOME_COMMENT_START = "**All three verdicts are in"
+WAITS_COMMENT_START = "This pull request always waits for the owner"
+REPLY_COMMENT_START = "**Reply from"
 
 SHADOW_SENTENCE = (
     "The merge rule is in its shadow period (ADR 0035), so nothing merges on this. The owner merges as before."
@@ -209,8 +217,36 @@ def author_seat_of(issue: dict[str, object], pull_request: PullRequest) -> str:
     return assignee
 
 
+def entries_for(pull_request: PullRequest) -> list[dict[str, object]]:
+    """The log's entries for a pull request in its current round, oldest first.
+
+    A round ends when the pull request is sent back to its author's seat (`tools/factory_feedback.py`
+    writes a `send_back` entry). The author changes the branch and the seats review it afresh, so a
+    verdict or an outcome from before the send-back is about code that has since changed.
+    """
+    entries: list[dict[str, object]] = []
+    for entry in factory_log.read_entries():
+        if entry.get("pull_request") != pull_request.url:
+            continue
+        if entry.get("kind") == "send_back":
+            entries = []
+            continue
+        entries.append(entry)
+    return entries
+
+
+def review_round(pull_request: PullRequest) -> int:
+    """Which round of reviews a pull request is in: how many times it has been sent back."""
+    sent_back = 0
+    for entry in factory_log.read_entries():
+        if entry.get("kind") == "send_back" and entry.get("pull_request") == pull_request.url:
+            sent_back += 1
+    return sent_back
+
+
 def review_requests_for(pull_request: PullRequest) -> list[dict[str, object]]:
-    """The review requests already filed for a pull request, the challenger's first."""
+    """The review requests filed for a pull request in its current round, the challenger's first."""
+    current_round = review_round(pull_request)
     output = seat.bd_or_problem(
         ["list", "--has-metadata-key", PULL_REQUEST_METADATA_KEY, "--all", "--json", "--limit", "0"]
     )
@@ -219,6 +255,8 @@ def review_requests_for(pull_request: PullRequest) -> list[dict[str, object]]:
     for issue in json.loads(output):
         metadata = factory_runner.metadata_of(issue)
         if metadata.get(PULL_REQUEST_METADATA_KEY) != pull_request.url:
+            continue
+        if metadata.get(ROUND_METADATA_KEY, "0") != str(current_round):
             continue
         if metadata.get(ROLE_METADATA_KEY) == CHALLENGER:
             challengers.append(issue)
@@ -355,6 +393,8 @@ def file_review_request(pull_request: PullRequest, issue_id: str, seat_key: str,
             f"{PULL_REQUEST_METADATA_KEY}={pull_request.url}",
             "--set-metadata",
             f"{ROLE_METADATA_KEY}={role}",
+            "--set-metadata",
+            f"{ROUND_METADATA_KEY}={review_round(pull_request)}",
         ]
     )
 
@@ -371,7 +411,7 @@ def ask_for_reviews(pull_request: PullRequest, issue: dict[str, object], dry_run
         if not dry_run and not outcome_was_recorded(pull_request):
             comment_on_pull_request(
                 pull_request,
-                'This pull request always waits for the owner (AGENTS.md, "Git"), so no seat was asked to '
+                WAITS_COMMENT_START + ' (AGENTS.md, "Git"), so no seat was asked to '
                 "review it:\n\n" + "\n".join(f"- {reason}" for reason in reasons) + "\n",
             )
             record_outcome(pull_request, issue_id, WAITS_FOR_OWNER, reasons)
@@ -464,7 +504,7 @@ def verdict_comment(verdict: Verdict) -> str:
     name = seat.read_seat(verdict.seat).name
     who = f"the {verdict.seat} seat" + (f" ({name})" if name else "")
     answer = "yes" if verdict.says_yes else "no"
-    lines = [f"**Verdict from {who}, {role_in_words(verdict.role)}: {answer}**", "", verdict.reason, ""]
+    lines = [f"{VERDICT_COMMENT_START} {who}, {role_in_words(verdict.role)}: {answer}**", "", verdict.reason, ""]
     lines.append(f"That it moves the project forward: confidence {verdict.confidence:.2f}.")
     lines.append("")
     if verdict.assumptions:
@@ -481,8 +521,8 @@ def verdict_comment(verdict: Verdict) -> str:
 def verdicts_given(pull_request: PullRequest) -> list[Verdict]:
     """Every verdict already in the calibration log for a pull request, oldest first."""
     verdicts: list[Verdict] = []
-    for entry in factory_log.read_entries():
-        if entry.get("kind") != "verdict" or entry.get("pull_request") != pull_request.url:
+    for entry in entries_for(pull_request):
+        if entry.get("kind") != "verdict":
             continue
         assumptions: list[Assumption] = []
         listed = entry.get("assumptions") or []
@@ -578,8 +618,8 @@ def give_verdict(reference: str, seat_key: str, verdict_file: Path) -> str:
 
 
 def outcome_was_recorded(pull_request: PullRequest) -> bool:
-    for entry in factory_log.read_entries():
-        if entry.get("kind") == "merge_outcome" and entry.get("pull_request") == pull_request.url:
+    for entry in entries_for(pull_request):
+        if entry.get("kind") == "merge_outcome":
             return True
     return False
 
@@ -644,14 +684,14 @@ def settle_outcome(pull_request: PullRequest, issue: dict[str, object], verdicts
     if reasons:
         outcome = TO_OWNER
         comment = (
-            "**All three verdicts are in.** Under the merge rule (ADR 0035) this pull request goes to the "
+            OUTCOME_COMMENT_START + ".** Under the merge rule (ADR 0035) this pull request goes to the "
             "owner, because:\n\n" + "\n".join(f"- {reason}" for reason in reasons) + f"\n\n{SHADOW_SENTENCE}\n"
         )
         told = f"All three verdicts are in: under the merge rule {pull_request.url} goes to the owner."
     else:
         outcome = WOULD_MERGE
         comment = (
-            "**All three verdicts are in.** Under the merge rule (ADR 0035) this pull request would merge "
+            OUTCOME_COMMENT_START + ".** Under the merge rule (ADR 0035) this pull request would merge "
             "without the owner: three seats said yes, and every assumption they named is held with high "
             f"confidence.\n\n{SHADOW_SENTENCE}\n"
         )
