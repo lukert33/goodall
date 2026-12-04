@@ -338,8 +338,13 @@ def show_result(terminal: Terminal, result: ExportResult, as_json: bool) -> None
         ]
     )
     terminal.show_paragraph(
-        "The database is derived from the raw records and the record repo; running goodall export scout again "
-        "rebuilds it. To look through it in Scout's viewer:"
+        "The database holds the full text of your Claude Code conversations: prompts, replies and what tools "
+        "returned. Goodall redacts nothing yet; it leaves out only the words of your notes. The database stays "
+        "where it is until you send it somewhere. Sharing it is your choice, so look through it first."
+    )
+    terminal.show_paragraph(
+        "It is derived from the raw records and the record repo; running goodall export scout again rebuilds it. "
+        "To look through it in Scout's viewer:"
     )
     terminal.show_commands((f"scout view -T {shlex.quote(str(result.database))}",))
     terminal.show_warnings(result.warnings)

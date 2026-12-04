@@ -145,8 +145,9 @@ def record_problem_failure(record_type_name: str, problem: records.RecordProblem
         kind="record_refused",
         what_happened=f"Goodall did not record the {record_type_name}. {message}",
         why=(
-            "Goodall keeps secrets out of every record, and email addresses out of every value but a note's "
-            "prose, and keeps every value in the shape the eval config expects."
+            "Goodall refuses a record that holds something it recognizes as a secret, or an email address "
+            "anywhere but in a note's prose, and keeps every value in the shape the eval config expects. It "
+            "recognizes the commonest kinds of key, not every secret."
         ),
         what_to_do_next="Change what the message above names, then run the command again.",
     )
@@ -362,7 +363,8 @@ def record_commit_failed_failure(record_repo: Path, path: Path, result: CommandR
         ),
         what_to_do_next=(
             f"Fix what git complained about, then commit the file yourself: in {record_repo}, run git commit "
-            f'-m "Add record" -- {path.relative_to(record_repo)}. The record itself is safe on this Mac.'
+            f'-m "Add record" -- {path.relative_to(record_repo)}. '
+            "The record is written on this Mac and not yet committed."
         ),
     )
 
@@ -402,7 +404,7 @@ def record_already_exists_failure(path: Path) -> Failure:
         kind="record_already_exists",
         what_happened=f"A file is already at {path}, so goodall did not write the record there.",
         why=(
-            "Goodall never edits or replaces a record once it is written, so the record repo stays an honest "
+            "Goodall does not write a new record over a file that is already there, so the record repo stays an honest "
             "account of what was recorded when. Each record's file name is new, so this should not happen."
         ),
         what_to_do_next=(
