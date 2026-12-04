@@ -6,7 +6,9 @@ by checking a sample, so every such decision is written down in one place,
 with how sure the factory was.
 
 Who calls it. `tools/factory_router.py` adds an entry for each issue it
-routes, and the factory's other parts add theirs as they are built.
+routes, `tools/factory_review.py` adds each seat's verdict on a pull request
+and what the verdicts come to, and `tools/factory_calibration.py` reads them
+all and adds the owner's marks.
 
 Design decisions a reader would otherwise have to reverse-engineer:
 
@@ -85,3 +87,24 @@ def add_entry(entry: dict[str, object], sentence: str) -> None:
         seat.bd_or_problem(["comments", "add", LOG_ISSUE_ID, "-f", comment_file.name])
     finally:
         Path(comment_file.name).unlink(missing_ok=True)
+
+
+def read_entries() -> list[dict[str, object]]:
+    """Every entry in the log, oldest first. A comment that is not an entry is skipped."""
+    exists, _output, complaint = seat.run_bd(["show", LOG_ISSUE_ID, "--json"])
+    if not exists and "not found" in complaint:
+        return []  # nothing has been written to the log yet
+    output = seat.bd_or_problem(["comments", LOG_ISSUE_ID, "--json"])
+    entries: list[dict[str, object]] = []
+    for comment in json.loads(output):
+        text = str(comment.get("text") or "")
+        first_line = text.splitlines()[0] if text else ""
+        if not first_line.startswith(ENTRY_PREFIX):
+            continue
+        try:
+            entry = json.loads(first_line[len(ENTRY_PREFIX) :])
+        except json.JSONDecodeError:
+            continue
+        if isinstance(entry, dict):
+            entries.append(entry)
+    return entries

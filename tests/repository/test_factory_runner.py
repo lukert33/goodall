@@ -460,3 +460,79 @@ def test_tick_runs_under_the_macs_own_python(workspace: FactoryWorkspace) -> Non
 
     assert result.returncode == 0, result.stderr
     assert "goodall-capture" in workspace.tmux_sessions()
+
+
+# --- The merge review ----------------------------------------------------------
+
+
+def add_review_request(workspace: FactoryWorkspace, issue_id: str, seat_key: str) -> None:
+    workspace.add_issue(
+        issue_id,
+        assignee=seat_key,
+        priority=0,
+        labels=["ready-for-agent", "review"],
+        title="Review pull request 7 for the merge rule",
+    )
+
+
+def test_a_building_session_is_told_to_give_its_own_verdict_on_its_pull_request(workspace: FactoryWorkspace) -> None:
+    add_queued_issue(workspace, "goodall-aaa", "capture")
+
+    workspace.factory("tick")
+
+    session = session_in_flight(workspace, "capture")
+    task = (factory_folder(workspace) / "sessions" / f"{session}.task.md").read_text()
+    assert "python3 tools/factory.py verdict <the pull request's number> --seat capture --file <file>" in task
+
+
+def test_a_review_request_comes_before_building(workspace: FactoryWorkspace) -> None:
+    add_queued_issue(workspace, "goodall-build", "capture", priority=1)
+    add_review_request(workspace, "goodall-review", "capture")
+
+    workspace.factory("tick")
+
+    assert workspace.metadata("goodall-seat-capture")["factory_issue"] == "goodall-review"
+
+
+def test_a_reviewing_session_is_told_to_review_and_open_no_pull_request(workspace: FactoryWorkspace) -> None:
+    add_review_request(workspace, "goodall-review", "capture")
+
+    workspace.factory("tick")
+
+    session = session_in_flight(workspace, "capture")
+    task = (factory_folder(workspace) / "sessions" / f"{session}.task.md").read_text()
+    assert "It is a review request" in task
+    assert "Open no pull request" in task
+    assert "--external-ref" not in task
+    assert f"python3 tools/seat.py handoff capture --session {session}" in task
+
+
+def test_a_reviewing_session_that_gave_its_verdict_and_handed_off_succeeded(workspace: FactoryWorkspace) -> None:
+    add_review_request(workspace, "goodall-review", "capture")
+    workspace.factory("tick")
+    workspace.update_issue("goodall-review", status="closed")
+    finish_session(workspace, "capture", "goodall-review", with_pull_request=False)
+
+    result = workspace.factory("tick")
+
+    assert "finished goodall-review" in result.stdout
+    assert "failed" not in result.stdout
+
+
+def test_a_reviewing_session_that_gave_no_verdict_failed(workspace: FactoryWorkspace) -> None:
+    add_review_request(workspace, "goodall-review", "capture")
+    workspace.factory("tick")
+    finish_session(workspace, "capture", "goodall-review", with_pull_request=False)
+
+    result = workspace.factory("tick")
+
+    assert "it ended without giving its verdict" in result.stdout
+
+
+def test_tick_says_when_a_calibration_is_due(workspace: FactoryWorkspace) -> None:
+    for number in range(20):
+        workspace.add_log_entry(kind="triage", issue_id=f"goodall-{number}", seat="capture", confidence=0.9)
+
+    result = workspace.factory("tick")
+
+    assert "python3 tools/factory.py calibrate" in result.stdout

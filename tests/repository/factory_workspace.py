@@ -46,6 +46,8 @@ class FactoryWorkspace:
         self.answers_file.write_text("{}")
         self.calls_file = base_directory / "claude-calls.jsonl"
         self.tmux_state_file = base_directory / "tmux-state.json"
+        self.gh_state_file = base_directory / "gh-state.json"
+        self.gh_state_file.write_text(json.dumps({"pull_requests": {}, "comments": {}}))
         self.extra_environment: dict[str, str] = {}
         # Where the factory is run from. The runner's tests change it to a repository of their own.
         self.working_directory = base_directory
@@ -62,6 +64,7 @@ class FactoryWorkspace:
         environment["FAKE_CLAUDE_ANSWERS"] = str(self.answers_file)
         environment["FAKE_CLAUDE_CALLS"] = str(self.calls_file)
         environment["FAKE_TMUX_STATE"] = str(self.tmux_state_file)
+        environment["FAKE_GH_STATE"] = str(self.gh_state_file)
         # A test must behave the same whether or not it is run from inside a seat's own agent session.
         environment.pop("GOODALL_SEAT", None)
         environment.update(self.extra_environment)
@@ -128,6 +131,18 @@ class FactoryWorkspace:
             assert first_line.startswith("[factory] ")
             entries.append(json.loads(first_line[len("[factory] ") :]))
         return entries
+
+    def add_log_entry(self, **entry: object) -> None:
+        """Put an entry in the calibration log, the way the factory writes one."""
+        state = self.state()
+        if LOG_ISSUE_ID not in state["issues"]:
+            state["issues"][LOG_ISSUE_ID] = {"id": LOG_ISSUE_ID, "title": "The log", "status": "deferred"}
+        comments = state["comments"].setdefault(LOG_ISSUE_ID, [])
+        assert isinstance(comments, list)
+        versioned_entry: dict[str, object] = {"version": 1}
+        versioned_entry.update(entry)
+        comments.append({"text": "[factory] " + json.dumps(versioned_entry) + "\nA sentence for a person.\n"})
+        self.state_file.write_text(json.dumps(state))
 
     def pushes(self) -> int:
         return len(self.state().get("pushes", {}))
@@ -255,3 +270,37 @@ class FactoryWorkspace:
         self.git("remote", "add", "origin", str(origin))
         self.git("push", "origin", "main")
         return repository
+
+    def start_a_run(self, started_at: str) -> None:
+        """Leave the file that says a run is going, the way `start` does."""
+        folder = self.working_directory / ".git" / "goodall-factory"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "run.json").write_text(json.dumps({"started_at": started_at}))
+
+    # --- GitHub --------------------------------------------------------------
+
+    def install_gh(self) -> None:
+        self.install_stand_in("gh", "fake_gh.py")
+
+    def add_pull_request(self, number: int, files: list[str], **fields: object) -> None:
+        """Add an open pull request that changes these files, or replace the one with this number."""
+        pull_request: dict[str, object] = {
+            "number": number,
+            "url": f"https://github.com/example/goodall/pull/{number}",
+            "title": f"The title of pull request {number}",
+            "isDraft": False,
+            "state": "OPEN",
+            "files": [{"path": path, "additions": 1, "deletions": 0} for path in files],
+        }
+        pull_request.update(fields)
+        state = json.loads(self.gh_state_file.read_text())
+        state["pull_requests"][str(number)] = pull_request
+        self.gh_state_file.write_text(json.dumps(state))
+
+    def pull_request(self, number: int) -> dict[str, object]:
+        pull_request: dict[str, object] = json.loads(self.gh_state_file.read_text())["pull_requests"][str(number)]
+        return pull_request
+
+    def pull_request_comments(self, number: int) -> list[str]:
+        comments: list[str] = json.loads(self.gh_state_file.read_text())["comments"].get(str(number), [])
+        return comments

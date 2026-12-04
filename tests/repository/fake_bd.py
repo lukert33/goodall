@@ -98,17 +98,36 @@ def main(arguments: list[str]) -> int:
         return 0
 
     if command == "create":
-        issue_id = option_values(arguments, "--id")[0]
-        issues[issue_id] = {
+        # With no --id, bd makes one up. Here it is the next number, so a test can tell the order.
+        issue_id = first_option_value(arguments, ["--id"]) or f"goodall-made-{len(issues) + 1}"
+        description = first_option_value(arguments, ["-d"])
+        body_file = first_option_value(arguments, ["--body-file"])
+        if body_file:
+            description = Path(body_file).read_text()
+        labels: list[str] = []
+        for value in option_values(arguments, "-l"):
+            labels += value.split(",")
+        new_issue: dict[str, object] = {
             "id": issue_id,
             "title": arguments[1],
-            "status": option_values(arguments, "-s")[0],
-            "issue_type": option_values(arguments, "-t")[0],
-            "labels": option_values(arguments, "-l"),
-            "description": option_values(arguments, "-d")[0],
+            "status": first_option_value(arguments, ["-s"]) or "open",
+            "issue_type": first_option_value(arguments, ["-t"]) or "task",
+            "priority": int(first_option_value(arguments, ["-p"]) or 2),
+            "labels": labels,
+            "description": description,
+            "created_at": "2026-12-04T12:00:00Z",
         }
+        assignee = first_option_value(arguments, ["-a"])
+        if assignee:
+            new_issue["assignee"] = assignee
+        issues[issue_id] = new_issue
         comments[issue_id] = []
         print(issue_id)
+
+    elif command == "close":
+        issue = issues[arguments[1]]
+        assert isinstance(issue, dict)
+        issue["status"] = "closed"
 
     elif command == "ready":
         print(json.dumps(ready_issues(issues, arguments)))
@@ -149,6 +168,10 @@ def main(arguments: list[str]) -> int:
         issue_comments.append({"text": text, "created_at": f"2026-12-03T10:00:{len(issue_comments):02d}Z"})
 
     elif command == "comments":
+        if arguments[1] not in issues:
+            # The real bd says this on standard output, as JSON, and nothing on standard error.
+            print(json.dumps({"error": f'resolving {arguments[1]}: no issue found matching "{arguments[1]}"'}))
+            return 1
         print(json.dumps(comments.get(arguments[1], [])))
         return 0
 
@@ -156,6 +179,7 @@ def main(arguments: list[str]) -> int:
         assignee = first_option_value(arguments, ["--assignee"])
         status = first_option_value(arguments, ["--status"])
         metadata_key = first_option_value(arguments, ["--has-metadata-key"])
+        external_reference = first_option_value(arguments, ["--external-ref"])
         matching = []
         for issue in issues.values():
             assert isinstance(issue, dict)
@@ -166,6 +190,8 @@ def main(arguments: list[str]) -> int:
             metadata = issue.get("metadata") or {}
             assert isinstance(metadata, dict)
             if metadata_key and metadata_key not in metadata:
+                continue
+            if external_reference and issue.get("external_ref") != external_reference:
                 continue
             matching.append(issue)
         print(json.dumps(matching))

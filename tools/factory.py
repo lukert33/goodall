@@ -17,21 +17,28 @@ asks through the `/factory` skill (`.claude/skills/factory/SKILL.md`):
     python3 tools/factory.py looked <seat>
     python3 tools/factory.py route [--dry-run] [--limit N] [--json]
     python3 tools/factory.py tick
+    python3 tools/factory.py review <pull request> [--dry-run]
+    python3 tools/factory.py verdict <pull request> [--seat <key>] --file <file>
+    python3 tools/factory.py calibrate [--agree N ...] [--disagree N ...] [--json]
 
 `start` begins a run and `stop` ends it. `status` says what each seat is
 doing. `looked` tells the factory the owner has looked at a seat it was
 skipping. `route` makes one pass of the router alone, and `tick` makes one
 whole pass by hand: route, settle the agent sessions that have ended, and
 start each free seat on its queue. `run` is the loop that `start` puts in a
-tmux session; nobody types it. The merge rule's `review` and `calibrate`
-are added by the pull request that builds them.
+tmux session; nobody types it. `review` asks two seats to review a pull
+request and `verdict` is how a seat gives its own; in the shadow period
+they record what the seats would decide and merge nothing. `calibrate`
+shows the owner the decisions the factory was least sure of, takes the
+owner's marks, and says how the shadow period stands.
 
 Design decisions a reader would otherwise have to reverse-engineer:
 
 - This file only reads the command line and prints. Each part of the
   factory is a module beside it (`factory_router.py`, `factory_runner.py`,
-  `factory_log.py`, `factory_agent.py`), found because Python puts a
-  script's own folder first on its search path.
+  `factory_review.py`, `factory_calibration.py`, `factory_log.py`,
+  `factory_agent.py`), found because Python puts a script's own folder
+  first on its search path.
 - The loop ends itself when a stop is asked for, and after five passes in
   a row that failed, so a broken Beads database is not retried for ever.
 - Exit codes follow goodall's own (AGENTS.md, "Command-line conventions"):
@@ -49,10 +56,13 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 import time
 from pathlib import Path
 
+import factory_calibration
+import factory_review
 import factory_router
 import factory_runner
 import seat
@@ -75,6 +85,22 @@ def parse_arguments(arguments: list[str]) -> argparse.Namespace:
 
     looked_parser = subcommands.add_parser("looked", help="Say you have looked at a seat the factory is skipping.")
     looked_parser.add_argument("seat")
+
+    review_parser = subcommands.add_parser("review", help="Ask two seats to review a pull request.")
+    review_parser.add_argument("pull_request", help="The pull request's number or address.")
+    review_parser.add_argument("--dry-run", action="store_true", help="Say who would be asked, and change nothing.")
+
+    verdict_parser = subcommands.add_parser(
+        "verdict", help="Give your seat's verdict on a pull request.", description=factory_review.VERDICT_HELP
+    )
+    verdict_parser.add_argument("pull_request", help="The pull request's number or address.")
+    verdict_parser.add_argument("--seat", default=os.environ.get("GOODALL_SEAT", ""), help="Your seat's key.")
+    verdict_parser.add_argument("--file", required=True, type=Path, help="The JSON file your verdict is in.")
+
+    calibrate_parser = subcommands.add_parser("calibrate", help="See the decisions to mark, and mark them.")
+    calibrate_parser.add_argument("--agree", nargs="*", default=[], help="The numbers of decisions you agree with.")
+    calibrate_parser.add_argument("--disagree", nargs="*", default=[], help="The numbers you disagree with.")
+    calibrate_parser.add_argument("--json", action="store_true", help="Print the report as JSON.")
 
     subcommands.add_parser("tick", help="Make one whole pass by hand: route, settle and start.")
 
@@ -168,6 +194,8 @@ def run_tick() -> int:
     passed = factory_runner.one_pass()
     for line in passed.lines:
         print(line)
+    if factory_calibration.is_due():
+        print(f"A calibration is due: run `{factory_runner.COMMAND} calibrate` and mark the decisions it shows.")
 
     if routing.decisions or routing.not_routed or passed.changed_beads:
         warning = push_beads()
@@ -225,6 +253,47 @@ def run_looked(seat_key: str) -> int:
     return 0
 
 
+def run_review(parsed: argparse.Namespace) -> int:
+    pull_request = factory_review.read_pull_request(parsed.pull_request)
+    issue = factory_review.issue_for(pull_request)
+    print(factory_review.ask_for_reviews(pull_request, issue, dry_run=parsed.dry_run))
+    if not parsed.dry_run:
+        warning = push_beads()
+        if warning:
+            print(warning, file=sys.stderr)
+    return 0
+
+
+def run_verdict(parsed: argparse.Namespace, seat_key: str) -> int:
+    if not seat_key:
+        print(
+            "Say which seat is giving the verdict: add `--seat <your seat's key>`. An agent session launched "
+            "as a seat has it in GOODALL_SEAT already.",
+            file=sys.stderr,
+        )
+        return EXIT_USAGE_ERROR
+    print(factory_review.give_verdict(parsed.pull_request, seat_key, parsed.file))
+    warning = push_beads()
+    if warning:
+        print(warning, file=sys.stderr)
+    return 0
+
+
+def run_calibrate(parsed: argparse.Namespace) -> int:
+    if parsed.agree or parsed.disagree:
+        print(factory_calibration.mark(parsed.agree, parsed.disagree))
+        warning = push_beads()
+        if warning:
+            print(warning, file=sys.stderr)
+        return 0
+    current = factory_calibration.report()
+    if parsed.json:
+        print(json.dumps(current))
+    else:
+        print(factory_calibration.report_in_words(current))
+    return 0
+
+
 def main(arguments: list[str]) -> int:
     parsed = parse_arguments(arguments)
 
@@ -244,11 +313,22 @@ def main(arguments: list[str]) -> int:
             return run_status(parsed)
         elif parsed.subcommand == "looked":
             return run_looked(seat_key)
+        elif parsed.subcommand == "review":
+            return run_review(parsed)
+        elif parsed.subcommand == "verdict":
+            return run_verdict(parsed, seat_key)
+        elif parsed.subcommand == "calibrate":
+            return run_calibrate(parsed)
         elif parsed.subcommand == "tick":
             return run_tick()
         elif parsed.subcommand == "run":
             return run_loop(parsed.seconds_between_passes)
-    except (seat.SeatProblem, factory_runner.RunnerProblem) as problem:
+    except (
+        seat.SeatProblem,
+        factory_runner.RunnerProblem,
+        factory_review.ReviewProblem,
+        factory_calibration.CalibrationProblem,
+    ) as problem:
         # The seat command's helpers run `bd` for the factory too, and say what to do when Beads fails.
         print(str(problem), file=sys.stderr)
         return EXIT_ERROR
