@@ -1252,6 +1252,18 @@ def hooks_goodall_program(planning: Planning) -> str | None:
     return program
 
 
+# What each Claude Code hook is for, in a person's terms, so the plan says more
+# than that five hooks are added to the one file of theirs goodall edits. Keyed
+# by event; a test fails if a new event in KNOWN_EVENTS has no entry here.
+CLAUDE_HOOK_PURPOSES = {
+    "UserPromptSubmit": "refuses a prompt when no work block is running (in an eval account)",
+    "PostToolUse": "notes that the work block is still active after each tool call",
+    "Stop": "notes that the work block is still active when Claude finishes a reply",
+    "SessionEnd": "notes that a Claude session ended",
+    "SessionStart": "notes which sessions belong to the work block",
+}
+
+
 def plan_claude_code_hooks(planning: Planning) -> None:
     """Plan goodall's hooks in Claude Code's user settings, leaving everything else in the file as it is."""
     settings_file = claude_user_settings_file()
@@ -1291,7 +1303,7 @@ def plan_claude_code_hooks(planning: Planning) -> None:
         if existing_commands:
             details.append(f"replaces goodall's earlier {event} hook")
         else:
-            details.append(f"adds the {event} hook")
+            details.append(f"adds the {event} hook, which {CLAUDE_HOOK_PURPOSES[event]}")
         hooks[event] = [*without_goodall_hooks(matcher_groups), goodall_matcher_group(event, command)]
     settings["hooks"] = hooks
 
@@ -1303,6 +1315,7 @@ def plan_claude_code_hooks(planning: Planning) -> None:
         )
         return
     details.append(f"each runs {program}")
+    details.append("every other hook of yours is left alone")
     if action == ChangeAction.CHANGE:
         details.append("every other setting in the file is kept, and the file is written back as indented JSON")
     planning.changes.append(
@@ -1357,7 +1370,12 @@ def plan_antigravity_hooks(planning: Planning) -> None:
         details.append("replaces goodall's earlier entry")
     else:
         details.append(f"adds goodall's entry, with hooks on {', '.join(entry)}")
+    details.append(
+        "the PreInvocation hook refuses a prompt when no work block is running (in an eval account); "
+        "the other hooks note which conversations belong to the work block"
+    )
     details.append(f"each runs {program} hook antigravity")
+    details.append("every other hook of yours is left alone")
     if action == ChangeAction.CHANGE:
         details.append("every other entry in the file is kept, and the file is written back as indented JSON")
     hooks[HOOKS_ENTRY_NAME] = entry
