@@ -146,9 +146,10 @@ uv tool install ./goodall
 goodall onboard
 ```
 
-If the shell cannot find `goodall`, uv has just said why: the folder it
-installs tools into is not on your PATH. Run `uv tool update-shell`, open a
-new Terminal window, and run `goodall onboard` again.
+If Terminal says `command not found: goodall`, run `uv tool update-shell`,
+open a new Terminal window, and run `goodall onboard` again. uv installed
+goodall in a folder that Terminal does not search yet, and that command
+adds it.
 
 `goodall onboard` opens the setup page in your browser. It says what
 goodall does with your work and what it never does, and asks how you want
@@ -158,7 +159,8 @@ to record:
   for this eval and nothing else. Goodall shows every change it is about
   to make, then installs itself for every account on the Mac, creates the
   eval account, and finishes setting it up the first time you sign in to
-  it. `sudo` asks for your password; goodall never sees it.
+  it. macOS asks for the password you sign in to this Mac with; goodall
+  does not see it.
 - **Try it out.** Record in the account you are in, which you also use for
   other things. Nothing is recorded until you start a work block.
 

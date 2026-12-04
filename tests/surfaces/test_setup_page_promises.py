@@ -23,6 +23,8 @@ from pathlib import Path
 import pytest
 from test_setup_page_accessibility import draw_every_scenario
 
+from goodall.surfaces import setup_page
+
 pytestmark = pytest.mark.skipif(
     sys.platform != "darwin" or shutil.which("osascript") is None,
     reason="the setup page's script is run with osascript, which only macOS has",
@@ -40,44 +42,95 @@ def test_a_new_person_reads_what_goodall_does_and_never_does_before_any_question
     html = drawing_named(tmp_path, "a new eval in an eval account, no step open")
 
     promises = html.split('id="stage-how"')[0]
-    # Nothing is recorded outside a work block, and the menu bar icon shows one (README, ADR 0024).
-    assert "only while a work block is running" in promises
-    assert "binoculars" in promises
-    # Raw records stay local, the record repo is never pushed, goodall makes no network calls (invariants 6 and 9).
-    assert "stays on this Mac" in promises
-    assert "makes no network connections of its own" in promises
+    # Recording happens in work blocks, and the menu bar icon shows one (README, ADR 0024). The page does
+    # not say "only": a conversation continued in a work block is copied whole, and ActivityWatch has no range.
+    assert "It records during a work block" in promises
+    assert "A work block is a stretch of work that you start and stop" in promises
+    assert "a pair of binoculars in the menu bar" in promises
+    assert "goodall copies the whole conversation, including the part from before" in promises
+    assert "only" not in promises.split("It records during a work block")[1].split("</li>")[0]
+    # What is kept is the whole list: conversations, telemetry, notes, and ActivityWatch's titles and addresses.
+    assert "The telemetry Claude Code sends" in promises
+    assert "the title and web address of the window in front" in promises
+    assert "not only during a work block" in promises
+    # Raw records stay local and the record repo is never pushed (invariants 1 and 6). Goodall makes no
+    # network calls of its own (invariant 9), but two setup commands download software, so the page says so.
+    assert "The record stays on this Mac" in promises
+    assert "Goodall uploads nothing and sends the record nowhere" in promises
+    assert "some commands download software" in promises
+    assert "Your agents still talk to their AI providers" in promises
     # Secrets stay in the secrets manager, and sudo asks for passwords itself (invariant 4, ADR 0022).
-    assert "never sees a password or a key" in promises
-    # `goodall delete` and `goodall teardown`.
+    # A secret pasted into a conversation is in the copy of it, so the page does not say goodall never sees one.
+    assert "It never asks you for a password or a key" in promises
+    assert "If you paste a secret into a conversation with an agent, it is in the copy" in promises
+    assert "never sees a password" not in promises
+    # `goodall delete` and `goodall teardown`. An earlier copy that is replaced is kept, not deleted
+    # (goodall.capture.verbatim_copies).
     assert "goodall delete" in promises
     assert "goodall teardown" in promises
+    assert "Goodall deletes a record only when you tell it to" in promises
+
+
+def test_the_promises_use_words_a_new_person_knows(tmp_path: Path) -> None:
+    html = drawing_named(tmp_path, "a new eval in an eval account, no step open")
+
+    promises = html.split('id="stage-how"')[0]
+    # GLOSSARY.md keeps "capture" out of words shown to a person; one term for a conversation with an agent.
+    assert "captured" not in promises
+    assert "agent session" not in promises
 
 
 def test_the_promises_come_before_the_first_question_in_try_it_out_too(tmp_path: Path) -> None:
     html = drawing_named(tmp_path, "Try it out, with no workstreams, no step open")
 
-    assert "only while a work block is running" in html.split('id="stage-how"')[0]
+    assert "It records during a work block" in html.split('id="stage-how"')[0]
 
 
 def test_goodall_settings_does_not_repeat_the_promises(tmp_path: Path) -> None:
     # Settings is opened by someone already recording; its first section is Workstreams.
     html = drawing_named(tmp_path, "goodall settings, no step open")
 
-    assert "only while a work block is running" not in html
+    assert "It records during a work block" not in html
 
 
-def test_the_eval_account_choice_says_what_it_protects(tmp_path: Path) -> None:
+def test_the_eval_account_choice_says_what_it_protects_and_what_it_does_not(tmp_path: Path) -> None:
     html = drawing_named(tmp_path, "a new eval in an eval account, no step open")
 
-    # Why it is recommended, in a person's terms: their own things are not in that account,
-    # so goodall cannot record them and an agent run there cannot reach them (ADR 0021).
-    assert "Your own files, mail and browsing are not in it" in html
-    assert "the agents you run there cannot reach them" in html
+    # Why it is recommended: a person's own things are in another account, so goodall does not record
+    # them (ADR 0021). The page does not say an agent there cannot reach them: macOS closes Desktop,
+    # Documents, Downloads and Library to other accounts, but a folder a person made in their home folder
+    # is usually readable by every account (review of 2026-12-04, checked on a Mac's permission bits).
+    assert "are in your own account, not in this one, so goodall does not record them" in html
+    assert "It does not close every folder" in html
+    assert "can usually be read from any account on this Mac" in html
+    assert "cannot reach them" not in html
 
 
-def test_creating_the_eval_account_says_goodall_shows_every_command_first(tmp_path: Path) -> None:
+def test_creating_the_eval_account_says_what_it_needs_before_finish_setup(tmp_path: Path) -> None:
     html = drawing_named(tmp_path, "creating the eval account, no step open")
 
-    assert "shows every command in Terminal before it runs one" in html
-    # The step is done after this page, in Terminal, so the heading no longer says "Before this page".
-    assert "Before this page" not in html
+    assert "lists every command in Terminal before it runs any" in html
+    # The passwords are named before Finish setup, in the one form used everywhere.
+    assert "the password you sign in to this Mac with, and a new password for the new account" in html
+    assert "administrator password" not in html
+    # The heading names what is under it.
+    assert "The eval account, and 1Password" in html
+    assert "outside this page" not in html
+
+
+def test_after_finish_setup_the_page_claims_only_what_it_can_know() -> None:
+    # No drawing reaches the words shown after Finish setup, so this reads them in the page itself.
+    page = (Path(setup_page.__file__).parent / "setup_page.html").read_text(encoding="utf-8")
+
+    after_finish = page.split("data-handed")[1].split("</div>")[0]
+    # The page cannot know that goodall has found the file, or that nothing has changed by the time it is read.
+    assert "Goodall has picked up the file" not in after_finish
+    assert "Nothing has changed on this Mac yet" not in after_finish
+    assert "Goodall changes nothing until it has listed every change and every command in Terminal" in after_finish
+    assert "If Terminal shows nothing new, your browser saved the file somewhere else" in after_finish
+    # The same words for the passwords as Terminal uses, and both of the last step's passwords.
+    assert "the password you sign in to this Mac with" in after_finish
+    assert "macOS asks for two passwords" in after_finish
+    assert "administrator password" not in after_finish
+    # The first sign-in starts recording (goodall.setup.sign_in), so the page says so.
+    assert "starts recording. A notification says that recording has started" in after_finish

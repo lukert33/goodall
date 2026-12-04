@@ -49,12 +49,12 @@ again with `goodall onboard --answers`, or delete it.
   with every answer in it: change the one answer and press Finish setup
   again. Your browser saves the second file as `goodall-answers (1).toml` or
   `goodall-answers-2.toml`, and goodall finds that too.
-- If a run **stops part way** (a mistyped password, say), goodall ends and
-  gives the command that carries on with the answers your browser already
-  saved, `goodall onboard --answers '<the saved file>'`, so you do not
-  answer the page again. Plain `goodall onboard` would open a new page,
-  and an empty one when the answers were for an eval account that does not
-  exist yet.
+- If a run **stops part way** (a mistyped password, say, or Control-C
+  while a command runs), goodall ends and gives one command:
+  `goodall onboard --answers '<the saved file>'`. It carries on with the
+  answers your browser already saved, so you do not fill in the page
+  again. Plain `goodall onboard` would open a new page. That page would be
+  empty when the answers were for an eval account that does not exist yet.
 - **An answers file from an earlier run** lying in `~/Downloads` carries
   another code, so goodall leaves it alone, and says so once.
 
@@ -144,17 +144,32 @@ behind it (ADR 0012).
 ## What the page says before it asks
 
 A new person decides on this page whether to let goodall record their
-work, so above the first question it says what goodall does with that work
-and what it never does: it records only while a work block is running, and
-the menu bar icon shows when; it keeps agent sessions and notes, and which
-window was in front only with ActivityWatch; everything stays on this Mac;
-it never sees a password or a key; and `goodall delete` and `goodall
-teardown` take it back. Each line is something goodall keeps today, and
+work. So above the first question it says what goodall does with that work
+and what it never does:
+
+- It records during a work block, which the page explains, and the menu
+  bar icon shows when. A conversation with an agent that is continued in a
+  work block is copied whole.
+- It keeps conversations with agents, Claude Code's telemetry and notes,
+  and the title and web address of the window in front only with
+  ActivityWatch, which records for as long as it runs.
+- The record stays on this Mac. Setup commands that download software are
+  listed first, and agents still talk to their providers.
+- It never asks for a password or a key. A secret pasted into a
+  conversation is in the copy of that conversation.
+- `goodall delete` and `goodall teardown` undo it.
+
+Each line says exactly what goodall does today, no more. A promise a
+careful person can catch out costs more trust than a modest one.
 `tests/surfaces/test_setup_page_promises.py` names the invariant, ADR or
-command behind it: change a line only together with the behavior. The
-eval account choice says what it protects: your own files, mail and
-browsing are not in that account, so goodall cannot record them and an
-agent run there cannot reach them. `goodall settings` leaves the block out.
+command behind each line: change a line only together with the behavior.
+
+The eval account choice says what it protects and what it does not. Your
+own files, mail and browsing are in your own account, so goodall does not
+record them. macOS closes Desktop, Documents, Downloads, Pictures and
+Library to other accounts. It does not close a folder you made yourself in
+your home folder, so an agent run in the eval account can usually read
+one. `goodall settings` leaves the block out.
 
 ## What the page asks
 
@@ -219,12 +234,18 @@ page:
   `~/.config/goodall/local-settings.toml` and the hooks in
   `~/.claude/settings.json`. Nothing is set up in the administrator account.
 - **What happens next**, as the page says after Finish setup, in numbered
-  steps it scrolls into view: nothing has changed yet; in Terminal,
-  goodall shows every change and every command first; `Password:` there is
-  macOS asking for the administrator password, and Control-C stops with
-  nothing changed; the last step asks for the new account's password. Then
-  sign out and sign in to the new account: after macOS's own setup screens,
-  goodall finishes setting it up by itself and opens a log of what it did.
+  steps it scrolls into view:
+  1. Terminal lists every change and every command before it runs one. If
+     it shows nothing new, the browser saved the file somewhere else.
+  2. `Password:` there is macOS asking for the password you sign in to
+     this Mac with. Terminal says, just above the prompt, whether anything
+     has changed by then.
+  3. The last step asks for two passwords: that one, and a new one for the
+     new account, with advice on choosing it.
+  4. Then sign out and sign in to the new account. After macOS's own setup
+     screens, goodall finishes setting it up by itself, opens a log of
+     what it did, and starts recording.
+
   If a step fails, Terminal or that log says what to do next. None of this
   has been tried on a real Mac yet (administrator-install.md lists what to
   check).

@@ -142,15 +142,33 @@ afterwards:
 /usr/bin/sudo /usr/sbin/sysadminctl -addUser goodall-eval -password - -adminUser goodall-administrator -adminPassword -
 ```
 
-After the plan and before the first command, goodall says that nothing has
-changed yet, that the `Password:` prompt about to appear is macOS asking
-(`sudo` itself prints only that one word), and that Control-C there stops
-with nothing changed. The terminal never asks a question (invariant 9), so
-that prompt is where you agree to the plan. Each change is then named as a
-numbered step, `Step 3 of 7: First-run script.`, before its commands run,
-so whatever a command prints or asks has a heading. The last step says
-which two passwords macOS asks for, and to choose one for the new account
-that you use nowhere else and keep in your password manager.
+After the plan and before the first command, goodall says what the
+`Password:` prompt is. `sudo` itself prints only that one word. Goodall
+says that macOS is asking, for the password you sign in to this Mac with,
+and that goodall does not see it. The terminal never asks a question
+(invariant 9), so that prompt is where you agree to the plan.
+
+What goodall says about stopping depends on the first command:
+
+- When the first command runs with `sudo`, Control-C at the prompt stops
+  with nothing changed, and goodall says so.
+- When it does not (building the menu bar icon, or Homebrew installing
+  ActivityWatch), that step makes its changes before any prompt. Goodall
+  names the step and says its changes stay in place.
+- `sudo` asks nothing for a few minutes after a password was typed in the
+  same Terminal window. Goodall says that the commands then start at once.
+- When `Password:` appears again later, some minutes have passed. Stopping
+  then leaves in place the changes already made.
+
+Each change is then named as a numbered step, `Step 3 of 7: First-run
+script.`, before its commands run, so whatever a command prints or asks
+has a heading. The last step says that macOS asks for two passwords: the
+one you sign in to this Mac with, and a new one for the new account. It
+says to choose one you use nowhere else and can type at the sign-in
+screen, to save it in your password manager, and that an administrator
+can set a new one in System Settings, Users & Groups. What the two
+prompts print, and in which order, is not known until the hand test.
+
 
 | What | Where | Owner | Permissions |
 |---|---|---|---|
@@ -342,8 +360,13 @@ checks of an eval account's own setup would only fail or be skipped.
 Doctor says which account is the eval account, checks what the install put
 on the Mac, and says to sign in to the eval account and run `goodall
 doctor` there for the rest. `--json` then has
-`eval_account_checked_elsewhere`, the eval account's name. An account with
-goodall settings of its own, and the eval account itself, get every check.
+`eval_account_checked_elsewhere`, the eval account's name.
+
+Every other account gets every check. That is the eval account itself, an
+account with goodall settings of its own, and a standard account, so a
+second eval account that is not set up yet is not told all is well. It is
+also any account when no account on this Mac has the name the staged
+answers give, as after the eval account was deleted.
 
 On a Mac with none of these files, all four pass with a note. A failure
 gives the `sudo chown` and `sudo chmod` commands to fix it from an
