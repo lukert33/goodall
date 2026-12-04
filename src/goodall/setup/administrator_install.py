@@ -794,8 +794,8 @@ def goodall_not_protected_failure(problem: str) -> Failure:
         ),
         why=(
             "The eval account's first sign-in, its Claude Code hooks and the menu bar icon all run goodall from "
-            "there. It must be owned by root so that neither the eval account nor an agent in it can change "
-            "what runs. goodall did not put this one there, so it does not replace it."
+            "there. It must be owned by root so that what runs cannot be changed from the eval account. "
+            "goodall did not put this one there, so it does not replace it."
         ),
         what_to_do_next=(
             f"From this administrator account, remove it with sudo rm -rf {system_places.GOODALL_INSTALL_FOLDER}, "

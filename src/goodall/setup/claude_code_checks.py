@@ -405,7 +405,7 @@ def hook_goodall_does_not_start_failure(settings_file: Path, events: list[str], 
         what_happened=(
             f"The goodall that Claude Code's hooks on {names_joined(events)} run did not start: "
             f"{goodall_start_described(result)}. Claude Code lets a prompt through when its hook cannot run, so "
-            "nothing is gated or recorded."
+            "the prompt gate is not in force: Claude Code takes a prompt whether or not you are recording."
         ),
         why=WHY_HOOKS_MATTER,
         what_to_do_next=(

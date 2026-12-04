@@ -577,7 +577,7 @@ def test_valid_eval_reports_the_eval_the_contributor_and_no_work_block(eval_acco
         "Account mode  dedicated\n"
         "Workstream    research, your main workstream\n"
         "\n"
-        "No work block is active, so nothing is being recorded.\n"
+        "No work block is active, so goodall is not recording.\n"
         "\n"
         "To start a work block on research, your main workstream, run goodall start.\n"
         "\n"
