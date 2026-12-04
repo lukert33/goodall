@@ -199,7 +199,7 @@ def build_parser() -> argparse.ArgumentParser:
     # goodall delete (goodall.capture.delete_command): optional id, so goodall reports a missing one itself.
     delete = commands.add_parser(
         "delete",
-        help="Delete what one work block captured. Shows what it would delete unless --delete-captured-data is given.",
+        help="Delete what one work block recorded. Shows what it would delete unless --delete-captured-data is given.",
     )
     delete.add_argument("work_block_id", nargs="?", metavar="<work block id>", help="The id of the work block.")
     delete.add_argument("--delete-captured-data", action="store_true", help="Really delete; without it, nothing is.")
@@ -359,11 +359,14 @@ def build_parser() -> argparse.ArgumentParser:
     sign_in.set_defaults(command_name="sign-in")
 
     sync = commands.add_parser(
-        "sync", help="Copy what ended work blocks left in each application that is not yet in the log directory."
+        "sync",
+        help=(
+            "Not built yet. Copy what ended work blocks left in each application that is not yet in the log directory."
+        ),
     )
     sync.set_defaults(command_name="sync")
 
-    logs = commands.add_parser("logs", help="Show where this eval's raw logs are and what they contain.")
+    logs = commands.add_parser("logs", help="Not built yet. Show where this eval's raw logs are and what they contain.")
     logs.set_defaults(command_name="logs")
 
     export = commands.add_parser("export", help="Export the record for analysis.")
@@ -393,7 +396,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     export_scout.set_defaults(command_name="export scout")
 
-    dry_run = commands.add_parser("dry-run", help="Rehearse a whole work block without recording a real eval.")
+    dry_run = commands.add_parser(
+        "dry-run", help="Not built yet. Rehearse a whole work block without recording a real eval."
+    )
     dry_run.set_defaults(command_name="dry-run")
 
     # goodall teardown (goodall.setup.teardown): shows its plan unless --remove-setup is given, as goodall delete does.
@@ -422,7 +427,7 @@ def build_parser() -> argparse.ArgumentParser:
     teardown.add_argument("--json", action="store_true", help="Print the result as one JSON document.")
     teardown.set_defaults(command_name="teardown")
 
-    release = commands.add_parser("release", help="Prepare the record repo for publication.")
+    release = commands.add_parser("release", help="Not built yet. Prepare the record repo for publication.")
     release.set_defaults(command_name="release")
 
     return parser

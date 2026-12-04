@@ -29,7 +29,7 @@ goodall annotate --page   # opens the note form, waits, then records the note
    the same checks, the same file in the record repo's `notes/` folder, the
    same commit. Nothing is sent anywhere (ADR 0023).
 5. Once the note is committed, goodall **deletes the downloaded file**, so
-   the record repo holds the only copy of your words (ADR 0030).
+   your words are not left in Downloads (ADR 0030).
 
 Goodall removes the form and its folder when it ends. A browser tab that
 still shows the form keeps it; close it when you are done.

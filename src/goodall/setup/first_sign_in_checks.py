@@ -5,7 +5,7 @@ Part of `goodall doctor` (goodall.setup.doctor). The administrator install
 account's answers file, two LaunchAgents and a file in /etc/paths.d that puts
 goodall on every PATH, all owned by root, and relies on goodall being installed
 for every account (goodall.setup.system_places says where each is). What runs
-at the next sign-in is only as safe as those files: if the eval account, or an agent working in it, could change one,
+at the next sign-in is only as safe as those files: if one could be changed from the eval account,
 it could change what is recorded. So doctor checks, and only checks, that
 each is owned by root and that no other account can change it, and that
 the LaunchAgents still run what goodall put in them.
@@ -208,8 +208,8 @@ FIRST_SIGN_IN_CHECKS: list[Check] = [
 
 
 WHY_PROTECTED = (
-    "launchd runs it at every sign-in to every account. If any account but root could change it, the eval account, "
-    "or an agent working in it, could change what goodall records."
+    "launchd runs it at every sign-in to every account. If any account but root could change it, what goodall "
+    "records could be changed from the eval account."
 )
 
 

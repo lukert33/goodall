@@ -182,11 +182,11 @@ def account_is_administrator_failure(group_name: str) -> Failure:
         kind="account_is_administrator",
         what_happened=(
             f"This macOS user account is an administrator (it is in the {group_name} group). An eval needs a "
-            "standard account: one that cannot install software or change system settings."
+            "standard account, which cannot install software for the whole Mac or change its system settings."
         ),
         why=(
-            "The agents in an eval act with this account's rights. An administrator can install software, "
-            "change system settings and read other accounts' files, so an agent could too."
+            "Everything run in this account, by you or by a program, acts with the account's rights. An "
+            "administrator's rights reach the whole Mac: installing software and changing system settings."
         ),
         what_to_do_next=(
             "Run the eval in a standard account. From an administrator account, open System Settings, then "
@@ -210,9 +210,9 @@ def mixed_account_is_administrator_warning(group_name: str) -> Failure:
             "recommended setup: a standard account used for one eval and nothing else."
         ),
         why=(
-            "The agents you work with act with this account's rights. An administrator can install software, "
-            "change system settings and read other accounts' files, so an agent could too. An eval account also "
-            "keeps the eval apart from your other files and sign-ins, so nothing personal is recorded by mistake."
+            "Everything run in this account, by you or by a program, acts with the account's rights. An "
+            "administrator's rights reach the whole Mac: installing software and changing system settings. An "
+            "eval account also keeps the eval apart from your other files and sign-ins."
         ),
         what_to_do_next=(
             "Nothing, if you are trying goodall out on your own work. To run an eval the recommended way, create a "

@@ -227,7 +227,7 @@ def goodall_install_details() -> list[str]:
     return [
         f"uv installs goodall from {folder_goodall_was_installed_from()} into "
         f"{system_places.GOODALL_INSTALL_FOLDER}, owned by root, with a Python of its own, so that the eval "
-        "account can run it and neither that account nor an agent in it can change what records it",
+        "account can run it and cannot change it",
         "uv downloads that Python and the packages goodall needs",
         "the goodall you ran this with stays where it is",
     ]
@@ -336,7 +336,7 @@ def install_failed_failure(what: str, command: Command, problem: str) -> Failure
     return Failure(
         kind="every_account_install_failed",
         what_happened=f"{what} was not installed: {problem}. The eval account was not created.",
-        why="goodall stops at the first command that does not work, so it never creates an account it cannot set up.",
+        why="goodall stops at the first command that does not work, and creating the account is the last of them.",
         what_to_do_next=(
             f"Read what `{command.as_typed}` printed above; a mistyped password and no network are the usual "
             "causes. Then run the same goodall onboard command again: it makes only what is still missing."
