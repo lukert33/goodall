@@ -28,6 +28,7 @@ import plistlib
 import shlex
 from pathlib import Path
 
+from goodall.core.runner import Runner
 from goodall.core.terminal import Failure
 from goodall.setup import system_places
 from goodall.setup.administrator_install import INSTALL_DOCUMENT, describe_protection, folder_in_place, octal
@@ -65,7 +66,7 @@ def check_goodall_for_every_account(context: CheckContext) -> CheckOutcome:
     if not anything_staged():
         return passed(NOTHING_STAGED_NOTE)
     goodall = system_places.installed_goodall()
-    problem = describe_protection(goodall)
+    problem = describe_protection(context.runner, goodall)
     if problem is None:
         return passed()
     return failed([goodall_not_protected_failure(goodall, problem)])
@@ -77,13 +78,13 @@ def check_staged_files_protected(context: CheckContext) -> CheckOutcome:
         return passed(NOTHING_STAGED_NOTE)
     failures = []
     folder = system_places.STAGING_FOLDER
-    if not folder_in_place(folder):
+    if not folder_in_place(context.runner, folder):
         failures.append(staged_file_not_protected_failure(folder, "it is not a folder only root can change", 0o755))
     for staged_file, mode in [
         (system_places.first_run_script(), system_places.RUNNABLE_BY_EVERY_ACCOUNT),
         (system_places.staged_answers_file(), system_places.READABLE_BY_EVERY_ACCOUNT),
     ]:
-        problem = describe_protection(staged_file)
+        problem = describe_protection(context.runner, staged_file)
         if problem is not None:
             failures.append(staged_file_not_protected_failure(staged_file, problem, mode))
     if failures:
@@ -96,7 +97,7 @@ def check_launch_agents_in_place(context: CheckContext) -> CheckOutcome:
     if not anything_staged():
         return passed(NOTHING_STAGED_NOTE)
     failures: list[Failure] = []
-    first_run_agent = read_agent(system_places.first_run_agent_file(), failures)
+    first_run_agent = read_agent(context.runner, system_places.first_run_agent_file(), failures)
     if first_run_agent is not None and first_run_agent.get("ProgramArguments") != [
         str(system_places.first_run_script())
     ]:
@@ -106,7 +107,7 @@ def check_launch_agents_in_place(context: CheckContext) -> CheckOutcome:
                 f"it does not run the first-run script, {system_places.first_run_script()}",
             )
         )
-    icon_agent = read_agent(system_places.menu_bar_icon_agent_file(), failures)
+    icon_agent = read_agent(context.runner, system_places.menu_bar_icon_agent_file(), failures)
     if icon_agent is not None:
         if icon_agent.get("ProgramArguments") != [str(system_places.menu_bar_icon_program())]:
             failures.append(
@@ -142,7 +143,7 @@ def check_goodall_on_every_path(context: CheckContext) -> CheckOutcome:
     if not anything_staged():
         return passed(NOTHING_STAGED_NOTE)
     paths_entry = system_places.paths_entry_file()
-    problem = describe_protection(paths_entry)
+    problem = describe_protection(context.runner, paths_entry)
     if problem is not None:
         return failed(
             [staged_file_not_protected_failure(paths_entry, problem, system_places.READABLE_BY_EVERY_ACCOUNT)]
@@ -156,9 +157,9 @@ def check_goodall_on_every_path(context: CheckContext) -> CheckOutcome:
     return passed()
 
 
-def read_agent(agent_file: Path, failures: list[Failure]) -> dict[str, object] | None:
+def read_agent(runner: Runner, agent_file: Path, failures: list[Failure]) -> dict[str, object] | None:
     """The LaunchAgent at `agent_file`, when it is there, root's alone and readable; else record why not."""
-    problem = describe_protection(agent_file)
+    problem = describe_protection(runner, agent_file)
     if problem is not None:
         failures.append(staged_file_not_protected_failure(agent_file, problem, system_places.READABLE_BY_EVERY_ACCOUNT))
         return None

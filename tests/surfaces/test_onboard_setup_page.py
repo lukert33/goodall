@@ -22,6 +22,7 @@ from typing import Any
 
 import pytest
 
+from access_control_lists import script_listing
 from goodall.command_line import cli
 from goodall.core import exit_codes
 from goodall.core.fake_runner import FakeRunner, ScriptedAnswer
@@ -142,6 +143,7 @@ def run_onboard(person: PersonAtTheBrowser, arguments: list[str] | None = None) 
     standard_error = io.StringIO()
     terminal = Terminal(standard_output, standard_error, standard_input=NoKeyboard())
     runner = FakeRunner()
+    script_listing(runner)
     runner.answer_with("open", person.open)
     exit_code = cli.main(["onboard", *(arguments or [])], terminal=terminal, runner=runner, clock=lambda: NOW)
     return exit_code, standard_output.getvalue(), standard_error.getvalue()
@@ -312,6 +314,7 @@ def test_a_page_the_browser_could_not_open_is_named_so_the_person_can_open_it(tm
     standard_output = io.StringIO()
     standard_error = io.StringIO()
     runner = FakeRunner()
+    script_listing(runner)
     runner.answer_with("open", open_fails)
     exit_code = cli.main(
         ["onboard"], terminal=Terminal(standard_output, standard_error), runner=runner, clock=lambda: NOW
@@ -389,6 +392,7 @@ def administrator_install_from_the_page(
     standard_output = io.StringIO()
     terminal = Terminal(standard_output, io.StringIO(), standard_input=NoKeyboard())
     runner = FakeRunner()
+    script_listing(runner)
     runner.answer_with("open", person.open)
     runner.answer(["/usr/bin/id", "-Gn"], standard_output="staff admin\n")
     runner.answer(["/usr/bin/dscl", ".", "-list", "/Users"], standard_output="root\ngoodall-administrator\n")

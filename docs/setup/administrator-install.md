@@ -354,6 +354,15 @@ In any account, `goodall doctor` checks, and only checks, under
 - `/etc/paths.d/goodall` is owned by root, no other account can change it,
   and it holds the one line `/usr/local/goodall/bin`.
 
+"No other account can change it" covers more than the file's own permissions.
+Each of these files counts as protected only when every folder above it, up
+to `/`, is owned by root and cannot be written by group or others (a sticky
+folder such as `/tmp` is the exception: there an account may delete only what
+it owns), and when no access control list on the file or those folders allows
+a write. Doctor reads the lists with `ls -lde`, which only looks. A listing it
+cannot read counts as a failure. By hand, `ls -lde` on the file and each
+folder above it shows the same.
+
 **In the account that ran the administrator install**, these four are the
 whole report. Nothing of goodall's is set up there, on purpose, so the
 checks of an eval account's own setup would only fail or be skipped.

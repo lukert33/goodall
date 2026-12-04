@@ -19,6 +19,7 @@ from pathlib import Path
 
 import pytest
 
+from access_control_lists import script_listing
 from goodall.command_line import cli
 from goodall.core import exit_codes
 from goodall.core.fake_runner import FakeRunner
@@ -62,6 +63,7 @@ def doctor() -> tuple[int, dict[str, dict[str, object]], str]:
     standard_output = io.StringIO()
     terminal = Terminal(standard_output, io.StringIO())
     runner = FakeRunner()
+    script_listing(runner)
     runner.answer(["/usr/bin/id", "-Gn"], standard_output="staff\n")
     exit_code = cli.main(["doctor", "--json"], terminal=terminal, runner=runner)
     document = json.loads(standard_output.getvalue())
@@ -254,6 +256,7 @@ def doctor_document_and_screen(
     standard_output = io.StringIO()
     terminal = Terminal(standard_output, io.StringIO())
     runner = FakeRunner()
+    script_listing(runner)
     runner.answer(["/usr/bin/id", "-Gn"], standard_output=groups + "\n")
     runner.answer(["/usr/bin/dscl", ".", "-list", "/Users"], standard_output=accounts)
     exit_code = cli.main(["doctor", *arguments], terminal=terminal, runner=runner)

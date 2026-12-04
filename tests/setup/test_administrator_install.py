@@ -24,6 +24,7 @@ from pathlib import Path
 
 import pytest
 
+from access_control_lists import script_listing
 from goodall.command_line import cli
 from goodall.core import exit_codes
 from goodall.core.fake_runner import FakeRunner, ScriptedAnswer
@@ -154,6 +155,7 @@ class Mac:
 
     def runner(self) -> FakeRunner:
         runner = FakeRunner()
+        script_listing(runner)
         runner.answer(GROUPS_COMMAND, standard_output=self.groups + "\n")
         runner.answer(ACCOUNT_LIST_COMMAND, standard_output=self.accounts)
         runner.answer_with(SUDO, self.pretend_sudo)
@@ -451,6 +453,18 @@ def test_goodall_installed_where_others_can_change_it_is_refused(tmp_path: Path,
     assert run.exit_code == exit_codes.ERROR
     assert run.privileged_commands == []
     assert "can be changed" in run.screen
+
+
+def test_goodall_in_a_folder_others_can_change_is_refused(tmp_path: Path, ready_mac: Mac) -> None:
+    """The file itself is root's alone, but an account that can write its folder could replace it."""
+    system_places.installed_goodall().parent.chmod(0o777)
+    answers_file = write_answers(tmp_path)
+
+    run = run_goodall(["onboard", "--answers", str(answers_file)], ready_mac)
+
+    assert run.exit_code == exit_codes.ERROR
+    assert run.privileged_commands == []
+    assert "replace" in run.screen
 
 
 def test_a_privileged_command_that_fails_stops_the_install_and_says_how_to_go_on(

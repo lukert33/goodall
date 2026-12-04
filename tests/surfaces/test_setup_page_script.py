@@ -32,6 +32,7 @@ from typing import Any
 
 import pytest
 
+from access_control_lists import script_listing
 from goodall.command_line import cli
 from goodall.core import exit_codes
 from goodall.core.fake_runner import FakeRunner, ScriptedAnswer
@@ -281,6 +282,7 @@ def onboard_through_the_page(driver_script: Path, changes: list[list[Any]]) -> t
     standard_output = io.StringIO()
     standard_error = io.StringIO()
     runner = FakeRunner(installed_programs=["goodall"])
+    script_listing(runner)
     runner.answer_with("open", press_finish_setup)
     exit_code = cli.main(
         ["onboard"], terminal=Terminal(standard_output, standard_error), runner=runner, clock=lambda: NOW
@@ -531,6 +533,7 @@ def onboard_through_the_page_as_an_administrator(
 
     standard_output = io.StringIO()
     runner = FakeRunner(installed_programs=["goodall"])
+    script_listing(runner)
     runner.answer_with("open", press_finish_setup)
     runner.answer(["/usr/bin/id", "-Gn"], standard_output=groups + "\n")
     runner.answer(["/usr/bin/dscl", ".", "-list", "/Users"], standard_output="root\nnobody\n")
