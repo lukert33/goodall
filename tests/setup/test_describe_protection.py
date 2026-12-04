@@ -124,6 +124,48 @@ def test_an_access_control_list_that_only_reads_or_denies_is_harmless(staged_fil
     assert administrator_install.describe_protection(runner, staged_file) is None
 
 
+def test_an_inherited_access_control_list_entry_that_lets_another_account_write_is_not_protected(
+    staged_file: Path,
+) -> None:
+    runner = FakeRunner()
+    script_listing(runner, {str(staged_file): [" 0: group:staff inherited allow write"]})
+
+    problem = administrator_install.describe_protection(runner, staged_file)
+
+    assert problem is not None
+    assert "group:staff" in problem
+    assert "write" in problem
+
+
+def test_an_entry_naming_a_principal_with_a_space_is_read_whole(staged_file: Path) -> None:
+    runner = FakeRunner()
+    script_listing(runner, {str(staged_file): [" 0: group:Domain Users inherited allow read,write,append"]})
+
+    problem = administrator_install.describe_protection(runner, staged_file)
+
+    assert problem is not None
+    assert "group:Domain Users" in problem
+
+
+def test_an_inherited_deny_entry_is_harmless(staged_file: Path) -> None:
+    runner = FakeRunner()
+    script_listing(runner, {str(staged_file): [" 0: group:Domain Users inherited deny write,delete"]})
+
+    assert administrator_install.describe_protection(runner, staged_file) is None
+
+
+def test_an_entry_that_cannot_be_read_is_not_protected_and_says_what_to_do(staged_file: Path) -> None:
+    runner = FakeRunner()
+    script_listing(runner, {str(staged_file): [" 0: group:staff somehow write"]})
+
+    problem = administrator_install.describe_protection(runner, staged_file)
+
+    assert problem is not None
+    assert "access control list" in problem
+    assert "group:staff somehow write" in problem
+    assert "ls -lde" in problem
+
+
 def test_a_listing_that_cannot_be_read_is_not_protected_and_says_so(staged_file: Path) -> None:
     runner = FakeRunner()
     runner.answer_with(

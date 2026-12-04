@@ -63,6 +63,7 @@ owner and permissions, is "unchanged", and nothing is run for it.
 """
 
 import os
+import re
 import stat
 import tempfile
 import tomllib
@@ -410,27 +411,45 @@ ACCESS_CONTROL_LIST_WRITE_RIGHTS = {
 }
 
 
+# `ls -lde` entry lines start with an index and a colon. Any line that does is an entry and must be
+# understood; a line that does not is a path's own line.
+ACCESS_CONTROL_LIST_ENTRY_START = re.compile(r"^\s*\d+:")
+# An entry is: index, principal (which may hold spaces), `inherited` when a folder passes it down,
+# allow or deny, then the rights joined by commas. Finding allow or deny as a word, not counting
+# fields, is what keeps a principal such as `group:Domain Users` whole.
+ACCESS_CONTROL_LIST_ENTRY = re.compile(
+    r"^\s*\d+:\s+(?P<principal>.+?)(?:\s+inherited)?\s+(?P<verdict>allow|deny)\s+(?P<rights>\S+)\s*$"
+)
+
+
 def describe_access_control_lists(runner: Runner, places: list[Path]) -> str | None:
     """The first access control list entry on any of `places` that allows a write, or None when none does.
 
     `ls -lde` prints each path's entries beneath it, numbered and
-    indented: ` 0: group:staff allow add_file,delete_child`. An entry that
-    denies, or allows only reading, is fine. A listing goodall cannot read
-    counts as a problem: guessing that nothing is granted would be a pass for
-    a file that may not be protected.
+    indented: ` 0: group:staff allow add_file,delete_child`, or
+    ` 0: group:staff inherited allow write` when a folder passes it down. An
+    entry that denies, or allows only reading, is fine. A listing, or one
+    entry in it, that goodall cannot read counts as a problem: guessing that
+    nothing is granted would be a pass for a file that may not be protected.
     """
     result = runner.run(Command(["ls", "-lde", *[str(place) for place in places]]))
     if not result.succeeded:
         return f"its access control list could not be read ({result.problem or 'ls printed nothing'})"
     for line in result.standard_output.splitlines():
-        fields = line.split()
-        if len(fields) != 4 or not fields[0].endswith(":"):
+        if not ACCESS_CONTROL_LIST_ENTRY_START.match(line):
             continue
-        _, principal, verdict, rights = fields
-        if verdict != "allow":
+        entry = ACCESS_CONTROL_LIST_ENTRY.match(line)
+        if entry is None:
+            return (
+                f"an access control list entry could not be read: {line.strip()!r}. "
+                "Run `ls -lde` on the file and the folders above it, remove any entry that lets another "
+                "account write, then run this again"
+            )
+        if entry.group("verdict") != "allow":
             continue
-        for right in rights.split(","):
+        for right in entry.group("rights").split(","):
             if right in ACCESS_CONTROL_LIST_WRITE_RIGHTS:
+                principal = entry.group("principal")
                 return (
                     f"an access control list on it or a folder above it lets {principal} change it ({right}), "
                     "so another account could replace it"
