@@ -38,7 +38,7 @@ import json
 import os
 import stat
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -56,11 +56,18 @@ class AgentSession:
     application's own folder: an app family's find_copied_agent_sessions
     sets it. A family reads a copy as it reads the original, and needs to
     know which it has only where the two differ (goodall.capture.codex_family).
+    `files` are the session's files an app family already found when it
+    listed its folder, so looking at every session lists the folder once,
+    not once per session. None means the family has not listed them, and
+    lists them itself when asked. Trap: the list is as old as the finding,
+    so a file the application moves afterward is still named in it. Not part
+    of equality: two values for one session are the same session.
     """
 
     id: str
     folder: Path
     is_copy: bool = False
+    files: tuple[Path, ...] | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True)
