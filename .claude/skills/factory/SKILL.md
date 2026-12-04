@@ -1,14 +1,6 @@
 ---
 name: factory
-<<<<<<< HEAD
 description: Run goodall's factory for the owner (ADR 0035) - turn it on or off, say what each seat is doing, route ready Beads issues to seats, ask seats to review a pull request, and show the owner the decisions to calibrate. Use when the owner asks to start or stop the factory, asks what the factory or the seats are doing, asks to route or triage the ready issues, asks for a pull request to be reviewed by the seats, or asks to calibrate the factory or how the shadow period stands.
-=======
-<<<<<<< HEAD
-description: Run goodall's factory for the owner (ADR 0035) - turn it on or off, say what each seat is doing, and route ready Beads issues to seats. Use when the owner asks to start or stop the factory, asks what the factory or the seats are doing, or asks to route or triage the ready issues.
-=======
-description: Run goodall's factory for the owner (ADR 0035) - route ready Beads issues to seats, and report what was decided. Use when the owner asks to route or triage the ready issues, to turn the factory on or off, or asks what the factory is doing or has decided.
->>>>>>> claude/factory-router
->>>>>>> claude/factory-runner
 ---
 
 # Factory

@@ -99,13 +99,8 @@ select = ["E", "F", "I", "B", "UP", "TID251"]
 "tools/seat_trailer.py" = ["TID251"]
 ".claude/hooks/seat_wake.py" = ["TID251"]
 ".claude/hooks/seat_session_end.py" = ["TID251"]
-<<<<<<< HEAD
 # The factory (ADR 0035): repository tooling too. One module asks an agent
 # for a judgment; the runner starts git and tmux.
-=======
-# The factory (ADR 0035): repository tooling too. Its one module that
-# starts a program asks an agent for a judgment.
->>>>>>> claude/factory-router
 "tools/factory_agent.py" = ["TID251"]
 "tools/factory_runner.py" = ["TID251"]
 
