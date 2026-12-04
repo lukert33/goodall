@@ -61,8 +61,12 @@ tickets are its children.
 
 ## How work is closed
 
-`bd close <id> --reason "..."` once the change is committed and the quality
-gates in `AGENTS.md` pass. Closing does not depend on a pull request merging.
+An issue stays in progress until its pull request merges into `main`
+(`AGENTS.md`, "Git"). When you open the pull request, link it with
+`bd update <id> --external-ref <pull request URL>`; a Claude Code hook
+(`.claude/hooks/pull_request_status.py`) closes the issue once it merges. In
+a tool without that hook, run `bd close <id> --reason "..."` after the merge,
+never before.
 
 ## Wayfinding operations
 
