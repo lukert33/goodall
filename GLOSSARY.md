@@ -11,8 +11,11 @@ A study of what AI can do on real work in the real world, with a person working 
 _Avoid_: Benchmark, experiment
 
 **Construct**:
-The question an eval sets out to measure, written down before the work starts.
+The question an eval sets out to measure, written down before the work starts. The setup page asks for it as "What do you want to learn about AI's impact on this project?".
 _Avoid_: Research question, hypothesis
+
+**Project**, **recorded project**:
+What the setup page calls an eval, for a person who has never heard the word (the owner's decision of 2026-12-04). "Recorded project" where "project" alone could mean any work. Code, docs and issues keep "eval"; other words goodall shows a person have not been changed yet (goodall-ayy.39).
 
 **macOS user account**:
 One login on a Mac with its own home folder, the kind created under Users & Groups in System Settings. Written out in full; shortened to "account" only where the same paragraph has already said "macOS user account".

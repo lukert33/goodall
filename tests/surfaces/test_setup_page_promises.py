@@ -122,8 +122,8 @@ def test_creating_the_eval_account_says_what_it_needs_before_finish_setup(tmp_pa
     # The passwords are named before Finish setup, in the one form used everywhere.
     assert "the password you sign in to this Mac with, and a new password for the new account" in html
     assert "administrator password" not in html
-    # The heading names what is under it.
-    assert "The eval account, and 1Password" in html
+    # The heading names what is under it, in the page's own word for an eval.
+    assert "The account for this project" in html
     assert "outside this page" not in html
 
 

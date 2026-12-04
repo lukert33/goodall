@@ -21,8 +21,8 @@ a new dependency:
 
 The drawings cover every step of the page opened, in each state that
 draws different fields: a new eval in an eval account, creating the eval
-account, API keys turned on, Try it out, the eval already on this Mac, and
-`goodall settings`. Like the other page script tests, these are skipped
+account, an eval account made by hand, Try it out, the eval already on this
+Mac, and `goodall settings` with API keys turned on. Like the other page script tests, these are skipped
 where there is no osascript (CI's Linux runners).
 """
 
@@ -128,14 +128,15 @@ def scenarios() -> list[dict[str, Any]]:
         ),
         "Goodall settings",
     )
+    # Only `goodall settings` asks about API keys; setup does not (goodall-ayy.38).
     api_keys: list[list[Any]] = [
         ["uses_api_keys", True],
-        ["secret_references", [{"name": "ANTHROPIC_API_KEY_RESEARCH", "reference": ""}]],
+        ["secret_references", [{"name": "ANTHROPIC_API_KEY", "reference": ""}]],
     ]
     states: list[tuple[str, dict[str, Any], list[list[Any]]]] = [
         ("a new eval in an eval account", fresh, []),
         ("creating the eval account", fresh, [["eval_account.choice", "create"]]),
-        ("an eval account made by hand, with API keys", fresh, [["eval_account.choice", "already_made"], *api_keys]),
+        ("an eval account made by hand", fresh, [["eval_account.choice", "already_made"]]),
         ("Try it out, with no workstreams", fresh, [["account_mode", "mixed"], ["new_eval.workstreams", []]]),
         ("the eval already on this Mac", existing, []),
         ("goodall settings", settings, api_keys),

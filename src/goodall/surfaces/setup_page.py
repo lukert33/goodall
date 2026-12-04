@@ -57,9 +57,9 @@ each. What is the setup page's own:
   such answers to goodall.setup.administrator_install, as `goodall onboard
   --answers` does, instead of setting up the account the page is open in.
   The page then treats every other answer as the new account's: folders
-  must start with `~/`, its file list names the new account's own default
-  places (`page_document`'s "new_account"), and this account's goodall is
-  left out of the hooks. An install refused before it changes anything
+  must start with `~/`, and this account's goodall is left out of the
+  hooks. The page lists no files: the plan in the terminal is the one a
+  person agrees to. An install refused before it changes anything
   keeps the page waiting, like any refused answers.
 - `--json` needs `--answers`. The setup page is for a person at a browser;
   an agent or a script writes the answers file itself. Waiting would
@@ -82,7 +82,6 @@ from goodall.core import exit_codes
 from goodall.core.eval_config import read_eval_config
 from goodall.core.local_settings import (
     DEDICATED_ACCOUNT_MODE,
-    DEFAULT_CONFIG_DIRECTORY_IN_HOME,
     LocalSettings,
     RelativeConfigDirectoryError,
     find_local_settings_location,
@@ -90,11 +89,10 @@ from goodall.core.local_settings import (
 )
 from goodall.core.runner import Runner
 from goodall.core.terminal import Failure, Terminal
-from goodall.setup import administrator_install, every_account_install, system_places
+from goodall.setup import administrator_install, system_places
 from goodall.setup.administrator_install import InstallReport
 from goodall.setup.answers_file import FORMAT_DOCUMENT, NEW_EVAL, read_answers_file
 from goodall.setup.claude_code_checks import (
-    CLAUDE_SETTINGS_FILE_NAME,
     claude_user_settings_file,
     goodall_hook_commands_by_event,
     is_full_path,
@@ -125,7 +123,7 @@ STARTING_ANSWERS_PLACE = "GOODALL_STARTING_ANSWERS"
 PORTABLE_PART_PLACE = "/*GOODALL_PORTABLE_PART*/"
 
 # The page's heading when goodall onboard opens it.
-ONBOARD_PAGE_TITLE = "Setting up your eval"
+ONBOARD_PAGE_TITLE = "Setting up a recorded project"
 
 # What a new eval starts with, as the prototype had it.
 DEFAULT_WORKSTREAMS = ["engineering", "research", "go-to-market"]
@@ -246,10 +244,6 @@ def page_template_text() -> str:
 
 def page_document(starting: StartingAnswers, one_time_code: str, page_title: str) -> dict[str, object]:
     """Everything the page's script reads when it opens, as one JSON document."""
-    try:
-        config_directory = find_local_settings_location().config_directory
-    except RelativeConfigDirectoryError:
-        config_directory = Path.home() / ".config" / "goodall"
     secret_references = []
     for name, reference in starting.secret_references.items():
         secret_references.append({"name": name, "reference": reference})
@@ -258,25 +252,6 @@ def page_document(starting: StartingAnswers, one_time_code: str, page_title: str
         "page_title": page_title,
         "answers_file_name": ANSWERS_FILE_NAME,
         "downloads_folder": as_written_for_people(downloads_folder()),
-        "places": {
-            "local_settings": as_written_for_people(config_directory / "local-settings.toml"),
-            "env_file": as_written_for_people(config_directory / ENV_FILE_NAME),
-            "claude_settings": as_written_for_people(claude_user_settings_file()),
-            # Where the administrator install puts things, for answers that
-            # create the eval account (goodall.setup.administrator_install).
-            "goodall_install_folder": str(system_places.GOODALL_INSTALL_FOLDER),
-            "menu_bar_icon_application": str(every_account_install.installed_application()),
-            "staging_folder": str(system_places.STAGING_FOLDER),
-            "launch_agents_folder": str(system_places.LAUNCH_AGENTS_FOLDER),
-            "users_folder": str(system_places.USERS_FOLDER),
-            # The new account's own files, where they are by default in its
-            # home folder: no setting of this account's applies there.
-            "new_account": {
-                "local_settings": "~/" + str(DEFAULT_CONFIG_DIRECTORY_IN_HOME / "local-settings.toml"),
-                "env_file": "~/" + str(DEFAULT_CONFIG_DIRECTORY_IN_HOME / ENV_FILE_NAME),
-                "claude_settings": "~/.claude/" + CLAUDE_SETTINGS_FILE_NAME,
-            },
-        },
         "this_account_name": system_places.current_account_name(),
         "known_workstreams": list(starting.known_workstreams),
         "settings_run": starting.settings_run,
