@@ -7,7 +7,7 @@ and said what goodall records only in the README. These tests hold the
 page to saying, in every drawing a new person can reach:
 
 - what goodall does with their work, and what it never does;
-- why an eval account is the recommended way to record;
+- what an eval account is, and what goodall records there;
 - what happens next, as steps, once Finish setup is pressed.
 
 Each claim on the page is one goodall keeps today, and the test beside it
@@ -93,17 +93,20 @@ def test_goodall_settings_does_not_repeat_the_promises(tmp_path: Path) -> None:
     assert "It records during a work block" not in html
 
 
-def test_the_eval_account_choice_says_what_it_protects_and_what_it_does_not(tmp_path: Path) -> None:
+def test_the_eval_account_choice_says_what_goodall_records_and_nothing_about_what_agents_reach(tmp_path: Path) -> None:
     html = drawing_named(tmp_path, "a new eval in an eval account, no step open")
 
-    # Why it is recommended: a person's own things are in another account, so goodall does not record
-    # them (ADR 0021). The page does not say an agent there cannot reach them: macOS closes Desktop,
-    # Documents, Downloads and Library to other accounts, but a folder a person made in their home folder
-    # is usually readable by every account (review of 2026-12-04, checked on a Mac's permission bits).
-    assert "are in your own account, not in this one, so goodall does not record them" in html
-    assert "It does not close every folder" in html
-    assert "can usually be read from any account on this Mac" in html
+    # What the account is, and what goodall records (ADR 0021). The card makes no claim either way about
+    # what an agent in the account can read. The owner chose that on 2026-12-04: goodall records what
+    # agents do faithfully and does not try to say beforehand what they will do. It also does not say
+    # goodall records nothing of a person's own files: a conversation is copied whole, whatever an agent read.
+    assert "Goodall records the work done in this account, and not the work done in your own" in html
+    assert "Signing in to this account starts recording; signing out stops" in html
+    assert "macOS closes" not in html
+    assert "can usually be read" not in html
     assert "cannot reach them" not in html
+    assert "so goodall does not record them" not in html
+    assert "by an agent you run" not in html
 
 
 def test_creating_the_eval_account_says_what_it_needs_before_finish_setup(tmp_path: Path) -> None:

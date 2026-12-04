@@ -164,12 +164,12 @@ careful person can catch out costs more trust than a modest one.
 `tests/surfaces/test_setup_page_promises.py` names the invariant, ADR or
 command behind each line: change a line only together with the behavior.
 
-The eval account choice says what it protects and what it does not. Your
-own files, mail and browsing are in your own account, so goodall does not
-record them. macOS closes Desktop, Documents, Downloads, Pictures and
-Library to other accounts. It does not close a folder you made yourself in
-your home folder, so an agent run in the eval account can usually read
-one. `goodall settings` leaves the block out.
+The eval account choice says what the account is and what goodall records
+there: the work done in that account, and not the work done in your own.
+It says nothing about what an agent in the account can or cannot read.
+Goodall records what agents do faithfully and does not try to say
+beforehand what they will do (the owner's decision, 2026-12-04).
+`goodall settings` leaves the block out.
 
 ## What the page asks
 

@@ -1150,8 +1150,10 @@ def test_an_administrator_account_fails_with_why_a_standard_account_is_required(
     report_text = " ".join(standard_output.split())
     assert "is an administrator (it is in the admin group)" in report_text
     # The reason, so a researcher does not wave it away as fussiness.
-    assert "cannot reach other accounts' files or install software" in report_text
-    assert "safe to hand to an agent" in report_text
+    assert "one that cannot install software or change system settings" in report_text
+    # It says what the account's rights are, and predicts nothing about what an agent will do or reach.
+    assert "safe to hand to an agent" not in report_text
+    assert "cannot reach other accounts' files" not in report_text
     assert standard_output.endswith("32 passed, 0 warned, 1 failed, 0 skipped, 1 unverified\n")
 
 

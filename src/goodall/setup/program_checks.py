@@ -182,8 +182,7 @@ def account_is_administrator_failure(group_name: str) -> Failure:
         kind="account_is_administrator",
         what_happened=(
             f"This macOS user account is an administrator (it is in the {group_name} group). An eval needs a "
-            "standard account: it cannot reach other accounts' files or install software, which is what makes "
-            "it safe to hand to an agent."
+            "standard account: one that cannot install software or change system settings."
         ),
         why=(
             "The agents in an eval act with this account's rights. An administrator can install software, "

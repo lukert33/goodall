@@ -166,7 +166,7 @@ function choiceField(groupName, place, options, questionId) {
 function accountModeField() {
   return choiceField("account_mode", "account_mode", [
     { value: "dedicated", title: "An eval account", note: "recommended",
-      text: "A separate macOS user account, used for this eval and nothing else. Your own files, mail and browsing are in your own account, not in this one, so goodall does not record them. macOS closes your Desktop, Documents, Downloads, Pictures and Library folders to other accounts, and Library is where mail and browser data are kept. It does not close every folder: one you made yourself in your home folder, such as a folder of source code, can usually be read from any account on this Mac, and so by an agent you run in this one. Signing in to this account starts recording; signing out stops." },
+      text: "A separate macOS user account, used for this eval and nothing else. Goodall records the work done in this account, and not the work done in your own. Signing in to this account starts recording; signing out stops." },
     { value: "mixed", title: "Try it out", note: "",
       text: "Record in this macOS user account, which you also use for other things. Nothing is recorded until you start a work block. Any conversation with an agent held while recording is copied whole, whatever it was about." }
   ], "stage-how");
