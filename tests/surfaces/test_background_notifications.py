@@ -29,9 +29,10 @@ from pathlib import Path
 import pytest
 
 from goodall.capture import work_blocks
+from goodall.capture.in_process_telemetry_receiver import InProcessTelemetryReceiver
 from goodall.command_line import cli
 from goodall.core import exit_codes
-from goodall.core.fake_runner import FakeBackgroundPrograms, FakeRunner, InProcessTelemetryReceiver, ScriptedAnswer
+from goodall.core.fake_runner import FakeBackgroundPrograms, FakeRunner, ScriptedAnswer
 from goodall.core.runner import Command, CommandOutcome
 from goodall.core.terminal import Terminal
 from goodall.surfaces import menu_bar_icon

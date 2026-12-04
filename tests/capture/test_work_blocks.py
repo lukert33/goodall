@@ -34,6 +34,7 @@ from typing import Any
 import pytest
 
 from goodall.capture import records, telemetry_capture, telemetry_receipts, work_block_commands, work_blocks
+from goodall.capture.in_process_telemetry_receiver import InProcessTelemetryReceiver
 from goodall.command_line import cli
 from goodall.core import exit_codes
 from goodall.core.eval_config import EvalForThisAccount
@@ -41,7 +42,6 @@ from goodall.core.fake_runner import (
     SIMULATED_START_TIME,
     FakeBackgroundPrograms,
     FakeRunner,
-    InProcessTelemetryReceiver,
     PretendProgram,
     SimulatedProgram,
 )

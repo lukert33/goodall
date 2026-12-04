@@ -109,6 +109,8 @@ from dataclasses import dataclass
 from enum import StrEnum
 
 from goodall.core.runner import Command, CommandOutcome, OutputMode, RequiredProgram, Runner
+from goodall.core.secret_references import SECRET_REFERENCE_SCHEMES as SECRET_REFERENCE_SCHEMES
+from goodall.core.secret_references import looks_like_a_secret_reference as looks_like_a_secret_reference
 
 # One part of a 1Password reference: allowed characters only, and no space
 # at either end. A single character is allowed, since a vault can be called "a".
@@ -119,10 +121,6 @@ ONE_PASSWORD_REFERENCE_PATTERN = re.compile(
     rf"op://{ONE_PASSWORD_REFERENCE_PART}/{ONE_PASSWORD_REFERENCE_PART}"
     rf"(?:/{ONE_PASSWORD_REFERENCE_PART})?/{ONE_PASSWORD_REFERENCE_PART}"
 )
-
-# The scheme that starts each secrets manager's references, in lower case.
-# 1Password's op:// is the one kind supported today (ADR 0006).
-SECRET_REFERENCE_SCHEMES = ["op://"]
 
 # Each secrets manager's name as a person writes it, for messages; local
 # settings name it in lower case.
@@ -330,23 +328,6 @@ def is_well_formed_secret_reference(secrets_manager: str, value: str) -> bool:
     """
     if secrets_manager == "1password":
         return ONE_PASSWORD_REFERENCE_PATTERN.fullmatch(value) is not None
-    return False
-
-
-def looks_like_a_secret_reference(value: str) -> bool:
-    """True when `value` looks like it is meant as a secret reference for any secrets manager goodall knows.
-
-    Used to catch a reference in the shared env file, where it would be
-    handed to a program as plain text instead of being resolved, and in the
-    eval config; either would reveal vault and item names in a repository
-    that may be published. Deliberately loose: a manager's scheme anywhere
-    in the value counts, in any case, well formed or not. This is the one
-    definition; add a manager's scheme to SECRET_REFERENCE_SCHEMES.
-    """
-    lower_case_value = value.lower()
-    for scheme in SECRET_REFERENCE_SCHEMES:
-        if scheme in lower_case_value:
-            return True
     return False
 
 

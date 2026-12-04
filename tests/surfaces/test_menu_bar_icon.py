@@ -22,13 +22,13 @@ from pathlib import Path
 
 import pytest
 
+from goodall.capture.in_process_telemetry_receiver import InProcessTelemetryReceiver
 from goodall.command_line import cli
 from goodall.core import exit_codes
 from goodall.core.fake_runner import (
     FAKE_PROGRAM_FOLDER,
     FakeBackgroundPrograms,
     FakeRunner,
-    InProcessTelemetryReceiver,
     ScriptedAnswer,
 )
 from goodall.core.runner import Command, CommandOutcome

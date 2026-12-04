@@ -60,6 +60,7 @@ from datetime import UTC, datetime
 from pathlib import PurePosixPath
 from typing import Any
 
+from goodall.core.eval_config import UNKNOWN_WORKSTREAM as UNKNOWN_WORKSTREAM
 from goodall.core.local_settings import ACCOUNT_MODES
 
 # The version of the schemas in this file, which goodall writes. A file with
@@ -132,13 +133,9 @@ END_STATES = ("clean", "abnormal", "inferred")
 # written before goodall captured telemetry, or goodall never tried to.
 TELEMETRY_STATES = ("captured", "incomplete", "missing")
 
-# The workstream recorded when goodall cannot tell which workstream a work
-# block was for: its marker was damaged and named none it could use. Never a
-# real workstream (the eval config reader refuses it as a name), and allowed
-# only on a work block that ended `abnormal`, since only that path writes it.
-# A person says which workstream it was with `goodall fixblock`, which
-# writes a work block fix beside the record (see `effective_workstreams`).
-UNKNOWN_WORKSTREAM = "unknown"
+# UNKNOWN_WORKSTREAM, the workstream recorded when goodall cannot tell which
+# one a work block was for, is defined in core/eval_config.py, where the config
+# reader refuses it as a name; it is re-exported here under its old name.
 
 
 @dataclass(frozen=True)
