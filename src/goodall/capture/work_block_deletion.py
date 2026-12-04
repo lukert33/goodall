@@ -55,10 +55,10 @@ are found the same way in dedicated and in mixed account mode.
 
 What is left in place, and said so with a next step, because goodall
 cannot tell which part of it is this work block's without cutting a raw
-record: copies that every agent session of an app family shares (the
-Claude family's prompt history and project memory), and ActivityWatch's
-copies, each of which covers the stretch between two copies whatever work
-blocks fell in it.
+record: copies of Claude Code's prompt history and of project memory that
+goodall made before 2026-12-04, when it stopped copying what several agent
+sessions share (ADR 0015), and ActivityWatch's copies, each of which
+covers the stretch between two copies whatever work blocks fell in it.
 
 Decisions a reader would otherwise reverse-engineer:
 
@@ -93,6 +93,7 @@ from goodall.capture import agent_session_copies, records, telemetry_capture, wo
 from goodall.capture.activitywatch_copies import COPIES_FOLDER_NAME as ACTIVITYWATCH_COPIES_FOLDER_NAME
 from goodall.capture.antigravity_family import APP_FAMILY as ANTIGRAVITY_APP_FAMILY
 from goodall.capture.claude_family import APP_FAMILY as CLAUDE_APP_FAMILY
+from goodall.capture.claude_family import earlier_shared_copies
 from goodall.capture.record_repo import RecordWriteOutcome, replace_with_deleted_work_block
 from goodall.capture.source_applications import AgentSession, AppFamily
 from goodall.capture.verbatim_copies import describe_error, held_lock
@@ -491,8 +492,13 @@ def what_is_left_in_place(plan: DeletionPlan, record_repo: Path, log_directory: 
             if agent_session.app_family is app_family:
                 session_count += 1
         left.append(application_keeps_its_own_failure(app_family, session_count))
-        if app_family.shared_copies_left:
-            left.append(shared_copies_left_failure(app_family))
+    try:
+        earlier_copies = earlier_shared_copies(log_directory)
+    except OSError:
+        # They cannot be listed, so they cannot be named. Deleting did not touch them either way.
+        earlier_copies = []
+    if earlier_copies:
+        left.append(earlier_shared_copies_left_failure(len(earlier_copies)))
     if (log_directory / ACTIVITYWATCH_COPIES_FOLDER_NAME).exists():
         left.append(activitywatch_left_failure())
     note_count = notes_naming(record_repo, plan.work_block.id)
@@ -522,20 +528,23 @@ def application_keeps_its_own_failure(app_family: AppFamily, session_count: int)
     )
 
 
-def shared_copies_left_failure(app_family: AppFamily) -> Failure:
-    """Said when an app family keeps copies its agent sessions share: they are left, and why they come back."""
+def earlier_shared_copies_left_failure(copy_count: int) -> Failure:
+    """Said when the log directory still holds the shared copies goodall made before 2026-12-04 (ADR 0015)."""
     return Failure(
-        kind="shared_copies_left",
-        what_happened=f"Left in place: {app_family.shared_copies_left}.",
+        kind="earlier_shared_copies_left",
+        what_happened=(
+            "Left in place: copies of Claude Code's prompt history (history.jsonl, in claude-config/ in the log "
+            "directory) and of projects' memory (MEMORY.md and memory/, in transcripts/), which an earlier version "
+            f"of goodall made. Files and folders found: {copy_count}."
+        ),
         why=(
-            f"Every {app_family.name} agent session shares them, so deleting them would delete other work blocks' "
-            "records too, and a raw record is deleted whole or not at all. They also hold what was typed in the "
-            "deleted agent sessions, and since the application keeps its own, the next work block that copies any "
-            f"{app_family.name} agent session copies them again."
+            "Every work block recorded before that change shares them, so deleting them would delete other work "
+            "blocks' records too, and a raw record is deleted whole or not at all. They may hold what was typed in "
+            "the deleted agent sessions. Now goodall no longer copies either, and nothing in goodall reads them."
         ),
         what_to_do_next=(
-            "Leave them, or, to remove the deleted agent sessions' prompts for good, delete those lines in the "
-            "application's own files yourself and then delete these copies; goodall never edits either."
+            "To remove them, delete those files and folders yourself, in claude-config/, transcripts/ and the two "
+            "folders whose names begin with superseded-. Claude Code keeps its own, which goodall never changes."
         ),
     )
 

@@ -254,6 +254,35 @@ def test_a_work_block_with_the_code_tab_and_a_terminal_ends_with_both_agent_sess
     assert "Agent sessions copied 2" in stop.everything_printed
 
 
+def test_what_claude_code_keeps_for_more_than_one_claude_session_is_never_copied(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The prompt history lists every prompt typed in the account, and a
+    # project's memory is written by every Claude session in the project:
+    # both hold what happened outside the work block (ADR 0015, 2026-12-04).
+    eval_account = make_eval_account(tmp_path)
+    history = eval_account.claude_config_directory / "history.jsonl"
+    history.write_bytes(b'{"display":"typed before the work block"}\n')
+    project_folder = eval_account.projects_folder / PROJECT_FOLDER_NAME
+    (project_folder / "memory").mkdir(parents=True)
+    (project_folder / "memory" / "MEMORY.md").write_bytes(b"- written by another Claude session\n")
+    (project_folder / "MEMORY.md").write_bytes(b"# Memory\n")
+    run_goodall(eval_account, monkeypatch, ["start"], BLOCK_START)
+    code_tab_bytes = write_claude_session(
+        eval_account, CODE_TAB_SESSION, [BLOCK_START + timedelta(minutes=5)], CODE_TAB_ENTRYPOINT
+    )
+
+    stop = run_goodall(eval_account, monkeypatch, ["stop"], BLOCK_END)
+
+    assert stop.exit_code == 0, stop.everything_printed
+    assert files_and_bytes(eval_account.copied_transcripts) == {
+        f"{PROJECT_FOLDER_NAME}/{CODE_TAB_SESSION}.jsonl": code_tab_bytes,
+    }
+    copied_names = [path.name for path in eval_account.log_directory.rglob("*")]
+    assert "history.jsonl" not in copied_names
+    assert "MEMORY.md" not in copied_names
+
+
 def test_hooks_copy_nothing_while_the_work_block_runs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     eval_account = make_eval_account(tmp_path)
     run_goodall(eval_account, monkeypatch, ["start"], BLOCK_START)
@@ -453,15 +482,16 @@ def test_nothing_in_the_log_directory_beside_transcripts_looks_like_a_project_fo
     first_bytes = write_claude_session(
         eval_account, CODE_TAB_SESSION, [BLOCK_START + timedelta(minutes=5)], CODE_TAB_ENTRYPOINT
     )
-    history = eval_account.claude_config_directory / "history.jsonl"
-    history.write_bytes(b'{"display":"synthetic prompt"}\n')
+    backup = eval_account.claude_config_directory / "file-history" / CODE_TAB_SESSION / "a1b2c3@v1"
+    backup.parent.mkdir(parents=True)
+    backup.write_bytes(b"before the edit\n")
     assert run_hook(eval_account, monkeypatch, "Stop", BLOCK_START + timedelta(minutes=6)) == 0
     run_goodall(eval_account, monkeypatch, ["stop"], BLOCK_END)
     # A second work block in which both files were rewritten, so earlier copies are kept aside too.
     afternoon = BLOCK_START + timedelta(hours=5)
     run_goodall(eval_account, monkeypatch, ["start"], afternoon)
     write_claude_session(eval_account, CODE_TAB_SESSION, [afternoon + timedelta(minutes=10)], CODE_TAB_ENTRYPOINT)
-    history.write_bytes(b'{"display":"rewritten"}\n')
+    backup.write_bytes(b"rewritten\n")
     run_goodall(eval_account, monkeypatch, ["stop"], afternoon + timedelta(hours=1))
 
     assert first_bytes in files_and_bytes(eval_account.log_directory / "superseded-transcripts").values()

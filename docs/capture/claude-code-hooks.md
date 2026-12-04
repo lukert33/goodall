@@ -32,14 +32,17 @@ for byte, into `transcripts/` in the log directory, in the same folder
 layout as Claude Code's own `projects` folder (ADR 0015). Goodall copies
 everything Claude Code keeps for such a Claude session: the transcript and
 the whole of the session's folder beside it, subagent transcripts and tool
-results included, and its project's memory (`MEMORY.md` and `memory/`).
-From the rest of Claude Code's folder it copies two things and nothing
-else: the prompt history, `history.jsonl`, and the Claude session's
-file-edit backups, `file-history/<session id>/`. These go into
-`claude-config/` in the log directory, in a folder named after Claude
-Code's folder (`-Users-ada--claude` for `/Users/ada/.claude`), at the same
-paths as in Claude Code's folder. Settings, credentials and everything else
-there are never read. A copy that fails is a warning, and goodall tries
+results included. From the rest of Claude Code's folder it copies one
+thing and nothing else: the Claude session's file-edit backups,
+`file-history/<session id>/`. These go into `claude-config/` in the log
+directory, in a folder named after Claude Code's folder
+(`-Users-ada--claude` for `/Users/ada/.claude`), at the same paths as in
+Claude Code's folder. Settings, credentials and everything else there are
+never read. Goodall copies nothing that several Claude sessions share
+(ADR 0034): not the prompt history, `history.jsonl`, and not a project's
+memory, `MEMORY.md` and `memory/`, because both hold what was written
+outside a work block. `docs/capture/what-a-work-block-records.md` draws
+what is recorded and what is not. A copy that fails is a warning, and goodall tries
 again each time you run `goodall start`, `goodall stop` or `goodall status`.
 What the copied record is known to lack is in `docs/capture/source-applications.md`.
 

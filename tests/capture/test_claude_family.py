@@ -275,20 +275,25 @@ def test_everything_the_family_keeps_for_a_claude_session_is_copied_in_its_own_l
         f"{CLAUDE_SESSION}/subagents/agent-a1b2c3d4.meta.json": b"{}\n",
         f"{CLAUDE_SESSION}/tool-results/toolu_01.txt": b"3 passed\n",
         f"{CLAUDE_SESSION}/tool-results/pdf-01/page-1.png": b"\x89PNG synthetic",
+    }
+    # Another Claude session in the same project, which is not the one copied,
+    # and the project's memory, which every Claude session in it shares.
+    not_copied_in_projects = {
+        f"{OTHER_SESSION}.jsonl": b'{"type":"user"}\n',
         "MEMORY.md": b"# Memory\n",
+        "memory/MEMORY.md": b"- synthetic note\n",
         "memory/notes.md": b"synthetic note\n",
     }
-    for relative_path, contents in in_projects.items():
+    for relative_path, contents in {**in_projects, **not_copied_in_projects}.items():
         path = folders.project_folder / relative_path
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(contents)
-    # Another Claude session in the same project, which is not the one copied.
-    (folders.project_folder / f"{OTHER_SESSION}.jsonl").write_bytes(b'{"type":"user"}\n')
     in_config_folder = {
-        "history.jsonl": b'{"display":"synthetic prompt"}\n',
         f"file-history/{CLAUDE_SESSION}/a1b2c3@v1": b"before the edit\n",
     }
     not_copied = {
+        # The prompt history holds every prompt typed in the account, in a work block or not.
+        "history.jsonl": b'{"display":"synthetic prompt"}\n',
         "settings.json": b'{"env":{}}\n',
         ".credentials.json": b'{"synthetic":"not a real credential"}\n',
         f"file-history/{OTHER_SESSION}/d4e5f6@v1": b"another session's backup\n",
@@ -367,10 +372,11 @@ def test_an_id_that_is_not_a_claude_session_id_has_no_copied_places(folders: Fol
     assert claude_family.copied_places(folders.log_directory, "..") == []
 
 
-def test_the_allow_list_for_the_claude_config_folder_names_only_the_prompt_history_and_file_edit_backups() -> None:
+def test_the_allow_list_for_the_claude_config_folder_names_only_a_claude_sessions_file_edit_backups() -> None:
     # Widening this list means reading more of a folder that holds credentials:
-    # it takes a decision, and this test changing with it.
-    assert claude_family.CLAUDE_CONFIG_FOLDER_ALLOW_LIST == ["history.jsonl", "file-history/<session id>"]
+    # it takes a decision, and this test changing with it. The prompt history
+    # was on it until 2026-12-04 (ADR 0015).
+    assert claude_family.CLAUDE_CONFIG_FOLDER_ALLOW_LIST == ["file-history/<session id>"]
 
 
 def test_the_family_tells_the_baseline_its_name_and_the_folders_that_hold_its_copies() -> None:
