@@ -250,10 +250,8 @@ def test_deleting_a_work_block_removes_what_it_captured_and_leaves_a_record_sayi
 
     assert delete.exit_code == 0, delete.everything_printed
     assert files_under(eval_account.copied_transcripts) == []
-    assert files_under(eval_account.log_directory / "claude-config") == [
-        # The prompt history is shared by every Claude session, so it is kept and the output says so.
-        f"{only_child(eval_account.log_directory / 'claude-config')}/history.jsonl"
-    ]
+    # The Claude session's file-edit backups were all goodall copied from the rest of the config folder.
+    assert files_under(eval_account.log_directory / "claude-config") == []
     assert files_under(eval_account.log_directory / "telemetry") == []
     assert files_under(eval_account.log_directory / "work-blocks") == []
     record_file = eval_account.record_repo / "work-blocks" / f"{work_block_id}.json"
@@ -270,13 +268,38 @@ def test_deleting_a_work_block_removes_what_it_captured_and_leaves_a_record_sayi
     assert int(git(eval_account.record_repo, "rev-list", "--count", "HEAD")) == int(commits_before) + 1
     assert "research" in git(eval_account.record_repo, "show", f"HEAD~1:work-blocks/{work_block_id}.json")
     assert "Deleted what work block" in delete.everything_printed
-    assert "history.jsonl" in delete.everything_printed
+    assert "history.jsonl" not in delete.everything_printed
     assert "still keep their own files" in delete.everything_printed
 
 
-def only_child(folder: Path) -> str:
-    [child] = list(folder.iterdir())
-    return child.name
+def test_copies_an_earlier_goodall_made_of_the_prompt_history_and_project_memory_are_left_and_named(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Until 2026-12-04 goodall copied both when a work block ended (ADR 0015).
+    # Every work block recorded before then shares them, so they are left.
+    eval_account = make_eval_account(tmp_path)
+    work_block_id = record_a_morning_work_block(eval_account, monkeypatch)
+    earlier_copies = [
+        "claude-config/-Users-ada--claude/history.jsonl",
+        "superseded-claude-config/20261116T120000.000000Z/-Users-ada--claude/history.jsonl",
+        "transcripts/-Users-ada-work/MEMORY.md",
+        "transcripts/-Users-ada-work/memory/notes.md",
+    ]
+    for relative_path in earlier_copies:
+        path = eval_account.log_directory / relative_path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"synthetic\n")
+
+    delete = run_goodall(
+        eval_account, monkeypatch, ["delete", work_block_id, "--delete-captured-data"], AFTERNOON_START
+    )
+
+    assert delete.exit_code == 0, delete.everything_printed
+    for relative_path in earlier_copies:
+        assert (eval_account.log_directory / relative_path).is_file()
+    assert "history.jsonl" in delete.everything_printed
+    assert "MEMORY.md" in delete.everything_printed
+    assert "goodall no longer copies" in delete.everything_printed
 
 
 def test_without_the_confirming_flag_nothing_is_deleted_and_the_command_to_run_is_shown(

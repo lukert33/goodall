@@ -100,10 +100,8 @@ class AppFamily:
     - `copied_places(log_directory, agent_session_id)` lists every file and
       folder in the log directory that holds a copy of that one agent
       session and of nothing else, earlier copies kept aside included.
-      Deleting them deletes the agent session's copies whole.
-    - `shared_copies_left` names, for a person and in the middle of a
-      sentence, the copies several agent sessions share, which `goodall
-      delete` therefore leaves in place; empty when the family has none.
+      Deleting them deletes the agent session's copies whole. No family
+      copies anything that several agent sessions share (ADR 0015).
     """
 
     name: str
@@ -113,7 +111,6 @@ class AppFamily:
     copy_agent_session: Callable[[AgentSession, Path, datetime], Copying]
     find_copied_agent_sessions: Callable[[Path], FoundAgentSessions]
     copied_places: Callable[[Path, str], list[Path]]
-    shared_copies_left: str
 
 
 def is_inside_work_block(moment: datetime, started_at: datetime, ended_at: datetime) -> bool:

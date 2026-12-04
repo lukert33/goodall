@@ -661,11 +661,10 @@ def test_in_mixed_account_mode_a_prompt_while_paused_goes_through_and_pause_says
     # The prompt gate is off, so goodall must not say prompts are refused.
     assert pause.exit_code == exit_codes.SUCCESS, pause.standard_error
     assert "Recording is paused: goodall is not recording" in pause.everything_printed
-    # It does not say the prompt is not recorded: Claude Code's prompt history is copied whole when a later
-    # work block ends, and so is a conversation continued in one (goodall.capture.claude_family).
-    assert "is not recorded" not in pause.everything_printed
+    # Exactly true: nothing is copied for a prompt sent now, unless its conversation is used in a later work block.
     assert "Claude Code still takes prompts" in pause.everything_printed
-    assert "are copied when that work block ends" in pause.everything_printed
+    assert "A conversation you continue in a later work block is copied whole" in pause.everything_printed
+    assert "prompt history" not in pause.everything_printed
     assert "refuses prompts" not in pause.everything_printed
     files_while_paused = eval_account.files_in_log_directory()
 

@@ -72,7 +72,6 @@ def make_notebook_family(application_folder: Path) -> AppFamily:
         copy_agent_session=copy_agent_session,
         find_copied_agent_sessions=find_copied_agent_sessions,
         copied_places=copied_places,
-        shared_copies_left="",
     )
 
 

@@ -537,12 +537,15 @@ def recording_is_paused(eval_reading: EvalForThisAccount) -> str:
 
     That depends on the account mode (ADR 0021): the prompt gate refuses
     prompts in dedicated account mode, and is off in mixed account mode,
-    where a prompt sent while paused goes through and is not recorded.
+    where a prompt sent while paused goes through. Nothing is copied for
+    such a prompt unless its conversation is used again in a later work
+    block, which is copied whole (ADR 0019); goodall copies nothing that
+    several conversations share (ADR 0015), so there is no other way in.
     """
     if eval_reading.local_settings.account_mode == MIXED_ACCOUNT_MODE:
         return (
-            "Recording is paused: goodall is not recording, and Claude Code still takes prompts. Its prompt "
-            "history, and any conversation you continue in a later work block, are copied when that work block ends. "
+            "Recording is paused: goodall is not recording, and Claude Code still takes prompts. A conversation you "
+            "continue in a later work block is copied whole when that work block ends, including what you send now. "
         )
     return "Recording is paused: goodall is not recording, and Claude Code refuses prompts until you record again. "
 

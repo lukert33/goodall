@@ -15,11 +15,9 @@ session that has a record inside the work block:
     projects/<project folder>/<session id>.jsonl
     projects/<project folder>/<session id>/...   everything, at any depth:
         custom-title.json, subagents/, tool-results/ (text, images, pdf-<id>/ pages), ...
-    projects/<project folder>/MEMORY.md and memory/...   the project's memory
       are copied to
     <log directory>/transcripts/<project folder>/...   at the same paths
 
-    history.jsonl                  the prompt history, across Claude sessions
     file-history/<session id>/...  a Claude session's file-edit backups
       (CLAUDE_CONFIG_FOLDER_ALLOW_LIST: nothing else in the config folder) are copied to
     <log directory>/claude-config/<config folder's path, dashed>/...   at the same paths
@@ -63,14 +61,23 @@ Decisions a reader would otherwise reverse-engineer:
   modification time would say so. This keeps `goodall stop` from reading
   every session file in the account each time. Trap: a file copied from
   another Mac by a tool that kept an old modification time would be missed.
-- Goodall copies everything the family keeps for an agent session, not
-  only the transcripts: tool results, images, file-edit backups, the
-  project's memory and the prompt history, and whatever a later version
-  adds inside a session's folder. Storage is the cost of a complete raw
-  record, and a file left out now cannot be copied after Claude Code
-  deletes it. The project's memory and the prompt history are shared by
-  several agent sessions; they are copied along with each one that belongs
-  to the work block, and an unchanged file costs two stats.
+- Goodall copies everything the family keeps for one agent session, not
+  only the transcripts: tool results, images, file-edit backups, and
+  whatever a later version adds inside a session's folder. Storage is the
+  cost of a complete raw record, and a file left out now cannot be copied
+  after Claude Code deletes it.
+- Goodall copies nothing that several agent sessions share (ADR 0015,
+  amended 2026-12-04). Goodall records what happens during a work block,
+  and a shared file also holds what happened outside one, while a raw
+  record cannot be cut to the work block's part. Two such files were
+  copied until then and are not now: the prompt history (`history.jsonl`
+  in the config folder), which lists every prompt typed into Claude Code
+  in the account, and a project's memory (`MEMORY.md` and `memory/` in its
+  project folder), which every Claude session in the project writes. What
+  an agent session read from memory or wrote to it with a tool is in its
+  own transcript and file-edit backups. docs/capture/what-a-work-block-records.md
+  draws all of this. A log directory may still hold copies made before
+  the change (earlier_shared_copies).
 - Goodall copies only from inside a Claude config folder it found itself,
   and there only from the projects folder and the places
   CLAUDE_CONFIG_FOLDER_ALLOW_LIST names: never settings, credentials or
@@ -130,24 +137,24 @@ SUPERSEDED_CLAUDE_CONFIG_FOLDER_NAME = "superseded-claude-config"
 # outside its `projects` folder, as paths inside it. A folder is copied
 # whole; SESSION_ID_PLACEHOLDER stands for one Claude session's id.
 #
-# - `history.jsonl`: the prompts typed into Claude Code, across every Claude
-#   session of the account, one line per prompt.
 # - `file-history/<session id>/`: the copies Claude Code keeps of each file
 #   a Claude session edits, before and after, so its edits can be undone.
 #
 # Nothing else in the folder is ever read. Settings, credentials
 # (`.credentials.json`), `session-env/`, `shell-snapshots/`, `telemetry/`,
 # `sessions/` and the rest hold secrets or say nothing about the work, and
-# goodall stays out of them. Add to this list only by a decision.
+# the prompt history (`history.jsonl`) holds every prompt typed in the
+# account, in a work block or not. Goodall stays out of them. Add to this
+# list only by a decision, and never a place several Claude sessions share.
 SESSION_ID_PLACEHOLDER = "<session id>"
-CLAUDE_CONFIG_FOLDER_ALLOW_LIST = ["history.jsonl", f"file-history/{SESSION_ID_PLACEHOLDER}"]
+CLAUDE_CONFIG_FOLDER_ALLOW_LIST = [f"file-history/{SESSION_ID_PLACEHOLDER}"]
 
-# What Claude Code keeps for a whole project, beside its Claude sessions in
-# the project folder: its memory (notes Claude Code reads into every Claude
-# session in that project), copied whole into the same place in
-# `transcripts/`. Scout's importer reads only the `*.jsonl` files directly in
-# a project folder, so neither disturbs it.
-PROJECT_MEMORY_PATHS = ["MEMORY.md", "memory"]
+# What goodall copied until 2026-12-04 and no longer does, because every
+# Claude session shares it: the prompt history, in a config folder's copies,
+# and a project's memory, in a project folder's copies. Named here only so
+# that copies an earlier goodall made can be found (earlier_shared_copies).
+EARLIER_PROMPT_HISTORY_NAME = "history.jsonl"
+EARLIER_PROJECT_MEMORY_NAMES = ["MEMORY.md", "memory"]
 
 # The Claude config folders hooks have run in, as JSON:
 # {"claude_config_folders": ["/Users/ada/.claude", ...]}, oldest first. Its
@@ -407,20 +414,19 @@ def time_in_record(record: object) -> datetime | None:
 def copy_agent_session(agent_session: AgentSession, log_directory: Path, now: datetime) -> Copying:
     """Copy everything the Claude family keeps for one Claude session into the log directory, at the same paths.
 
-    From the projects folder, into `transcripts/`: the transcript, the
-    whole of the session's folder, and its project's memory. From the rest
-    of the config folder, into `claude-config/`: what the allow-list names,
-    which is this session's file-edit backups and the prompt history. This
-    is the only function that reads from a Claude config folder outside
-    its projects folder, and it reads nothing the allow-list does not name.
-    Raises OSError when the log directory cannot be written.
+    From the projects folder, into `transcripts/`: the transcript and the
+    whole of the session's folder. From the rest of the config folder,
+    into `claude-config/`: what the allow-list names, which is this
+    session's file-edit backups. Nothing that another Claude session
+    shares is copied (see the top of this file). This is the only function
+    that reads from a Claude config folder outside its projects folder,
+    and it reads nothing the allow-list does not name. Raises OSError when
+    the log directory cannot be written.
     """
     projects_folder = agent_session.folder.parent
     config_folder = projects_folder.parent
     project_folder_name = Path(agent_session.folder.name)
     places_in_projects = [project_folder_name / f"{agent_session.id}.jsonl", project_folder_name / agent_session.id]
-    for memory_path in PROJECT_MEMORY_PATHS:
-        places_in_projects.append(project_folder_name / memory_path)
     places_in_config_folder = []
     for allowed in CLAUDE_CONFIG_FOLDER_ALLOW_LIST:
         places_in_config_folder.append(Path(allowed.replace(SESSION_ID_PLACEHOLDER, agent_session.id)))
@@ -466,11 +472,11 @@ def copied_places(log_directory: Path, claude_session: str) -> list[Path]:
     That is its transcript and its folder in each project folder of
     `transcripts/`, its file-edit backups in each config folder's copies in
     `claude-config/`, and the same places inside every `<moment>/` of the
-    two superseded folders. The prompt history and a project's memory are
-    shared by every Claude session, so they are never among them
-    (SHARED_COPIES_LEFT). An id that is not a Claude session id has none,
-    so it can never name a path outside these folders. Raises OSError when
-    a folder cannot be listed.
+    two superseded folders. Copies an earlier goodall made of the prompt
+    history and of a project's memory are shared by every Claude session,
+    so they are never among them (earlier_shared_copies). An id that is
+    not a Claude session id has none, so it can never name a path outside
+    these folders. Raises OSError when a folder cannot be listed.
     """
     if not records.CLAUDE_SESSION_ID_PATTERN.fullmatch(claude_session):
         return []
@@ -501,12 +507,35 @@ def folders_inside(folder: Path) -> list[Path]:
     return found
 
 
-# The copies every Claude session shares, which `goodall delete` leaves in
-# place, named for a person.
-SHARED_COPIES_LEFT = (
-    "the copies of Claude Code's prompt history (history.jsonl, in claude-config/ in the log directory) and of "
-    "each project's memory (MEMORY.md and memory/, in transcripts/)"
-)
+def earlier_shared_copies(log_directory: Path) -> list[Path]:
+    """Every copy in the log directory of the prompt history or of a project's memory, made before 2026-12-04.
+
+    Goodall copied both until then (see the top of this file). Every work
+    block recorded before the change shares them, so `goodall delete`
+    leaves them and says so, and nothing in goodall reads them. They are
+    looked for where they were put: the prompt history in each config
+    folder's copies in `claude-config/`, a project's memory in each
+    project folder of `transcripts/`, and both in every `<moment>/` of the
+    two superseded folders. Raises OSError when a folder cannot be listed.
+    """
+    project_folders = folders_inside(log_directory / TRANSCRIPTS_FOLDER_NAME)
+    config_copies_folders = folders_inside(log_directory / CLAUDE_CONFIG_COPIES_FOLDER_NAME)
+    for moment_folder in folders_inside(log_directory / SUPERSEDED_FOLDER_NAME):
+        project_folders.extend(folders_inside(moment_folder))
+    for moment_folder in folders_inside(log_directory / SUPERSEDED_CLAUDE_CONFIG_FOLDER_NAME):
+        config_copies_folders.extend(folders_inside(moment_folder))
+    candidates = []
+    for config_copies_folder in config_copies_folders:
+        candidates.append(config_copies_folder / EARLIER_PROMPT_HISTORY_NAME)
+    for project_folder in project_folders:
+        for memory_name in EARLIER_PROJECT_MEMORY_NAMES:
+            candidates.append(project_folder / memory_name)
+    found = []
+    for candidate in candidates:
+        if status_or_none(candidate) is not None:
+            found.append(candidate)
+    return found
+
 
 # What the baseline needs to know about the Claude family (goodall.capture.agent_session_copies).
 APP_FAMILY = AppFamily(
@@ -517,5 +546,4 @@ APP_FAMILY = AppFamily(
     copy_agent_session=copy_agent_session,
     find_copied_agent_sessions=find_copied_agent_sessions,
     copied_places=copied_places,
-    shared_copies_left=SHARED_COPIES_LEFT,
 )

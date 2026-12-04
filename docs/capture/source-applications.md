@@ -61,6 +61,16 @@ held 485,685 records, dated from July to November 2026.
   their content was not read. Until someone checks with a synthetic
   session, treat the system prompt and the tool definitions as not known
   to be in the record.
+- **The memory Claude Code loaded by itself.** Claude Code reads a
+  project's memory index into a conversation without a tool call, and
+  that leaves nothing in the transcript: of 24 conversations that used no
+  tool on memory, 23 held none of its text (counted in one account on
+  2026-12-04). Goodall does not copy a project's memory, because every
+  Claude session in the project shares it (ADR 0034). What an agent read
+  from memory or wrote to it with a tool is in the transcript, and an
+  edit's earlier text is in the file-edit backups. That Claude Code loads
+  the whole index and nothing else from memory has not been tested by
+  hand.
 - **Anything written after the copy.** Goodall copies when the work block
   ends. An agent still working after `goodall stop` writes records the
   copy does not hold. They are copied only if the agent session also has a
@@ -281,12 +291,12 @@ Left in place, and said so in the output with a next step:
 
 - **The application's own files.** Goodall never changes them. To remove an
   agent session from the Mac altogether, delete it in the application.
-- **Copies every agent session shares**: the Claude family's prompt history
-  (`history.jsonl`) and project memory. Deleting them would delete other
-  work blocks' records, and they hold the deleted sessions' prompts too, so
-  the next work block that copies any Claude session copies them back from
-  Claude Code's own files. A deletion therefore does not fully stick for
-  these unless the person also removes those lines in Claude Code's files.
+- **Copies an earlier goodall made of what every Claude session shares**:
+  the prompt history (`history.jsonl`) and project memory. Goodall stopped
+  copying both on 2026-12-04 (ADR 0034), so only a log directory from
+  before holds them. Deleting them would delete other work blocks'
+  records, and they may hold the deleted sessions' prompts. Nothing in
+  goodall reads them; a person who wants them gone deletes them by hand.
 - **ActivityWatch's copies**, each of which covers the stretch between two
   copies whatever work blocks fell in it, so goodall cannot tell which part
   is this work block's.
