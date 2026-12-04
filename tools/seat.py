@@ -216,6 +216,20 @@ def issues_in_progress(seat_key: str) -> list[str]:
     return lines
 
 
+def issues_queued_for(seat_key: str) -> list[str]:
+    """One line for each open issue labeled `seat:<key>`, the owner's way of queuing work for a seat.
+
+    The label says whose queue an issue is in; the assignee says who is working on it now, so a
+    queued issue has no assignee until the seat takes it. Only `open` issues are listed: an issue
+    the seat has taken is in progress and shows under that heading instead.
+    """
+    issues = json.loads(bd_or_problem(["list", "--status", "open", "--label", f"seat:{seat_key}", "--json"]))
+    lines: list[str] = []
+    for issue in issues:
+        lines.append(f"- {issue.get('id')}: {issue.get('title')}")
+    return lines
+
+
 # --- Charters ----------------------------------------------------------------
 
 
@@ -308,6 +322,7 @@ def wake_text(seat: Seat, session: str) -> str:
     comments = read_comments(seat.key)
     note, ended_without_a_note = latest_handoff_note(comments)
     in_progress = issues_in_progress(seat.key)
+    queued = issues_queued_for(seat.key)
     name_in_trailer = seat.name if seat.name else "<your name>"
 
     parts: list[str] = []
@@ -334,6 +349,10 @@ def wake_text(seat: Seat, session: str) -> str:
     progress = "## Your issues in progress\n\n"
     progress += "\n".join(in_progress) if in_progress else "None."
     parts.append(progress)
+
+    queue = "## Your queue\n\nOpen issues labeled `seat:" + seat.key + "`, waiting for you to take them.\n\n"
+    queue += "\n".join(queued) if queued else "None."
+    parts.append(queue)
 
     other_seats = [read_seat(seat_key) for seat_key in SEAT_KEYS if seat_key != seat.key]
     parts.append("## The other seats\n\n" + "\n".join(roster_lines(other_seats)))
