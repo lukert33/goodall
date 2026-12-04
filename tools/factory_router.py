@@ -116,15 +116,21 @@ def labels_of(issue: dict[str, object]) -> list[str]:
     return [str(label) for label in labels]
 
 
-def failures_so_far(issue: dict[str, object]) -> int:
-    """How many times the router has already failed to route this issue."""
-    metadata = issue.get("metadata") or {}
-    if not isinstance(metadata, dict):
-        return 0
-    try:
-        return int(str(metadata.get(FAILURES_METADATA_KEY) or 0))
-    except ValueError:
-        return 0
+def failures_so_far() -> dict[str, int]:
+    """How many times the router has already failed to route each issue, by issue id.
+
+    Asked of `bd list`, whose JSON is known to carry an issue's metadata
+    (checked by hand on 2026-12-04); `bd ready` was not seen to.
+    """
+    output = seat.bd_or_problem(["list", "--has-metadata-key", FAILURES_METADATA_KEY, "--json", "--limit", "0"])
+    failures: dict[str, int] = {}
+    for issue in json.loads(output):
+        metadata = issue.get("metadata") or {}
+        try:
+            failures[str(issue.get("id"))] = int(str(metadata.get(FAILURES_METADATA_KEY) or 0))
+        except ValueError:
+            failures[str(issue.get("id"))] = 0
+    return failures
 
 
 # --- The agent's judgment ------------------------------------------------------
@@ -252,10 +258,10 @@ def sentence_about(decision: RoutingDecision) -> str:
     )
 
 
-def count_a_failure(issue: dict[str, object]) -> int:
+def count_a_failure(issue_id: str, failures_before: int) -> int:
     """Record on the issue that the router failed to route it, and return the new count."""
-    failures = failures_so_far(issue) + 1
-    seat.bd_or_problem(["update", str(issue.get("id")), "--set-metadata", f"{FAILURES_METADATA_KEY}={failures}"])
+    failures = failures_before + 1
+    seat.bd_or_problem(["update", issue_id, "--set-metadata", f"{FAILURES_METADATA_KEY}={failures}"])
     return failures
 
 
@@ -272,10 +278,13 @@ def route(dry_run: bool, limit: int) -> RoutingReport:
     if limit > 0:
         issues = issues[:limit]
 
+    failures = failures_so_far() if issues else {}
+
     for issue in issues:
         issue_id = str(issue.get("id"))
-        if failures_so_far(issue) >= FAILURES_BEFORE_THE_ROUTER_STOPS_ASKING:
-            problem = f"the router failed to route it {failures_so_far(issue)} times and has stopped asking"
+        failures_before = failures.get(issue_id, 0)
+        if failures_before >= FAILURES_BEFORE_THE_ROUTER_STOPS_ASKING:
+            problem = f"the router failed to route it {failures_before} times and has stopped asking"
             report.not_routed.append(NotRouted(issue_id, problem, left_for_the_owner=True))
             continue
 
@@ -288,7 +297,8 @@ def route(dry_run: bool, limit: int) -> RoutingReport:
         if decision is None:
             left_for_the_owner = False
             if not dry_run:
-                left_for_the_owner = count_a_failure(issue) >= FAILURES_BEFORE_THE_ROUTER_STOPS_ASKING
+                new_count = count_a_failure(issue_id, failures_before)
+                left_for_the_owner = new_count >= FAILURES_BEFORE_THE_ROUTER_STOPS_ASKING
             report.not_routed.append(NotRouted(issue_id, problem, left_for_the_owner))
             continue
 

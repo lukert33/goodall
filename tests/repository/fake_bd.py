@@ -153,13 +153,21 @@ def main(arguments: list[str]) -> int:
         return 0
 
     elif command == "list":
-        assignee = option_values(arguments, "--assignee")[0]
-        status = option_values(arguments, "--status")[0]
+        assignee = first_option_value(arguments, ["--assignee"])
+        status = first_option_value(arguments, ["--status"])
+        metadata_key = first_option_value(arguments, ["--has-metadata-key"])
         matching = []
         for issue in issues.values():
             assert isinstance(issue, dict)
-            if issue.get("assignee") == assignee and issue.get("status") == status:
-                matching.append(issue)
+            if assignee and issue.get("assignee") != assignee:
+                continue
+            if status and issue.get("status") != status:
+                continue
+            metadata = issue.get("metadata") or {}
+            assert isinstance(metadata, dict)
+            if metadata_key and metadata_key not in metadata:
+                continue
+            matching.append(issue)
         print(json.dumps(matching))
         return 0
 
