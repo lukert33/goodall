@@ -871,8 +871,8 @@ def one_time_code_mismatch_failure(answers_file: Path) -> Failure:
             "opened, so goodall did not use it. Nothing was changed."
         ),
         why=(
-            "Goodall accepts answers only from the page it opened, so that an older answers file, or one "
-            "another program wrote, cannot set up this account."
+            "Goodall checks that an answers file came from the page it opened, so that an older answers file is "
+            "not used by mistake."
         ),
         what_to_do_next=(
             "Press Finish setup on the setup page goodall just opened. To set up from this file on purpose, run "

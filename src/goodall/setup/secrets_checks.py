@@ -225,8 +225,8 @@ def env_file_value_not_a_reference_failure(
             "it."
         ),
         why=(
-            "The env file must hold only secret references, never secrets themselves, so that a secret is never "
-            "written to a file an agent could read."
+            "The env file must hold only secret references, never secrets themselves. It is a plain text file, "
+            "and anything that can read the file could read a secret written in it."
         ),
         what_to_do_next=(
             f"On line {line_number}, paste the secret reference in place of the value of {name}. A "
@@ -455,8 +455,8 @@ def shared_env_file_secret_name_failure(
             "holds a secret."
         ),
         why=(
-            "The shared env file is committed to the record repo, which every contributor can read and which "
-            "may be published, so it must never hold a secret."
+            "The shared env file is committed to the record repo. You may one day share or publish that repo, "
+            "so the file must never hold a secret."
         ),
         what_to_do_next=(
             f"For {name}, move this to the env file as a reference: delete line {line_number} of "
@@ -497,8 +497,8 @@ def shared_env_file_key_failure(
         kind=kind,
         what_happened=what_happened,
         why=(
-            "The shared env file is committed to the record repo, which every contributor can read and which "
-            "may be published, so it must never hold a secret."
+            "The shared env file is committed to the record repo. You may one day share or publish that repo, "
+            "so the file must never hold a secret."
         ),
         what_to_do_next=(
             f"Delete line {entry.line_number} of {shared_env_file}, and commit the change to the record repo. If "
@@ -552,8 +552,8 @@ def shared_env_file_value_looks_secret_failure(
             "it is one."
         ),
         why=(
-            "The shared env file is committed to the record repo, which every contributor can read and which "
-            "may be published, so it must never hold a secret."
+            "The shared env file is committed to the record repo. You may one day share or publish that repo, "
+            "so the file must never hold a secret."
         ),
         what_to_do_next=(
             f"If {name} holds a secret, move this to the env file as a reference: delete line {line_number} of "
@@ -577,8 +577,8 @@ def shared_env_file_name_looks_secret_failure(shared_env_file: Path, line_number
             "run of letters and digits that looks like a key or token. Goodall does not show it, in case it is one."
         ),
         why=(
-            "The shared env file is committed to the record repo, which every contributor can read and which "
-            "may be published, so it must never hold a secret."
+            "The shared env file is committed to the record repo. You may one day share or publish that repo, "
+            "so the file must never hold a secret."
         ),
         what_to_do_next=(
             f"If line {line_number} is a key or token pasted by mistake, delete it from {shared_env_file}, and "

@@ -1280,8 +1280,8 @@ def receiver_not_started_failure(problem: str, telemetry_port: int | None) -> Fa
             "telemetry is not being kept."
         ),
         why=(
-            "Claude Code drops its telemetry silently when nothing is listening. Your transcripts are still copied, "
-            "so the record of what the agents did is kept."
+            "Claude Code drops its telemetry silently when nothing is listening. Your conversations with agents "
+            "are still copied when the work block ends."
         ),
         what_to_do_next=what_to_do_next,
     )
@@ -1412,8 +1412,8 @@ def activitywatch_not_quit_failure(problem: str) -> Failure:
         what_happened=f"ActivityWatch is still running: {problem}. Your work block has ended all the same.",
         why=(
             "While goodall is paused or stopped, ActivityWatch should not be recording window titles and page "
-            "addresses either. What it records now stays in ActivityWatch, and goodall copies only what falls "
-            "inside a work block."
+            "addresses either. What it records now is in ActivityWatch, and goodall's next copy of "
+            "ActivityWatch's data, at the end of your next work block, will include it."
         ),
         what_to_do_next=(
             "Choose Quit ActivityWatch in its own menu-bar menu. Recording a work block starts it again by itself."

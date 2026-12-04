@@ -133,7 +133,7 @@ NOTE_NOT_COMMITTED = "Note not committed"
 # problem the person can fix on the form, which goodall keeps waiting on
 # (goodall.surfaces.note_form.FIXABLE_ON_THE_FORM).
 NOTE_REFUSAL_REASONS = {
-    "record_refused": "It looks like it holds a secret, such as an API key, which goodall keeps out of the record.",
+    "record_refused": "It looks like it holds a secret, such as an API key, and goodall refuses a note that does.",
     "note_text_empty": "It has no text.",
     "note_text_too_long": "It is too long for a note.",
     "note_form_moment_later": "The moment it is about is later than when you opened the form.",
@@ -302,7 +302,7 @@ def notification_not_shown_failure(notification: Notification, problem: str) -> 
         what_happened=f"goodall could not show a notification that {notification.what_it_said}: {problem}.",
         why=(
             "goodall shows one whenever recording starts or stops without your own command, when ActivityWatch "
-            "is not recording at a start, and when a note from the note form is not saved, so you always know. "
+            "is not recording at a start, and when a note from the note form is not saved. This one did not appear. "
             "Everything else is as this command says."
         ),
         what_to_do_next=(
