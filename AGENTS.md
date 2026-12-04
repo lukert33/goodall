@@ -51,6 +51,12 @@ contributor.
     (`.claude/hooks/seat_session_end.py`), and the seat's record says no
     note was left. After a crash, the owner frees a seat with
     `python3 tools/seat.py release <key>`.
+- **The factory**: `python3 tools/factory.py` is what the owner starts and
+  stops to route ready issues to seats and start a free seat on its queue
+  (ADR 0035, and "Developing goodall" in `GLOSSARY.md`). In Claude Code,
+  `/factory` gives the commands (`.claude/skills/factory/SKILL.md`). An
+  agent session the factory starts does the one issue it was given, opens
+  its pull request, and hands off.
 - **The owner's strategy briefs**: `docs/strategy-briefs/human-maintained/`.
   Read them to learn what goodall is for. `storytelling-context.md` there
   is the guidance for everything goodall shows or sends a person. Until the
@@ -263,9 +269,23 @@ facts are the provenance.
   `git push --force-with-lease` so that a commit it has not seen is never
   overwritten. A branch stops being yours alone once someone else has
   committed to it or stacked a branch on it. This repository rule takes
-  precedence over the default in the Beads sections below. Merging any pull
-  request, committing to `main`, and pushing to a branch someone else is
-  working on still wait for the owner's go-ahead.
+  precedence over the default in the Beads sections below. Committing to
+  `main` and pushing to a branch someone else is working on still wait for
+  the owner's go-ahead.
+- **Merging a pull request waits for the owner.** The factory merges nothing
+  yet: its merge rule is in its shadow period (ADR 0035), in which seats
+  post verdicts and the owner merges as before. Only the owner changes this
+  paragraph. When the shadow period is over, a pull request may merge
+  without the owner if the author's seat and two other seats each post a
+  yes, and every assumption they name is held with high confidence. Even
+  then, a pull request that touches any of these always waits for the
+  owner, and the owner expects this list to change:
+  - `AGENTS.md`, the ADRs, the charters and the glossary;
+  - the checks and hooks themselves: `.claude/`, `.github/`, `.beads/`,
+    `tools/` and `tests/repository/`;
+  - dependencies: `pyproject.toml`, `uv.lock` and `docs/DEPENDENCIES.md`;
+  - anything upstream (see "Upstream contributions");
+  - any change to what goodall copies, exports or promises about privacy.
 - **A merged branch is finished.** Once a branch's pull request is merged,
   further work starts on a new branch from `origin/main`. Claude Code hooks
   (`.claude/hooks/branch_merge_status.py`) report a merged branch when a Claude

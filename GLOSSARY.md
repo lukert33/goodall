@@ -305,6 +305,42 @@ _Avoid_: Persona, system prompt, job description
 What the agent holding a seat writes as its agent session ends, for whoever holds the seat next: where the work stands and what it would do next.
 _Avoid_: Summary, session log, memory
 
+**Factory**:
+What the owner starts and stops to keep the seats working without being asked: a router, a runner, and the rule by which agreeing seats may merge a pull request.
+_Avoid_: Orchestrator, swarm, pipeline, fleet
+
+**Queue**:
+A seat's ready issues in Beads: assigned to the seat's key, labeled `ready-for-agent`, and blocked by nothing. A review request is at the top of it.
+_Avoid_: Backlog, inbox, task list
+
+**Router**:
+The part of the factory that gives each ready issue with no assignee to the seat whose charter covers it, and applies a triage label.
+_Avoid_: Dispatcher, triager, scheduler
+
+**Runner**:
+The part of the factory that starts one agent session for each free seat whose queue is not empty. Not the runner module inside goodall, which starts other programs (ADR 0011).
+_Avoid_: Launcher, supervisor, worker pool
+
+**Run**:
+The time from one start of the factory to the next stop, named by the time it started.
+_Avoid_: Cycle, batch, shift
+
+**Verdict**:
+What a seat posts on a pull request under the merge rule: a yes or a no, and the assumptions the change rests on, with a confidence for each.
+_Avoid_: Approval, review (when the yes or no is meant), vote
+
+**Shadow period**:
+The first ten pull requests under the merge rule, in which seats post verdicts and the owner still merges, so the two can be compared.
+_Avoid_: Trial, dry run, beta
+
+**Calibration log**:
+The one record of every triage label the router applied and every verdict a seat gave, from which the owner is shown a few to mark agree or disagree.
+_Avoid_: Audit log, decision log, history
+
+**Runaway**:
+The factory continuing to spend or change things in a way the owner would not have chosen, with nobody noticing.
+_Avoid_: Loop, incident, thrash
+
 **Capture**:
 The builders' word for the part of goodall that records work as it happens: the hooks, the work block, the copies of each source application's records, and the telemetry. With a person, goodall says "recording".
 _Avoid_: Collection, ingestion, tracking
