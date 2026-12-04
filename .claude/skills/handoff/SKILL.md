@@ -25,13 +25,29 @@ stop: there is nothing to hand off.
 3. **Put what you learned where it belongs.** A fact every seat should know
    goes in Beads memory (`bd remember`). A change you think your charter
    needs goes in the note as a proposal, or in a pull request of its own.
-4. **Write the handoff note** to a file outside the repository's tracked
+4. **Bring your issues' statuses up to date**, so the note says what Beads
+   says. A hook closes an issue once its pull request has merged into
+   `main`, but before a prompt it asks GitHub at most once every ten
+   minutes, so an issue whose pull request merged a moment ago can still
+   show as in progress. Run the hook's check yourself:
+
+   ```bash
+   echo '{}' | python3 .claude/hooks/pull_request_status.py session-start
+   ```
+
+   Then read each issue you name in the note with `bd show <id>`, and write
+   the status you see. An issue with a pull request linked to it is closed
+   by the hook, when that pull request merges: do not run `bd close` on it
+   yourself, even to make the note true. An issue with no pull request,
+   such as a question that has been answered, you close with `bd close` as
+   usual.
+5. **Write the handoff note** to a file outside the repository's tracked
    files. The style is yours. The one test: someone with no memory of this
    work could continue from the note alone. That usually means the branch
    and pull request, the issues in play, what you would do next, and
    anything you are waiting on from the owner. You may add anything else you
    want the next holder or the owner to know. The note is public.
-5. **Hand off**:
+6. **Hand off**:
 
    ```bash
    python3 tools/seat.py handoff <key> --session <agent session id> --note-file <file>
@@ -40,5 +56,5 @@ stop: there is nothing to hand off.
    It keeps the note on the seat's Beads issue, frees the seat and pushes
    the Beads database. If it warns that the push failed, run `bd dolt push`
    and tell the owner.
-6. **Tell the owner** the handoff is done, in a line or two, and do no more
+7. **Tell the owner** the handoff is done, in a line or two, and do no more
    work as this seat.
