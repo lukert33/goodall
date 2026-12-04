@@ -30,6 +30,8 @@ from goodall.core.fake_runner import FakeRunner, ScriptedAnswer
 from goodall.core.runner import Command, CommandOutcome, OutputMode
 from goodall.core.terminal import Terminal
 from goodall.setup import every_account_install, system_places
+from goodall.setup.administrator_install import plan_changes
+from goodall.setup.answers_file import read_answers_file
 from goodall.surfaces import menu_bar_icon
 
 NOW = datetime(2026, 11, 27, 9, 30, 0, tzinfo=UTC)
@@ -323,6 +325,24 @@ def test_the_install_stages_first_sign_in_setup_where_only_root_can_change_it(tm
     for command in run.privileged_commands:
         if command.arguments[1] == INSTALL:
             assert command.arguments[2:7] in [["-o", "root", "-g", "wheel", "-m"], ["-d", "-o", "root", "-g", "wheel"]]
+
+
+def test_the_staged_answers_are_the_text_that_was_checked_not_a_second_reading_of_the_file(
+    tmp_path: Path, ready_mac: Mac
+) -> None:
+    answers_file = write_answers(tmp_path)
+    checked_text = answers_file.read_text(encoding="utf-8")
+    answers = read_answers_file(answers_file)
+    assert not isinstance(answers, list), answers
+    # The file changes after it was checked and before the plan is made.
+    answers_file.write_text(checked_text + '\n[claude_code]\nunchecked = "text"\n', encoding="utf-8")
+    source_folder = tmp_path / "source"
+    source_folder.mkdir()
+
+    plan_changes(FakeRunner(), answers, source_folder, account_exists=False)
+
+    staged_copy = source_folder / system_places.staged_answers_file().name
+    assert staged_copy.read_text(encoding="utf-8") == checked_text
 
 
 def test_the_install_puts_goodall_on_every_accounts_path_before_creating_the_account(
