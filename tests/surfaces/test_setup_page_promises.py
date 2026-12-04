@@ -97,9 +97,9 @@ def test_the_eval_account_choice_says_what_goodall_records_and_nothing_about_wha
     html = drawing_named(tmp_path, "a new eval in an eval account, no step open")
 
     # What the account is, and what goodall records (ADR 0021). The card makes no claim either way about
-    # what an agent in the account can read. The owner chose that on 2026-12-04: goodall records what
-    # agents do faithfully and does not try to say beforehand what they will do. It also does not say
-    # goodall records nothing of a person's own files: a conversation is copied whole, whatever an agent read.
+    # what an agent in the account can read, and does not say goodall records nothing of a person's own
+    # files: a conversation is copied whole, whatever an agent read. The rule is the owner's, in
+    # docs/strategy-briefs/human-maintained/storytelling-context.md.
     assert "Goodall records the work done in this account, and not the work done in your own" in html
     assert "Signing in to this account starts recording; signing out stops" in html
     assert "macOS closes" not in html

@@ -159,16 +159,17 @@ and what it never does:
   conversation is in the copy of that conversation.
 - `goodall delete` and `goodall teardown` undo it.
 
-Each line says exactly what goodall does today, no more. A promise a
-careful person can catch out costs more trust than a modest one.
 `tests/surfaces/test_setup_page_promises.py` names the invariant, ADR or
 command behind each line: change a line only together with the behavior.
 
 The eval account choice says what the account is and what goodall records
 there: the work done in that account, and not the work done in your own.
 It says nothing about what an agent in the account can or cannot read.
-Goodall records what agents do faithfully and does not try to say
-beforehand what they will do (the owner's decision, 2026-12-04).
+
+The rules these words follow are in
+`docs/strategy-briefs/human-maintained/storytelling-context.md`, under
+"Style guidance".
+
 `goodall settings` leaves the block out.
 
 ## What the page asks
