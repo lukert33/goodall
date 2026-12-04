@@ -1,12 +1,12 @@
 ---
 name: factory
-description: Run goodall's factory for the owner (ADR 0034) - route ready Beads issues to seats, and report what was decided. Use when the owner asks to route or triage the ready issues, to turn the factory on or off, or asks what the factory is doing or has decided.
+description: Run goodall's factory for the owner (ADR 0035) - route ready Beads issues to seats, and report what was decided. Use when the owner asks to route or triage the ready issues, to turn the factory on or off, or asks what the factory is doing or has decided.
 ---
 
 # Factory
 
 The factory is what the owner starts and stops to keep goodall's seats
-working without being asked (ADR 0034, and "Developing goodall" in
+working without being asked (ADR 0035, and "Developing goodall" in
 `GLOSSARY.md`). It is one command, `python3 tools/factory.py`, run from the
 repository root. This skill is a way to ask for that command in words: it
 holds no logic of its own, and it lives in this repository only, because
