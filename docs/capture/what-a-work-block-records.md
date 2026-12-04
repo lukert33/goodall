@@ -63,8 +63,8 @@ only once the step that copies the memory index is built.
 | A conversation with a record inside the work block is copied whole, with its file-edit backups | Yes |
 | Claude Code's prompt history (`history.jsonl`) is not copied | Yes, since 2026-12-04 |
 | A project's `MEMORY.md` and `memory/` are not copied when a work block ends | Yes, since 2026-12-04 |
-| The memory index is copied when a conversation starts or continues in a work block | No. It waits for a test by hand of what Claude Code loads |
-| The timeline has an entry for each time memory was accessed | No. This is the attribution and export seat's |
+| The memory index is copied when a conversation starts or continues in a work block | No (goodall-fs9.48). It waits for a test by hand of what Claude Code loads, and of where it keeps a project's memory |
+| The timeline has an entry for each time memory was accessed | No (goodall-7cs). This is the attribution and export seat's |
 
 The Antigravity and Codex families copy only files that belong to one
 conversation already, and goodall has no hook in either that could copy
