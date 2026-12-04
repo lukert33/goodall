@@ -1,12 +1,18 @@
 #!/usr/bin/env python3
-"""A stand-in for the `bd` command, for the tests of the seat command.
+"""A stand-in for the `bd` command, for the tests of the seat command and the factory.
 
 The seat command (`tools/seat.py`) keeps each seat's name, its handoff notes
-and whether it is held on one Beads issue. Its tests must not touch the real
-Beads database, so they put this script on PATH under the name `bd`. It keeps
-its issues in one JSON file, named by the FAKE_BD_STATE environment variable,
-and answers only the handful of `bd` commands the seat command uses, in the
-shapes the real `bd` gives (checked by hand against bd on 2026-12-03).
+and whether it is held on one Beads issue, and the factory (`tools/factory.py`)
+reads each seat's queue from Beads and keeps its calibration log there. Their
+tests must not touch the real Beads database, so they put this script on PATH
+under the name `bd`. It keeps its issues in one JSON file, named by the
+FAKE_BD_STATE environment variable, and answers only the handful of `bd`
+commands those two use, in the shapes the real `bd` gives (checked by hand
+against bd on 2026-12-03 and 2026-12-04).
+
+An issue is ready here when its status is `open`. The real `bd ready` also
+leaves out an issue that another open issue blocks; a test that needs a
+blocked issue gives it the status `blocked`.
 
 A file named `bd-fails` beside the state file makes every call fail, the way
 `bd` does when it cannot open its database. A file named `bd-push-fails`
@@ -28,6 +34,45 @@ def option_values(arguments: list[str], name: str) -> list[str]:
         if argument == name and index + 1 < len(arguments):
             values.append(arguments[index + 1])
     return values
+
+
+def first_option_value(arguments: list[str], names: list[str]) -> str:
+    """The value of an option that has a short and a long name, or "" when it is absent."""
+    for name in names:
+        values = option_values(arguments, name)
+        if values:
+            return values[0]
+    return ""
+
+
+def ready_issues(issues: dict[str, object], arguments: list[str]) -> list[dict[str, object]]:
+    """What `bd ready` lists: open issues, narrowed by assignee and label, most urgent first."""
+    assignee = first_option_value(arguments, ["-a", "--assignee"])
+    only_unassigned = "-u" in arguments or "--unassigned" in arguments
+    wanted_labels = option_values(arguments, "-l") + option_values(arguments, "--label")
+
+    matching: list[dict[str, object]] = []
+    for issue in issues.values():
+        assert isinstance(issue, dict)
+        if issue.get("status") != "open":
+            continue
+        if only_unassigned and issue.get("assignee"):
+            continue
+        if assignee and issue.get("assignee") != assignee:
+            continue
+        labels = issue.get("labels") or []
+        assert isinstance(labels, list)
+        if not all(label in labels for label in wanted_labels):
+            continue
+        matching.append(issue)
+
+    def priority_of(issue: dict[str, object]) -> int:
+        priority = issue.get("priority", 2)
+        assert isinstance(priority, int)
+        return priority
+
+    # sorted() is stable, so issues of one priority keep the order they were made in.
+    return sorted(matching, key=priority_of)
 
 
 def main(arguments: list[str]) -> int:
@@ -65,6 +110,10 @@ def main(arguments: list[str]) -> int:
         comments[issue_id] = []
         print(issue_id)
 
+    elif command == "ready":
+        print(json.dumps(ready_issues(issues, arguments)))
+        return 0
+
     elif command == "update":
         issue = issues[arguments[1]]
         assert isinstance(issue, dict)
@@ -76,9 +125,25 @@ def main(arguments: list[str]) -> int:
             metadata[key] = value
         for key in option_values(arguments, "--unset-metadata"):
             metadata.pop(key, None)
+        assignee = first_option_value(arguments, ["-a", "--assignee"])
+        if assignee:
+            issue["assignee"] = assignee
+        status = first_option_value(arguments, ["-s", "--status"])
+        if status:
+            issue["status"] = status
+        external_reference = first_option_value(arguments, ["--external-ref"])
+        if external_reference:
+            issue["external_ref"] = external_reference
+        labels = issue.setdefault("labels", [])
+        for label in option_values(arguments, "--add-label"):
+            if label not in labels:
+                labels.append(label)
+        for label in option_values(arguments, "--remove-label"):
+            if label in labels:
+                labels.remove(label)
 
     elif command == "comments" and arguments[1] == "add":
-        issue_comments = comments[arguments[2]]
+        issue_comments = comments.setdefault(arguments[2], [])
         assert isinstance(issue_comments, list)
         text = Path(option_values(arguments, "-f")[0]).read_text()
         issue_comments.append({"text": text, "created_at": f"2026-12-03T10:00:{len(issue_comments):02d}Z"})
@@ -88,13 +153,21 @@ def main(arguments: list[str]) -> int:
         return 0
 
     elif command == "list":
-        assignee = option_values(arguments, "--assignee")[0]
-        status = option_values(arguments, "--status")[0]
+        assignee = first_option_value(arguments, ["--assignee"])
+        status = first_option_value(arguments, ["--status"])
+        metadata_key = first_option_value(arguments, ["--has-metadata-key"])
         matching = []
         for issue in issues.values():
             assert isinstance(issue, dict)
-            if issue.get("assignee") == assignee and issue.get("status") == status:
-                matching.append(issue)
+            if assignee and issue.get("assignee") != assignee:
+                continue
+            if status and issue.get("status") != status:
+                continue
+            metadata = issue.get("metadata") or {}
+            assert isinstance(metadata, dict)
+            if metadata_key and metadata_key not in metadata:
+                continue
+            matching.append(issue)
         print(json.dumps(matching))
         return 0
 

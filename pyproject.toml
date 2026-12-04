@@ -99,6 +99,9 @@ select = ["E", "F", "I", "B", "UP", "TID251"]
 "tools/seat_trailer.py" = ["TID251"]
 ".claude/hooks/seat_wake.py" = ["TID251"]
 ".claude/hooks/seat_session_end.py" = ["TID251"]
+# The factory (ADR 0035): repository tooling too. Its one module that
+# starts a program asks an agent for a judgment.
+"tools/factory_agent.py" = ["TID251"]
 
 [tool.mypy]
 strict = true
