@@ -1,6 +1,6 @@
 ---
 name: factory
-description: Run goodall's factory for the owner (ADR 0035) - turn it on or off, say what each seat is doing, and route ready Beads issues to seats. Use when the owner asks to start or stop the factory, asks what the factory or the seats are doing, or asks to route or triage the ready issues.
+description: Run goodall's factory for the owner (ADR 0035) - turn it on or off, say what each seat is doing, route ready Beads issues to seats, ask seats to review a pull request, and show the owner the decisions to calibrate. Use when the owner asks to start or stop the factory, asks what the factory or the seats are doing, asks to route or triage the ready issues, asks for a pull request to be reviewed by the seats, or asks to calibrate the factory or how the shadow period stands.
 ---
 
 # Factory
@@ -85,6 +85,38 @@ Tell the owner, in a few lines: how many issues went to each seat, which
 are now in a seat's queue (`ready-for-agent`), which wait for the owner,
 and any the router could not route. If it warns that Beads could not be
 pushed, run `bd dolt push` and say so.
+
+## Ask the seats to review a pull request
+
+```bash
+python3 tools/factory.py review <pull request's number> --dry-run
+```
+
+says which two seats would review it, or that it always waits for the
+owner, and changes nothing. Without `--dry-run` it files a review request
+at the top of each of those seats' queues. The pull request must be linked
+to its Beads issue, and that issue assigned to a seat.
+
+The merge rule is in its shadow period: each seat posts its verdict on the
+pull request, the third verdict says what the three come to, and nothing
+merges. A seat gives its verdict with `python3 tools/factory.py verdict`;
+that is for the seat's own agent session, not for this skill.
+
+## Calibrate
+
+```bash
+python3 tools/factory.py calibrate
+```
+
+shows the decisions the factory was least sure of, five from every twenty,
+and how the shadow period stands: for each reviewed pull request, what the
+seats would have done beside what the owner did. Show the owner each
+decision in full and ask for agree or disagree on each. Never mark one
+yourself. Then record the owner's answers:
+
+```bash
+python3 tools/factory.py calibrate --agree <numbers> --disagree <numbers>
+```
 
 ## What this skill does not do
 

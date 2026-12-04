@@ -80,6 +80,8 @@ PERMISSION_MODE = "auto"
 READY_FOR_AGENT = "ready-for-agent"
 READY_FOR_HUMAN = "ready-for-human"
 PARKED = "parked"
+# A review request under the merge rule (`tools/factory_review.py`). Its seat opens no pull request.
+REVIEW = "review"
 
 LOOP_TMUX_SESSION = "goodall-factory"
 COMMAND = "python3 tools/factory.py"
@@ -278,14 +280,19 @@ def settle(seat_key: str, in_flight: InFlight, report: PassReport) -> bool:
     left_a_handoff_note = bool(comments_since_it_started) and not comments_since_it_started[-1].startswith(
         seat.MARKER_PREFIX
     )
-    has_a_pull_request = bool(issue.get("external_ref")) or issue.get("status") == "closed"
+    is_a_review = REVIEW in labels_of(issue)
+    # A review is done when its verdict is given, which closes the request. Building is done
+    # when a pull request is linked to the issue.
+    did_what_was_asked = issue.get("status") == "closed" or (not is_a_review and bool(issue.get("external_ref")))
 
     failure = ""
     if ran_out_of_time:
         failure = "it was still running after three hours and was stopped"
     elif not left_a_handoff_note:
         failure = "it ended with no handoff note"
-    elif not has_a_pull_request:
+    elif not did_what_was_asked and is_a_review:
+        failure = "it ended without giving its verdict"
+    elif not did_what_was_asked:
         failure = "it ended with no pull request linked to the issue"
 
     seat.bd_or_problem(
@@ -305,9 +312,8 @@ def settle(seat_key: str, in_flight: InFlight, report: PassReport) -> bool:
     report.changed_beads = True
 
     if not failure:
-        report.lines.append(
-            f"{seat_key}: finished {in_flight.issue_id}. It has a pull request and the seat was handed off."
-        )
+        done = "Its verdict is given" if is_a_review else "It has a pull request"
+        report.lines.append(f"{seat_key}: finished {in_flight.issue_id}. {done} and the seat was handed off.")
         return False
 
     attempts = attempts_so_far(issue)
@@ -374,6 +380,25 @@ def task_for(seat_key: str, issue: dict[str, object], session: str, branch: str,
             "An earlier agent session tried this issue and did not finish. Read the issue's comments and the "
             "seat's latest handoff note before you start, and look for the earlier attempt's branch on origin."
         )
+    handing_off = (
+        "Hand off. Write a handoff note that someone with no memory of this work could continue from. The "
+        "next holder is shown only the latest note, so carry forward whatever in the note you were given "
+        f"still holds. Then run `python3 tools/seat.py handoff {seat_key} --session {session} --note-file "
+        "<file>`."
+    )
+    if REVIEW in labels_of(issue):
+        parts.append(
+            f"1. Take it: `bd update {issue_id} -a {seat_key} -s in_progress`. Read it in full with "
+            f"`bd show {issue_id}`.\n"
+            "2. It is a review request under the merge rule. Do what its description says, and nothing more. "
+            "Open no pull request and change no code.\n"
+            "3. Give your verdict with the command the issue names. That closes the issue.\n"
+            '4. Do not merge anything. Merging a pull request waits for the owner (AGENTS.md, "Git").\n'
+            f"5. {handing_off}"
+        )
+        parts.append("Do not start a second issue. When you have handed off, stop.")
+        return "\n\n".join(parts) + "\n"
+
     parts.append(
         f"1. Take it: `bd update {issue_id} -a {seat_key} -s in_progress`. Read it in full with "
         f"`bd show {issue_id}` and `bd comments {issue_id}`.\n"
@@ -382,11 +407,13 @@ def task_for(seat_key: str, issue: dict[str, object], session: str, branch: str,
         "origin/main.\n"
         "3. Push the branch and open the pull request, as a draft if a gate fails. Link it: "
         f"`bd update {issue_id} --external-ref <the pull request's address>`.\n"
-        '4. Do not merge anything. Merging a pull request waits for the owner (AGENTS.md, "Git").\n'
-        "5. Hand off. Write a handoff note that someone with no memory of this work could continue from. The "
-        "next holder is shown only the latest note, so carry forward whatever in the note you were given "
-        f"still holds. Then run `python3 tools/seat.py handoff {seat_key} --session {session} --note-file "
-        "<file>`."
+        "4. Give your own verdict on the pull request, as its author's seat: does it move the project "
+        "forward, and what assumptions does it rest on, each with your confidence? "
+        "`python3 tools/factory.py verdict --help` gives the shape of the file to write. Then run "
+        f"`python3 tools/factory.py verdict <the pull request's number> --seat {seat_key} --file <file>`. That "
+        "posts it on the pull request and asks two other seats to review it.\n"
+        '5. Do not merge anything. Merging a pull request waits for the owner (AGENTS.md, "Git").\n'
+        f"6. {handing_off}"
     )
     parts.append(
         f"If you cannot finish, say why in a comment on the issue (`bd comments add {issue_id} -f <file>`), "
