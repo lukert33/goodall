@@ -6,6 +6,10 @@ a real agent, or touch GitHub, so a workspace puts a stand-in for each on
 PATH (`fake_bd.py`, `fake_claude.py` and, where a test asks for them, the
 others) and points each at a file inside the test's own temporary folder.
 
+`git` is real. The runner makes a worktree for each agent session, so its
+tests work in a small repository of their own, with a second one beside it
+standing in for GitHub as `origin`.
+
 Each test runs the factory as a separate process, the way the owner does.
 """
 
@@ -41,7 +45,10 @@ class FactoryWorkspace:
         self.answers_file = base_directory / "claude-answers.json"
         self.answers_file.write_text("{}")
         self.calls_file = base_directory / "claude-calls.jsonl"
+        self.tmux_state_file = base_directory / "tmux-state.json"
         self.extra_environment: dict[str, str] = {}
+        # Where the factory is run from. The runner's tests change it to a repository of their own.
+        self.working_directory = base_directory
 
     def install_stand_in(self, command_name: str, stand_in_file: str) -> None:
         installed = self.fake_bin / command_name
@@ -54,6 +61,7 @@ class FactoryWorkspace:
         environment["FAKE_BD_STATE"] = str(self.state_file)
         environment["FAKE_CLAUDE_ANSWERS"] = str(self.answers_file)
         environment["FAKE_CLAUDE_CALLS"] = str(self.calls_file)
+        environment["FAKE_TMUX_STATE"] = str(self.tmux_state_file)
         # A test must behave the same whether or not it is run from inside a seat's own agent session.
         environment.pop("GOODALL_SEAT", None)
         environment.update(self.extra_environment)
@@ -64,7 +72,7 @@ class FactoryWorkspace:
             [str(python), str(FACTORY_COMMAND), *arguments],
             capture_output=True,
             text=True,
-            cwd=self.base_directory,
+            cwd=self.working_directory,
             env=self.environment(),
             timeout=120,
             check=False,
@@ -149,3 +157,101 @@ class FactoryWorkspace:
         for line in self.calls_file.read_text().splitlines():
             calls.append(json.loads(line))
         return calls
+
+    # --- Seats ---------------------------------------------------------------
+
+    def seat_issue(self, seat_key: str) -> dict[str, object]:
+        """The Beads issue that holds a seat's state, made the way `tools/seat.py` makes it."""
+        issue_id = f"goodall-seat-{seat_key}"
+        if issue_id not in self.state()["issues"]:
+            self.add_issue(
+                issue_id, title=f"The {seat_key} seat (not yet named)", status="deferred", issue_type="chore"
+            )
+        return self.issue(issue_id)
+
+    def set_metadata(self, issue_id: str, **values: str) -> None:
+        state = self.state()
+        issue = state["issues"][issue_id]
+        assert isinstance(issue, dict)
+        metadata = issue.setdefault("metadata", {})
+        metadata.update(values)
+        self.state_file.write_text(json.dumps(state))
+
+    def update_issue(self, issue_id: str, **fields: object) -> None:
+        state = self.state()
+        issue = state["issues"][issue_id]
+        assert isinstance(issue, dict)
+        issue.update(fields)
+        self.state_file.write_text(json.dumps(state))
+
+    def hold_seat(self, seat_key: str, session: str) -> None:
+        """Mark a seat as held, the way waking it does."""
+        self.seat_issue(seat_key)
+        self.set_metadata(
+            f"goodall-seat-{seat_key}",
+            held_session=session,
+            held_since="2026-12-04T09:00:00Z",
+            held_worktree="/somewhere",
+        )
+
+    def free_seat(self, seat_key: str) -> None:
+        state = self.state()
+        issue = state["issues"][f"goodall-seat-{seat_key}"]
+        assert isinstance(issue, dict)
+        metadata = issue.get("metadata") or {}
+        for key in ["held_session", "held_since", "held_worktree"]:
+            metadata.pop(key, None)
+        self.state_file.write_text(json.dumps(state))
+
+    def add_seat_comment(self, seat_key: str, text: str) -> None:
+        """Add a comment to a seat's record: a handoff note, or one of the seat command's markers."""
+        self.seat_issue(seat_key)
+        state = self.state()
+        comments = state["comments"].setdefault(f"goodall-seat-{seat_key}", [])
+        assert isinstance(comments, list)
+        comments.append({"text": text, "created_at": f"2026-12-04T10:00:{len(comments):02d}Z"})
+        self.state_file.write_text(json.dumps(state))
+
+    # --- tmux and git --------------------------------------------------------
+
+    def install_tmux(self) -> None:
+        self.install_stand_in("tmux", "fake_tmux.py")
+
+    def tmux_sessions(self) -> dict[str, dict[str, str]]:
+        if not self.tmux_state_file.exists():
+            return {}
+        sessions: dict[str, dict[str, str]] = json.loads(self.tmux_state_file.read_text())["sessions"]
+        return sessions
+
+    def end_tmux_session(self, name: str) -> None:
+        """What happens when the agent in a tmux session finishes: the session is gone."""
+        state = json.loads(self.tmux_state_file.read_text())
+        del state["sessions"][name]
+        self.tmux_state_file.write_text(json.dumps(state))
+
+    def git(self, *arguments: str, folder: Path | None = None) -> str:
+        completed = subprocess.run(
+            ["git", *arguments],
+            capture_output=True,
+            text=True,
+            cwd=folder or self.working_directory,
+            check=True,
+        )
+        return completed.stdout.strip()
+
+    def make_repository(self) -> Path:
+        """Make a repository with one commit on `main` and an `origin` to fetch it from."""
+        origin = self.base_directory / "origin.git"
+        repository = self.base_directory / "repository"
+        self.git("init", "--bare", "--initial-branch", "main", str(origin), folder=self.base_directory)
+        self.git("init", "--initial-branch", "main", str(repository), folder=self.base_directory)
+        self.working_directory = repository
+        self.git("config", "user.name", "A Test")
+        self.git("config", "user.email", "test@example.com")
+        self.git("config", "commit.gpgsign", "false")
+        (repository / "README.md").write_text("A repository for a test.\n")
+        self.git("add", "README.md")
+        self.git("commit", "--no-verify", "-m", "The first commit")
+        self.git("remote", "add", "origin", str(origin))
+        self.git("push", "origin", "main")
+        return repository
