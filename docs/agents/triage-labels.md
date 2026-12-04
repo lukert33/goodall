@@ -19,6 +19,11 @@ use the corresponding label string from this table, applied with
 The two category roles map to Beads issue types, not labels: `bug` is type
 `bug`, and `enhancement` is type `feature`.
 
+One more label belongs to the factory (ADR 0034) and no skill uses it:
+`parked`, on an issue that two agent sessions in a row failed to finish. A
+parked issue also carries `ready-for-human` and has lost `ready-for-agent`,
+and a comment on it says why. The owner removes `parked` after looking.
+
 Beads labels need no setup; a label exists as soon as an issue carries it.
 These labels are separate from Beads' own statuses (`open`, `in_progress`,
 `blocked`, `closed`), which keep their usual meaning. A `wontfix` issue is
