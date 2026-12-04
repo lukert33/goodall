@@ -852,7 +852,7 @@ def show_plan(terminal: Terminal, plan: TeardownPlan, remove: bool) -> None:
         sentence = "Goodall runs these commands, in this order."
         if plan.privileged:
             sentence += (
-                " Each one with sudo is handed the terminal, so macOS asks for your administrator password; "
+                " Each one with sudo is handed the terminal, so macOS asks for the password you sign in to this Mac with; "
                 "goodall never sees it."
             )
         terminal.show_paragraph(sentence)
