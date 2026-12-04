@@ -1,6 +1,6 @@
 """Ask an agent for one judgment, and read its answer as JSON.
 
-Why this exists. The factory (ADR 0034) is a plain script around a few
+Why this exists. The factory (ADR 0035) is a plain script around a few
 judgments only an agent can make: which seat's charter covers an issue, and
 whether a pull request should merge. This module asks one such question and
 hands back the answer, so the scripts that use it hold no detail of how an

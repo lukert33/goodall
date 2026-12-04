@@ -1,6 +1,6 @@
 """The factory's calibration: show the owner the decisions it was least sure of.
 
-Why this exists. The factory (ADR 0034) applies triage labels and gives
+Why this exists. The factory (ADR 0035) applies triage labels and gives
 verdicts on pull requests without the owner. Whether its confidence means
 anything can only be learned by checking: every twenty decisions the owner
 is shown five, chosen from the ones the factory was least sure of, and

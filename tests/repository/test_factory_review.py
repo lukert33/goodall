@@ -1,4 +1,4 @@
-"""Tests for the factory's merge review in its shadow period: `review` and `verdict` (ADR 0034).
+"""Tests for the factory's merge review in its shadow period: `review` and `verdict` (ADR 0035).
 
 Under the merge rule a pull request may merge without the owner when the
 author's seat and two other seats agree. In the shadow period the seats
@@ -397,7 +397,7 @@ def test_a_low_confidence_assumption_sends_the_pull_request_to_the_owner_with_it
 
 
 def test_an_issue_filed_in_this_run_goes_to_the_owner(workspace: FactoryWorkspace) -> None:
-    """Work that makes work is a runaway (ADR 0034): a seat cannot file an issue and have it merged in one run."""
+    """Work that makes work is a runaway (ADR 0035): a seat cannot file an issue and have it merged in one run."""
     workspace.start_a_run(started_at="2026-12-04T09:00:00Z")
     workspace.update_issue("goodall-aaa", created_at="2026-12-04T10:00:00Z")
 

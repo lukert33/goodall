@@ -1,6 +1,6 @@
 """The factory's calibration log: every judgment it made, kept in Beads.
 
-Why this exists. The factory (ADR 0034) applies triage labels and gives
+Why this exists. The factory (ADR 0035) applies triage labels and gives
 verdicts on pull requests without the owner. The owner can only trust that
 by checking a sample, so every such decision is written down in one place,
 with how sure the factory was.
@@ -51,7 +51,7 @@ def make_sure_the_log_exists() -> None:
         # Anything but "no such issue" is Beads itself failing.
         seat.bd_or_problem(["show", LOG_ISSUE_ID, "--json"])
     description = (
-        "The factory's calibration log (ADR 0034). Each comment is one decision the factory made without the "
+        "The factory's calibration log (ADR 0035). Each comment is one decision the factory made without the "
         "owner: a triage label the router applied, or a verdict a seat gave on a pull request, with how sure "
         "it was. The owner's agree and disagree marks are comments here too. It is never closed."
     )

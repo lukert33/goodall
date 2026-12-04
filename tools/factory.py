@@ -2,7 +2,7 @@
 """The factory command: what the owner starts and stops to keep the seats working.
 
 Why this exists. Goodall is built from seats (ADR 0032), and a seat works
-only while an agent session holds it. The factory (ADR 0034) finds ready
+only while an agent session holds it. The factory (ADR 0035) finds ready
 work for a free seat without the owner having to ask: a router gives each
 ready issue to a seat, a runner starts a free seat on its queue, and a
 merge rule lets agreeing seats merge a pull request. This command is the

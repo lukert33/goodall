@@ -1,4 +1,4 @@
-"""Tests for the factory's router: `python3 tools/factory.py route` (ADR 0034).
+"""Tests for the factory's router: `python3 tools/factory.py route` (ADR 0035).
 
 The router gives each ready issue with no assignee to the seat whose charter
 covers it, applies a triage label, and writes the decision to the
@@ -221,7 +221,7 @@ def test_route_carries_on_when_the_agent_fails_on_one_issue(workspace: FactoryWo
 
 
 def test_route_stops_asking_about_an_issue_it_failed_to_route_twice(workspace: FactoryWorkspace) -> None:
-    """A failure retried over and over is a runaway (ADR 0034)."""
+    """A failure retried over and over is a runaway (ADR 0035)."""
     workspace.add_issue("goodall-aaa")
 
     workspace.factory("route")

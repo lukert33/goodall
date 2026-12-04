@@ -1,4 +1,4 @@
-"""Tests for the factory's calibration: `python3 tools/factory.py calibrate` (ADR 0034).
+"""Tests for the factory's calibration: `python3 tools/factory.py calibrate` (ADR 0035).
 
 The factory applies triage labels and gives verdicts without the owner, and
 writes each decision to one log. Every twenty decisions the owner is shown

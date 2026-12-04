@@ -1,6 +1,6 @@
 """The factory's merge review, in its shadow period: ask two seats, take verdicts, say what they come to.
 
-Why this exists. Under the merge rule (ADR 0034) a pull request may merge
+Why this exists. Under the merge rule (ADR 0035) a pull request may merge
 without the owner when the author's seat and two other seats agree, with
 high confidence, that it moves the project forward while resting only on
 assumptions they have high confidence are true. Before that rule is
@@ -97,12 +97,12 @@ PULL_REQUEST_METADATA_KEY = "factory_review_pull_request"
 ROLE_METADATA_KEY = "factory_review_role"
 
 SHADOW_SENTENCE = (
-    "The merge rule is in its shadow period (ADR 0034), so nothing merges on this. The owner merges as before."
+    "The merge rule is in its shadow period (ADR 0035), so nothing merges on this. The owner merges as before."
 )
 
 
 VERDICT_HELP = (
-    "Give your seat's verdict on a pull request, under the merge rule (ADR 0034). The file is JSON in this "
+    "Give your seat's verdict on a pull request, under the merge rule (ADR 0035). The file is JSON in this "
     'shape: {"verdict": "yes" or "no", "confidence": <a number from 0 to 1: how sure you are that the change '
     'moves the project forward>, "reason": "<two or three sentences>", "assumptions": [{"assumption": '
     '"<something the change rests on>", "confidence": <0 to 1>}]}. Name every assumption the change rests '
@@ -290,7 +290,7 @@ def review_request_text(pull_request: PullRequest, issue_id: str, seat_key: str,
     """What a reviewing seat is told. This is the description of its review request."""
     parts: list[str] = []
     parts.append(
-        f"Review the pull request {pull_request.url} for the merge rule (ADR 0034). It answers the issue "
+        f"Review the pull request {pull_request.url} for the merge rule (ADR 0035). It answers the issue "
         f"{issue_id}. The rule is in its shadow period: your verdict is recorded and nothing merges on it."
     )
     if role == CHALLENGER:
@@ -611,7 +611,7 @@ def reasons_it_goes_to_the_owner(
     if pull_request.is_draft:
         reasons.append("The pull request is a draft.")
 
-    # An issue filed by a seat is never merged in the run it was filed in (ADR 0034). Both times
+    # An issue filed by a seat is never merged in the run it was filed in (ADR 0035). Both times
     # are UTC in one format, so comparing the text compares the times.
     run_started_at = factory_runner.run_started_at()
     if run_started_at and str(issue.get("created_at") or "") >= run_started_at:
@@ -644,14 +644,14 @@ def settle_outcome(pull_request: PullRequest, issue: dict[str, object], verdicts
     if reasons:
         outcome = TO_OWNER
         comment = (
-            "**All three verdicts are in.** Under the merge rule (ADR 0034) this pull request goes to the "
+            "**All three verdicts are in.** Under the merge rule (ADR 0035) this pull request goes to the "
             "owner, because:\n\n" + "\n".join(f"- {reason}" for reason in reasons) + f"\n\n{SHADOW_SENTENCE}\n"
         )
         told = f"All three verdicts are in: under the merge rule {pull_request.url} goes to the owner."
     else:
         outcome = WOULD_MERGE
         comment = (
-            "**All three verdicts are in.** Under the merge rule (ADR 0034) this pull request would merge "
+            "**All three verdicts are in.** Under the merge rule (ADR 0035) this pull request would merge "
             "without the owner: three seats said yes, and every assumption they named is held with high "
             f"confidence.\n\n{SHADOW_SENTENCE}\n"
         )
