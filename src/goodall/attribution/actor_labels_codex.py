@@ -1,0 +1,142 @@
+"""Actor labels for the Codex family's rollout files: who produced each response item.
+
+Who calls it: goodall.attribution.timeline_codex, for each `response_item`
+record of a rollout file. goodall.attribution.actor_labels does the same for
+Claude Code transcripts; Codex's records are different enough (no human
+action rules read them yet, and they say little about who typed) that its
+rules have a version of their own, CODEX_ACTOR_LABEL_RULES_VERSION. The
+rules are written out in docs/attribution/actor-label-rules.md, under "The
+Codex family"; change both together and raise the version (ADR 0004).
+
+Decisions a reader would otherwise reverse-engineer:
+
+- Only `response_item` records are labeled. Each turn is in the file twice,
+  as `response_item` (what went to the model) and as `event_msg` with
+  `item_completed` (what the application showed), so entries come from the
+  first only.
+- Whether the person typed a prompt is known only for a thread whose
+  `session_meta` names an interactive `originator` (INTERACTIVE_ORIGINATORS)
+  and a `thread_source` other than `subagent`. `codex exec` prompts come from
+  a script or a person, and a subagent's prompt comes from another agent;
+  both are left without an actor, as Claude's SDK prompts are. An
+  `originator` goodall has not met is left without one too, which is the
+  safe error: a `human` label is never given on a guess.
+- A user message made only of text the application injects (INJECTED_TEXT_STARTS)
+  is the harness. The field `metadata.client_authored` is not used: it was
+  false on every record seen, typed prompts included.
+- Text is read to decide, and none of it is kept or returned.
+"""
+
+from dataclasses import dataclass
+from typing import Any
+
+CODEX_ACTOR_LABEL_RULES_VERSION = "1"
+
+# `session_meta.originator` values whose user messages a person types.
+# `codex-tui` was seen in an earlier hand test. The ChatGPT app's own value
+# has not been seen, so its prompts get no actor.
+INTERACTIVE_ORIGINATORS = ("codex-tui",)
+
+# `session_meta.thread_source` of a thread another agent started.
+SUBAGENT_THREAD_SOURCE = "subagent"
+
+# How the text Codex injects into a user message begins (seen 2026-12-03).
+INJECTED_TEXT_STARTS = ("# AGENTS.md instructions", "<environment_context>")
+
+
+@dataclass(frozen=True)
+class CodexRule:
+    """One rule: its name, what it says, and the actor label it gives (None when it leaves the actor undecided)."""
+
+    name: str
+    description: str
+    label: str | None
+
+
+CODEX_ACTOR_LABEL_RULES: tuple[CodexRule, ...] = (
+    CodexRule(
+        "codex_developer_message",
+        "A message or tool list with the role `developer` is the application's own instructions.",
+        "harness",
+    ),
+    CodexRule(
+        "codex_injected_context",
+        "A user message made only of text the application injects (AGENTS.md text, the environment).",
+        "harness",
+    ),
+    CodexRule(
+        "codex_typed_prompt",
+        "A user message in a thread whose originator is interactive and that no agent started.",
+        "human",
+    ),
+    CodexRule(
+        "codex_scripted_prompt",
+        "A user message in any other thread: a script, another agent or an application goodall has not met.",
+        None,
+    ),
+    CodexRule("codex_model_output", "The model's words, reasoning and tool calls.", "ai"),
+    CodexRule("codex_tool_output", "What a tool returned to the model, written by the application.", "harness"),
+    CodexRule("codex_unfamiliar_item", "A response item of a type no rule knows.", None),
+)
+CODEX_LABEL_RULE_NAMES = tuple(rule.name for rule in CODEX_ACTOR_LABEL_RULES)
+RULES_BY_NAME = {rule.name: rule for rule in CODEX_ACTOR_LABEL_RULES}
+
+
+@dataclass(frozen=True)
+class ThreadOrigin:
+    """What `session_meta` says about how a thread was started; both None when it was not read."""
+
+    originator: str | None = None
+    thread_source: str | None = None
+
+    def prompts_are_typed(self) -> bool:
+        """Whether a user message here is known to be typed by a person."""
+        return self.originator in INTERACTIVE_ORIGINATORS and self.thread_source != SUBAGENT_THREAD_SOURCE
+
+
+@dataclass(frozen=True)
+class CodexLabel:
+    """The rule that decided an item, and its actor label (None when the rule leaves it undecided)."""
+
+    rule_name: str
+    actor_label: str | None
+
+
+def label_response_item(payload: dict[str, Any], origin: ThreadOrigin) -> CodexLabel:
+    """The label for one `response_item` record's payload, by the rules above."""
+    item_type = payload.get("type")
+    if item_type == "additional_tools" or payload.get("role") == "developer":
+        return labeled("codex_developer_message")
+    if item_type == "message" and payload.get("role") == "user":
+        if is_only_injected_text(payload.get("content")):
+            return labeled("codex_injected_context")
+        if origin.prompts_are_typed():
+            return labeled("codex_typed_prompt")
+        return labeled("codex_scripted_prompt")
+    if item_type == "message" and payload.get("role") == "assistant":
+        return labeled("codex_model_output")
+    if item_type in ("reasoning", "custom_tool_call"):
+        return labeled("codex_model_output")
+    if item_type == "custom_tool_call_output":
+        return labeled("codex_tool_output")
+    return labeled("codex_unfamiliar_item")
+
+
+def labeled(rule_name: str) -> CodexLabel:
+    """The label a named rule gives."""
+    return CodexLabel(rule_name, RULES_BY_NAME[rule_name].label)
+
+
+def is_only_injected_text(content: object) -> bool:
+    """Whether every text in a message's content begins as injected text does, and there is at least one."""
+    if not isinstance(content, list):
+        return False
+    found_text = False
+    for item in content:
+        text = item.get("text") if isinstance(item, dict) else None
+        if not isinstance(text, str):
+            continue
+        found_text = True
+        if not text.startswith(INJECTED_TEXT_STARTS):
+            return False
+    return found_text

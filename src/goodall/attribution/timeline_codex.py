@@ -1,0 +1,236 @@
+"""Timeline entries from the Codex family's rollout files, as copied into the log directory.
+
+Reads `<log directory>/codex/`, the copies goodall.capture.codex_family
+makes: `sessions/<yyyy>/<mm>/<dd>/` and the flat `archived_sessions/`.
+Nothing in `superseded-codex/` is read, so earlier copies never count twice.
+
+Who calls it: goodall.attribution.timeline, when it builds the timeline. The
+rules below are numbered in docs/attribution/timeline.md; change both
+together and raise TIMELINE_RULES_VERSION (goodall.attribution.timeline_entries).
+Who an entry is by is decided by goodall.attribution.actor_labels_codex.
+
+How a rollout record becomes entries:
+
+1. A line with no time (its top-level `timestamp`) or that is not JSON is in
+   no entry, and is counted.
+2. Only `response_item` records give entries. The same turn is also in the
+   file as `event_msg` records (`item_completed`), which the application
+   showed; reading both would count every turn twice. Every other record
+   type (`session_meta`, `turn_context`, `token_usage_record`,
+   `world_state`, `event_msg`) is in no entry, and is not counted: they are
+   bookkeeping. `session_meta` is read for how the thread was started.
+3. A `response_item` gives, by its `payload.type`: a user message, one entry
+   (the person's `typed_prompt`, a `sdk_prompt` whose actor is undecided, or
+   an `entry` for injected context); an assistant message, one
+   `message_text` for each `output_text` item; `reasoning`, one `thinking`;
+   `custom_tool_call`, one `tool_call`; `custom_tool_call_output`, one
+   `tool_result`; a developer message or `additional_tools`, one `entry`; any
+   other type, one `unfamiliar_entry` with no actor.
+4. An entry made from one item of a message's `content` list holds its
+   place in the list, counting from 0, in `content_block`. Its position is
+   the line's number, counting from 1.
+5. A tool result is given the tool its call named, found by `call_id`. Its
+   outcome is left empty: the result's own record does not say whether the
+   command failed.
+6. A thread copied before and after it was archived has the same file in
+   `sessions/` and in `archived_sessions/`. Only the archived one is read.
+7. A compressed file (`.jsonl.zst`) is not read, because Python before 3.14
+   cannot, and one problem says how many were passed over (goodall-fs9.44).
+
+What is read and what is kept: the time, the type of each record and
+item, the roles, a tool's name (kept only when goodall lists it), and for a
+user message whether its text begins as injected text does. No text of a
+prompt, a reply or a tool's input or output is kept, or shown in a problem.
+"""
+
+import json
+from datetime import datetime
+from pathlib import Path, PurePosixPath
+from typing import Any
+
+from goodall.attribution.actor_labels_codex import ThreadOrigin, label_response_item
+from goodall.attribution.human_activity import category_of
+from goodall.attribution.timeline_entries import (
+    IN_LOG_DIRECTORY,
+    KIND_ENTRY,
+    KIND_MESSAGE_TEXT,
+    KIND_THINKING,
+    KIND_TOOL_CALL,
+    KIND_TOOL_RESULT,
+    KIND_UNFAMILIAR_ENTRY,
+    SOURCE_CODEX,
+    RawRecordPointer,
+    SourceEntries,
+    TimelineEntry,
+    listed_originator,
+    listed_tool,
+)
+from goodall.capture import codex_family
+from goodall.capture.source_applications import zoned_time
+from goodall.capture.verbatim_copies import describe_error
+
+# The kinds of a user message, as for Claude's prompts: a person's, or one
+# whose sender is undecided.
+KIND_TYPED_PROMPT = "typed_prompt"
+KIND_SCRIPTED_PROMPT = "sdk_prompt"
+
+
+def entries_from_rollouts(log_directory: Path) -> SourceEntries:
+    """Every entry from every Codex rollout file copied into the log directory, in no particular order.
+
+    Never raises for anything on the disk: a file that cannot be read
+    becomes a problem naming the file's place, and the rest are still read.
+    """
+    gathered = SourceEntries()
+    copies_folder = log_directory / codex_family.COPIES_FOLDER_NAME
+    try:
+        rollouts_by_thread, notes = codex_family.list_rollouts(copies_folder)
+    except OSError as error:
+        gathered.problems.append(f"The copied Codex rollout files in the log directory: {describe_error(error)}.")
+        return gathered
+    for note in notes:
+        gathered.problems.append(f"The copied Codex rollout files, {note}.")
+    compressed_count = 0
+    for relative_paths in rollouts_by_thread.values():
+        for relative_path in files_to_read(relative_paths):
+            if relative_path.name.endswith(codex_family.COMPRESSED_SUFFIX):
+                compressed_count += 1
+                continue
+            copied_path = Path(codex_family.COPIES_FOLDER_NAME) / relative_path
+            try:
+                gathered.add(entries_from_rollout(log_directory, copied_path))
+            except OSError as error:
+                gathered.problems.append(f"A copied Codex rollout file: {describe_error(error)}.")
+    if compressed_count > 0:
+        gathered.problems.append(
+            f"{compressed_count} compressed Codex rollout file(s) in the log directory are not in the timeline: "
+            "goodall cannot read them with this Python (goodall-fs9.44)."
+        )
+    return gathered
+
+
+def files_to_read(relative_paths: list[Path]) -> list[Path]:
+    """One thread's rollout files, with a file that is also in `archived_sessions/` taken only from there (rule 6)."""
+    archived_names = set()
+    for path in relative_paths:
+        if path.parts[0] == "archived_sessions":
+            archived_names.add(path.name)
+    kept = []
+    for path in relative_paths:
+        if path.parts[0] == "sessions" and path.name in archived_names:
+            continue
+        kept.append(path)
+    return kept
+
+
+def entries_from_rollout(log_directory: Path, copied_path: Path) -> SourceEntries:
+    """The entries from one copied rollout file. Raises OSError when it cannot be read."""
+    raw_record = RawRecordPointer(IN_LOG_DIRECTORY, PurePosixPath(copied_path.as_posix()))
+    gathered = SourceEntries()
+    origin = ThreadOrigin()
+    source_application: str | None = None
+    # The name of each tool the model called, by the id its output names.
+    tool_names_by_call_id: dict[str, str] = {}
+    with (log_directory / copied_path).open(encoding="utf-8", errors="replace") as lines:
+        for line_number, line in enumerate(lines, start=1):
+            if line.strip() == "":
+                continue
+            try:
+                record = json.loads(line)
+            except (ValueError, RecursionError):
+                gathered.without_a_time += 1
+                continue
+            started_at = zoned_time(record, "timestamp")
+            if started_at is None:
+                gathered.without_a_time += 1
+                continue
+            payload = record.get("payload")
+            if not isinstance(payload, dict):
+                payload = {}
+            if record.get("type") == "session_meta":
+                origin = ThreadOrigin(
+                    string_or_none(payload.get("originator")), string_or_none(payload.get("thread_source"))
+                )
+                source_application = listed_originator(payload.get("originator"))
+            elif record.get("type") == "response_item":
+                gathered.entries.extend(
+                    entries_from_item(
+                        payload, started_at, origin, source_application, tool_names_by_call_id, raw_record, line_number
+                    )
+                )
+    return gathered
+
+
+def string_or_none(value: object) -> str | None:
+    """The value when it is a string; otherwise None."""
+    if isinstance(value, str):
+        return value
+    return None
+
+
+def entries_from_item(
+    payload: dict[str, Any],
+    started_at: datetime,
+    origin: ThreadOrigin,
+    source_application: str | None,
+    tool_names_by_call_id: dict[str, str],
+    raw_record: RawRecordPointer,
+    line_number: int,
+) -> list[TimelineEntry]:
+    """The entries one `response_item` gives, by rule 3 in the module docstring."""
+    label = label_response_item(payload, origin)
+    item_type = payload.get("type")
+
+    def entry(
+        kind: str,
+        content_block: int | None = None,
+        tool: str | None = None,
+        category: str | None = None,
+        actor: str | None = None,
+    ) -> TimelineEntry:
+        """One entry for this line: everything but its kind and what the kind adds is the same for each."""
+        return TimelineEntry(
+            started_at=started_at,
+            duration_seconds=None,
+            source=SOURCE_CODEX,
+            kind=kind,
+            actor=actor,
+            raw_record=raw_record,
+            position=line_number,
+            content_block=content_block,
+            source_application=source_application,
+            label_rule=label.rule_name,
+            tool=tool,
+            category=category,
+        )
+
+    actor = label.actor_label
+    if item_type == "message" and payload.get("role") == "assistant":
+        entries = []
+        content = payload.get("content")
+        if isinstance(content, list):
+            for place, item in enumerate(content):
+                if isinstance(item, dict) and item.get("type") == "output_text":
+                    entries.append(entry(KIND_MESSAGE_TEXT, content_block=place, actor=actor))
+        return entries or [entry(KIND_ENTRY, actor=actor)]
+    if item_type == "message" and payload.get("role") == "user":
+        if label.rule_name == "codex_typed_prompt":
+            return [entry(KIND_TYPED_PROMPT, category=category_of(KIND_TYPED_PROMPT), actor=actor)]
+        if label.rule_name == "codex_scripted_prompt":
+            return [entry(KIND_SCRIPTED_PROMPT, category=category_of(KIND_SCRIPTED_PROMPT), actor=actor)]
+        return [entry(KIND_ENTRY, actor=actor)]
+    if item_type == "reasoning":
+        return [entry(KIND_THINKING, actor=actor)]
+    if item_type == "custom_tool_call":
+        tool_name = payload.get("name")
+        call_id = payload.get("call_id")
+        if isinstance(tool_name, str) and isinstance(call_id, str):
+            tool_names_by_call_id[call_id] = tool_name
+        return [entry(KIND_TOOL_CALL, tool=listed_tool(tool_name if isinstance(tool_name, str) else ""), actor=actor)]
+    if item_type == "custom_tool_call_output":
+        call_id = payload.get("call_id")
+        tool_name = tool_names_by_call_id.get(call_id) if isinstance(call_id, str) else None
+        return [entry(KIND_TOOL_RESULT, tool=listed_tool(tool_name), actor=actor)]
+    if label.rule_name == "codex_unfamiliar_item":
+        return [entry(KIND_UNFAMILIAR_ENTRY, actor=actor)]
+    return [entry(KIND_ENTRY, actor=actor)]

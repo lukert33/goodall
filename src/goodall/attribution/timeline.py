@@ -76,9 +76,10 @@ from pathlib import Path, PurePosixPath
 from urllib.parse import quote
 
 import goodall
-from goodall.attribution import timeline_activitywatch, timeline_claude, timeline_records
+from goodall.attribution import timeline_activitywatch, timeline_claude, timeline_codex, timeline_records
 from goodall.attribution.activitywatch import RULES_VERSION as ACTIVITYWATCH_RULES_VERSION
 from goodall.attribution.actor_labels import ACTOR_LABEL_RULES_VERSION
+from goodall.attribution.actor_labels_codex import CODEX_ACTOR_LABEL_RULES_VERSION
 from goodall.attribution.human_actions import RULES_VERSION as HUMAN_ACTION_RULES_VERSION
 from goodall.attribution.timeline_entries import (
     SOURCES,
@@ -155,6 +156,7 @@ VERSIONS = {
     "schema_version": SCHEMA_VERSION,
     "timeline_rules_version": TIMELINE_RULES_VERSION,
     "actor_label_rules_version": ACTOR_LABEL_RULES_VERSION,
+    "codex_actor_label_rules_version": CODEX_ACTOR_LABEL_RULES_VERSION,
     "human_action_rules_version": HUMAN_ACTION_RULES_VERSION,
     "activitywatch_rules_version": ACTIVITYWATCH_RULES_VERSION,
 }
@@ -265,6 +267,7 @@ def gather_and_write(result: BuildResult, log_directory: Path, record_repo: Path
     """
     gathered = SourceEntries()
     gathered.add(timeline_claude.entries_from_transcripts(log_directory))
+    gathered.add(timeline_codex.entries_from_rollouts(log_directory))
     gathered.add(timeline_activitywatch.entries_from_activitywatch_copies(log_directory))
     gathered.add(timeline_records.entries_from_records(record_repo))
     result.problems.extend(gathered.problems)

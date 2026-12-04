@@ -16,9 +16,8 @@ page says what that is, one family at a time.
 
 Copying is one half. For an app family's agent sessions to be in the
 timeline too, a module turns its copies into entries
-(`docs/attribution/timeline.md`). The Claude family has one. The Antigravity
-family (`goodall-fs9.36`) and the Codex family (`goodall-fs9.41`) do not
-yet: their agent sessions are copied but are not in the timeline.
+(`docs/attribution/timeline.md`). The Claude family and the Codex family have one. The Antigravity
+family (`goodall-fs9.36`) does not yet: its agent sessions are copied but are not in the timeline.
 
 ## The Claude family
 
