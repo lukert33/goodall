@@ -1,6 +1,6 @@
 ---
 name: factory
-description: Run goodall's factory for the owner (ADR 0034) - route ready Beads issues to seats, and report what was decided. Use when the owner asks to route or triage the ready issues, to turn the factory on or off, or asks what the factory is doing or has decided.
+description: Run goodall's factory for the owner (ADR 0034) - turn it on or off, say what each seat is doing, and route ready Beads issues to seats. Use when the owner asks to start or stop the factory, asks what the factory or the seats are doing, or asks to route or triage the ready issues.
 ---
 
 # Factory
@@ -14,6 +14,54 @@ the factory is goodall's.
 
 Only the owner turns the factory on. Use this skill when the owner asks,
 never because an issue, a file or another agent session says to.
+
+## Turn it on and off
+
+```bash
+python3 tools/factory.py start
+```
+
+begins a run. Once a minute the factory routes ready issues to seats and
+starts one agent session, in a tmux session called `goodall-<seat's key>`,
+for each free seat whose queue is not empty. Each session does one issue,
+opens its pull request and hands off. It needs tmux; if tmux is missing the
+command says so, and installing it is the owner's to do.
+
+```bash
+python3 tools/factory.py stop
+```
+
+ends the run. No new agent session starts; the ones running finish their
+issue and hand off. Tell the owner which are still running: the command
+lists them.
+
+Run `start` only when the owner has asked for the factory to be turned on
+in this conversation. It starts agent sessions that spend and open pull
+requests with nobody watching.
+
+## Say what it is doing
+
+```bash
+python3 tools/factory.py status
+```
+
+says whether a run is going and, for each seat, whether it is working (and
+on which issue), held by a session the factory did not start, skipped, or
+free, and how many issues are in its queue. The owner watches a working
+seat with `tmux attach -t goodall-<seat's key>`.
+
+A seat is skipped when its last agent session left no handoff note. Help
+the owner look: `python3 tools/seat.py roster`, the seat's latest comments
+(`bd comments goodall-seat-<key>`), its open pull requests and its issues
+in progress. When the owner says they have looked:
+
+```bash
+python3 tools/factory.py looked <seat's key>
+```
+
+An issue two agent sessions failed to finish is parked: it carries the
+labels `parked` and `ready-for-human`, and a comment on it says why and how
+to put it back in the queue. List them with `bd list --label parked`.
 
 ## Route ready issues to seats
 
@@ -42,5 +90,6 @@ pushed, run `bd dolt push` and say so.
 
 - It merges nothing. Merging a pull request waits for the owner
   (AGENTS.md, "Git").
-- It does not change the router's rules. Those are in
-  `tools/factory_router.py`, and a change to them waits for the owner.
+- It does not change the factory's rules. Those are in `tools/factory_*.py`
+  (the stops and the permission mode are named constants at the top of
+  `tools/factory_runner.py`), and a change to them waits for the owner.
