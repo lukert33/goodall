@@ -30,9 +30,10 @@ from typing import Any
 import pytest
 
 from goodall.capture import work_blocks
+from goodall.capture.in_process_telemetry_receiver import InProcessTelemetryReceiver
 from goodall.command_line import cli
 from goodall.core import exit_codes
-from goodall.core.fake_runner import FakeBackgroundPrograms, FakeRunner, InProcessTelemetryReceiver
+from goodall.core.fake_runner import FakeBackgroundPrograms, FakeRunner
 from goodall.core.terminal import Terminal
 
 EVAL_CONFIG_TEXT = """\

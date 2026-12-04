@@ -63,7 +63,6 @@ import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
-from goodall.capture.records import UNKNOWN_WORKSTREAM
 from goodall.core.local_settings import (
     ACTIVITYWATCH_EXAMPLE_LINES,
     ACTIVITYWATCH_INFO_PATH,
@@ -72,8 +71,16 @@ from goodall.core.local_settings import (
     is_whole_number,
 )
 from goodall.core.quoting import can_show_name, toml_error_as_shown
+from goodall.core.secret_references import looks_like_a_secret_reference
 from goodall.core.terminal import Failure
-from goodall.setup.secrets_manager import looks_like_a_secret_reference
+
+# The workstream recorded when goodall cannot tell which workstream a work
+# block was for: its marker was damaged and named none it could use. Never a
+# real workstream (the eval config reader refuses it as a name), and allowed
+# only on a work block that ended `abnormal`, since only that path writes it.
+# A person says which workstream it was with `goodall fixblock`, which
+# writes a work block fix beside the record (see `effective_workstreams`).
+UNKNOWN_WORKSTREAM = "unknown"
 
 # The name of the eval config file at the top of the record repo.
 EVAL_CONFIG_FILE_NAME = "eval.toml"

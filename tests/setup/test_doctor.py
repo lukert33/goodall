@@ -25,12 +25,12 @@ from pathlib import Path
 import pytest
 
 from goodall.capture import telemetry_capture, work_blocks
+from goodall.capture.in_process_telemetry_receiver import InProcessTelemetryReceiver
 from goodall.command_line import cli
 from goodall.core import exit_codes
 from goodall.core.fake_runner import (
     FakeBackgroundPrograms,
     FakeRunner,
-    InProcessTelemetryReceiver,
     PretendProgram,
     ScriptedAnswer,
     SimulatedProgram,

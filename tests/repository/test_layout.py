@@ -47,13 +47,6 @@ CAPTURE_AND_CORE_IMPORTS_OF_WHAT_IS_COMPUTED = {
     ("capture/work_block_deletion", "export/scout_export"),
 }
 
-# Removing these is goodall-2yh, for the foundations seat.
-CORE_IMPORTS_OF_OTHER_DIRECTORIES = {
-    ("core/eval_config", "setup/secrets_manager"),
-    ("core/eval_config", "capture/records"),
-    ("core/fake_runner", "capture/telemetry_receiver"),
-}
-
 
 def modules_in(directory: str) -> list[Path]:
     """Every Python file below one of the eight directories, at any depth."""
@@ -162,4 +155,4 @@ def test_export_does_not_import_analysis() -> None:
 def test_core_imports_no_other_directory() -> None:
     other_directories = [directory for directory in DIRECTORIES if directory != "core"]
 
-    assert imports_across(["core"], other_directories) == CORE_IMPORTS_OF_OTHER_DIRECTORIES
+    assert imports_across(["core"], other_directories) == set()

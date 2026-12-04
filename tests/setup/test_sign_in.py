@@ -27,9 +27,10 @@ from pathlib import Path
 import pytest
 
 from activitywatch_simulation import DEVICE_ID, SimulatedActivityWatch
+from goodall.capture.in_process_telemetry_receiver import InProcessTelemetryReceiver
 from goodall.command_line import cli
 from goodall.core import exit_codes
-from goodall.core.fake_runner import FakeBackgroundPrograms, FakeRunner, InProcessTelemetryReceiver, ScriptedAnswer
+from goodall.core.fake_runner import FakeBackgroundPrograms, FakeRunner, ScriptedAnswer
 from goodall.core.local_settings import LocalSettings, read_local_settings
 from goodall.core.runner import Command, CommandOutcome
 from goodall.core.terminal import Terminal
