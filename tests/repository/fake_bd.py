@@ -16,7 +16,10 @@ blocked issue gives it the status `blocked`.
 
 A file named `bd-fails` beside the state file makes every call fail, the way
 `bd` does when it cannot open its database. A file named `bd-push-fails`
-makes only `bd dolt push` fail, the way it does with no network.
+makes only `bd dolt push` fail, the way it does with no network. A file named
+`bd-show-fails-once` makes the next `bd show` fail with "not found" even though the issue
+exists, then removes itself: the transient failure seen on 2026-12-04 (goodall-yjt.14).
+`bd create` with an `--id` that exists fails the way the real one does.
 """
 
 from __future__ import annotations
@@ -89,6 +92,11 @@ def main(arguments: list[str]) -> int:
     command = arguments[0]
 
     if command == "show":
+        fail_once = state_path.parent / "bd-show-fails-once"
+        if fail_once.exists():
+            fail_once.unlink()
+            print(f"Issue {arguments[1]} not found", file=sys.stderr)
+            return 1
         issue = issues.get(arguments[1])
         if issue is None:
             print(f"Issue {arguments[1]} not found", file=sys.stderr)
@@ -100,6 +108,9 @@ def main(arguments: list[str]) -> int:
     if command == "create":
         # With no --id, bd makes one up. Here it is the next number, so a test can tell the order.
         issue_id = first_option_value(arguments, ["--id"]) or f"goodall-made-{len(issues) + 1}"
+        if issue_id in issues:
+            print(f"Error: issue {issue_id} already exists", file=sys.stderr)
+            return 1
         description = first_option_value(arguments, ["-d"])
         body_file = first_option_value(arguments, ["--body-file"])
         if body_file:
