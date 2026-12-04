@@ -10,8 +10,8 @@ This module holds the words the two sides share and nothing else:
 
 - the baseline (goodall.capture.agent_session_copies) decides when to copy, applies
   the rule below, reports problems, and tries again later;
-- each app family (goodall.capture.claude_family, goodall.capture.antigravity_family) knows where its
-  application keeps agent sessions, how to read a record's time, and where
+- each app family (goodall.capture.claude_family, goodall.capture.antigravity_family,
+  goodall.capture.codex_family) knows where its application keeps agent sessions, how to read a record's time, and where
   its copies go, in the application's own layout.
 
 To add an app family: write a module that builds one AppFamily, as
@@ -26,7 +26,7 @@ another keeps a database and a transcript for each conversation. An
 AgentSession only names the session and the folder it is kept in; the
 family's own functions know the rest.
 
-Both families keep their records as JSON lines, each carrying its time
+Every family so far keeps its records as JSON lines, each carrying its time
 under a key of its own, so reading a file of them for a time inside the
 work block is here (file_has_record_inside), with the key passed in.
 
@@ -51,11 +51,16 @@ class AgentSession:
 
     `id` is the application's own id for it. `folder` is the folder the
     application keeps it in; what that folder is, and which files in it
-    belong to this session, is for the app family to say.
+    belong to this session, is for the app family to say. `is_copy` is True
+    when `folder` is goodall's copy in the log directory, not the
+    application's own folder: an app family's find_copied_agent_sessions
+    sets it. A family reads a copy as it reads the original, and needs to
+    know which it has only where the two differ (goodall.capture.codex_family).
     """
 
     id: str
     folder: Path
+    is_copy: bool = False
 
 
 @dataclass(frozen=True)
@@ -90,8 +95,8 @@ class AppFamily:
 
     - `find_copied_agent_sessions(log_directory)` returns the agent sessions
       whose copies are in the log directory, each with its `folder` in the
-      copies, laid out as the application's own, so `has_record_inside`
-      reads a copy exactly as it reads the original.
+      copies, laid out as the application's own, and `is_copy` set, so
+      `has_record_inside` reads a copy as it reads the original.
     - `copied_places(log_directory, agent_session_id)` lists every file and
       folder in the log directory that holds a copy of that one agent
       session and of nothing else, earlier copies kept aside included.
@@ -160,11 +165,13 @@ def time_under_key(line: bytes, key: str) -> datetime | None:
     """The time one line of records carries under `key`, as ISO 8601 with a zone; None when it carries none.
 
     None, too, for a line that is not a JSON object, or whose value is not
-    a time with a zone: goodall guesses no zone for a record.
+    a time with a zone: goodall guesses no zone for a record. A line nested
+    so deep that Python gives up reading it (RecursionError) is not a
+    record either; left uncaught, one such line would stop every copy.
     """
     try:
         record = json.loads(line)
-    except ValueError:
+    except (ValueError, RecursionError):
         return None
     return zoned_time(record, key)
 

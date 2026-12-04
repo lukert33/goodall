@@ -320,7 +320,7 @@ def test_copied_claude_sessions_are_found_in_the_log_directory_and_read_as_the_o
     found = claude_family.find_copied_agent_sessions(folders.log_directory)
 
     copies_project_folder = folders.log_directory / "transcripts" / PROJECT_FOLDER_NAME
-    assert found.agent_sessions == [AgentSession(id=CLAUDE_SESSION, folder=copies_project_folder)]
+    assert found.agent_sessions == [AgentSession(id=CLAUDE_SESSION, folder=copies_project_folder, is_copy=True)]
     assert found.problems == []
     assert claude_family.has_record_inside(found.agent_sessions[0], STARTED_AT, ENDED_AT)
 
@@ -443,3 +443,32 @@ def test_hooks_remembering_different_folders_at_the_same_moment_lose_none_of_the
 
     expected = [str(tmp_path / f"claude-{number}") for number in range(8)]
     assert sorted(remembered_folders(folders.log_directory)) == sorted(expected)
+
+
+def test_a_claude_config_dir_naming_a_user_that_does_not_exist_is_passed_over(
+    folders: Folders, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folders.transcript.write_bytes(b"")
+    claude_family.remember_claude_config_folder(folders.log_directory, folders.config_folder)
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", "~no-such-user-of-this-mac/claude")
+
+    found = claude_family.find_agent_sessions(folders.log_directory)
+
+    assert found.problems == []
+    assert found.agent_sessions == [AgentSession(id=CLAUDE_SESSION, folder=folders.project_folder)]
+
+
+def test_a_claude_config_folder_that_is_a_loop_of_symbolic_links_is_reported_and_the_others_are_still_searched(
+    folders: Folders, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folders.transcript.write_bytes(b"")
+    claude_family.remember_claude_config_folder(folders.log_directory, folders.config_folder)
+    (tmp_path / "one").symlink_to(tmp_path / "two")
+    (tmp_path / "two").symlink_to(tmp_path / "one")
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "one"))
+
+    found = claude_family.find_agent_sessions(folders.log_directory)
+
+    assert found.agent_sessions == [AgentSession(id=CLAUDE_SESSION, folder=folders.project_folder)]
+    [problem] = found.problems
+    assert str(tmp_path / "one") in problem

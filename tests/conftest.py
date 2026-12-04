@@ -17,6 +17,9 @@ goodall copies transcripts out of Claude Code's projects folder, which is
 inside the home folder by default and holds a person's private prompts.
 HOME is pointed at a fresh empty folder too, because the sweep also looks
 in the default `~/.claude/projects` whatever CLAUDE_CONFIG_DIR says.
+Every test also starts without CODEX_HOME, which names Codex's folder as
+CLAUDE_CONFIG_DIR names Claude Code's: with it unset, goodall looks only in
+`~/.codex` inside the fresh home folder.
 
 The folder goodall looks in for the menu bar icon's helper is pointed at a
 fresh empty folder as well. The real one is `/Applications`, shared by the
@@ -70,6 +73,7 @@ def not_inside_claude_code(monkeypatch: pytest.MonkeyPatch) -> None:
 def isolated_home_folder(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> None:
     home_folder = tmp_path_factory.mktemp("isolated-home")
     monkeypatch.setenv("HOME", str(Path(home_folder)))
+    monkeypatch.delenv("CODEX_HOME", raising=False)
 
 
 @pytest.fixture(autouse=True)

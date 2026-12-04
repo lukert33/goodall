@@ -228,7 +228,8 @@ def test_copies_are_found_again_laid_out_as_antigravitys_own(gemini_folder: Path
     found = antigravity_family.find_copied_agent_sessions(log_directory)
 
     assert found.problems == []
-    assert found.agent_sessions == [AgentSession(id=CONVERSATION, folder=log_directory / "gemini" / "antigravity-cli")]
+    copies_folder = log_directory / "gemini" / "antigravity-cli"
+    assert found.agent_sessions == [AgentSession(id=CONVERSATION, folder=copies_folder, is_copy=True)]
     assert antigravity_family.has_record_inside(found.agent_sessions[0], STARTED_AT, ENDED_AT)
 
 

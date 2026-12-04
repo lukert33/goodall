@@ -590,3 +590,76 @@ def test_an_antigravity_conversation_whose_transcript_is_only_in_chunks_is_still
 
     assert stop.exit_code == 0, stop.standard_error
     assert files_and_bytes(eval_account.log_directory / "gemini") == files
+
+
+# ---------------------------------------------------------------------------
+# The Codex family: Codex in the ChatGPT desktop app and in its command-line
+# tool `codex`. Both keep an agent session (Codex calls it a thread) as
+# rollout files in `~/.codex/sessions/<yyyy>/<mm>/<dd>/`, or flat in
+# `~/.codex/archived_sessions/` once archived. The layout and the key names
+# (`timestamp`, `type`, `ordinal`, `payload`) are those seen in the
+# development account on 2026-12-03, keys and counts only
+# (docs/capture/source-applications.md).
+
+APP_THREAD = "019ae5b2-7c41-7d83-9f0a-3b1c2d4e5f60"
+COMMAND_LINE_THREAD = "019ae5b3-08a2-7e11-8c3d-6a7b8c9d0e1f"
+EARLIER_THREAD = "019ae2f0-55aa-7b20-a1b2-c3d4e5f6a7b8"
+
+
+def codex_record(ordinal: int, moment: datetime) -> bytes:
+    """One record as Codex writes it in a rollout file: a JSON object on a line, in UTC to the millisecond."""
+    record = {
+        "timestamp": moment.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.000Z"),
+        "type": "session_meta" if ordinal == 0 else "response_item",
+        "ordinal": ordinal,
+        "payload": {"type": "message", "content": "synthetic"},
+    }
+    return json.dumps(record).encode("utf-8") + b"\n"
+
+
+def write_codex_thread(codex_home: Path, relative_path: str, moments: list[datetime]) -> dict[str, bytes]:
+    """Write one rollout file as Codex keeps it; return it, by its path in `~/.codex`, with its bytes."""
+    rollout = b""
+    for ordinal, moment in enumerate(moments):
+        rollout += codex_record(ordinal, moment)
+    # Bytes that are not valid UTF-8, so a copy that decoded anything would not match.
+    rollout += b'{"ordinal":99,"payload":"Caf\xc3\xa9 \xff"}\n'
+    write_session_file(codex_home / relative_path, rollout, moments[-1])
+    return {relative_path: rollout}
+
+
+def test_a_work_block_with_codex_in_the_app_and_in_a_terminal_ends_with_both_threads_copied_and_nothing_else(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    eval_account = make_eval_account(tmp_path)
+    home_folder = tmp_path / "home"
+    monkeypatch.setenv("HOME", str(home_folder))
+    monkeypatch.delenv("CODEX_HOME", raising=False)
+    codex_home = home_folder / ".codex"
+    # A thread from the evening before, and what Codex keeps for every
+    # thread or for none: neither is copied.
+    write_codex_thread(
+        codex_home,
+        f"sessions/2026/11/15/rollout-2026-11-15T19-30-00-{EARLIER_THREAD}.jsonl",
+        [BLOCK_START - timedelta(hours=14)],
+    )
+    for shared_file in ["auth.json", "config.toml", "state_5.sqlite", "thread_history_1.sqlite", "installation_id"]:
+        write_session_file(codex_home / shared_file, b"synthetic", BLOCK_START + timedelta(minutes=1))
+
+    start = run_goodall(eval_account, monkeypatch, ["start"], BLOCK_START)
+    app_files = write_codex_thread(
+        codex_home,
+        f"sessions/2026/11/16/rollout-2026-11-16T09-35-00-{APP_THREAD}.jsonl",
+        [BLOCK_START + timedelta(minutes=5), BLOCK_START + timedelta(minutes=6)],
+    )
+    # A thread the person archived before the work block ended: Codex moved its file.
+    command_line_files = write_codex_thread(
+        codex_home,
+        f"archived_sessions/rollout-2026-11-16T10-00-00-{COMMAND_LINE_THREAD}.jsonl",
+        [BLOCK_START + timedelta(minutes=30)],
+    )
+    stop = run_goodall(eval_account, monkeypatch, ["stop"], BLOCK_END)
+
+    assert (start.exit_code, stop.exit_code) == (0, 0), start.standard_error + stop.standard_error
+    assert files_and_bytes(eval_account.log_directory / "codex") == {**app_files, **command_line_files}
+    assert "Agent sessions copied 2" in stop.everything_printed

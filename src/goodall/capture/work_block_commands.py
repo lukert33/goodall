@@ -1375,8 +1375,9 @@ def agent_sessions_not_copied_failure(copies: agent_session_copies.CopyResult) -
             "so nothing is lost yet, and goodall tries again each time you run goodall start, stop or status."
         ),
         what_to_do_next=(
-            "Check that the log directory has free space and that this account can write to it, then run goodall "
-            "status. If it keeps failing, tell the researcher who runs the eval."
+            "If a sentence above names something you can fix, fix it. If one is about the log directory, check that "
+            "it has free space and that this account can write to it. Then run goodall status. If it keeps failing, "
+            "tell the researcher who runs the eval."
         ),
     )
 

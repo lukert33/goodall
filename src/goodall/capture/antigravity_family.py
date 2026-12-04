@@ -234,7 +234,7 @@ def find_copied_agent_sessions(log_directory: Path) -> FoundAgentSessions:
             problems.append(f"The copied Antigravity folder {application_folder_name}: {describe_error(error)}.")
             continue
         for conversation in conversations:
-            agent_sessions.append(AgentSession(id=conversation, folder=application_folder))
+            agent_sessions.append(AgentSession(id=conversation, folder=application_folder, is_copy=True))
     return FoundAgentSessions(agent_sessions, problems)
 
 
