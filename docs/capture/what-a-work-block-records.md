@@ -1,9 +1,9 @@
 # What a work block records, for the Claude family
 
-**This is the design goodall is working toward, not what it does today.**
-It was agreed with the owner on 2026-12-04 (goodall-css). "What is built"
-below says how today differs. Change this file in the same pull request as
-the behavior.
+**This is the design goodall is working toward, and part of it is not
+built.** It was agreed with the owner on 2026-12-04 (goodall-css, ADR
+0034). "What is built" below says how today differs. Change this file in
+the same pull request as the behavior.
 
 The rule: goodall records what happens during a work block, and not what
 happens when no work block is recording. It copies only files that belong
@@ -61,8 +61,8 @@ only once the step that copies the memory index is built.
 | Part of the design | Built? |
 |---|---|
 | A conversation with a record inside the work block is copied whole, with its file-edit backups | Yes |
-| Claude Code's prompt history (`history.jsonl`) is not copied | No. Today it is copied whole when a work block ends |
-| A project's `MEMORY.md` and `memory/` are not copied when a work block ends | No. Today both are copied as they stand then |
+| Claude Code's prompt history (`history.jsonl`) is not copied | Yes, since 2026-12-04 |
+| A project's `MEMORY.md` and `memory/` are not copied when a work block ends | Yes, since 2026-12-04 |
 | The memory index is copied when a conversation starts or continues in a work block | No. It waits for a test by hand of what Claude Code loads |
 | The timeline has an entry for each time memory was accessed | No. This is the attribution and export seat's |
 
