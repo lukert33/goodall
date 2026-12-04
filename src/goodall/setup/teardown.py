@@ -11,7 +11,7 @@ What it removes, in this order (each is one `Removal`):
 
 1. In the account it runs in, recording first, as **Quit goodall** does:
    an active work block is ended, and a pause cleared, by `goodall stop`,
-   so nothing is left recording once the hooks are gone. If that fails,
+   so no work block is left active once the hooks are gone. If that fails,
    nothing else is removed.
 2. The menu bar icon, if it is running in this account. One started at
    sign-in by its LaunchAgent is stopped through launchd (`launchctl
@@ -418,8 +418,8 @@ def plan_stop_recording(local_settings: LocalSettings) -> Removal | None:
     if work_blocks.read_marker(log_directory) is None and work_blocks.read_pause(log_directory) is None:
         return None
     details = [
-        "ends the active work block cleanly, or clears the pause, as Quit goodall does, so nothing is left "
-        "recording once the hooks are gone",
+        "ends the active work block cleanly, or clears the pause, as Quit goodall does, so no work block is "
+        "left active once the hooks are gone",
         "if it cannot, goodall removes nothing else",
     ]
     return Removal("recording", "Recording", None, details, [StopRecording()])

@@ -11,7 +11,7 @@ docs/setup/administrator-install.md.
 Decisions a reader would otherwise reverse-engineer:
 
 - Every place is somewhere only root can change and every account can
-  read, so neither the eval account nor an agent working in it can alter
+  read, so nothing run in the eval account can alter
   what runs at the next sign-in. Never `/Users/Shared`, which every account
   can write (ADR 0022).
 - Goodall itself is installed at `/usr/local/goodall`, with its command at
