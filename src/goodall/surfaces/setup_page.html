@@ -33,9 +33,6 @@ mode (ADR 0021) and a record repo that stays on this Mac (ADR 0023).
   .head .chevron { color: var(--muted); flex: none; transition: transform .15s; }
   .head[aria-expanded="true"] .chevron { transform: rotate(90deg); }
   .body { padding: 4px 16px 16px; border-top: 1px solid var(--line); }
-  .tick { display: flex; gap: 12px; align-items: flex-start; padding: 13px 16px; cursor: pointer; }
-  .tick input { margin-top: 5px; accent-color: var(--forest); width: 16px; height: 16px; }
-  .tick strong { font-family: var(--serif); font-size: 1.05rem; }
   .badge { flex: none; display: inline-block; font-size: .72rem; letter-spacing: .04em; border-radius: 999px; padding: 2px 10px; text-transform: uppercase; }
   .badge.ok { background: var(--canopy); color: var(--forest); }
   .badge.todo { background: var(--ochre-soft); color: var(--ochre); }
@@ -53,9 +50,6 @@ mode (ADR 0021) and a record repo that stays on this Mac (ADR 0023).
   .reference-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 4px; }
   .reference-row input[type=text] { flex: 1 1 220px; width: auto; }
   .finish { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px; }
-  .filelist { width: 100%; border-collapse: collapse; font-size: .875rem; margin-bottom: 16px; }
-  .filelist td { padding: 7px 8px; border-top: 1px solid var(--line); vertical-align: top; }
-  .filelist td.path { font-family: var(--mono); font-size: .82rem; word-break: break-all; width: 44%; }
   .promises { background: var(--card); border: 1px solid var(--line); border-left: 3px solid var(--forest); border-radius: var(--radius); padding: 16px 18px 8px; margin: 18px 0 0; }
   .promises h2 { font-size: 1.05rem; margin: 0 0 .6rem; }
   .promises ul { list-style: none; margin: 0; padding: 0; }
@@ -84,7 +78,6 @@ mode (ADR 0021) and a record repo that stays on this Mac (ADR 0023).
 var starting = JSON.parse(document.getElementById("goodall-starting-answers").textContent);
 var state = startingState(starting);
 var openItem = "";
-var ticked = { account: false, manager: false };   // steps done away from this page
 var finishPresses = 0;
 
 function escapeHtml(text) {
@@ -165,8 +158,8 @@ function choiceField(groupName, place, options, questionId) {
 
 function accountModeField() {
   return choiceField("account_mode", "account_mode", [
-    { value: "dedicated", title: "An eval account", note: "recommended",
-      text: "A separate macOS user account, used for this eval and nothing else. Goodall records the work done in this account, and not the work done in your own. Signing in to this account starts recording; signing out stops." },
+    { value: "dedicated", title: "A separate account", note: "recommended",
+      text: "A separate macOS user account, used for this project and nothing else. Goodall records the work done in this account, and not the work done in your own. Signing in to this account starts recording; signing out stops." },
     { value: "mixed", title: "Try it out", note: "",
       text: "Record in this macOS user account, which you also use for other things. Nothing is copied until a work block ends. Then goodall copies each conversation with an agent that you used during it, whole, including any part from before the work block." }
   ], "stage-how");
@@ -174,10 +167,10 @@ function accountModeField() {
 
 function evalField() {
   return choiceField("eval", "eval", [
-    { value: "new", title: "I am starting a new eval", note: "",
-      text: "You will name it, list its workstreams and write its construct. Goodall makes its record repo." },
-    { value: "existing", title: "This Mac already has the eval's record repo", note: "",
-      text: "Its record repo and eval.toml are already here, from an earlier setup. Goodall uses them as they are." }
+    { value: "new", title: "I am starting a new project", note: "",
+      text: "You will name it, list its workstreams and say what you want to learn from it." },
+    { value: "existing", title: "This Mac already has this project's record", note: "",
+      text: "The record is already here, from an earlier setup. Goodall uses it as it is." }
   ], "stage-how");
 }
 
@@ -197,24 +190,24 @@ function chipsField(place, name, help, placeholder, problemPlace, lockedCount) {
 }
 
 function evalItemBody() {
-  var html = textField("new_eval.name", "Eval name", "A short name used in file names and reports.", "goodall-pilot") +
-    textField("new_eval.description", "What the work is", "One sentence, shown beside the eval's name. It goes in the eval config, which is made to be published, so no email addresses.", "Building a product to first recurring revenue with AI agents.") +
+  var html = textField("new_eval.name", "Project name", "A short name used in file names and reports.", "book-venture") +
+    textField("new_eval.description", "What the work is", "One sentence, shown beside the project's name. It goes in a file that is made to be published, so no email addresses.", "Building a product to first recurring revenue with AI agents.") +
     chipsField("new_eval.workstreams", "Workstreams", "The divisions of the work, used to attribute effort and cost. Lowercase, with hyphens: go-to-market.", "Add a workstream", "new_eval.workstreams");
   if (state.account_mode === "dedicated") {
     html += checkboxField("new_eval.activitywatch", "Also record which apps and windows are in front, with ActivityWatch",
-      '<a target="_blank" rel="noopener noreferrer" href="https://activitywatch.net/">ActivityWatch</a> records the title and web address of whatever window is in front, and whether you are at the keyboard, for as long as it runs in the eval account. It does not record what is on a page or your keystrokes, but titles and addresses can include what you typed, such as search words. Private browser windows are recorded like any other. Any other account on this Mac can read what ActivityWatch holds. Pause or Quit goodall in the menu bar does the same to ActivityWatch. Leave this off if you are not sure.');
+      '<a target="_blank" rel="noopener noreferrer" href="https://activitywatch.net/">ActivityWatch</a> records the title and web address of whatever window is in front, and whether you are at the keyboard, for as long as it runs in the account for this project. It does not record what is on a page or your keystrokes, but titles and addresses can include what you typed, such as search words. Private browser windows are recorded like any other. Any other account on this Mac can read what ActivityWatch holds. Pause or Quit goodall in the menu bar does the same to ActivityWatch. Leave this off if you are not sure.');
   }
   return html;
 }
 
 function workstreamsItemBody() {
-  return chipsField("known_workstreams", "Workstreams", "The divisions of the work. You can add one; goodall adds it to the eval config's list and never removes one, because work already recorded names its workstream. Lowercase, with hyphens: go-to-market.",
+  return chipsField("known_workstreams", "Workstreams", "The divisions of the work. You can add one; goodall adds it to the project's list and never removes one, because work already recorded names its workstream. Lowercase, with hyphens: go-to-market.",
     "Add a workstream", "known_workstreams", starting.known_workstreams.length);
 }
 
 function constructItemBody() {
   var id = fieldId("new_eval.construct");
-  return '<div class="field">' + fieldHeading(id, "The construct", "The question this eval sets out to measure, written before the work starts. You can refine it later; its history is kept.") +
+  return '<div class="field">' + fieldHeading(id, "What do you want to learn about AI's impact on this project?", "Try to be specific: a clear question makes the record easier to analyze and learn from. You can refine it later; its history is kept.") +
     "<textarea" + namedBy(id) + ' data-field="new_eval.construct" placeholder="Which parts of the work needed to reach first recurring revenue can be delegated to AI agents, and which human interventions are indispensable?">' +
     escapeHtml(state.new_eval.construct) + "</textarea>" + problemLine("new_eval.construct") + "</div>";
 }
@@ -222,7 +215,7 @@ function constructItemBody() {
 function mainWorkstreamField() {
   var workstreams = state.eval === "new" ? state.new_eval.workstreams : state.known_workstreams;
   if (workstreams.length === 0) {
-    return textField("contributor.main_workstream", "Your main workstream", "Type one of the eval's workstreams. Goodall checks it against the eval config.", "research");
+    return textField("contributor.main_workstream", "Your main workstream", "Type one of the project's workstreams. Goodall checks it against the project's list.", "research");
   }
   var options = "";
   for (var index = 0; index < workstreams.length; index++) {
@@ -240,21 +233,17 @@ function whoItemBody() {
     html += textField("contributor.display_name", "Your display name", "Shown beside your work in the record. Not your email address.", "Ada Lovelace");
   }
   html += textField("contributor.id", "Your contributor id",
-    state.eval === "new" ? "On every record you make. Made from your display name unless you change it." : "As the eval config's roster has it.", "ada-lovelace");
+    state.eval === "new" ? "On every record you make. Made from your display name unless you change it." : "As this project's list of contributors has it.", "ada-lovelace");
   return html + mainWorkstreamField();
 }
 
+// Where the record is. Asked only when the project is already on this Mac,
+// and in goodall settings: a new project's folders take their suggested
+// places without a question (foldersToSave in the portable part).
 function whereItemBody() {
-  var creating = createsEvalAccount(state);
-  var owner = creating ? "the new eval account" : "this macOS user account";
-  var note = creating
-    ? "These folders go in the new account's home folder, so write them starting with ~/, which means that home there. Goodall makes them at the new account's first sign-in, and the log it opens then says whether anything went wrong."
-    : "This page cannot look at your Mac, so it cannot tell whether these folders exist. Goodall checks them when you finish, and tells you in Terminal.";
-  return textField("folders.record_repo", "Record repo folder",
-      state.eval === "new" ? "Where goodall keeps the eval's own records: a git repository on this Mac that goodall commits to and never pushes. It must not exist yet, or be empty." : "The folder of the eval's record repo on this Mac.",
-      "~/evals/goodall-pilot-records") +
-    textField("folders.log_directory", "Log directory", "The folder for raw records: transcripts and telemetry. Only " + owner + " can open it. A name ending in .noindex keeps Spotlight out of it.", "~/evals/goodall-pilot-logs.noindex") +
-    '<div class="note caution">' + note + "</div>";
+  return textField("folders.record_repo", "Record folder", "The folder of this project's record on this Mac.", "~/projects/book-venture-records") +
+    textField("folders.log_directory", "Raw records folder", "The folder for raw records: conversations and telemetry. Only this macOS user account can open it. A name ending in .noindex keeps Spotlight out of it.", "~/projects/book-venture-logs.noindex") +
+    '<div class="note caution">This page cannot look at your Mac, so it cannot tell whether these folders exist. Goodall checks them when you finish, and tells you in Terminal.</div>';
 }
 
 function referenceRows() {
@@ -263,7 +252,7 @@ function referenceRows() {
     var row = state.secret_references[index];
     var rowNumber = index + 1;
     html += '<div class="field"><div class="reference-row">' +
-      '<input type="text" class="mono" data-reference-name="' + index + '" value="' + escapeHtml(row.name) + '" placeholder="ANTHROPIC_API_KEY_RESEARCH" aria-label="Variable name, reference ' + rowNumber + '">' +
+      '<input type="text" class="mono" data-reference-name="' + index + '" value="' + escapeHtml(row.name) + '" placeholder="ANTHROPIC_API_KEY" aria-label="Variable name, reference ' + rowNumber + '">' +
       '<input type="text" class="mono" data-reference-value="' + index + '" value="' + escapeHtml(row.reference) + '" placeholder="op://vault/item/field" aria-label="Secret reference ' + rowNumber + ', op://vault/item/field">' +
       '<button class="plain" data-action="remove-reference" data-index="' + index + '" title="Remove" aria-label="Remove reference ' + rowNumber + '">Remove</button></div>' +
       problemLine("secret_references." + index) + "</div>";
@@ -273,7 +262,7 @@ function referenceRows() {
 
 function secretsItemBody() {
   var html = checkboxField("uses_api_keys", "Some of my work blocks will be billed to API keys",
-    "Leave this off if you only use a Claude subscription. You can add keys later.");
+    "Leave this off if you only use a subscription, such as Claude Pro or Max.");
   if (!state.uses_api_keys) {
     return html;
   }
@@ -327,30 +316,19 @@ function checklistItem(id, title, body) {
     (open ? '<div class="body"><div style="margin-top:14px">' + body() + "</div></div>" : "") + "</div>";
 }
 
-function tickItem(key, title, help) {
-  var id = fieldId("tick." + key);
-  return '<div class="item"><label class="tick" for="' + id + '"><input type="checkbox" id="' + id + '" aria-labelledby="' + id + '-name" aria-describedby="' + id + '-help" data-tick="' + key + '"' + (ticked[key] ? " checked" : "") +
-    '><span><strong id="' + id + '-name">' + title + '</strong><span class="muted small" style="display:block" id="' + id + '-help">' + help + "</span></span></label></div>";
-}
-
 function finishBlock() {
   var problems = problemsIn(state);
   var messages = [];
   for (var place in problems) {
     messages.push(problems[place]);
   }
-  var changes = changesGoodallMakes(state, starting.places);
-  var rows = "";
-  for (var index = 0; index < changes.length; index++) {
-    rows += '<tr><td class="path">' + escapeHtml(changes[index][0]) + '</td><td class="muted">' + escapeHtml(changes[index][1]) + "</td></tr>";
-  }
-  var intro = state.settings_run
-    ? "<h3>When you save, goodall changes these</h3><p class=\"small muted\">It changes nothing that is already right.</p>"
+  // The page lists no files (goodall-ayy.38). Terminal lists every change
+  // before goodall makes one, and that list is the one a person agrees to.
+  var html = state.settings_run
+    ? "<h3>When you save</h3><p class=\"small muted\">Goodall changes only what you changed here.</p>"
     : createsEvalAccount(state)
-    ? "<h3>When you finish, goodall sets up these</h3><p class=\"small muted\">Nothing is set up in this account. Goodall shows its own list, and every command it runs, in Terminal first.</p>"
-    : "<h3>When you finish, goodall sets up these</h3><p class=\"small muted\">Goodall shows its own list in Terminal first, and changes nothing that is already right.</p>";
-  var html = intro +
-    '<table class="filelist">' + rows + "</table>";
+    ? "<h3>When you finish</h3><p class=\"small muted\">Goodall lists every change and every command in Terminal before it runs one. Nothing is set up in the account you are in now.</p>"
+    : "<h3>When you finish</h3><p class=\"small muted\">Goodall lists every change in Terminal before it makes one, and changes nothing that is already right.</p>";
   if (messages.length) {
     html += '<div class="note trouble"><strong>' + messages.length + (messages.length === 1 ? " answer needs" : " answers need") + " attention first.</strong><ul class=\"plain\">";
     for (var messageIndex = 0; messageIndex < messages.length; messageIndex++) {
@@ -389,11 +367,12 @@ function finishBlock() {
 
 // The eval account question (docs/setup/administrator-install.md): goodall
 // creates the account from this administrator account, or the person made
-// it by hand and is reading this page from it.
+// it by hand and is reading this page from it. The page calls an eval a
+// project, so the eval account is "the account for this project".
 function evalAccountItem() {
   var html = '<div class="item"><div class="body" style="border-top:none">' +
-    '<h3 id="eval-account-question">The eval account</h3>' +
-    '<p class="small muted" id="eval-account-help">A standard macOS user account used for this eval and nothing else.</p>' +
+    '<h3 id="eval-account-question">The account for this project</h3>' +
+    '<p class="small muted" id="eval-account-help">A standard macOS user account used for this project and nothing else.</p>' +
     choiceField("eval_account", "eval_account.choice", [
       { value: "create", title: "Create it for me", note: "",
         text: "Choose this if the account you are in now is an administrator account. Most people's own account is one: System Settings, Users &amp; Groups shows Admin under your name. Goodall creates a standard account, which cannot install software for the whole Mac or change other accounts. Goodall lists every command in Terminal before it runs any. You will need the password you sign in to this Mac with, and a new password for the new account. Setup finishes by itself the first time you sign in to the new account." },
@@ -401,7 +380,7 @@ function evalAccountItem() {
         text: "System Settings → Users &amp; Groups → Add User, type Standard. You are reading this page from that account." }
     ], "eval-account-question");
   if (state.eval_account.choice === "create") {
-    html += textField("eval_account.name", "The new account's name", "Its short name, as macOS shows it: a lowercase letter, then lowercase letters, digits and hyphens. No account on this Mac may have it yet.", "goodall-eval");
+    html += textField("eval_account.name", "The new account's name", "Its short name, as macOS shows it: a lowercase letter, then lowercase letters, digits and hyphens. No account on this Mac may have it yet.", "book-venture");
   }
   return html + problemLine("eval_account.choice") + "</div></div>";
 }
@@ -412,45 +391,53 @@ function evalAccountItem() {
 // a line here only together with the behavior it describes.
 function promisesBlock() {
   return '<div class="promises"><h2>What goodall does with your work, and what it never does</h2><ul>' +
-    "<li><strong>It records during a work block.</strong> A work block is a stretch of work that you start and stop. You do that from goodall's icon, a pair of binoculars in the menu bar at the top of the screen. The icon turns orange while goodall records. In an eval account, which is the first choice below, signing in starts a work block, and a notification says so. If you continue a conversation with an agent during a work block, goodall copies the whole conversation, including the part from before.</li>" +
-    "<li><strong>It keeps what you and your agents each did.</strong> Your conversations with agents, copied whole. The telemetry Claude Code sends about each conversation as it runs: events, measurements and timings. The notes you write for the record. And, only if you turn on ActivityWatch, the title and web address of the window in front. ActivityWatch records for as long as it runs in the eval account, not only during a work block. It is off unless you turn it on, under &ldquo;Name the eval and its workstreams&rdquo;.</li>" +
-    "<li><strong>The record stays on this Mac.</strong> Goodall uploads nothing and sends the record nowhere. During setup, some commands download software: uv downloads the Python packages goodall needs, and Homebrew downloads ActivityWatch if you choose it. Terminal lists them first. Your agents still talk to their AI providers as usual. To share an eval, you make an export yourself. An export holds your Claude Code conversations in full. Goodall redacts nothing yet, so look through an export before you share it.</li>" +
-    "<li><strong>It never asks you for a password or a key.</strong> macOS asks for passwords itself, and goodall does not see what you type. API keys stay in 1Password. Goodall holds only a reference, which says where a key is kept. If you paste a secret into a conversation with an agent, it is in the copy of that conversation.</li>" +
+    "<li><strong>It records during a work block.</strong> A work block is a stretch of work that you start and stop. You do that from goodall's icon, a pair of binoculars in the menu bar at the top of the screen. The icon turns orange while goodall records. In a separate account, which is the first choice below, signing in starts a work block, and a notification says so. If you continue a conversation with an agent during a work block, goodall copies the whole conversation, including the part from before.</li>" +
+    "<li><strong>It keeps what you and your agents each did.</strong> Your conversations with agents, copied whole. The telemetry Claude Code sends about each conversation as it runs: events, measurements and timings. The notes you write for the record. And, only if you turn on ActivityWatch, the title and web address of the window in front. ActivityWatch records for as long as it runs in that account, not only during a work block. It is off unless you turn it on, under &ldquo;Name the project&rdquo;.</li>" +
+    "<li><strong>The record stays on this Mac.</strong> Goodall uploads nothing and sends the record nowhere. During setup, some commands download software: uv downloads the Python packages goodall needs, and Homebrew downloads ActivityWatch if you choose it. Terminal lists them first. Your agents still talk to their AI providers as usual. To share a project's record, you make an export yourself. An export holds your Claude Code conversations in full. Goodall redacts nothing yet, so look through an export before you share it.</li>" +
+    "<li><strong>It never asks you for a password or a key.</strong> macOS asks for passwords itself, and goodall does not see what you type. If you paste a secret into a conversation with an agent, it is in the copy of that conversation.</li>" +
     "<li><strong>You can undo it.</strong> <code>goodall delete</code> removes what one work block recorded. <code>goodall teardown</code> removes goodall. Goodall deletes a record only when you tell it to.</li>" +
     "</ul></div>";
 }
 
 function render() {
   var isNewEval = state.eval === "new";
-  var creating = createsEvalAccount(state);
-  var before = "";
+  // The account stage is drawn only for a separate account, outside goodall settings.
+  var accountStage = "";
   if (asksAboutEvalAccount(state)) {
-    before += evalAccountItem();
+    accountStage = evalAccountItem();
   } else if (!state.settings_run && state.account_mode === "dedicated") {
-    before += tickItem("account", "Create a standard macOS user account for this eval, and sign in to it",
-      "System Settings → Users &amp; Groups → Add User, type Standard. You should be reading this page from that account.");
+    // A step done away from this page is plain text: a checkbox here would change nothing.
+    accountStage = '<div class="item"><div class="body" style="border-top:none"><p class="small muted">The record on this Mac belongs to a standard macOS user account used for this project and nothing else. You should be reading this page from that account.</p></div></div>';
   }
-  if (!state.settings_run && creating) {
-    before += tickItem("manager", "If the eval uses API keys, sign in to 1Password in the new account, after its first sign-in", "Goodall only ever handles references to keys; 1Password hands the keys to the programs that need them, in the account that records.");
-  } else if (!state.settings_run) {
-    before += tickItem("manager", "If the eval uses API keys, sign in to 1Password in this account", "Goodall only ever handles references to keys; 1Password hands the keys to the programs that need them.");
+  var stageNumber = 1;
+  function stage(title, id) {
+    var html = '<div class="stage"' + (id ? ' id="' + id + '"' : "") + '><span class="num">' + stageNumber + "</span> " + title + "</div>";
+    stageNumber += 1;
+    return html;
   }
   var answerItems = "";
   if (state.settings_run) {
     answerItems += checklistItem("workstreams", "Workstreams", workstreamsItemBody);
   }
   if (isNewEval) {
-    answerItems += checklistItem("eval", "Name the eval and its workstreams", evalItemBody) + checklistItem("construct", "Write the construct", constructItemBody);
+    answerItems += checklistItem("eval", "Name the project", evalItemBody) + checklistItem("construct", "What you want to learn", constructItemBody);
   }
-  answerItems += checklistItem("who", "About you", whoItemBody) + checklistItem("where", "Where things live on this Mac", whereItemBody) + checklistItem("secrets", "Secrets", secretsItemBody);
+  answerItems += checklistItem("who", "About you", whoItemBody);
+  if (!isNewEval) {
+    answerItems += checklistItem("where", "Where the record is on this Mac", whereItemBody);
+  }
+  if (state.settings_run) {
+    // Setup does not ask about API keys (goodall-ayy.38); they are added here, later.
+    answerItems += checklistItem("secrets", "API keys", secretsItemBody);
+  }
   document.getElementById("app").innerHTML =
     '<div class="wrap"><h1>' + escapeHtml(starting.page_title) + "</h1>" +
-    '<p class="muted">An eval is a study of real work done with AI agents. Goodall records what you and your agents each did, so the record can be analyzed.</p>' +
+    '<p class="muted">A recorded project is real work that you do with AI agents while goodall records what you and your agents each did, so the record can be analyzed.</p>' +
     (state.settings_run ? "" : promisesBlock()) +
-    '<div class="stage" id="stage-how"><span class="num">1</span> How you will record</div>' + accountModeField() + (state.settings_run ? "" : evalField()) +
-    (state.settings_run ? "" : '<div class="stage"><span class="num">2</span> ' + (state.account_mode === "dedicated" ? "The eval account, and 1Password" : "1Password") + "</div>" + before) +
-    '<div class="stage"><span class="num">' + (state.settings_run ? 2 : 3) + '</span> On this page · your answers</div>' + answerItems +
-    '<div class="stage"><span class="num">' + (state.settings_run ? 3 : 4) + '</span> Finish</div><div class="finish" data-live="finish"></div></div>';
+    stage("How you will record", "stage-how") + accountModeField() + (state.settings_run ? "" : evalField()) +
+    (accountStage ? stage("The account for this project") + accountStage : "") +
+    stage("Your answers") + answerItems +
+    stage("Finish") + '<div class="finish" data-live="finish"></div></div>';
   refreshLive();
 }
 
@@ -487,13 +474,6 @@ function followSuggestions() {
     state.contributor.id = contributorIdFrom(state.contributor.display_name);
     showSuggested("contributor.id");
   }
-  if (state.eval === "new" && !state.edited.folders) {
-    var folders = suggestedFolders(state.new_eval.name);
-    state.folders.record_repo = folders.record_repo;
-    state.folders.log_directory = folders.log_directory;
-    showSuggested("folders.record_repo");
-    showSuggested("folders.log_directory");
-  }
 }
 
 function addChip(place) {
@@ -510,24 +490,13 @@ function addChip(place) {
   }
 }
 
-function suggestedReferenceRows() {
-  var workstreams = state.eval === "new" ? state.new_eval.workstreams : state.known_workstreams;
-  var rows = [];
-  for (var index = 0; index < workstreams.length; index++) {
-    rows.push({ name: variableNameFor(workstreams[index]), reference: "" });
-  }
-  if (rows.length === 0) rows.push({ name: "ANTHROPIC_API_KEY", reference: "" });
-  return rows;
-}
-
 document.addEventListener("input", function (event) {
   var target = event.target;
   var place = target.getAttribute("data-field");
   if (place) {
     setValueAt(place, target.value);
     if (place === "contributor.id") state.edited.contributor_id = true;
-    if (place === "folders.record_repo" || place === "folders.log_directory") state.edited.folders = true;
-    if (place === "contributor.display_name" || place === "new_eval.name") followSuggestions();
+    if (place === "contributor.display_name") followSuggestions();
   } else if (target.hasAttribute("data-reference-name")) {
     state.secret_references[Number(target.getAttribute("data-reference-name"))].name = target.value;
   } else if (target.hasAttribute("data-reference-value")) {
@@ -547,11 +516,10 @@ document.addEventListener("change", function (event) {
     var flag = target.getAttribute("data-flag");
     setValueAt(flag, target.checked);
     if (flag === "uses_api_keys" && target.checked && state.secret_references.length === 0) {
-      state.secret_references = suggestedReferenceRows();
+      // One key to start with: most people have one, not one for each workstream.
+      state.secret_references = [{ name: "ANTHROPIC_API_KEY", reference: "" }];
     }
     render();
-  } else if (target.hasAttribute("data-tick")) {
-    ticked[target.getAttribute("data-tick")] = target.checked;
   }
 });
 

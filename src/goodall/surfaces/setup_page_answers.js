@@ -96,8 +96,7 @@ function startingState(starting) {
     // True for goodall settings: the existing eval's workstreams can be added to.
     settings_run: starting.settings_run === true,
     edited: {
-      contributor_id: answers.contributor.id !== "",
-      folders: answers.folders.record_repo !== "" || answers.folders.log_directory !== ""
+      contributor_id: answers.contributor.id !== ""
     }
   };
 }
@@ -114,9 +113,19 @@ function suggestedFolders(evalName) {
   return { record_repo: "~/evals/" + name + "-records", log_directory: "~/evals/" + name + "-logs.noindex" };
 }
 
-// The env file variable suggested for a workstream's API key.
-function variableNameFor(workstream) {
-  return "ANTHROPIC_API_KEY_" + workstream.toUpperCase().replace(/[^A-Z0-9]+/g, "_");
+// The two folders the answers file will name. The page does not ask a
+// person starting a new eval where they go (goodall-ayy.38): a folder the
+// starting answers left blank takes its suggested place. For an eval that
+// is already on this Mac, the folders are what the person typed.
+function foldersToSave(state) {
+  var folders = { record_repo: state.folders.record_repo.trim(), log_directory: state.folders.log_directory.trim() };
+  if (state.eval !== "new") {
+    return folders;
+  }
+  var suggested = suggestedFolders(state.new_eval.name);
+  if (!folders.record_repo) folders.record_repo = suggested.record_repo;
+  if (!folders.log_directory) folders.log_directory = suggested.log_directory;
+  return folders;
 }
 
 // The page asks whether to create the eval account only on the path the
@@ -179,14 +188,14 @@ function problemsIn(state) {
   if (isNewEval) {
     var newEval = state.new_eval;
     if (!newEval.name.trim()) {
-      problems["new_eval.name"] = "Give the eval a short name, such as goodall-pilot.";
+      problems["new_eval.name"] = "Give the project a short name, such as book-venture.";
     } else if (!isName(newEval.name.trim())) {
-      problems["new_eval.name"] = "Use lowercase letters, digits and hyphens only, such as goodall-pilot.";
+      problems["new_eval.name"] = "Use lowercase letters, digits and hyphens only, such as book-venture.";
     }
     if (!newEval.description.trim()) {
       problems["new_eval.description"] = "Say in a sentence what the work is, such as: Building a product to first recurring revenue with AI agents.";
     } else if (EMAIL_ADDRESS_PATTERN.test(newEval.description)) {
-      problems["new_eval.description"] = "Take the email address out: the eval config is made to be published.";
+      problems["new_eval.description"] = "Take the email address out: this sentence goes in a file that is made to be published.";
     }
     if (newEval.workstreams.length === 0) {
       problems["new_eval.workstreams"] = "Add at least one workstream.";
@@ -201,7 +210,7 @@ function problemsIn(state) {
       }
     }
     if (!newEval.construct.trim()) {
-      problems["new_eval.construct"] = "Write the question this eval sets out to measure. A sentence or two is enough to start.";
+      problems["new_eval.construct"] = "Say what you want to learn. A sentence or two is enough to start.";
     }
   }
 
@@ -221,13 +230,13 @@ function problemsIn(state) {
     if (!contributor.display_name.trim()) {
       problems["contributor.display_name"] = "Enter the name that should appear beside your work. Not your email address.";
     } else if (EMAIL_ADDRESS_PATTERN.test(contributor.display_name)) {
-      problems["contributor.display_name"] = "Use a name, not an email address: the eval config is made to be published.";
+      problems["contributor.display_name"] = "Use a name, not an email address: it goes in a file that is made to be published.";
     }
   }
   if (!contributor.id.trim()) {
     problems["contributor.id"] = isNewEval
       ? "Give yourself a short id, such as ada-lovelace."
-      : "Enter your id as the eval config's roster has it, such as ada-lovelace.";
+      : "Enter your id as this project's list of contributors has it, such as ada-lovelace.";
   } else if (!isName(contributor.id.trim())) {
     problems["contributor.id"] = "Use lowercase letters, digits and hyphens only, such as ada-lovelace.";
   }
@@ -235,13 +244,13 @@ function problemsIn(state) {
   if (!contributor.main_workstream) {
     problems["contributor.main_workstream"] = "Choose your main workstream.";
   } else if (workstreams.length > 0 && workstreams.indexOf(contributor.main_workstream) === -1) {
-    problems["contributor.main_workstream"] = "Choose one of the eval's workstreams: " + workstreams.join(", ") + ".";
+    problems["contributor.main_workstream"] = "Choose one of the project's workstreams: " + workstreams.join(", ") + ".";
   } else if (!isName(contributor.main_workstream)) {
     problems["contributor.main_workstream"] = "Use lowercase letters, digits and hyphens only, such as research.";
   }
 
-  var folders = state.folders;
-  var folderNames = { record_repo: "the record repo", log_directory: "raw records" };
+  var folders = foldersToSave(state);
+  var folderNames = { record_repo: "the project's record", log_directory: "raw records" };
   var folderKeys = ["record_repo", "log_directory"];
   for (var folderIndex = 0; folderIndex < folderKeys.length; folderIndex++) {
     var key = folderKeys[folderIndex];
@@ -253,20 +262,20 @@ function problemsIn(state) {
     }
   }
   if (folders.record_repo.trim() && folders.log_directory.trim() && foldersOverlap(folders.record_repo, folders.log_directory)) {
-    problems["folders.log_directory"] = "Use two separate folders, neither inside the other: the record repo is committed with git, and raw records never are.";
+    problems["folders.log_directory"] = "Use two separate folders, neither inside the other: goodall keeps the project's record and the raw records apart.";
   }
 
   if (asksAboutEvalAccount(state)) {
     var evalAccount = state.eval_account;
     var accountName = evalAccount.name.trim();
     if (evalAccount.choice !== CREATE_EVAL_ACCOUNT && evalAccount.choice !== EVAL_ACCOUNT_ALREADY_MADE) {
-      problems["eval_account.choice"] = "Say whether goodall should create the eval account, or you already made it and are signed in to it.";
+      problems["eval_account.choice"] = "Say whether goodall should create the account for this project, or you already made it and are signed in to it.";
     } else if (evalAccount.choice === CREATE_EVAL_ACCOUNT && !accountName) {
-      problems["eval_account.name"] = "Give the new account a short name, such as goodall-eval.";
+      problems["eval_account.name"] = "Give the new account a short name, such as book-venture.";
     } else if (evalAccount.choice === CREATE_EVAL_ACCOUNT && !ACCOUNT_NAME_PATTERN.test(accountName)) {
-      problems["eval_account.name"] = "Use a lowercase letter, then lowercase letters, digits and single hyphens, not ending in a hyphen, such as goodall-eval.";
+      problems["eval_account.name"] = "Use a lowercase letter, then lowercase letters, digits and single hyphens, not ending in a hyphen, such as book-venture.";
     } else if (evalAccount.choice === CREATE_EVAL_ACCOUNT && accountName === state.this_account_name) {
-      problems["eval_account.name"] = "That is the account you are in now. Give the new eval account a name of its own.";
+      problems["eval_account.name"] = "That is the account you are in now. Give the new account a name of its own.";
     }
   }
   if (createsEvalAccount(state)) {
@@ -304,9 +313,9 @@ function problemsIn(state) {
   for (var textIndex = 0; textIndex < texts.length; textIndex++) {
     var text = texts[textIndex];
     if (looksLikeAKey(text.value)) {
-      problems[text.place] = "This looks like a key. Keys never go on this page: only references, in the Secrets step.";
+      problems[text.place] = "This looks like a key. Keys never go in this box.";
     } else if (looksLikeAReference(text.value)) {
-      problems[text.place] = "A secret reference belongs in the Secrets step, not here.";
+      problems[text.place] = "A secret reference does not belong in this box.";
     }
   }
   return problems;
@@ -316,8 +325,8 @@ function problemsIn(state) {
 function textsToSearch(state) {
   var texts = [
     { place: "contributor.id", value: state.contributor.id },
-    { place: "folders.record_repo", value: state.folders.record_repo },
-    { place: "folders.log_directory", value: state.folders.log_directory }
+    { place: "folders.record_repo", value: foldersToSave(state).record_repo },
+    { place: "folders.log_directory", value: foldersToSave(state).log_directory }
   ];
   if (state.eval === "new") {
     texts.push({ place: "new_eval.name", value: state.new_eval.name });
@@ -403,8 +412,9 @@ function answersFileText(state, oneTimeCode) {
 
   lines.push("");
   lines.push("[folders]");
-  lines.push("record_repo = " + tomlString(state.folders.record_repo.trim()));
-  lines.push("log_directory = " + tomlString(state.folders.log_directory.trim()));
+  var folders = foldersToSave(state);
+  lines.push("record_repo = " + tomlString(folders.record_repo));
+  lines.push("log_directory = " + tomlString(folders.log_directory));
 
   var references = referencesToSave(state);
   if (references.length > 0) {
@@ -435,53 +445,4 @@ function answersFileText(state, oneTimeCode) {
     lines.push("name = " + tomlString(state.eval_account.name.trim()));
   }
   return lines.join("\n") + "\n";
-}
-
-// What goodall will set up once it has the answers, for the page's Finish
-// step, as [where, what] rows. Goodall's own plan, shown in the terminal,
-// is the one that counts.
-function changesGoodallMakes(state, places) {
-  if (createsEvalAccount(state)) {
-    return changesForANewEvalAccount(state, places);
-  }
-  var recordRepo = state.folders.record_repo.trim() || "the record repo";
-  var changes = [];
-  if (state.eval === "new") {
-    changes.push([recordRepo, "the record repo: a git repository on this Mac, never pushed anywhere"]);
-    changes.push([recordRepo + "/eval.toml", "the eval config: its name, workstreams and you in its roster"]);
-    changes.push([recordRepo + "/CONSTRUCT.md", "the construct"]);
-  } else if (state.settings_run) {
-    changes.push([recordRepo, "used as it is, and committed to only if you added a workstream"]);
-    changes.push([recordRepo + "/eval.toml", "the eval config: only new workstreams are added to its list; nothing else in it changes"]);
-  } else {
-    changes.push([recordRepo, "used as it is: goodall checks that you are in its roster"]);
-  }
-  changes.push([state.folders.log_directory.trim() || "the log directory", "the log directory, which only this macOS user account can open"]);
-  changes.push([places.env_file, "the env file: secret references only, readable by this account only"]);
-  changes.push([places.local_settings, "local settings"]);
-  changes.push([places.claude_settings, "goodall's hooks for Claude Code, beside your own settings"]);
-  return changes;
-}
-
-// The rows when goodall creates the eval account: first what the
-// administrator install does from this account, then what first sign-in
-// setup makes in the new account's home folder. Nothing is set up in this
-// account itself.
-function changesForANewEvalAccount(state, places) {
-  var accountName = state.eval_account.name.trim() || "the eval account";
-  var newAccount = places.new_account;
-  var recordRepo = state.folders.record_repo.trim() || "the record repo";
-  var inItsHome = ", made at " + accountName + "'s first sign-in";
-  return [
-    [places.goodall_install_folder, "goodall for every account on this Mac, if it is not there already, where only an administrator can change it. uv downloads the Python and the packages it needs"],
-    [places.menu_bar_icon_application, "the menu bar icon, which shows that goodall is recording, if it is not there already. It is built on this Mac, which needs Apple's Command Line Tools"],
-    [places.staging_folder, "first sign-in setup, where only an administrator can change it: a copy of these answers and the script that uses them"],
-    [places.launch_agents_folder, "two LaunchAgents, for every account: one runs first sign-in setup, one starts the menu bar icon"],
-    [places.users_folder + "/" + accountName, "the eval account " + accountName + ", a standard account. In Terminal, macOS asks for the password you sign in to this Mac with, and for a new password for the new account"],
-    [recordRepo, "the record repo, with the eval config and the construct" + inItsHome],
-    [state.folders.log_directory.trim() || "the log directory", "the log directory, which only " + accountName + " can open" + inItsHome],
-    [newAccount.env_file, "the env file: secret references only" + inItsHome],
-    [newAccount.local_settings, "local settings" + inItsHome],
-    [newAccount.claude_settings, "goodall's hooks for Claude Code" + inItsHome]
-  ];
 }

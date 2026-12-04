@@ -39,7 +39,7 @@ from goodall.core.runner import Command, CommandOutcome
 from goodall.core.terminal import Terminal
 from goodall.setup import system_places
 from goodall.setup.answers_file import Answers, read_answers_text
-from goodall.surfaces import menu_bar_icon, pages, setup_page
+from goodall.surfaces import pages, setup_page
 
 NOW = datetime(2026, 11, 27, 9, 30, 0, tzinfo=UTC)
 CODE = "0123456789abcdef"
@@ -71,9 +71,6 @@ function run(argv) {
   }
   if (input.ask === "answers") {
     return answersFileText(state, input.starting.one_time_code);
-  }
-  if (input.ask === "changes") {
-    return JSON.stringify(changesGoodallMakes(state, input.starting.places));
   }
   return JSON.stringify(problemsIn(state));
 }
@@ -591,29 +588,3 @@ def test_a_refused_administrator_install_keeps_the_page_waiting(
         assert command.arguments[0] != SUDO, command.as_typed
     # Nobody pressed Finish setup again, so the wait ran out.
     assert exit_code == exit_codes.ERROR
-
-
-def test_the_finish_step_lists_the_new_account_s_files_not_this_account_s(
-    driver_script: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv("GOODALL_CONFIG_DIR", str(tmp_path / "administrator-config"))
-    document = fresh_page_document()
-
-    rows = json.loads(run_page_script(driver_script, document, create_the_eval_account(tmp_path), "changes"))
-
-    places = [row[0] for row in rows]
-    # First goodall itself and the menu bar icon, which goodall installs for every account when they are missing.
-    assert places[:5] == [
-        str(system_places.GOODALL_INSTALL_FOLDER),
-        str(menu_bar_icon.APPLICATIONS_FOLDER / menu_bar_icon.APPLICATION_NAME),
-        str(system_places.STAGING_FOLDER),
-        str(system_places.LAUNCH_AGENTS_FOLDER),
-        f"{system_places.USERS_FOLDER}/{EVAL_ACCOUNT_NAME}",
-    ]
-    assert "~/.config/goodall/local-settings.toml" in places
-    assert "~/.claude/settings.json" in places
-    # Nothing is set up in the account the page is open in.
-    for place in places:
-        assert "administrator-config" not in place
-    assert "if it is not there already" in rows[0][1]
-    assert "password" in rows[4][1]

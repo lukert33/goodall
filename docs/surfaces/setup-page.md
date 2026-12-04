@@ -177,6 +177,15 @@ The rules these words follow are in
 
 ## What the page asks
 
+The page asks a new person only what they must decide, in words they know
+(the owner's onboarding pass of 2026-12-04, goodall-ayy.38 and
+goodall-ayy.39). On the page an eval is a **project**, or a **recorded
+project** where that is clearer; the eval account is "a separate account"
+or "the account for this project"; the construct is "what you want to
+learn"; and the record repo is "the record". This document, the code and
+`GLOSSARY.md` keep the terms. `tests/surfaces/test_setup_page_asks_less.py`
+holds the page to it.
+
 - **How you will record**: an eval account (dedicated account mode, the
   recommended one) or **Try it out** (mixed account mode) in an account you
   also use for other things (ADR 0021).
@@ -192,13 +201,21 @@ The rules these words follow are in
   ActivityWatch. It does not ask which repositories the work is in:
   whatever is cloned or made in the account is recorded.
 - About you: your display name, contributor id and main workstream.
-- Where the record repo and the log directory go on this Mac. For a new
-  eval it suggests `~/evals/<name>-records` and
-  `~/evals/<name>-logs.noindex`.
-- Secrets: whether some work blocks are billed to API keys, and if so a
-  1Password reference for each, never the key itself.
+- For the eval already on this Mac: where its record repo and log
+  directory are.
 
-`goodall settings` shows only the about-you, where, and secrets questions and
+It does not ask, for a new eval:
+
+- **Where the record repo and the log directory go.** The answers file it
+  saves names `~/evals/<name>-records` and `~/evals/<name>-logs.noindex`,
+  and goodall makes both. An answers file written by hand can name other
+  places, such as an external drive.
+- **API keys.** A person on a subscription needs none. `goodall settings`
+  asks, later, and starts with one key, not one for each workstream.
+- **To tick off steps done elsewhere.** A reminder is plain text; a
+  checkbox is only for an answer that changes what goodall does.
+
+`goodall settings` shows the about-you, where, and API keys questions and
 the workstreams of the eval already here.
 
 It does not ask ActivityWatch's own port: goodall onboard gives the
@@ -228,15 +245,10 @@ page:
   way.
 - **The hooks run the goodall installed for every account**, so the page
   leaves out this account's own goodall.
-- **"When you finish, goodall sets up these"** lists goodall itself in
-  `/usr/local/goodall` and the menu bar icon in `/Applications`, which
-  goodall installs for every account if they are not there already, the
-  staged first sign-in setup in `/Library/Application Support/goodall`, the two
-  LaunchAgents in `/Library/LaunchAgents`, the new account in `/Users`, and
-  then what the new account's first sign-in makes in its own home folder:
-  the record repo, the log directory, `~/.config/goodall/.env`,
-  `~/.config/goodall/local-settings.toml` and the hooks in
-  `~/.claude/settings.json`. Nothing is set up in the administrator account.
+- **The page lists no files.** Under "When you finish" it says that
+  goodall lists every change and every command in Terminal before it runs
+  one, and that nothing is set up in the account the page is open in. The
+  plan in Terminal is the one a person agrees to (ADR 0022).
 - **What happens next**, as the page says after Finish setup, in numbered
   steps it scrolls into view:
   1. Terminal lists every change and every command before it runs one. If
