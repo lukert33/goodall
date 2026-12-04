@@ -226,10 +226,11 @@ class Report:
         record = plan.work_block.record
         assert record.ended_at is not None
         self.terminal.show_paragraph(
-            f"Nothing has been deleted. With {CONFIRMING_FLAG}, goodall deletes what work block {record.id} captured "
+            f"Nothing has been deleted. With {CONFIRMING_FLAG}, goodall deletes what work block {record.id} recorded "
             f"(on {record.workstream}, from {describe_moment(record.started_at)} to "
             f"{describe_moment(record.ended_at)}), and replaces its record in the record repo with one that says "
-            "only that a work block was deleted at your request, and when. This cannot be undone."
+            "only that a work block was deleted at your request, and when. This cannot be undone. The record's "
+            "earlier version stays in the record repo's git history."
         )
         self.show_kinds(plan)
         self.terminal.show_warnings(plan.left_in_place)

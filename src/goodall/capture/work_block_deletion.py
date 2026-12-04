@@ -512,7 +512,7 @@ def application_keeps_its_own_failure(app_family: AppFamily, session_count: int)
             "agent session(s). Only goodall's copies in the log directory are deleted."
         ),
         why=(
-            "Goodall never changes another application's files. It lists the agent sessions as deleted, so it "
+            "Goodall does not delete another application's own records. It lists the agent sessions as deleted, so it "
             "never copies them again, even when one is used in a later work block."
         ),
         what_to_do_next=(

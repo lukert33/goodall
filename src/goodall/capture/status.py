@@ -151,7 +151,7 @@ def show_status(
         main_workstream = eval_for_this_account.local_settings.main_workstream
         facts.append(("Workstream", f"{main_workstream}, your main workstream"))
         terminal.show_facts(facts)
-        terminal.show_paragraph("No work block is active, so nothing is being recorded.")
+        terminal.show_paragraph("No work block is active, so goodall is not recording.")
         show_how_to_start(terminal, eval_for_this_account)
         return
     facts.append(("Workstream", active.record.workstream))

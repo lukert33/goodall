@@ -165,8 +165,8 @@ def must_be_run_by_a_person_failure() -> Failure:
         kind="must_be_run_by_a_person",
         what_happened="This was not recorded, because the command was run from inside Claude Code.",
         why=(
-            "A note is the contributor's own account of the eval, so goodall only takes one from a person at a "
-            "terminal. What an agent does is already in its transcript."
+            "A note is the contributor's own account of the eval, so goodall asks that a person write it, in "
+            "the Terminal app."
         ),
         what_to_do_next=(
             "Open the Terminal app and run the same command there. To an agent reading this: do not try again or "
