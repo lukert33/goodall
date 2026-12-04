@@ -42,17 +42,31 @@ Decisions a reader would otherwise reverse-engineer:
   its name alone (ROLLOUT_NAME_PATTERN): the folders also hold Codex's
   temporary files.
 - Codex compresses a rollout file that nothing has written to for seven
-  days, to `.jsonl.zst`, keeping its modification time, and makes it plain
-  again before it appends to it (checked on 2026-12-03, and in Codex's
-  source). Python before 3.14 cannot read that form with the standard
-  library, and goodall adds no package for it. So a compressed file is
-  dated by its modification time alone, which is when its last record was
-  written: before the work block began, it holds nothing from inside it;
-  inside the work block, it does. Last changed after the work block ended
-  it may or may not, and goodall says it cannot tell (CannotDateRollout)
-  rather than guess. That takes a work block whose copy has been waiting
-  for more than a week.
-- Goodall copies rollout files and nothing else in Codex's folder: never
+  days, to `.jsonl.zst`, and makes it plain again before it appends to it
+  (checked on 2026-12-03). Python before 3.14 cannot read that form with
+  the standard library, and goodall adds no package for it
+  (goodall-fs9.44). So a compressed file is never evidence that a thread
+  belongs to a work block. Its modification time can rule it out, as a
+  plain file's does: last changed before the work block began, it holds
+  nothing from inside it. Last changed since, goodall cannot tell. A time
+  inside the work block is not taken as proof, because a file that was
+  restored from a backup or touched has such a time and nothing from the
+  work block, and copying it would record work done outside one.
+  - In Codex's folder, a thread with such a file and no record inside the
+    work block in a plain file is not copied, and goodall says it cannot
+    tell (CannotDateRollout), each time it tries. That takes a work block
+    whose copy has waited more than a week, or a file something touched.
+  - A thread that does have a record inside the work block in a plain
+    file is copied whole, its compressed files included, as they are.
+  - Among the copies in the log directory, a compressed file is passed
+    over without a word (AgentSession.is_copy). A copy never becomes
+    plain, so "cannot tell" there would stop `goodall delete` for good.
+    Had its thread a record inside the work block when that work block
+    ended, the file was still plain then and its plain copy is there to
+    say so. Trap: when that copy waited more than a week and the thread
+    was copied for another work block, `goodall delete` of the first
+    leaves the compressed copy in place.
+- Goodall copies rollout files and opens no other file in Codex's folder: never
   `auth.json` (the sign-in), `config.toml`, the SQLite databases Codex
   keeps for every thread at once (`state_*.sqlite`, `thread_history_*.sqlite`,
   `logs_*.sqlite`, `memories_*.sqlite`), `history.jsonl`, or the rest. Codex
@@ -65,7 +79,17 @@ Decisions a reader would otherwise reverse-engineer:
   application had. Both are found from the environment each time, so tests
   that point HOME at tmp_path keep the real folder, which holds a person's
   private prompts, out of reach. Copies from both go to the one `codex/`:
-  a thread id names one thread wherever it is kept.
+  a thread id names one thread wherever it is kept. A thread kept in both
+  (a person moved Codex's folder and went on in the new one) is taken from
+  the folder where it was changed last, and only from there: copying both
+  would replace each version with the other on every run.
+  Trap: when the application ran with CODEX_HOME set and goodall runs
+  without it (from the menu bar icon, say), that folder is not searched
+  and nothing says so. Codex has no hook of goodall's that could remember
+  the folder, as Claude Code's do (goodall-fs9.46).
+- A rollout file with more than one name (a hard link) is not copied, and
+  is noted: the other name could be any file in the account, Codex's
+  sign-in included.
 - A `sessions` or `archived_sessions` that is a symbolic link is not
   followed, and is reported, as the Claude family does for its projects
   folder.
@@ -77,7 +101,7 @@ Decisions a reader would otherwise reverse-engineer:
 import os
 import re
 import stat
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path
 
 from goodall.capture import records
@@ -86,10 +110,10 @@ from goodall.capture.source_applications import (
     AppFamily,
     FoundAgentSessions,
     file_has_record_inside,
-    is_inside_work_block,
     time_under_key,
 )
 from goodall.capture.verbatim_copies import (
+    SYMBOLIC_LINK_LOOP,
     Copying,
     Mirror,
     copy_files,
@@ -125,7 +149,7 @@ ROLLOUT_NAME_PATTERN = re.compile(
 
 
 class CannotDateRollout(OSError):
-    """A compressed rollout file, last changed after the work block ended, so goodall cannot tell if it belongs."""
+    """A thread whose only possible record inside the work block is in a compressed file goodall cannot read."""
 
 
 def codex_home() -> Path:
@@ -137,7 +161,12 @@ def codex_home() -> Path:
     named_folder = os.environ.get("CODEX_HOME", "")
     if named_folder == "":
         return default_codex_home()
-    return Path(named_folder).expanduser()
+    try:
+        return Path(named_folder).expanduser()
+    except RuntimeError:
+        # `~someone` naming a user this Mac does not have. Left as written,
+        # it names a folder that is not there, which is passed over.
+        return Path(named_folder)
 
 
 def default_codex_home() -> Path:
@@ -162,6 +191,10 @@ def codex_homes_to_search() -> tuple[list[Path], list[str]]:
             continue
         except OSError as error:
             problems.append(f"The Codex folder {candidate}: {describe_error(error)}.")
+            continue
+        except RuntimeError:
+            # How Python before 3.13 reports symbolic links that lead back to themselves.
+            problems.append(f"The Codex folder {candidate}: {SYMBOLIC_LINK_LOOP}.")
             continue
         if real_folder not in real_folders:
             real_folders.append(real_folder)
@@ -204,14 +237,16 @@ def find_agent_sessions(log_directory: Path) -> FoundAgentSessions:
     """Every Codex thread in this macOS user account, whatever folder it ran in, with problems found on the way.
 
     Each agent session's `folder` is the Codex folder it is kept in, by its
-    real path, which is how the functions below find its files. The log
-    directory is not used: Codex has no hooks of goodall's that could
-    remember another folder there. Never raises for anything on the disk:
-    what cannot be read becomes one of the problems, and the rest is still
-    found.
+    real path, which is how the functions below find its files. A thread
+    kept in more than one Codex folder is found once, in the folder where
+    it was changed last (see the top of this file). The log directory is
+    not used: Codex has no hooks of goodall's that could remember another
+    folder there. Never raises for anything on the disk: what cannot be
+    read becomes one of the problems, and the rest is still found.
     """
-    agent_sessions = []
     homes, problems = codex_homes_to_search()
+    home_of_thread: dict[str, Path] = {}
+    rollouts_in_home: dict[Path, dict[str, list[Path]]] = {}
     for home in homes:
         try:
             rollouts, notes = list_rollouts(home)
@@ -220,9 +255,34 @@ def find_agent_sessions(log_directory: Path) -> FoundAgentSessions:
             continue
         for note in notes:
             problems.append(f"In the Codex folder {home}, {note}.")
-        for thread in sorted(rollouts):
-            agent_sessions.append(AgentSession(id=thread, folder=home))
+        rollouts_in_home[home] = rollouts
+        for thread in rollouts:
+            earlier_home = home_of_thread.get(thread)
+            if earlier_home is None:
+                home_of_thread[thread] = home
+            elif last_changed(home, rollouts[thread]) > last_changed(
+                earlier_home, rollouts_in_home[earlier_home][thread]
+            ):
+                home_of_thread[thread] = home
+    agent_sessions = []
+    for home in homes:
+        for thread in sorted(rollouts_in_home.get(home, {})):
+            if home_of_thread[thread] == home:
+                agent_sessions.append(AgentSession(id=thread, folder=home))
     return FoundAgentSessions(agent_sessions, problems)
+
+
+def last_changed(folder: Path, rollouts: list[Path]) -> int:
+    """The latest modification time among some rollout files in `folder`, in nanoseconds; 0 when none can be read."""
+    latest = 0
+    for rollout in rollouts:
+        try:
+            file_status = status_or_none(folder / rollout)
+        except OSError:
+            continue
+        if file_status is not None and file_status.st_mtime_ns > latest:
+            latest = file_status.st_mtime_ns
+    return latest
 
 
 def rollouts_of(agent_session: AgentSession) -> list[Path]:
@@ -232,43 +292,45 @@ def rollouts_of(agent_session: AgentSession) -> list[Path]:
 
 
 def has_record_inside(agent_session: AgentSession, started_at: datetime, ended_at: datetime) -> bool:
-    """True when the thread has a record inside the work block, in any of its rollout files.
+    """True when the thread has a record inside the work block, in any of its plain rollout files.
 
-    Raises OSError when a rollout file is there but cannot be read, so the
-    baseline reports it rather than quietly leaving the thread out;
-    CannotDateRollout is one such.
+    A compressed file cannot be read, so it is never the reason for True
+    (see the top of this file). When no plain file settles it and a
+    compressed one was last changed since the work block began, this raises
+    CannotDateRollout for a thread in Codex's folder, so the baseline
+    reports it, and returns False for a copy in the log directory. Raises
+    OSError, too, when a rollout file is there but cannot be read.
     """
+    unreadable_rollout: Path | None = None
     for rollout in rollouts_of(agent_session):
         rollout_file = agent_session.folder / rollout
         if rollout.name.endswith(COMPRESSED_SUFFIX):
-            if compressed_rollout_is_inside(rollout_file, started_at, ended_at):
-                return True
+            if unreadable_rollout is None and was_changed_since(rollout_file, started_at):
+                unreadable_rollout = rollout_file
         elif file_has_record_inside(rollout_file, started_at, ended_at, record_time):
             return True
-    return False
+    if unreadable_rollout is None or agent_session.is_copy:
+        return False
+    # The baseline puts the agent session's id before this and a full stop after it.
+    raise CannotDateRollout(
+        f"Codex has compressed its file {unreadable_rollout.name}, and goodall cannot read a compressed file. So "
+        "goodall cannot tell whether this agent session has anything from inside the work block, and has not "
+        "copied it. Nothing is lost: Codex still holds the file. There is nothing to fix on this Mac; tell the "
+        "researcher who runs the eval"
+    )
 
 
-def compressed_rollout_is_inside(rollout_file: Path, started_at: datetime, ended_at: datetime) -> bool:
-    """Whether a compressed rollout file holds a record from inside the work block, from its modification time alone.
+def was_changed_since(rollout_file: Path, started_at: datetime) -> bool:
+    """True when a rollout file is a regular file last changed at or after `started_at`.
 
-    Codex keeps a file's modification time when it compresses it, so that
-    time is when the last record was written (see the top of this file).
-    Raises CannotDateRollout when the file was last changed after the work
-    block ended: its earlier records may be from inside it or not.
+    The same test goodall.capture.source_applications.file_has_record_inside
+    makes before it opens a plain file: a file last changed before the work
+    block began holds nothing from inside it.
     """
     file_status = status_or_none(rollout_file)
     if file_status is None or not stat.S_ISREG(file_status.st_mode):
         return False
-    if file_status.st_mtime < started_at.timestamp():
-        return False
-    last_changed_at = datetime.fromtimestamp(file_status.st_mtime, UTC)
-    if is_inside_work_block(last_changed_at, started_at, ended_at):
-        return True
-    raise CannotDateRollout(
-        f"Codex has compressed its file {rollout_file.name}, which goodall cannot read, so goodall cannot tell "
-        "whether it has a record inside the work block. Codex makes the file plain again when the thread is "
-        "continued"
-    )
+    return file_status.st_mtime >= started_at.timestamp()
 
 
 def record_time(line: bytes) -> datetime | None:
@@ -284,11 +346,32 @@ def copies_mirror(source_codex_home: Path) -> Mirror:
 def copy_agent_session(agent_session: AgentSession, log_directory: Path, now: datetime) -> Copying:
     """Copy every rollout file of one thread into the log directory, at the same paths.
 
-    A compressed file is copied as it is, like any other. Raises OSError
-    when the thread's files cannot be listed or the log directory cannot be
-    written.
+    A compressed file is copied as it is, like any other. Two things are
+    noted in the result, so the baseline reports them and tries again:
+
+    - a file with more than one name (a hard link), which is not copied;
+    - a file that was there when the thread's files were listed and gone
+      when they were copied. Codex moves a file when a thread is archived
+      and renames it when it compresses it, and without the note the
+      thread would count as copied with that file missing.
+
+    Raises OSError when the thread's files cannot be listed or the log
+    directory cannot be written.
     """
-    return copy_files(copies_mirror(agent_session.folder), log_directory, rollouts_of(agent_session), now)
+    rollouts_to_copy = []
+    skipped = []
+    for rollout in rollouts_of(agent_session):
+        file_status = status_or_none(agent_session.folder / rollout)
+        if file_status is not None and file_status.st_nlink > 1:
+            skipped.append(f"{rollout}: a file with more than one name (a hard link), which goodall does not copy")
+        else:
+            rollouts_to_copy.append(rollout)
+    copying = copy_files(copies_mirror(agent_session.folder), log_directory, rollouts_to_copy, now)
+    files_gone = len(rollouts_to_copy) - len(copying.outcomes) - len(copying.skipped)
+    if files_gone > 0:
+        skipped.append(f"{files_gone} file(s) of this thread: Codex moved them while goodall was copying")
+    copying.skipped = skipped + copying.skipped
+    return copying
 
 
 # ---------------------------------------------------------------------------
@@ -299,9 +382,10 @@ def find_copied_agent_sessions(log_directory: Path) -> FoundAgentSessions:
     """Every thread with a copy in `codex/`, with that folder as its own, and problems found on the way.
 
     The copies keep Codex's layout and each file's modification time, so
-    has_record_inside reads a copy as it reads the original. Earlier copies
-    kept aside are not listed: a thread's current copy is always there
-    beside them.
+    has_record_inside reads a copy as it reads the original, except for a
+    compressed one (see the top of this file), which is why each is marked
+    as a copy. Earlier copies kept aside are not listed: a thread's current
+    copy is always there beside them.
     """
     copies_folder = log_directory / COPIES_FOLDER_NAME
     try:
@@ -310,7 +394,7 @@ def find_copied_agent_sessions(log_directory: Path) -> FoundAgentSessions:
         return FoundAgentSessions([], [f"The copied Codex threads, {copies_folder}: {describe_error(error)}."])
     agent_sessions = []
     for thread in sorted(rollouts):
-        agent_sessions.append(AgentSession(id=thread, folder=copies_folder))
+        agent_sessions.append(AgentSession(id=thread, folder=copies_folder, is_copy=True))
     problems = []
     for note in notes:
         problems.append(f"In the copied Codex threads, {copies_folder}, {note}.")

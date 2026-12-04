@@ -203,8 +203,8 @@ def test_the_time_of_a_record_is_read_from_its_top_level_timestamp_in_utc() -> N
 
 
 # A compressed rollout (`.jsonl.zst`) cannot be read with the standard
-# library, so its modification time, which Codex keeps when it compresses,
-# has to say what it can.
+# library, so goodall has no evidence of what it holds. Its modification
+# time can only rule it out, as it does for a plain file.
 
 
 def test_a_compressed_rollout_last_changed_before_the_work_block_leaves_the_thread_out(codex_home: Path) -> None:
@@ -213,19 +213,38 @@ def test_a_compressed_rollout_last_changed_before_the_work_block_leaves_the_thre
     assert not codex_family.has_record_inside(agent_session(codex_home), STARTED_AT, ENDED_AT)
 
 
-def test_a_compressed_rollout_last_changed_inside_the_work_block_puts_the_thread_in_it(codex_home: Path) -> None:
-    write_file(codex_home / (ROLLOUT + ".zst"), b"compressed", last_written_at=STARTED_AT + timedelta(minutes=10))
+@pytest.mark.parametrize("last_written_at", [STARTED_AT + timedelta(minutes=10), ENDED_AT + timedelta(hours=3)])
+def test_a_compressed_rollout_last_changed_since_the_work_block_began_is_not_taken_on_its_time_alone(
+    codex_home: Path, last_written_at: datetime
+) -> None:
+    # An old thread's compressed file that was restored from a backup during
+    # the work block has a time inside it and nothing from inside it.
+    write_file(codex_home / (ROLLOUT + ".zst"), b"compressed", last_written_at=last_written_at)
+
+    with pytest.raises(OSError, match="cannot read a compressed file") as raised:
+        codex_family.has_record_inside(agent_session(codex_home), STARTED_AT, ENDED_AT)
+
+    assert "has not copied it" in str(raised.value)
+    assert "Codex still holds the file" in str(raised.value)
+
+
+def test_a_record_in_a_plain_rollout_settles_it_whatever_a_compressed_one_holds(codex_home: Path) -> None:
+    # The compressed file sorts first, so it is looked at first.
+    write_file(codex_home / "archived_sessions" / (Path(ROLLOUT).name + ".zst"), b"compressed", ENDED_AT)
+    write_file(codex_home / ROLLOUT, record_line(STARTED_AT + timedelta(minutes=5)))
 
     assert codex_family.has_record_inside(agent_session(codex_home), STARTED_AT, ENDED_AT)
 
 
-def test_a_compressed_rollout_last_changed_after_the_work_block_cannot_be_dated_and_says_so(codex_home: Path) -> None:
-    write_file(codex_home / (ROLLOUT + ".zst"), b"compressed", last_written_at=ENDED_AT + timedelta(hours=3))
+def test_a_compressed_copy_in_the_log_directory_is_no_evidence_and_no_problem(log_directory: Path) -> None:
+    # A copy never becomes readable again, so saying "cannot tell" about
+    # one would stop `goodall delete` for good.
+    write_file(log_directory / "codex" / (ROLLOUT + ".zst"), b"compressed", last_written_at=ENDED_AT)
 
-    with pytest.raises(OSError, match="compressed") as raised:
-        codex_family.has_record_inside(agent_session(codex_home), STARTED_AT, ENDED_AT)
+    [copied] = codex_family.find_copied_agent_sessions(log_directory).agent_sessions
 
-    assert "plain again" in str(raised.value)
+    assert copied.is_copy
+    assert not codex_family.has_record_inside(copied, STARTED_AT, ENDED_AT)
 
 
 # ---------------------------------------------------------------------------
@@ -260,7 +279,7 @@ def test_copies_are_found_again_laid_out_as_codexs_own(codex_home: Path, log_dir
     found = codex_family.find_copied_agent_sessions(log_directory)
 
     assert found.problems == []
-    assert found.agent_sessions == [AgentSession(id=THREAD, folder=log_directory / "codex")]
+    assert found.agent_sessions == [AgentSession(id=THREAD, folder=log_directory / "codex", is_copy=True)]
     assert codex_family.has_record_inside(found.agent_sessions[0], STARTED_AT, ENDED_AT)
 
 
@@ -288,3 +307,81 @@ def test_an_id_that_is_not_a_thread_id_has_no_copied_places(log_directory: Path)
     write_file(log_directory / "codex" / "sessions" / "rollout-2026-11-16T09-35-00-...jsonl", b"")
 
     assert codex_family.copied_places(log_directory, "..") == []
+
+
+# ---------------------------------------------------------------------------
+# Review findings on the first version (lukert33/goodall pull request 140)
+
+
+def test_a_codex_home_naming_a_user_that_does_not_exist_is_passed_over(
+    codex_home: Path, log_directory: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write_file(codex_home / ROLLOUT, b"")
+    monkeypatch.setenv("CODEX_HOME", "~no-such-user-of-this-mac/codex")
+
+    assert thread_ids(log_directory) == [THREAD]
+
+
+def test_a_codex_home_that_is_a_loop_of_symbolic_links_is_reported_and_the_default_is_still_searched(
+    codex_home: Path, log_directory: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write_file(codex_home / ROLLOUT, b"")
+    (tmp_path / "one").symlink_to(tmp_path / "two")
+    (tmp_path / "two").symlink_to(tmp_path / "one")
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / "one"))
+
+    found = codex_family.find_agent_sessions(log_directory)
+
+    assert found.agent_sessions == [AgentSession(id=THREAD, folder=codex_home.resolve())]
+    [problem] = found.problems
+    assert str(tmp_path / "one") in problem
+
+
+def test_a_thread_kept_in_two_codex_folders_is_copied_from_the_one_changed_last_every_time(
+    codex_home: Path, log_directory: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A person moved Codex's folder and went on in the new one: the old
+    # folder still holds the thread as it was.
+    named_home = tmp_path / "named"
+    monkeypatch.setenv("CODEX_HOME", str(named_home))
+    older = record_line(STARTED_AT + timedelta(minutes=5))
+    newer = record_line(STARTED_AT + timedelta(minutes=6)) + record_line(STARTED_AT + timedelta(minutes=9))
+    write_file(named_home / ROLLOUT, older, STARTED_AT + timedelta(minutes=5))
+    write_file(codex_home / ROLLOUT, newer, STARTED_AT + timedelta(minutes=9))
+
+    for _ in range(3):
+        found = codex_family.find_agent_sessions(log_directory)
+        assert found.problems == []
+        assert found.agent_sessions == [AgentSession(id=THREAD, folder=codex_home.resolve())]
+        for found_session in found.agent_sessions:
+            codex_family.copy_agent_session(found_session, log_directory, NOW)
+
+    assert (log_directory / "codex" / ROLLOUT).read_bytes() == newer
+    assert not (log_directory / "superseded-codex").exists()
+
+
+def test_a_rollout_with_a_second_name_elsewhere_is_not_copied_and_is_noted(
+    codex_home: Path, log_directory: Path
+) -> None:
+    # A hard link could give Codex's sign-in file a rollout file's name.
+    write_file(codex_home / "auth.json", b"synthetic sign-in")
+    (codex_home / ROLLOUT).parent.mkdir(parents=True)
+    os.link(codex_home / "auth.json", codex_home / ROLLOUT)
+
+    copying = codex_family.copy_agent_session(agent_session(codex_home), log_directory, NOW)
+
+    assert not (log_directory / "codex").exists()
+    [note] = copying.skipped
+    assert "more than one name" in note
+
+
+def test_a_rollout_that_moved_between_being_listed_and_being_copied_is_noted_so_goodall_tries_again(
+    codex_home: Path, log_directory: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Codex moves a file when a thread is archived, and renames it when it compresses it.
+    monkeypatch.setattr(codex_family, "rollouts_of", lambda agent_session: [Path(ROLLOUT)])
+
+    copying = codex_family.copy_agent_session(agent_session(codex_home), log_directory, NOW)
+
+    [note] = copying.skipped
+    assert "moved them while goodall was copying" in note

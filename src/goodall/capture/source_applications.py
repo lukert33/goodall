@@ -51,11 +51,16 @@ class AgentSession:
 
     `id` is the application's own id for it. `folder` is the folder the
     application keeps it in; what that folder is, and which files in it
-    belong to this session, is for the app family to say.
+    belong to this session, is for the app family to say. `is_copy` is True
+    when `folder` is goodall's copy in the log directory, not the
+    application's own folder: an app family's find_copied_agent_sessions
+    sets it. A family reads a copy as it reads the original, and needs to
+    know which it has only where the two differ (goodall.capture.codex_family).
     """
 
     id: str
     folder: Path
+    is_copy: bool = False
 
 
 @dataclass(frozen=True)
@@ -90,8 +95,8 @@ class AppFamily:
 
     - `find_copied_agent_sessions(log_directory)` returns the agent sessions
       whose copies are in the log directory, each with its `folder` in the
-      copies, laid out as the application's own, so `has_record_inside`
-      reads a copy exactly as it reads the original.
+      copies, laid out as the application's own, and `is_copy` set, so
+      `has_record_inside` reads a copy as it reads the original.
     - `copied_places(log_directory, agent_session_id)` lists every file and
       folder in the log directory that holds a copy of that one agent
       session and of nothing else, earlier copies kept aside included.
@@ -160,11 +165,13 @@ def time_under_key(line: bytes, key: str) -> datetime | None:
     """The time one line of records carries under `key`, as ISO 8601 with a zone; None when it carries none.
 
     None, too, for a line that is not a JSON object, or whose value is not
-    a time with a zone: goodall guesses no zone for a record.
+    a time with a zone: goodall guesses no zone for a record. A line nested
+    so deep that Python gives up reading it (RecursionError) is not a
+    record either; left uncaught, one such line would stop every copy.
     """
     try:
         record = json.loads(line)
-    except ValueError:
+    except (ValueError, RecursionError):
         return None
     return zoned_time(record, key)
 

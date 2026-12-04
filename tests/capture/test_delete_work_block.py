@@ -1006,3 +1006,41 @@ def test_deleting_a_work_block_removes_its_codex_threads_and_they_are_never_copi
     assert stop.exit_code == 0, stop.everything_printed
     assert files_under(eval_account.log_directory / "codex") == []
     assert "1, because you deleted its copies with goodall delete" in stop.standard_output
+
+
+def test_a_compressed_copy_does_not_stop_either_of_two_work_blocks_from_being_deleted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    eval_account = make_eval_account(tmp_path)
+    home_folder = tmp_path / "home"
+    monkeypatch.setenv("HOME", str(home_folder))
+    monkeypatch.delenv("CODEX_HOME", raising=False)
+    codex_home = home_folder / ".codex"
+    morning_work_block_id = record_a_morning_work_block(eval_account, monkeypatch)
+    run_goodall(eval_account, monkeypatch, ["start"], AFTERNOON_START)
+    write_codex_thread(codex_home, [AFTERNOON_START + timedelta(minutes=5)])
+    # An earlier file of the same thread, which Codex compressed. Goodall
+    # cannot read it, and its copy never becomes readable.
+    compressed = f"rollout-2026-11-01T08-00-00-{CODEX_THREAD}_019ae5b4-11b3-7f22-9d4e-7b8c9d0e1f2a.jsonl.zst"
+    write_session_file(
+        codex_home / "archived_sessions" / compressed, b"compressed", AFTERNOON_START + timedelta(minutes=1)
+    )
+    stop = run_goodall(eval_account, monkeypatch, ["stop"], AFTERNOON_END)
+    assert stop.exit_code == 0, stop.everything_printed
+    assert len(files_under(eval_account.log_directory / "codex")) == 2
+    afternoon_work_block_id = sorted(set(work_block_ids(eval_account)) - {morning_work_block_id})[0]
+    later = AFTERNOON_END + timedelta(hours=1)
+
+    delete_morning = run_goodall(
+        eval_account, monkeypatch, ["delete", morning_work_block_id, "--delete-captured-data"], later
+    )
+
+    assert delete_morning.exit_code == 0, delete_morning.everything_printed
+    assert len(files_under(eval_account.log_directory / "codex")) == 2
+
+    delete_afternoon = run_goodall(
+        eval_account, monkeypatch, ["delete", afternoon_work_block_id, "--delete-captured-data"], later
+    )
+
+    assert delete_afternoon.exit_code == 0, delete_afternoon.everything_printed
+    assert files_under(eval_account.log_directory / "codex") == []

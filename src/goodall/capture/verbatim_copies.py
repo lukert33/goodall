@@ -134,6 +134,11 @@ def describe_error(error: OSError) -> str:
     return str(error)
 
 
+# What goodall says of a folder it cannot find the real path of because
+# symbolic links lead back to themselves.
+SYMBOLIC_LINK_LOOP = "symbolic links that lead back to themselves"
+
+
 def remove_stale_temporary_files(folder: Path, now: datetime) -> None:
     """Remove the temporary files that killed copies left anywhere under `folder`.
 

@@ -96,6 +96,7 @@ from goodall.capture.source_applications import (
 )
 from goodall.capture.verbatim_copies import (
     FILE_PERMISSIONS,
+    SYMBOLIC_LINK_LOOP,
     SYNC_FOLDER_NAME,
     TEMPORARY_SUFFIX,
     Copying,
@@ -177,7 +178,12 @@ def claude_config_folder() -> Path:
     claude_config_directory = os.environ.get("CLAUDE_CONFIG_DIR", "")
     if claude_config_directory == "":
         return default_claude_config_folder()
-    return Path(claude_config_directory).expanduser()
+    try:
+        return Path(claude_config_directory).expanduser()
+    except RuntimeError:
+        # `~someone` naming a user this Mac does not have. Left as written,
+        # it names a folder that is not there, which every caller passes over.
+        return Path(claude_config_directory)
 
 
 def default_claude_config_folder() -> Path:
@@ -271,6 +277,10 @@ def claude_config_folders_to_search(own_config_folder: Path, log_directory: Path
             continue
         except OSError as error:
             problems.append(f"The Claude config folder {candidate}: {describe_error(error)}.")
+            continue
+        except RuntimeError:
+            # How Python before 3.13 reports symbolic links that lead back to themselves.
+            problems.append(f"The Claude config folder {candidate}: {SYMBOLIC_LINK_LOOP}.")
             continue
         if real_folder not in real_folders:
             real_folders.append(real_folder)
@@ -446,7 +456,7 @@ def find_copied_agent_sessions(log_directory: Path) -> FoundAgentSessions:
             problems.append(f"The copied project folder {project_folder_name}: {describe_error(error)}.")
             continue
         for claude_session in claude_sessions:
-            agent_sessions.append(AgentSession(id=claude_session, folder=project_folder))
+            agent_sessions.append(AgentSession(id=claude_session, folder=project_folder, is_copy=True))
     return FoundAgentSessions(agent_sessions, problems)
 
 
