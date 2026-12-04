@@ -53,7 +53,7 @@ contributor.
     `python3 tools/seat.py release <key>`.
 - **The factory**: `python3 tools/factory.py` is what the owner starts and
   stops to route ready issues to seats and start a free seat on its queue
-  (ADR 0034, and "Developing goodall" in `GLOSSARY.md`). In Claude Code,
+  (ADR 0035, and "Developing goodall" in `GLOSSARY.md`). In Claude Code,
   `/factory` gives the commands (`.claude/skills/factory/SKILL.md`). An
   agent session the factory starts does the one issue it was given, opens
   its pull request, and hands off.
@@ -273,7 +273,7 @@ facts are the provenance.
   `main` and pushing to a branch someone else is working on still wait for
   the owner's go-ahead.
 - **Merging a pull request waits for the owner.** The factory merges nothing
-  yet: its merge rule is in its shadow period (ADR 0034), in which seats
+  yet: its merge rule is in its shadow period (ADR 0035), in which seats
   post verdicts and the owner merges as before. Only the owner changes this
   paragraph. When the shadow period is over, a pull request may merge
   without the owner if the author's seat and two other seats each post a
