@@ -1,0 +1,87 @@
+"""The factory's calibration log: every judgment it made, kept in Beads.
+
+Why this exists. The factory (ADR 0034) applies triage labels and gives
+verdicts on pull requests without the owner. The owner can only trust that
+by checking a sample, so every such decision is written down in one place,
+with how sure the factory was.
+
+Who calls it. `tools/factory_router.py` adds an entry for each issue it
+routes, and the factory's other parts add theirs as they are built.
+
+Design decisions a reader would otherwise have to reverse-engineer:
+
+- The log is the comments of one Beads issue, `goodall-factory`, kept the
+  way a seat's handoff notes are (`tools/seat.py`). Beads is used because
+  its database is shared by every worktree and backed up by `bd dolt push`.
+  It is public, like everything in Beads: an entry holds an issue's id and
+  the factory's reasoning, never a secret or a personal detail.
+- The issue's status is `deferred` for good, which keeps it out of
+  `bd ready`, so the router never tries to route its own log.
+- An entry's first line is `[factory] ` and then one JSON object, written
+  for this module to read back. The line under it says the same thing in
+  words, for a person reading the issue in Beads.
+- An entry carries a version. A comment is never rewritten: if the shape
+  changes, the version rises and a reader upgrades older entries in memory
+  (ADR 0028).
+- Beads is reached through the seat command's own helpers, so there is one
+  place that runs `bd` for the repository's tooling.
+"""
+
+from __future__ import annotations
+
+import json
+import tempfile
+from pathlib import Path
+
+import seat
+
+LOG_ISSUE_ID = "goodall-factory"
+ENTRY_PREFIX = "[factory] "
+ENTRY_VERSION = 1
+
+
+def make_sure_the_log_exists() -> None:
+    """Create the log's issue the first time anything is written to it."""
+    succeeded, _output, complaint = seat.run_bd(["show", LOG_ISSUE_ID, "--json"])
+    if succeeded:
+        return
+    if "not found" not in complaint:
+        # Anything but "no such issue" is Beads itself failing.
+        seat.bd_or_problem(["show", LOG_ISSUE_ID, "--json"])
+    description = (
+        "The factory's calibration log (ADR 0034). Each comment is one decision the factory made without the "
+        "owner: a triage label the router applied, or a verdict a seat gave on a pull request, with how sure "
+        "it was. The owner's agree and disagree marks are comments here too. It is never closed."
+    )
+    seat.bd_or_problem(
+        [
+            "create",
+            "The factory's calibration log",
+            "--id",
+            LOG_ISSUE_ID,
+            "-t",
+            "chore",
+            "-s",
+            "deferred",
+            "-l",
+            "factory",
+            "-d",
+            description,
+            "--silent",
+        ]
+    )
+
+
+def add_entry(entry: dict[str, object], sentence: str) -> None:
+    """Write one decision to the log. `sentence` says it in words, for a person."""
+    make_sure_the_log_exists()
+    versioned_entry: dict[str, object] = {"version": ENTRY_VERSION}
+    versioned_entry.update(entry)
+    text = ENTRY_PREFIX + json.dumps(versioned_entry) + "\n" + sentence + "\n"
+    # The comment is added from a file, so no quoting can change the text.
+    with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False) as comment_file:
+        comment_file.write(text)
+    try:
+        seat.bd_or_problem(["comments", "add", LOG_ISSUE_ID, "-f", comment_file.name])
+    finally:
+        Path(comment_file.name).unlink(missing_ok=True)
