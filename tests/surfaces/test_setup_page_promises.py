@@ -48,9 +48,10 @@ def test_a_new_person_reads_what_goodall_does_and_never_does_before_any_question
     assert "A work block is a stretch of work that you start and stop" in promises
     assert "a pair of binoculars in the menu bar" in promises
     assert "goodall copies the whole conversation, including the part from before" in promises
-    # Claude Code's prompt history is copied whole too: every prompt typed in the account (claude_family).
-    assert "It also copies Claude Code's prompt history" in promises
-    assert "every prompt typed into Claude Code in this account, in a work block or not" in promises
+    # That is the one way something from outside a work block reaches the record: goodall copies nothing
+    # that conversations share, so not Claude Code's prompt history or a project's memory (ADR 0034).
+    assert "prompt history" not in promises
+    assert "not cut to the work block" not in promises
     # What an export holds today, so that sharing is a well-informed choice (goodall.export.scout_export).
     assert "Goodall redacts nothing yet" in promises
     assert "only" not in promises.split("It records during a work block")[1].split("</li>")[0]
@@ -150,4 +151,6 @@ def test_try_it_out_says_what_is_copied_from_outside_a_work_block(tmp_path: Path
     # In an account used for other things, this is what a person most needs to know before choosing it.
     assert "Nothing is recorded until you start a work block" not in html
     assert "Nothing is copied until a work block ends" in html
-    assert "including prompts from outside work blocks" in html
+    assert "whole, including any part from before the work block" in html
+    # Goodall no longer copies Claude Code's prompt history (ADR 0034).
+    assert "prompt history" not in html

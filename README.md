@@ -176,7 +176,9 @@ to record:
   it. macOS asks for the password you sign in to this Mac with; goodall
   does not see it.
 - **Try it out.** Record in the account you are in, which you also use for
-  other things. Nothing is recorded until you start a work block.
+  other things. Nothing is copied until a work block ends. Then goodall
+  copies each conversation with an agent that you used during it, whole,
+  including any part from before the work block.
 
 A few steps are yours, such as signing in to Claude and allowing macOS
 permissions. Goodall tells you each one when it comes up, and

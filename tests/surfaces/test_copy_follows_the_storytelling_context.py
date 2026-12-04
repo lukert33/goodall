@@ -49,8 +49,8 @@ PHRASES_THAT_PROMISE_TOO_MUCH = [
     "which every contributor can read",
     # The page's one-time code is in a file any program in the account can read.
     "one another program wrote",
-    # A later copy of ActivityWatch's data runs from the last copy to now, work block or not, and Claude
-    # Code's prompt history is copied whole (goodall.capture.activitywatch_copies, claude_family).
+    # A later copy of ActivityWatch's data runs from the last copy to now, work block or not, and a
+    # conversation continued in a work block is copied whole (goodall.capture.activitywatch_copies, ADR 0034).
     "goodall copies only what falls inside a work block",
     "until you record again is not recorded",
     "so nothing is being recorded",
@@ -113,6 +113,9 @@ def test_the_readme_says_what_an_export_holds_today() -> None:
     # ActivityWatch records for as long as it runs, and a continued conversation is copied whole.
     assert "Nothing is recorded outside a work block" not in readme
     assert "not only during a work block" in readme
+    assert "Nothing is recorded until you start a work block" not in readme
+    # Goodall copies nothing that conversations share (ADR 0034), so the README names no prompt history.
+    assert "prompt history" not in readme
     # The eval account is where goodall records; the README does not say what cannot be reached from it.
     assert "nothing outside it is recorded" not in readme
 
