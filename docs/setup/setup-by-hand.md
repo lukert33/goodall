@@ -386,8 +386,10 @@ both; for Antigravity it warns rather than fails.
       prompt goes through after a retry shown as "model unavailable". Note
       which of the two you saw.
 
-Goodall has no hooks in Codex (goodall-fs9.46), so nothing is set up for
-it and no prompt is refused: its threads are copied when a work block ends.
+Goodall has no hooks in Codex yet (goodall-fs9.46), so there is nothing to
+set up for it. Goodall does not stop a Codex prompt sent while it is not
+recording, and that work is not in the record. Codex agent sessions, which
+Codex calls threads, are copied when a work block ends.
 
 ## Part 6: Check recording
 

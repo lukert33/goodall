@@ -143,8 +143,18 @@ carries Codex, and `codex`, its command-line tool. Codex calls an agent
 session a thread. Both keep a thread as rollout files in Codex's folder,
 `~/.codex` unless `CODEX_HOME` names another, and goodall copies a
 thread's rollout files into `codex/` in the log directory at the same
-paths. Nothing else in Codex's folder is read; what is left out, and why,
-is at the top of `src/goodall/capture/codex_family.py`.
+paths. Goodall opens no other file in Codex's folder, though it lists the
+names under `sessions/` and `archived_sessions/`; what is left out, and
+why, is at the top of `src/goodall/capture/codex_family.py`.
+
+A rollout file is as private as a transcript. It holds the prompts, what
+the model answered, and the output of every shell command and tool, which
+can include a secret a command printed, such as environment variables. Its
+first record, `session_meta`, holds the working directory, the ids of the
+signed-in user and account (`creator_user_id`, `creator_account_id`), and
+the repository's remote address (`git.repository_url`), which holds a
+token when the remote was set up with one in its address. Goodall copies
+all of it as it is.
 
 The structure below was observed in the development account on 2026-12-03,
 codex-cli 0.171.0-alpha.13.2 as the ChatGPT app 26.1120 carries it: key
@@ -164,9 +174,9 @@ was read in Codex's source instead, is in Beads memory
 - **A compressed rollout file.** A job Codex runs when it starts
   compresses each rollout file nothing has written to for seven days, to
   `rollout-….jsonl.zst` (zstd), keeping its modification time. Before it
-  appends to such a file it makes it plain again; the bytes that were
-  there come back the same. A thread used inside a work block is therefore
-  plain when the work block ends.
+  appends to such a file it uncompresses it; the bytes that were there
+  come back the same. A thread used inside a work block is therefore
+  uncompressed when the work block ends.
 - **A reverted thread** has a second rollout file, named
   `rollout-<moment>-<thread id>_<rollout id>.jsonl` (from Codex's source;
   not seen). Goodall takes every file that carries the thread's id as the
@@ -186,13 +196,29 @@ was read in Codex's source instead, is in Beads memory
 - **The model's reasoning.** A `reasoning` record holds `encrypted_content`
   and a `summary`, and the summary was empty in every record seen. The
   reasoning itself cannot be read from the record.
-- **A file goodall can always date.** Python before 3.14 cannot read zstd
-  with the standard library, so goodall dates a compressed rollout file by
-  its modification time: last changed before the work block, it is left
-  out; inside it, it is copied, still compressed. Last changed after the
-  work block ended, goodall cannot tell, and says so at every `goodall
-  start`, `stop` and `status` until the copy is made. That takes a work
-  block whose copy has waited more than a week (`goodall-fs9.44`).
+- **A compressed file goodall can read.** Python before 3.14 cannot read
+  zstd with the standard library (`goodall-fs9.44`). So a compressed
+  rollout file never shows that a thread belongs to a work block.
+  - Last changed before the work block began, the file holds nothing from
+    it, and is left out.
+  - Last changed since, goodall cannot tell. If no other file of the
+    thread has a record inside the work block, the thread is not copied.
+    Goodall says so at every `goodall start`, `stop` and `status`.
+  - This happens when a copy has waited more than a week, or when
+    something touched or restored the file. Goodall does not trust the
+    file's time alone, because copying on it could record work done
+    outside a work block.
+  - A thread that has a record inside the work block in an uncompressed
+    file is copied whole, its compressed files included.
+  - Among the copies, `goodall delete` passes over a compressed file when
+    it works out which work blocks a thread belongs to.
+- **A thread kept in two Codex folders, twice.** When `CODEX_HOME` and
+  `~/.codex` both hold a thread, goodall copies it from the folder where
+  it was changed last.
+- **A Codex folder goodall was not told of.** When the application ran
+  with `CODEX_HOME` set and goodall runs without it, from the menu bar
+  icon for example, that folder is not searched and nothing says so
+  (`goodall-fs9.46`).
 - **The earlier part of a forked thread, possibly.** A thread forked from
   another may name, in `session_meta`, a part of the other thread's
   rollout file instead of repeating it (`history_base`, from Codex's
@@ -202,10 +228,11 @@ was read in Codex's source instead, is in Beads memory
   prompt history, shell snapshots and its SQLite databases
   (`goodall-fs9.45`). Codex's source calls the databases rebuildable from
   the rollout files.
-- **A prompt gate.** Goodall has no hooks in Codex yet (`goodall-fs9.46`):
-  a prompt sent outside a work block is not refused, and the thread is
-  simply not copied. A work block's record lists no Codex thread ids;
-  which threads belong to it is read from the copies.
+- **A prompt gate.** Goodall has no hooks in Codex yet (`goodall-fs9.46`).
+  Goodall does not refuse a Codex prompt sent outside a work block. A
+  thread used only outside work blocks is not copied. A thread also used
+  inside one is copied whole. A work block's record lists no Codex thread
+  ids; which threads belong to it is read from the copies.
 - **An interactive thread, checked.** Every thread seen was started by
   script. What the desktop window writes, and what a subagent, a revert, a
   fork and compaction leave, is a human test (`goodall-fs9.43`).
