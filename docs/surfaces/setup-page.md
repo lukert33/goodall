@@ -49,6 +49,12 @@ again with `goodall onboard --answers`, or delete it.
   with every answer in it: change the one answer and press Finish setup
   again. Your browser saves the second file as `goodall-answers (1).toml` or
   `goodall-answers-2.toml`, and goodall finds that too.
+- If a run **stops part way** (a mistyped password, say, or Control-C
+  while a command runs), goodall ends and gives one command:
+  `goodall onboard --answers '<the saved file>'`. It carries on with the
+  answers your browser already saved, so you do not fill in the page
+  again. Plain `goodall onboard` would open a new page. That page would be
+  empty when the answers were for an eval account that does not exist yet.
 - **An answers file from an earlier run** lying in `~/Downloads` carries
   another code, so goodall leaves it alone, and says so once.
 
@@ -135,6 +141,36 @@ again shows what is saved, and answers goodall refuses keep it waiting for a
 corrected file. The page cannot show goodall's result; it has no server
 behind it (ADR 0012).
 
+## What the page says before it asks
+
+A new person decides on this page whether to let goodall record their
+work. So above the first question it says what goodall does with that work
+and what it never does:
+
+- It records during a work block, which the page explains, and the menu
+  bar icon shows when. A conversation with an agent that is continued in a
+  work block is copied whole.
+- It keeps conversations with agents, Claude Code's telemetry and notes,
+  and the title and web address of the window in front only with
+  ActivityWatch, which records for as long as it runs.
+- The record stays on this Mac. Setup commands that download software are
+  listed first, and agents still talk to their providers.
+- It never asks for a password or a key. A secret pasted into a
+  conversation is in the copy of that conversation.
+- `goodall delete` and `goodall teardown` undo it.
+
+Each line says exactly what goodall does today, no more. A promise a
+careful person can catch out costs more trust than a modest one.
+`tests/surfaces/test_setup_page_promises.py` names the invariant, ADR or
+command behind each line: change a line only together with the behavior.
+
+The eval account choice says what the account is and what goodall records
+there: the work done in that account, and not the work done in your own.
+It says nothing about what an agent in the account can or cannot read.
+Goodall records what agents do faithfully and does not try to say
+beforehand what they will do (the owner's decision, 2026-12-04).
+`goodall settings` leaves the block out.
+
 ## What the page asks
 
 - **How you will record**: an eval account (dedicated account mode, the
@@ -197,11 +233,19 @@ page:
   the record repo, the log directory, `~/.config/goodall/.env`,
   `~/.config/goodall/local-settings.toml` and the hooks in
   `~/.claude/settings.json`. Nothing is set up in the administrator account.
-- **What happens next**, as the page says after Finish setup: in Terminal,
-  goodall shows every change and every command first; macOS asks there for
-  the administrator password, then for the new account's password. Then
-  sign out and sign in to the new account: after macOS's own setup screens,
-  goodall finishes setting it up by itself and opens a log of what it did.
+- **What happens next**, as the page says after Finish setup, in numbered
+  steps it scrolls into view:
+  1. Terminal lists every change and every command before it runs one. If
+     it shows nothing new, the browser saved the file somewhere else.
+  2. `Password:` there is macOS asking for the password you sign in to
+     this Mac with. Terminal says, just above the prompt, whether anything
+     has changed by then.
+  3. The last step asks for two passwords: that one, and a new one for the
+     new account, with advice on choosing it.
+  4. Then sign out and sign in to the new account. After macOS's own setup
+     screens, goodall finishes setting it up by itself, opens a log of
+     what it did, and starts recording.
+
   If a step fails, Terminal or that log says what to do next. None of this
   has been tried on a real Mac yet (administrator-install.md lists what to
   check).

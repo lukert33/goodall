@@ -477,7 +477,7 @@ function changesForANewEvalAccount(state, places) {
     [places.menu_bar_icon_application, "the menu bar icon, which shows that goodall is recording, if it is not there already. It is built on this Mac, which needs Apple's Command Line Tools"],
     [places.staging_folder, "first sign-in setup, where only an administrator can change it: a copy of these answers and the script that uses them"],
     [places.launch_agents_folder, "two LaunchAgents, for every account: one runs first sign-in setup, one starts the menu bar icon"],
-    [places.users_folder + "/" + accountName, "the eval account " + accountName + ", a standard account. In Terminal, macOS asks for your administrator password, then for the new account's password"],
+    [places.users_folder + "/" + accountName, "the eval account " + accountName + ", a standard account. In Terminal, macOS asks for the password you sign in to this Mac with, and for a new password for the new account"],
     [recordRepo, "the record repo, with the eval config and the construct" + inItsHome],
     [state.folders.log_directory.trim() || "the log directory", "the log directory, which only " + accountName + " can open" + inItsHome],
     [newAccount.env_file, "the env file: secret references only" + inItsHome],

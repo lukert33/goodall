@@ -182,10 +182,11 @@ account, and installs ActivityWatch if the eval includes it.
       `/usr/local/goodall/bin`: the install put goodall on every account's
       PATH. In this account `command -v goodall` may still print the copy
       in your home folder, which is fine.
-- [ ] Run `goodall doctor` in this administrator account. Under **First
-      sign-in**, every check should pass: goodall, the staged files, both
-      LaunchAgents and the PATH file are owned by root and no other account
-      can change them.
+- [ ] Run `goodall doctor` in this administrator account. It says this
+      is not the eval account and names the one that is, and shows only
+      **First sign-in**, where every check should pass: goodall, the
+      staged files, both LaunchAgents and the PATH file are owned by root
+      and no other account can change them.
 - [ ] Sign out of the administrator account. Leaving it signed in also
       works, but its own ActivityWatch then keeps running.
 

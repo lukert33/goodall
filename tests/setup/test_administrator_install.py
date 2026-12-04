@@ -149,6 +149,8 @@ class Mac:
     screen: io.StringIO = field(default_factory=io.StringIO)
     # What the screen said when the first privileged command ran.
     screen_before_first_privileged_command: str | None = None
+    # What the screen said when each privileged command ran, in order, beside the program it ran.
+    screens_at_privileged_commands: list[tuple[str, str]] = field(default_factory=list)
 
     def runner(self) -> FakeRunner:
         runner = FakeRunner()
@@ -162,6 +164,7 @@ class Mac:
         if self.screen_before_first_privileged_command is None:
             self.screen_before_first_privileged_command = self.screen.getvalue()
         arguments = command.arguments[1:]
+        self.screens_at_privileged_commands.append((arguments[0], " ".join(self.screen.getvalue().split())))
         if arguments[0] == self.failing_program:
             return ScriptedAnswer(CommandOutcome.COMPLETED, exit_code=1)
         if arguments[0] == SYSADMINCTL:
@@ -369,7 +372,7 @@ def test_every_planned_change_and_command_is_shown_before_the_first_privileged_c
     assert shown_first is not None
     for command in run.privileged_commands:
         assert command.as_typed in shown_first
-    assert "never sees" in " ".join(shown_first.split())
+    assert "Goodall sees neither" in " ".join(shown_first.split())
 
 
 def test_the_plan_shows_every_privileged_command_and_runs_none(tmp_path: Path, ready_mac: Mac) -> None:
@@ -1156,3 +1159,73 @@ def test_a_record_that_names_no_clone_of_goodall_gives_none(tmp_path: Path) -> N
     assert every_account_install.clone_named_by("not json") is None
     assert every_account_install.clone_named_by(json.dumps({"url": "https://example.org/goodall.whl"})) is None
     assert every_account_install.clone_named_by(json.dumps({"url": empty_folder.as_uri()})) is None
+
+
+def test_before_the_first_command_the_screen_says_nothing_has_changed_yet_and_how_to_stop(
+    tmp_path: Path, ready_mac: Mac
+) -> None:
+    answers_file = write_answers(tmp_path)
+
+    run = run_goodall(["onboard", "--answers", str(answers_file)], ready_mac)
+
+    assert run.exit_code == exit_codes.SUCCESS, run.screen
+    assert ready_mac.screen_before_first_privileged_command is not None
+    before = " ".join(ready_mac.screen_before_first_privileged_command.split())
+    assert "Nothing has changed yet" in before
+    assert "the password you sign in to this Mac with" in before
+    assert "goodall does not see it" in before
+    assert "press Control-C at that prompt. Nothing will have changed." in before
+    # sudo asks nothing for a few minutes after a password was typed in the same window.
+    assert "If macOS does not ask" in before
+
+
+def test_when_the_first_command_runs_without_a_password_the_screen_does_not_promise_that_stopping_changes_nothing(
+    tmp_path: Path, mac_with_only_a_clone: MacWithOnlyAClone
+) -> None:
+    # Goodall is there for every account and the menu bar icon is not: the first command builds it, as this
+    # account, before any password prompt (review of 2026-12-04).
+    install_goodall_for_every_account()
+    answers_file = write_answers(tmp_path)
+
+    run = run_goodall(["onboard", "--answers", str(answers_file)], mac_with_only_a_clone)
+
+    assert run.exit_code == exit_codes.SUCCESS, run.screen
+    assert mac_with_only_a_clone.screen_before_first_privileged_command is not None
+    before = " ".join(mac_with_only_a_clone.screen_before_first_privileged_command.split())
+    assert "The first step, Menu bar icon, starts without a password" in before
+    assert "Nothing will have changed" not in before
+    assert "The changes made by then stay in place" in before
+
+
+def test_each_change_is_named_on_the_screen_as_a_numbered_step_before_its_command_runs(
+    tmp_path: Path, ready_mac: Mac
+) -> None:
+    answers_file = write_answers(tmp_path)
+
+    run = run_goodall(["onboard", "--answers", str(answers_file)], ready_mac)
+
+    assert run.exit_code == exit_codes.SUCCESS, run.screen
+    program, screen_then = ready_mac.screens_at_privileged_commands[0]
+    assert program == INSTALL
+    assert screen_then.endswith("Step 1 of 7: Staging folder.")
+    program, screen_then = ready_mac.screens_at_privileged_commands[-1]
+    assert program == SYSADMINCTL
+    assert "Step 7 of 7: Eval account goodall-eval." in screen_then
+    # The last thing on the screen when sysadminctl starts asking says which two passwords are asked for,
+    # and what to do about the new one, including if it is lost.
+    last_words = screen_then.split("Step 7 of 7:")[1]
+    assert "two passwords" in last_words
+    assert "the password you sign in to this Mac with" in last_words
+    assert f"a new password that you choose for {EVAL_ACCOUNT_NAME}" in last_words
+    assert "one you can type" in last_words
+    assert "you can set a new one from this account" in last_words
+
+
+def test_json_output_has_no_step_lines(tmp_path: Path, ready_mac: Mac) -> None:
+    answers_file = write_answers(tmp_path)
+
+    run = run_goodall(["onboard", "--answers", str(answers_file), "--json"], ready_mac)
+
+    assert run.exit_code == exit_codes.SUCCESS, run.screen
+    assert json.loads(run.output)["outcome"] == "applied"
+    assert "Step 1 of" not in run.screen
