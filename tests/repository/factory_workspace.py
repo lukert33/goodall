@@ -1,6 +1,6 @@
 """What the tests of the factory share: stand-ins on PATH and the files they keep.
 
-The factory (`tools/factory.py`, ADR 0034) runs four other programs: `bd`,
+The factory (`tools/factory.py`, ADR 0035) runs four other programs: `bd`,
 `claude`, `tmux` and `gh`. No test may reach the real Beads database, start
 a real agent, or touch GitHub, so a workspace puts a stand-in for each on
 PATH (`fake_bd.py`, `fake_claude.py` and, where a test asks for them, the

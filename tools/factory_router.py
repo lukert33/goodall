@@ -1,7 +1,7 @@
 """The factory's router: give each ready issue with no assignee to a seat.
 
 Why this exists. A seat's queue is its ready issues in Beads: assigned to
-the seat's key and labeled `ready-for-agent` (ADR 0034). Most issues are
+the seat's key and labeled `ready-for-agent` (ADR 0035). Most issues are
 filed with no assignee and no triage label, so no seat's queue holds them.
 The router reads each one against the five charters, assigns it to the seat
 whose charter covers it, and applies a triage label.

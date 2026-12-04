@@ -1,4 +1,4 @@
-"""Tests for the factory's runner: `start`, `stop`, `status`, `tick` and `looked` (ADR 0034).
+"""Tests for the factory's runner: `start`, `stop`, `status`, `tick` and `looked` (ADR 0035).
 
 The runner starts one agent session, in a tmux session of its own, for each
 free seat whose queue is not empty, and afterwards settles what that session
@@ -394,7 +394,7 @@ def test_start_after_a_stop_begins_a_new_run(workspace: FactoryWorkspace) -> Non
 
 
 def test_the_loop_turns_itself_off_after_five_failed_passes_in_a_row(workspace: FactoryWorkspace) -> None:
-    """A failure retried over and over is a runaway (ADR 0034)."""
+    """A failure retried over and over is a runaway (ADR 0035)."""
     workspace.factory("start")
     workspace.make_bd_fail()
 

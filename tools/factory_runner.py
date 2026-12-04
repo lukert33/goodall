@@ -2,7 +2,7 @@
 
 Why this exists. A seat works only while an agent session holds it
 (ADR 0032), and until now the owner opened every one by hand. The runner
-(ADR 0034) starts one agent session for each free seat whose queue is not
+(ADR 0035) starts one agent session for each free seat whose queue is not
 empty, to do the issue at the top of that queue and then hand off. It also
 holds the stops that keep the factory from running away.
 
@@ -221,7 +221,7 @@ def in_flight_for(metadata: dict[str, str]) -> InFlight | None:
 
 
 def queue_of(seat_key: str) -> list[dict[str, object]]:
-    """A seat's queue, most urgent first: its ready issues labeled ready-for-agent (ADR 0034)."""
+    """A seat's queue, most urgent first: its ready issues labeled ready-for-agent (ADR 0035)."""
     output = seat.bd_or_problem(["ready", "--assignee", seat_key, "--label", READY_FOR_AGENT, "--json", "--limit", "0"])
     queue: list[dict[str, object]] = []
     for issue in json.loads(output):
@@ -335,7 +335,7 @@ def attempts_so_far(issue: dict[str, object]) -> int:
 
 
 def park(seat_key: str, issue_id: str, last_failure: str) -> None:
-    """Take an issue out of its seat's queue and leave it for the owner (ADR 0034)."""
+    """Take an issue out of its seat's queue and leave it for the owner (ADR 0035)."""
     seat.bd_or_problem(
         [
             "update",
@@ -365,7 +365,7 @@ def task_for(seat_key: str, issue: dict[str, object], session: str, branch: str,
     issue_id = str(issue.get("id"))
     parts: list[str] = []
     parts.append(
-        "The factory started this agent session (ADR 0034). No person is watching it, and nobody will answer "
+        "The factory started this agent session (ADR 0035). No person is watching it, and nobody will answer "
         f"a question.\n\nYou hold the {seat_key} seat. This agent session's id is {session}."
     )
     parts.append(f"Do one issue, and only this one: {issue_id}: {issue.get('title')}")
