@@ -48,6 +48,11 @@ def test_a_new_person_reads_what_goodall_does_and_never_does_before_any_question
     assert "A work block is a stretch of work that you start and stop" in promises
     assert "a pair of binoculars in the menu bar" in promises
     assert "goodall copies the whole conversation, including the part from before" in promises
+    # Claude Code's prompt history is copied whole too: every prompt typed in the account (claude_family).
+    assert "It also copies Claude Code's prompt history" in promises
+    assert "every prompt typed into Claude Code in this account, in a work block or not" in promises
+    # What an export holds today, so that sharing is a well-informed choice (goodall.export.scout_export).
+    assert "Goodall redacts nothing yet" in promises
     assert "only" not in promises.split("It records during a work block")[1].split("</li>")[0]
     # What is kept is the whole list: conversations, telemetry, notes, and ActivityWatch's titles and addresses.
     assert "The telemetry Claude Code sends" in promises
@@ -137,3 +142,12 @@ def test_after_finish_setup_the_page_claims_only_what_it_can_know() -> None:
     assert "administrator password" not in after_finish
     # The first sign-in starts recording (goodall.setup.sign_in), so the page says so.
     assert "starts recording. A notification says that recording has started" in after_finish
+
+
+def test_try_it_out_says_what_is_copied_from_outside_a_work_block(tmp_path: Path) -> None:
+    html = drawing_named(tmp_path, "Try it out, with no workstreams, no step open")
+
+    # In an account used for other things, this is what a person most needs to know before choosing it.
+    assert "Nothing is recorded until you start a work block" not in html
+    assert "Nothing is copied until a work block ends" in html
+    assert "including prompts from outside work blocks" in html

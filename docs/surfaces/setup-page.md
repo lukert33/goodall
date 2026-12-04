@@ -148,13 +148,17 @@ work. So above the first question it says what goodall does with that work
 and what it never does:
 
 - It records during a work block, which the page explains, and the menu
-  bar icon shows when. A conversation with an agent that is continued in a
-  work block is copied whole.
+  bar icon shows when. What is copied is not cut to the work block: a
+  conversation with an agent that is continued in one is copied whole, and
+  so is Claude Code's prompt history, which lists every prompt typed in
+  the account.
 - It keeps conversations with agents, Claude Code's telemetry and notes,
   and the title and web address of the window in front only with
   ActivityWatch, which records for as long as it runs.
 - The record stays on this Mac. Setup commands that download software are
   listed first, and agents still talk to their providers.
+  An export holds Claude Code conversations in full, and nothing is
+  redacted yet, so the page says to look through one before sharing it.
 - It never asks for a password or a key. A secret pasted into a
   conversation is in the copy of that conversation.
 - `goodall delete` and `goodall teardown` undo it.
