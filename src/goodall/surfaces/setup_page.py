@@ -332,6 +332,8 @@ class Waiting:
     # icon ran it: "onboard" or "settings". It only changes what is said.
     command_name: str = "onboard"
     changes_started: bool = False
+    # The answers file goodall is making changes from, once it has begun, so Control-C can name it.
+    answers_file: Path | None = None
 
     @property
     def downloads(self) -> Path:
@@ -379,6 +381,8 @@ def ask_on_setup_page(
             return wait_for_answers(terminal, runner, clock, waiting)
     except KeyboardInterrupt:
         terminal.show_paragraph(stopped_words(waiting))
+        if waiting.changes_started and waiting.answers_file is not None and waiting.command_name == "onboard":
+            show_carry_on_command(terminal, waiting.answers_file)
         return exit_codes.ERROR
 
 
@@ -454,6 +458,7 @@ def try_answers_file(
         show_report(terminal, report, as_json=False)
         return report
     waiting.changes_started = True
+    waiting.answers_file = candidate
     if administrator_install.applies_to(reading):
         install_report = administrator_install.administrator_install_report(
             terminal, runner, reading, plan_only=waiting.plan_only, as_json=False
@@ -482,12 +487,7 @@ def show_answers_file_left(terminal: Terminal, answers_file: Path, outcome: str,
     for an eval account that does not exist yet, an empty one.
     """
     if outcome == "stopped" and command_name == "onboard":
-        terminal.show_paragraph(
-            f"Your answers are saved in {answers_file}, which holds no secrets. To carry on from where this "
-            "stopped, without answering the setup page again, fix what is named above and run this. It makes "
-            "only the changes still missing."
-        )
-        terminal.show_commands((f"goodall onboard --answers {shlex.quote(str(answers_file))}",))
+        show_carry_on_command(terminal, answers_file)
         return
     terminal.show_paragraph(
         f"Your answers are in {answers_file}, which goodall leaves where your browser saved it. It holds no "
@@ -495,8 +495,47 @@ def show_answers_file_left(terminal: Terminal, answers_file: Path, outcome: str,
     )
 
 
+def show_carry_on_command(terminal: Terminal, answers_file: Path) -> None:
+    """Give the command that carries on from the answers the browser saved, after a run that stopped part way.
+
+    The file's path is shown with any control character in it replaced
+    (a folder name can hold one, and a terminal would act on it). A
+    command cannot be shown that way and still work, so for such a path
+    goodall says how to give the file instead of printing a command.
+    """
+    shown_path = without_control_characters(str(answers_file))
+    words = (
+        f"Your answers are saved in {shown_path}. The file holds no secrets. Fix the problem named above. Then "
+        "run this command to carry on without filling in the setup page again:"
+    )
+    if shown_path != str(answers_file):
+        terminal.show_paragraph(
+            words + " goodall onboard --answers, followed by that file. Its path has characters that cannot be "
+            "shown here, so drag the file from Finder into the Terminal window to give its path."
+        )
+        return
+    terminal.show_paragraph(words)
+    terminal.show_commands((f"goodall onboard --answers {shlex.quote(str(answers_file))}",))
+
+
+def without_control_characters(text: str) -> str:
+    """`text` with each character a terminal would act on, such as Escape or a line break, shown as `?`."""
+    shown = ""
+    for character in text:
+        if character.isprintable():
+            shown += character
+        else:
+            shown += "?"
+    return shown
+
+
 def stopped_words(waiting: Waiting) -> str:
     """What Control-C ends with, depending on whether onboarding had begun to make changes."""
+    if waiting.changes_started and waiting.command_name == "onboard":
+        return (
+            "Stopped while goodall onboard was making changes. Each change is made in one step, so nothing is "
+            "half written, and the changes already made stay in place."
+        )
     if waiting.changes_started:
         return (
             f"Stopped while goodall {waiting.command_name} was making changes. Each change is made in one step, so "

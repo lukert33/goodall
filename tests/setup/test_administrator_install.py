@@ -372,7 +372,7 @@ def test_every_planned_change_and_command_is_shown_before_the_first_privileged_c
     assert shown_first is not None
     for command in run.privileged_commands:
         assert command.as_typed in shown_first
-    assert "never sees" in " ".join(shown_first.split())
+    assert "Goodall sees neither" in " ".join(shown_first.split())
 
 
 def test_the_plan_shows_every_privileged_command_and_runs_none(tmp_path: Path, ready_mac: Mac) -> None:
@@ -1172,8 +1172,29 @@ def test_before_the_first_command_the_screen_says_nothing_has_changed_yet_and_ho
     assert ready_mac.screen_before_first_privileged_command is not None
     before = " ".join(ready_mac.screen_before_first_privileged_command.split())
     assert "Nothing has changed yet" in before
-    assert "Control-C" in before
-    assert "goodall never sees" in before
+    assert "the password you sign in to this Mac with" in before
+    assert "goodall does not see it" in before
+    assert "press Control-C at that prompt. Nothing will have changed." in before
+    # sudo asks nothing for a few minutes after a password was typed in the same window.
+    assert "If macOS does not ask" in before
+
+
+def test_when_the_first_command_runs_without_a_password_the_screen_does_not_promise_that_stopping_changes_nothing(
+    tmp_path: Path, mac_with_only_a_clone: MacWithOnlyAClone
+) -> None:
+    # Goodall is there for every account and the menu bar icon is not: the first command builds it, as this
+    # account, before any password prompt (review of 2026-12-04).
+    install_goodall_for_every_account()
+    answers_file = write_answers(tmp_path)
+
+    run = run_goodall(["onboard", "--answers", str(answers_file)], mac_with_only_a_clone)
+
+    assert run.exit_code == exit_codes.SUCCESS, run.screen
+    assert mac_with_only_a_clone.screen_before_first_privileged_command is not None
+    before = " ".join(mac_with_only_a_clone.screen_before_first_privileged_command.split())
+    assert "The first step, Menu bar icon, starts without a password" in before
+    assert "Nothing will have changed" not in before
+    assert "The changes made by then stay in place" in before
 
 
 def test_each_change_is_named_on_the_screen_as_a_numbered_step_before_its_command_runs(
@@ -1190,10 +1211,14 @@ def test_each_change_is_named_on_the_screen_as_a_numbered_step_before_its_comman
     program, screen_then = ready_mac.screens_at_privileged_commands[-1]
     assert program == SYSADMINCTL
     assert "Step 7 of 7: Eval account goodall-eval." in screen_then
-    # The last thing on the screen when sysadminctl starts asking says whose passwords it asks for.
+    # The last thing on the screen when sysadminctl starts asking says which two passwords are asked for,
+    # and what to do about the new one, including if it is lost.
     last_words = screen_then.split("Step 7 of 7:")[1]
-    assert "password" in last_words
-    assert EVAL_ACCOUNT_NAME in last_words
+    assert "two passwords" in last_words
+    assert "the password you sign in to this Mac with" in last_words
+    assert f"a new password that you choose for {EVAL_ACCOUNT_NAME}" in last_words
+    assert "one you can type" in last_words
+    assert "you can set a new one from this account" in last_words
 
 
 def test_json_output_has_no_step_lines(tmp_path: Path, ready_mac: Mac) -> None:

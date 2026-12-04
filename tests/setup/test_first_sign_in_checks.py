@@ -248,11 +248,14 @@ def test_doctor_changes_nothing_in_the_first_sign_in_setup() -> None:
 # set up in that account, on purpose, so the checks of an eval account's own setup have nothing to check.
 
 
-def doctor_document_and_screen(arguments: list[str]) -> tuple[int, str]:
+def doctor_document_and_screen(
+    arguments: list[str], groups: str = "staff admin", accounts: str = "root\ngoodall-administrator\ngoodall-eval\n"
+) -> tuple[int, str]:
     standard_output = io.StringIO()
     terminal = Terminal(standard_output, io.StringIO())
     runner = FakeRunner()
-    runner.answer(["/usr/bin/id", "-Gn"], standard_output="staff admin\n")
+    runner.answer(["/usr/bin/id", "-Gn"], standard_output=groups + "\n")
+    runner.answer(["/usr/bin/dscl", ".", "-list", "/Users"], standard_output=accounts)
     exit_code = cli.main(["doctor", *arguments], terminal=terminal, runner=runner)
     return exit_code, standard_output.getvalue()
 
@@ -282,7 +285,7 @@ def test_there_the_report_says_which_account_is_the_eval_account_and_where_to_ch
 
     screen = " ".join(output.split())
     assert exit_code == exit_codes.SUCCESS, output
-    assert "This is not the eval account: goodall-eval is" in screen
+    assert "The eval account on this Mac is goodall-eval, not this account" in screen
     assert "sign in to goodall-eval and run goodall doctor there" in screen
     assert "Local settings are found" not in screen
     assert "4 passed" in screen
@@ -313,5 +316,32 @@ def test_another_account_with_goodall_settings_of_its_own_still_runs_every_check
     exit_code, output = doctor_document_and_screen(["--json"])
 
     document = json.loads(output)
+    assert len(document["checks"]) > len(CHECK_IDS)
+    assert "eval_account_checked_elsewhere" not in document
+
+
+def test_a_standard_account_that_is_not_set_up_yet_still_runs_every_check(monkeypatch: pytest.MonkeyPatch) -> None:
+    # A second standard account made by hand and not yet onboarded must not be told all is well (review of 2026-12-04).
+    monkeypatch.setattr(system_places, "current_account_name", lambda: "second-eval")
+    stage_first_sign_in_setup()
+
+    exit_code, output = doctor_document_and_screen(["--json"], groups="staff")
+
+    document = json.loads(output)
+    assert exit_code == exit_codes.ERROR
+    assert "settings.local_settings_found" in [check["id"] for check in document["checks"]]
+    assert "eval_account_checked_elsewhere" not in document
+
+
+def test_staged_files_that_name_an_account_no_longer_on_this_mac_do_not_shorten_the_checks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(system_places, "current_account_name", lambda: "goodall-administrator")
+    stage_first_sign_in_setup()
+
+    exit_code, output = doctor_document_and_screen(["--json"], accounts="root\ngoodall-administrator\n")
+
+    document = json.loads(output)
+    assert exit_code == exit_codes.ERROR
     assert len(document["checks"]) > len(CHECK_IDS)
     assert "eval_account_checked_elsewhere" not in document

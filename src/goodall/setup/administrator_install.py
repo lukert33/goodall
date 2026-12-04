@@ -240,7 +240,7 @@ def administrator_install_report(
             return report
         done_ids: list[str] = []
         if not as_json:
-            show_before_first_command(terminal)
+            show_before_first_command(terminal, changes_to_make)
         for step_number, change in enumerate(changes_to_make, start=1):
             if not as_json:
                 show_step(terminal, step_number, len(changes_to_make), change, account_name)
@@ -588,7 +588,8 @@ def plan_eval_account(account_name: str, account_exists: bool) -> PrivilegedChan
     )
     details = [
         "a standard account, not an administrator",
-        "sysadminctl asks you for this account's password, then for the new account's password",
+        "macOS asks for two passwords here: the one you sign in to this Mac with, and a new one that you "
+        f"choose for {account_name}",
     ]
     return PrivilegedChange(
         EVAL_ACCOUNT_CHANGE_ID, f"Eval account {account_name}", home_folder, CREATE, details, [command]
@@ -652,27 +653,55 @@ def show_plan(terminal: Terminal, answers: Answers, changes: list[PrivilegedChan
     if commands:
         terminal.show_paragraph(
             "Goodall runs these commands, in this order, each with the terminal handed over to it. macOS asks for "
-            "your administrator password, and sysadminctl asks you to choose the new account's password; goodall "
-            "never sees either. Two commands use the network, when they are listed: uv downloads the Python and "
-            "the packages goodall needs, and Homebrew downloads ActivityWatch."
+            "the password you sign in to this Mac with, and at the last step for a new password for the new "
+            "account. Goodall sees neither. Two commands use the network, when they are listed: uv downloads the "
+            "Python and the packages goodall needs, and Homebrew downloads ActivityWatch."
         )
         terminal.show_commands(tuple(commands), label_word="Runs")
 
 
-def show_before_first_command(terminal: Terminal) -> None:
-    """The last words before anything changes: what the password prompt below is, and how to stop instead.
+def show_before_first_command(terminal: Terminal, changes_to_make: list[PrivilegedChange]) -> None:
+    """The last words before anything changes: what the password prompt is, and what stopping there leaves.
 
     The terminal never asks a question (invariant 9), so the password
     prompt is where a person agrees to the plan above. `sudo` prints only
-    "Password:", which says neither who is asking nor that stopping is
-    still free, so goodall says both first.
+    "Password:", which says neither who is asking nor what stopping costs,
+    so goodall says both first.
+
+    What is true of stopping depends on the first command. When it runs
+    with `sudo`, nothing has changed at the first prompt. When it does not
+    (building the menu bar icon, or Homebrew installing ActivityWatch),
+    changes are made before any prompt, so the words must not promise
+    otherwise. And `sudo` asks nothing at all for a few minutes after a
+    password was typed in the same Terminal window, which is said too.
     """
-    terminal.show_paragraph(
-        "Nothing has changed yet. Goodall starts on these commands now. When the word Password: appears below, "
-        "it is macOS asking for your administrator password, to allow the commands above; goodall never sees "
-        "what you type, and nothing shows as you type it. To stop here instead, press Control-C: nothing will "
-        "have changed."
+    words = (
+        "Nothing has changed yet. Goodall now runs the commands listed above. When the word Password: appears "
+        "below, that is macOS asking for the password you sign in to this Mac with. Type it and press Return. "
+        "Nothing shows as you type, and goodall does not see it."
     )
+    if first_command_asks_for_a_password(changes_to_make):
+        words += (
+            " To stop instead, press Control-C at that prompt. Nothing will have changed. If macOS does not ask, "
+            "it still remembers a password typed in this Terminal window in the last few minutes, and the "
+            "commands start at once."
+        )
+    else:
+        words += (
+            f" The first step, {changes_to_make[0].what}, starts without a password, so it makes its changes "
+            "before macOS asks. To stop, press Control-C. The changes made by then stay in place."
+        )
+    words += (
+        " If Password: appears again later, some minutes have passed and macOS is asking again. Stopping then "
+        "leaves in place the changes already made."
+    )
+    terminal.show_paragraph(words)
+
+
+def first_command_asks_for_a_password(changes_to_make: list[PrivilegedChange]) -> bool:
+    """True when the first command to run is one `sudo` runs, so nothing changes before a password prompt."""
+    first_commands = changes_to_make[0].commands
+    return bool(first_commands) and first_commands[0].arguments[0] == SUDO
 
 
 def show_step(
@@ -682,9 +711,11 @@ def show_step(
     words = f"Step {step_number} of {step_count}: {change.what}."
     if change.id == EVAL_ACCOUNT_CHANGE_ID:
         words += (
-            f" macOS asks for passwords next: yours, as this Mac's administrator, and the one you choose now for "
-            f"{account_name}, which you will sign in to that account with. Choose one you use nowhere else and "
-            "keep it in your password manager; goodall never sees it and cannot recover it."
+            " macOS asks for two passwords now. Read each prompt: one is for the password you sign in to this "
+            f"Mac with, and the other is for a new password that you choose for {account_name}. Choose one you "
+            "use nowhere else. You will type it at the Mac's sign-in screen, so choose one you can type, such as "
+            "four random words. Save it in your password manager. Goodall does not see it. If you lose it, you "
+            "can set a new one from this account in System Settings, Users & Groups."
         )
     terminal.show_paragraph(words)
 
@@ -714,8 +745,8 @@ def show_report(terminal: Terminal, report: InstallReport, account_name: str, as
         )
     elif report.outcome == "stopped":
         terminal.show_paragraph(
-            f"Stopped after {len(report.done_ids)} changes. Running the same command again is safe: it makes only "
-            "the changes still missing."
+            f"Stopped after {len(report.done_ids)} changes. Those changes stay in place. Running the install "
+            "again makes only the changes still missing."
         )
 
 

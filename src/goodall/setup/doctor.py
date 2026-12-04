@@ -58,7 +58,7 @@ import os
 from goodall.capture.work_block_commands import Clock
 from goodall.core import exit_codes
 from goodall.core.local_settings import RelativeConfigDirectoryError, find_local_settings_location
-from goodall.core.runner import Runner
+from goodall.core.runner import Command, Runner
 from goodall.core.terminal import CheckResult, CheckStatus, Terminal, count_checks
 from goodall.setup import administrator_install, system_places
 from goodall.setup.activitywatch_checks import ACTIVITYWATCH_CHECKS
@@ -105,7 +105,7 @@ def run_doctor(terminal: Terminal, runner: Runner, clock: Clock, as_json: bool) 
     `clock` says what time it is, once, so every check agrees on which work
     block is active.
     """
-    eval_account_name = eval_account_elsewhere()
+    eval_account_name = eval_account_elsewhere(runner)
     checks = DOCTOR_CHECKS
     if eval_account_name is not None:
         checks = FIRST_SIGN_IN_CHECKS
@@ -118,9 +118,9 @@ def run_doctor(terminal: Terminal, runner: Runner, clock: Clock, as_json: bool) 
     else:
         if eval_account_name is not None:
             terminal.show_paragraph(
-                f"This is not the eval account: {eval_account_name} is, and the eval is set up there, not here. "
-                "In this account goodall checks only what the administrator install put on this Mac for every "
-                f"account. To check the eval itself, sign in to {eval_account_name} and run goodall doctor there."
+                f"The eval account on this Mac is {eval_account_name}, not this account. That is as it should be. "
+                "Here, goodall doctor checks only the files the administrator install put on this Mac for every "
+                f"account. To check the rest, sign in to {eval_account_name} and run goodall doctor there."
             )
         terminal.show_check_report(results, closing_line(results))
 
@@ -129,13 +129,22 @@ def run_doctor(terminal: Terminal, runner: Runner, clock: Clock, as_json: bool) 
     return exit_codes.SUCCESS
 
 
-def eval_account_elsewhere() -> str | None:
-    """The eval account's name, when it is another account and this one has no goodall setup of its own; else None.
+def eval_account_elsewhere(runner: Runner) -> str | None:
+    """The eval account's name, when this is the administrator account an install was run from; else None.
 
-    The name comes from the staged answers file, and only when root owns
-    that file and no other account can change it. An account with local
-    settings of its own (Try it out, beside an eval account) gets every
-    check, as does the eval account itself.
+    Every one of these must hold, or doctor runs all its checks:
+
+    - the staged answers file names an account other than this one, and
+      root owns that file so no other account can change it;
+    - this account has no goodall setup of its own (Try it out, beside an
+      eval account, has local settings and gets every check);
+    - this account is an administrator, so a second standard account that
+      is not yet set up is not told all is well;
+    - an account of that name is on this Mac, so staged files that outlive
+      a deleted eval account do not point a person at an account that is
+      gone.
+
+    Both questions asked of macOS only read (`id -Gn`, `dscl . -list /Users`).
     """
     eval_account_name = administrator_install.staged_answers_name()
     if eval_account_name is None or eval_account_name == system_places.current_account_name():
@@ -145,6 +154,11 @@ def eval_account_elsewhere() -> str | None:
     except RelativeConfigDirectoryError:
         return None
     if os.path.lexists(settings_file):
+        return None
+    if administrator_install.check_administrator(runner) is not None:
+        return None
+    account_list = runner.run(Command(administrator_install.ACCOUNT_LIST_COMMAND))
+    if not account_list.succeeded or eval_account_name not in account_list.standard_output.split():
         return None
     return eval_account_name
 
