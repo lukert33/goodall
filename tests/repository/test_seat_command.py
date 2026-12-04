@@ -88,6 +88,9 @@ class Workspace:
     def make_bd_fail(self) -> None:
         (self.state_file.parent / "bd-fails").write_text("")
 
+    def make_the_next_show_fail_with_not_found(self) -> None:
+        (self.state_file.parent / "bd-show-fails-once").write_text("")
+
     def make_the_push_fail(self) -> None:
         (self.state_file.parent / "bd-push-fails").write_text("")
 
@@ -119,6 +122,28 @@ def test_waking_a_seat_prints_its_charter(workspace: Workspace) -> None:
     assert result.returncode == 0, result.stderr
     assert "# The capture seat" in result.stdout
     assert "## Leaves to others" in result.stdout
+
+
+def test_a_lookup_that_fails_once_with_not_found_does_not_stop_a_wake_of_a_seat_that_exists(
+    workspace: Workspace,
+) -> None:
+    workspace.wake("capture", "session-one")
+    workspace.seat("release", "capture")
+    workspace.make_the_next_show_fail_with_not_found()
+
+    result = workspace.wake("capture", "session-two")
+
+    assert result.returncode == 0, result.stderr
+    assert workspace.is_held("capture")
+
+
+def test_a_lookup_that_fails_for_another_reason_says_why(workspace: Workspace) -> None:
+    workspace.make_bd_fail()
+
+    result = workspace.wake("capture", "session-one")
+
+    assert result.returncode == 1
+    assert "failed to open database" in result.stderr
 
 
 def test_waking_marks_the_seat_as_held_by_that_agent_session(workspace: Workspace) -> None:

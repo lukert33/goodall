@@ -145,13 +145,18 @@ def bd_or_problem(arguments: list[str]) -> str:
 
 def read_seat(seat_key: str) -> Seat:
     """Read a seat from its Beads issue, making the issue the first time."""
-    succeeded, output, complaint = run_bd(["show", issue_id_for(seat_key), "--json"])
+    show_arguments = ["show", issue_id_for(seat_key), "--json"]
+    succeeded, output, complaint = run_bd(show_arguments)
     if not succeeded:
         if "not found" not in complaint:
-            # Anything but "no such issue" is Beads itself failing.
-            bd_or_problem(["show", issue_id_for(seat_key), "--json"])
+            # Anything but "no such issue" is Beads itself failing. Keep its own complaint:
+            # asking again would throw it away.
+            raise SeatProblem(
+                f"Beads could not answer (`bd show`): {complaint or 'no reason given'}\n"
+                "Run `bd doctor` to see what is wrong with the Beads database, fix that, and run this again."
+            )
         create_seat_issue(seat_key)
-        output = bd_or_problem(["show", issue_id_for(seat_key), "--json"])
+        output = bd_or_problem(show_arguments)
 
     issue = json.loads(output)[0]
     metadata = issue.get("metadata") or {}
@@ -172,7 +177,7 @@ def create_seat_issue(seat_key: str) -> None:
         "Its title is the name the seat chose, and its comments are the seat's handoff notes. "
         "It is never closed. Leave the seat a message by adding a comment."
     )
-    bd_or_problem(
+    succeeded, _output, complaint = run_bd(
         [
             "create",
             title_before_a_name_is_chosen(seat_key),
@@ -188,6 +193,14 @@ def create_seat_issue(seat_key: str) -> None:
             description,
             "--silent",
         ]
+    )
+    if succeeded or "already exists" in complaint:
+        # "Already exists" means the earlier "not found" was wrong (a lookup that failed in
+        # passing) or another process made the record first. Either way the record is there.
+        return
+    raise SeatProblem(
+        f"Beads could not answer (`bd create`): {complaint or 'no reason given'}\n"
+        "Run `bd doctor` to see what is wrong with the Beads database, fix that, and run this again."
     )
 
 
