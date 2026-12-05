@@ -161,7 +161,7 @@ def test_an_issue_whose_pull_request_merged_into_main_is_closed_and_pushed(works
     assert closes[0][1] == "goodall-yjt.5"
     assert PULL_REQUEST_47 in " ".join(closes[0])
     assert ["dolt", "push"] in workspace.calls_to("bd")
-    assert "Closed goodall-yjt.5" in context_of(completed)
+    assert 'Closed goodall-yjt.5 ("Title of goodall-yjt.5")' in context_of(completed)
     assert PULL_REQUEST_47 in context_of(completed)
 
 

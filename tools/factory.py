@@ -134,6 +134,7 @@ def routing_report_as_json(report: factory_router.RoutingReport, dry_run: bool, 
         decisions.append(
             {
                 "issue_id": decision.issue_id,
+                "issue_title": decision.issue_title,
                 "seat": decision.seat,
                 "label": decision.label,
                 "label_the_agent_chose": decision.label_the_agent_chose,
@@ -145,7 +146,12 @@ def routing_report_as_json(report: factory_router.RoutingReport, dry_run: bool, 
     not_routed: list[dict[str, object]] = []
     for issue in report.not_routed:
         not_routed.append(
-            {"issue_id": issue.issue_id, "problem": issue.problem, "left_for_the_owner": issue.left_for_the_owner}
+            {
+                "issue_id": issue.issue_id,
+                "issue_title": issue.issue_title,
+                "problem": issue.problem,
+                "left_for_the_owner": issue.left_for_the_owner,
+            }
         )
     return json.dumps({"dry_run": dry_run, "decisions": decisions, "not_routed": not_routed, "warning": warning})
 
@@ -159,13 +165,14 @@ def routing_report_as_text(report: factory_router.RoutingReport, dry_run: bool) 
     for decision in report.decisions:
         lines.append(factory_router.sentence_about(decision))
     for issue in report.not_routed:
+        name = f"{issue.issue_id} ({json.dumps(issue.issue_title)})"
         if issue.left_for_the_owner:
             lines.append(
-                f"{issue.issue_id}: not routed and left for the owner ({issue.problem}). "
+                f"{name}: not routed and left for the owner ({issue.problem}). "
                 f"Assign it by hand with `bd update {issue.issue_id} -a <seat's key>`."
             )
         else:
-            lines.append(f"{issue.issue_id}: not routed ({issue.problem}). The next pass will ask again.")
+            lines.append(f"{name}: not routed ({issue.problem}). The next pass will ask again.")
     return "\n".join(lines)
 
 
