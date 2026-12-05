@@ -72,6 +72,7 @@ class RoutingDecision:
     """What the router decided about one issue."""
 
     issue_id: str
+    issue_title: str
     seat: str
     label: str  # the label the router gives the issue
     label_the_agent_chose: str  # differs from `label` when the agent was not sure enough of ready-for-agent
@@ -85,6 +86,7 @@ class NotRouted:
     """An issue the router could not route, and why."""
 
     issue_id: str
+    issue_title: str
     problem: str
     left_for_the_owner: bool  # True once the router has stopped asking about it
 
@@ -200,6 +202,7 @@ def decision_from_answer(issue: dict[str, object], answer: str) -> tuple[Routing
 
     decision = RoutingDecision(
         issue_id=str(issue.get("id")),
+        issue_title=str(issue.get("title") or ""),
         seat=str(seat_key),
         label=label_the_router_gives,
         label_the_agent_chose=str(label),
@@ -253,7 +256,7 @@ def sentence_about(decision: RoutingDecision) -> str:
     else:
         label = f"its label left as a person gave it (the router would have chosen {decision.label})"
     return (
-        f"{decision.issue_id}: assigned to {decision.seat}, {label}, "
+        f"{decision.issue_id} ({json.dumps(decision.issue_title)}): assigned to {decision.seat}, {label}, "
         f"confidence {decision.confidence:.2f}. {decision.reason}"
     )
 
@@ -282,10 +285,11 @@ def route(dry_run: bool, limit: int) -> RoutingReport:
 
     for issue in issues:
         issue_id = str(issue.get("id"))
+        issue_title = str(issue.get("title") or "")
         failures_before = failures.get(issue_id, 0)
         if failures_before >= FAILURES_BEFORE_THE_ROUTER_STOPS_ASKING:
             problem = f"the router failed to route it {failures_before} times and has stopped asking"
-            report.not_routed.append(NotRouted(issue_id, problem, left_for_the_owner=True))
+            report.not_routed.append(NotRouted(issue_id, issue_title, problem, left_for_the_owner=True))
             continue
 
         answered, answer = factory_agent.ask(question_for(issue))
@@ -299,7 +303,7 @@ def route(dry_run: bool, limit: int) -> RoutingReport:
             if not dry_run:
                 new_count = count_a_failure(issue_id, failures_before)
                 left_for_the_owner = new_count >= FAILURES_BEFORE_THE_ROUTER_STOPS_ASKING
-            report.not_routed.append(NotRouted(issue_id, problem, left_for_the_owner))
+            report.not_routed.append(NotRouted(issue_id, issue_title, problem, left_for_the_owner))
             continue
 
         if not dry_run:

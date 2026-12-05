@@ -74,6 +74,7 @@ class LinkedIssue:
     """An issue in progress whose external reference is a pull request URL."""
 
     issue_id: str
+    issue_title: str
     pull_request_url: str
 
 
@@ -164,7 +165,11 @@ def linked_issues_in_progress(bd_program: str, folder: Path) -> list[LinkedIssue
         if not isinstance(external_ref, str) or not isinstance(issue_id, str):
             continue
         if PULL_REQUEST_URL.match(external_ref.strip()):
-            linked.append(LinkedIssue(issue_id=issue_id, pull_request_url=external_ref.strip()))
+            linked.append(
+                LinkedIssue(
+                    issue_id=issue_id, issue_title=str(issue.get("title") or ""), pull_request_url=external_ref.strip()
+                )
+            )
     return linked
 
 
@@ -235,11 +240,16 @@ def check_pull_requests(bd_program: str, gh_program: str, folder: Path) -> Repor
     return report
 
 
+def named(linked_issue: LinkedIssue) -> str:
+    """The issue's id and its title, so a reader need not run `bd show` to learn what it is."""
+    return f'{linked_issue.issue_id} ("{linked_issue.issue_title}")'
+
+
 def describe(report: Report, include_open: bool) -> str:
     """Plain-words lines for what the run found; empty when there is nothing worth saying."""
     lines = []
     for linked_issue in report.closed:
-        lines.append(f"Closed {linked_issue.issue_id}: {linked_issue.pull_request_url} has merged into {MAIN_BRANCH}.")
+        lines.append(f"Closed {named(linked_issue)}: {linked_issue.pull_request_url} has merged into {MAIN_BRANCH}.")
     if report.closed and report.push_problem is not None:
         lines.append(
             f"The Beads push after closing failed ({report.push_problem}). The closes are saved on this Mac; "
@@ -247,23 +257,23 @@ def describe(report: Report, include_open: bool) -> str:
         )
     for linked_issue, base in report.merged_elsewhere:
         lines.append(
-            f"{linked_issue.issue_id} stays in progress: {linked_issue.pull_request_url} merged into {base}, "
+            f"{named(linked_issue)} stays in progress: {linked_issue.pull_request_url} merged into {base}, "
             f"not {MAIN_BRANCH}, so its work is not on {MAIN_BRANCH} yet."
         )
     for linked_issue in report.closed_without_merging:
         lines.append(
-            f"{linked_issue.issue_id} stays in progress: {linked_issue.pull_request_url} was closed without merging. "
+            f"{named(linked_issue)} stays in progress: {linked_issue.pull_request_url} was closed without merging. "
             "Ask the owner whether to reopen the pull request or put the issue back to open."
         )
     if include_open and report.still_open:
         waiting = []
         for linked_issue in report.still_open:
-            waiting.append(f"{linked_issue.issue_id} ({linked_issue.pull_request_url})")
+            waiting.append(f"{named(linked_issue)} ({linked_issue.pull_request_url})")
         lines.append("Waiting on an open pull request: " + ", ".join(waiting) + ".")
     if report.unchecked:
         names = []
         for linked_issue in report.unchecked:
-            names.append(linked_issue.issue_id)
+            names.append(named(linked_issue))
         lines.append(
             "These issues' pull requests could not be checked (GitHub or bd did not answer): "
             + ", ".join(names)
