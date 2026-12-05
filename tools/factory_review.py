@@ -42,7 +42,12 @@ Design decisions a reader would otherwise have to reverse-engineer:
   about privacy), so each reviewer is told to say no to those.
 - A verdict is a small JSON file the seat writes. Every field is checked
   before anything is posted, and a seat gives one verdict on a pull
-  request.
+  request in each round. A round ends when the pull request is sent back
+  or when `review` finds new commits on its branch (the head commit is
+  kept with each verdict and review request). The new round asks two
+  fresh reviewers from every seat but the author's, earlier reviewers
+  included, and wants a fresh verdict from the author too: an earlier yes
+  was about code that has since changed. Earlier rounds stay in the log.
 - "High confidence" is one number, `HIGH_CONFIDENCE`. It is the owner's to
   tune from the calibration log.
 - Standard library only, under whichever `python3` is found (see
@@ -84,6 +89,9 @@ WAITS_FOR_THE_OWNER = [
     "docs/DEPENDENCIES.md",
 ]
 
+# Log entries that end a round of reviews: the code the seats reviewed has since changed.
+ROUND_ENDING_KINDS = ["send_back", "new_round"]
+
 AUTHOR = "author"
 CHALLENGER = "challenger"
 REVIEWER = "reviewer"
@@ -96,6 +104,7 @@ REVIEW_LABEL = "review"
 PULL_REQUEST_METADATA_KEY = "factory_review_pull_request"
 ROLE_METADATA_KEY = "factory_review_role"
 ROUND_METADATA_KEY = "factory_review_round"
+HEAD_METADATA_KEY = "factory_review_head"
 
 # How each comment the factory and its seats post on a pull request begins. Every comment has the
 # owner's login, so `tools/factory_feedback.py` tells an owner's comment from these by the first line.
@@ -130,6 +139,7 @@ class PullRequest:
     title: str
     is_draft: bool
     files: list[str]
+    head: str = ""  # the commit the branch is at; empty when GitHub did not say
 
 
 @dataclass
@@ -156,7 +166,7 @@ class Verdict:
 def read_pull_request(reference: str) -> PullRequest:
     """Read a pull request, named by its number or its address, from GitHub."""
     succeeded, output, complaint = factory_runner.run_program(
-        ["gh", "pr", "view", reference, "--json", "number,url,title,isDraft,state,files"]
+        ["gh", "pr", "view", reference, "--json", "number,url,title,isDraft,state,files,headRefOid"]
     )
     if not succeeded:
         raise ReviewProblem(
@@ -173,6 +183,7 @@ def read_pull_request(reference: str) -> PullRequest:
         title=str(found.get("title") or ""),
         is_draft=bool(found.get("isDraft")),
         files=files,
+        head=str(found.get("headRefOid") or ""),
     )
 
 
@@ -221,14 +232,15 @@ def entries_for(pull_request: PullRequest) -> list[dict[str, object]]:
     """The log's entries for a pull request in its current round, oldest first.
 
     A round ends when the pull request is sent back to its author's seat (`tools/factory_feedback.py`
-    writes a `send_back` entry). The author changes the branch and the seats review it afresh, so a
-    verdict or an outcome from before the send-back is about code that has since changed.
+    writes a `send_back` entry), or when `review` finds new commits on the branch after the round's
+    verdicts (a `new_round` entry). Either way the code has changed, so a verdict or an outcome from
+    before is about code that is gone. Earlier rounds stay in the log; this only reads the current one.
     """
     entries: list[dict[str, object]] = []
     for entry in factory_log.read_entries():
         if entry.get("pull_request") != pull_request.url:
             continue
-        if entry.get("kind") == "send_back":
+        if entry.get("kind") in ROUND_ENDING_KINDS:
             entries = []
             continue
         entries.append(entry)
@@ -236,17 +248,17 @@ def entries_for(pull_request: PullRequest) -> list[dict[str, object]]:
 
 
 def review_round(pull_request: PullRequest) -> int:
-    """Which round of reviews a pull request is in: how many times it has been sent back."""
-    sent_back = 0
+    """Which round of reviews a pull request is in: how many times a round has ended, from the start."""
+    rounds_ended = 0
     for entry in factory_log.read_entries():
-        if entry.get("kind") == "send_back" and entry.get("pull_request") == pull_request.url:
-            sent_back += 1
-    return sent_back
+        if entry.get("kind") in ROUND_ENDING_KINDS and entry.get("pull_request") == pull_request.url:
+            rounds_ended += 1
+    return rounds_ended
 
 
-def review_requests_for(pull_request: PullRequest) -> list[dict[str, object]]:
-    """The review requests filed for a pull request in its current round, the challenger's first."""
-    current_round = review_round(pull_request)
+def review_requests_for(pull_request: PullRequest, in_round: int | None = None) -> list[dict[str, object]]:
+    """The review requests filed for a pull request in a round (the current one), the challenger's first."""
+    current_round = review_round(pull_request) if in_round is None else in_round
     output = seat.bd_or_problem(
         ["list", "--has-metadata-key", PULL_REQUEST_METADATA_KEY, "--all", "--json", "--limit", "0"]
     )
@@ -263,6 +275,65 @@ def review_requests_for(pull_request: PullRequest) -> list[dict[str, object]]:
         else:
             others.append(issue)
     return challengers + others
+
+
+def head_of_current_round(pull_request: PullRequest) -> str:
+    """The commit the current round's reviews were asked or given on. Empty when the round has none yet.
+
+    A round that follows a send-back has none until `review` files its requests, so new commits that
+    come after a send-back are part of the round they start, and no extra round is started.
+    """
+    head = ""
+    for entry in entries_for(pull_request):
+        if entry.get("kind") == "verdict" and entry.get("head"):
+            head = str(entry["head"])
+    if head:
+        return head
+    for request in review_requests_for(pull_request):
+        head = factory_runner.metadata_of(request).get(HEAD_METADATA_KEY, "")
+        if head:
+            return head
+    return ""
+
+
+def has_new_commits(pull_request: PullRequest) -> bool:
+    """Whether the branch has moved since the current round's reviews. An unknown head is not a move."""
+    reviewed = head_of_current_round(pull_request)
+    return bool(reviewed) and bool(pull_request.head) and reviewed != pull_request.head
+
+
+def start_new_round(pull_request: PullRequest, issue_id: str) -> None:
+    """End the current round: log it, and close the review requests nobody answered.
+
+    The round number is counted from the log, so writing the entry is what moves every later
+    request and verdict into the new round.
+    """
+    reviewed = head_of_current_round(pull_request)
+    unanswered = review_requests_for(pull_request)
+    entry: dict[str, object] = {
+        "kind": "new_round",
+        "pull_request": pull_request.url,
+        "issue_id": issue_id,
+        "round": review_round(pull_request) + 1,
+        "previous_head": reviewed,
+        "head": pull_request.head,
+        "started_at": seat.now_in_utc(),
+    }
+    sentence = (
+        f"{pull_request.url}: new commits ({reviewed[:7]} to {pull_request.head[:7]}) start review round "
+        f"{entry['round']}."
+    )
+    factory_log.add_entry(entry, sentence)
+    for request in unanswered:
+        if request.get("status") != "closed":
+            seat.bd_or_problem(
+                [
+                    "close",
+                    str(request.get("id")),
+                    "--reason",
+                    "The branch changed, so a new round of reviews replaces this.",
+                ]
+            )
 
 
 # --- What always waits for the owner ----------------------------------------------
@@ -395,6 +466,8 @@ def file_review_request(pull_request: PullRequest, issue_id: str, seat_key: str,
             f"{ROLE_METADATA_KEY}={role}",
             "--set-metadata",
             f"{ROUND_METADATA_KEY}={review_round(pull_request)}",
+            "--set-metadata",
+            f"{HEAD_METADATA_KEY}={pull_request.head}",
         ]
     )
 
@@ -419,7 +492,20 @@ def ask_for_reviews(pull_request: PullRequest, issue: dict[str, object], dry_run
             reasons
         )
 
-    already_asked = review_requests_for(pull_request)
+    new_round_note = ""
+    if has_new_commits(pull_request):
+        if dry_run:
+            prefix += "New commits would start a new round of reviews. "
+        else:
+            start_new_round(pull_request, issue_id)
+            new_round_note = (
+                f" This is review round {review_round(pull_request)}: the branch changed since the last round, so "
+                f"the {author_seat} seat should give a fresh verdict too."
+            )
+
+    already_asked = (
+        [] if new_round_note or (dry_run and has_new_commits(pull_request)) else review_requests_for(pull_request)
+    )
     if already_asked:
         seats_asked = [str(request.get("assignee")) for request in already_asked]
         return f"{pull_request.url} already has its two reviewers: {seats_asked[0]} (the challenger) and " + (
@@ -432,7 +518,7 @@ def ask_for_reviews(pull_request: PullRequest, issue: dict[str, object], dry_run
         file_review_request(pull_request, issue_id, reviewer, REVIEWER)
     return (
         f"{prefix}{pull_request.url} (by the {author_seat} seat, for {issue_id}) is reviewed by {challenger}, "
-        f"as the challenger, and {reviewer}. Each review is at the top of that seat's queue."
+        f"as the challenger, and {reviewer}. Each review is at the top of that seat's queue." + new_round_note
     )
 
 
@@ -557,6 +643,7 @@ def record_verdict(pull_request: PullRequest, issue_id: str, verdict: Verdict) -
         "confidence": verdict.confidence,
         "reason": verdict.reason,
         "assumptions": assumptions,
+        "head": pull_request.head,
         "decided_at": seat.now_in_utc(),
     }
     sentence = (
@@ -592,8 +679,10 @@ def give_verdict(reference: str, seat_key: str, verdict_file: Path) -> str:
     earlier = verdicts_given(pull_request)
     if any(given.seat == seat_key for given in earlier):
         raise ReviewProblem(
-            f"The {seat_key} seat has already given its verdict on {pull_request.url}. A seat gives one.\n"
-            "If the pull request has changed since, say so in a comment on it for the owner."
+            f"The {seat_key} seat has already given its verdict on {pull_request.url}. "
+            "A seat gives one in each round.\n"
+            "If the branch has new commits since, run "
+            f"`python3 tools/factory.py review {pull_request.number}` to start a new round, then give it again."
         )
 
     comment_on_pull_request(pull_request, verdict_comment(verdict))
