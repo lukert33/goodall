@@ -49,6 +49,11 @@ mode (ADR 0021) and a record repo that stays on this Mac (ADR 0023).
   .row input[type=text] { flex: 1 1 200px; width: auto; }
   .reference-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 4px; }
   .reference-row input[type=text] { flex: 1 1 220px; width: auto; }
+  /* On this page an empty problem line keeps one line's height, so the fields
+     below do not jump up when a problem clears and a click aimed at the next
+     box lands. The note form shares .problem and keeps its own, collapsing. */
+  .problem { line-height: 1.25rem; min-height: 1.25rem; }
+  .problem:empty { display: block; }
   .finish { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px; }
   .promises { background: var(--card); border: 1px solid var(--line); border-left: 3px solid var(--forest); border-radius: var(--radius); padding: 16px 18px 8px; margin: 18px 0 0; }
   .promises h2 { font-size: 1.05rem; margin: 0 0 .6rem; }
@@ -103,9 +108,28 @@ function setValueAt(place, value) {
   holder[parts[parts.length - 1]] = value;
 }
 
+// A field's problem is shown only once the person has left that field or
+// pressed Finish setup: a fresh page is not nine mistakes. The Finish
+// block still lists every problem, so nothing is hidden from the person
+// who looks for what is left to do.
+var leftPlaces = {};
+var finishWasPressedWithProblems = false;
+
+function markLeft(place) {
+  leftPlaces[place] = true;
+}
+
+function finishPressedWithProblems() {
+  finishWasPressedWithProblems = true;
+}
+
+function shownProblem(place) {
+  if (!leftPlaces[place] && !finishWasPressedWithProblems) return "";
+  return problemsIn(state)[place] || "";
+}
+
 function problemLine(place) {
-  var problem = problemsIn(state)[place];
-  return '<div class="problem" data-problem="' + place + '">' + (problem ? escapeHtml(problem) : "") + "</div>";
+  return '<div class="problem" data-problem="' + place + '">' + escapeHtml(shownProblem(place)) + "</div>";
 }
 
 // Every field has an accessible name: what a screen reader announces for
@@ -336,7 +360,7 @@ function finishBlock() {
     }
     html += "</ul></div>";
   }
-  html += '<button class="finish-button" data-action="finish"' + (messages.length ? " disabled" : "") + ">" + (state.settings_run ? "Save settings" : "Finish setup") + "</button>";
+  html += '<button class="finish-button" data-action="finish"' + (messages.length ? ' aria-disabled="true"' : "") + ">" + (state.settings_run ? "Save settings" : "Finish setup") + "</button>";
   if (finishPresses > 0 && !messages.length && state.settings_run) {
     // Settings can be opened from the menu bar with no Terminal window anywhere, so this page says all there is to say.
     html += '<div class="handed"><strong>Your browser has saved your answers as ' + escapeHtml(starting.answers_file_name) + " in " + escapeHtml(starting.downloads_folder) + ".</strong><br>" +
@@ -444,10 +468,9 @@ function render() {
 function refreshLive() {
   // Update what depends on the answers without redrawing the inputs, so the
   // cursor stays where the person is typing.
-  var problems = problemsIn(state);
   var problemElements = document.querySelectorAll("[data-problem]");
   for (var index = 0; index < problemElements.length; index++) {
-    problemElements[index].textContent = problems[problemElements[index].getAttribute("data-problem")] || "";
+    problemElements[index].textContent = shownProblem(problemElements[index].getAttribute("data-problem"));
   }
   var summaries = document.querySelectorAll("[data-summary]");
   for (var summaryIndex = 0; summaryIndex < summaries.length; summaryIndex++) {
@@ -507,10 +530,29 @@ document.addEventListener("input", function (event) {
   refreshLive();
 });
 
+// Leaving a box is when its problem first shows. focusout, unlike blur, bubbles.
+document.addEventListener("focusout", function (event) {
+  var target = event.target;
+  if (!target.getAttribute) return;
+  if (target.getAttribute("data-field")) {
+    markLeft(target.getAttribute("data-field"));
+  } else if (target.hasAttribute("data-reference-name")) {
+    markLeft("secret_references." + target.getAttribute("data-reference-name"));
+  } else if (target.hasAttribute("data-reference-value")) {
+    markLeft("secret_references." + target.getAttribute("data-reference-value"));
+  } else if (target.hasAttribute("data-new-chip")) {
+    markLeft(target.getAttribute("data-new-chip"));
+  } else {
+    return;
+  }
+  refreshLive();
+});
+
 document.addEventListener("change", function (event) {
   var target = event.target;
   if (target.hasAttribute("data-choice")) {
     setValueAt(target.getAttribute("data-choice"), target.value);
+    markLeft(target.getAttribute("data-choice"));
     render();
   } else if (target.hasAttribute("data-flag")) {
     var flag = target.getAttribute("data-flag");
@@ -556,7 +598,13 @@ document.addEventListener("click", function (event) {
     openItem = openItem === target.getAttribute("data-item") ? "" : target.getAttribute("data-item");
     render();
   } else if (action === "finish") {
-    if (Object.keys(problemsIn(state)).length) return;
+    if (Object.keys(problemsIn(state)).length) {
+      finishPressedWithProblems();
+      refreshLive();
+      var firstProblem = document.querySelector(".problem:not(:empty)");
+      if (firstProblem && firstProblem.scrollIntoView) firstProblem.scrollIntoView({ block: "center", behavior: "smooth" });
+      return;
+    }
     // The page's one way out: it hands the browser one small file to save.
     // The waiting goodall onboard picks it up from the Downloads folder.
     var blob = new Blob([answersFileText(state, starting.one_time_code)], { type: "text/plain;charset=utf-8" });
