@@ -26,6 +26,7 @@ from pathlib import Path
 
 import pytest
 
+from access_control_lists import script_listing
 from activitywatch_simulation import DEVICE_ID, SimulatedActivityWatch
 from goodall.capture.in_process_telemetry_receiver import InProcessTelemetryReceiver
 from goodall.command_line import cli
@@ -163,6 +164,7 @@ class GoodallRun:
 def run_goodall(mac: Mac, arguments: list[str], activitywatch: SimulatedActivityWatch | None = None) -> GoodallRun:
     """Run goodall as launchd would; with `activitywatch`, every curl, open, launchctl and pgrep reaches it."""
     runner = FakeRunner(real_programs=["git"], background=mac.background)
+    script_listing(runner)
     runner.answer(["claude", "--version"], standard_output="2.3.4 (Claude Code)\n")
     runner.answer_background(RECEIVER_COMMAND_START, InProcessTelemetryReceiver)
 

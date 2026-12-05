@@ -163,7 +163,7 @@ def first_sign_in_setup(terminal: Terminal, runner: Runner, clock: Clock, done_f
         f"First sign-in: goodall sets up this account from the answers file staged at {staged_file}. Each change "
         "is listed below before it is made."
     )
-    answers = read_staged_answers(terminal)
+    answers = read_staged_answers(terminal, runner)
     if answers is None:
         terminal.show_paragraph(setup_not_finished_sentence())
         return exit_codes.ERROR
@@ -179,10 +179,10 @@ def first_sign_in_setup(terminal: Terminal, runner: Runner, clock: Clock, done_f
     return exit_codes.SUCCESS
 
 
-def read_staged_answers(terminal: Terminal) -> Answers | None:
+def read_staged_answers(terminal: Terminal, runner: Runner) -> Answers | None:
     """The staged answers file, read and checked; None, after saying why, if it is not root's alone or is wrong."""
     staged_file = system_places.staged_answers_file()
-    protection_problem = administrator_install.describe_protection(staged_file)
+    protection_problem = administrator_install.describe_protection(runner, staged_file)
     if protection_problem is not None:
         terminal.show_failure(staged_answers_unprotected_failure(staged_file, protection_problem))
         return None
@@ -229,7 +229,7 @@ def finish_activitywatch_setup(terminal: Terminal, runner: Runner, clock: Clock)
         "own, its identifier, and the LaunchAgent that starts it at sign-in and again after a crash. Each change "
         "is listed below before it is made."
     )
-    answers = read_staged_answers(terminal)
+    answers = read_staged_answers(terminal, runner)
     if answers is not None:
         activitywatch_report(terminal, runner, clock, answers, settings)
     after = read_local_settings()

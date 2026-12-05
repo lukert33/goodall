@@ -146,7 +146,7 @@ def eval_account_elsewhere(runner: Runner) -> str | None:
 
     Both questions asked of macOS only read (`id -Gn`, `dscl . -list /Users`).
     """
-    eval_account_name = administrator_install.staged_answers_name()
+    eval_account_name = administrator_install.staged_answers_name(runner)
     if eval_account_name is None or eval_account_name == system_places.current_account_name():
         return None
     try:

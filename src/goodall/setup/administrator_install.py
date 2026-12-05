@@ -63,6 +63,7 @@ owner and permissions, is "unchanged", and nothing is run for it.
 """
 
 import os
+import re
 import stat
 import tempfile
 import tomllib
@@ -274,7 +275,7 @@ def run_change(runner: Runner, change: PrivilegedChange) -> Failure | None:
             return activitywatch_application.homebrew_left_nothing_failure(command)
     # So can uv and the menu bar icon's commands. Checked here because every later change relies on them.
     if change.id == GOODALL_CHANGE_ID:
-        goodall_problem = describe_protection(system_places.installed_goodall())
+        goodall_problem = describe_protection(runner, system_places.installed_goodall())
         if goodall_problem is not None:
             return every_account_install.goodall_install_left_nothing_failure(change.commands[0], goodall_problem)
     if change.id == MENU_BAR_ICON_CHANGE_ID and every_account_install.menu_bar_icon_is_missing():
@@ -316,7 +317,7 @@ def check_ready(runner: Runner, answers: Answers) -> list[Failure]:
         failures.append(hooks_goodall_not_for_every_account_failure(answers))
     # A goodall that is missing is installed by the first change; one that is there must be root's alone.
     if not every_account_install.goodall_is_missing():
-        goodall_problem = describe_protection(installed_goodall)
+        goodall_problem = describe_protection(runner, installed_goodall)
         if goodall_problem is not None:
             failures.append(goodall_not_protected_failure(goodall_problem))
     failures.extend(every_account_install.check_can_install(runner))
@@ -334,11 +335,16 @@ def check_administrator(runner: Runner) -> Failure | None:
     return not_administrator_failure("it is a standard account")
 
 
-def describe_protection(path: Path) -> str | None:
-    """None when `path` is a file owned by root that no other account can change; otherwise what is wrong.
+def describe_protection(runner: Runner, path: Path) -> str | None:
+    """None when `path` is a file only root can change or replace; otherwise what is wrong.
 
     Used for goodall's own command and, by `goodall doctor`, for every
-    staged file (goodall.setup.first_sign_in_checks).
+    staged file (goodall.setup.first_sign_in_checks). Root owning the file
+    and no one else holding a write bit is not enough: an account that can
+    write a folder above the file renames the folder or deletes the file and
+    puts its own in place, and an access control list can grant a write
+    that the permission bits do not show. So the folders up to `/` and the
+    lists on all of them are read too (`describe_surroundings`).
     """
     try:
         path_status = path.stat()
@@ -352,6 +358,102 @@ def describe_protection(path: Path) -> str | None:
         return "it is not owned by root, so the account that owns it can change it"
     if path_status.st_mode & system_places.GROUP_OR_OTHERS_MAY_WRITE:
         return "it can be changed by accounts other than root"
+    return describe_surroundings(runner, path)
+
+
+def describe_surroundings(runner: Runner, path: Path) -> str | None:
+    """None when no folder above `path`, and no access control list on it or them, lets another account replace it.
+
+    A folder above counts when an account other than root owns it, or when
+    group or others can write it. A world-writable folder with the sticky
+    bit (like `/tmp`) does not count: there an account may only delete or
+    rename what it owns. Accounts that own a folder are trusted only when
+    they are root (user id 0, or `system_places.ROOT_USER_ID`, which tests
+    change). The access control lists are read with `ls -lde`, which only
+    looks, in one call for the path and every folder above it.
+    """
+    absolute_path = path.absolute()
+    places = [absolute_path, *absolute_path.parents]
+    for folder in absolute_path.parents:
+        folder_problem = describe_folder_above(folder)
+        if folder_problem is not None:
+            return folder_problem
+    return describe_access_control_lists(runner, places)
+
+
+def describe_folder_above(folder: Path) -> str | None:
+    """What lets another account change what is in `folder`, or None when nothing does."""
+    trusted_owners = {0, system_places.ROOT_USER_ID}
+    try:
+        link_status = folder.lstat()
+        folder_status = folder.stat()
+    except OSError as stat_error:
+        return f"the folder {folder} above it cannot be reached: {stat_error.strerror}"
+    if link_status.st_uid not in trusted_owners or folder_status.st_uid not in trusted_owners:
+        return f"the folder {folder} above it is not owned by root, so an account that owns it can replace it"
+    if folder_status.st_mode & system_places.GROUP_OR_OTHERS_MAY_WRITE and not folder_status.st_mode & stat.S_ISVTX:
+        return f"the folder {folder} above it can be changed by accounts other than root, so one could replace it"
+    return None
+
+
+# Rights in an access control list entry that let an account change a file or what is in a folder.
+ACCESS_CONTROL_LIST_WRITE_RIGHTS = {
+    "write",
+    "append",
+    "delete",
+    "delete_child",
+    "add_file",
+    "add_subdirectory",
+    "writeattr",
+    "writeextattr",
+    "writesecurity",
+    "chown",
+}
+
+
+# `ls -lde` entry lines start with an index and a colon. Any line that does is an entry and must be
+# understood; a line that does not is a path's own line.
+ACCESS_CONTROL_LIST_ENTRY_START = re.compile(r"^\s*\d+:")
+# An entry is: index, principal (which may hold spaces), `inherited` when a folder passes it down,
+# allow or deny, then the rights joined by commas. Finding allow or deny as a word, not counting
+# fields, is what keeps a principal such as `group:Domain Users` whole.
+ACCESS_CONTROL_LIST_ENTRY = re.compile(
+    r"^\s*\d+:\s+(?P<principal>.+?)(?:\s+inherited)?\s+(?P<verdict>allow|deny)\s+(?P<rights>\S+)\s*$"
+)
+
+
+def describe_access_control_lists(runner: Runner, places: list[Path]) -> str | None:
+    """The first access control list entry on any of `places` that allows a write, or None when none does.
+
+    `ls -lde` prints each path's entries beneath it, numbered and
+    indented: ` 0: group:staff allow add_file,delete_child`, or
+    ` 0: group:staff inherited allow write` when a folder passes it down. An
+    entry that denies, or allows only reading, is fine. A listing, or one
+    entry in it, that goodall cannot read counts as a problem: guessing that
+    nothing is granted would be a pass for a file that may not be protected.
+    """
+    result = runner.run(Command(["ls", "-lde", *[str(place) for place in places]]))
+    if not result.succeeded:
+        return f"its access control list could not be read ({result.problem or 'ls printed nothing'})"
+    for line in result.standard_output.splitlines():
+        if not ACCESS_CONTROL_LIST_ENTRY_START.match(line):
+            continue
+        entry = ACCESS_CONTROL_LIST_ENTRY.match(line)
+        if entry is None:
+            return (
+                f"an access control list entry could not be read: {line.strip()!r}. "
+                "Run `ls -lde` on the file and the folders above it, remove any entry that lets another "
+                "account write, then run this again"
+            )
+        if entry.group("verdict") != "allow":
+            continue
+        for right in entry.group("rights").split(","):
+            if right in ACCESS_CONTROL_LIST_WRITE_RIGHTS:
+                principal = entry.group("principal")
+                return (
+                    f"an access control list on it or a folder above it lets {principal} change it ({right}), "
+                    "so another account could replace it"
+                )
     return None
 
 
@@ -370,15 +472,15 @@ def account_already_made(runner: Runner, account_name: str) -> bool | Failure:
     home_folder_exists = os.path.lexists(home_folder)
     if account_name not in existing_names and not home_folder_exists:
         return False
-    if staged_answers_name() == account_name and account_name in existing_names:
+    if staged_answers_name(runner) == account_name and account_name in existing_names:
         return True
     return account_name_taken_failure(account_name, home_folder, home_folder_exists)
 
 
-def staged_answers_name() -> str | None:
+def staged_answers_name(runner: Runner) -> str | None:
     """The eval account the staged answers file names, when it is there and protected; otherwise None."""
     staged_file = system_places.staged_answers_file()
-    if describe_protection(staged_file) is not None:
+    if describe_protection(runner, staged_file) is not None:
         return None
     return eval_account_name_in(staged_file)
 
@@ -418,7 +520,7 @@ def plan_changes(runner: Runner, answers: Answers, source_folder: Path, account_
         activitywatch_change = plan_activitywatch_application()
         if activitywatch_change is not None:
             changes.append(activitywatch_change)
-    changes.append(plan_staging_folder())
+    changes.append(plan_staging_folder(runner))
     staged_files = [
         (
             "staged_answers",
@@ -468,7 +570,7 @@ def plan_changes(runner: Runner, answers: Answers, source_folder: Path, account_
         ),
     ]
     for change_id, what, destination, text, mode, detail in staged_files:
-        changes.append(plan_staged_file(change_id, what, destination, text, mode, detail, source_folder))
+        changes.append(plan_staged_file(runner, change_id, what, destination, text, mode, detail, source_folder))
     changes.append(plan_eval_account(account_name, account_exists))
     return changes
 
@@ -518,11 +620,11 @@ def plan_activitywatch_application() -> PrivilegedChange | None:
     return PrivilegedChange(ACTIVITYWATCH_CHANGE_ID, what, application, CREATE, details, [command])
 
 
-def plan_staging_folder() -> PrivilegedChange:
+def plan_staging_folder(runner: Runner) -> PrivilegedChange:
     """The folder the staged files go in, owned by root."""
     folder = system_places.STAGING_FOLDER
     details = ["owned by root, readable by every account, changeable by root alone"]
-    if folder_in_place(folder):
+    if folder_in_place(runner, folder):
         return PrivilegedChange("staging_folder", "Staging folder", folder, UNCHANGED)
     command = privileged(
         [
@@ -541,10 +643,10 @@ def plan_staging_folder() -> PrivilegedChange:
 
 
 def plan_staged_file(
-    change_id: str, what: str, destination: Path, text: str, mode: int, detail: str, source_folder: Path
+    runner: Runner, change_id: str, what: str, destination: Path, text: str, mode: int, detail: str, source_folder: Path
 ) -> PrivilegedChange:
     """One file to copy into place, owned by root with `mode`; unchanged when it is already exactly so."""
-    if file_in_place(destination, text, mode):
+    if file_in_place(runner, destination, text, mode):
         return PrivilegedChange(change_id, what, destination, UNCHANGED)
     action = CREATE
     if os.path.lexists(destination):
@@ -606,9 +708,9 @@ def octal(mode: int) -> str:
     return f"{mode:04o}"
 
 
-def file_in_place(path: Path, text: str, mode: int) -> bool:
+def file_in_place(runner: Runner, path: Path, text: str, mode: int) -> bool:
     """True when `path` already holds `text`, owned by root, with exactly `mode`."""
-    if describe_protection(path) is not None:
+    if describe_protection(runner, path) is not None:
         return False
     if stat.S_IMODE(path.stat().st_mode) != mode:
         return False
@@ -618,15 +720,21 @@ def file_in_place(path: Path, text: str, mode: int) -> bool:
         return False
 
 
-def folder_in_place(folder: Path) -> bool:
-    """True when `folder` is a folder owned by root that no other account can change."""
+def folder_in_place(runner: Runner, folder: Path) -> bool:
+    """True when `folder` is a folder owned by root that no other account can change or replace.
+
+    Like `describe_protection`, it also looks at the folders above and at
+    access control lists.
+    """
     try:
         folder_status = folder.stat()
     except OSError:
         return False
     if not stat.S_ISDIR(folder_status.st_mode) or folder_status.st_uid != system_places.ROOT_USER_ID:
         return False
-    return folder_status.st_mode & system_places.GROUP_OR_OTHERS_MAY_WRITE == 0
+    if folder_status.st_mode & system_places.GROUP_OR_OTHERS_MAY_WRITE:
+        return False
+    return describe_surroundings(runner, folder) is None
 
 
 # Showing what is planned and what happened.
