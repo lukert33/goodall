@@ -679,7 +679,8 @@ def give_verdict(reference: str, seat_key: str, verdict_file: Path) -> str:
     earlier = verdicts_given(pull_request)
     if any(given.seat == seat_key for given in earlier):
         raise ReviewProblem(
-            f"The {seat_key} seat has already given its verdict on {pull_request.url}. A seat gives one in each round.\n"
+            f"The {seat_key} seat has already given its verdict on {pull_request.url}. "
+            "A seat gives one in each round.\n"
             "If the branch has new commits since, run "
             f"`python3 tools/factory.py review {pull_request.number}` to start a new round, then give it again."
         )
