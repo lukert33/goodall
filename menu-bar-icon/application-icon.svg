@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!--
+    goodall's application icon: what macOS shows beside goodall's notifications
+    and in System Settings. The same binoculars and colors as the masthead of
+    goodall's own pages (src/goodall/surfaces/page_masthead.html): forest ink
+    on khaki paper, with the far hills behind.
+
+    The rounded square leaves the margin macOS icons have: 824 of 1024 points.
+    application-icon.png is this file drawn at 1024 by 1024; build.sh makes
+    every smaller size from that picture. After changing this file, draw the
+    picture again (docs/surfaces/menu-bar-icon.md, "The application icon").
+  -->
+  <defs>
+    <clipPath id="tile"><rect x="100" y="100" width="824" height="824" rx="185"/></clipPath>
+  </defs>
+  <g clip-path="url(#tile)">
+    <rect x="100" y="100" width="824" height="824" fill="#efe8d6"/>
+    <path d="M100 760 C 210 700, 300 730, 400 708 S 580 650, 690 690 S 850 740, 924 680 L924 924 L100 924 Z" fill="#cfc5aa" opacity=".7"/>
+    <path d="M100 840 C 240 780, 340 820, 470 790 S 700 760, 800 800 S 890 820, 924 790 L924 924 L100 924 Z" fill="#2f4a39" opacity=".28"/>
+  </g>
+  <!-- The masthead's binoculars, 46 by 34, made 13 times larger and centered. -->
+  <g transform="translate(213 270) scale(13)" fill="none" stroke="#2f4a39" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="11" cy="23" r="9" fill="#fbf8ef"/><circle cx="35" cy="23" r="9" fill="#fbf8ef"/>
+    <path d="M8 14.5 L11 4 h6 l2 9"/><path d="M38 14.5 L35 4 h-6 l-2 9"/>
+    <path d="M19 13 h8"/><path d="M20 21 h6"/>
+  </g>
+</svg>
