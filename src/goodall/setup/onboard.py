@@ -1252,6 +1252,12 @@ def hooks_goodall_program(planning: Planning) -> str | None:
     return program
 
 
+# The one thing about the hooks that changes what a person sees in their agent,
+# so the plan says it. What each hook records is under the hood and stays out
+# (the owner's comment on pull request 161, goodall-ayy.42).
+PROMPT_GATE_CLAUSE = "one of them refuses a prompt when no work block is running (in an eval account)"
+
+
 def plan_claude_code_hooks(planning: Planning) -> None:
     """Plan goodall's hooks in Claude Code's user settings, leaving everything else in the file as it is."""
     settings_file = claude_user_settings_file()
@@ -1303,6 +1309,8 @@ def plan_claude_code_hooks(planning: Planning) -> None:
         )
         return
     details.append(f"each runs {program}")
+    details.append(PROMPT_GATE_CLAUSE)
+    details.append("every other hook of yours is left alone")
     if action == ChangeAction.CHANGE:
         details.append("every other setting in the file is kept, and the file is written back as indented JSON")
     planning.changes.append(
@@ -1358,6 +1366,8 @@ def plan_antigravity_hooks(planning: Planning) -> None:
     else:
         details.append(f"adds goodall's entry, with hooks on {', '.join(entry)}")
     details.append(f"each runs {program} hook antigravity")
+    details.append(PROMPT_GATE_CLAUSE)
+    details.append("every other hook of yours is left alone")
     if action == ChangeAction.CHANGE:
         details.append("every other entry in the file is kept, and the file is written back as indented JSON")
     hooks[HOOKS_ENTRY_NAME] = entry
