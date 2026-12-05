@@ -152,6 +152,23 @@ needs_swift = pytest.mark.skipif(
 )
 
 
+def test_the_helper_has_an_application_icon_for_macos_to_show_beside_its_notifications() -> None:
+    # Without one, macOS draws a blank grid beside "goodall" in its notification question and in
+    # System Settings (seen at a first sign-in on 2026-12-05). The picture is committed at the one size
+    # every smaller size is made from, and the Info.plist names the icon build.sh makes from it.
+    picture = (HELPER_FOLDER / "application-icon.png").read_bytes()
+    assert picture[:8] == b"\x89PNG\r\n\x1a\n"
+    width = int.from_bytes(picture[16:20], "big")
+    height = int.from_bytes(picture[20:24], "big")
+    assert (width, height) == (1024, 1024)
+    with (HELPER_FOLDER / "Info.plist").open("rb") as plist_file:
+        info = plistlib.load(plist_file)
+    assert info["CFBundleIconFile"] == "goodall"
+    build_script = (HELPER_FOLDER / "build.sh").read_text()
+    assert "application-icon.png" in build_script
+    assert "Contents/Resources/goodall.icns" in build_script
+
+
 @needs_swift
 def test_the_build_script_makes_a_signed_goodall_app_from_the_swift_source(tmp_path: Path) -> None:
     build = subprocess.run(
@@ -172,6 +189,9 @@ def test_the_build_script_makes_a_signed_goodall_app_from_the_swift_source(tmp_p
     assert verify.returncode == 0, verify.stderr
     # The built app goes where the caller says, never into the repository's tracked files.
     assert str(app) in build.stdout
+    # The application icon the Info.plist names is in the app, as an .icns file macOS can read.
+    icon = app / "Contents" / "Resources" / (info["CFBundleIconFile"] + ".icns")
+    assert icon.read_bytes()[:4] == b"icns"
 
     # In notify mode the helper wants exactly a title and a body. Given
     # anything else it says so and exits 2 at once, showing nothing and
