@@ -1,4 +1,4 @@
-# The timeline: rules version 4, schema version 4
+# The timeline: rules version 5, schema version 4
 
 The timeline is a derived record, one for each eval, that lists in time order
 what happened: what the person did in each application, what they asked an
@@ -161,7 +161,7 @@ fails, names the address, and leaves the last good timeline in place.
 | `ended_at` | `started_at` plus the duration; the same time for a moment |
 | `duration_seconds` | A number, or empty for something that happened at a moment |
 | `source` | `claude`, `codex`, `activitywatch` or `record_repo` |
-| `source_application` | `claude_desktop_code_tab`, `claude_code_terminal`, `claude_code_sdk`, `codex_exec`, `codex_tui` or `other_source_application`; empty when the record does not say |
+| `source_application` | `claude_desktop_code_tab`, `claude_code_terminal`, `claude_code_sdk`, `codex_exec`, `codex_tui`, `codex_desktop` or `other_source_application`; empty when the record does not say |
 | `actor` | `human`, `ai` or `harness`; empty when no rule could say |
 | `kind` | A human action's kind (`docs/attribution/human-action-categories.md`), or `tool_call`, `tool_result`, `message_text`, `thinking`, `entry`, `unfamiliar_entry`, `note` (a Codex prompt is `typed_prompt`, or `sdk_prompt` when the sender is undecided) |
 | `line_type` | For a Claude transcript line, its type as Claude Code writes it (`user`, `assistant`, `system` and so on) |

@@ -213,7 +213,7 @@ waiting for evidence" in [human-action-rules.md](human-action-rules.md).
   not say who typed. It is the person at this eval account, with no claim
   that it is the contributor who usually uses it.
 
-## The Codex family (rules version 1)
+## The Codex family (rules version 2)
 
 Codex's rollout files get actor labels from their own short list of rules,
 `CODEX_ACTOR_LABEL_RULES` in `src/goodall/attribution/actor_labels_codex.py`,
@@ -226,7 +226,7 @@ first rule that fits decides.
 2. `codex_injected_context`: a user message whose every text begins with
    `# AGENTS.md instructions` or `<environment_context>`. `harness`.
 3. `codex_typed_prompt`: any other user message, in a thread whose
-   `session_meta.originator` is `codex-tui` and whose `thread_source` is not
+   `session_meta.originator` is `codex-tui` or `Codex Desktop` and whose `thread_source` is not
    `subagent`. `human`.
 4. `codex_scripted_prompt`: any other user message (`codex_exec`, a subagent,
    or an originator goodall has not met). No actor: whether a person wrote
@@ -239,9 +239,12 @@ What these cannot know:
 
 - **Who typed in a `codex_exec` thread.** Only `codex_exec` threads were
   observed (2026-12-03). A script and a person at a terminal look the same.
-- **Whether the ChatGPT app's threads are interactive.** Its `originator`
-  has not been seen, so its prompts get no actor until a rule lists it.
-  `codex-tui` is listed because an earlier hand test saw it; it was not seen again.
+- **Whether another application's threads are interactive.** `Codex Desktop`
+  (the ChatGPT app's Codex) is listed because its main threads were seen with
+  `thread_source` `user` (2026-12-05 and 2026-12-07); `codex-tui` because an
+  earlier hand test saw it. Any other `originator` gets no actor until a rule
+  lists it. Its prompts could have been sent by a script through the app; the
+  record does not tell.
 - **Text typed after injected text in one message.** A message is judged by
   its texts as a whole: one text that is not injected makes it a prompt.
 - **`metadata.client_authored`** was false on every record, typed prompts

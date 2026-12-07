@@ -197,7 +197,7 @@ was read in Codex's source instead, is in Beads memory
   `response_item`, `event_msg`, `token_usage_record` or `world_state`, with
   the rest in `payload`. `session_meta` says which application started the
   thread, in `originator` and `source` (`codex_exec` with `exec`, and
-  `codex-tui` with `vscode`, were seen). Goodall copies all alike and
+  `codex-tui` with `vscode`, and `Codex Desktop` with `vscode`, were seen). Goodall copies all alike and
   reads those fields nowhere.
 
 ### What the Codex record is known to lack
