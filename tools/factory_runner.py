@@ -119,6 +119,11 @@ SECONDS_BETWEEN_PASSES = 60
 FAILED_PASSES_BEFORE_A_RUN_ENDS = 5
 # How an unattended agent session's permission prompts are answered. Changing this waits for the owner.
 PERMISSION_MODE = "auto"
+# The model each seat's agent session runs on, as a Claude Code alias so it follows the newest model of
+# that kind. A seat in SEAT_MODELS gets its own; every other seat gets the default. Changing either waits
+# for the owner. A session the owner opens by hand is not affected: it runs on the model the owner picked.
+SEAT_MODEL_DEFAULT = "opus"
+SEAT_MODELS: dict[str, str] = {}
 
 READY_FOR_AGENT = "ready-for-agent"
 NEEDS_HUMAN_INPUT = "needs-human-input"
@@ -665,6 +670,11 @@ def handing_off(seat_key: str, session: str) -> str:
     )
 
 
+def model_for(seat_key: str) -> str:
+    """The model a seat's agent session runs on: its own in `SEAT_MODELS`, else the default."""
+    return SEAT_MODELS.get(seat_key, SEAT_MODEL_DEFAULT)
+
+
 def session_task(seat_key: str, session: str) -> str:
     """What the agent session is told. This is its whole first prompt."""
     take_command = f"{COMMAND} take <issue id> --seat {seat_key} --session {session}"
@@ -698,6 +708,16 @@ def session_task(seat_key: str, session: str) -> str:
         "session to hand off at three hours, asks once more at six, and stops a session that does not "
         "answer that.\n"
         f"5. To hand off: {handing_off(seat_key, session)}"
+    )
+    parts.append(
+        "You have a partner: a subagent of type `partner`, which runs on the fable model "
+        "(`.claude/agents/partner.md`). Start it once, with the Agent tool, the first time you want a "
+        "second mind: to think a design through, to check your work, or to review. After that, talk to "
+        "the same one with SendMessage, using the name or id the Agent tool gave you, rather than "
+        "starting a fresh one for each question, so it keeps what it has learned about this seat's work. "
+        "Whether to use it, and when, is your judgment. It holds no seat and its work counts as yours "
+        "(ADR 0032): the rules for a subagent above apply to it, and it is told nothing you have not "
+        "told it. If SendMessage cannot reach it, start another."
     )
     parts.append(
         "Take work only with `take`, and only from your queue. Something you notice on the way that is not "
@@ -974,7 +994,8 @@ def start_session(seat_key: str, queue: list[dict[str, object]], report: PassRep
     task_file.write_text(session_task(seat_key, session))
 
     shell_command = (
-        f"env GOODALL_SEAT={seat_key} claude -p --session-id {session} --permission-mode {PERMISSION_MODE} "
+        f"env GOODALL_SEAT={seat_key} claude -p --model {model_for(seat_key)} "
+        f"--session-id {session} --permission-mode {PERMISSION_MODE} "
         f"--add-dir {shlex.quote(str(worktrees_folder()))} "
         f"--output-format stream-json --verbose < {shlex.quote(str(task_file))} 2>&1 "
         f"| tee {shlex.quote(str(output_file))}"
@@ -1000,9 +1021,11 @@ def start_session(seat_key: str, queue: list[dict[str, object]], report: PassRep
     report.changed_beads = True
     record(
         "session_started",
-        f"An agent session started for the {seat_key} seat, with {len(queue)} issue(s) in its queue.",
+        f"An agent session started for the {seat_key} seat on the {model_for(seat_key)} model, "
+        f"with {len(queue)} issue(s) in its queue.",
         seat=seat_key,
         session=session,
+        model=model_for(seat_key),
         worktree=str(worktree),
         queue_size=len(queue),
     )
