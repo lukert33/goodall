@@ -504,6 +504,87 @@ def test_a_session_that_took_nothing_and_handed_off_fails_no_issue(workspace: Fa
     assert "factory_attempts" not in workspace.metadata("goodall-aaa")
 
 
+def decline_the_queue(workspace: FactoryWorkspace, seat_key: str) -> None:
+    """A session that judged it should take nothing: it hands off, and the next pass settles it."""
+    workspace.factory("tick")
+    workspace.add_seat_comment(seat_key, HANDOFF_NOTE)
+    workspace.end_tmux_session(f"goodall-{seat_key}")
+    workspace.factory("tick")
+
+
+def test_a_seat_whose_session_took_nothing_is_not_started_again_on_the_same_queue(
+    workspace: FactoryWorkspace,
+) -> None:
+    """Seen on 2026-12-07: a seat was started every minute on a queue each session declined. A runaway."""
+    add_queued_issue(workspace, "goodall-aaa", "capture")
+    workspace.factory("tick")
+    workspace.add_seat_comment("capture", HANDOFF_NOTE)
+    workspace.end_tmux_session("goodall-capture")
+
+    settled = workspace.factory("tick")
+    later = workspace.factory("tick")
+
+    assert workspace.tmux_sessions() == {}
+    assert "will not be started again until its queue changes or main moves" in settled.stdout
+    assert "python3 tools/factory.py looked capture" in settled.stdout
+    assert "capture" not in later.stdout  # it is said once, not on every pass
+
+
+def test_a_seat_that_declined_its_queue_is_started_again_when_the_queue_changes(workspace: FactoryWorkspace) -> None:
+    add_queued_issue(workspace, "goodall-aaa", "capture")
+    decline_the_queue(workspace, "capture")
+    add_queued_issue(workspace, "goodall-bbb", "capture")
+
+    workspace.factory("tick")
+
+    assert "goodall-capture" in workspace.tmux_sessions()
+
+
+def test_a_seat_that_declined_its_queue_is_started_again_when_main_moves(workspace: FactoryWorkspace) -> None:
+    """A session often declines because its issues wait on a pull request; that merging moves main."""
+    add_queued_issue(workspace, "goodall-aaa", "capture")
+    decline_the_queue(workspace, "capture")
+    workspace.git("commit", "--no-verify", "--allow-empty", "-m", "A pull request merged")
+    workspace.git("push", "origin", "main")
+
+    workspace.factory("tick")
+
+    assert "goodall-capture" in workspace.tmux_sessions()
+
+
+def test_looked_starts_a_seat_that_declined_its_queue(workspace: FactoryWorkspace) -> None:
+    add_queued_issue(workspace, "goodall-aaa", "capture")
+    decline_the_queue(workspace, "capture")
+
+    workspace.factory("looked", "capture")
+    workspace.factory("tick")
+
+    assert "goodall-capture" in workspace.tmux_sessions()
+
+
+def test_status_says_when_a_seat_waits_because_its_session_declined_the_queue(workspace: FactoryWorkspace) -> None:
+    add_queued_issue(workspace, "goodall-aaa", "capture")
+    decline_the_queue(workspace, "capture")
+
+    in_words = workspace.factory("status")
+    as_json = json.loads(workspace.factory("status", "--json").stdout)
+
+    assert "waiting: its last agent session took nothing from this queue" in in_words.stdout
+    seats = {seat["seat"]: seat for seat in as_json["seats"]}
+    assert seats["capture"]["state"] == "waiting"
+
+
+def test_a_seat_whose_session_took_an_issue_is_started_again_at_once(workspace: FactoryWorkspace) -> None:
+    add_queued_issue(workspace, "goodall-aaa", "capture", priority=1)
+    add_queued_issue(workspace, "goodall-bbb", "capture", priority=2)
+    start_and_take(workspace, "capture", "goodall-aaa")
+    finish_session(workspace, "capture", "goodall-aaa", with_pull_request=True)
+
+    workspace.factory("tick")
+
+    assert "goodall-capture" in workspace.tmux_sessions()
+
+
 def test_the_seat_is_started_again_when_its_queue_still_holds_work(workspace: FactoryWorkspace) -> None:
     add_queued_issue(workspace, "goodall-aaa", "capture", priority=1)
     add_queued_issue(workspace, "goodall-bbb", "capture", priority=2)
@@ -747,11 +828,58 @@ def test_status_says_what_each_seat_is_doing(workspace: FactoryWorkspace) -> Non
         "handoff_asked": "",
         "tmux_session": "goodall-capture",
         "queue_length": 1,
+        "queue": [{"issue_id": "goodall-ccc", "issue_title": "The title of goodall-ccc"}],
+        "held_since": seats["capture"]["held_since"],
+        "held_worktree": seats["capture"]["held_worktree"],
+        "held_session": seats["capture"]["held_session"],
+        "started_by_factory": True,
+        "started_at": seats["capture"]["started_at"],
+        "attempts": 1,
     }
     assert seats["analysis"]["state"] == "held"
     assert seats["analysis"]["queue_length"] == 1
     assert seats["foundations"]["state"] == "free"
     assert seats["foundations"]["queue_length"] == 0
+
+
+def test_status_says_since_when_who_and_where_a_seat_is_held(workspace: FactoryWorkspace) -> None:
+    add_queued_issue(workspace, "goodall-ddd", "analysis", priority=2)
+    add_queued_issue(workspace, "goodall-eee", "analysis", priority=1)
+    workspace.hold_seat("analysis", "the-owners-own-session")
+
+    in_words = workspace.factory("status")
+    as_json = json.loads(workspace.factory("status", "--json").stdout)
+
+    seats = {one_seat["seat"]: one_seat for one_seat in as_json["seats"]}
+    analysis = seats["analysis"]
+    assert analysis["held_since"] == "2026-12-04T09:00:00Z"
+    assert analysis["held_worktree"] == "/somewhere"
+    assert analysis["held_session"] == "the-owners-own-session"
+    assert analysis["started_by_factory"] is False
+    assert analysis["queue"] == [
+        {"issue_id": "goodall-eee", "issue_title": "The title of goodall-eee"},
+        {"issue_id": "goodall-ddd", "issue_title": "The title of goodall-ddd"},
+    ]
+    assert analysis["queue_length"] == 2
+    assert seats["foundations"]["held_since"] == ""
+    assert seats["foundations"]["queue"] == []
+    assert "held by an agent session the factory did not start, since 2026-12-04T09:00:00Z" in in_words.stdout
+    assert "held for " in in_words.stdout
+
+
+def test_status_says_when_a_session_the_factory_started_began_and_its_attempts(workspace: FactoryWorkspace) -> None:
+    add_queued_issue(workspace, "goodall-aaa", "capture", priority=1)
+    start_and_take(workspace, "capture", "goodall-aaa")
+
+    as_json = json.loads(workspace.factory("status", "--json").stdout)
+
+    seats = {one_seat["seat"]: one_seat for one_seat in as_json["seats"]}
+    capture = seats["capture"]
+    assert capture["started_by_factory"] is True
+    assert capture["started_at"].endswith("Z")
+    assert capture["attempts"] == 1
+    assert seats["analysis"]["started_at"] == ""
+    assert seats["analysis"]["attempts"] == 0
 
 
 def test_status_in_words_says_how_to_watch_a_session(workspace: FactoryWorkspace) -> None:

@@ -5,8 +5,9 @@ verdicts on pull requests without the owner. The owner can only trust that
 by checking a sample, so every such decision is written down in one place,
 with how sure the factory was.
 
-Who calls it. `tools/factory_router.py` adds an entry for each issue it
-routes, `tools/factory_review.py` adds each seat's verdict on a pull request
+Who calls it. `tools/factory_runner.py` adds an event entry for each thing
+that happens to a run or a session, `tools/factory_router.py` adds an entry
+for each issue it routes, `tools/factory_review.py` adds each seat's verdict on a pull request
 and what the verdicts come to, and `tools/factory_calibration.py` reads them
 all and adds the owner's marks.
 
@@ -87,6 +88,18 @@ def add_entry(entry: dict[str, object], sentence: str) -> None:
         seat.bd_or_problem(["comments", "add", LOG_ISSUE_ID, "-f", comment_file.name])
     finally:
         Path(comment_file.name).unlink(missing_ok=True)
+
+
+def add_event(event: str, sentence: str, run: str, **details: object) -> None:
+    """Write one thing that happened to a run or a session. It is not a decision.
+
+    An event entry has `kind` "event", so `tools/factory_calibration.py` never counts it and a decision's
+    number cannot move. `run` is the time the run started, or "" for a pass made by hand with `tick`.
+    Details are ids, times and reasons only: the log is public.
+    """
+    entry: dict[str, object] = {"kind": "event", "event": event, "run": run, "at": seat.now_in_utc()}
+    entry.update(details)
+    add_entry(entry, sentence)
 
 
 def read_entries() -> list[dict[str, object]]:
