@@ -72,6 +72,13 @@ Design decisions a reader would otherwise have to reverse-engineer:
   started, that is not one of the seat command's own markers. A session
   that leaves none does not fail the issues it finished; its seat is
   skipped until the owner looks.
+- A session may judge that it should take nothing: its issues wait on a
+  pull request that has not merged, say. Its seat is then not started
+  again until something has changed: the queue holds different issues, or
+  origin's main has moved, or the owner runs `looked <seat>`. Without this
+  the runner started the seat every minute on a queue each session
+  declined (seen on 2026-12-07). What the session declined is written on
+  the seat's issue (`factory_declined_queue`, `factory_declined_main`).
 - "Until the owner looks" is a time. A seat whose last session left no
   handoff note is skipped until the owner runs `looked <seat>`, which
   writes the time on the seat's issue. A later session that leaves no note
@@ -133,6 +140,7 @@ WORKING = "working"  # the factory's agent session is running
 TO_SETTLE = "to settle"  # the factory's agent session has ended and the next pass will settle it
 HELD = "held"  # an agent session the factory did not start holds the seat
 SKIPPED = "skipped"  # its last agent session left no handoff note, and the owner has not looked
+WAITING = "waiting"  # its last agent session took nothing, and neither its queue nor main has changed since
 FREE = "free"
 
 # Who asked a session to hand off, as written in `factory_handoff_asked` and shown by `status --json`.
@@ -486,11 +494,69 @@ def settle(seat_key: str, in_flight: InFlight, report: PassReport) -> bool:
     elif not left_a_handoff_note:
         report.lines.append(f"{seat_key}: its agent session ended with no handoff note, {until_you_have_looked}")
     elif not in_flight.taken:
-        report.lines.append(f"{seat_key}: its agent session took no issue and handed off.")
+        line = f"{seat_key}: its agent session took no issue and handed off."
+        queue = queue_of(seat_key)
+        if queue:
+            remember_the_declined_queue(seat_key, queue)
+            line += (
+                " Its handoff note says why. The seat will not be started again until its queue changes or "
+                f"main moves. To start it anyway, run `{COMMAND} looked {seat_key}`."
+            )
+        report.lines.append(line)
 
     for issue_id in in_flight.taken:
         settle_issue(seat_key, in_flight.session, issue_id, was_stopped, report)
     return False
+
+
+# --- A seat whose session took nothing ------------------------------------------
+
+
+def ids_of(queue: list[dict[str, object]]) -> str:
+    """The ids of a queue's issues, in one fixed order, so that two queues can be compared as text."""
+    return ",".join(sorted(str(issue.get("id")) for issue in queue))
+
+
+def newest_commit_on_origins_main() -> str:
+    """The commit origin's main is at, or "" when it cannot be found out."""
+    checkout = main_checkout()
+    run_program(["git", "fetch", "origin", "main"], folder=checkout)
+    found, commit, _complaint = run_program(["git", "rev-parse", "origin/main"], folder=checkout)
+    return commit if found else ""
+
+
+def remember_the_declined_queue(seat_key: str, queue: list[dict[str, object]]) -> None:
+    """Write down what a session declined: the queue it was offered, and where main was."""
+    set_seat_metadata(
+        seat_key,
+        {"factory_declined_queue": ids_of(queue), "factory_declined_main": newest_commit_on_origins_main()},
+    )
+
+
+def forget_the_declined_queue(seat_key: str) -> None:
+    seat.bd_or_problem(
+        [
+            "update",
+            seat.issue_id_for(seat_key),
+            "--unset-metadata",
+            "factory_declined_queue",
+            "--unset-metadata",
+            "factory_declined_main",
+        ]
+    )
+
+
+def nothing_changed_since_its_session_took_nothing(metadata: dict[str, str], queue: list[dict[str, object]]) -> bool:
+    """Whether a seat's last session declined this very queue, with main where it is now.
+
+    A session that would be offered the same issues on the same main would decline them again, so
+    starting it is spending for nothing. A fetch that fails leaves main unknown, which counts as
+    not moved: the seat waits one more pass.
+    """
+    declined = metadata.get("factory_declined_queue", "")
+    if not declined or declined != ids_of(queue):
+        return False
+    return newest_commit_on_origins_main() in ["", metadata.get("factory_declined_main", "")]
 
 
 def settle_issue(seat_key: str, session: str, issue_id: str, session_was_stopped: bool, report: PassReport) -> None:
@@ -955,11 +1021,16 @@ def one_pass() -> PassReport:
     for seat_key in seat.SEAT_KEYS:
         metadata = seat_metadata(seat_key)
         in_flight = in_flight_for(metadata)
-        if in_flight is not None and settle(seat_key, in_flight, report):
-            continue
+        if in_flight is not None:
+            if settle(seat_key, in_flight, report):
+                continue
+            # Settling may have written down that the session took nothing.
+            metadata = seat_metadata(seat_key)
 
         queue = queue_of(seat_key)
         if not queue:
+            continue
+        if nothing_changed_since_its_session_took_nothing(metadata, queue):
             continue
         if seat.read_seat(seat_key).is_held:
             report.lines.append(f"{seat_key}: has work, but the seat is held by an agent session. Nothing started.")
@@ -972,6 +1043,8 @@ def one_pass() -> PassReport:
                     f"until you have looked. Then run `{COMMAND} looked {seat_key}`."
                 )
             continue
+        if metadata.get("factory_declined_queue"):
+            forget_the_declined_queue(seat_key)
         start_session(seat_key, queue, report)
     return report
 
@@ -1061,10 +1134,17 @@ def stop() -> str:
 
 
 def looked(seat_key: str) -> str:
-    """Record that the owner has looked at a seat whose last agent session left no handoff note."""
+    """Record that the owner has looked at a seat the factory is not starting.
+
+    That is a seat whose last agent session left no handoff note, or one whose last session took nothing
+    from its queue.
+    """
     seat.read_seat(seat_key)
     set_seat_metadata(seat_key, {"factory_looked_at": seat.now_in_utc()})
-    record("owner_looked", f"The owner looked at the {seat_key} seat, which had been skipped.", seat=seat_key)
+    forget_the_declined_queue(seat_key)
+    record(
+        "owner_looked", f"The owner looked at the {seat_key} seat, which the factory was not starting.", seat=seat_key
+    )
     return f"Noted. The factory will start the {seat_key} seat again when it has work."
 
 
@@ -1102,6 +1182,8 @@ def status() -> dict[str, object]:
             state = HELD
         elif waits_for_the_owner_to_look(seat_key, metadata):
             state = SKIPPED
+        elif nothing_changed_since_its_session_took_nothing(metadata, queue_of(seat_key)):
+            state = WAITING
 
         record = seat.read_seat(seat_key)
         queue: list[dict[str, str]] = []
@@ -1185,6 +1267,11 @@ def status_in_words(current: dict[str, object]) -> str:
             detail = (
                 "skipped, because its last agent session left no handoff note. When you have looked, run "
                 f"`{COMMAND} looked {key}`"
+            )
+        elif one_seat["state"] == WAITING:
+            detail = (
+                "waiting: its last agent session took nothing from this queue, and neither the queue nor "
+                f"main has changed since. Its handoff note says why. To start it anyway, run `{COMMAND} looked {key}`"
             )
         else:
             detail = "free"
