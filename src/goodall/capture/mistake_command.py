@@ -30,7 +30,14 @@ pass the secrets check a note's prose does, and may hold an email address
 
 A file the person edited by hand and did not commit is committed as it is,
 as a version of its own, before goodall changes or restores it, so their
-edit is never folded silently into goodall's commit.
+edit is never folded silently into goodall's commit; but only when it still
+reads as a mistake and passes the secrets check, so a pasted key never
+reaches a commit. `change` refuses such a file; `restore` replaces it,
+because restoring is the way out of a file broken by hand. The id in a
+file's header must be its file name, so a copied file can never be written
+over the mistake it was copied from. When git refuses a commit, the file is
+put back as it was (`not_committed`), so goodall's own text is never later
+mistaken for an edit by hand.
 
 Exit codes: 0 once the change is committed; 1 when it was not, or the
 mistake or version is not there; 2 for a mistake in how the command was
@@ -54,6 +61,7 @@ from goodall.capture.record_repo import (
     file_versions,
     find_eval_for_this_account,
     has_uncommitted_change,
+    record_not_written_failure,
     replace_file_text,
     write_record,
 )
@@ -117,6 +125,7 @@ class MistakeRequest:
 class MistakeResult:
     """What came of one command about one mistake (mark, change, restore or show).
 
+    `mistake_id` names the mistake asked about, when no mistake was read.
     `committed` is True when the file as it now stands is committed;
     `version` is the commit that saved it. `headline` is the sentence shown
     above the facts on success.
@@ -124,6 +133,7 @@ class MistakeResult:
 
     exit_code: int
     mistake: records.Mistake | None = None
+    mistake_id: str | None = None
     path: Path | None = None
     committed: bool = False
     version: str | None = None
@@ -218,8 +228,9 @@ def change_from_request(runner: Runner, request: MistakeRequest) -> MistakeResul
     )
     if changes.is_empty():
         return stopped(exit_codes.USAGE_ERROR, [nothing_to_change_failure(request.mistake_id or "")])
-    if changes.text is not None and len(changes.text) > MAXIMUM_TEXT_CHARACTERS:
-        return stopped(exit_codes.USAGE_ERROR, [text_too_long_failure()])
+    for given_text in [changes.text, changes.postmortem_summary]:
+        if given_text is not None and len(given_text) > MAXIMUM_TEXT_CHARACTERS:
+            return stopped(exit_codes.USAGE_ERROR, [text_too_long_failure()], request.mistake_id)
     return change_mistake(runner, request.mistake_id or "", changes)
 
 
@@ -292,24 +303,24 @@ def mark_mistake(runner: Runner, text: str, marked_at: datetime) -> MistakeResul
 
 def change_mistake(runner: Runner, mistake_id: str, changes: MistakeChanges) -> MistakeResult:
     """Apply `changes` to the mistake `mistake_id` and commit the file, after saving any edit made by hand."""
-    found = find_mistake(runner, mistake_id)
+    found = find_mistake(runner, mistake_id, refuse_unreadable=True)
     if isinstance(found, MistakeResult):
         return found
-    eval_reading, mistake = found
+    eval_reading, mistake, current_text = found
+    assert mistake is not None
     changed = apply_changes(mistake, changes)
     problems = check_record(changed, eval_reading)
     if problems:
-        return stopped(exit_codes.ERROR, problems)
+        return stopped(exit_codes.ERROR, problems, mistake_id)
     record_repo = eval_reading.local_settings.record_repo.path
-    path = record_repo / records.relative_path_for(changed)
+    relative_path = mistake_relative_path(mistake_id)
+    path = record_repo / relative_path
     new_text = records.render_record(changed)
-    if new_text == path.read_text(encoding="utf-8"):
+    if new_text == current_text:
         return committed_result(runner, record_repo, changed, path, "The mistake already said that. Nothing changed.")
-    outcome = replace_file_text(
-        runner, record_repo, records.relative_path_for(changed), new_text, change_message(changed, "Change mistake")
-    )
+    outcome = replace_file_text(runner, record_repo, relative_path, new_text, change_message(changed, "Change mistake"))
     if not outcome.committed:
-        return MistakeResult(exit_code=exit_codes.ERROR, path=outcome.path, failures=outcome.failures)
+        return not_committed(outcome.written, path, current_text, outcome.failures, mistake_id)
     return committed_result(
         runner, record_repo, changed, path, "Changed the mistake. The change is committed in the record repo."
     )
@@ -342,12 +353,14 @@ def restore_mistake(runner: Runner, mistake_id: str, version: str) -> MistakeRes
     """Put the version `version` of a mistake back, word for word, as a new commit.
 
     `version` may be a commit id shortened to seven characters or more, as
-    long as it names one commit that saved this mistake.
+    long as it names one commit that saved this mistake. Restoring is the
+    way out of a file broken by hand, so it works when the file as it now
+    stands cannot be read; that broken text is replaced, not committed.
     """
-    found = find_mistake(runner, mistake_id)
+    found = find_mistake(runner, mistake_id, refuse_unreadable=False)
     if isinstance(found, MistakeResult):
         return found
-    eval_reading, _ = found
+    eval_reading, _, current_text = found
     record_repo = eval_reading.local_settings.record_repo.path
     relative_path = mistake_relative_path(mistake_id)
     matching_versions: list[FileVersion] = []
@@ -356,26 +369,41 @@ def restore_mistake(runner: Runner, mistake_id: str, version: str) -> MistakeRes
             if saved_version.version.startswith(version.lower()):
                 matching_versions.append(saved_version)
     if len(matching_versions) != 1:
-        return stopped(exit_codes.ERROR, [version_not_found_failure(mistake_id)])
+        return stopped(exit_codes.ERROR, [version_not_found_failure(mistake_id)], mistake_id)
     full_version = matching_versions[0].version
     old_text = file_text_at_version(runner, record_repo, full_version, relative_path)
     if old_text is None:
-        return stopped(exit_codes.ERROR, [version_not_found_failure(mistake_id)])
+        return stopped(exit_codes.ERROR, [version_not_found_failure(mistake_id)], mistake_id)
     parsed = records.parse_mistake(old_text)
     if parsed.record is None or parsed.problems or parsed.record.id != mistake_id:
-        return stopped(exit_codes.ERROR, [version_unreadable_failure(mistake_id, full_version)])
+        return stopped(exit_codes.ERROR, [version_unreadable_failure(mistake_id, full_version)], mistake_id)
     problems = check_record(parsed.record, eval_reading)
     if problems:
-        return stopped(exit_codes.ERROR, problems)
+        return stopped(exit_codes.ERROR, problems, mistake_id)
     path = record_repo / relative_path
-    if old_text == path.read_text(encoding="utf-8"):
+    if old_text == current_text:
         return committed_result(
             runner, record_repo, parsed.record, path, "The mistake already reads as that version. Nothing changed."
+        )
+    latest_version = file_versions(runner, record_repo, relative_path)[0].version
+    if old_text == file_text_at_version(runner, record_repo, latest_version, relative_path):
+        # The last commit already holds this text, so only an uncommitted
+        # edit stands in the way, and there is nothing new to commit.
+        try:
+            path.write_text(old_text, encoding="utf-8")
+        except OSError as write_error:
+            return stopped(exit_codes.ERROR, [record_not_written_failure(path, write_error)], mistake_id)
+        return committed_result(
+            runner,
+            record_repo,
+            parsed.record,
+            path,
+            f"Restored the mistake to version {full_version[:12]}, which is also its last saved version.",
         )
     message = change_message(parsed.record, f"Restore mistake {{id}} to version {full_version[:12]}")
     outcome = replace_file_text(runner, record_repo, relative_path, old_text, message)
     if not outcome.committed:
-        return MistakeResult(exit_code=exit_codes.ERROR, path=outcome.path, failures=outcome.failures)
+        return not_committed(outcome.written, path, current_text, outcome.failures, mistake_id)
     return committed_result(
         runner,
         record_repo,
@@ -393,7 +421,7 @@ def show_mistake(runner: Runner, mistake_id: str) -> MistakeResult:
     record_repo = eval_reading.local_settings.record_repo.path
     read = read_mistake_file(record_repo, mistake_id)
     if isinstance(read, Failure):
-        return stopped(exit_codes.ERROR, [read])
+        return stopped(exit_codes.ERROR, [read], mistake_id)
     path = record_repo / mistake_relative_path(mistake_id)
     return committed_result(runner, record_repo, read, path, "")
 
@@ -422,6 +450,9 @@ def read_mistakes() -> ListResult:
     mistakes: list[records.Mistake] = []
     failures: list[Failure] = []
     for mistake_file in sorted((record_repo / records.MISTAKES_FOLDER).glob("*.md")):
+        # A file not named by a record id, such as a README, is not a mistake.
+        if not records.RECORD_ID_PATTERN.fullmatch(mistake_file.stem):
+            continue
         read = read_mistake_file(record_repo, mistake_file.stem)
         if isinstance(read, Failure):
             failures.append(read)
@@ -440,48 +471,110 @@ def mistake_relative_path(mistake_id: str) -> PurePosixPath:
     return PurePosixPath(records.MISTAKES_FOLDER) / f"{mistake_id}.md"
 
 
-def find_mistake(runner: Runner, mistake_id: str) -> tuple[EvalForThisAccount, records.Mistake] | MistakeResult:
+def find_mistake(
+    runner: Runner, mistake_id: str, refuse_unreadable: bool
+) -> tuple[EvalForThisAccount, records.Mistake | None, str] | MistakeResult:
     """Find this account's eval and the mistake `mistake_id`, committing any edit made to it by hand.
 
-    Returns the result to report instead when either cannot be found or read.
+    Returns the eval, the mistake and the file's text as it now stands, or
+    the result to report instead. A hand edit is committed as a version of
+    its own only when it reads as a mistake and passes the checks every
+    mistake does, so a secret pasted into the file never reaches a commit.
+    With `refuse_unreadable` False (for `restore`), a file that cannot be
+    read, or whose hand edit fails those checks, gives a mistake of None and
+    is left uncommitted, to be replaced.
     """
     eval_reading = find_eval_for_this_account()
     if isinstance(eval_reading, list):
-        return stopped(exit_codes.ERROR, eval_reading)
+        return stopped(exit_codes.ERROR, eval_reading, mistake_id)
     record_repo = eval_reading.local_settings.record_repo.path
+    relative_path = mistake_relative_path(mistake_id)
+    current_text = read_mistake_text(record_repo, mistake_id)
+    if current_text is None:
+        return stopped(exit_codes.ERROR, [mistake_not_found_failure(mistake_id)], mistake_id)
     read = read_mistake_file(record_repo, mistake_id)
     if isinstance(read, Failure):
-        return stopped(exit_codes.ERROR, [read])
-    relative_path = mistake_relative_path(mistake_id)
+        if refuse_unreadable:
+            return stopped(exit_codes.ERROR, [read], mistake_id)
+        return eval_reading, None, current_text
     if has_uncommitted_change(runner, record_repo, relative_path):
+        problems = check_record(read, eval_reading)
+        if problems and refuse_unreadable:
+            return stopped(exit_codes.ERROR, problems, mistake_id)
+        if problems:
+            return eval_reading, None, current_text
         outcome = commit_one_file(
             runner, record_repo, relative_path, change_message(read, "Record a change made by hand to mistake")
         )
         if not outcome.committed:
-            return MistakeResult(exit_code=exit_codes.ERROR, path=outcome.path, failures=outcome.failures)
-    return eval_reading, read
+            return MistakeResult(
+                exit_code=exit_codes.ERROR, mistake_id=mistake_id, path=outcome.path, failures=outcome.failures
+            )
+    return eval_reading, read, current_text
 
 
-def read_mistake_file(record_repo: Path, mistake_id: str) -> records.Mistake | Failure:
-    """Read and parse the mistake `mistake_id` from the record repo, or say why it cannot be.
+def read_mistake_text(record_repo: Path, mistake_id: str) -> str | None:
+    """The text of the mistake `mistake_id`'s file as it now stands, or None when there is none to read.
 
     The id is checked first, so a typed id can never name a file outside
     the `mistakes` folder.
     """
     if not records.RECORD_ID_PATTERN.fullmatch(mistake_id):
+        return None
+    try:
+        return (record_repo / mistake_relative_path(mistake_id)).read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+
+
+def read_mistake_file(record_repo: Path, mistake_id: str) -> records.Mistake | Failure:
+    """Read and parse the mistake `mistake_id` from the record repo, or say why it cannot be.
+
+    The id in the file's header must be its file name: goodall writes a
+    mistake back to the file its id names, so a file copied and edited by
+    hand would otherwise be written over another mistake.
+    """
+    text = read_mistake_text(record_repo, mistake_id)
+    if text is None:
         return mistake_not_found_failure(mistake_id)
     path = record_repo / mistake_relative_path(mistake_id)
-    try:
-        text = path.read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError):
-        return mistake_not_found_failure(mistake_id)
     parsed = records.parse_mistake(text)
-    if parsed.record is None or parsed.problems:
-        messages = []
-        for problem in parsed.problems:
-            messages.append(problem.message)
+    messages = []
+    for problem in parsed.problems:
+        messages.append(problem.message)
+    if parsed.record is not None and parsed.record.id != mistake_id:
+        messages.append(f"The id in its header is not {mistake_id}, its file name; make them the same.")
+    if parsed.record is None or messages:
         return mistake_unreadable_failure(mistake_id, path, " ".join(messages))
     return parsed.record
+
+
+def not_committed(
+    written: bool, path: Path, previous_text: str, failures: list[Failure], mistake_id: str
+) -> MistakeResult:
+    """The result when git would not commit a change: the file is put back as it was, so nothing changed unseen.
+
+    Without this, the next change would find goodall's own uncommitted text
+    and commit it as if the person had made it by hand.
+    """
+    if written:
+        try:
+            path.write_text(previous_text, encoding="utf-8")
+        except OSError:
+            return MistakeResult(exit_code=exit_codes.ERROR, mistake_id=mistake_id, path=path, failures=failures)
+    what_happened = "Git did not commit the change, so goodall put the mistake back as it was."
+    if failures:
+        what_happened = f"{what_happened} {failures[0].what_happened}"
+    failure = Failure(
+        kind="mistake_change_not_committed",
+        what_happened=what_happened,
+        why=(
+            "Every change to a marked mistake is kept as a commit. Your own git settings, such as a hook or commit "
+            "signing, can refuse one; goodall does not get around them."
+        ),
+        what_to_do_next="Fix what git complained about, then run the same command again.",
+    )
+    return MistakeResult(exit_code=exit_codes.ERROR, mistake_id=mistake_id, path=path, failures=[failure])
 
 
 def change_message(mistake: records.Mistake, subject: str) -> str:
@@ -517,9 +610,9 @@ def committed_result(
     )
 
 
-def stopped(exit_code: int, failures: list[Failure]) -> MistakeResult:
-    """The result of a command that stopped before it changed anything."""
-    return MistakeResult(exit_code=exit_code, failures=failures)
+def stopped(exit_code: int, failures: list[Failure], mistake_id: str | None = None) -> MistakeResult:
+    """The result of a command that stopped before it changed anything, naming the mistake it was about."""
+    return MistakeResult(exit_code=exit_code, mistake_id=mistake_id, failures=failures)
 
 
 # ---------------------------------------------------------------------------
@@ -790,7 +883,7 @@ def failures_as_json(failures: list[Failure]) -> list[dict[str, object]]:
 def result_as_json(result: MistakeResult) -> dict[str, object]:
     """The JSON document for mark, change, restore or show: the same keys whether or not it worked."""
     mistake_document = None
-    mistake_id = None
+    mistake_id = result.mistake_id
     if result.mistake is not None:
         mistake_document = mistake_as_json(result.mistake)
         mistake_id = result.mistake.id

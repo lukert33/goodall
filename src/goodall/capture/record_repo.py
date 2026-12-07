@@ -338,8 +338,14 @@ def commit_one_file(
 
 
 def has_uncommitted_change(runner: Runner, record_repo: Path, relative_path: PurePosixPath) -> bool:
-    """True when the file at `relative_path` differs from its last commit, or was never committed."""
+    """True when the file at `relative_path` differs from its last commit, or was never committed.
+
+    Also True when git cannot be asked, so goodall never says a file is
+    committed when it does not know.
+    """
     status_result = run_git(runner, record_repo, ["status", "--porcelain", "--", str(relative_path)])
+    if not status_result.succeeded:
+        return True
     return status_result.standard_output.strip() != ""
 
 

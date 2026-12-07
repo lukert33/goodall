@@ -314,7 +314,10 @@ words, so an analyst can tell what was noticed at the time from what was
 concluded later. `goodall mistake versions` lists the versions and
 `goodall mistake restore` puts one back, as a new commit; history is never
 rewritten. A change made to the file by hand is committed as a version of
-its own the next time goodall changes or restores it.
+its own the next time goodall changes or restores it, if it still reads as
+a mistake and holds no secret; otherwise `change` refuses until it is
+fixed, and `restore` replaces it. The `id` in the header must stay the
+file's name.
 
 | Field | Required | Value |
 | --- | --- | --- |

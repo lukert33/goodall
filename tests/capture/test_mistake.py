@@ -558,3 +558,75 @@ def test_versions_as_text_offers_a_whole_restore_command_for_the_first_version(e
     assert run.exit_code == exit_codes.SUCCESS, run.standard_error
     assert f"Try   goodall mistake restore {mistake_file.stem} {first_version[:12]}" in run.standard_output
     assert "<" not in run.standard_output
+
+
+# ---------------------------------------------------------------------------
+# Files changed by hand, and commits git refuses
+# ---------------------------------------------------------------------------
+
+
+def test_change_refuses_a_file_whose_header_id_is_not_its_name_and_writes_over_nothing(
+    eval_account: EvalAccount,
+) -> None:
+    first_file = mark(eval_account)
+    first_text = first_file.read_text()
+    copy_id = first_file.stem[:-8] + "0000beef"
+    copy_file = first_file.parent / f"{copy_id}.md"
+    copy_file.write_text(first_text.replace(FIRST_WORDS, "Copied by hand."))
+
+    run = run_goodall(["mistake", "change", copy_id, "--impact", "quick_fix"])
+
+    assert run.exit_code == exit_codes.ERROR
+    assert first_file.read_text() == first_text
+    assert "file name" in flattened(run.standard_error)
+
+
+def test_restore_puts_back_a_version_over_a_file_broken_by_hand(eval_account: EvalAccount) -> None:
+    mistake_file = mark(eval_account)
+    first_text = mistake_file.read_text()
+    first_version = git(eval_account.record_repo, "rev-parse", "HEAD").strip()
+    mistake_file.write_text(first_text.replace('impact = "unknown"', "impact = unknown"))
+
+    run = run_goodall(["mistake", "restore", mistake_file.stem, first_version])
+
+    assert run.exit_code == exit_codes.SUCCESS, run.standard_error
+    assert mistake_file.read_text() == first_text
+    assert git(eval_account.record_repo, "status", "--porcelain") == ""
+
+
+def test_a_secret_pasted_into_the_file_by_hand_is_never_committed(eval_account: EvalAccount) -> None:
+    mistake_file = mark(eval_account)
+    mistake_file.write_text(mistake_file.read_text().replace(FIRST_WORDS, f"The key was {FAKE_SECRET}."))
+
+    run = run_goodall(["mistake", "change", mistake_file.stem, "--impact", "quick_fix"])
+
+    assert run.exit_code == exit_codes.ERROR
+    assert FAKE_SECRET not in git(eval_account.record_repo, "log", "-p", "--all")
+    assert len(eval_account.commit_subjects()) == 2
+
+
+def test_a_change_git_will_not_commit_puts_the_file_back_and_names_the_mistake(eval_account: EvalAccount) -> None:
+    mistake_file = mark(eval_account)
+    before = mistake_file.read_text()
+    hook = eval_account.record_repo / ".git" / "hooks" / "pre-commit"
+    hook.write_text("#!/bin/sh\necho 'commits are frozen today' >&2\nexit 1\n")
+    hook.chmod(0o755)
+
+    run = run_goodall(["mistake", "change", mistake_file.stem, "--impact", "quick_fix", "--json"])
+
+    assert run.exit_code == exit_codes.ERROR
+    assert mistake_file.read_text() == before
+    document = json.loads(run.standard_output)
+    assert document["id"] == mistake_file.stem
+    assert [failure["kind"] for failure in document["failures"]] == ["mistake_change_not_committed"]
+    assert "commits are frozen today" in document["failures"][0]["what_happened"]
+
+
+def test_list_passes_over_a_file_not_named_by_a_mistake_id(eval_account: EvalAccount) -> None:
+    mistake_file = mark(eval_account)
+    (mistake_file.parent / "README.md").write_text("Notes about this folder.\n")
+
+    document = json.loads(run_goodall(["mistake", "list", "--json"]).standard_output)
+
+    assert [mistake["id"] for mistake in document["mistakes"]] == [mistake_file.stem]
+    assert document["failures"] == []
