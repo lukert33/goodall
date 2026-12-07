@@ -104,6 +104,18 @@ def test_ready_issues_not_yet_routed_are_counted(workspace: FactoryWorkspace) ->
     assert "Ready and not yet routed: 2" in screen
 
 
+def test_one_line_counts_the_ready_issues_those_in_a_queue_and_those_waiting_on_the_owner(
+    workspace: FactoryWorkspace,
+) -> None:
+    queue_an_issue(workspace, "goodall-aaa", "capture")
+    workspace.add_issue("goodall-bbb", assignee="capture", labels=["needs-human-hands"])
+    workspace.add_issue("goodall-ccc", labels=[])
+
+    screen = watch_once(workspace)
+
+    assert "3 ready issues: 1 in a queue, 1 waiting on you." in screen
+
+
 def test_failures_in_this_run_are_listed_and_earlier_runs_are_not(workspace: FactoryWorkspace) -> None:
     workspace.start_a_run("2026-12-07T08:00:00Z")
     workspace.add_log_entry(
