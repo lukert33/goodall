@@ -100,6 +100,28 @@ def test_a_prompt_in_a_thread_that_is_not_known_to_be_interactive_has_no_actor(l
     assert (prompt.actor, prompt.kind, prompt.source_application) == (None, "sdk_prompt", "other_source_application")
 
 
+def test_a_prompt_typed_in_the_chatgpt_apps_codex_is_the_persons_and_names_codex_desktop(log_directory: Path) -> None:
+    rollout = place(log_directory, "tui_thread.jsonl")
+    rollout.write_text(rollout.read_text().replace('"codex-tui"', '"Codex Desktop"'))
+
+    gathered = timeline_codex.entries_from_rollouts(log_directory)
+
+    prompt = [entry for entry in gathered.entries if entry.position == 7][0]
+    assert (prompt.actor, prompt.kind, prompt.label_rule) == ("human", "typed_prompt", "codex_typed_prompt")
+    assert {entry.source_application for entry in gathered.entries} == {"codex_desktop"}
+
+
+def test_a_subagent_prompt_in_codex_desktop_has_no_actor(log_directory: Path) -> None:
+    rollout = place(log_directory, "tui_thread.jsonl")
+    text = rollout.read_text().replace('"codex-tui"', '"Codex Desktop"')
+    rollout.write_text(text.replace('"thread_source": "user"', '"thread_source": "subagent"'))
+
+    gathered = timeline_codex.entries_from_rollouts(log_directory)
+
+    prompt = [entry for entry in gathered.entries if entry.position == 7][0]
+    assert (prompt.actor, prompt.kind, prompt.source_application) == (None, "sdk_prompt", "codex_desktop")
+
+
 def test_a_prompt_in_a_subagents_thread_has_no_actor(log_directory: Path) -> None:
     rollout = place(log_directory, "tui_thread.jsonl")
     rollout.write_text(rollout.read_text().replace('"thread_source": "user"', '"thread_source": "subagent"'))

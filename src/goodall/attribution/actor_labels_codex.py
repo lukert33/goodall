@@ -30,12 +30,14 @@ Decisions a reader would otherwise reverse-engineer:
 from dataclasses import dataclass
 from typing import Any
 
-CODEX_ACTOR_LABEL_RULES_VERSION = "1"
+CODEX_ACTOR_LABEL_RULES_VERSION = "2"
 
 # `session_meta.originator` values whose user messages a person types.
-# `codex-tui` was seen in an earlier hand test. The ChatGPT app's own value
-# has not been seen, so its prompts get no actor.
-INTERACTIVE_ORIGINATORS = ("codex-tui",)
+# `codex-tui` was seen in an earlier hand test. `Codex Desktop` (the ChatGPT
+# app's Codex, cli 0.171.0-alpha.13.2) was seen 2026-12-05 and 2026-12-07 on a
+# dedicated eval account, with `thread_source` `user` on its main threads.
+# An originator not listed here gets no actor.
+INTERACTIVE_ORIGINATORS = ("codex-tui", "Codex Desktop")
 
 # `session_meta.thread_source` of a thread another agent started.
 SUBAGENT_THREAD_SOURCE = "subagent"
