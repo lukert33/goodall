@@ -17,6 +17,7 @@ asks through the `/factory` skill (`.claude/skills/factory/SKILL.md`):
     python3 tools/factory.py looked <seat>
     python3 tools/factory.py ask-handoff <seat>
     python3 tools/factory.py route [--dry-run] [--limit N] [--json]
+    python3 tools/factory.py view [--port N]
     python3 tools/factory.py tick
     python3 tools/factory.py review <pull request> [--dry-run]
     python3 tools/factory.py verdict <pull request> [--seat <key>] --file <file>
@@ -47,7 +48,7 @@ Design decisions a reader would otherwise have to reverse-engineer:
 
 - This file only reads the command line and prints. Each part of the
   factory is a module beside it (`factory_router.py`, `factory_runner.py`,
-  `factory_review.py`, `factory_calibration.py`, `factory_log.py`,
+  `factory_review.py`, `factory_calibration.py`, `factory_history.py`, `factory_log.py`,
   `factory_agent.py`), found because Python puts a script's own folder
   first on its search path.
 - The loop ends itself when a stop is asked for, and after five passes in
@@ -74,6 +75,7 @@ from pathlib import Path
 
 import factory_calibration
 import factory_feedback
+import factory_history
 import factory_review
 import factory_router
 import factory_runner
@@ -164,6 +166,9 @@ def parse_arguments(arguments: list[str]) -> argparse.Namespace:
         "--all", action="store_true", help="List every decision not yet marked, least sure first."
     )
     calibrate_parser.add_argument("--json", action="store_true", help="Print the report as JSON.")
+
+    view_parser = subcommands.add_parser("view", help="Serve the factory's history page on this Mac until stopped.")
+    view_parser.add_argument("--port", type=int, default=0, help="The port on 127.0.0.1. Default: any free one.")
 
     subcommands.add_parser("tick", help="Make one whole pass by hand: route, settle and start.")
 
@@ -446,6 +451,8 @@ def main(arguments: list[str]) -> int:
             return run_verdict(parsed, seat_key)
         elif parsed.subcommand == "calibrate":
             return run_calibrate(parsed)
+        elif parsed.subcommand == "view":
+            print(factory_history.serve(parsed.port))
         elif parsed.subcommand == "tick":
             return run_tick()
         elif parsed.subcommand == "run":

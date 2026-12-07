@@ -1,0 +1,197 @@
+"""Tests for the factory's history page (goodall-355).
+
+The page's content is made by a function over the log's entries, so most
+tests call it directly. The server is tested on a free port on 127.0.0.1,
+and `factory.py view` is driven as a separate process once, to show it
+starts and prints its address.
+"""
+
+from __future__ import annotations
+
+import http.client
+import subprocess
+import sys
+import threading
+from pathlib import Path
+
+import pytest
+from factory_workspace import FACTORY_COMMAND, FactoryWorkspace
+
+sys.path.insert(0, str(FACTORY_COMMAND.parent))
+import factory_history  # noqa: E402
+
+RUN = "2026-12-07T09:00:00Z"
+
+
+def event(name: str, at: str, **details: object) -> dict[str, object]:
+    entry: dict[str, object] = {"version": 1, "kind": "event", "event": name, "run": RUN, "at": at}
+    entry.update(details)
+    return entry
+
+
+def a_run() -> list[dict[str, object]]:
+    return [
+        event("run_started", RUN),
+        event("session_started", "2026-12-07T09:10:00Z", seat="capture", session="s1"),
+        event("issue_taken", "2026-12-07T09:11:00Z", seat="capture", issue_id="goodall-aaa", attempt=1),
+        event(
+            "issue_settled",
+            "2026-12-07T09:50:00Z",
+            seat="capture",
+            issue_id="goodall-aaa",
+            attempt=1,
+            outcome="succeeded",
+        ),
+        event(
+            "session_ended",
+            "2026-12-07T10:10:00Z",
+            seat="capture",
+            session="s1",
+            started_at="2026-12-07T09:10:00Z",
+            left_a_handoff_note=True,
+            was_stopped=False,
+        ),
+        event(
+            "issue_settled",
+            "2026-12-07T10:11:00Z",
+            seat="analysis",
+            issue_id="goodall-bbb",
+            attempt=1,
+            outcome="failed",
+            reason="no pull request",
+        ),
+        event(
+            "issue_parked", "2026-12-07T10:12:00Z", seat="analysis", issue_id="goodall-bbb", reason="no pull request"
+        ),
+        {
+            "version": 1,
+            "kind": "send_back",
+            "run": RUN,
+            "seat": "capture",
+            "issue_id": "goodall-aaa",
+            "feedback": ["review"],
+            "decided_at": "2026-12-07T10:30:00Z",
+        },
+        event("run_stop_asked", "2026-12-07T11:00:00Z"),
+        {"version": 1, "kind": "triage", "run": RUN, "issue_id": "goodall-zzz"},
+    ]
+
+
+def test_totals_count_what_the_owner_tunes_by() -> None:
+    (run,) = factory_history.group_into_runs(a_run())
+
+    assert run.totals.issues_done == 1
+    assert run.totals.failed_attempts == 1
+    assert run.totals.parked == 1
+    assert run.totals.sent_back == 1
+    assert run.totals.seconds_waited_to_start == 600
+    assert run.totals.session_seconds == [3600]
+    assert run.stopped_at == "2026-12-07T11:00:00Z"
+
+
+def test_runs_are_listed_newest_first_and_events_stay_in_order() -> None:
+    older = [event("run_started", "2026-12-01T09:00:00Z") | {"run": "2026-12-01T09:00:00Z"}]
+    runs = factory_history.group_into_runs(older + a_run())
+
+    assert [run.started_at for run in runs] == [RUN, "2026-12-01T09:00:00Z"]
+    assert [entry.get("event") for entry in runs[0].entries][:3] == ["run_started", "session_started", "issue_taken"]
+
+
+def test_the_page_names_issues_by_id_and_title_and_links_the_pull_request_safely() -> None:
+    details = {
+        "goodall-aaa": factory_history.IssueDetails(
+            "Fix <b>the</b> thing", "https://github.com/lukert33/goodall/pull/1"
+        ),
+        "goodall-bbb": factory_history.IssueDetails("Other", "javascript:alert(1)"),
+    }
+
+    page = factory_history.page_in_html(a_run(), details)
+
+    assert "goodall-aaa (Fix &lt;b&gt;the&lt;/b&gt; thing)" in page
+    assert '<a href="https://github.com/lukert33/goodall/pull/1">pull request</a>' in page
+    assert "javascript:" not in page
+    assert "Issues done: 1" in page
+
+
+def test_the_page_with_no_log_says_so() -> None:
+    assert "has not logged any run" in factory_history.page_in_html([], {})
+
+
+@pytest.fixture
+def server() -> object:
+    running = factory_history.make_server(0, lambda: "<p>the page</p>")
+    thread = threading.Thread(target=running.serve_forever, daemon=True)
+    thread.start()
+    yield running
+    running.shutdown()
+    running.server_close()
+
+
+def request(server: object, method: str, headers: dict[str, str] | None = None, path: str = "/") -> tuple[int, str]:
+    port = server.server_address[1]  # type: ignore[attr-defined]
+    connection = http.client.HTTPConnection("127.0.0.1", port)
+    connection.request(method, path, headers=headers or {})
+    response = connection.getresponse()
+    body = response.read().decode()
+    connection.close()
+    return response.status, body
+
+
+def test_the_server_listens_on_loopback_only_and_serves_the_page(server: object) -> None:
+    assert server.server_address[0] == "127.0.0.1"  # type: ignore[attr-defined]
+    assert request(server, "GET") == (200, "<p>the page</p>")
+
+
+def test_the_server_refuses_a_request_for_another_host(server: object) -> None:
+    status, _body = request(server, "GET", {"Host": "evil.example"})
+
+    assert status == 403
+
+
+def test_the_server_refuses_a_request_from_another_origin(server: object) -> None:
+    status, _body = request(server, "GET", {"Origin": "http://evil.example"})
+
+    assert status == 403
+
+
+def test_the_server_accepts_a_request_from_its_own_origin(server: object) -> None:
+    port = server.server_address[1]  # type: ignore[attr-defined]
+
+    status, _body = request(server, "GET", {"Origin": f"http://127.0.0.1:{port}"})
+
+    assert status == 200
+
+
+def test_the_server_is_read_only_and_has_one_page(server: object) -> None:
+    assert request(server, "POST")[0] == 405
+    assert request(server, "GET", path="/elsewhere")[0] == 404
+
+
+def test_view_prints_its_address_and_serves_the_log(tmp_path: Path) -> None:
+    workspace = FactoryWorkspace(tmp_path)
+    workspace.add_issue("goodall-aaa", title="Fix the thing")
+    workspace.add_log_entry(kind="event", event="run_started", run=RUN, at=RUN)
+    workspace.add_log_entry(
+        kind="event", event="issue_taken", run=RUN, at=RUN, seat="capture", issue_id="goodall-aaa", attempt=1
+    )
+    process = subprocess.Popen(
+        [sys.executable, str(FACTORY_COMMAND), "view"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        cwd=tmp_path,
+        env=workspace.environment(),
+    )
+    try:
+        assert process.stdout is not None
+        first_line = process.stdout.readline()
+        address = first_line.split("is at ")[1].split(" ")[0]
+        port = int(address.rsplit(":", 1)[1].rstrip("/"))
+        connection = http.client.HTTPConnection("127.0.0.1", port, timeout=20)
+        connection.request("GET", "/")
+        body = connection.getresponse().read().decode()
+    finally:
+        process.terminate()
+        process.wait(timeout=10)
+
+    assert "goodall-aaa (Fix the thing)" in body
