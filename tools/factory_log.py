@@ -40,7 +40,7 @@ import seat
 
 LOG_ISSUE_ID = "goodall-factory"
 ENTRY_PREFIX = "[factory] "
-ENTRY_VERSION = 1
+ENTRY_VERSION = 1  # an entry kind whose shape changed names its own newer version
 
 
 def make_sure_the_log_exists() -> None:
@@ -79,7 +79,7 @@ def add_entry(entry: dict[str, object], sentence: str) -> None:
     """Write one decision to the log. `sentence` says it in words, for a person."""
     make_sure_the_log_exists()
     versioned_entry: dict[str, object] = {"version": ENTRY_VERSION}
-    versioned_entry.update(entry)
+    versioned_entry.update(entry)  # an entry that carries its own `version` keeps it
     text = ENTRY_PREFIX + json.dumps(versioned_entry) + "\n" + sentence + "\n"
     # The comment is added from a file, so no quoting can change the text.
     with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False) as comment_file:

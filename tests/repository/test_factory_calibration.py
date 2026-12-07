@@ -154,16 +154,6 @@ def test_marking_a_decision_that_does_not_exist_is_refused(workspace: FactoryWor
     assert [entry for entry in workspace.log_entries() if entry["kind"] == "mark"] == []
 
 
-def test_marking_a_decision_twice_is_refused(workspace: FactoryWorkspace) -> None:
-    add_triage_decisions(workspace, [0.5] * 20)
-    workspace.factory("calibrate", "--agree", "4")
-
-    result = workspace.factory("calibrate", "--disagree", "4")
-
-    assert result.returncode == 1
-    assert "already" in result.stderr
-
-
 def test_calibrate_json_has_a_stable_shape(workspace: FactoryWorkspace) -> None:
     add_triage_decisions(workspace, [0.5] + [0.9] * 19)
     workspace.factory("calibrate", "--disagree", "1")
@@ -171,7 +161,7 @@ def test_calibrate_json_has_a_stable_shape(workspace: FactoryWorkspace) -> None:
     report = json.loads(workspace.factory("calibrate", "--json").stdout)
 
     assert report["decisions"] == 20
-    assert report["marked"] == {"agree": 0, "disagree": 1}
+    assert report["marked"] == {"agree": 0, "disagree": 1, "charter": 0}
     assert report["shadow_period"] == {"pull_requests_reviewed": 0, "pull_requests_needed": 10, "pull_requests": []}
     assert report["to_mark"][0] == {
         "number": 2,
@@ -207,3 +197,234 @@ def test_calibrate_compares_the_seats_with_what_the_owner_did(workspace: Factory
     assert "pull/8: the seats would have sent it to you" in result.stdout
     assert "The second case has no test." in result.stdout
     assert "pull/9" not in result.stdout
+
+
+# --- Marks that say what was right (goodall-tvm) -----------------------------------
+
+
+def marks_in_the_log(workspace: FactoryWorkspace) -> list[dict[str, object]]:
+    return [entry for entry in workspace.log_entries() if entry["kind"] == "mark"]
+
+
+def test_any_decision_can_be_marked_even_outside_the_five_shown(workspace: FactoryWorkspace) -> None:
+    add_triage_decisions(workspace, [0.1, 0.2, 0.3, 0.4, 0.5] + [0.9] * 3)
+
+    result = workspace.factory("calibrate", "--agree", "8")
+
+    assert result.returncode == 0, result.stderr
+    assert [mark["decision"] for mark in marks_in_the_log(workspace)] == [8]
+
+
+def test_a_disagreement_names_the_right_seat_the_right_label_and_a_reason(workspace: FactoryWorkspace) -> None:
+    add_triage_decisions(workspace, [0.5] * 20)
+
+    result = workspace.factory(
+        "calibrate",
+        "--disagree",
+        "14",
+        "--seat",
+        "setup-and-surfaces",
+        "--label",
+        "needs-info",
+        "--reason",
+        "It is about a page.",
+    )
+
+    assert result.returncode == 0, result.stderr
+    (mark,) = marks_in_the_log(workspace)
+    assert mark["version"] == 2
+    assert mark["decision"] == 14
+    assert mark["mark"] == "disagree"
+    assert mark["seat_judgment"] == "wrong"
+    assert mark["right_seat"] == "setup-and-surfaces"
+    assert mark["label_judgment"] == "wrong"
+    assert mark["right_label"] == "needs-info"
+    assert mark["reason"] == "It is about a page."
+
+
+def test_a_disagreement_that_names_only_the_seat_says_the_label_was_right(workspace: FactoryWorkspace) -> None:
+    add_triage_decisions(workspace, [0.5] * 20)
+
+    workspace.factory("calibrate", "--disagree", "3", "--seat", "analysis")
+
+    (mark,) = marks_in_the_log(workspace)
+    assert (mark["seat_judgment"], mark["label_judgment"]) == ("wrong", "right")
+    assert "right_label" not in mark
+
+
+def test_a_disagreement_that_names_only_the_label_says_the_seat_was_right(workspace: FactoryWorkspace) -> None:
+    add_triage_decisions(workspace, [0.5] * 20)
+
+    workspace.factory("calibrate", "--disagree", "3", "--label", "ready-for-agent")
+
+    (mark,) = marks_in_the_log(workspace)
+    assert (mark["seat_judgment"], mark["label_judgment"]) == ("right", "wrong")
+    assert "right_seat" not in mark
+
+
+def test_an_agreement_says_both_were_right(workspace: FactoryWorkspace) -> None:
+    add_triage_decisions(workspace, [0.5] * 20)
+
+    workspace.factory("calibrate", "--agree", "3")
+
+    (mark,) = marks_in_the_log(workspace)
+    assert (mark["mark"], mark["seat_judgment"], mark["label_judgment"]) == ("agree", "right", "right")
+
+
+def test_a_seat_that_does_not_exist_is_refused(workspace: FactoryWorkspace) -> None:
+    add_triage_decisions(workspace, [0.5] * 20)
+
+    result = workspace.factory("calibrate", "--disagree", "3", "--seat", "no-such-seat")
+
+    assert result.returncode == 2
+    assert "no-such-seat" in result.stderr
+    assert marks_in_the_log(workspace) == []
+
+
+def test_a_label_the_router_could_not_have_applied_is_accepted(workspace: FactoryWorkspace) -> None:
+    add_triage_decisions(workspace, [0.5] * 20)
+
+    result = workspace.factory("calibrate", "--disagree", "3", "--label", "seat-triages")
+
+    assert result.returncode == 0, result.stderr
+    assert marks_in_the_log(workspace)[0]["right_label"] == "seat-triages"
+
+
+def test_a_seat_or_label_on_an_agreement_is_refused(workspace: FactoryWorkspace) -> None:
+    add_triage_decisions(workspace, [0.5] * 20)
+
+    result = workspace.factory("calibrate", "--agree", "3", "--seat", "analysis")
+
+    assert result.returncode == 2
+    assert marks_in_the_log(workspace) == []
+
+
+def test_a_seat_on_a_verdict_is_refused(workspace: FactoryWorkspace) -> None:
+    add_triage_decisions(workspace, [0.5] * 19)
+    workspace.add_log_entry(
+        kind="verdict",
+        pull_request=PULL_REQUEST,
+        seat="capture",
+        role="author",
+        verdict="yes",
+        confidence=0.9,
+        reason="Fine.",
+        assumptions=[],
+    )
+
+    result = workspace.factory("calibrate", "--disagree", "20", "--seat", "analysis")
+
+    assert result.returncode == 1
+    assert "verdict" in result.stderr
+
+
+def test_a_later_mark_replaces_an_earlier_one_and_the_log_keeps_both(workspace: FactoryWorkspace) -> None:
+    add_triage_decisions(workspace, [0.1, 0.2, 0.3, 0.4, 0.5] + [0.9] * 15)
+    workspace.factory("calibrate", "--agree", "1")
+
+    result = workspace.factory("calibrate", "--disagree", "1", "--label", "ready-for-agent")
+
+    assert result.returncode == 0, result.stderr
+    assert len(marks_in_the_log(workspace)) == 2
+    report = json.loads(workspace.factory("calibrate", "--json").stdout)
+    assert report["marked"] == {"agree": 0, "disagree": 1, "charter": 0}
+    (disagreement,) = report["routing"]["disagreements"]
+    assert disagreement["number"] == 1
+    assert disagreement["earlier_marks"] == ["agree"]
+
+
+def test_a_replaced_mark_counts_once_toward_finishing_a_batch(workspace: FactoryWorkspace) -> None:
+    add_triage_decisions(workspace, [0.1, 0.2, 0.3, 0.4, 0.5] + [0.9] * 15)
+    workspace.factory("calibrate", "--agree", "1", "2", "3", "4")
+    workspace.factory("calibrate", "--disagree", "1", "--seat", "analysis")
+
+    assert numbers_shown(workspace) == [5]
+
+
+def test_a_mark_written_before_the_change_is_still_read(workspace: FactoryWorkspace) -> None:
+    add_triage_decisions(workspace, [0.5] * 20)
+    workspace.add_log_entry(kind="mark", decision=2, mark="agree", marked_at="2026-12-05T10:00:00Z")
+    workspace.add_log_entry(kind="mark", decision=3, mark="disagree", marked_at="2026-12-05T10:00:00Z")
+
+    routing = json.loads(workspace.factory("calibrate", "--json").stdout)["routing"]
+
+    assert routing["marked"] == 2
+    assert routing["agreed"] == 1
+    assert routing["seat"] == {"right": 1, "wrong": 0, "charter": 0}
+    assert routing["label"] == {"right": 1, "wrong": 0}
+    assert [item["number"] for item in routing["disagreements"]] == [3]
+
+
+def test_a_charter_mark_counts_for_the_router_and_is_listed_apart(workspace: FactoryWorkspace) -> None:
+    add_triage_decisions(workspace, [0.5] * 20)
+
+    result = workspace.factory(
+        "calibrate",
+        "--charter",
+        "5",
+        "--seat",
+        "setup-and-surfaces",
+        "--charter-issue",
+        "goodall-kf3",
+        "--reason",
+        "The charters as written send it here.",
+    )
+
+    assert result.returncode == 0, result.stderr
+    (mark,) = marks_in_the_log(workspace)
+    assert mark["mark"] == "charter"
+    assert mark["seat_judgment"] == "charter"
+    assert mark["right_seat"] == "setup-and-surfaces"
+    assert mark["label_judgment"] == "right"
+    assert mark["charter_issue"] == "goodall-kf3"
+    routing = json.loads(workspace.factory("calibrate", "--json").stdout)["routing"]
+    assert routing["agreed"] == 0
+    assert routing["seat"] == {"right": 0, "wrong": 0, "charter": 1}
+    assert routing["disagreements"] == []
+    assert routing["charter_questions"] == [
+        {
+            "number": 5,
+            "issue_id": "goodall-5",
+            "seat": "capture",
+            "seat_the_owner_would_choose": "setup-and-surfaces",
+            "charter_issue": "goodall-kf3",
+        }
+    ]
+
+
+def test_routing_counts_seat_and_label_apart(workspace: FactoryWorkspace) -> None:
+    add_triage_decisions(workspace, [0.5] * 20)
+    workspace.factory("calibrate", "--agree", "1")
+    workspace.factory("calibrate", "--disagree", "2", "--label", "needs-info", "--reason", "Poorly specified.")
+    workspace.factory("calibrate", "--disagree", "3", "--seat", "analysis", "--label", "needs-info")
+
+    routing = json.loads(workspace.factory("calibrate", "--json").stdout)["routing"]
+
+    assert routing["marked"] == 3
+    assert routing["agreed"] == 1
+    assert routing["seat"] == {"right": 2, "wrong": 1, "charter": 0}
+    assert routing["label"] == {"right": 1, "wrong": 2}
+    assert routing["disagreements"][0] == {
+        "number": 2,
+        "issue_id": "goodall-2",
+        "seat": "capture",
+        "label": "ready-for-agent",
+        "right_seat": "",
+        "right_label": "needs-info",
+        "reason": "Poorly specified.",
+        "earlier_marks": [],
+    }
+
+
+def test_all_lists_every_unmarked_decision_least_sure_first(workspace: FactoryWorkspace) -> None:
+    add_triage_decisions(workspace, [0.9, 0.3, 0.6])
+
+    report = json.loads(workspace.factory("calibrate", "--all", "--json").stdout)
+
+    assert [decision["number"] for decision in report["to_mark"]] == [2, 3, 1]
+
+
+def test_the_help_says_the_reason_goes_in_a_public_log(workspace: FactoryWorkspace) -> None:
+    result = workspace.factory("calibrate", "--help")
+
+    assert "public" in result.stdout

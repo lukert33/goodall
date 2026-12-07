@@ -25,6 +25,23 @@ Design decisions a reader would otherwise have to reverse-engineer:
   the lowest of its own and its assumptions'.
 - A mark is one more entry in the log (`kind` "mark"), not a change to the
   decision it marks. Nothing in the log is ever rewritten.
+- The owner may mark any decision by its number, inside the five shown or
+  not; the five are where to look first. A later mark on the same decision
+  replaces the earlier one for every count, and the earlier marks stay in
+  the log and are listed beside it.
+- A mark on a triage decision judges the seat and the label apart. Each is
+  `right` or `wrong` (with what it should have been), and the seat may also
+  be `charter`: the router followed the charters as written, and the
+  charter is what the owner would change. That counts for the router, and
+  is listed apart so the owner can see which charters to look at. `agree`
+  is only what a mark is called when both were right.
+- Marks are version 2 entries. A version 1 mark has only agree or
+  disagree; it is upgraded in memory (agree: both right; disagree: not
+  judged) and never rewritten (ADR 0028).
+- The label a mark names is any label. The labels are changing
+  (goodall-msy), and a mark may name one the router could not have applied,
+  or one that is gone, so a label is checked only for its shape.
+- The reason is the owner's words about an issue, and the log is public.
 - The shadow period's comparison is read, not stored: what the seats would
   have done is in the log, and what the owner did is the pull request's
   state on GitHub at the time of asking.
@@ -35,7 +52,8 @@ Design decisions a reader would otherwise have to reverse-engineer:
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+import re
+from dataclasses import dataclass, field
 
 import factory_log
 import factory_review
@@ -47,10 +65,28 @@ DECISIONS_SHOWN_FROM_A_BATCH = 5
 DECISION_KINDS = ["triage", "verdict"]
 AGREE = "agree"
 DISAGREE = "disagree"
+MARK_VERSION = 2
+CHARTER = "charter"  # the router followed the charters, and the charter is what would change
+RIGHT = "right"
+WRONG = "wrong"
+LABEL_SHAPE = re.compile(r"^[a-z0-9][a-z0-9:_-]*$")
 
 
 class CalibrationProblem(Exception):
     """Something the owner has to act on. Its text says what to do next."""
+
+
+@dataclass
+class Mark:
+    """What the owner said about one decision, upgraded to the current shape."""
+
+    outcome: str  # "agree", "disagree" or "charter"
+    seat_judgment: str  # "right", "wrong", "charter", or "" when not judged
+    label_judgment: str  # "right", "wrong", or "" when not judged
+    right_seat: str = ""
+    right_label: str = ""
+    reason: str = ""
+    charter_issue: str = ""
 
 
 @dataclass
@@ -61,7 +97,12 @@ class Decision:
     kind: str
     confidence: float
     summary: str  # one line for the owner
-    mark: str  # "agree", "disagree", or "" when the owner has not marked it
+    mark: str  # "agree", "disagree", "charter", or "" when the owner has not marked it
+    issue_id: str = ""  # a triage decision's issue
+    seat: str = ""
+    label: str = ""
+    latest_mark: Mark | None = None
+    earlier_marks: list[str] = field(default_factory=list)  # what earlier marks said, oldest first
 
 
 # --- Reading the log -------------------------------------------------------------
@@ -99,28 +140,55 @@ def summary_of(entry: dict[str, object]) -> str:
     return summary
 
 
+def upgrade_mark(entry: dict[str, object]) -> Mark:
+    """Read a mark of either version as the current shape."""
+    outcome = str(entry.get("mark"))
+    if "seat_judgment" not in entry:  # version 1: only agree or disagree
+        if outcome == AGREE:
+            return Mark(outcome=AGREE, seat_judgment=RIGHT, label_judgment=RIGHT)
+        return Mark(outcome=outcome, seat_judgment="", label_judgment="")
+    return Mark(
+        outcome=outcome,
+        seat_judgment=str(entry.get("seat_judgment") or ""),
+        label_judgment=str(entry.get("label_judgment") or ""),
+        right_seat=str(entry.get("right_seat") or ""),
+        right_label=str(entry.get("right_label") or ""),
+        reason=str(entry.get("reason") or ""),
+        charter_issue=str(entry.get("charter_issue") or ""),
+    )
+
+
 def read_decisions() -> list[Decision]:
-    """Every decision in the log, numbered, with the owner's mark where there is one."""
+    """Every decision in the log, numbered, with the owner's latest mark where there is one."""
     entries = factory_log.read_entries()
-    marks: dict[int, str] = {}
+    marks: dict[int, list[Mark]] = {}
     for entry in entries:
         if entry.get("kind") == "mark":
-            marks[int(str(entry.get("decision")))] = str(entry.get("mark"))
+            marks.setdefault(int(str(entry.get("decision"))), []).append(upgrade_mark(entry))
 
     decisions: list[Decision] = []
     for entry in entries:
         if entry.get("kind") not in DECISION_KINDS:
             continue
         number = len(decisions) + 1
-        decisions.append(
-            Decision(
-                number=number,
-                kind=str(entry.get("kind")),
-                confidence=confidence_of(entry),
-                summary=summary_of(entry),
-                mark=marks.get(number, ""),
-            )
+        marks_on_it = marks.get(number, [])
+        decision = Decision(
+            number=number,
+            kind=str(entry.get("kind")),
+            confidence=confidence_of(entry),
+            summary=summary_of(entry),
+            mark="",
         )
+        if entry.get("kind") == "triage":
+            decision.issue_id = str(entry.get("issue_id"))
+            decision.seat = str(entry.get("seat"))
+            decision.label = str(entry.get("label"))
+        if marks_on_it:
+            decision.latest_mark = marks_on_it[-1]
+            decision.mark = marks_on_it[-1].outcome
+            for earlier in marks_on_it[:-1]:
+                decision.earlier_marks.append(earlier.outcome)
+        decisions.append(decision)
     return decisions
 
 
@@ -161,37 +229,98 @@ def numbers_from(values: list[str], decisions: list[Decision]) -> list[int]:
                 f"There is no decision {value}. The decisions are numbered 1 to {len(decisions)}.\n"
                 f"Run `{factory_runner.COMMAND} calibrate` to see the ones to mark."
             )
-        if decisions[int(value) - 1].mark:
-            raise CalibrationProblem(
-                f"Decision {value} is already marked {decisions[int(value) - 1].mark}. A mark is kept as it was "
-                "given.\nIf you have changed your mind, say so in a comment on the Beads issue "
-                f"{factory_log.LOG_ISSUE_ID}."
-            )
         numbers.append(int(value))
     return numbers
 
 
-def mark(agree: list[str], disagree: list[str]) -> str:
-    """Keep the owner's marks in the log."""
-    decisions = read_decisions()
-    agreed = numbers_from(agree, decisions)
-    disagreed = numbers_from(disagree, decisions)
-    both = sorted(set(agreed) & set(disagreed))
-    if both or len(set(agreed)) != len(agreed) or len(set(disagreed)) != len(disagreed):
-        raise CalibrationProblem("A decision was named more than once. Name each decision once, and run this again.")
+def check_seat_and_label(right_seat: str, right_label: str) -> None:
+    """A seat must have a charter. A label is checked only for its shape (see the module docstring)."""
+    if right_seat and not (seat.CHARTERS_DIRECTORY / f"{right_seat}.md").is_file():
+        raise CalibrationProblem(
+            f"There is no seat called {right_seat}. Run `python3 tools/seat.py roster` for the seats' keys, "
+            "and run this again."
+        )
+    if right_label and not LABEL_SHAPE.match(right_label):
+        raise CalibrationProblem(
+            f"{right_label!r} does not look like a label: use lowercase letters, digits and hyphens, "
+            "for example needs-info."
+        )
 
-    for numbers, mark_given in [(agreed, AGREE), (disagreed, DISAGREE)]:
-        for number in numbers:
-            entry: dict[str, object] = {
-                "kind": "mark",
-                "decision": number,
-                "mark": mark_given,
-                "marked_at": seat.now_in_utc(),
-            }
-            factory_log.add_entry(
-                entry, f"The owner marked decision {number} {mark_given}: {decisions[number - 1].summary}"
+
+def sentence_about(number: int, mark: Mark, decision: Decision) -> str:
+    sentence = f"The owner marked decision {number} {mark.outcome}"
+    if mark.right_seat:
+        sentence += f"; the right seat was {mark.right_seat}"
+    if mark.right_label:
+        sentence += f"; the right label was {mark.right_label}"
+    if mark.reason:
+        sentence += f"; reason: {mark.reason}"
+    return f"{sentence}. {decision.summary}"
+
+
+def mark(
+    agree: list[str],
+    disagree: list[str],
+    charter: list[str] | None = None,
+    right_seat: str = "",
+    right_label: str = "",
+    reason: str = "",
+    charter_issue: str = "",
+) -> str:
+    """Keep the owner's marks in the log. A later mark on a decision replaces the earlier one."""
+    charter = charter or []
+    decisions = read_decisions()
+    groups = {
+        AGREE: numbers_from(agree, decisions),
+        DISAGREE: numbers_from(disagree, decisions),
+        CHARTER: numbers_from(charter, decisions),
+    }
+    every_number = groups[AGREE] + groups[DISAGREE] + groups[CHARTER]
+    if len(set(every_number)) != len(every_number):
+        raise CalibrationProblem("A decision was named more than once. Name each decision once, and run this again.")
+    check_seat_and_label(right_seat, right_label)
+    if (right_seat or right_label or charter_issue) and not every_number:
+        raise CalibrationProblem("Say which decision the seat, label or issue is about, with --disagree or --charter.")
+    for number in every_number:
+        if (right_seat or right_label or groups[CHARTER]) and decisions[number - 1].kind != "triage":
+            raise CalibrationProblem(
+                f"Decision {number} is a verdict, which has no seat or label to judge. Mark it with --agree or "
+                "--disagree and give the reason in --reason."
             )
-    return f"Kept: {len(agreed)} marked agree and {len(disagreed)} marked disagree."
+
+    for outcome in [AGREE, DISAGREE, CHARTER]:
+        for number in groups[outcome]:
+            decision = decisions[number - 1]
+            entry: dict[str, object] = {"version": MARK_VERSION, "kind": "mark", "decision": number, "mark": outcome}
+            if decision.kind == "triage":
+                if outcome == AGREE:
+                    seat_judgment, label_judgment = RIGHT, RIGHT
+                elif outcome == CHARTER:
+                    seat_judgment = CHARTER
+                    label_judgment = WRONG if right_label else RIGHT
+                elif right_seat or right_label:
+                    seat_judgment = WRONG if right_seat else RIGHT
+                    label_judgment = WRONG if right_label else RIGHT
+                else:
+                    seat_judgment, label_judgment = "", ""  # a bare disagreement does not say which part
+                if outcome == CHARTER and right_label:
+                    entry["mark"] = DISAGREE  # a wrong label is a disagreement, whatever the seat's reason
+                entry["seat_judgment"] = seat_judgment
+                entry["label_judgment"] = label_judgment
+            if right_seat and outcome != AGREE:
+                entry["right_seat"] = right_seat
+            if right_label and outcome != AGREE:
+                entry["right_label"] = right_label
+            if reason:
+                entry["reason"] = reason
+            if charter_issue and outcome == CHARTER:
+                entry["charter_issue"] = charter_issue
+            entry["marked_at"] = seat.now_in_utc()
+            factory_log.add_entry(entry, sentence_about(number, upgrade_mark(entry), decision))
+    return (
+        f"Kept: {len(groups[AGREE])} marked agree, {len(groups[DISAGREE])} marked disagree "
+        f"and {len(groups[CHARTER])} marked as the charter's doing."
+    )
 
 
 # --- The shadow period ---------------------------------------------------------------
@@ -228,11 +357,67 @@ def shadow_period() -> dict[str, object]:
 # --- The report -----------------------------------------------------------------------
 
 
-def report() -> dict[str, object]:
+def routing_report(decisions: list[Decision]) -> dict[str, object]:
+    """How the router did on the triage decisions the owner marked, the seat and the label counted apart."""
+    marked = 0
+    agreed = 0
+    seat_counts = {RIGHT: 0, WRONG: 0, CHARTER: 0}
+    label_counts = {RIGHT: 0, WRONG: 0}
+    disagreements: list[dict[str, object]] = []
+    charter_questions: list[dict[str, object]] = []
+    for decision in decisions:
+        mark_given = decision.latest_mark
+        if decision.kind != "triage" or mark_given is None:
+            continue
+        marked += 1
+        if mark_given.outcome == AGREE:
+            agreed += 1
+        if mark_given.seat_judgment in seat_counts:
+            seat_counts[mark_given.seat_judgment] += 1
+        if mark_given.label_judgment in label_counts:
+            label_counts[mark_given.label_judgment] += 1
+        if mark_given.seat_judgment == CHARTER:
+            charter_questions.append(
+                {
+                    "number": decision.number,
+                    "issue_id": decision.issue_id,
+                    "seat": decision.seat,
+                    "seat_the_owner_would_choose": mark_given.right_seat,
+                    "charter_issue": mark_given.charter_issue,
+                }
+            )
+        if mark_given.outcome == DISAGREE:
+            disagreements.append(
+                {
+                    "number": decision.number,
+                    "issue_id": decision.issue_id,
+                    "seat": decision.seat,
+                    "label": decision.label,
+                    "right_seat": mark_given.right_seat,
+                    "right_label": mark_given.right_label,
+                    "reason": mark_given.reason,
+                    "earlier_marks": decision.earlier_marks,
+                }
+            )
+    return {
+        "marked": marked,
+        "agreed": agreed,
+        "seat": seat_counts,
+        "label": label_counts,
+        "disagreements": disagreements,
+        "charter_questions": charter_questions,
+    }
+
+
+def report(every_unmarked_decision: bool = False) -> dict[str, object]:
     """Everything `calibrate` shows, in the shape `calibrate --json` prints."""
     decisions = read_decisions()
+    if every_unmarked_decision:
+        shown = sorted([decision for decision in decisions if not decision.mark], key=lambda d: d.confidence)
+    else:
+        shown = decisions_to_mark(decisions)
     to_mark: list[dict[str, object]] = []
-    for decision in decisions_to_mark(decisions):
+    for decision in shown:
         to_mark.append(
             {
                 "number": decision.number,
@@ -244,8 +429,15 @@ def report() -> dict[str, object]:
     marked = {
         AGREE: len([decision for decision in decisions if decision.mark == AGREE]),
         DISAGREE: len([decision for decision in decisions if decision.mark == DISAGREE]),
+        CHARTER: len([decision for decision in decisions if decision.mark == CHARTER]),
     }
-    return {"decisions": len(decisions), "marked": marked, "to_mark": to_mark, "shadow_period": shadow_period()}
+    return {
+        "decisions": len(decisions),
+        "marked": marked,
+        "routing": routing_report(decisions),
+        "to_mark": to_mark,
+        "shadow_period": shadow_period(),
+    }
 
 
 def report_in_words(current: dict[str, object]) -> str:
@@ -258,9 +450,19 @@ def report_in_words(current: dict[str, object]) -> str:
     if to_mark:
         lines.append(
             f"A calibration is due. Of a batch of {DECISIONS_IN_A_BATCH} decisions, these are the ones the "
-            "factory was least sure of. Mark each one agree or disagree:"
+            "factory was least sure of. You may mark any decision, and these are where to look first. "
+            "Mark each one agree or disagree:"
         )
-        lines.append(f"    {factory_runner.COMMAND} calibrate --agree <numbers> --disagree <numbers>")
+        lines.append(f"    {factory_runner.COMMAND} calibrate --agree <numbers>")
+        lines.append(
+            f"    {factory_runner.COMMAND} calibrate --disagree <number> [--seat <right seat>] "
+            '[--label <right label>] [--reason "..."]'
+        )
+        lines.append(
+            f"    {factory_runner.COMMAND} calibrate --charter <number> [--seat <seat you would choose>] "
+            "[--charter-issue <issue id>]"
+        )
+        lines.append("A later mark on a decision replaces the earlier one. Reasons go in a public log.")
         lines.append("")
         for decision in to_mark:
             lines.append(
@@ -273,7 +475,32 @@ def report_in_words(current: dict[str, object]) -> str:
             f"comes with every {DECISIONS_IN_A_BATCH}."
         )
     lines.append("")
-    lines.append(f"So far you have marked {marked[AGREE]} agree and {marked[DISAGREE]} disagree.")
+    lines.append(
+        f"So far you have marked {marked[AGREE]} agree, {marked[DISAGREE]} disagree and "
+        f"{marked[CHARTER]} as the charter's doing."
+    )
+    routing = current["routing"]
+    assert isinstance(routing, dict)
+    if routing["marked"]:
+        seat_counts = routing["seat"]
+        label_counts = routing["label"]
+        lines.append(
+            f"Of {routing['marked']} routing decisions marked, the seat was right {seat_counts['right']} times, "
+            f"wrong {seat_counts['wrong']} and the charter's doing {seat_counts['charter']}; the label was right "
+            f"{label_counts['right']} times and wrong {label_counts['wrong']}."
+        )
+        for disagreement in routing["disagreements"]:
+            lines.append(
+                f"- Decision {disagreement['number']} ({disagreement['issue_id']}): right seat "
+                f"{disagreement['right_seat'] or 'not given'}, right label "
+                f"{disagreement['right_label'] or 'not given'}. {disagreement['reason']}"
+            )
+        for question in routing["charter_questions"]:
+            lines.append(
+                f"- Charter to look at, from decision {question['number']} ({question['issue_id']}): the router "
+                f"chose {question['seat']}; you would choose "
+                f"{question['seat_the_owner_would_choose'] or 'another seat'}. {question['charter_issue']}"
+            )
 
     lines.append("")
     lines.append(
