@@ -105,7 +105,7 @@ def test_the_page_names_issues_by_id_and_title_and_links_the_pull_request_safely
         "goodall-bbb": factory_history.IssueDetails("Other", "javascript:alert(1)"),
     }
 
-    page = factory_history.page_in_html(a_run(), details)
+    page = factory_history.page_in_html(a_run(), details, [], [])
 
     assert "goodall-aaa (Fix &lt;b&gt;the&lt;/b&gt; thing)" in page
     assert '<a href="https://github.com/lukert33/goodall/pull/1">pull request</a>' in page
@@ -114,7 +114,7 @@ def test_the_page_names_issues_by_id_and_title_and_links_the_pull_request_safely
 
 
 def test_the_page_with_no_log_says_so() -> None:
-    assert "has not logged any run" in factory_history.page_in_html([], {})
+    assert "has not logged any run" in factory_history.page_in_html([], {}, [], [])
 
 
 @pytest.fixture
@@ -167,19 +167,14 @@ def test_the_server_is_read_only_and_has_one_page(server: object) -> None:
     assert request(server, "GET", path="/elsewhere")[0] == 404
 
 
-def test_view_prints_its_address_and_serves_the_log(tmp_path: Path) -> None:
-    workspace = FactoryWorkspace(tmp_path)
-    workspace.add_issue("goodall-aaa", title="Fix the thing")
-    workspace.add_log_entry(kind="event", event="run_started", run=RUN, at=RUN)
-    workspace.add_log_entry(
-        kind="event", event="issue_taken", run=RUN, at=RUN, seat="capture", issue_id="goodall-aaa", attempt=1
-    )
+def served_page(workspace: FactoryWorkspace) -> str:
+    """Run `factory.py view` as the owner does, fetch the page once, and stop it."""
     process = subprocess.Popen(
         [sys.executable, str(FACTORY_COMMAND), "view"],
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
-        cwd=tmp_path,
+        cwd=workspace.base_directory,
         env=workspace.environment(),
     )
     try:
@@ -193,5 +188,46 @@ def test_view_prints_its_address_and_serves_the_log(tmp_path: Path) -> None:
     finally:
         process.terminate()
         process.wait(timeout=10)
+    return body
+
+
+def test_view_prints_its_address_and_serves_the_log(tmp_path: Path) -> None:
+    workspace = FactoryWorkspace(tmp_path)
+    workspace.add_issue("goodall-aaa", title="Fix the thing")
+    workspace.add_log_entry(kind="event", event="run_started", run=RUN, at=RUN)
+    workspace.add_log_entry(
+        kind="event", event="issue_taken", run=RUN, at=RUN, seat="capture", issue_id="goodall-aaa", attempt=1
+    )
+
+    body = served_page(workspace)
 
     assert "goodall-aaa (Fix the thing)" in body
+
+
+def test_view_shows_why_the_queues_hold_what_they_hold_and_changes_nothing(tmp_path: Path) -> None:
+    workspace = FactoryWorkspace(tmp_path)
+    workspace.add_issue("goodall-aaa", title="Queued <work>", assignee="capture", labels=["ready-for-agent"])
+    workspace.add_issue("goodall-bbb", title="A decision", assignee="capture", labels=["needs-human-input"])
+    workspace.add_issue("goodall-ccc", title="Not routed yet", labels=[])
+    workspace.add_issue("goodall-ddd", title="Old label", assignee="analysis", labels=["ready-for-human"])
+    workspace.add_log_entry(
+        kind="triage", version=2, issue_id="goodall-ccc", seat="capture", label="needs-agent-triage",
+        label_the_agent_chose="ready-for-agent", label_applied=True, confidence=0.6, reason="unsure",
+        decided_at="2026-12-07T09:00:00Z",
+    )  # fmt: skip
+    workspace.add_log_entry(
+        kind="mark", version=2, decision=1, mark="disagree", seat_judgment="right", label_judgment="wrong",
+        right_label="ready-for-agent", marked_at="2026-12-07T10:00:00Z",
+    )  # fmt: skip
+    state_before = workspace.state_file.read_text()
+
+    body = served_page(workspace)
+
+    assert "Queued &lt;work&gt;" in body
+    assert "4 ready issues" in body
+    assert "In a seat's queue: 1" in body
+    assert "Waiting on the owner: 1" in body
+    assert "ready-for-human" in body
+    assert "under 0.8" in body
+    assert "would have let 1 through" in body
+    assert workspace.state_file.read_text() == state_before

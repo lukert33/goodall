@@ -7,9 +7,11 @@ JSON comments in Beads is slow. This module turns the entries into one
 HTML page and serves it.
 
 Who calls it. `python3 tools/factory.py view` serves the page until it is
-stopped. The functions that make the page are pure: they take the log's
-entries and a lookup of issue details and return text, so a test needs no
-server for the page's content.
+stopped. Above the runs, the page counts the ready issues and says why so
+few are in a queue; that section is made by `tools/factory_backlog.py`.
+The functions that make the page are pure: they take the log's entries, a
+lookup of issue details and the ready issues, and return text, so a test
+needs no server for the page's content.
 
 Design decisions a reader would otherwise have to reverse-engineer:
 
@@ -38,6 +40,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import factory_backlog
 import factory_log
 import seat
 
@@ -220,15 +223,29 @@ def run_in_html(run: Run, details: dict[str, IssueDetails]) -> str:
     )
 
 
-def page_in_html(entries: list[dict[str, object]], details: dict[str, IssueDetails]) -> str:
+def page_in_html(
+    entries: list[dict[str, object]],
+    details: dict[str, IssueDetails],
+    ready_issues: list[dict[str, object]],
+    triage_labels: list[factory_backlog.TriageLabel],
+) -> str:
+    """The whole page: the ready issues and the queues first (goodall-l28), then each run."""
     runs = group_into_runs(entries)
     body = "".join(run_in_html(run, details) for run in runs) or "<p>The factory has not logged any run yet.</p>"
     return (
         '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Factory history</title>'
-        "<style>body{font-family:system-ui,sans-serif;margin:2rem auto;max-width:60rem;padding:0 1rem}"
+        "<style>body{font-family:system-ui,sans-serif;margin:2rem auto;max-width:80rem;padding:0 1rem}"
         "table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #ccc;padding:.3rem;"
-        "text-align:left;vertical-align:top}td:first-child{white-space:nowrap}.totals{font-weight:600}</style></head><body>"
-        "<h1>Factory history</h1><p>Runs, newest first. Read only.</p>" + body + "</body></html>"
+        "text-align:left;vertical-align:top}td:first-child{white-space:nowrap}.totals{font-weight:600}"
+        ".side-by-side{display:flex;flex-wrap:wrap;gap:2rem}.wide{flex:3 1 36rem}.narrow{flex:1 1 18rem}"
+        ".counts td,.counts th{text-align:right}.counts th:first-child{text-align:left}"
+        ".counts td.total{font-weight:600}.counts details ul{text-align:left;font-weight:400;padding-left:1rem}"
+        "</style></head><body>"
+        "<h1>Factory history</h1><p>Read only.</p>"
+        + factory_backlog.section_in_html(ready_issues, entries, triage_labels)
+        + "<h2>Runs, newest first</h2>"
+        + body
+        + "</body></html>"
     )
 
 
@@ -307,7 +324,12 @@ def make_server(port: int, make_page: Callable[[], str]) -> ThreadingHTTPServer:
 
 def make_current_page() -> str:
     entries = factory_log.read_entries()
-    return page_in_html(entries, issue_details_for(entries))
+    return page_in_html(
+        entries,
+        issue_details_for(entries),
+        factory_backlog.ready_issues(),
+        factory_backlog.current_triage_labels(),
+    )
 
 
 def serve(port: int) -> str:
