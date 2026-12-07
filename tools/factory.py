@@ -15,17 +15,26 @@ asks through the `/factory` skill (`.claude/skills/factory/SKILL.md`):
     python3 tools/factory.py stop
     python3 tools/factory.py status [--json]
     python3 tools/factory.py looked <seat>
+    python3 tools/factory.py ask-handoff <seat>
     python3 tools/factory.py route [--dry-run] [--limit N] [--json]
     python3 tools/factory.py tick
     python3 tools/factory.py review <pull request> [--dry-run]
     python3 tools/factory.py verdict <pull request> [--seat <key>] --file <file>
     python3 tools/factory.py calibrate [--agree N ...] [--disagree N ...] [--json]
 
+And a seat's agent session that the factory started (ADR 0036):
+
+    python3 tools/factory.py next --seat <key> --session <id>
+    python3 tools/factory.py take <issue> --seat <key> --session <id>
+
 `start` begins a run and `stop` ends it. `status` says what each seat is
 doing. `looked` tells the factory the owner has looked at a seat it was
-skipping. `route` makes one pass of the router alone, and `tick` makes one
+skipping, and `ask-handoff` asks the session the factory started in a seat
+to hand off. `route` makes one pass of the router alone, and `tick` makes one
 whole pass by hand: route, settle the agent sessions that have ended, and
-start each free seat on its queue. `run` is the loop that `start` puts in a
+start each free seat whose queue is not empty. `next` and `take` are how
+that seat's session works its queue: `next` shows the queue or says to hand
+off, and `take` makes one issue the session's own. `run` is the loop that `start` puts in a
 tmux session; nobody types it. `review` asks two seats to review a pull
 request and `verdict` is how a seat gives its own; in the shadow period
 they record what the seats would decide and merge nothing. `calibrate`
@@ -70,6 +79,10 @@ import seat
 
 EXIT_ERROR = 1
 EXIT_USAGE_ERROR = 2
+SAY_WHICH_SEAT = (
+    "Say which seat you hold: add `--seat <your seat's key>`. An agent session launched as a seat has it in "
+    "GOODALL_SEAT already."
+)
 
 
 def parse_arguments(arguments: list[str]) -> argparse.Namespace:
@@ -79,13 +92,30 @@ def parse_arguments(arguments: list[str]) -> argparse.Namespace:
     subcommands = parser.add_subparsers(dest="subcommand", required=True)
 
     subcommands.add_parser("start", help="Turn the factory on: begin a run.")
-    subcommands.add_parser("stop", help="Turn the factory off. Agent sessions already running finish.")
+    subcommands.add_parser("stop", help="Turn the factory off, and ask the agent sessions running to hand off.")
 
     status_parser = subcommands.add_parser("status", help="Say what each seat is doing.")
     status_parser.add_argument("--json", action="store_true", help="Print the status as JSON.")
 
     looked_parser = subcommands.add_parser("looked", help="Say you have looked at a seat the factory is skipping.")
     looked_parser.add_argument("seat")
+
+    ask_handoff_parser = subcommands.add_parser(
+        "ask-handoff", help="Ask the agent session the factory started in a seat to hand off."
+    )
+    ask_handoff_parser.add_argument("seat")
+
+    seat_from_the_environment = os.environ.get("GOODALL_SEAT", "")
+    next_parser = subcommands.add_parser(
+        "next", help="For a seat's agent session: see your queue, or be told to hand off."
+    )
+    next_parser.add_argument("--seat", default=seat_from_the_environment, help="Your seat's key.")
+    next_parser.add_argument("--session", required=True, help="This agent session's id.")
+
+    take_parser = subcommands.add_parser("take", help="For a seat's agent session: make an issue in your queue yours.")
+    take_parser.add_argument("issue", help="The issue's id.")
+    take_parser.add_argument("--seat", default=seat_from_the_environment, help="Your seat's key.")
+    take_parser.add_argument("--session", required=True, help="This agent session's id.")
 
     review_parser = subcommands.add_parser("review", help="Ask two seats to review a pull request.")
     review_parser.add_argument("pull_request", help="The pull request's number or address.")
@@ -265,6 +295,34 @@ def run_looked(seat_key: str) -> int:
     return 0
 
 
+def run_ask_handoff(seat_key: str) -> int:
+    print(factory_runner.ask_for_handoff(seat_key))
+    warning = push_beads()
+    if warning:
+        print(warning, file=sys.stderr)
+    return 0
+
+
+def run_next(parsed: argparse.Namespace, seat_key: str) -> int:
+    """What a seat's agent session is told when it asks for work. Changes nothing."""
+    if not seat_key:
+        print(SAY_WHICH_SEAT, file=sys.stderr)
+        return EXIT_USAGE_ERROR
+    print(factory_runner.what_is_next(seat_key, parsed.session))
+    return 0
+
+
+def run_take(parsed: argparse.Namespace, seat_key: str) -> int:
+    if not seat_key:
+        print(SAY_WHICH_SEAT, file=sys.stderr)
+        return EXIT_USAGE_ERROR
+    print(factory_runner.take(seat_key, parsed.session, parsed.issue))
+    warning = push_beads()
+    if warning:
+        print(warning, file=sys.stderr)
+    return 0
+
+
 def run_review(parsed: argparse.Namespace) -> int:
     pull_request = factory_review.read_pull_request(parsed.pull_request)
     issue = factory_review.issue_for(pull_request)
@@ -325,6 +383,12 @@ def main(arguments: list[str]) -> int:
             return run_status(parsed)
         elif parsed.subcommand == "looked":
             return run_looked(seat_key)
+        elif parsed.subcommand == "ask-handoff":
+            return run_ask_handoff(seat_key)
+        elif parsed.subcommand == "next":
+            return run_next(parsed, seat_key)
+        elif parsed.subcommand == "take":
+            return run_take(parsed, seat_key)
         elif parsed.subcommand == "review":
             return run_review(parsed)
         elif parsed.subcommand == "verdict":

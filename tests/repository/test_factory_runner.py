@@ -1,10 +1,15 @@
-"""Tests for the factory's runner: `start`, `stop`, `status`, `tick` and `looked` (ADR 0035).
+"""Tests for the factory's runner (ADRs 0035 and 0036).
+
+The owner's commands: `start`, `stop`, `status`, `tick`, `looked` and
+`ask-handoff`. A session's commands: `next` and `take`.
 
 The runner starts one agent session, in a tmux session of its own, for each
-free seat whose queue is not empty, and afterwards settles what that session
-did. These tests hold the script around the agent: when a session is
-started, what it is started with, and the stops that keep the factory from
-running away.
+free seat whose queue is not empty. The session works the queue by its own
+judgment: it asks what is next, takes an issue, and hands off when it
+decides to or is told to. Afterwards the runner settles each issue the
+session took. These tests hold the script around the agent: when a session
+is started, what it is told, how it is told to hand off, and the stops that
+keep the factory from running away.
 
 These are outside-in tests: each one runs `python3 tools/factory.py` as a
 separate process. Beads, the agent and tmux are stand-ins (see
@@ -15,6 +20,8 @@ in a small repository made for each test.
 from __future__ import annotations
 
 import json
+import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -25,6 +32,7 @@ NO_HANDOFF_MARKER = (
     "[seat] no-handoff session={session} at=2020-01-01T00:00:00Z how=ended\n"
     "Agent session {session} ended without a handoff note."
 )
+LONG_AGO = "2020-01-01T00:00:00Z"
 
 
 @pytest.fixture
@@ -49,6 +57,29 @@ def session_in_flight(workspace: FactoryWorkspace, seat_key: str) -> str:
     return workspace.metadata(f"goodall-seat-{seat_key}").get("factory_session", "")
 
 
+def hours_ago(hours: float) -> str:
+    """A time in the past, written the way the seat command writes one."""
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - hours * 60 * 60))
+
+
+def ask_what_is_next(workspace: FactoryWorkspace, seat_key: str) -> subprocess.CompletedProcess[str]:
+    """What the seat's agent session runs between issues."""
+    return workspace.factory("next", "--seat", seat_key, "--session", session_in_flight(workspace, seat_key))
+
+
+def take(workspace: FactoryWorkspace, seat_key: str, issue_id: str) -> subprocess.CompletedProcess[str]:
+    """What the seat's agent session runs to make an issue its own."""
+    return workspace.factory("take", issue_id, "--seat", seat_key, "--session", session_in_flight(workspace, seat_key))
+
+
+def start_and_take(workspace: FactoryWorkspace, seat_key: str, issue_id: str) -> subprocess.CompletedProcess[str]:
+    """One pass, which starts the seat's session, and the session taking an issue."""
+    workspace.factory("tick")
+    taken = take(workspace, seat_key, issue_id)
+    assert taken.returncode == 0, taken.stderr
+    return taken
+
+
 def finish_session(workspace: FactoryWorkspace, seat_key: str, issue_id: str, with_pull_request: bool) -> None:
     """What a well-behaved agent session leaves behind: a linked pull request, a handoff note, a free seat."""
     if with_pull_request:
@@ -60,7 +91,7 @@ def finish_session(workspace: FactoryWorkspace, seat_key: str, issue_id: str, wi
 # --- Starting a seat on its queue ---------------------------------------------
 
 
-def test_tick_starts_a_free_seat_on_the_top_of_its_queue(workspace: FactoryWorkspace) -> None:
+def test_tick_starts_a_free_seat_whose_queue_is_not_empty(workspace: FactoryWorkspace) -> None:
     add_queued_issue(workspace, "goodall-aaa", "capture")
 
     result = workspace.factory("tick")
@@ -72,13 +103,14 @@ def test_tick_starts_a_free_seat_on_the_top_of_its_queue(workspace: FactoryWorks
     assert "claude -p" in shell_command
     assert "--permission-mode auto" in shell_command
     assert f"--session-id {session_in_flight(workspace, 'capture')}" in shell_command
-    assert workspace.metadata("goodall-seat-capture")["factory_issue"] == "goodall-aaa"
-    assert workspace.metadata("goodall-aaa")["factory_attempts"] == "1"
+    # The session chooses what to take, so nothing is taken for it.
+    assert "factory_attempts" not in workspace.metadata("goodall-aaa")
+    assert workspace.issue("goodall-aaa")["status"] == "open"
     assert "goodall-aaa" in result.stdout
     assert "capture" in result.stdout
 
 
-def test_a_session_works_in_its_own_worktree_cut_from_origin_main(workspace: FactoryWorkspace) -> None:
+def test_a_session_starts_in_a_worktree_of_its_own_at_origin_main(workspace: FactoryWorkspace) -> None:
     add_queued_issue(workspace, "goodall-aaa", "capture")
     # A commit that is on origin's main and not yet in the local main.
     workspace.git("commit", "--no-verify", "--allow-empty", "-m", "Newer than the local main")
@@ -88,36 +120,32 @@ def test_a_session_works_in_its_own_worktree_cut_from_origin_main(workspace: Fac
 
     workspace.factory("tick")
 
-    worktree = Path(workspace.tmux_sessions()["goodall-capture"]["folder"])
-    assert worktree == workspace.working_directory / ".claude" / "worktrees" / "factory-goodall-aaa"
+    session = session_in_flight(workspace, "capture")
+    tmux_session = workspace.tmux_sessions()["goodall-capture"]
+    worktrees = workspace.working_directory / ".claude" / "worktrees"
+    worktree = Path(tmux_session["folder"])
+    assert worktree == worktrees / f"factory-session-capture-{session[:8]}"
     assert workspace.git("rev-parse", "HEAD", folder=worktree) == newest_commit
-    assert workspace.git("branch", "--show-current", folder=worktree) == "factory/goodall-aaa"
+    # It is on no branch: each issue it takes gets a worktree and a branch of its own.
+    assert workspace.git("branch", "--show-current", folder=worktree) == ""
+    assert f"--add-dir {worktrees}" in tmux_session["shell_command"]
 
 
-def test_a_session_is_told_to_do_one_issue_and_hand_off(workspace: FactoryWorkspace) -> None:
-    add_queued_issue(workspace, "goodall-aaa", "capture", title="Copy Codex's records")
+def test_a_session_is_told_to_work_its_queue_by_its_own_judgment(workspace: FactoryWorkspace) -> None:
+    add_queued_issue(workspace, "goodall-aaa", "capture")
 
     workspace.factory("tick")
 
     session = session_in_flight(workspace, "capture")
     task = (factory_folder(workspace) / "sessions" / f"{session}.task.md").read_text()
-    assert "goodall-aaa" in task
-    assert "Copy Codex's records" in task
-    assert "bd update goodall-aaa -a capture -s in_progress" in task
-    assert "one issue" in task
+    assert f"python3 tools/factory.py next --seat capture --session {session}" in task
+    assert f"python3 tools/factory.py take <issue id> --seat capture --session {session}" in task
+    assert "subagent" in task
+    assert "your judgment" in task
     assert f"python3 tools/seat.py handoff capture --session {session}" in task
     assert "merge" in task  # it is told to merge nothing
+    assert "only this one" not in task
     assert f"{session}.task.md" in workspace.tmux_sessions()["goodall-capture"]["shell_command"]
-
-
-def test_tick_takes_the_most_urgent_issue_and_only_that_one(workspace: FactoryWorkspace) -> None:
-    add_queued_issue(workspace, "goodall-later", "capture", priority=3)
-    add_queued_issue(workspace, "goodall-urgent", "capture", priority=0)
-
-    workspace.factory("tick")
-
-    assert workspace.metadata("goodall-seat-capture")["factory_issue"] == "goodall-urgent"
-    assert "factory_attempts" not in workspace.metadata("goodall-later")
 
 
 def test_tick_starts_one_session_for_each_seat_with_work(workspace: FactoryWorkspace) -> None:
@@ -169,7 +197,260 @@ def test_tick_starts_no_second_session_while_one_is_running(workspace: FactoryWo
     workspace.factory("tick")
 
     assert session_in_flight(workspace, "capture") == first_session
-    assert "factory_attempts" not in workspace.metadata("goodall-bbb")
+
+
+# --- What a session asks the factory: what is next, and to take an issue --------
+
+
+def test_next_shows_the_queue_most_urgent_first(workspace: FactoryWorkspace) -> None:
+    add_queued_issue(workspace, "goodall-later", "capture", priority=3, title="Tidy the docstrings")
+    add_queued_issue(workspace, "goodall-urgent", "capture", priority=0, title="Copy Codex's records")
+    workspace.factory("tick")
+
+    result = ask_what_is_next(workspace, "capture")
+
+    assert result.returncode == 0, result.stderr
+    assert "Copy Codex's records" in result.stdout
+    assert result.stdout.index("goodall-urgent") < result.stdout.index("goodall-later")
+    assert "python3 tools/factory.py take goodall-urgent --seat capture" in result.stdout
+
+
+def test_next_says_which_issues_are_reviews_and_which_were_sent_back(workspace: FactoryWorkspace) -> None:
+    add_review_request(workspace, "goodall-review", "capture")
+    add_queued_issue(
+        workspace,
+        "goodall-back",
+        "capture",
+        priority=0,
+        external_ref="https://github.com/example/goodall/pull/7",
+        metadata={"factory_send_back_branch": "factory/goodall-back"},
+    )
+    workspace.factory("tick")
+
+    result = ask_what_is_next(workspace, "capture")
+
+    assert "goodall-review (a review request)" in result.stdout
+    assert "goodall-back (sent back with feedback on its pull request)" in result.stdout
+
+
+def test_next_says_to_hand_off_when_the_queue_is_empty(workspace: FactoryWorkspace) -> None:
+    add_queued_issue(workspace, "goodall-aaa", "capture")
+    start_and_take(workspace, "capture", "goodall-aaa")
+
+    result = ask_what_is_next(workspace, "capture")
+
+    assert "Your queue is empty" in result.stdout
+    assert "python3 tools/seat.py handoff capture" in result.stdout
+
+
+def test_next_is_refused_for_a_session_the_factory_did_not_start(workspace: FactoryWorkspace) -> None:
+    add_queued_issue(workspace, "goodall-aaa", "capture")
+    workspace.hold_seat("capture", "the-owners-own-session")
+
+    result = workspace.factory("next", "--seat", "capture", "--session", "the-owners-own-session")
+
+    assert result.returncode == 1
+    assert "bd update <issue id> -a capture -s in_progress" in result.stderr
+
+
+def test_take_makes_the_issue_the_seats_and_gives_it_a_worktree_cut_from_origin_main(
+    workspace: FactoryWorkspace,
+) -> None:
+    add_queued_issue(workspace, "goodall-aaa", "capture", title="Copy Codex's records")
+    workspace.git("commit", "--no-verify", "--allow-empty", "-m", "Newer than the local main")
+    newest_commit = workspace.git("rev-parse", "HEAD")
+    workspace.git("push", "origin", "main")
+    workspace.git("reset", "--hard", "HEAD~1")
+
+    result = start_and_take(workspace, "capture", "goodall-aaa")
+
+    issue = workspace.issue("goodall-aaa")
+    assert issue["status"] == "in_progress"
+    assert issue["assignee"] == "capture"
+    assert workspace.metadata("goodall-aaa")["factory_attempts"] == "1"
+    assert workspace.metadata("goodall-seat-capture")["factory_taken"] == "goodall-aaa"
+    worktree = workspace.working_directory / ".claude" / "worktrees" / "factory-goodall-aaa"
+    assert workspace.git("rev-parse", "HEAD", folder=worktree) == newest_commit
+    assert workspace.git("branch", "--show-current", folder=worktree) == "factory/goodall-aaa"
+    assert str(worktree) in result.stdout
+    assert "Copy Codex's records" in result.stdout
+    assert "bd update goodall-aaa --external-ref" in result.stdout
+    assert "python3 tools/factory.py verdict <the pull request's number> --seat capture --file <file>" in result.stdout
+    assert "python3 tools/factory.py next --seat capture" in result.stdout
+
+
+def test_a_session_may_take_a_second_issue(workspace: FactoryWorkspace) -> None:
+    add_queued_issue(workspace, "goodall-aaa", "capture", priority=1)
+    add_queued_issue(workspace, "goodall-bbb", "capture", priority=2)
+    start_and_take(workspace, "capture", "goodall-aaa")
+
+    result = take(workspace, "capture", "goodall-bbb")
+
+    assert result.returncode == 0, result.stderr
+    assert workspace.metadata("goodall-seat-capture")["factory_taken"] == "goodall-aaa,goodall-bbb"
+    assert workspace.issue("goodall-bbb")["status"] == "in_progress"
+    worktree = workspace.working_directory / ".claude" / "worktrees" / "factory-goodall-bbb"
+    assert workspace.git("branch", "--show-current", folder=worktree) == "factory/goodall-bbb"
+
+
+def test_take_refuses_an_issue_that_is_not_in_the_seats_queue(workspace: FactoryWorkspace) -> None:
+    add_queued_issue(workspace, "goodall-aaa", "capture")
+    add_queued_issue(workspace, "goodall-theirs", "analysis")
+    workspace.add_issue("goodall-noticed")
+    workspace.factory("tick")
+
+    for issue_id in ["goodall-theirs", "goodall-noticed"]:
+        result = take(workspace, "capture", issue_id)
+
+        assert result.returncode == 1
+        assert "is not in the capture seat's queue" in result.stderr
+        assert "python3 tools/factory.py next" in result.stderr
+        assert workspace.issue(issue_id)["status"] == "open"
+
+
+def test_take_is_refused_for_a_session_the_factory_did_not_start(workspace: FactoryWorkspace) -> None:
+    add_queued_issue(workspace, "goodall-aaa", "capture")
+    workspace.hold_seat("capture", "the-owners-own-session")
+
+    result = workspace.factory("take", "goodall-aaa", "--seat", "capture", "--session", "the-owners-own-session")
+
+    assert result.returncode == 1
+    assert "bd update <issue id> -a capture -s in_progress" in result.stderr
+    assert workspace.issue("goodall-aaa")["status"] == "open"
+
+
+def test_take_pushes_beads(workspace: FactoryWorkspace) -> None:
+    add_queued_issue(workspace, "goodall-aaa", "capture")
+    workspace.factory("tick")
+    pushes_before = workspace.pushes()
+
+    take(workspace, "capture", "goodall-aaa")
+
+    assert workspace.pushes() == pushes_before + 1
+
+
+# --- Being told to hand off ---------------------------------------------------
+
+
+def test_next_says_to_hand_off_once_the_owner_has_asked(workspace: FactoryWorkspace) -> None:
+    add_queued_issue(workspace, "goodall-aaa", "capture")
+    workspace.factory("tick")
+
+    asked = workspace.factory("ask-handoff", "capture")
+    result = ask_what_is_next(workspace, "capture")
+
+    assert asked.returncode == 0, asked.stderr
+    assert "Hand off now" in result.stdout
+    assert "The owner asked" in result.stdout
+    assert "python3 tools/seat.py handoff capture" in result.stdout
+    assert "factory.py take" not in result.stdout
+
+
+def test_take_is_refused_once_a_handoff_is_asked_for(workspace: FactoryWorkspace) -> None:
+    add_queued_issue(workspace, "goodall-aaa", "capture")
+    workspace.factory("tick")
+    workspace.factory("ask-handoff", "capture")
+
+    result = take(workspace, "capture", "goodall-aaa")
+
+    assert result.returncode == 1
+    assert "Hand off" in result.stderr
+    assert workspace.issue("goodall-aaa")["status"] == "open"
+
+
+def test_asking_a_seat_with_no_factory_session_to_hand_off_says_what_to_do(workspace: FactoryWorkspace) -> None:
+    workspace.hold_seat("capture", "the-owners-own-session")
+
+    held = workspace.factory("ask-handoff", "capture")
+    free = workspace.factory("ask-handoff", "analysis")
+
+    assert held.returncode == 1
+    assert "ask it for a handoff in its own conversation" in held.stderr
+    assert free.returncode == 1
+    assert "nothing to hand off" in free.stderr
+
+
+def test_next_says_to_hand_off_once_the_factory_is_stopped(workspace: FactoryWorkspace) -> None:
+    add_queued_issue(workspace, "goodall-aaa", "capture")
+    workspace.factory("start")
+    workspace.factory("tick")
+
+    workspace.factory("stop")
+    result = ask_what_is_next(workspace, "capture")
+
+    assert "Hand off now" in result.stdout
+    assert "The factory was stopped" in result.stdout
+
+
+def test_a_session_is_asked_to_hand_off_after_three_hours(workspace: FactoryWorkspace) -> None:
+    add_queued_issue(workspace, "goodall-aaa", "capture")
+    workspace.factory("tick")
+    workspace.set_metadata("goodall-seat-capture", factory_started_at=hours_ago(4))
+
+    result = workspace.factory("tick")
+    answer = ask_what_is_next(workspace, "capture")
+
+    assert "goodall-capture" in workspace.tmux_sessions()
+    assert "three hours" in result.stdout
+    assert "Hand off now" in answer.stdout
+    assert "three hours" in answer.stdout
+
+
+def test_a_session_under_three_hours_is_not_asked_to_hand_off(workspace: FactoryWorkspace) -> None:
+    add_queued_issue(workspace, "goodall-aaa", "capture")
+    workspace.factory("tick")
+    workspace.set_metadata("goodall-seat-capture", factory_started_at=hours_ago(2))
+
+    workspace.factory("tick")
+    answer = ask_what_is_next(workspace, "capture")
+
+    assert "Hand off now" not in answer.stdout
+    assert "goodall-aaa" in answer.stdout
+
+
+def test_a_session_still_running_after_six_hours_is_asked_once_more_and_given_time_to_answer(
+    workspace: FactoryWorkspace,
+) -> None:
+    add_queued_issue(workspace, "goodall-aaa", "capture")
+    workspace.factory("tick")
+    workspace.set_metadata("goodall-seat-capture", factory_started_at=hours_ago(7))
+
+    first = workspace.factory("tick")
+    second = workspace.factory("tick")
+    answer = ask_what_is_next(workspace, "capture")
+
+    assert "six hours" in first.stdout
+    assert "goodall-capture" in workspace.tmux_sessions()
+    assert "six hours" not in second.stdout  # it is asked once, not on every pass
+    assert "Hand off now" in answer.stdout
+    assert "will be stopped" in answer.stdout
+
+
+def test_a_session_that_does_not_answer_the_last_request_is_stopped(workspace: FactoryWorkspace) -> None:
+    add_queued_issue(workspace, "goodall-aaa", "capture", priority=1)
+    add_queued_issue(workspace, "goodall-bbb", "capture", priority=2)
+    start_and_take(workspace, "capture", "goodall-aaa")
+    take(workspace, "capture", "goodall-bbb")
+    workspace.update_issue("goodall-aaa", external_ref="https://github.com/example/goodall/pull/7")
+    session = session_in_flight(workspace, "capture")
+    workspace.hold_seat("capture", session)
+    workspace.set_metadata(
+        "goodall-seat-capture", factory_started_at=hours_ago(7), factory_last_handoff_asked_at=hours_ago(1)
+    )
+
+    result = workspace.factory("tick")
+
+    assert "goodall-capture" not in workspace.tmux_sessions()
+    assert "six hours" in result.stdout
+    # Only the issue it had not finished is a failed attempt.
+    assert "finished goodall-aaa" in result.stdout
+    assert "attempt 1 at goodall-bbb failed" in result.stdout
+    assert workspace.issue("goodall-bbb")["status"] == "open"
+    # The seat is freed, and its record says no note was left, so it is skipped until the owner looks.
+    assert "held_session" not in workspace.metadata("goodall-seat-capture")
+    assert "[seat] no-handoff" in workspace.comment_texts("goodall-seat-capture")[-1]
+    assert session_in_flight(workspace, "capture") == ""
+    assert "factory_last_handoff_asked_at" not in workspace.metadata("goodall-seat-capture")
 
 
 # --- Settling what a session did ---------------------------------------------
@@ -177,55 +458,87 @@ def test_tick_starts_no_second_session_while_one_is_running(workspace: FactoryWo
 
 def test_a_session_that_linked_a_pull_request_and_handed_off_succeeded(workspace: FactoryWorkspace) -> None:
     add_queued_issue(workspace, "goodall-aaa", "capture")
-    workspace.factory("tick")
+    start_and_take(workspace, "capture", "goodall-aaa")
     finish_session(workspace, "capture", "goodall-aaa", with_pull_request=True)
 
     result = workspace.factory("tick")
 
     assert session_in_flight(workspace, "capture") == ""
+    assert "factory_taken" not in workspace.metadata("goodall-seat-capture")
     assert workspace.issue("goodall-aaa")["status"] == "in_progress"
     assert workspace.labels("goodall-aaa") == ["ready-for-agent"]
     assert "goodall-aaa" in result.stdout
     assert "pull request" in result.stdout
 
 
-def test_the_seat_goes_on_to_its_next_issue_after_a_success(workspace: FactoryWorkspace) -> None:
+def test_each_issue_a_session_took_is_settled_by_itself(workspace: FactoryWorkspace) -> None:
     add_queued_issue(workspace, "goodall-aaa", "capture", priority=1)
     add_queued_issue(workspace, "goodall-bbb", "capture", priority=2)
+    add_queued_issue(workspace, "goodall-ccc", "capture", priority=3)
+    start_and_take(workspace, "capture", "goodall-aaa")
+    take(workspace, "capture", "goodall-bbb")
+    finish_session(workspace, "capture", "goodall-aaa", with_pull_request=True)
+
+    result = workspace.factory("tick")
+
+    assert "finished goodall-aaa" in result.stdout
+    assert "attempt 1 at goodall-bbb failed" in result.stdout
+    assert workspace.issue("goodall-aaa")["status"] == "in_progress"
+    assert workspace.issue("goodall-bbb")["status"] == "open"
+    # The one it never took is untouched.
+    assert "factory_attempts" not in workspace.metadata("goodall-ccc")
+
+
+def test_a_session_that_took_nothing_and_handed_off_fails_no_issue(workspace: FactoryWorkspace) -> None:
+    add_queued_issue(workspace, "goodall-aaa", "capture")
     workspace.factory("tick")
+    workspace.add_seat_comment("capture", HANDOFF_NOTE)
+    workspace.end_tmux_session("goodall-capture")
+
+    result = workspace.factory("tick")
+
+    assert "took no issue" in result.stdout
+    assert "failed" not in result.stdout
+    assert "factory_attempts" not in workspace.metadata("goodall-aaa")
+
+
+def test_the_seat_is_started_again_when_its_queue_still_holds_work(workspace: FactoryWorkspace) -> None:
+    add_queued_issue(workspace, "goodall-aaa", "capture", priority=1)
+    add_queued_issue(workspace, "goodall-bbb", "capture", priority=2)
+    start_and_take(workspace, "capture", "goodall-aaa")
+    first_session = session_in_flight(workspace, "capture")
     finish_session(workspace, "capture", "goodall-aaa", with_pull_request=True)
 
     workspace.factory("tick")
 
-    assert workspace.metadata("goodall-seat-capture")["factory_issue"] == "goodall-bbb"
+    assert session_in_flight(workspace, "capture") not in ["", first_session]
 
 
 def test_a_session_that_ends_with_no_pull_request_failed_and_the_issue_is_tried_again(
     workspace: FactoryWorkspace,
 ) -> None:
     add_queued_issue(workspace, "goodall-aaa", "capture")
-    workspace.factory("tick")
+    start_and_take(workspace, "capture", "goodall-aaa")
     first_session = session_in_flight(workspace, "capture")
-    workspace.update_issue("goodall-aaa", status="in_progress")
     finish_session(workspace, "capture", "goodall-aaa", with_pull_request=False)
 
     result = workspace.factory("tick")
+    second_take = take(workspace, "capture", "goodall-aaa")
 
     assert "failed" in result.stdout
+    assert session_in_flight(workspace, "capture") not in ["", first_session]
     assert workspace.metadata("goodall-aaa")["factory_attempts"] == "2"
-    second_session = session_in_flight(workspace, "capture")
-    assert second_session not in ["", first_session]
-    # The second attempt starts clean, beside what the first one left.
-    worktree = Path(workspace.tmux_sessions()["goodall-capture"]["folder"])
-    assert worktree.name == "factory-goodall-aaa-2"
+    # The second attempt starts clean, beside what the first one left, and is told there was a first.
+    worktree = workspace.working_directory / ".claude" / "worktrees" / "factory-goodall-aaa-2"
     assert workspace.git("branch", "--show-current", folder=worktree) == "factory/goodall-aaa-2"
+    assert "An earlier agent session tried this issue" in second_take.stdout
 
 
 def test_two_failed_attempts_park_the_issue_for_the_owner(workspace: FactoryWorkspace) -> None:
     add_queued_issue(workspace, "goodall-aaa", "capture")
-    workspace.factory("tick")
+    start_and_take(workspace, "capture", "goodall-aaa")
     finish_session(workspace, "capture", "goodall-aaa", with_pull_request=False)
-    workspace.factory("tick")
+    start_and_take(workspace, "capture", "goodall-aaa")
     finish_session(workspace, "capture", "goodall-aaa", with_pull_request=False)
 
     result = workspace.factory("tick")
@@ -238,16 +551,21 @@ def test_two_failed_attempts_park_the_issue_for_the_owner(workspace: FactoryWork
     assert "parked" in result.stdout
 
 
-def test_a_session_that_left_no_handoff_note_failed_and_its_seat_is_skipped(workspace: FactoryWorkspace) -> None:
-    add_queued_issue(workspace, "goodall-aaa", "capture")
-    workspace.factory("tick")
+def test_a_session_that_left_no_handoff_note_has_its_seat_skipped_and_its_finished_issue_stands(
+    workspace: FactoryWorkspace,
+) -> None:
+    add_queued_issue(workspace, "goodall-aaa", "capture", priority=1)
+    add_queued_issue(workspace, "goodall-bbb", "capture", priority=2)
+    start_and_take(workspace, "capture", "goodall-aaa")
     session = session_in_flight(workspace, "capture")
-    workspace.update_issue("goodall-aaa", status="in_progress", external_ref="https://github.com/example/pull/7")
+    workspace.update_issue("goodall-aaa", external_ref="https://github.com/example/pull/7")
     workspace.add_seat_comment("capture", NO_HANDOFF_MARKER.format(session=session))
     workspace.end_tmux_session("goodall-capture")
 
     result = workspace.factory("tick")
 
+    assert "finished goodall-aaa" in result.stdout
+    assert "failed" not in result.stdout
     assert workspace.metadata("goodall-aaa")["factory_attempts"] == "1"
     assert workspace.tmux_sessions() == {}
     assert "no handoff note" in result.stdout
@@ -271,31 +589,12 @@ def test_a_seat_is_skipped_again_when_a_later_session_leaves_no_note(workspace: 
     add_queued_issue(workspace, "goodall-aaa", "capture")
     workspace.add_seat_comment("capture", NO_HANDOFF_MARKER.format(session="an-earlier-session"))
     workspace.factory("looked", "capture")
-    later_marker = NO_HANDOFF_MARKER.format(session="a-later-session").replace(
-        "2020-01-01T00:00:00Z", "2099-01-01T00:00:00Z"
-    )
+    later_marker = NO_HANDOFF_MARKER.format(session="a-later-session").replace(LONG_AGO, "2099-01-01T00:00:00Z")
     workspace.add_seat_comment("capture", later_marker)
 
     workspace.factory("tick")
 
     assert workspace.tmux_sessions() == {}
-
-
-def test_a_session_still_running_after_three_hours_is_stopped_and_failed(workspace: FactoryWorkspace) -> None:
-    add_queued_issue(workspace, "goodall-aaa", "capture")
-    workspace.factory("tick")
-    session = session_in_flight(workspace, "capture")
-    workspace.hold_seat("capture", session)
-    workspace.set_metadata("goodall-seat-capture", factory_started_at="2020-01-01T00:00:00Z")
-
-    result = workspace.factory("tick")
-
-    assert "goodall-capture" not in workspace.tmux_sessions()
-    assert "three hours" in result.stdout
-    # The seat is freed, and its record says no note was left, so it is skipped until the owner looks.
-    assert "held_session" not in workspace.metadata("goodall-seat-capture")
-    assert "[seat] no-handoff" in workspace.comment_texts("goodall-seat-capture")[-1]
-    assert session_in_flight(workspace, "capture") == ""
 
 
 def test_tick_pushes_beads_when_it_changed_something(workspace: FactoryWorkspace) -> None:
@@ -315,9 +614,11 @@ def test_tick_routes_unassigned_issues_before_it_starts_seats(workspace: Factory
         "goodall-aaa", {"seat": "capture", "label": "ready-for-agent", "confidence": 0.95, "reason": "Its area."}
     )
 
-    workspace.factory("tick")
+    result = workspace.factory("tick")
 
-    assert workspace.metadata("goodall-seat-capture")["factory_issue"] == "goodall-aaa"
+    assert workspace.issue("goodall-aaa")["assignee"] == "capture"
+    assert "goodall-capture" in workspace.tmux_sessions()
+    assert "capture: started" in result.stdout
 
 
 # --- Starting and stopping a run ----------------------------------------------
@@ -368,6 +669,7 @@ def test_stop_ends_the_run_and_leaves_running_sessions_to_finish(workspace: Fact
     assert (factory_folder(workspace) / "stop-requested").exists()
     assert "goodall-capture" in workspace.tmux_sessions()
     assert "goodall-capture" in result.stdout
+    assert "asked to hand off" in result.stdout
 
 
 def test_the_loop_ends_at_once_when_a_stop_was_asked_for(workspace: FactoryWorkspace) -> None:
@@ -416,12 +718,14 @@ def test_stop_with_no_run_says_so(workspace: FactoryWorkspace) -> None:
 
 
 def test_status_says_what_each_seat_is_doing(workspace: FactoryWorkspace) -> None:
-    add_queued_issue(workspace, "goodall-aaa", "capture")
-    add_queued_issue(workspace, "goodall-bbb", "capture")
-    add_queued_issue(workspace, "goodall-ccc", "analysis")
+    add_queued_issue(workspace, "goodall-aaa", "capture", priority=1)
+    add_queued_issue(workspace, "goodall-bbb", "capture", priority=2)
+    add_queued_issue(workspace, "goodall-ccc", "capture", priority=3)
+    add_queued_issue(workspace, "goodall-ddd", "analysis")
     workspace.hold_seat("analysis", "the-owners-own-session")
     workspace.factory("start")
-    workspace.factory("tick")
+    start_and_take(workspace, "capture", "goodall-aaa")
+    take(workspace, "capture", "goodall-bbb")
 
     result = workspace.factory("status", "--json")
 
@@ -432,10 +736,13 @@ def test_status_says_what_each_seat_is_doing(workspace: FactoryWorkspace) -> Non
     assert seats["capture"] == {
         "seat": "capture",
         "state": "working",
-        "issue_id": "goodall-aaa",
-        "issue_title": "The title of goodall-aaa",
+        "issues": [
+            {"issue_id": "goodall-aaa", "issue_title": "The title of goodall-aaa"},
+            {"issue_id": "goodall-bbb", "issue_title": "The title of goodall-bbb"},
+        ],
+        "handoff_asked": "",
         "tmux_session": "goodall-capture",
-        "queue_length": 2,
+        "queue_length": 1,
     }
     assert seats["analysis"]["state"] == "held"
     assert seats["analysis"]["queue_length"] == 1
@@ -450,16 +757,35 @@ def test_status_in_words_says_how_to_watch_a_session(workspace: FactoryWorkspace
     result = workspace.factory("status")
 
     assert "The factory is not running" in result.stdout
+    assert "working, and has taken no issue yet" in result.stdout
     assert "tmux attach -t goodall-capture" in result.stdout
 
 
-def test_status_in_words_names_the_issue_by_its_title(workspace: FactoryWorkspace) -> None:
-    add_queued_issue(workspace, "goodall-aaa", "capture")
-    workspace.factory("tick")
+def test_status_in_words_names_each_issue_by_its_title(workspace: FactoryWorkspace) -> None:
+    add_queued_issue(workspace, "goodall-aaa", "capture", priority=1)
+    add_queued_issue(workspace, "goodall-bbb", "capture", priority=2)
+    start_and_take(workspace, "capture", "goodall-aaa")
+    take(workspace, "capture", "goodall-bbb")
 
     result = workspace.factory("status")
 
-    assert 'working on goodall-aaa ("The title of goodall-aaa")' in result.stdout
+    assert (
+        'has taken goodall-aaa ("The title of goodall-aaa") and goodall-bbb ("The title of goodall-bbb")'
+        in result.stdout
+    )
+
+
+def test_status_says_when_a_session_has_been_asked_to_hand_off(workspace: FactoryWorkspace) -> None:
+    add_queued_issue(workspace, "goodall-aaa", "capture")
+    workspace.factory("tick")
+    workspace.factory("ask-handoff", "capture")
+
+    in_words = workspace.factory("status")
+    as_json = json.loads(workspace.factory("status", "--json").stdout)
+
+    assert "It has been asked to hand off" in in_words.stdout
+    seats = {seat["seat"]: seat for seat in as_json["seats"]}
+    assert seats["capture"]["handoff_asked"] == "owner"
 
 
 @pytest.mark.skipif(not SYSTEM_PYTHON.exists(), reason="needs the Mac's own python3")
@@ -485,41 +811,32 @@ def add_review_request(workspace: FactoryWorkspace, issue_id: str, seat_key: str
     )
 
 
-def test_a_building_session_is_told_to_give_its_own_verdict_on_its_pull_request(workspace: FactoryWorkspace) -> None:
-    add_queued_issue(workspace, "goodall-aaa", "capture")
-
-    workspace.factory("tick")
-
-    session = session_in_flight(workspace, "capture")
-    task = (factory_folder(workspace) / "sessions" / f"{session}.task.md").read_text()
-    assert "python3 tools/factory.py verdict <the pull request's number> --seat capture --file <file>" in task
-
-
 def test_a_review_request_comes_before_building(workspace: FactoryWorkspace) -> None:
     add_queued_issue(workspace, "goodall-build", "capture", priority=1)
     add_review_request(workspace, "goodall-review", "capture")
-
     workspace.factory("tick")
 
-    assert workspace.metadata("goodall-seat-capture")["factory_issue"] == "goodall-review"
+    result = ask_what_is_next(workspace, "capture")
+
+    assert result.stdout.index("goodall-review") < result.stdout.index("goodall-build")
 
 
-def test_a_reviewing_session_is_told_to_review_and_open_no_pull_request(workspace: FactoryWorkspace) -> None:
+def test_a_session_that_takes_a_review_request_is_told_to_review_and_open_no_pull_request(
+    workspace: FactoryWorkspace,
+) -> None:
     add_review_request(workspace, "goodall-review", "capture")
 
-    workspace.factory("tick")
+    result = start_and_take(workspace, "capture", "goodall-review")
 
-    session = session_in_flight(workspace, "capture")
-    task = (factory_folder(workspace) / "sessions" / f"{session}.task.md").read_text()
-    assert "It is a review request" in task
-    assert "Open no pull request" in task
-    assert "--external-ref" not in task
-    assert f"python3 tools/seat.py handoff capture --session {session}" in task
+    assert "It is a review request" in result.stdout
+    assert "Open no pull request" in result.stdout
+    assert "--external-ref" not in result.stdout
+    assert "python3 tools/factory.py next --seat capture" in result.stdout
 
 
-def test_a_reviewing_session_that_gave_its_verdict_and_handed_off_succeeded(workspace: FactoryWorkspace) -> None:
+def test_a_session_that_gave_its_verdict_on_a_review_and_handed_off_succeeded(workspace: FactoryWorkspace) -> None:
     add_review_request(workspace, "goodall-review", "capture")
-    workspace.factory("tick")
+    start_and_take(workspace, "capture", "goodall-review")
     workspace.update_issue("goodall-review", status="closed")
     finish_session(workspace, "capture", "goodall-review", with_pull_request=False)
 
@@ -529,9 +846,9 @@ def test_a_reviewing_session_that_gave_its_verdict_and_handed_off_succeeded(work
     assert "failed" not in result.stdout
 
 
-def test_a_reviewing_session_that_gave_no_verdict_failed(workspace: FactoryWorkspace) -> None:
+def test_a_session_that_took_a_review_and_gave_no_verdict_failed(workspace: FactoryWorkspace) -> None:
     add_review_request(workspace, "goodall-review", "capture")
-    workspace.factory("tick")
+    start_and_take(workspace, "capture", "goodall-review")
     finish_session(workspace, "capture", "goodall-review", with_pull_request=False)
 
     result = workspace.factory("tick")

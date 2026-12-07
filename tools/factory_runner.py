@@ -1,47 +1,72 @@
 """The factory's runner: start a free seat on its queue, and settle what its agent session did.
 
 Why this exists. A seat works only while an agent session holds it
-(ADR 0032), and until now the owner opened every one by hand. The runner
-(ADR 0035) starts one agent session for each free seat whose queue is not
-empty, to do the issue at the top of that queue and then hand off. It also
-holds the stops that keep the factory from running away.
+(ADR 0032), and until the factory the owner opened every one by hand. The
+runner (ADR 0035) starts one agent session for each free seat whose queue
+is not empty. The session works that queue by its own judgment (ADR 0036):
+it decides which issues to do itself and which to give to a subagent, and
+when to hand off, unless it is told to. The runner also holds the stops
+that keep the factory from running away.
 
-Who calls it. `tools/factory.py`, for `start`, `stop`, `status`, `tick`,
-`run` and `looked`.
+Who calls it. `tools/factory.py`: for the owner, `start`, `stop`, `status`,
+`tick`, `run`, `looked` and `ask-handoff`; for a seat's agent session,
+`next` and `take`.
 
 How a run goes. `start` begins a loop in a tmux session of its own,
 `goodall-factory`. Once a minute the loop makes one pass (`one_pass`): for
 each seat it first settles a session that has ended, then starts a new one
-if the seat is free and has work. `stop` asks the loop to end. The sessions
-already running are separate tmux sessions, so they finish their issue and
-hand off; the next run settles them.
+if the seat is free and has work. `stop` asks the loop to end and asks each
+running session to hand off. The sessions are separate tmux sessions, so
+they finish what is in hand and hand off; the next run settles them.
+
+How a session goes. Its first prompt (`session_task`) tells it to run
+`next`, which shows its queue or says to hand off, and `take <issue>`,
+which makes one issue its own and prints the steps for that kind of issue.
+It runs `next` again after each issue, so that is where it learns it has
+been asked to hand off.
 
 Design decisions a reader would otherwise have to reverse-engineer:
 
 - A pass keeps nothing in memory. What is in flight is written on the
-  seat's Beads issue (`factory_issue`, `factory_session`,
-  `factory_started_at`, `factory_comments_before`), and how many times an
-  issue has been tried is written on the issue (`factory_attempts`). So a
-  loop that dies, or a run that is stopped, loses nothing.
+  seat's Beads issue (`factory_session`, `factory_started_at`,
+  `factory_comments_before`, the issues the session took in
+  `factory_taken`, and a request to hand off in `factory_handoff_asked`),
+  and how many times an issue has been tried is written on the issue
+  (`factory_attempts`). So a loop that dies, or a run that is stopped,
+  loses nothing.
 - An agent session runs in Claude Code's print mode (`claude -p`), so it
   ends when the agent stops. The repository's hooks wake the seat when it
   starts (`GOODALL_SEAT`) and free it when it ends. The owner can watch
   with `tmux attach` and cannot type; to step in, the owner stops the tmux
   session and resumes the agent session by its id.
+- Nobody can type into a print-mode session, so the only way to tell one
+  anything is to answer a command it runs. A request to hand off is
+  therefore written on the seat's issue and read by `next`: the session
+  learns of it between issues, not in the middle of one.
+- A session is asked to hand off after three hours. At six hours it is
+  asked once more, and only if it is still running half an hour after that
+  is it stopped. Being stopped fails only the issues it took and did not
+  finish.
 - An unattended agent cannot answer a permission prompt, so each session
   runs with the permission mode in `PERMISSION_MODE`. Changing it is the
   owner's decision (AGENTS.md, "Git": the checks and hooks themselves).
-- Each session gets a worktree of its own, cut from `origin/main`, under
-  `.claude/worktrees/` of the main checkout. A second attempt gets a new
-  worktree and branch beside the first, so it starts clean and the first
-  attempt's work is still there to read.
+- A session starts in a worktree of its own, on no branch, at
+  `origin/main`. Each issue it takes gets a worktree and a branch of its
+  own beside it, under `.claude/worktrees/` of the main checkout, so two
+  issues never share a branch and a subagent can be given one folder. The
+  session is given that whole folder to work in (`--add-dir`). A second
+  attempt at an issue gets a new worktree and branch beside the first, so
+  it starts clean and the first attempt's work is still there to read.
 - The runner's own files (the task given to each session, each session's
   output, and the run's start time) are in `goodall-factory/` inside the
   repository's `.git` folder: shared by every worktree, never committed.
-- An attempt succeeded when its session left a handoff note and the issue
-  has a pull request linked. Anything else is a failed attempt. A handoff
-  note is a comment on the seat's issue, added after the session started,
-  that is not one of the seat command's own markers.
+- Each issue a session took is settled by itself. An attempt succeeded
+  when the issue has a pull request linked, or, for a review request, when
+  its verdict is given. Anything else is a failed attempt.
+- A handoff note is a comment on the seat's issue, added after the session
+  started, that is not one of the seat command's own markers. A session
+  that leaves none does not fail the issues it finished; its seat is
+  skipped until the owner looks.
 - "Until the owner looks" is a time. A seat whose last session left no
   handoff note is skipped until the owner runs `looked <seat>`, which
   writes the time on the seat's issue. A later session that leaves no note
@@ -69,7 +94,12 @@ import seat
 
 # --- The stops, and the settings the owner may want to change --------------------
 
-SESSION_TIME_LIMIT_SECONDS = 3 * 60 * 60
+# After this long the factory asks a session to hand off. It learns of it the next time it runs `next`.
+SESSION_IS_ASKED_TO_HAND_OFF_AFTER_SECONDS = 3 * 60 * 60
+# After this long it is asked once more, and told it will be stopped.
+SESSION_IS_ASKED_ONCE_MORE_AFTER_SECONDS = 6 * 60 * 60
+# How long it has to hand off after that last request before it is stopped.
+SECONDS_TO_ANSWER_THE_LAST_REQUEST = 30 * 60
 ATTEMPTS_BEFORE_AN_ISSUE_IS_PARKED = 2
 SECONDS_BETWEEN_PASSES = 60
 # A loop whose every pass fails (Beads will not open, say) ends itself after this many in a row.
@@ -84,6 +114,8 @@ PARKED = "parked"
 REVIEW = "review"
 # How the comment begins that says which feedback sent an issue back (`tools/factory_feedback.py`).
 SEND_BACK_COMMENT_START = "[factory] Sent back"
+# Set on an issue that `factory_feedback.py` sent back: the pull request's own branch, to change.
+SEND_BACK_BRANCH_KEY = "factory_send_back_branch"
 
 LOOP_TMUX_SESSION = "goodall-factory"
 COMMAND = "python3 tools/factory.py"
@@ -97,19 +129,52 @@ HELD = "held"  # an agent session the factory did not start holds the seat
 SKIPPED = "skipped"  # its last agent session left no handoff note, and the owner has not looked
 FREE = "free"
 
+# Who asked a session to hand off, as written in `factory_handoff_asked` and shown by `status --json`.
+ASKED_BY_THE_OWNER = "owner"
+ASKED_BECAUSE_THE_FACTORY_STOPPED = "stop"
+ASKED_AFTER_THREE_HOURS = "three hours"
+ASKED_ONCE_MORE_AFTER_SIX_HOURS = "six hours"
+# What `next` tells the session, for each of them.
+WHY_HAND_OFF = {
+    ASKED_BY_THE_OWNER: "The owner asked this seat to hand off.",
+    ASKED_BECAUSE_THE_FACTORY_STOPPED: "The factory was stopped, and a stopped factory starts no new work.",
+    ASKED_AFTER_THREE_HOURS: (
+        "This agent session has run for three hours, which is when the factory asks every session to hand off."
+    ),
+    ASKED_ONCE_MORE_AFTER_SIX_HOURS: (
+        "This agent session has run for six hours and was asked to hand off at three. This is the last "
+        "request: a session still running half an hour after it will be stopped, and every issue it has "
+        "taken and not finished will count as a failed attempt."
+    ),
+}
+
+# Everything the runner writes on a seat's issue about the session in flight. `factory_issue` is what
+# it wrote when a session did one issue, and is still cleared so that an old record does not linger.
+IN_FLIGHT_KEYS = [
+    "factory_session",
+    "factory_started_at",
+    "factory_comments_before",
+    "factory_taken",
+    "factory_handoff_asked",
+    "factory_last_handoff_asked_at",
+    "factory_issue",
+]
+
 
 class RunnerProblem(Exception):
-    """Something the owner has to act on. Its text says what to do next."""
+    """Something the owner, or the session that ran the command, has to act on. Its text says what to do next."""
 
 
 @dataclass
 class InFlight:
     """The agent session the factory started for a seat and has not settled yet."""
 
-    issue_id: str
     session: str
     started_at: str
     comments_before: int  # how many comments the seat's issue had when the session started
+    taken: list[str]  # the issues the session took, in the order it took them
+    handoff_asked: str  # who asked it to hand off (one of the ASKED_ values), or "" when nobody has
+    last_asked_at: str  # when it was asked once more, after six hours, or "" when it has not been
 
 
 @dataclass
@@ -150,6 +215,11 @@ def factory_folder() -> Path:
     folder = main_checkout() / ".git" / "goodall-factory"
     (folder / "sessions").mkdir(parents=True, exist_ok=True)
     return folder
+
+
+def worktrees_folder() -> Path:
+    """Where every factory worktree is made: one for each session, and one for each issue a session takes."""
+    return main_checkout() / ".claude" / "worktrees"
 
 
 def tmux_session_name(seat_key: str) -> str:
@@ -203,10 +273,22 @@ def labels_of(issue: dict[str, object]) -> list[str]:
     return [str(label) for label in labels]
 
 
+def name_of(issue: dict[str, object]) -> str:
+    """An issue's id and its title, which is how a person is told about an issue (AGENTS.md, "Git")."""
+    return f"{issue.get('id')} ({json.dumps(str(issue.get('title') or ''))})"
+
+
 def seat_metadata(seat_key: str) -> dict[str, str]:
     """The metadata on a seat's issue. Reading the seat first makes the issue if it is not there yet."""
     seat.read_seat(seat_key)
     return metadata_of(show_issue(seat.issue_id_for(seat_key)))
+
+
+def set_seat_metadata(seat_key: str, values: dict[str, str]) -> None:
+    arguments = ["update", seat.issue_id_for(seat_key)]
+    for key, value in values.items():
+        arguments += ["--set-metadata", f"{key}={value}"]
+    seat.bd_or_problem(arguments)
 
 
 def in_flight_for(metadata: dict[str, str]) -> InFlight | None:
@@ -216,11 +298,18 @@ def in_flight_for(metadata: dict[str, str]) -> InFlight | None:
         comments_before = int(metadata.get("factory_comments_before", "0"))
     except ValueError:
         comments_before = 0
+    taken: list[str] = []
+    # `factory_issue` is the one issue a session was started on before sessions took their own.
+    for issue_id in [metadata.get("factory_issue", ""), *metadata.get("factory_taken", "").split(",")]:
+        if issue_id and issue_id not in taken:
+            taken.append(issue_id)
     return InFlight(
-        issue_id=metadata.get("factory_issue", ""),
         session=metadata["factory_session"],
         started_at=metadata.get("factory_started_at", ""),
         comments_before=comments_before,
+        taken=taken,
+        handoff_asked=metadata.get("factory_handoff_asked", ""),
+        last_asked_at=metadata.get("factory_last_handoff_asked_at", ""),
     )
 
 
@@ -260,79 +349,143 @@ def waits_for_the_owner_to_look(seat_key: str, metadata: dict[str, str]) -> bool
     return looked_at < marker_time
 
 
+# --- Asking a session to hand off ----------------------------------------------
+
+
+def is_out_of_time(seat_key: str, in_flight: InFlight, report: PassReport) -> bool:
+    """Ask a long-running session to hand off, and say whether it is now to be stopped.
+
+    At three hours it is asked. At six it is asked once more, and it is stopped only when it is still
+    running half an hour after that last request.
+    """
+    age = seconds_since(in_flight.started_at)
+    if age <= SESSION_IS_ASKED_TO_HAND_OFF_AFTER_SECONDS:
+        return False
+
+    if age <= SESSION_IS_ASKED_ONCE_MORE_AFTER_SECONDS:
+        if not in_flight.handoff_asked:
+            set_seat_metadata(seat_key, {"factory_handoff_asked": ASKED_AFTER_THREE_HOURS})
+            report.changed_beads = True
+            report.lines.append(
+                f"{seat_key}: its agent session has run for three hours, so it has been asked to hand off. "
+                "It learns of it when it next asks for work."
+            )
+        return False
+
+    if not in_flight.last_asked_at:
+        set_seat_metadata(
+            seat_key,
+            {
+                "factory_handoff_asked": ASKED_ONCE_MORE_AFTER_SIX_HOURS,
+                "factory_last_handoff_asked_at": seat.now_in_utc(),
+            },
+        )
+        report.changed_beads = True
+        report.lines.append(
+            f"{seat_key}: its agent session has run for six hours, so it has been asked once more to hand off. "
+            "If it is still running in half an hour it will be stopped."
+        )
+        return False
+    return seconds_since(in_flight.last_asked_at) > SECONDS_TO_ANSWER_THE_LAST_REQUEST
+
+
+def ask_for_handoff(seat_key: str) -> str:
+    """The owner asks the factory's session in a seat to hand off. It learns of it when it next runs `next`."""
+    in_flight = in_flight_for(seat_metadata(seat_key))
+    if in_flight is None:
+        if seat.read_seat(seat_key).is_held:
+            raise RunnerProblem(
+                f"The {seat_key} seat is held by an agent session the factory did not start, and the factory "
+                "has no way to reach it. Open that session and ask it for a handoff in its own conversation."
+            )
+        raise RunnerProblem(
+            f"The {seat_key} seat is free, so there is nothing to hand off. See what every seat is doing with "
+            f"`{COMMAND} status`."
+        )
+    if not in_flight.handoff_asked:
+        set_seat_metadata(seat_key, {"factory_handoff_asked": ASKED_BY_THE_OWNER})
+    return (
+        f"The {seat_key} seat's agent session has been asked to hand off. It learns of it when it next asks "
+        "for work, which is after the issue it has in hand, so this can take a while. To end it now instead, "
+        f"run `tmux kill-session -t {tmux_session_name(seat_key)}`."
+    )
+
+
 # --- Settling a session that has ended -----------------------------------------
 
 
 def settle(seat_key: str, in_flight: InFlight, report: PassReport) -> bool:
     """Settle the seat's agent session if it is over. Returns whether the seat is still working."""
     name = tmux_session_name(seat_key)
-    ran_out_of_time = False
+    was_stopped = False
     if tmux_session_exists(name):
-        if seconds_since(in_flight.started_at) <= SESSION_TIME_LIMIT_SECONDS:
+        if not is_out_of_time(seat_key, in_flight, report):
             return True
         run_program(["tmux", "kill-session", "-t", name])
-        ran_out_of_time = True
+        was_stopped = True
 
     # A session that was stopped, or that crashed, may not have freed its seat.
     if seat.read_seat(seat_key).held_session == in_flight.session:
         seat.release(seat_key)
 
-    issue = show_issue(in_flight.issue_id)
     comments_since_it_started = seat.read_comments(seat_key)[in_flight.comments_before :]
     left_a_handoff_note = bool(comments_since_it_started) and not comments_since_it_started[-1].startswith(
         seat.MARKER_PREFIX
     )
+
+    arguments = ["update", seat.issue_id_for(seat_key)]
+    for key in IN_FLIGHT_KEYS:
+        arguments += ["--unset-metadata", key]
+    seat.bd_or_problem(arguments)
+    report.changed_beads = True
+
+    until_you_have_looked = f"so the seat is skipped until you have looked. Then run `{COMMAND} looked {seat_key}`."
+    if was_stopped:
+        report.lines.append(
+            f"{seat_key}: its agent session was still running after six hours, did not hand off when asked "
+            f"once more, and was stopped. It left no handoff note, {until_you_have_looked}"
+        )
+    elif not left_a_handoff_note:
+        report.lines.append(f"{seat_key}: its agent session ended with no handoff note, {until_you_have_looked}")
+    elif not in_flight.taken:
+        report.lines.append(f"{seat_key}: its agent session took no issue and handed off.")
+
+    for issue_id in in_flight.taken:
+        settle_issue(seat_key, issue_id, was_stopped, report)
+    return False
+
+
+def settle_issue(seat_key: str, issue_id: str, session_was_stopped: bool, report: PassReport) -> None:
+    """Say whether the session finished one issue it took, and count a failed attempt if it did not."""
+    issue = show_issue(issue_id)
     is_a_review = REVIEW in labels_of(issue)
     # A review is done when its verdict is given, which closes the request. Building is done
     # when a pull request is linked to the issue.
     did_what_was_asked = issue.get("status") == "closed" or (not is_a_review and bool(issue.get("external_ref")))
-
-    failure = ""
-    if ran_out_of_time:
-        failure = "it was still running after three hours and was stopped"
-    elif not left_a_handoff_note:
-        failure = "it ended with no handoff note"
-    elif not did_what_was_asked and is_a_review:
-        failure = "it ended without giving its verdict"
-    elif not did_what_was_asked:
-        failure = "it ended with no pull request linked to the issue"
-
-    seat.bd_or_problem(
-        [
-            "update",
-            seat.issue_id_for(seat_key),
-            "--unset-metadata",
-            "factory_issue",
-            "--unset-metadata",
-            "factory_session",
-            "--unset-metadata",
-            "factory_started_at",
-            "--unset-metadata",
-            "factory_comments_before",
-        ]
-    )
-    report.changed_beads = True
-
-    if not failure:
+    if did_what_was_asked:
         done = "Its verdict is given" if is_a_review else "It has a pull request"
-        report.lines.append(f"{seat_key}: finished {in_flight.issue_id}. {done} and the seat was handed off.")
-        return False
+        report.lines.append(f"{seat_key}: finished {issue_id}. {done}.")
+        return
+
+    if session_was_stopped:
+        failure = "its agent session was stopped after six hours"
+    elif is_a_review:
+        failure = "it ended without giving its verdict"
+    else:
+        failure = "it ended with no pull request linked to the issue"
 
     attempts = attempts_so_far(issue)
     if attempts >= ATTEMPTS_BEFORE_AN_ISSUE_IS_PARKED:
-        park(seat_key, in_flight.issue_id, failure)
+        park(seat_key, issue_id, failure)
         report.lines.append(
-            f"{seat_key}: attempt {attempts} at {in_flight.issue_id} failed ({failure}). The issue is parked "
+            f"{seat_key}: attempt {attempts} at {issue_id} failed ({failure}). The issue is parked "
             f"for the owner: it is labeled {PARKED} and {READY_FOR_HUMAN}, and a comment on it says why."
         )
-    else:
-        if issue.get("status") == "in_progress":
-            # Back to open, so that it is ready work again and the seat's queue holds it.
-            seat.bd_or_problem(["update", in_flight.issue_id, "--status", "open"])
-        report.lines.append(
-            f"{seat_key}: attempt {attempts} at {in_flight.issue_id} failed ({failure}). It will be tried once more."
-        )
-    return False
+        return
+    if issue.get("status") == "in_progress":
+        # Back to open, so that it is ready work again and the seat's queue holds it.
+        seat.bd_or_problem(["update", issue_id, "--status", "open"])
+    report.lines.append(f"{seat_key}: attempt {attempts} at {issue_id} failed ({failure}). It will be tried once more.")
 
 
 def attempts_so_far(issue: dict[str, object]) -> int:
@@ -365,80 +518,218 @@ def park(seat_key: str, issue_id: str, last_failure: str) -> None:
     )
 
 
-# --- Starting a seat on the top of its queue -----------------------------------
+# --- What a session is told ----------------------------------------------------
 
 
-def task_for(
-    seat_key: str, issue: dict[str, object], session: str, branch: str, attempt: int, branch_to_change: str = ""
-) -> str:
+def next_command(seat_key: str, session: str) -> str:
+    return f"{COMMAND} next --seat {seat_key} --session {session}"
+
+
+def handing_off(seat_key: str, session: str) -> str:
+    """How to hand off, as every message that says to hand off puts it."""
+    return (
+        "Write a handoff note that someone with no memory of this work could continue from. Say where "
+        "each issue you took in this session stands. The next holder is shown only the latest note, so "
+        "carry forward whatever in the note you were given still holds. Then run "
+        f"`python3 tools/seat.py handoff {seat_key} --session {session} --note-file <file>`, and stop."
+    )
+
+
+def session_task(seat_key: str, session: str) -> str:
     """What the agent session is told. This is its whole first prompt."""
-    issue_id = str(issue.get("id"))
+    take_command = f"{COMMAND} take <issue id> --seat {seat_key} --session {session}"
     parts: list[str] = []
     parts.append(
-        "The factory started this agent session (ADR 0035). No person is watching it, and nobody will answer "
-        f"a question.\n\nYou hold the {seat_key} seat. This agent session's id is {session}."
+        "The factory started this agent session (ADRs 0035 and 0036). No person is watching it, and nobody "
+        f"will answer a question.\n\nYou hold the {seat_key} seat. This agent session's id is {session}."
     )
-    parts.append(f"Do one issue, and only this one: {issue_id}: {issue.get('title')}")
-    if attempt > 1:
+    parts.append("Work your seat's queue. How much of it you do in this session, and how you do it, is your judgment.")
+    parts.append(
+        f"1. Ask what is next: `{next_command(seat_key, session)}`. It shows your queue, most urgent first, "
+        "or says to hand off. Run it before you take anything, and again after each issue: it is the only "
+        "way the owner and the factory can reach you.\n"
+        f"2. Take an issue: `{take_command}`. That makes the issue yours, makes a worktree and a branch for "
+        "it, and prints the steps for that kind of issue. Take from the top of the queue unless you have a "
+        "reason to do otherwise, and give the reason in your handoff note. A review request and an issue "
+        "sent back with feedback are at the top because another seat or the owner is waiting on them.\n"
+        "3. Decide whether to do the issue yourself or give it to a subagent. Do it yourself when it needs "
+        "what you know as this seat or what you learned earlier in this session, or when it is small. Give "
+        "it to a subagent when it stands by itself and doing it would fill your context with detail you "
+        "will not need again. A review is often like that, and is worth most from an agent with no history "
+        "in the work (ADR 0032). A subagent holds no seat and its work counts as yours: tell it the "
+        "issue, its worktree and what done looks like; read what it changed before it leaves this Mac; and "
+        "run `take`, `verdict` and the handoff yourself. Its commits end with your seat's trailer. "
+        "Subagents may work at the same time only in different worktrees.\n"
+        "4. Decide when to hand off. When `next` says to hand off, do it then. Otherwise hand off when you "
+        "judge that whoever holds the seat next would do the rest better than you would now: your context "
+        "is deep, your queue is empty, or the work has reached a good place to stop. One issue and a "
+        "handoff is a fine session, and so is five. Ask nobody whether to hand off. The factory asks every "
+        "session to hand off at three hours, asks once more at six, and stops a session that does not "
+        "answer that.\n"
+        f"5. To hand off: {handing_off(seat_key, session)}"
+    )
+    parts.append(
+        "Take work only with `take`, and only from your queue. Something you notice on the way that is not "
+        "the issue in hand, even a small thing, is a new issue: file it with `bd create` and leave it for "
+        "the router."
+    )
+    parts.append('Do not merge anything. Merging a pull request waits for the owner (AGENTS.md, "Git").')
+    return "\n\n".join(parts) + "\n"
+
+
+def session_or_problem(seat_key: str, session: str) -> InFlight:
+    """The factory's session in flight for a seat, when it is the one asking."""
+    in_flight = in_flight_for(seat_metadata(seat_key))
+    if in_flight is None or in_flight.session != session:
+        raise RunnerProblem(
+            f"The factory has no agent session {session} running in the {seat_key} seat. `next` and `take` are "
+            "for a session the factory started. In a session a person opened, see the seat's queue with "
+            f"`python3 tools/seat.py wake`, and take an issue with `bd update <issue id> -a {seat_key} -s in_progress`."
+        )
+    return in_flight
+
+
+def kind_of(issue: dict[str, object]) -> str:
+    """What kind of work a queued issue is, in a few words, or "" when it is ordinary building."""
+    if REVIEW in labels_of(issue):
+        return " (a review request)"
+    if metadata_of(issue).get(SEND_BACK_BRANCH_KEY):
+        return " (sent back with feedback on its pull request)"
+    return ""
+
+
+def what_is_next(seat_key: str, session: str) -> str:
+    """What a session is told when it asks for work: to hand off, or what its queue holds."""
+    in_flight = session_or_problem(seat_key, session)
+    if in_flight.handoff_asked:
+        why = WHY_HAND_OFF.get(in_flight.handoff_asked, "The factory asked this seat to hand off.")
+        return (
+            f"Hand off now. {why}\n\n"
+            "Take no new issue. If a subagent is still working, let it finish or bring its work to a stop you "
+            f"can describe, and push what is yours to push. {handing_off(seat_key, session)}"
+        )
+
+    queue = queue_of(seat_key)
+    if not queue:
+        return f"Your queue is empty. Hand off. {handing_off(seat_key, session)}"
+
+    lines = [f"The {seat_key} seat's queue, most urgent first:", ""]
+    for issue in queue:
+        lines.append(f"- {issue.get('id')}{kind_of(issue)}: {issue.get('title')} (priority {issue.get('priority')})")
+    top = queue[0].get("id")
+    lines += [
+        "",
+        f"To take the one at the top: `{COMMAND} take {top} --seat {seat_key} --session {session}`.",
+        "Whether to take one or to hand off is your judgment, and so is whether to do an issue yourself or "
+        "give it to a subagent.",
+    ]
+    if in_flight.taken:
+        lines.append("In this session you have taken: " + ", ".join(in_flight.taken) + ".")
+    return "\n".join(lines)
+
+
+def take(seat_key: str, session: str, issue_id: str) -> str:
+    """Make one issue from the seat's queue the session's own. Returns the steps for it."""
+    in_flight = session_or_problem(seat_key, session)
+    if in_flight.handoff_asked:
+        raise RunnerProblem(
+            f"{issue_id} was not taken: this agent session has been asked to hand off. Hand off instead; "
+            f"`{next_command(seat_key, session)}` says why and how."
+        )
+    queued_ids = [str(issue.get("id")) for issue in queue_of(seat_key)]
+    if issue_id not in queued_ids:
+        raise RunnerProblem(
+            f"{issue_id} was not taken: it is not in the {seat_key} seat's queue. A seat's queue is its ready "
+            f"issues that are assigned to it and labeled {READY_FOR_AGENT}; an issue you filed yourself waits "
+            f"for the router. See the queue with `{next_command(seat_key, session)}`."
+        )
+
+    issue = show_issue(issue_id)
+    attempt = attempts_so_far(issue) + 1
+    branch_to_change = metadata_of(issue).get(SEND_BACK_BRANCH_KEY, "")
+    try:
+        worktree, branch = make_worktree(issue_id, attempt, branch_to_change)
+    except RunnerProblem as problem:
+        raise RunnerProblem(
+            f"{issue_id} was not taken: {problem}. Take another issue, or hand off and say so in your note."
+        ) from problem
+
+    stamps = ["--set-metadata", f"factory_attempts={attempt}"]
+    if "factory_feedback_seen_at" not in metadata_of(issue):
+        # Feedback on the pull request this session opens is looked for from now on (`factory_feedback.py`).
+        stamps += ["--set-metadata", f"factory_feedback_seen_at={seat.now_in_utc()}"]
+    seat.bd_or_problem(["update", issue_id, "--assignee", seat_key, "--status", "in_progress", *stamps])
+    set_seat_metadata(seat_key, {"factory_taken": ",".join([*in_flight.taken, issue_id])})
+    return steps_for(seat_key, issue, session, worktree, branch, attempt, branch_to_change)
+
+
+def steps_for(
+    seat_key: str,
+    issue: dict[str, object],
+    session: str,
+    worktree: Path,
+    branch: str,
+    attempt: int,
+    branch_to_change: str,
+) -> str:
+    """What a session is told about the issue it has just taken."""
+    issue_id = str(issue.get("id"))
+    is_a_review = REVIEW in labels_of(issue)
+    parts: list[str] = []
+    parts.append(f"{issue_id} is yours: {issue.get('title')}")
+    if not is_a_review:
+        start_point = f"the tip of `{branch_to_change}`" if branch_to_change else "origin/main"
+        parts.append(
+            f"Its worktree is {worktree}, on the branch `{branch}`, cut from {start_point}. Do the work "
+            "there, or give that folder to the subagent that does it. Leave the folder this session started "
+            "in as it is."
+        )
+    if attempt > 1 and not branch_to_change:
         parts.append(
             "An earlier agent session tried this issue and did not finish. Read the issue's comments and the "
             "seat's latest handoff note before you start, and look for the earlier attempt's branch on origin."
         )
-    handing_off = (
-        "Hand off. Write a handoff note that someone with no memory of this work could continue from. The "
-        "next holder is shown only the latest note, so carry forward whatever in the note you were given "
-        f"still holds. Then run `python3 tools/seat.py handoff {seat_key} --session {session} --note-file "
-        "<file>`."
+    and_then = f"When it is done, ask what is next: `{next_command(seat_key, session)}`."
+    cannot_finish = (
+        f"If you cannot finish, say why in a comment on the issue (`bd comments add {issue_id} -f <file>`), "
+        "push what you have, and go on to step 5. A decision that is the owner's is not yours to make: "
+        "write it on the issue as a numbered question with the answer you recommend."
     )
-    if REVIEW in labels_of(issue):
+
+    if is_a_review:
         parts.append(
-            f"1. Take it: `bd update {issue_id} -a {seat_key} -s in_progress`. Read it in full with "
-            f"`bd show {issue_id}`.\n"
+            f"1. Read it in full with `bd show {issue_id}`.\n"
             "2. It is a review request under the merge rule. Do what its description says, and nothing more. "
             "Open no pull request and change no code.\n"
-            "3. Give your verdict with the command the issue names. That closes the issue.\n"
-            '4. Do not merge anything. Merging a pull request waits for the owner (AGENTS.md, "Git").\n'
-            f"5. {handing_off}"
+            "3. Give your verdict with the command the issue names. That closes the issue. The verdict is "
+            "your seat's, whoever read the diff.\n"
+            f"4. {and_then}"
         )
-        parts.append("Do not start a second issue. When you have handed off, stop.")
         return "\n\n".join(parts) + "\n"
 
     if branch_to_change:
-        parts.append(send_back_steps(seat_key, issue, branch, branch_to_change, handing_off))
-        parts.append("Do not start a second issue. When you have handed off, stop.")
+        parts.append(send_back_steps(seat_key, issue, branch_to_change, and_then))
+        parts.append(cannot_finish)
         return "\n\n".join(parts) + "\n"
 
     parts.append(
-        f"1. Take it: `bd update {issue_id} -a {seat_key} -s in_progress`. Read it in full with "
-        f"`bd show {issue_id}` and `bd comments {issue_id}`.\n"
+        f"1. Read it in full with `bd show {issue_id}` and `bd comments {issue_id}`.\n"
         "2. Do the work as AGENTS.md says: test first, the four quality gates, small commits that end with "
-        f"your seat's trailer. You are in a worktree of your own, on the branch `{branch}`, cut from "
-        "origin/main.\n"
+        "your seat's trailer.\n"
         "3. Push the branch and open the pull request, as a draft if a gate fails. Link it: "
         f"`bd update {issue_id} --external-ref <the pull request's address>`.\n"
         "4. Give your own verdict on the pull request, as its author's seat: does it move the project "
         "forward, and what assumptions does it rest on, each with your confidence? "
-        "`python3 tools/factory.py verdict --help` gives the shape of the file to write. Then run "
-        f"`python3 tools/factory.py verdict <the pull request's number> --seat {seat_key} --file <file>`. That "
+        f"`{COMMAND} verdict --help` gives the shape of the file to write. Then run "
+        f"`{COMMAND} verdict <the pull request's number> --seat {seat_key} --file <file>`. That "
         "posts it on the pull request and asks two other seats to review it.\n"
-        '5. Do not merge anything. Merging a pull request waits for the owner (AGENTS.md, "Git").\n'
-        f"6. {handing_off}"
+        f"5. {and_then}"
     )
-    parts.append(
-        f"If you cannot finish, say why in a comment on the issue (`bd comments add {issue_id} -f <file>`), "
-        "push what you have, and hand off all the same. A decision that is the owner's is not yours to make: "
-        "write it on the issue as a numbered question with the answer you recommend, and hand off."
-    )
-    parts.append(
-        "Do not start a second issue, even a small one you notice on the way. File it with `bd create` and "
-        "leave it. When you have handed off, stop."
-    )
+    parts.append(cannot_finish)
     return "\n\n".join(parts) + "\n"
 
 
-def send_back_steps(
-    seat_key: str, issue: dict[str, object], branch: str, branch_to_change: str, handing_off: str
-) -> str:
+def send_back_steps(seat_key: str, issue: dict[str, object], branch_to_change: str, and_then: str) -> str:
     """The steps for an issue sent back for feedback on its pull request (`tools/factory_feedback.py`)."""
     issue_id = str(issue.get("id"))
     pull_request_url = str(issue.get("external_ref"))
@@ -449,27 +740,21 @@ def send_back_steps(
             feedback = "The feedback, which the factory quoted on the issue:\n\n" + text
             break
     return (
-        f"This issue was sent back: its pull request {pull_request_url} got feedback after you opened it. "
+        f"This issue was sent back: its pull request {pull_request_url} got feedback after it was opened. "
         f"{feedback}\n\n"
-        f"1. Take it: `bd update {issue_id} -a {seat_key} -s in_progress`. Read `bd show {issue_id}` and "
-        f"`bd comments {issue_id}`, and read each linked comment on the pull request.\n"
-        f"2. Change the same branch. Open no new pull request. You are in a worktree of your own on the "
-        f"branch `{branch}`, which starts at the tip of `{branch_to_change}`. Make the changes test first, "
-        "pass the four quality gates, commit with your seat's trailer, then push with "
+        f"1. Read `bd show {issue_id}` and `bd comments {issue_id}`, and read each linked comment on the "
+        "pull request.\n"
+        "2. Change the same branch. Open no new pull request. Make the changes test first, pass the four "
+        "quality gates, commit with your seat's trailer, then push with "
         f"`git push origin HEAD:{branch_to_change}`.\n"
         "3. Reply to each piece of feedback on the pull request with `gh pr comment "
         f"{number} --body-file <file>`. Begin every reply with the line `**Reply from the {seat_key} seat:**`: "
         "every comment has the owner's login, and the factory tells the owner's comments from a seat's "
         "replies by that line. A reply without it is taken for the owner's feedback and sends the work back "
         "again.\n"
-        "4. Ask the seats for a fresh review: `python3 tools/factory.py review "
-        f"{number}`. Then give your own verdict on the changed pull request, as in your first session: "
-        f"`python3 tools/factory.py verdict {number} --seat {seat_key} --file <file>`.\n"
-        '5. Do not merge anything. Merging a pull request waits for the owner (AGENTS.md, "Git").\n'
-        f"6. {handing_off}\n\n"
-        f"If you cannot finish, say why in a comment on the issue (`bd comments add {issue_id} -f <file>`), "
-        "push what you have, and hand off all the same. A decision that is the owner's is not yours to make: "
-        "write it on the issue as a numbered question with the answer you recommend, and hand off."
+        f"4. Ask the seats for a fresh review: `{COMMAND} review {number}`. Then give your own verdict on "
+        f"the changed pull request: `{COMMAND} verdict {number} --seat {seat_key} --file <file>`.\n"
+        f"5. {and_then}"
     )
 
 
@@ -478,8 +763,11 @@ def seat_comments_on(issue_id: str) -> list[str]:
     return [str(comment.get("text") or "") for comment in comments]
 
 
+# --- Worktrees -----------------------------------------------------------------
+
+
 def make_worktree(issue_id: str, attempt: int, branch_to_change: str = "") -> tuple[Path, str]:
-    """Make a worktree and a branch for one attempt. Returns (folder, branch).
+    """Make a worktree and a branch for one attempt at an issue. Returns (folder, branch).
 
     The branch is cut from origin's main, or, for an issue sent back for feedback, from the tip of the
     pull request's own branch (`branch_to_change`). The new local branch is named for the attempt, so it
@@ -488,7 +776,7 @@ def make_worktree(issue_id: str, attempt: int, branch_to_change: str = "") -> tu
     """
     checkout = main_checkout()
     suffix = "" if attempt == 1 else f"-{attempt}"
-    worktree = checkout / ".claude" / "worktrees" / f"factory-{issue_id}{suffix}"
+    worktree = worktrees_folder() / f"factory-{issue_id}{suffix}"
     branch = f"factory/{issue_id}{suffix}"
     start_point = f"origin/{branch_to_change}" if branch_to_change else "origin/main"
 
@@ -508,27 +796,45 @@ def make_worktree(issue_id: str, attempt: int, branch_to_change: str = "") -> tu
     return worktree, branch
 
 
-def start_session(seat_key: str, issue: dict[str, object], report: PassReport) -> None:
-    """Start one agent session, as the seat, on one issue."""
-    issue_id = str(issue.get("id"))
-    current = show_issue(issue_id)
-    attempt = attempts_so_far(current) + 1
+def make_session_worktree(seat_key: str, session: str) -> Path:
+    """Make the worktree a session starts in: on no branch, at origin's main.
+
+    It is somewhere inside the repository for the session to stand, so that the repository's hooks run
+    and wake the seat. The work on each issue is done in that issue's own worktree (`make_worktree`).
+    """
+    checkout = main_checkout()
+    worktree = worktrees_folder() / f"factory-session-{seat_key}-{session[:8]}"
+    fetched, _output, complaint = run_program(["git", "fetch", "origin", "main"], folder=checkout)
+    if not fetched:
+        raise RunnerProblem(f"`git fetch origin main` failed ({complaint or 'no reason given'})")
+    made, _output, complaint = run_program(
+        ["git", "worktree", "add", "--detach", str(worktree), "origin/main"], folder=checkout
+    )
+    if not made:
+        raise RunnerProblem(f"the worktree {worktree} could not be made ({complaint or 'no reason given'})")
+    return worktree
+
+
+# --- Starting a seat on its queue ----------------------------------------------
+
+
+def start_session(seat_key: str, queue: list[dict[str, object]], report: PassReport) -> None:
+    """Start one agent session, as the seat, to work its queue."""
     session = str(uuid.uuid4())
-    # Set when `factory_feedback.py` sent the issue back: the pull request's own branch, to change.
-    branch_to_change = metadata_of(current).get("factory_send_back_branch", "")
     try:
-        worktree, branch = make_worktree(issue_id, attempt, branch_to_change)
+        worktree = make_session_worktree(seat_key, session)
     except RunnerProblem as problem:
-        report.lines.append(f"{seat_key}: not started on {issue_id}: {problem}.")
+        report.lines.append(f"{seat_key}: not started: {problem}.")
         return
 
     sessions_folder = factory_folder() / "sessions"
     task_file = sessions_folder / f"{session}.task.md"
     output_file = sessions_folder / f"{session}.output.jsonl"
-    task_file.write_text(task_for(seat_key, current, session, branch, attempt, branch_to_change))
+    task_file.write_text(session_task(seat_key, session))
 
     shell_command = (
         f"env GOODALL_SEAT={seat_key} claude -p --session-id {session} --permission-mode {PERMISSION_MODE} "
+        f"--add-dir {shlex.quote(str(worktrees_folder()))} "
         f"--output-format stream-json --verbose < {shlex.quote(str(task_file))} 2>&1 "
         f"| tee {shlex.quote(str(output_file))}"
     )
@@ -538,33 +844,23 @@ def start_session(seat_key: str, issue: dict[str, object], report: PassReport) -
     )
     if not started:
         report.lines.append(
-            f"{seat_key}: not started on {issue_id}: tmux could not start a session ({complaint or 'no reason given'})."
+            f"{seat_key}: not started: tmux could not start a session ({complaint or 'no reason given'})."
         )
         return
 
-    comments_before = len(seat.read_comments(seat_key))
-    stamps = ["--set-metadata", f"factory_attempts={attempt}"]
-    if "factory_feedback_seen_at" not in metadata_of(current):
-        # Feedback on the pull request this session opens is looked for from now on (`factory_feedback.py`).
-        stamps += ["--set-metadata", f"factory_feedback_seen_at={seat.now_in_utc()}"]
-    seat.bd_or_problem(["update", issue_id, *stamps])
-    seat.bd_or_problem(
-        [
-            "update",
-            seat.issue_id_for(seat_key),
-            "--set-metadata",
-            f"factory_issue={issue_id}",
-            "--set-metadata",
-            f"factory_session={session}",
-            "--set-metadata",
-            f"factory_started_at={seat.now_in_utc()}",
-            "--set-metadata",
-            f"factory_comments_before={comments_before}",
-        ]
+    set_seat_metadata(
+        seat_key,
+        {
+            "factory_session": session,
+            "factory_started_at": seat.now_in_utc(),
+            "factory_comments_before": str(len(seat.read_comments(seat_key))),
+        },
     )
     report.changed_beads = True
+    how_many = "1 issue" if len(queue) == 1 else f"{len(queue)} issues"
     report.lines.append(
-        f"{seat_key}: started on {issue_id} (attempt {attempt}), in {worktree}. Watch with `tmux attach -t {name}`."
+        f"{seat_key}: started, with {how_many} in its queue, the most urgent {name_of(queue[0])}. "
+        f"Watch with `tmux attach -t {name}`."
     )
 
 
@@ -572,7 +868,7 @@ def start_session(seat_key: str, issue: dict[str, object], report: PassReport) -
 
 
 def one_pass() -> PassReport:
-    """Settle every agent session that has ended, then start each free seat on the top of its queue."""
+    """Settle every agent session that has ended, then start each free seat whose queue is not empty."""
     report = PassReport()
     for seat_key in seat.SEAT_KEYS:
         metadata = seat_metadata(seat_key)
@@ -587,12 +883,14 @@ def one_pass() -> PassReport:
             report.lines.append(f"{seat_key}: has work, but the seat is held by an agent session. Nothing started.")
             continue
         if waits_for_the_owner_to_look(seat_key, metadata):
-            report.lines.append(
-                f"{seat_key}: has work, but its last agent session left no handoff note, so it is skipped "
-                f"until you have looked. Then run `{COMMAND} looked {seat_key}`."
-            )
+            if in_flight is None:
+                # When a session was settled in this pass, its own line has already said this.
+                report.lines.append(
+                    f"{seat_key}: has work, but its last agent session left no handoff note, so it is skipped "
+                    f"until you have looked. Then run `{COMMAND} looked {seat_key}`."
+                )
             continue
-        start_session(seat_key, queue[0], report)
+        start_session(seat_key, queue, report)
     return report
 
 
@@ -643,14 +941,15 @@ def start(factory_command: Path) -> str:
         )
     return (
         f"The factory is on. This run started at {started_at}.\n"
-        f"Once a minute it routes ready issues to seats and starts each free seat on the top of its queue.\n"
+        "Once a minute it routes ready issues to seats and starts each free seat whose queue is not empty. "
+        "A seat's agent session works its queue until it judges it should hand off, or is asked to.\n"
         f"Watch it with `tmux attach -t {LOOP_TMUX_SESSION}`, see what each seat is doing with `{COMMAND} status`, "
         f"and turn it off with `{COMMAND} stop`."
     )
 
 
 def stop() -> str:
-    """Ask the loop to end. Agent sessions already running finish their issue and hand off."""
+    """Ask the loop to end, and ask each agent session still running to hand off."""
     if not tmux_session_exists(LOOP_TMUX_SESSION):
         run_file().unlink(missing_ok=True)
         return "The factory is not running. Nothing to stop."
@@ -659,12 +958,19 @@ def stop() -> str:
     lines = ["The factory is stopping: its loop ends within a few seconds, and no new agent session will start."]
     still_running: list[str] = []
     for seat_key in seat.SEAT_KEYS:
-        if tmux_session_exists(tmux_session_name(seat_key)):
-            still_running.append(tmux_session_name(seat_key))
+        if not tmux_session_exists(tmux_session_name(seat_key)):
+            continue
+        still_running.append(tmux_session_name(seat_key))
+        # The stop file is gone as soon as the loop ends, so the request is written where `next` reads it.
+        in_flight = in_flight_for(seat_metadata(seat_key))
+        if in_flight is not None and not in_flight.handoff_asked:
+            set_seat_metadata(seat_key, {"factory_handoff_asked": ASKED_BECAUSE_THE_FACTORY_STOPPED})
     if still_running:
         lines.append(
-            "These agent sessions are still running. Each finishes its issue and hands off, and the next run "
-            "settles it: " + ", ".join(still_running) + "."
+            "These agent sessions are still running and have been asked to hand off. Each finishes the issue "
+            "it has in hand, takes no other, and hands off, and the next run settles it: "
+            + ", ".join(still_running)
+            + "."
         )
         lines.append("To end one now, run `tmux kill-session -t <name>`.")
     return "\n".join(lines)
@@ -673,9 +979,7 @@ def stop() -> str:
 def looked(seat_key: str) -> str:
     """Record that the owner has looked at a seat whose last agent session left no handoff note."""
     seat.read_seat(seat_key)
-    seat.bd_or_problem(
-        ["update", seat.issue_id_for(seat_key), "--set-metadata", f"factory_looked_at={seat.now_in_utc()}"]
-    )
+    set_seat_metadata(seat_key, {"factory_looked_at": seat.now_in_utc()})
     return f"Noted. The factory will start the {seat_key} seat again when it has work."
 
 
@@ -691,12 +995,13 @@ def status() -> dict[str, object]:
         name = tmux_session_name(seat_key)
 
         state = FREE
-        issue_id = ""
-        issue_title = ""
+        issues: list[dict[str, str]] = []
+        handoff_asked = ""
         tmux_session = ""
         if in_flight is not None:
-            issue_id = in_flight.issue_id
-            issue_title = str(show_issue(issue_id).get("title") or "")
+            for issue_id in in_flight.taken:
+                issues.append({"issue_id": issue_id, "issue_title": str(show_issue(issue_id).get("title") or "")})
+            handoff_asked = in_flight.handoff_asked
             if tmux_session_exists(name):
                 state = WORKING
                 tmux_session = name
@@ -711,14 +1016,26 @@ def status() -> dict[str, object]:
             {
                 "seat": seat_key,
                 "state": state,
-                "issue_id": issue_id,
-                "issue_title": issue_title,
+                "issues": issues,
+                "handoff_asked": handoff_asked,
                 "tmux_session": tmux_session,
                 "queue_length": len(queue_of(seat_key)),
             }
         )
     running = tmux_session_exists(LOOP_TMUX_SESSION)
     return {"running": running, "run_started_at": run_started_at() if running else "", "seats": seats}
+
+
+def issues_in_words(issues: list[dict[str, str]]) -> str:
+    """The issues a session took, each by its id and title, or "no issue yet"."""
+    names: list[str] = []
+    for issue in issues:
+        names.append(f"{issue['issue_id']} ({json.dumps(issue['issue_title'])})")
+    if not names:
+        return "no issue yet"
+    if len(names) == 1:
+        return names[0]
+    return ", ".join(names[:-1]) + " and " + names[-1]
 
 
 def status_in_words(current: dict[str, object]) -> str:
@@ -733,11 +1050,14 @@ def status_in_words(current: dict[str, object]) -> str:
     for one_seat in seats:
         key = one_seat["seat"]
         queue = f"{one_seat['queue_length']} in its queue"
-        issue = f"{one_seat['issue_id']} ({json.dumps(one_seat['issue_title'])})"
+        taken = issues_in_words(one_seat["issues"])
         if one_seat["state"] == WORKING:
-            detail = f"working on {issue}. Watch with `tmux attach -t {one_seat['tmux_session']}`"
+            detail = f"working, and has taken {taken}. "
+            if one_seat["handoff_asked"]:
+                detail += "It has been asked to hand off. "
+            detail += f"Watch with `tmux attach -t {one_seat['tmux_session']}`"
         elif one_seat["state"] == TO_SETTLE:
-            detail = f"its agent session on {issue} has ended, and the next pass will settle it"
+            detail = f"its agent session has ended, having taken {taken}, and the next pass will settle it"
         elif one_seat["state"] == HELD:
             detail = "held by an agent session the factory did not start"
         elif one_seat["state"] == SKIPPED:
