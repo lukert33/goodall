@@ -39,6 +39,8 @@ from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import factory_log
+import factory_owner
+import factory_runner
 import seat
 
 # The entries that tell the story of a run, in the order a person reads them.
@@ -220,9 +222,26 @@ def run_in_html(run: Run, details: dict[str, IssueDetails]) -> str:
     )
 
 
-def page_in_html(entries: list[dict[str, object]], details: dict[str, IssueDetails]) -> str:
+def waiting_in_html(waiting: list[factory_owner.WaitingItem]) -> str:
+    """What waits on the owner, at the top of the page (goodall-5t1)."""
+    if not waiting:
+        return "<h2>Waiting on you</h2><p>Nothing waits on you.</p>"
+    rows = ""
+    for item in waiting:
+        rows += f"<tr><td>{html.escape(item.what)}</td><td><code>{html.escape(item.next_step)}</code></td></tr>"
+    return "<h2>Waiting on you</h2><table><tr><th>What</th><th>Next step</th></tr>" + rows + "</table>"
+
+
+def page_in_html(
+    entries: list[dict[str, object]],
+    details: dict[str, IssueDetails],
+    waiting: list[factory_owner.WaitingItem] | None = None,
+) -> str:
+    """The whole page. `waiting` is None when it could not be gathered, and the section is left out."""
     runs = group_into_runs(entries)
     body = "".join(run_in_html(run, details) for run in runs) or "<p>The factory has not logged any run yet.</p>"
+    if waiting is not None:
+        body = waiting_in_html(waiting) + body
     return (
         '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Factory history</title>'
         "<style>body{font-family:system-ui,sans-serif;margin:2rem auto;max-width:60rem;padding:0 1rem}"
@@ -307,7 +326,13 @@ def make_server(port: int, make_page: Callable[[], str]) -> ThreadingHTTPServer:
 
 def make_current_page() -> str:
     entries = factory_log.read_entries()
-    return page_in_html(entries, issue_details_for(entries))
+    waiting: list[factory_owner.WaitingItem] | None
+    try:
+        waiting = factory_owner.gather().items
+    except (seat.SeatProblem, factory_runner.RunnerProblem):
+        # The history is still worth showing when what waits cannot be gathered.
+        waiting = None
+    return page_in_html(entries, issue_details_for(entries), waiting)
 
 
 def serve(port: int) -> str:

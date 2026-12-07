@@ -19,6 +19,7 @@ from factory_workspace import FACTORY_COMMAND, FactoryWorkspace
 
 sys.path.insert(0, str(FACTORY_COMMAND.parent))
 import factory_history  # noqa: E402
+import factory_owner  # noqa: E402
 
 RUN = "2026-12-07T09:00:00Z"
 
@@ -195,3 +196,19 @@ def test_view_prints_its_address_and_serves_the_log(tmp_path: Path) -> None:
         process.wait(timeout=10)
 
     assert "goodall-aaa (Fix the thing)" in body
+
+
+def test_the_page_lists_what_waits_on_the_owner_first_and_safely() -> None:
+    waiting = [
+        factory_owner.WaitingItem("parked goodall-ppp", "parked", "goodall-ppp <b>is</b> parked", "bd show goodall-ppp")
+    ]
+
+    page = factory_history.page_in_html(a_run(), {}, waiting)
+
+    assert page.index("Waiting on you") < page.index("Issues done")
+    assert "goodall-ppp &lt;b&gt;is&lt;/b&gt; parked" in page
+    assert "bd show goodall-ppp" in page
+
+
+def test_the_page_says_when_nothing_waits_on_the_owner() -> None:
+    assert "Nothing waits on you." in factory_history.page_in_html(a_run(), {}, [])
