@@ -204,7 +204,7 @@ def park_instead(issue: dict[str, object], newest: str, report: factory_runner.P
             "--remove-label",
             factory_runner.READY_FOR_AGENT,
             "--add-label",
-            factory_runner.READY_FOR_HUMAN,
+            factory_runner.NEEDS_HUMAN_INPUT,
             "--add-label",
             factory_runner.PARKED,
             "--set-metadata",
@@ -217,7 +217,7 @@ def park_instead(issue: dict[str, object], newest: str, report: factory_runner.P
         f"already used its {factory_runner.ATTEMPTS_BEFORE_AN_ISSUE_IS_PARKED} attempts (the first build counts "
         "as one, each send-back as another). The feedback is on the pull request. It stays assigned to "
         f"{seat_key} and is in no queue.\n\nTo send it back once you have looked: `bd update {issue_id} "
-        f"--status open --remove-label {factory_runner.PARKED} --remove-label {factory_runner.READY_FOR_HUMAN} "
+        f"--status open --remove-label {factory_runner.PARKED} --remove-label {factory_runner.NEEDS_HUMAN_INPUT} "
         f"--add-label {factory_runner.READY_FOR_AGENT} --unset-metadata factory_attempts`.\n",
     )
     factory_runner.record(
@@ -231,7 +231,7 @@ def park_instead(issue: dict[str, object], newest: str, report: factory_runner.P
     report.changed_beads = True
     report.lines.append(
         f"{seat_key}: {issue_id} got feedback again but has used its attempts. It is parked for the owner: "
-        f"it is labeled {factory_runner.PARKED} and {factory_runner.READY_FOR_HUMAN}."
+        f"it is labeled {factory_runner.PARKED} and {factory_runner.NEEDS_HUMAN_INPUT}."
     )
 
 
