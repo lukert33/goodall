@@ -35,9 +35,11 @@
 //
 // How it finds goodall: whoever starts this program puts the full path of the `goodall`
 // program in the environment variable GOODALL_COMMAND. `goodall start` does that when it
-// brings the icon back, and the LaunchAgent that starts the icon at sign-in will too. The
-// program never searches for goodall, because it is started with almost no PATH and a
-// search would be a decision made here.
+// brings the icon back, and the LaunchAgent that starts the icon at sign-in does too. When
+// nobody said, because a person opened goodall.app from Spotlight or Finder, it uses the
+// goodall installed for every account, if one is there. It tries that one fixed place and
+// never searches, because it is started with almost no PATH and a search would be a
+// decision made here.
 //
 // When a command fails: nothing pops up. The menu gains two gray lines saying which item
 // did not work and where the details are, the icon shows a "!" until the menu is next
@@ -60,8 +62,18 @@ import UserNotifications
 
 let environment = ProcessInfo.processInfo.environment
 
-// The full path of the goodall program, or nil when nobody said.
-let goodallCommand: String? = environment["GOODALL_COMMAND"]
+// Where the administrator install puts goodall for every account on the Mac. Only an
+// administrator can change what is there.
+let installedGoodallPath = "/usr/local/goodall/bin/goodall"
+
+// The installed goodall, or nil when there is none there to run.
+func installedGoodallIfThere() -> String? {
+    return FileManager.default.isExecutableFile(atPath: installedGoodallPath) ? installedGoodallPath : nil
+}
+
+// The full path of the goodall program: the one whoever started this program named, or
+// failing that the installed one. Nil when nobody said and none is installed.
+let goodallCommand: String? = environment["GOODALL_COMMAND"] ?? installedGoodallIfThere()
 
 // Where failed commands are written down. The variable exists so a test run can keep its
 // log out of the real home folder.
@@ -95,7 +107,7 @@ struct CommandResult {
 // where the output has to be exactly one JSON document.
 func runGoodall(_ arguments: [String], keepErrors: Bool) -> CommandResult {
     guard let goodallPath = goodallCommand else {
-        return CommandResult(exitCode: -1, output: "GOODALL_COMMAND is not set.")
+        return CommandResult(exitCode: -1, output: "GOODALL_COMMAND is not set, and no goodall is installed at \(installedGoodallPath).")
     }
     let outputURL = FileManager.default.temporaryDirectory
         .appendingPathComponent("goodall-menu-bar-\(UUID().uuidString).txt")

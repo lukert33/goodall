@@ -259,8 +259,8 @@ asking again shows nothing.
   signed rebuild keeps the permission given to the build before it.
 - Clicking a notification opens goodall.app. With the icon running, that
   is the running icon. With no icon running, macOS starts a new one
-  without `GOODALL_COMMAND`, whose menu says it was not told where goodall
-  is and offers only Quit goodall.
+  without `GOODALL_COMMAND`, which uses the goodall installed for every
+  account (below).
 
 ## How the helper finds goodall
 
@@ -276,8 +276,15 @@ so it cannot look goodall up, and it never searches.
   `EnvironmentVariables`, to `/usr/local/goodall/bin/goodall`. The
   administrator install stages it ([administrator-install.md](../setup/administrator-install.md)).
 
-A helper started without the variable, for example by double-clicking
-goodall.app, says so in its menu and offers only **Quit goodall**.
+A helper started without the variable uses
+`/usr/local/goodall/bin/goodall`, where the administrator install puts
+goodall and only an administrator can change it. That is what happens when
+a person opens goodall.app from Spotlight or Finder, which the owner did on
+2026-12-07 to get the icon back after **Quit goodall**. It is one fixed
+place, not a search. Only when no goodall is there either does the menu
+say that the icon was not told where goodall is, and offer only
+**Quit goodall**; that is the case for a goodall installed with
+`uv tool install` alone.
 
 ## Where it is installed
 
