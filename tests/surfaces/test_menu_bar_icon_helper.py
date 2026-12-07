@@ -98,6 +98,16 @@ def test_the_helper_draws_binoculars_and_shows_no_clock() -> None:
     assert "clockTick" not in source
 
 
+def test_the_one_minute_poll_has_a_timer_tolerance() -> None:
+    # goodall-bsr: Apple recommends a tolerance on a repeating timer so macOS can
+    # batch the wake-up with others and keep the processor asleep longer on
+    # battery. The poll is only the fallback behind the folder watch, so a few
+    # seconds' drift changes nothing a person sees.
+    source = (HELPER_FOLDER / "main.swift").read_text()
+    assert "let slowPollToleranceSeconds = 10.0" in source
+    assert "slowPoll.tolerance = slowPollToleranceSeconds" in source
+
+
 def test_the_recording_look_is_orange() -> None:
     # The owner's choice of 2026-11-27: a bright citrus orange, not red.
     source = (HELPER_FOLDER / "main.swift").read_text()
