@@ -183,6 +183,7 @@ def put_back_in_the_queue(
             "seat": seat_key,
             "feedback": [item.kind for item in feedback],
             "decided_at": seat.now_in_utc(),
+            "run": factory_runner.run_started_at(),
         },
         f"{pull_request_url}: sent back to the {seat_key} seat for {len(feedback)} piece(s) of feedback.",
     )
@@ -218,6 +219,14 @@ def park_instead(issue: dict[str, object], newest: str, report: factory_runner.P
         f"{seat_key} and is in no queue.\n\nTo send it back once you have looked: `bd update {issue_id} "
         f"--status open --remove-label {factory_runner.PARKED} --remove-label {factory_runner.READY_FOR_HUMAN} "
         f"--add-label {factory_runner.READY_FOR_AGENT} --unset-metadata factory_attempts`.\n",
+    )
+    factory_runner.record(
+        "issue_parked",
+        f"{issue_id} was parked for the owner: its pull request got feedback again and the {seat_key} seat "
+        "had used its attempts.",
+        seat=seat_key,
+        issue_id=issue_id,
+        reason="feedback again after the attempts were used",
     )
     report.changed_beads = True
     report.lines.append(
