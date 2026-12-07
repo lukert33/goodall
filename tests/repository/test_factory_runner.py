@@ -824,11 +824,58 @@ def test_status_says_what_each_seat_is_doing(workspace: FactoryWorkspace) -> Non
         "handoff_asked": "",
         "tmux_session": "goodall-capture",
         "queue_length": 1,
+        "queue": [{"issue_id": "goodall-ccc", "issue_title": "The title of goodall-ccc"}],
+        "held_since": seats["capture"]["held_since"],
+        "held_worktree": seats["capture"]["held_worktree"],
+        "held_session": seats["capture"]["held_session"],
+        "started_by_factory": True,
+        "started_at": seats["capture"]["started_at"],
+        "attempts": 1,
     }
     assert seats["analysis"]["state"] == "held"
     assert seats["analysis"]["queue_length"] == 1
     assert seats["foundations"]["state"] == "free"
     assert seats["foundations"]["queue_length"] == 0
+
+
+def test_status_says_since_when_who_and_where_a_seat_is_held(workspace: FactoryWorkspace) -> None:
+    add_queued_issue(workspace, "goodall-ddd", "analysis", priority=2)
+    add_queued_issue(workspace, "goodall-eee", "analysis", priority=1)
+    workspace.hold_seat("analysis", "the-owners-own-session")
+
+    in_words = workspace.factory("status")
+    as_json = json.loads(workspace.factory("status", "--json").stdout)
+
+    seats = {one_seat["seat"]: one_seat for one_seat in as_json["seats"]}
+    analysis = seats["analysis"]
+    assert analysis["held_since"] == "2026-12-04T09:00:00Z"
+    assert analysis["held_worktree"] == "/somewhere"
+    assert analysis["held_session"] == "the-owners-own-session"
+    assert analysis["started_by_factory"] is False
+    assert analysis["queue"] == [
+        {"issue_id": "goodall-eee", "issue_title": "The title of goodall-eee"},
+        {"issue_id": "goodall-ddd", "issue_title": "The title of goodall-ddd"},
+    ]
+    assert analysis["queue_length"] == 2
+    assert seats["foundations"]["held_since"] == ""
+    assert seats["foundations"]["queue"] == []
+    assert "held by an agent session the factory did not start, since 2026-12-04T09:00:00Z" in in_words.stdout
+    assert "held for " in in_words.stdout
+
+
+def test_status_says_when_a_session_the_factory_started_began_and_its_attempts(workspace: FactoryWorkspace) -> None:
+    add_queued_issue(workspace, "goodall-aaa", "capture", priority=1)
+    start_and_take(workspace, "capture", "goodall-aaa")
+
+    as_json = json.loads(workspace.factory("status", "--json").stdout)
+
+    seats = {one_seat["seat"]: one_seat for one_seat in as_json["seats"]}
+    capture = seats["capture"]
+    assert capture["started_by_factory"] is True
+    assert capture["started_at"].endswith("Z")
+    assert capture["attempts"] == 1
+    assert seats["analysis"]["started_at"] == ""
+    assert seats["analysis"]["attempts"] == 0
 
 
 def test_status_in_words_says_how_to_watch_a_session(workspace: FactoryWorkspace) -> None:

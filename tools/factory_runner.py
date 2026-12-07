@@ -39,6 +39,11 @@ Design decisions a reader would otherwise have to reverse-engineer:
   starts (`GOODALL_SEAT`) and free it when it ends. The owner can watch
   with `tmux attach` and cannot type; to step in, the owner stops the tmux
   session and resumes the agent session by its id.
+- Each thing that happens to a run or a session is also written to the
+  factory's log as an event entry (`record`, `tools/factory_log.py`), so
+  the owner can read a run's history afterward. Events are a kind of their
+  own: the calibration counts decisions only, so an event never moves a
+  decision's number.
 - Nobody can type into a print-mode session, so the only way to tell one
   anything is to answer a command it runs. A request to hand off is
   therefore written on the seat's issue and read by `next`: the session
@@ -97,6 +102,7 @@ import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import factory_log
 import seat
 
 # --- The stops, and the settings the owner may want to change --------------------
@@ -332,6 +338,11 @@ def queue_of(seat_key: str) -> list[dict[str, object]]:
     return queue
 
 
+def record(event: str, sentence: str, **details: object) -> None:
+    """Add an event to the factory's log, tagged with the run going now (see `factory_log.add_event`)."""
+    factory_log.add_event(event, sentence, run_started_at(), **details)
+
+
 def add_comment(issue_id: str, text: str) -> None:
     """Add a comment from a file, so no quoting can change the text."""
     with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False) as comment_file:
@@ -431,6 +442,13 @@ def settle(seat_key: str, in_flight: InFlight, report: PassReport) -> bool:
             return True
         run_program(["tmux", "kill-session", "-t", name])
         was_stopped = True
+        record(
+            "session_stopped",
+            f"The {seat_key} seat's agent session was stopped: it was still running after six hours and did not "
+            "hand off when asked once more.",
+            seat=seat_key,
+            session=in_flight.session,
+        )
 
     # A session that was stopped, or that crashed, may not have freed its seat.
     if seat.read_seat(seat_key).held_session == in_flight.session:
@@ -446,6 +464,26 @@ def settle(seat_key: str, in_flight: InFlight, report: PassReport) -> bool:
         arguments += ["--unset-metadata", key]
     seat.bd_or_problem(arguments)
     report.changed_beads = True
+
+    record(
+        "session_ended",
+        f"The {seat_key} seat's agent session ended"
+        + (" (stopped)" if was_stopped else "")
+        + (" and left a handoff note." if left_a_handoff_note else " and left no handoff note."),
+        seat=seat_key,
+        session=in_flight.session,
+        started_at=in_flight.started_at,
+        was_stopped=was_stopped,
+        left_a_handoff_note=left_a_handoff_note,
+        issues_taken=in_flight.taken,
+    )
+    if not left_a_handoff_note:
+        record(
+            "seat_skipped",
+            f"The {seat_key} seat is skipped until the owner has looked: its last agent session left no handoff note.",
+            seat=seat_key,
+            session=in_flight.session,
+        )
 
     until_you_have_looked = f"so the seat is skipped until you have looked. Then run `{COMMAND} looked {seat_key}`."
     if was_stopped:
@@ -467,7 +505,7 @@ def settle(seat_key: str, in_flight: InFlight, report: PassReport) -> bool:
         report.lines.append(line)
 
     for issue_id in in_flight.taken:
-        settle_issue(seat_key, issue_id, was_stopped, report)
+        settle_issue(seat_key, in_flight.session, issue_id, was_stopped, report)
     return False
 
 
@@ -521,7 +559,7 @@ def nothing_changed_since_its_session_took_nothing(metadata: dict[str, str], que
     return newest_commit_on_origins_main() in ["", metadata.get("factory_declined_main", "")]
 
 
-def settle_issue(seat_key: str, issue_id: str, session_was_stopped: bool, report: PassReport) -> None:
+def settle_issue(seat_key: str, session: str, issue_id: str, session_was_stopped: bool, report: PassReport) -> None:
     """Say whether the session finished one issue it took, and count a failed attempt if it did not."""
     issue = show_issue(issue_id)
     is_a_review = REVIEW in labels_of(issue)
@@ -531,6 +569,15 @@ def settle_issue(seat_key: str, issue_id: str, session_was_stopped: bool, report
     if did_what_was_asked:
         done = "Its verdict is given" if is_a_review else "It has a pull request"
         report.lines.append(f"{seat_key}: finished {issue_id}. {done}.")
+        record(
+            "issue_settled",
+            f"{issue_id}: the {seat_key} seat's attempt {attempts_so_far(issue)} succeeded. {done}.",
+            seat=seat_key,
+            session=session,
+            issue_id=issue_id,
+            attempt=attempts_so_far(issue),
+            outcome="succeeded",
+        )
         return
 
     if session_was_stopped:
@@ -541,6 +588,16 @@ def settle_issue(seat_key: str, issue_id: str, session_was_stopped: bool, report
         failure = "it ended with no pull request linked to the issue"
 
     attempts = attempts_so_far(issue)
+    record(
+        "issue_settled",
+        f"{issue_id}: the {seat_key} seat's attempt {attempts} failed: {failure}.",
+        seat=seat_key,
+        session=session,
+        issue_id=issue_id,
+        attempt=attempts,
+        outcome="failed",
+        reason=failure,
+    )
     if attempts >= ATTEMPTS_BEFORE_AN_ISSUE_IS_PARKED:
         park(seat_key, issue_id, failure)
         report.lines.append(
@@ -581,6 +638,13 @@ def park(seat_key: str, issue_id: str, last_failure: str) -> None:
         f"finished. The last time, {last_failure}. It stays assigned to {seat_key} and is in no queue.\n\n"
         f"To put it back in the queue once you have looked: `bd update {issue_id} --remove-label {PARKED} "
         f"--remove-label {READY_FOR_HUMAN} --add-label {READY_FOR_AGENT} --unset-metadata factory_attempts`.\n",
+    )
+    record(
+        "issue_parked",
+        f"{issue_id} was parked for the owner after two failed attempts by the {seat_key} seat.",
+        seat=seat_key,
+        issue_id=issue_id,
+        reason=last_failure,
     )
 
 
@@ -726,6 +790,16 @@ def take(seat_key: str, session: str, issue_id: str) -> str:
         stamps += ["--set-metadata", f"factory_feedback_seen_at={seat.now_in_utc()}"]
     seat.bd_or_problem(["update", issue_id, "--assignee", seat_key, "--status", "in_progress", *stamps])
     set_seat_metadata(seat_key, {"factory_taken": ",".join([*in_flight.taken, issue_id])})
+    record(
+        "issue_taken",
+        f"The {seat_key} seat's agent session took {issue_id}, attempt {attempt}, on branch {branch}.",
+        seat=seat_key,
+        session=session,
+        issue_id=issue_id,
+        attempt=attempt,
+        worktree=str(worktree),
+        branch=branch,
+    )
     return steps_for(seat_key, issue, session, worktree, branch, attempt, branch_to_change)
 
 
@@ -923,6 +997,14 @@ def start_session(seat_key: str, queue: list[dict[str, object]], report: PassRep
         },
     )
     report.changed_beads = True
+    record(
+        "session_started",
+        f"An agent session started for the {seat_key} seat, with {len(queue)} issue(s) in its queue.",
+        seat=seat_key,
+        session=session,
+        worktree=str(worktree),
+        queue_size=len(queue),
+    )
     how_many = "1 issue" if len(queue) == 1 else f"{len(queue)} issues"
     report.lines.append(
         f"{seat_key}: started, with {how_many} in its queue, the most urgent {name_of(queue[0])}. "
@@ -1012,6 +1094,7 @@ def start(factory_command: Path) -> str:
             f"tmux could not start the factory's loop ({complaint or 'no reason given'}).\n"
             f"Check that `tmux new-session` works in a terminal, then run `{COMMAND} start` again."
         )
+    record("run_started", "A run of the factory started.")
     return (
         f"The factory is on. This run started at {started_at}.\n"
         "Once a minute it routes ready issues to seats and starts each free seat whose queue is not empty. "
@@ -1027,6 +1110,7 @@ def stop() -> str:
         run_file().unlink(missing_ok=True)
         return "The factory is not running. Nothing to stop."
     stop_file().write_text(seat.now_in_utc() + "\n")
+    record("run_stop_asked", "The owner asked the run to stop.")
 
     lines = ["The factory is stopping: its loop ends within a few seconds, and no new agent session will start."]
     still_running: list[str] = []
@@ -1058,6 +1142,9 @@ def looked(seat_key: str) -> str:
     seat.read_seat(seat_key)
     set_seat_metadata(seat_key, {"factory_looked_at": seat.now_in_utc()})
     forget_the_declined_queue(seat_key)
+    record(
+        "owner_looked", f"The owner looked at the {seat_key} seat, which the factory was not starting.", seat=seat_key
+    )
     return f"Noted. The factory will start the {seat_key} seat again when it has work."
 
 
@@ -1076,9 +1163,15 @@ def status() -> dict[str, object]:
         issues: list[dict[str, str]] = []
         handoff_asked = ""
         tmux_session = ""
+        started_at = ""
+        attempts = 0
         if in_flight is not None:
+            started_at = in_flight.started_at
             for issue_id in in_flight.taken:
-                issues.append({"issue_id": issue_id, "issue_title": str(show_issue(issue_id).get("title") or "")})
+                taken_issue = show_issue(issue_id)
+                issues.append({"issue_id": issue_id, "issue_title": str(taken_issue.get("title") or "")})
+                # The attempts on the issue taken last: the one the session is most likely still on.
+                attempts = attempts_so_far(taken_issue)
             handoff_asked = in_flight.handoff_asked
             if tmux_session_exists(name):
                 state = WORKING
@@ -1092,6 +1185,11 @@ def status() -> dict[str, object]:
         elif nothing_changed_since_its_session_took_nothing(metadata, queue_of(seat_key)):
             state = WAITING
 
+        record = seat.read_seat(seat_key)
+        queue: list[dict[str, str]] = []
+        for queued_issue in queue_of(seat_key):
+            queue.append({"issue_id": str(queued_issue.get("id")), "issue_title": str(queued_issue.get("title") or "")})
+
         seats.append(
             {
                 "seat": seat_key,
@@ -1099,11 +1197,31 @@ def status() -> dict[str, object]:
                 "issues": issues,
                 "handoff_asked": handoff_asked,
                 "tmux_session": tmux_session,
-                "queue_length": len(queue_of(seat_key)),
+                "queue_length": len(queue),
+                "queue": queue,
+                "held_since": record.held_since,
+                "held_worktree": record.held_worktree,
+                "held_session": record.held_session,
+                "started_by_factory": in_flight is not None,
+                "started_at": started_at,
+                "attempts": attempts,
             }
         )
     running = tmux_session_exists(LOOP_TMUX_SESSION)
     return {"running": running, "run_started_at": run_started_at() if running else "", "seats": seats}
+
+
+def how_long_since(utc_time: str) -> str:
+    """ "3 hours 5 minutes" since a time in the seat command's format, or "" when it cannot be read."""
+    try:
+        then = calendar.timegm(time.strptime(utc_time, "%Y-%m-%dT%H:%M:%SZ"))
+    except ValueError:
+        return ""
+    minutes = max(0, int((time.time() - then) // 60))
+    hours, minutes = divmod(minutes, 60)
+    if hours == 0:
+        return f"{minutes} minutes"
+    return f"{hours} hours {minutes} minutes"
 
 
 def issues_in_words(issues: list[dict[str, str]]) -> str:
@@ -1140,6 +1258,11 @@ def status_in_words(current: dict[str, object]) -> str:
             detail = f"its agent session has ended, having taken {taken}, and the next pass will settle it"
         elif one_seat["state"] == HELD:
             detail = "held by an agent session the factory did not start"
+            if one_seat["held_since"]:
+                detail += f", since {one_seat['held_since']}"
+                elapsed = how_long_since(str(one_seat["held_since"]))
+                if elapsed:
+                    detail += f" (held for {elapsed})"
         elif one_seat["state"] == SKIPPED:
             detail = (
                 "skipped, because its last agent session left no handoff note. When you have looked, run "
