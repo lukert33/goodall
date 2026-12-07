@@ -329,8 +329,12 @@ facts are the provenance.
 - Wherever a person will read it (a message, a pull request description, a
   comment, a hand-off), a pull request or GitHub issue is a full link,
   `[lukert33/goodall#93](https://github.com/lukert33/goodall/pull/93)`,
-  never a bare `#93`. A Beads issue is named by its id, such as
-  `goodall-acp.11`.
+  never a bare `#93`. A Beads issue is named by its id and its title,
+  such as `goodall-ayy.36` ("Check the folders above a protected file, and
+  its access control list"). An id alone tells the reader nothing without a
+  `bd show`. A title may be shortened if its meaning survives. This holds
+  for replies, pull request descriptions, comments, handoff notes and issue
+  bodies, and for the text goodall's own tools write for a person.
 - A pull request that needs another one's unmerged work is stacked on it:
   its base is that pull request's branch, not `main`. When it needs two or
   more, stack those in a single line too, each on the one before, rather

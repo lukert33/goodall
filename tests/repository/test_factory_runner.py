@@ -433,6 +433,7 @@ def test_status_says_what_each_seat_is_doing(workspace: FactoryWorkspace) -> Non
         "seat": "capture",
         "state": "working",
         "issue_id": "goodall-aaa",
+        "issue_title": "The title of goodall-aaa",
         "tmux_session": "goodall-capture",
         "queue_length": 2,
     }
@@ -450,6 +451,15 @@ def test_status_in_words_says_how_to_watch_a_session(workspace: FactoryWorkspace
 
     assert "The factory is not running" in result.stdout
     assert "tmux attach -t goodall-capture" in result.stdout
+
+
+def test_status_in_words_names_the_issue_by_its_title(workspace: FactoryWorkspace) -> None:
+    add_queued_issue(workspace, "goodall-aaa", "capture")
+    workspace.factory("tick")
+
+    result = workspace.factory("status")
+
+    assert 'working on goodall-aaa ("The title of goodall-aaa")' in result.stdout
 
 
 @pytest.mark.skipif(not SYSTEM_PYTHON.exists(), reason="needs the Mac's own python3")

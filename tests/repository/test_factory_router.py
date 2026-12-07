@@ -195,8 +195,17 @@ def test_route_changes_nothing_on_an_answer_it_cannot_use(workspace: FactoryWork
     assert "assignee" not in workspace.issue("goodall-aaa")
     assert workspace.labels("goodall-aaa") == ["needs-triage"]
     assert workspace.comment_texts("goodall-factory") == []
-    assert "goodall-aaa" in result.stdout
+    assert 'goodall-aaa ("The title of goodall-aaa")' in result.stdout
     assert "not routed" in result.stdout
+
+
+def test_route_names_each_routed_issue_by_its_title(workspace: FactoryWorkspace) -> None:
+    workspace.add_issue("goodall-aaa")
+    workspace.answer("goodall-aaa", routing_answer("capture"))
+
+    result = workspace.factory("route")
+
+    assert 'goodall-aaa ("The title of goodall-aaa"): assigned to capture' in result.stdout
 
 
 def test_route_reads_an_answer_wrapped_in_a_code_block(workspace: FactoryWorkspace) -> None:
@@ -271,6 +280,7 @@ def test_route_json_has_a_stable_shape(workspace: FactoryWorkspace) -> None:
         "decisions": [
             {
                 "issue_id": "goodall-aaa",
+                "issue_title": "The title of goodall-aaa",
                 "seat": "capture",
                 "label": "ready-for-agent",
                 "label_the_agent_chose": "ready-for-agent",
@@ -280,7 +290,12 @@ def test_route_json_has_a_stable_shape(workspace: FactoryWorkspace) -> None:
             }
         ],
         "not_routed": [
-            {"issue_id": "goodall-bbb", "problem": report["not_routed"][0]["problem"], "left_for_the_owner": False}
+            {
+                "issue_id": "goodall-bbb",
+                "issue_title": "The title of goodall-bbb",
+                "problem": report["not_routed"][0]["problem"],
+                "left_for_the_owner": False,
+            }
         ],
         "warning": "",
     }

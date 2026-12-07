@@ -692,9 +692,11 @@ def status() -> dict[str, object]:
 
         state = FREE
         issue_id = ""
+        issue_title = ""
         tmux_session = ""
         if in_flight is not None:
             issue_id = in_flight.issue_id
+            issue_title = str(show_issue(issue_id).get("title") or "")
             if tmux_session_exists(name):
                 state = WORKING
                 tmux_session = name
@@ -710,6 +712,7 @@ def status() -> dict[str, object]:
                 "seat": seat_key,
                 "state": state,
                 "issue_id": issue_id,
+                "issue_title": issue_title,
                 "tmux_session": tmux_session,
                 "queue_length": len(queue_of(seat_key)),
             }
@@ -730,10 +733,11 @@ def status_in_words(current: dict[str, object]) -> str:
     for one_seat in seats:
         key = one_seat["seat"]
         queue = f"{one_seat['queue_length']} in its queue"
+        issue = f"{one_seat['issue_id']} ({json.dumps(one_seat['issue_title'])})"
         if one_seat["state"] == WORKING:
-            detail = f"working on {one_seat['issue_id']}. Watch with `tmux attach -t {one_seat['tmux_session']}`"
+            detail = f"working on {issue}. Watch with `tmux attach -t {one_seat['tmux_session']}`"
         elif one_seat["state"] == TO_SETTLE:
-            detail = f"its agent session on {one_seat['issue_id']} has ended, and the next pass will settle it"
+            detail = f"its agent session on {issue} has ended, and the next pass will settle it"
         elif one_seat["state"] == HELD:
             detail = "held by an agent session the factory did not start"
         elif one_seat["state"] == SKIPPED:
