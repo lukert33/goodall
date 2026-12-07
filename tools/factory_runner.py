@@ -127,6 +127,7 @@ SEAT_MODELS: dict[str, str] = {}
 
 READY_FOR_AGENT = "ready-for-agent"
 NEEDS_HUMAN_INPUT = "needs-human-input"
+NEEDS_AGENT_TRIAGE = "needs-agent-triage"
 PARKED = "parked"
 # A review request under the merge rule (`tools/factory_review.py`). Its seat opens no pull request.
 REVIEW = "review"
@@ -134,6 +135,13 @@ REVIEW = "review"
 SEND_BACK_COMMENT_START = "[factory] Sent back"
 # Set on an issue that `factory_feedback.py` sent back: the pull request's own branch, to change.
 SEND_BACK_BRANCH_KEY = "factory_send_back_branch"
+# Triage attempts are counted apart from building attempts, so a triage that failed once does not
+# leave the building of the same issue with one attempt fewer (ADR 0037).
+TRIAGE_ATTEMPTS_KEY = "factory_triage_attempts"
+# What the session took an issue for, "triage" or "build", so the next pass knows what to settle.
+TAKEN_FOR_KEY = "factory_taken_for"
+TRIAGE = "triage"
+BUILD = "build"
 
 LOOP_TMUX_SESSION = "goodall-factory"
 COMMAND = "python3 tools/factory.py"
@@ -333,14 +341,27 @@ def in_flight_for(metadata: dict[str, str]) -> InFlight | None:
 
 
 def queue_of(seat_key: str) -> list[dict[str, object]]:
-    """A seat's queue, most urgent first: its ready issues labeled ready-for-agent (ADR 0035)."""
-    output = seat.bd_or_problem(["ready", "--assignee", seat_key, "--label", READY_FOR_AGENT, "--json", "--limit", "0"])
+    """A seat's queue, most urgent first.
+
+    Its ready issues labeled ready-for-agent (ADR 0035), then its ready issues labeled
+    needs-agent-triage, which come below building and reviews whatever their priority (ADR 0037).
+    """
     queue: list[dict[str, object]] = []
-    for issue in json.loads(output):
-        if issue.get("issue_type") == "epic" or PARKED in labels_of(issue):
-            continue
-        queue.append(issue)
+    for label in [READY_FOR_AGENT, NEEDS_AGENT_TRIAGE]:
+        output = seat.bd_or_problem(["ready", "--assignee", seat_key, "--label", label, "--json", "--limit", "0"])
+        for issue in json.loads(output):
+            if issue.get("issue_type") == "epic" or PARKED in labels_of(issue):
+                continue
+            if any(issue.get("id") == queued.get("id") for queued in queue):
+                continue
+            queue.append(issue)
     return queue
+
+
+def is_triage(issue: dict[str, object]) -> bool:
+    """Whether a seat takes this issue to work out whether it is ready, not to build it."""
+    labels = labels_of(issue)
+    return NEEDS_AGENT_TRIAGE in labels and READY_FOR_AGENT not in labels
 
 
 def record(event: str, sentence: str, **details: object) -> None:
@@ -567,6 +588,9 @@ def nothing_changed_since_its_session_took_nothing(metadata: dict[str, str], que
 def settle_issue(seat_key: str, session: str, issue_id: str, session_was_stopped: bool, report: PassReport) -> None:
     """Say whether the session finished one issue it took, and count a failed attempt if it did not."""
     issue = show_issue(issue_id)
+    if metadata_of(issue).get(TAKEN_FOR_KEY) == TRIAGE:
+        settle_triage(seat_key, session, issue, session_was_stopped, report)
+        return
     is_a_review = REVIEW in labels_of(issue)
     # A review is done when its verdict is given, which closes the request. Building is done
     # when a pull request is linked to the issue.
@@ -616,21 +640,76 @@ def settle_issue(seat_key: str, session: str, issue_id: str, session_was_stopped
     report.lines.append(f"{seat_key}: attempt {attempts} at {issue_id} failed ({failure}). It will be tried once more.")
 
 
-def attempts_so_far(issue: dict[str, object]) -> int:
+def settle_triage(
+    seat_key: str, session: str, issue: dict[str, object], session_was_stopped: bool, report: PassReport
+) -> None:
+    """Say whether the session triaged an issue it took for triage (ADR 0037).
+
+    A triage is done when the issue no longer carries needs-agent-triage: `triaged` relabeled it, or
+    closed it after splitting it. One that ends with the label unchanged is a failed attempt, and
+    two park the issue. The attempts are counted apart from those at building.
+    """
+    issue_id = str(issue.get("id"))
+    attempts = attempts_so_far(issue, TRIAGE_ATTEMPTS_KEY)
+    if issue.get("status") == "closed" or NEEDS_AGENT_TRIAGE not in labels_of(issue):
+        report.lines.append(f"{seat_key}: finished {issue_id}. Its triage is logged.")
+        record(
+            "issue_settled",
+            f"{issue_id}: the {seat_key} seat's triage attempt {attempts} succeeded.",
+            seat=seat_key,
+            session=session,
+            issue_id=issue_id,
+            attempt=attempts,
+            outcome="succeeded",
+        )
+        return
+
+    failure = "its agent session was stopped after six hours" if session_was_stopped else "it ended without triaging it"
+    record(
+        "issue_settled",
+        f"{issue_id}: the {seat_key} seat's triage attempt {attempts} failed: {failure}.",
+        seat=seat_key,
+        session=session,
+        issue_id=issue_id,
+        attempt=attempts,
+        outcome="failed",
+        reason=failure,
+    )
+    if attempts >= ATTEMPTS_BEFORE_AN_ISSUE_IS_PARKED:
+        park(seat_key, issue_id, failure, label_to_remove=NEEDS_AGENT_TRIAGE, attempts_key=TRIAGE_ATTEMPTS_KEY)
+        report.lines.append(
+            f"{seat_key}: triage attempt {attempts} at {issue_id} failed ({failure}). The issue is parked "
+            f"for the owner: it is labeled {PARKED} and {NEEDS_HUMAN_INPUT}, and a comment on it says why."
+        )
+        return
+    if issue.get("status") == "in_progress":
+        seat.bd_or_problem(["update", issue_id, "--status", "open"])
+    report.lines.append(
+        f"{seat_key}: triage attempt {attempts} at {issue_id} failed ({failure}). It will be tried once more."
+    )
+
+
+def attempts_so_far(issue: dict[str, object], key: str = "factory_attempts") -> int:
     try:
-        return int(metadata_of(issue).get("factory_attempts", "0"))
+        return int(metadata_of(issue).get(key, "0"))
     except ValueError:
         return 0
 
 
-def park(seat_key: str, issue_id: str, last_failure: str) -> None:
+def park(
+    seat_key: str,
+    issue_id: str,
+    last_failure: str,
+    label_to_remove: str = READY_FOR_AGENT,
+    attempts_key: str = "factory_attempts",
+) -> None:
     """Take an issue out of its seat's queue and leave it for the owner (ADR 0035)."""
     seat.bd_or_problem(
         [
             "update",
             issue_id,
             "--remove-label",
-            READY_FOR_AGENT,
+            label_to_remove,
             "--add-label",
             NEEDS_HUMAN_INPUT,
             "--add-label",
@@ -642,7 +721,7 @@ def park(seat_key: str, issue_id: str, last_failure: str) -> None:
         f"The factory parked this issue: two agent sessions in the {seat_key} seat tried it and neither "
         f"finished. The last time, {last_failure}. It stays assigned to {seat_key} and is in no queue.\n\n"
         f"To put it back in the queue once you have looked: `bd update {issue_id} --remove-label {PARKED} "
-        f"--remove-label {NEEDS_HUMAN_INPUT} --add-label {READY_FOR_AGENT} --unset-metadata factory_attempts`.\n",
+        f"--remove-label {NEEDS_HUMAN_INPUT} --add-label {label_to_remove} --unset-metadata {attempts_key}`.\n",
     )
     record(
         "issue_parked",
@@ -690,9 +769,11 @@ def session_task(seat_key: str, session: str) -> str:
         "way the owner and the factory can reach you. Run the factory's commands from the folder this "
         "session started in: an issue's worktree may be cut from a branch that does not have them yet.\n"
         f"2. Take an issue: `{take_command}`. That makes the issue yours, makes a worktree and a branch for "
-        "it, and prints the steps for that kind of issue. Take from the top of the queue unless you have a "
-        "reason to do otherwise, and give the reason in your handoff note. A review request and an issue "
-        "sent back with feedback are at the top because another seat or the owner is waiting on them.\n"
+        "it (none for a triage), and prints the steps for that kind of issue. Take from the top of the queue "
+        "unless you have a reason to do otherwise, and give the reason in your handoff note. A review request "
+        "and an issue "
+        "sent back with feedback are at the top because another seat or the owner is waiting on them; "
+        "an issue marked triage is at the bottom, and you work it out with subagents before anyone builds it.\n"
         "3. Decide whether to do the issue yourself or give it to a subagent. Do it yourself when it needs "
         "what you know as this seat or what you learned earlier in this session, or when it is small. Give "
         "it to a subagent when it stands by itself and doing it would fill your context with detail you "
@@ -744,6 +825,8 @@ def kind_of(issue: dict[str, object]) -> str:
     """What kind of work a queued issue is, in a few words, or "" when it is ordinary building."""
     if REVIEW in labels_of(issue):
         return " (a review request)"
+    if is_triage(issue):
+        return " (triage: work out whether it is ready)"
     if metadata_of(issue).get(SEND_BACK_BRANCH_KEY):
         return " (sent back with feedback on its pull request)"
     return ""
@@ -791,11 +874,14 @@ def take(seat_key: str, session: str, issue_id: str) -> str:
     if issue_id not in queued_ids:
         raise RunnerProblem(
             f"{issue_id} was not taken: it is not in the {seat_key} seat's queue. A seat's queue is its ready "
-            f"issues that are assigned to it and labeled {READY_FOR_AGENT}; an issue you filed yourself waits "
+            f"issues that are assigned to it and labeled {READY_FOR_AGENT} or {NEEDS_AGENT_TRIAGE}; "
+            f"an issue you filed yourself waits "
             f"for the router. See the queue with `{next_command(seat_key, session)}`."
         )
 
     issue = show_issue(issue_id)
+    if is_triage(issue):
+        return take_for_triage(seat_key, session, issue, in_flight)
     attempt = attempts_so_far(issue) + 1
     branch_to_change = metadata_of(issue).get(SEND_BACK_BRANCH_KEY, "")
     try:
@@ -805,7 +891,7 @@ def take(seat_key: str, session: str, issue_id: str) -> str:
             f"{issue_id} was not taken: {problem}. Take another issue, or hand off and say so in your note."
         ) from problem
 
-    stamps = ["--set-metadata", f"factory_attempts={attempt}"]
+    stamps = ["--set-metadata", f"factory_attempts={attempt}", "--set-metadata", f"{TAKEN_FOR_KEY}={BUILD}"]
     if "factory_feedback_seen_at" not in metadata_of(issue):
         # Feedback on the pull request this session opens is looked for from now on (`factory_feedback.py`).
         stamps += ["--set-metadata", f"factory_feedback_seen_at={seat.now_in_utc()}"]
@@ -822,6 +908,79 @@ def take(seat_key: str, session: str, issue_id: str) -> str:
         branch=branch,
     )
     return steps_for(seat_key, issue, session, worktree, branch, attempt, branch_to_change)
+
+
+def take_for_triage(seat_key: str, session: str, issue: dict[str, object], in_flight: InFlight) -> str:
+    """Make a needs-agent-triage issue the session's own. No worktree or branch: building comes later."""
+    issue_id = str(issue.get("id"))
+    attempt = attempts_so_far(issue, TRIAGE_ATTEMPTS_KEY) + 1
+    seat.bd_or_problem(
+        [
+            "update",
+            issue_id,
+            "--assignee",
+            seat_key,
+            "--status",
+            "in_progress",
+            "--set-metadata",
+            f"{TRIAGE_ATTEMPTS_KEY}={attempt}",
+            "--set-metadata",
+            f"{TAKEN_FOR_KEY}={TRIAGE}",
+        ]
+    )
+    set_seat_metadata(seat_key, {"factory_taken": ",".join([*in_flight.taken, issue_id])})
+    record(
+        "issue_taken",
+        f"The {seat_key} seat's agent session took {issue_id} for triage, attempt {attempt}.",
+        seat=seat_key,
+        session=session,
+        issue_id=issue_id,
+        attempt=attempt,
+        taken_for=TRIAGE,
+    )
+    return triage_steps(seat_key, issue, session, attempt)
+
+
+def triage_steps(seat_key: str, issue: dict[str, object], session: str, attempt: int) -> str:
+    """What a session is told about an issue it has taken for triage (ADR 0037)."""
+    issue_id = str(issue.get("id"))
+    parts = [f"{issue_id} is yours, for triage: {issue.get('title')}"]
+    parts.append(
+        "It is not ready for an agent to build yet, or the router doubted it. You have no worktree or branch "
+        "for it: you make one by taking the issue again once you have triaged it to ready-for-agent."
+    )
+    if attempt > 1:
+        parts.append(
+            "An earlier agent session took this issue for triage and left its label unchanged. Read the "
+            "issue's comments before you start."
+        )
+    parts.append(
+        f"1. Read it in full with `bd show {issue_id}` and `bd comments {issue_id}`.\n"
+        "2. Convene subagents, each with a different job. A subagent holds no seat (ADR 0032), and its work "
+        "counts as yours:\n"
+        "   - one reads the code the issue touches;\n"
+        "   - one reads the ADRs, your charter and the glossary that bear on it;\n"
+        "   - one is charged to find the reason it is not ready, as a reviewer is charged to find the "
+        "reason to say no.\n"
+        "3. Decide what comes out, one of: `ready-for-agent`, with a fuller description and what done looks "
+        "like; `needs-human-input`, with exactly what is to be decided, the options, and the one you would "
+        "choose; `needs-human-hands`, with the steps for the owner to run; or `split`, into smaller issues "
+        "you file with `bd create`, each labeled, which wait for the router like any issue you file.\n"
+        "4. Write a JSON file with `outcome`, `confidence` (0 to 1: how sure you are of the outcome), "
+        "`reasoning`, `description_addition` (what you add to the description; you leave what the filer "
+        "wrote), `model` if it is not your seat's usual one, and for `split` the ids in `children`. Then "
+        f"run `{COMMAND} triaged {issue_id} --seat {seat_key} --file <file>`. That changes the label, adds to "
+        "the description, and logs your decision for the owner to mark, as the router's are.\n"
+        "5. You may build an issue you triaged to ready-for-agent: it is back in your queue, and you take "
+        "it like any other. When you are done, ask what is next: "
+        f"`{next_command(seat_key, session)}`."
+    )
+    parts.append(
+        f"If you cannot finish, say why in a comment on the issue (`bd comments add {issue_id} -f <file>`) "
+        "and go on to step 5. A triage that ends with the label unchanged is a failed attempt, and two "
+        "park the issue for the owner."
+    )
+    return "\n\n".join(parts) + "\n"
 
 
 def steps_for(

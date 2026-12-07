@@ -162,7 +162,6 @@ def test_tick_starts_one_session_for_each_seat_with_work(workspace: FactoryWorks
 @pytest.mark.parametrize(
     "fields",
     [
-        {"labels": ["needs-agent-triage"]},
         {"labels": ["ready-for-agent", "parked"]},
         {"labels": ["ready-for-agent"], "issue_type": "epic"},
         {"labels": ["ready-for-agent"], "status": "blocked"},
