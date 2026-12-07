@@ -300,6 +300,30 @@ already running. If it does not find it, it starts no program at all, so
 `goodall start` is no slower on a Mac without the helper. A helper that
 cannot be started is a warning; the work block has started regardless.
 
+## The application icon
+
+macOS shows an application's icon beside its notifications, in the question
+it asks about them, and in System Settings. Without one it draws a blank
+grid, which is what the owner saw at a first sign-in on 2026-12-05. So
+goodall.app carries an icon: the binoculars from the masthead of goodall's
+own pages, in the same forest and khaki.
+
+- `menu-bar-icon/application-icon.svg` is the drawing.
+- `menu-bar-icon/application-icon.png` is that drawing at 1024 by 1024, and
+  is committed, because a Mac has no tool of its own that draws an SVG.
+  After changing the drawing, open it in a browser at that size, save the
+  picture with a clear background, and commit both.
+- `build.sh` makes every smaller size from the picture with `sips` and packs
+  them with `iconutil` into `Contents/Resources/goodall.icns`, which the
+  Info.plist names.
+
+This is not the icon in the menu bar. The helper draws that one itself, so
+it can change color while goodall records.
+
+macOS keeps the icons it has shown. After installing a goodall.app with a
+new icon over an old one, the old picture, or the blank grid, can stay
+beside notifications until the next sign-in. Not yet seen on a real Mac.
+
 ## Build it and try it by hand
 
 Building needs Apple's Command Line Tools (`xcode-select --install`), not

@@ -8,6 +8,9 @@
   application from every other; notification permission is remembered under
   it, so changing it later makes macOS ask again. LSUIElement means no Dock
   icon and no application menu: the helper lives in the menu bar only.
+  CFBundleIconFile names the application icon, Contents/Resources/goodall.icns,
+  which macOS shows beside goodall's notifications and in System Settings;
+  build.sh makes it from application-icon.png.
   build.sh fills in the two version values from pyproject.toml.
 -->
 <plist version="1.0">
@@ -20,6 +23,8 @@
     <string>goodall</string>
     <key>CFBundleExecutable</key>
     <string>goodall-menu-bar-icon</string>
+    <key>CFBundleIconFile</key>
+    <string>goodall</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
