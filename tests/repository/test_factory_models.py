@@ -1,0 +1,74 @@
+"""Tests for the model each seat's agent session runs on (goodall-vih).
+
+The runner starts a seat's session with `--model`: the alias in
+`SEAT_MODEL_DEFAULT` unless the seat is in `SEAT_MODELS`. The session is also
+told about its partner, a Fable subagent (`.claude/agents/partner.md`) that
+it starts once and keeps talking to with SendMessage. Checked by hand against
+Claude Code 2.1.326 on 2026-12-07: `--model opus` is accepted with
+`--permission-mode auto`, a print-mode session can start the partner on a
+stronger model than its own, and can continue it with SendMessage.
+"""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import pytest
+from factory_workspace import FactoryWorkspace
+
+TOOLS = Path(__file__).resolve().parents[2] / "tools"
+sys.path.insert(0, str(TOOLS))
+
+import factory_runner  # noqa: E402
+
+
+@pytest.fixture
+def workspace(tmp_path: Path) -> FactoryWorkspace:
+    workspace = FactoryWorkspace(tmp_path)
+    workspace.install_tmux()
+    workspace.make_repository()
+    workspace.add_issue("goodall-aaa", assignee="capture", labels=["ready-for-agent"])
+    return workspace
+
+
+def test_a_session_is_started_on_the_default_model(workspace: FactoryWorkspace) -> None:
+    result = workspace.factory("tick")
+
+    assert result.returncode == 0, result.stderr
+    shell_command = workspace.tmux_sessions()["goodall-capture"]["shell_command"]
+    assert f"--model {factory_runner.SEAT_MODEL_DEFAULT} " in shell_command
+    assert factory_runner.SEAT_MODEL_DEFAULT == "opus"
+
+
+def test_a_seat_in_the_table_gets_its_own_model(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(factory_runner, "SEAT_MODELS", {"capture": "sonnet"})
+
+    assert factory_runner.model_for("capture") == "sonnet"
+    assert factory_runner.model_for("analysis") == factory_runner.SEAT_MODEL_DEFAULT
+
+
+def test_the_table_starts_empty() -> None:
+    assert factory_runner.SEAT_MODELS == {}
+
+
+def test_the_task_names_the_partner_and_how_to_keep_it() -> None:
+    task = factory_runner.session_task("capture", "abc")
+
+    assert "partner" in task
+    assert "SendMessage" in task
+    assert "same one" in task
+
+
+def test_the_partner_agent_runs_on_fable() -> None:
+    definition = (TOOLS.parent / ".claude" / "agents" / "partner.md").read_text()
+
+    assert "name: partner" in definition
+    assert "model: fable" in definition
+
+
+def test_the_session_started_event_records_the_model(workspace: FactoryWorkspace) -> None:
+    workspace.factory("tick")
+
+    started = [entry for entry in workspace.log_entries() if entry.get("event") == "session_started"]
+    assert [entry["model"] for entry in started] == ["opus"]
