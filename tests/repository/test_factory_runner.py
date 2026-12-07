@@ -162,7 +162,7 @@ def test_tick_starts_one_session_for_each_seat_with_work(workspace: FactoryWorks
 @pytest.mark.parametrize(
     "fields",
     [
-        {"labels": ["needs-triage"]},
+        {"labels": ["needs-agent-triage"]},
         {"labels": ["ready-for-agent", "parked"]},
         {"labels": ["ready-for-agent"], "issue_type": "epic"},
         {"labels": ["ready-for-agent"], "status": "blocked"},
@@ -626,7 +626,7 @@ def test_two_failed_attempts_park_the_issue_for_the_owner(workspace: FactoryWork
 
     result = workspace.factory("tick")
 
-    assert sorted(workspace.labels("goodall-aaa")) == ["parked", "ready-for-human"]
+    assert sorted(workspace.labels("goodall-aaa")) == ["needs-human-input", "parked"]
     assert workspace.issue("goodall-aaa")["assignee"] == "capture"
     assert workspace.tmux_sessions() == {}
     (comment,) = workspace.comment_texts("goodall-aaa")

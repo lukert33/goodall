@@ -634,6 +634,7 @@ def record_verdict(pull_request: PullRequest, issue_id: str, verdict: Verdict) -
         assumptions.append({"assumption": assumption.assumption, "confidence": assumption.confidence})
     answer = "yes" if verdict.says_yes else "no"
     entry: dict[str, object] = {
+        "version": factory_log.MODEL_ENTRY_VERSION,
         "kind": "verdict",
         "pull_request": pull_request.url,
         "issue_id": issue_id,

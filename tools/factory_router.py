@@ -20,8 +20,8 @@ Design decisions a reader would otherwise have to reverse-engineer:
   is checked against a short list before anything is changed.
 - The router assigns a seat to every issue it routes, and labels an issue
   `ready-for-agent` only when the agent judges it fully specified. An issue
-  the agent is unsure of keeps `needs-triage`: it has a seat and waits for
-  the owner, in no seat's queue. "Unsure" includes a `ready-for-agent`
+  the agent is unsure of keeps `needs-agent-triage`: it has a seat and waits for
+  that seat's session to work it out (goodall-6sx), in no seat's queue until then. "Unsure" includes a `ready-for-agent`
   given with a confidence under 0.8: a real dry run on 2026-12-04 showed
   the agent calling an issue ready at 0.6 while naming what it left open.
 - The router never applies `wontfix`, which closes an issue, and it leaves
@@ -47,18 +47,27 @@ import factory_log
 import seat
 
 READY_FOR_AGENT = "ready-for-agent"
-NEEDS_TRIAGE = "needs-triage"
+NEEDS_AGENT_TRIAGE = "needs-agent-triage"
 
-# The labels the router may choose between, with what each one claims.
+# The labels the router may choose between, with what each one claims. It may not apply
+# `needs-human-input` (only a seat writes the question and the options that label needs),
+# `needs-human-factory-judgment` or `wontfix` (ADR 0035; docs/agents/triage-labels.md).
 LABELS_THE_ROUTER_MAY_APPLY = {
     READY_FOR_AGENT: "fully specified: an agent could build it from the issue alone, with no decision left to a person",
-    "ready-for-human": "needs a person to do it, to decide something, or to try it by hand",
-    "needs-info": "cannot be built until whoever filed it says more",
-    NEEDS_TRIAGE: "you cannot tell which of the others applies",
+    "needs-human-hands": "a person must do it by hand, because an agent cannot do it with the right fidelity",
+    NEEDS_AGENT_TRIAGE: "you cannot tell which of the others applies, or it needs elaborating first, or it waits on a "
+    "decision that a seat should prepare",
 }
 
-# A label that says a person has already triaged the issue. The router keeps it.
-LABELS_A_PERSON_GAVE = [READY_FOR_AGENT, "ready-for-human", "needs-info", "wontfix", "human-only", "parked"]
+# A label that says a person has already triaged the issue, or that the factory parked it. The router keeps it.
+LABELS_A_PERSON_GAVE = [
+    READY_FOR_AGENT,
+    "needs-human-hands",
+    "needs-human-input",
+    "needs-human-factory-judgment",
+    "wontfix",
+    "parked",
+]
 
 # Below this confidence the router does not put an issue in a seat's queue.
 CONFIDENCE_NEEDED_FOR_READY_FOR_AGENT = 0.8
@@ -198,7 +207,7 @@ def decision_from_answer(issue: dict[str, object], answer: str) -> tuple[Routing
 
     label_the_router_gives = str(label)
     if label == READY_FOR_AGENT and confidence < CONFIDENCE_NEEDED_FOR_READY_FOR_AGENT:
-        label_the_router_gives = NEEDS_TRIAGE
+        label_the_router_gives = NEEDS_AGENT_TRIAGE
 
     decision = RoutingDecision(
         issue_id=str(issue.get("id")),
@@ -224,13 +233,14 @@ def apply_decision(issue: dict[str, object], decision: RoutingDecision) -> None:
     arguments = ["update", decision.issue_id, "--assignee", decision.seat]
     if decision.label_applied:
         arguments += ["--add-label", decision.label]
-        if decision.label != NEEDS_TRIAGE and NEEDS_TRIAGE in labels_of(issue):
-            arguments += ["--remove-label", NEEDS_TRIAGE]
+        if decision.label != NEEDS_AGENT_TRIAGE and NEEDS_AGENT_TRIAGE in labels_of(issue):
+            arguments += ["--remove-label", NEEDS_AGENT_TRIAGE]
     seat.bd_or_problem(arguments)
 
 
 def log_decision(decision: RoutingDecision, model: str) -> None:
     entry: dict[str, object] = {
+        "version": factory_log.MODEL_ENTRY_VERSION,
         "kind": "triage",
         "issue_id": decision.issue_id,
         "seat": decision.seat,

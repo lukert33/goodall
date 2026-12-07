@@ -40,9 +40,10 @@ import seat
 
 LOG_ISSUE_ID = "goodall-factory"
 ENTRY_PREFIX = "[factory] "
-# Version 2 added `model` to routing ("triage") and verdict entries: the model that made the decision, or ""
+ENTRY_VERSION = 1  # an entry kind whose shape changed names its own newer version
+# Version 2 of routing ("triage") and verdict entries added `model`: the model that made the decision, or ""
 # when it is not known. Version 1 entries are never rewritten; `upgrade_entry` reads them as version 2.
-ENTRY_VERSION = 2
+MODEL_ENTRY_VERSION = 2
 KINDS_THAT_NAME_A_MODEL = ["triage", "verdict"]
 
 
@@ -82,7 +83,7 @@ def add_entry(entry: dict[str, object], sentence: str) -> None:
     """Write one decision to the log. `sentence` says it in words, for a person."""
     make_sure_the_log_exists()
     versioned_entry: dict[str, object] = {"version": ENTRY_VERSION}
-    versioned_entry.update(entry)
+    versioned_entry.update(entry)  # an entry that carries its own `version` keeps it
     text = ENTRY_PREFIX + json.dumps(versioned_entry) + "\n" + sentence + "\n"
     # The comment is added from a file, so no quoting can change the text.
     with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False) as comment_file:
@@ -129,8 +130,7 @@ def read_entries() -> list[dict[str, object]]:
 def upgrade_entry(entry: dict[str, object]) -> dict[str, object]:
     """An entry in the current shape. An older one is upgraded in memory only (ADR 0028)."""
     upgraded = dict(entry)
-    if upgraded.get("version") == 1:
-        if upgraded.get("kind") in KINDS_THAT_NAME_A_MODEL:
-            upgraded["model"] = ""
-        upgraded["version"] = 2
+    if upgraded.get("version") == 1 and upgraded.get("kind") in KINDS_THAT_NAME_A_MODEL:
+        upgraded["model"] = ""
+        upgraded["version"] = MODEL_ENTRY_VERSION
     return upgraded

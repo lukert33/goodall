@@ -119,9 +119,14 @@ SECONDS_BETWEEN_PASSES = 60
 FAILED_PASSES_BEFORE_A_RUN_ENDS = 5
 # How an unattended agent session's permission prompts are answered. Changing this waits for the owner.
 PERMISSION_MODE = "auto"
+# The model each seat's agent session runs on, as a Claude Code alias so it follows the newest model of
+# that kind. A seat in SEAT_MODELS gets its own; every other seat gets the default. Changing either waits
+# for the owner. A session the owner opens by hand is not affected: it runs on the model the owner picked.
+SEAT_MODEL_DEFAULT = "opus"
+SEAT_MODELS: dict[str, str] = {}
 
 READY_FOR_AGENT = "ready-for-agent"
-READY_FOR_HUMAN = "ready-for-human"
+NEEDS_HUMAN_INPUT = "needs-human-input"
 PARKED = "parked"
 # A review request under the merge rule (`tools/factory_review.py`). Its seat opens no pull request.
 REVIEW = "review"
@@ -655,7 +660,7 @@ def settle_issue(seat_key: str, session: str, issue_id: str, session_was_stopped
         park(seat_key, issue_id, failure)
         report.lines.append(
             f"{seat_key}: attempt {attempts} at {issue_id} failed ({failure}). The issue is parked "
-            f"for the owner: it is labeled {PARKED} and {READY_FOR_HUMAN}, and a comment on it says why."
+            f"for the owner: it is labeled {PARKED} and {NEEDS_HUMAN_INPUT}, and a comment on it says why."
         )
         return
     if issue.get("status") == "in_progress":
@@ -680,7 +685,7 @@ def park(seat_key: str, issue_id: str, last_failure: str) -> None:
             "--remove-label",
             READY_FOR_AGENT,
             "--add-label",
-            READY_FOR_HUMAN,
+            NEEDS_HUMAN_INPUT,
             "--add-label",
             PARKED,
         ]
@@ -690,7 +695,7 @@ def park(seat_key: str, issue_id: str, last_failure: str) -> None:
         f"The factory parked this issue: two agent sessions in the {seat_key} seat tried it and neither "
         f"finished. The last time, {last_failure}. It stays assigned to {seat_key} and is in no queue.\n\n"
         f"To put it back in the queue once you have looked: `bd update {issue_id} --remove-label {PARKED} "
-        f"--remove-label {READY_FOR_HUMAN} --add-label {READY_FOR_AGENT} --unset-metadata factory_attempts`.\n",
+        f"--remove-label {NEEDS_HUMAN_INPUT} --add-label {READY_FOR_AGENT} --unset-metadata factory_attempts`.\n",
     )
     record(
         "issue_parked",
@@ -716,6 +721,11 @@ def handing_off(seat_key: str, session: str) -> str:
         "carry forward whatever in the note you were given still holds. Then run "
         f"`python3 tools/seat.py handoff {seat_key} --session {session} --note-file <file>`, and stop."
     )
+
+
+def model_for(seat_key: str) -> str:
+    """The model a seat's agent session runs on: its own in `SEAT_MODELS`, else the default."""
+    return SEAT_MODELS.get(seat_key, SEAT_MODEL_DEFAULT)
 
 
 def session_task(seat_key: str, session: str) -> str:
@@ -751,6 +761,16 @@ def session_task(seat_key: str, session: str) -> str:
         "session to hand off at three hours, asks once more at six, and stops a session that does not "
         "answer that.\n"
         f"5. To hand off: {handing_off(seat_key, session)}"
+    )
+    parts.append(
+        "You have a partner: a subagent of type `partner`, which runs on the fable model "
+        "(`.claude/agents/partner.md`). Start it once, with the Agent tool, the first time you want a "
+        "second mind: to think a design through, to check your work, or to review. After that, talk to "
+        "the same one with SendMessage, using the name or id the Agent tool gave you, rather than "
+        "starting a fresh one for each question, so it keeps what it has learned about this seat's work. "
+        "Whether to use it, and when, is your judgment. It holds no seat and its work counts as yours "
+        "(ADR 0032): the rules for a subagent above apply to it, and it is told nothing you have not "
+        "told it. If SendMessage cannot reach it, start another."
     )
     parts.append(
         "Take work only with `take`, and only from your queue. Something you notice on the way that is not "
@@ -1029,7 +1049,8 @@ def start_session(seat_key: str, queue: list[dict[str, object]], report: PassRep
     task_file.write_text(session_task(seat_key, session))
 
     shell_command = (
-        f"env GOODALL_SEAT={seat_key} claude -p --session-id {session} --permission-mode {PERMISSION_MODE} "
+        f"env GOODALL_SEAT={seat_key} claude -p --model {model_for(seat_key)} "
+        f"--session-id {session} --permission-mode {PERMISSION_MODE} "
         f"--add-dir {shlex.quote(str(worktrees_folder()))} "
         f"--output-format stream-json --verbose < {shlex.quote(str(task_file))} 2>&1 "
         f"| tee {shlex.quote(str(output_file))}"
@@ -1055,9 +1076,11 @@ def start_session(seat_key: str, queue: list[dict[str, object]], report: PassRep
     report.changed_beads = True
     record(
         "session_started",
-        f"An agent session started for the {seat_key} seat, with {len(queue)} issue(s) in its queue.",
+        f"An agent session started for the {seat_key} seat on the {model_for(seat_key)} model, "
+        f"with {len(queue)} issue(s) in its queue.",
         seat=seat_key,
         session=session,
+        model=model_for(seat_key),
         worktree=str(worktree),
         queue_size=len(queue),
     )

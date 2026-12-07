@@ -17,10 +17,13 @@ asks through the `/factory` skill (`.claude/skills/factory/SKILL.md`):
     python3 tools/factory.py looked <seat>
     python3 tools/factory.py ask-handoff <seat>
     python3 tools/factory.py route [--dry-run] [--limit N] [--json]
+    python3 tools/factory.py view [--port N]
     python3 tools/factory.py tick
     python3 tools/factory.py review <pull request> [--dry-run]
     python3 tools/factory.py verdict <pull request> [--seat <key>] --file <file>
-    python3 tools/factory.py calibrate [--agree N ...] [--disagree N ...] [--json]
+    python3 tools/factory.py calibrate [--agree N ...] [--json] [--all]
+        [--disagree N ... [--seat KEY] [--label LABEL] [--reason TEXT]]
+        [--charter N ... [--seat KEY] [--charter-issue ID]]
 
 And a seat's agent session that the factory started (ADR 0036):
 
@@ -45,7 +48,7 @@ Design decisions a reader would otherwise have to reverse-engineer:
 
 - This file only reads the command line and prints. Each part of the
   factory is a module beside it (`factory_router.py`, `factory_runner.py`,
-  `factory_review.py`, `factory_calibration.py`, `factory_log.py`,
+  `factory_review.py`, `factory_calibration.py`, `factory_history.py`, `factory_log.py`,
   `factory_agent.py`), found because Python puts a script's own folder
   first on its search path.
 - The loop ends itself when a stop is asked for, and after five passes in
@@ -72,9 +75,11 @@ from pathlib import Path
 
 import factory_calibration
 import factory_feedback
+import factory_history
 import factory_review
 import factory_router
 import factory_runner
+import factory_watch
 import seat
 
 EXIT_ERROR = 1
@@ -96,6 +101,12 @@ def parse_arguments(arguments: list[str]) -> argparse.Namespace:
 
     status_parser = subcommands.add_parser("status", help="Say what each seat is doing.")
     status_parser.add_argument("--json", action="store_true", help="Print the status as JSON.")
+
+    watch_parser = subcommands.add_parser(
+        "watch", help="Show seats, queues, failures and what waits on you, redrawn every few seconds."
+    )
+    watch_parser.add_argument("--redraws", type=int, default=0, help="Draw this many times and stop. 0 goes on.")
+    watch_parser.add_argument("--seconds-between-redraws", type=int, default=factory_watch.SECONDS_BETWEEN_REDRAWS)
 
     looked_parser = subcommands.add_parser("looked", help="Say you have looked at a seat the factory is skipping.")
     looked_parser.add_argument("seat")
@@ -131,7 +142,33 @@ def parse_arguments(arguments: list[str]) -> argparse.Namespace:
     calibrate_parser = subcommands.add_parser("calibrate", help="See the decisions to mark, and mark them.")
     calibrate_parser.add_argument("--agree", nargs="*", default=[], help="The numbers of decisions you agree with.")
     calibrate_parser.add_argument("--disagree", nargs="*", default=[], help="The numbers you disagree with.")
+    calibrate_parser.add_argument(
+        "--charter",
+        nargs="*",
+        default=[],
+        help="The numbers of routing decisions where the router followed the charters as written, "
+        "and the charter is what you would change.",
+    )
+    calibrate_parser.add_argument("--seat", default="", help="With --disagree or --charter: the seat it should go to.")
+    calibrate_parser.add_argument(
+        "--label", default="", help="With --disagree: the triage label it should have had, even one that is gone."
+    )
+    calibrate_parser.add_argument(
+        "--reason",
+        default="",
+        help="Why, in a sentence. It is your words about an issue, and the calibration log is public: "
+        "keep out anything private.",
+    )
+    calibrate_parser.add_argument(
+        "--charter-issue", default="", help="With --charter: the Beads issue where the charter question is filed."
+    )
+    calibrate_parser.add_argument(
+        "--all", action="store_true", help="List every decision not yet marked, least sure first."
+    )
     calibrate_parser.add_argument("--json", action="store_true", help="Print the report as JSON.")
+
+    view_parser = subcommands.add_parser("view", help="Serve the factory's history page on this Mac until stopped.")
+    view_parser.add_argument("--port", type=int, default=0, help="The port on 127.0.0.1. Default: any free one.")
 
     subcommands.add_parser("tick", help="Make one whole pass by hand: route, settle and start.")
 
@@ -350,13 +387,30 @@ def run_verdict(parsed: argparse.Namespace, seat_key: str) -> int:
 
 
 def run_calibrate(parsed: argparse.Namespace) -> int:
-    if parsed.agree or parsed.disagree:
-        print(factory_calibration.mark(parsed.agree, parsed.disagree))
+    if parsed.agree or parsed.disagree or parsed.charter:
+        if parsed.agree and (parsed.seat or parsed.label or parsed.reason or parsed.charter_issue):
+            print(
+                "An agreement says both were right, so it takes no --seat, --label, --reason or --charter-issue.\n"
+                "Mark what was wrong with --disagree or --charter, in a separate command.",
+                file=sys.stderr,
+            )
+            return EXIT_USAGE_ERROR
+        print(
+            factory_calibration.mark(
+                parsed.agree,
+                parsed.disagree,
+                parsed.charter,
+                right_seat=parsed.seat,
+                right_label=parsed.label,
+                reason=parsed.reason,
+                charter_issue=parsed.charter_issue,
+            )
+        )
         warning = push_beads()
         if warning:
             print(warning, file=sys.stderr)
         return 0
-    current = factory_calibration.report()
+    current = factory_calibration.report(parsed.all)
     if parsed.json:
         print(json.dumps(current))
     else:
@@ -381,6 +435,8 @@ def main(arguments: list[str]) -> int:
             print(factory_runner.stop())
         elif parsed.subcommand == "status":
             return run_status(parsed)
+        elif parsed.subcommand == "watch":
+            return factory_watch.watch(parsed.redraws, parsed.seconds_between_redraws)
         elif parsed.subcommand == "looked":
             return run_looked(seat_key)
         elif parsed.subcommand == "ask-handoff":
@@ -395,6 +451,8 @@ def main(arguments: list[str]) -> int:
             return run_verdict(parsed, seat_key)
         elif parsed.subcommand == "calibrate":
             return run_calibrate(parsed)
+        elif parsed.subcommand == "view":
+            print(factory_history.serve(parsed.port))
         elif parsed.subcommand == "tick":
             return run_tick()
         elif parsed.subcommand == "run":

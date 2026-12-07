@@ -193,7 +193,7 @@ def test_an_issue_that_keeps_coming_back_is_parked(workspace: FactoryWorkspace) 
     result = workspace.factory("tick")
 
     assert not session_started(workspace)
-    assert sorted(workspace.labels("goodall-aaa")) == ["parked", "ready-for-human"]
+    assert sorted(workspace.labels("goodall-aaa")) == ["needs-human-input", "parked"]
     assert workspace.issue("goodall-aaa")["status"] == "in_progress"
     assert "parked" in result.stdout
 
