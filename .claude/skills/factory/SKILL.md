@@ -134,11 +134,22 @@ shows the decisions the factory was least sure of, five from every twenty,
 and how the shadow period stands: for each reviewed pull request, what the
 seats would have done beside what the owner did. Show the owner each
 decision in full and ask for agree or disagree on each. Never mark one
-yourself. Then record the owner's answers:
+yourself. The owner may mark any decision, not only those five
+(`calibrate --all` lists every unmarked one, least sure first). Then record
+the owner's answers:
 
 ```bash
-python3 tools/factory.py calibrate --agree <numbers> --disagree <numbers>
+python3 tools/factory.py calibrate --agree <numbers>
+python3 tools/factory.py calibrate --disagree <number> [--seat <right seat>] [--label <right label>] [--reason "..."]
+python3 tools/factory.py calibrate --charter <number> [--seat <seat the owner would choose>] [--charter-issue <issue id>]
 ```
+
+A disagreement names what was right, the seat and the label judged apart:
+leave out the one that was right. `--charter` is for a decision where the
+router followed the charters as written and the charter is what the owner
+would change. A later mark on a decision replaces the earlier one (the log
+keeps both). The reason is the owner's words about an issue in a public
+log: keep out anything private. A mark moves no issue.
 
 ## What this skill does not do
 

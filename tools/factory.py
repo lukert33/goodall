@@ -20,7 +20,9 @@ asks through the `/factory` skill (`.claude/skills/factory/SKILL.md`):
     python3 tools/factory.py tick
     python3 tools/factory.py review <pull request> [--dry-run]
     python3 tools/factory.py verdict <pull request> [--seat <key>] --file <file>
-    python3 tools/factory.py calibrate [--agree N ...] [--disagree N ...] [--json]
+    python3 tools/factory.py calibrate [--agree N ...] [--json] [--all]
+        [--disagree N ... [--seat KEY] [--label LABEL] [--reason TEXT]]
+        [--charter N ... [--seat KEY] [--charter-issue ID]]
 
 And a seat's agent session that the factory started (ADR 0036):
 
@@ -131,6 +133,29 @@ def parse_arguments(arguments: list[str]) -> argparse.Namespace:
     calibrate_parser = subcommands.add_parser("calibrate", help="See the decisions to mark, and mark them.")
     calibrate_parser.add_argument("--agree", nargs="*", default=[], help="The numbers of decisions you agree with.")
     calibrate_parser.add_argument("--disagree", nargs="*", default=[], help="The numbers you disagree with.")
+    calibrate_parser.add_argument(
+        "--charter",
+        nargs="*",
+        default=[],
+        help="The numbers of routing decisions where the router followed the charters as written, "
+        "and the charter is what you would change.",
+    )
+    calibrate_parser.add_argument("--seat", default="", help="With --disagree or --charter: the seat it should go to.")
+    calibrate_parser.add_argument(
+        "--label", default="", help="With --disagree: the triage label it should have had, even one that is gone."
+    )
+    calibrate_parser.add_argument(
+        "--reason",
+        default="",
+        help="Why, in a sentence. It is your words about an issue, and the calibration log is public: "
+        "keep out anything private.",
+    )
+    calibrate_parser.add_argument(
+        "--charter-issue", default="", help="With --charter: the Beads issue where the charter question is filed."
+    )
+    calibrate_parser.add_argument(
+        "--all", action="store_true", help="List every decision not yet marked, least sure first."
+    )
     calibrate_parser.add_argument("--json", action="store_true", help="Print the report as JSON.")
 
     subcommands.add_parser("tick", help="Make one whole pass by hand: route, settle and start.")
@@ -350,13 +375,30 @@ def run_verdict(parsed: argparse.Namespace, seat_key: str) -> int:
 
 
 def run_calibrate(parsed: argparse.Namespace) -> int:
-    if parsed.agree or parsed.disagree:
-        print(factory_calibration.mark(parsed.agree, parsed.disagree))
+    if parsed.agree or parsed.disagree or parsed.charter:
+        if parsed.agree and (parsed.seat or parsed.label or parsed.reason or parsed.charter_issue):
+            print(
+                "An agreement says both were right, so it takes no --seat, --label, --reason or --charter-issue.\n"
+                "Mark what was wrong with --disagree or --charter, in a separate command.",
+                file=sys.stderr,
+            )
+            return EXIT_USAGE_ERROR
+        print(
+            factory_calibration.mark(
+                parsed.agree,
+                parsed.disagree,
+                parsed.charter,
+                right_seat=parsed.seat,
+                right_label=parsed.label,
+                reason=parsed.reason,
+                charter_issue=parsed.charter_issue,
+            )
+        )
         warning = push_beads()
         if warning:
             print(warning, file=sys.stderr)
         return 0
-    current = factory_calibration.report()
+    current = factory_calibration.report(parsed.all)
     if parsed.json:
         print(json.dumps(current))
     else:
