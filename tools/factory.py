@@ -76,6 +76,7 @@ from pathlib import Path
 import factory_calibration
 import factory_feedback
 import factory_history
+import factory_log
 import factory_review
 import factory_router
 import factory_runner
@@ -183,18 +184,6 @@ def parse_arguments(arguments: list[str]) -> argparse.Namespace:
     return parser.parse_args(arguments)
 
 
-def push_beads() -> str:
-    """Back up the Beads database. Returns a warning, or "" when the push worked."""
-    pushed, _output, complaint = seat.run_bd(["dolt", "push"])
-    if pushed:
-        return ""
-    reason = complaint or "no reason given"
-    return (
-        f"Warning: what was asked is done, but the Beads database could not be pushed ({reason}). "
-        "It is not backed up yet: run `bd dolt push`."
-    )
-
-
 def routing_report_as_json(report: factory_router.RoutingReport, dry_run: bool, warning: str) -> str:
     decisions: list[dict[str, object]] = []
     for decision in report.decisions:
@@ -249,7 +238,7 @@ def run_route(parsed: argparse.Namespace) -> int:
     warning = ""
     changed_beads = not parsed.dry_run and (report.decisions or report.not_routed)
     if changed_beads:
-        warning = push_beads()
+        warning = factory_log.push_beads()
 
     if parsed.json:
         print(routing_report_as_json(report, parsed.dry_run, warning))
@@ -277,7 +266,7 @@ def run_tick() -> int:
         print(f"A calibration is due: run `{factory_runner.COMMAND} calibrate` and mark the decisions it shows.")
 
     if routing.decisions or routing.not_routed or passed.changed_beads:
-        warning = push_beads()
+        warning = factory_log.push_beads()
         if warning:
             print(warning, file=sys.stderr)
     return 0
@@ -326,7 +315,7 @@ def run_status(parsed: argparse.Namespace) -> int:
 
 def run_looked(seat_key: str) -> int:
     print(factory_runner.looked(seat_key))
-    warning = push_beads()
+    warning = factory_log.push_beads()
     if warning:
         print(warning, file=sys.stderr)
     return 0
@@ -334,7 +323,7 @@ def run_looked(seat_key: str) -> int:
 
 def run_ask_handoff(seat_key: str) -> int:
     print(factory_runner.ask_for_handoff(seat_key))
-    warning = push_beads()
+    warning = factory_log.push_beads()
     if warning:
         print(warning, file=sys.stderr)
     return 0
@@ -354,7 +343,7 @@ def run_take(parsed: argparse.Namespace, seat_key: str) -> int:
         print(SAY_WHICH_SEAT, file=sys.stderr)
         return EXIT_USAGE_ERROR
     print(factory_runner.take(seat_key, parsed.session, parsed.issue))
-    warning = push_beads()
+    warning = factory_log.push_beads()
     if warning:
         print(warning, file=sys.stderr)
     return 0
@@ -365,7 +354,7 @@ def run_review(parsed: argparse.Namespace) -> int:
     issue = factory_review.issue_for(pull_request)
     print(factory_review.ask_for_reviews(pull_request, issue, dry_run=parsed.dry_run))
     if not parsed.dry_run:
-        warning = push_beads()
+        warning = factory_log.push_beads()
         if warning:
             print(warning, file=sys.stderr)
     return 0
@@ -380,7 +369,7 @@ def run_verdict(parsed: argparse.Namespace, seat_key: str) -> int:
         )
         return EXIT_USAGE_ERROR
     print(factory_review.give_verdict(parsed.pull_request, seat_key, parsed.file))
-    warning = push_beads()
+    warning = factory_log.push_beads()
     if warning:
         print(warning, file=sys.stderr)
     return 0
@@ -406,7 +395,7 @@ def run_calibrate(parsed: argparse.Namespace) -> int:
                 charter_issue=parsed.charter_issue,
             )
         )
-        warning = push_beads()
+        warning = factory_log.push_beads()
         if warning:
             print(warning, file=sys.stderr)
         return 0

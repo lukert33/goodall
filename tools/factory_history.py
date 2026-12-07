@@ -9,17 +9,19 @@ HTML page and serves it.
 Who calls it. `python3 tools/factory.py view` serves the page until it is
 stopped. The functions that make the page are pure: they take the log's
 entries and a lookup of issue details and return text, so a test needs no
-server for the page's content.
+server for the page's content. The same server serves the page where the
+owner marks the router's decisions, at /marks (`tools/factory_marking.py`).
 
 Design decisions a reader would otherwise have to reverse-engineer:
 
-- The page is served and is not a file, because the owner will act from it
-  (marking decisions, turning the factory on and off are later issues built
-  on this one). This issue only reads.
+- The page is served and is not a file, because the owner acts from it:
+  marking the router's decisions now, turning the factory on and off later.
 - The server listens on 127.0.0.1 only, and refuses a request whose Host or
   Origin header is not its own address. Without that, a web page open in
   the same browser could make requests to it (DNS rebinding, cross-site
-  posts). It holds and needs no credentials.
+  posts). A form posted to it must carry its own Origin: every current
+  browser sends one with a post, so a post without one is refused rather
+  than trusted. It holds and needs no credentials.
 - Issue titles and pull request links come from Beads at the moment the page
   is made, never from the log, so a retitled issue shows its title now.
 - "Waited to start" is an upper bound. The log does not record when a seat
@@ -34,12 +36,21 @@ from __future__ import annotations
 import html
 import json
 import time
+import urllib.parse
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import factory_log
+import factory_marking
 import seat
+
+# The most a posted form may hold. A form of marks is a few kilobytes.
+LARGEST_FORM_IN_BYTES = 1_000_000
+
+# A page takes the query string's values; a form takes the posted fields. Each returns the page to show.
+Page = Callable[[dict[str, str]], str]
+Form = Callable[[dict[str, str]], str]
 
 # The entries that tell the story of a run, in the order a person reads them.
 EVENT_NAMES_SHOWN = (
@@ -228,7 +239,8 @@ def page_in_html(entries: list[dict[str, object]], details: dict[str, IssueDetai
         "<style>body{font-family:system-ui,sans-serif;margin:2rem auto;max-width:60rem;padding:0 1rem}"
         "table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #ccc;padding:.3rem;"
         "text-align:left;vertical-align:top}td:first-child{white-space:nowrap}.totals{font-weight:600}</style></head><body>"
-        "<h1>Factory history</h1><p>Runs, newest first. Read only.</p>" + body + "</body></html>"
+        "<h1>Factory history</h1>"
+        '<p>Runs, newest first. <a href="/marks">Mark the router\'s decisions</a>.</p>' + body + "</body></html>"
     )
 
 
@@ -252,7 +264,17 @@ def issue_details_for(entries: list[dict[str, object]]) -> dict[str, IssueDetail
     return details
 
 
-def make_handler(own_addresses: Callable[[], set[str]], make_page: Callable[[], str]) -> type[BaseHTTPRequestHandler]:
+def values_of(encoded: str) -> dict[str, str]:
+    """A query string or a posted form, as one value for each name. A name given twice keeps its last value."""
+    values: dict[str, str] = {}
+    for name, value in urllib.parse.parse_qsl(encoded, keep_blank_values=True):
+        values[name] = value
+    return values
+
+
+def make_handler(
+    own_addresses: Callable[[], set[str]], pages: dict[str, Page], forms: dict[str, Form]
+) -> type[BaseHTTPRequestHandler]:
     """The request handler. `own_addresses` is the set of Host values this server answers to."""
 
     class Handler(BaseHTTPRequestHandler):
@@ -264,26 +286,55 @@ def make_handler(own_addresses: Callable[[], set[str]], make_page: Callable[[], 
             self.end_headers()
             self.wfile.write(body)
 
-        def do_GET(self) -> None:
-            if self.headers.get("Host", "") not in own_addresses():
-                self.refuse(403, "Refused: this page answers only to its own address.")
-                return
-            origin = self.headers.get("Origin")
-            if origin is not None and origin.replace("http://", "", 1) not in own_addresses():
-                self.refuse(403, "Refused: this request came from another page.")
-                return
-            if self.path.split("?")[0] != "/":
-                self.refuse(404, "There is only the history page, at /.")
-                return
-            body = make_page().encode()
+        def show(self, page: str) -> None:
+            body = page.encode()
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
+            # Another page may not show this one inside itself, where a click could save a mark unseen.
+            self.send_header("X-Frame-Options", "DENY")
+            self.send_header("Content-Security-Policy", "frame-ancestors 'none'")
             self.end_headers()
             self.wfile.write(body)
 
+        def from_another_page(self, origin_required: bool) -> bool:
+            """Refuse a request for another host or from another page, and say whether it was refused."""
+            if self.headers.get("Host", "") not in own_addresses():
+                self.refuse(403, "Refused: this page answers only to its own address.")
+                return True
+            origin = self.headers.get("Origin")
+            if origin is None and not origin_required:
+                return False
+            if origin is None or origin.replace("http://", "", 1) not in own_addresses():
+                self.refuse(403, "Refused: this request came from another page.")
+                return True
+            return False
+
+        def do_GET(self) -> None:
+            if self.from_another_page(origin_required=False):
+                return
+            path, _separator, query = self.path.partition("?")
+            page = pages.get(path)
+            if page is None:
+                self.refuse(404, "There is the history page, at /, and the marks page, at /marks.")
+                return
+            self.show(page(values_of(query)))
+
         def do_POST(self) -> None:
-            self.refuse(405, "This page is read only.")
+            if self.from_another_page(origin_required=True):
+                return
+            form = forms.get(self.path.partition("?")[0])
+            if form is None:
+                self.refuse(405, "This page is read only.")
+                return
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                length = -1
+            if not 0 <= length <= LARGEST_FORM_IN_BYTES:
+                self.refuse(400, "Refused: the form is missing its length or is too large.")
+                return
+            self.show(form(values_of(self.rfile.read(length).decode("utf-8", errors="replace"))))
 
         def log_message(self, format: str, *arguments: object) -> None:
             # The page holds nothing secret, but the owner's terminal is not a request log.
@@ -292,7 +343,7 @@ def make_handler(own_addresses: Callable[[], set[str]], make_page: Callable[[], 
     return Handler
 
 
-def make_server(port: int, make_page: Callable[[], str]) -> ThreadingHTTPServer:
+def make_server(port: int, pages: dict[str, Page], forms: dict[str, Form]) -> ThreadingHTTPServer:
     """A server on 127.0.0.1 only. Port 0 picks a free one."""
     holder: list[ThreadingHTTPServer] = []
 
@@ -300,9 +351,20 @@ def make_server(port: int, make_page: Callable[[], str]) -> ThreadingHTTPServer:
         actual_port = holder[0].server_address[1]
         return {f"127.0.0.1:{actual_port}", f"localhost:{actual_port}"}
 
-    server = ThreadingHTTPServer(("127.0.0.1", port), make_handler(own_addresses, make_page))
+    server = ThreadingHTTPServer(("127.0.0.1", port), make_handler(own_addresses, pages, forms))
     holder.append(server)
     return server
+
+
+def make_factory_server(port: int) -> ThreadingHTTPServer:
+    """The server `view` runs: the history page, and the page where the owner marks routing decisions."""
+
+    def history_page(query: dict[str, str]) -> str:
+        return make_current_page()
+
+    pages: dict[str, Page] = {"/": history_page, "/marks": factory_marking.current_page}
+    forms: dict[str, Form] = {"/marks": factory_marking.save_and_show}
+    return make_server(port, pages, forms)
 
 
 def make_current_page() -> str:
@@ -312,7 +374,7 @@ def make_current_page() -> str:
 
 def serve(port: int) -> str:
     """Serve the page until the owner stops this with Ctrl-C."""
-    server = make_server(port, make_current_page)
+    server = make_factory_server(port)
     address = f"http://127.0.0.1:{server.server_address[1]}/"
     print(f"The factory's history is at {address} . Press Ctrl-C to stop serving it.", flush=True)
     try:
