@@ -423,3 +423,88 @@ def test_a_draft_pull_request_goes_to_the_owner(workspace: FactoryWorkspace) -> 
     give_all_three_verdicts(workspace)
 
     assert outcomes(workspace)[0]["reasons"] == ["The pull request is a draft."]
+
+
+# --- New commits start a new round ----------------------------------------------
+
+
+def test_new_commits_after_the_verdicts_start_a_new_round_of_two_fresh_reviews(workspace: FactoryWorkspace) -> None:
+    workspace.add_pull_request(7, files=["src/goodall/capture/hook.py"], headRefOid="aaa111")
+    workspace.factory("verdict", "7", "--seat", "capture", "--file", write_verdict(workspace))
+    first, second = reviewers(workspace)
+    workspace.factory("verdict", "7", "--seat", first, "--file", write_verdict(workspace, verdict="no"))
+    workspace.factory("verdict", "7", "--seat", second, "--file", write_verdict(workspace, verdict="no"))
+    workspace.add_pull_request(7, files=["src/goodall/capture/hook.py"], headRefOid="bbb222")
+
+    result = workspace.factory("review", "7")
+
+    assert result.returncode == 0, result.stderr
+    new_requests = review_issues(workspace)[2:]
+    assert len(new_requests) == 2
+    for request in new_requests:
+        metadata = request["metadata"]
+        assert isinstance(metadata, dict)
+        assert metadata["factory_review_round"] == "1"
+        assert metadata["factory_review_head"] == "bbb222"
+    # Any seat but the author is eligible, including the two that said no.
+    assert set(reviewers(workspace)[2:]) <= set(OTHER_SEATS)
+    assert "capture" not in reviewers(workspace)
+    # Each seat can give a verdict in round 1.
+    again = workspace.factory("verdict", "7", "--seat", reviewers(workspace)[2], "--file", write_verdict(workspace))
+    assert again.returncode == 0, again.stderr
+
+
+def test_the_head_each_verdict_was_given_on_is_in_the_log(workspace: FactoryWorkspace) -> None:
+    workspace.add_pull_request(7, files=["src/goodall/capture/hook.py"], headRefOid="aaa111")
+
+    workspace.factory("verdict", "7", "--seat", "capture", "--file", write_verdict(workspace))
+
+    verdicts = [entry for entry in workspace.log_entries() if entry["kind"] == "verdict"]
+    assert verdicts[0]["head"] == "aaa111"
+
+
+def test_review_with_the_head_unchanged_files_nothing(workspace: FactoryWorkspace) -> None:
+    workspace.add_pull_request(7, files=["src/goodall/capture/hook.py"], headRefOid="aaa111")
+    workspace.factory("verdict", "7", "--seat", "capture", "--file", write_verdict(workspace))
+
+    result = workspace.factory("review", "7")
+
+    assert len(review_issues(workspace)) == 2
+    assert "already" in result.stdout
+
+
+def test_a_new_round_closes_the_review_requests_nobody_answered(workspace: FactoryWorkspace) -> None:
+    workspace.add_pull_request(7, files=["src/goodall/capture/hook.py"], headRefOid="aaa111")
+    workspace.factory("review", "7")
+    workspace.add_pull_request(7, files=["src/goodall/capture/hook.py"], headRefOid="bbb222")
+
+    workspace.factory("review", "7")
+
+    old_requests = review_issues(workspace)[:2]
+    assert [request["status"] for request in old_requests] == ["closed", "closed"]
+    assert len(review_issues(workspace)) == 4
+
+
+def test_the_earlier_rounds_stay_in_the_log(workspace: FactoryWorkspace) -> None:
+    workspace.add_pull_request(7, files=["src/goodall/capture/hook.py"], headRefOid="aaa111")
+    workspace.factory("verdict", "7", "--seat", "capture", "--file", write_verdict(workspace))
+    workspace.add_pull_request(7, files=["src/goodall/capture/hook.py"], headRefOid="bbb222")
+
+    workspace.factory("review", "7")
+
+    kinds = [entry["kind"] for entry in workspace.log_entries()]
+    assert kinds.count("verdict") == 1
+    assert kinds.count("new_round") == 1
+
+
+def test_a_send_back_followed_by_new_commits_starts_one_round_not_two(workspace: FactoryWorkspace) -> None:
+    workspace.add_pull_request(7, files=["src/goodall/capture/hook.py"], headRefOid="aaa111")
+    workspace.factory("verdict", "7", "--seat", "capture", "--file", write_verdict(workspace))
+    workspace.add_log_entry(kind="send_back", pull_request=PULL_REQUEST)
+    workspace.add_pull_request(7, files=["src/goodall/capture/hook.py"], headRefOid="bbb222")
+
+    workspace.factory("review", "7")
+
+    request = review_issues(workspace)[-1]
+    assert request["metadata"]["factory_review_round"] == "1"  # type: ignore[index]
+    assert [entry["kind"] for entry in workspace.log_entries()].count("new_round") == 0
