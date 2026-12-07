@@ -121,7 +121,7 @@ FAILED_PASSES_BEFORE_A_RUN_ENDS = 5
 PERMISSION_MODE = "auto"
 
 READY_FOR_AGENT = "ready-for-agent"
-READY_FOR_HUMAN = "ready-for-human"
+NEEDS_HUMAN_INPUT = "needs-human-input"
 PARKED = "parked"
 # A review request under the merge rule (`tools/factory_review.py`). Its seat opens no pull request.
 REVIEW = "review"
@@ -602,7 +602,7 @@ def settle_issue(seat_key: str, session: str, issue_id: str, session_was_stopped
         park(seat_key, issue_id, failure)
         report.lines.append(
             f"{seat_key}: attempt {attempts} at {issue_id} failed ({failure}). The issue is parked "
-            f"for the owner: it is labeled {PARKED} and {READY_FOR_HUMAN}, and a comment on it says why."
+            f"for the owner: it is labeled {PARKED} and {NEEDS_HUMAN_INPUT}, and a comment on it says why."
         )
         return
     if issue.get("status") == "in_progress":
@@ -627,7 +627,7 @@ def park(seat_key: str, issue_id: str, last_failure: str) -> None:
             "--remove-label",
             READY_FOR_AGENT,
             "--add-label",
-            READY_FOR_HUMAN,
+            NEEDS_HUMAN_INPUT,
             "--add-label",
             PARKED,
         ]
@@ -637,7 +637,7 @@ def park(seat_key: str, issue_id: str, last_failure: str) -> None:
         f"The factory parked this issue: two agent sessions in the {seat_key} seat tried it and neither "
         f"finished. The last time, {last_failure}. It stays assigned to {seat_key} and is in no queue.\n\n"
         f"To put it back in the queue once you have looked: `bd update {issue_id} --remove-label {PARKED} "
-        f"--remove-label {READY_FOR_HUMAN} --add-label {READY_FOR_AGENT} --unset-metadata factory_attempts`.\n",
+        f"--remove-label {NEEDS_HUMAN_INPUT} --add-label {READY_FOR_AGENT} --unset-metadata factory_attempts`.\n",
     )
     record(
         "issue_parked",

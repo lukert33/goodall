@@ -82,7 +82,7 @@ when its queue changes or main moves. Its latest handoff note says why it
 took nothing; if the owner wants it started anyway, `looked` does that too.
 
 An issue two agent sessions failed to finish is parked: it carries the
-labels `parked` and `ready-for-human`, and a comment on it says why and how
+labels `parked` and `needs-human-input`, and a comment on it says why and how
 to put it back in the queue. List them with `bd list --label parked`.
 
 ## Route ready issues to seats
@@ -104,7 +104,8 @@ label, writes each decision to the calibration log (the Beads issue
 route only the most urgent issues, and `--json` for a report to parse.
 
 Tell the owner, in a few lines: how many issues went to each seat, which
-are now in a seat's queue (`ready-for-agent`), which wait for the owner,
+are now in a seat's queue (`ready-for-agent`), which wait for a seat's session (`needs-agent-triage`) or for the owner
+(`needs-human-hands`),
 and any the router could not route. If it warns that Beads could not be
 pushed, run `bd dolt push` and say so.
 

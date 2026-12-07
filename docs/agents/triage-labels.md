@@ -1,27 +1,50 @@
 # Triage Labels
 
-The skills speak in terms of five canonical triage roles. This file maps those
-roles to the label strings used in this repo's issue tracker, Beads. Here they
-are identical.
+The skills speak in terms of five canonical triage roles. The owner decided
+on 2026-12-07 (goodall-msy) what goodall's own triage labels are; this file
+maps the five roles onto them. A label says who acts next on an issue.
 
-| Label in mattpocock/skills | Label in our tracker | Meaning                                  |
-| -------------------------- | -------------------- | ---------------------------------------- |
-| `needs-triage`             | `needs-triage`       | Maintainer needs to evaluate this issue  |
-| `needs-info`               | `needs-info`         | Waiting on reporter for more information |
-| `ready-for-agent`          | `ready-for-agent`    | Fully specified, ready for an AFK agent  |
-| `ready-for-human`          | `ready-for-human`    | Requires human implementation            |
-| `wontfix`                  | `wontfix`            | Will not be actioned                     |
+| Label                          | Who acts next                                                                                                                   |
+| ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| `ready-for-agent`              | An agent builds it as written. The issue is fully specified.                                                                    |
+| `needs-agent-triage`           | A seat's session works the issue out with subagents and relabels it (goodall-6sx). Until that is built, nothing picks it up.    |
+| `needs-human-hands`            | The owner runs through something an agent cannot do with the right fidelity.                                                    |
+| `needs-human-input`            | The owner gives specific input that unblocks one unit of work: a decision, details, a design or copy review, a pull request.    |
+| `needs-human-factory-judgment` | The owner gives judgment on the factory as a whole: routing calibration, new seats, rule changes. It is assigned to no seat.    |
+| `wontfix`                      | Nobody. The owner's only, and the issue is closed.                                                                              |
 
-When a skill mentions a role (for example "apply the AFK-ready triage label"),
-use the corresponding label string from this table, applied with
-`bd label add <id> <label>`.
+| Role in mattpocock/skills | Label in our tracker                                                                  |
+| ------------------------- | ------------------------------------------------------------------------------------- |
+| `needs-triage`            | `needs-agent-triage`; an issue with no triage label at all is untriaged               |
+| `needs-info`              | `needs-human-input`                                                                   |
+| `ready-for-agent`         | `ready-for-agent`                                                                     |
+| `ready-for-human`         | `needs-human-hands` when a person must do it by hand, else `needs-human-input`        |
+| `wontfix`                 | `wontfix`                                                                             |
+
+Retired on 2026-12-07: `ready-for-human`, `needs-triage`, `needs-info` and
+`human-only`. When a skill mentions a role, use the label from the second
+table, applied with `bd label add <id> <label>`. The factory's calibration
+log still names the old labels in its older entries; it is never rewritten
+(ADR 0028), so a reader maps an old label to its new one.
+
+Who may apply what:
+
+- **The router** (`tools/factory_router.py`) applies `ready-for-agent`,
+  `needs-agent-triage` and `needs-human-hands`. A `ready-for-agent` under its
+  confidence threshold becomes `needs-agent-triage`.
+- **`needs-human-input` comes from a seat**, which writes the question and the
+  options in a comment, or from the factory when it parks an issue.
+- **`needs-human-factory-judgment` and `wontfix` are the owner's**, or a seat's
+  proposal for the owner.
+- **Triage sits below building and reviews** in a seat's queue, once a seat's
+  session works it (goodall-6sx).
 
 The two category roles map to Beads issue types, not labels: `bug` is type
 `bug`, and `enhancement` is type `feature`.
 
 One more label belongs to the factory (ADR 0035) and no skill uses it:
 `parked`, on an issue that two agent sessions in a row failed to finish. A
-parked issue also carries `ready-for-human` and has lost `ready-for-agent`,
+parked issue also carries `needs-human-input` and has lost `ready-for-agent`,
 and a comment on it says why. The owner removes `parked` after looking.
 
 A third kind of label queues work for a seat: `seat:<key>`, for example
