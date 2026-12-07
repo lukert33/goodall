@@ -502,6 +502,87 @@ def test_a_session_that_took_nothing_and_handed_off_fails_no_issue(workspace: Fa
     assert "factory_attempts" not in workspace.metadata("goodall-aaa")
 
 
+def decline_the_queue(workspace: FactoryWorkspace, seat_key: str) -> None:
+    """A session that judged it should take nothing: it hands off, and the next pass settles it."""
+    workspace.factory("tick")
+    workspace.add_seat_comment(seat_key, HANDOFF_NOTE)
+    workspace.end_tmux_session(f"goodall-{seat_key}")
+    workspace.factory("tick")
+
+
+def test_a_seat_whose_session_took_nothing_is_not_started_again_on_the_same_queue(
+    workspace: FactoryWorkspace,
+) -> None:
+    """Seen on 2026-12-07: a seat was started every minute on a queue each session declined. A runaway."""
+    add_queued_issue(workspace, "goodall-aaa", "capture")
+    workspace.factory("tick")
+    workspace.add_seat_comment("capture", HANDOFF_NOTE)
+    workspace.end_tmux_session("goodall-capture")
+
+    settled = workspace.factory("tick")
+    later = workspace.factory("tick")
+
+    assert workspace.tmux_sessions() == {}
+    assert "will not be started again until its queue changes or main moves" in settled.stdout
+    assert "python3 tools/factory.py looked capture" in settled.stdout
+    assert "capture" not in later.stdout  # it is said once, not on every pass
+
+
+def test_a_seat_that_declined_its_queue_is_started_again_when_the_queue_changes(workspace: FactoryWorkspace) -> None:
+    add_queued_issue(workspace, "goodall-aaa", "capture")
+    decline_the_queue(workspace, "capture")
+    add_queued_issue(workspace, "goodall-bbb", "capture")
+
+    workspace.factory("tick")
+
+    assert "goodall-capture" in workspace.tmux_sessions()
+
+
+def test_a_seat_that_declined_its_queue_is_started_again_when_main_moves(workspace: FactoryWorkspace) -> None:
+    """A session often declines because its issues wait on a pull request; that merging moves main."""
+    add_queued_issue(workspace, "goodall-aaa", "capture")
+    decline_the_queue(workspace, "capture")
+    workspace.git("commit", "--no-verify", "--allow-empty", "-m", "A pull request merged")
+    workspace.git("push", "origin", "main")
+
+    workspace.factory("tick")
+
+    assert "goodall-capture" in workspace.tmux_sessions()
+
+
+def test_looked_starts_a_seat_that_declined_its_queue(workspace: FactoryWorkspace) -> None:
+    add_queued_issue(workspace, "goodall-aaa", "capture")
+    decline_the_queue(workspace, "capture")
+
+    workspace.factory("looked", "capture")
+    workspace.factory("tick")
+
+    assert "goodall-capture" in workspace.tmux_sessions()
+
+
+def test_status_says_when_a_seat_waits_because_its_session_declined_the_queue(workspace: FactoryWorkspace) -> None:
+    add_queued_issue(workspace, "goodall-aaa", "capture")
+    decline_the_queue(workspace, "capture")
+
+    in_words = workspace.factory("status")
+    as_json = json.loads(workspace.factory("status", "--json").stdout)
+
+    assert "waiting: its last agent session took nothing from this queue" in in_words.stdout
+    seats = {seat["seat"]: seat for seat in as_json["seats"]}
+    assert seats["capture"]["state"] == "waiting"
+
+
+def test_a_seat_whose_session_took_an_issue_is_started_again_at_once(workspace: FactoryWorkspace) -> None:
+    add_queued_issue(workspace, "goodall-aaa", "capture", priority=1)
+    add_queued_issue(workspace, "goodall-bbb", "capture", priority=2)
+    start_and_take(workspace, "capture", "goodall-aaa")
+    finish_session(workspace, "capture", "goodall-aaa", with_pull_request=True)
+
+    workspace.factory("tick")
+
+    assert "goodall-capture" in workspace.tmux_sessions()
+
+
 def test_the_seat_is_started_again_when_its_queue_still_holds_work(workspace: FactoryWorkspace) -> None:
     add_queued_issue(workspace, "goodall-aaa", "capture", priority=1)
     add_queued_issue(workspace, "goodall-bbb", "capture", priority=2)

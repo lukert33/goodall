@@ -75,6 +75,12 @@ hours, asks once more at six, and stops a session that does not answer
 that. `python3 tools/factory.py next` and `take` are for a seat's own agent
 session, not for this skill.
 
+A seat is waiting when its last agent session took nothing from its queue
+and handed off, which a session does when its issues wait on something,
+such as a pull request that has not merged. The factory starts it again
+when its queue changes or main moves. Its latest handoff note says why it
+took nothing; if the owner wants it started anyway, `looked` does that too.
+
 An issue two agent sessions failed to finish is parked: it carries the
 labels `parked` and `ready-for-human`, and a comment on it says why and how
 to put it back in the queue. List them with `bd list --label parked`.
