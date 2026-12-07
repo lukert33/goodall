@@ -60,6 +60,14 @@ def test_the_task_names_the_partner_and_how_to_keep_it() -> None:
     assert "same one" in task
 
 
+def test_the_task_says_to_keep_open_pull_requests_mergeable_ahead_of_new_work() -> None:
+    # The owner, 2026-12-07: a conflict left waiting blocks a whole feature (goodall-chq).
+    task = factory_runner.session_task("capture", "abc")
+
+    assert "Keep your open pull requests mergeable" in task
+    assert "ahead of new work" in task
+
+
 def test_the_partner_agent_runs_on_fable() -> None:
     definition = (TOOLS.parent / ".claude" / "agents" / "partner.md").read_text()
 
