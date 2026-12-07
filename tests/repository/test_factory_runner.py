@@ -145,6 +145,8 @@ def test_a_session_is_told_to_work_its_queue_by_its_own_judgment(workspace: Fact
     assert f"python3 tools/seat.py handoff capture --session {session}" in task
     assert "merge" in task  # it is told to merge nothing
     assert "only this one" not in task
+    # An issue's worktree may be cut from a branch older than the factory's newest commands.
+    assert "Run the factory's commands from the folder this session started in" in task
     assert f"{session}.task.md" in workspace.tmux_sessions()["goodall-capture"]["shell_command"]
 
 
@@ -736,6 +738,8 @@ def test_status_says_what_each_seat_is_doing(workspace: FactoryWorkspace) -> Non
     assert seats["capture"] == {
         "seat": "capture",
         "state": "working",
+        "issue_id": "goodall-bbb",
+        "issue_title": "The title of goodall-bbb",
         "issues": [
             {"issue_id": "goodall-aaa", "issue_title": "The title of goodall-aaa"},
             {"issue_id": "goodall-bbb", "issue_title": "The title of goodall-bbb"},
