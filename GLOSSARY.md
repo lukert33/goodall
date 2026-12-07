@@ -321,7 +321,7 @@ The part of the factory that gives each ready issue with no assignee to the seat
 _Avoid_: Dispatcher, triager, scheduler
 
 **Runner**:
-The part of the factory that starts one agent session for each free seat whose queue is not empty. Not the runner module inside goodall, which starts other programs (ADR 0011).
+The part of the factory that starts one agent session for each free seat whose queue is not empty, and settles each issue that session took. The session works the queue by its own judgment: which issues to take, whether to give one to a subagent, and when to hand off. Not the runner module inside goodall, which starts other programs (ADR 0011).
 _Avoid_: Launcher, supervisor, worker pool
 
 **Run**:

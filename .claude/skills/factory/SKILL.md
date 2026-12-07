@@ -1,6 +1,6 @@
 ---
 name: factory
-description: Run goodall's factory for the owner (ADR 0035) - turn it on or off, say what each seat is doing, route ready Beads issues to seats, ask seats to review a pull request, and show the owner the decisions to calibrate. Use when the owner asks to start or stop the factory, asks what the factory or the seats are doing, asks to route or triage the ready issues, asks for a pull request to be reviewed by the seats, or asks to calibrate the factory or how the shadow period stands.
+description: Run goodall's factory for the owner (ADR 0035) - turn it on or off, say what each seat is doing, ask a seat to hand off, route ready Beads issues to seats, ask seats to review a pull request, and show the owner the decisions to calibrate. Use when the owner asks to start or stop the factory, asks what the factory or the seats are doing, asks for a seat to hand off or wrap up, asks to route or triage the ready issues, asks for a pull request to be reviewed by the seats, or asks to calibrate the factory or how the shadow period stands.
 ---
 
 # Factory
@@ -23,17 +23,19 @@ python3 tools/factory.py start
 
 begins a run. Once a minute the factory routes ready issues to seats and
 starts one agent session, in a tmux session called `goodall-<seat's key>`,
-for each free seat whose queue is not empty. Each session does one issue,
-opens its pull request and hands off. It needs tmux; if tmux is missing the
+for each free seat whose queue is not empty. Each session works its seat's
+queue by its own judgment (ADR 0036): it takes an issue, does it or gives
+it to a subagent, opens its pull request, and goes on to the next or hands
+off. It needs tmux; if tmux is missing the
 command says so, and installing it is the owner's to do.
 
 ```bash
 python3 tools/factory.py stop
 ```
 
-ends the run. No new agent session starts; the ones running finish their
-issue and hand off. Tell the owner which are still running: the command
-lists them.
+ends the run. No new agent session starts, and the ones running are asked
+to hand off: each finishes the issue it has in hand, takes no other, and
+hands off. Tell the owner which are still running: the command lists them.
 
 Run `start` only when the owner has asked for the factory to be turned on
 in this conversation. It starts agent sessions that spend and open pull
@@ -46,8 +48,8 @@ python3 tools/factory.py status
 ```
 
 says whether a run is going and, for each seat, whether it is working (and
-on which issue), held by a session the factory did not start, skipped, or
-free, and how many issues are in its queue. The owner watches a working
+which issues its session has taken), held by a session the factory did not
+start, skipped, or free, and how many issues are in its queue. The owner watches a working
 seat with `tmux attach -t goodall-<seat's key>`.
 
 A seat is skipped when its last agent session left no handoff note. Help
@@ -58,6 +60,20 @@ in progress. When the owner says they have looked:
 ```bash
 python3 tools/factory.py looked <seat's key>
 ```
+
+## Ask a seat to hand off
+
+```bash
+python3 tools/factory.py ask-handoff <seat's key>
+```
+
+asks the session the factory started in that seat to hand off. Nobody can
+type into such a session, so it learns of the request when it next asks the
+factory for work, which is after the issue it has in hand. Run it only when
+the owner asks. The factory asks by itself after a session has run three
+hours, asks once more at six, and stops a session that does not answer
+that. `python3 tools/factory.py next` and `take` are for a seat's own agent
+session, not for this skill.
 
 An issue two agent sessions failed to finish is parked: it carries the
 labels `parked` and `ready-for-human`, and a comment on it says why and how
