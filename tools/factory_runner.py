@@ -70,8 +70,21 @@ Design decisions a reader would otherwise have to reverse-engineer:
   its verdict is given. Anything else is a failed attempt.
 - A handoff note is a comment on the seat's issue, added after the session
   started, that is not one of the seat command's own markers. A session
-  that leaves none does not fail the issues it finished; its seat is
-  skipped until the owner looks.
+  that leaves none does not fail the issues it finished.
+- A session that ends with no handoff note is started again once, by
+  itself (goodall-9k6). On 2026-12-07 a session died while two pull
+  requests waited on it, and the seat stayed skipped until the owner
+  noticed by hand. The new session is told that the last one left no
+  note, where its output is, and which worktrees it was given, so it can
+  pick up work that was never pushed. Each issue the dead session took and
+  did not finish still counts as a failed attempt, so an issue that kills
+  two sessions in a row is parked like any other. Only when the session
+  started again also leaves no note is the seat skipped until the owner
+  looks. A session that was stopped after six hours is not started again:
+  it ran away once, and the owner looks first. The dead session's id and
+  issues wait on the seat's issue (`factory_restart_after`,
+  `factory_restart_taken`) until the seat is next started, and the session
+  then started carries `factory_restart_of` while it runs.
 - A session may judge that it should take nothing: its issues wait on a
   pull request that has not merged, say. Its seat is then not started
   again until something has changed: the queue holds different issues, or
@@ -178,7 +191,10 @@ IN_FLIGHT_KEYS = [
     "factory_last_handoff_asked_at",
     "factory_issue",
     "factory_model",
+    "factory_restart_of",
 ]
+# What a session that ended with no handoff note leaves for the session started in its place.
+RESTART_KEYS = ["factory_restart_after", "factory_restart_taken"]
 
 
 class RunnerProblem(Exception):
@@ -195,6 +211,7 @@ class InFlight:
     taken: list[str]  # the issues the session took, in the order it took them
     handoff_asked: str  # who asked it to hand off (one of the ASKED_ values), or "" when nobody has
     last_asked_at: str  # when it was asked once more, after six hours, or "" when it has not been
+    restart_of: str = ""  # the session that ended with no handoff note, when this one was started in its place
 
 
 @dataclass
@@ -330,6 +347,7 @@ def in_flight_for(metadata: dict[str, str]) -> InFlight | None:
         taken=taken,
         handoff_asked=metadata.get("factory_handoff_asked", ""),
         last_asked_at=metadata.get("factory_last_handoff_asked_at", ""),
+        restart_of=metadata.get("factory_restart_of", ""),
     )
 
 
@@ -409,7 +427,12 @@ def add_comment(issue_id: str, text: str) -> None:
 
 
 def waits_for_the_owner_to_look(seat_key: str, metadata: dict[str, str]) -> bool:
-    """Whether the seat's last agent session left no handoff note and the owner has not looked since."""
+    """Whether the seat's last agent session left no handoff note and the owner has not looked since.
+
+    A seat waiting to be started again in place of a session that left no note does not wait for the owner.
+    """
+    if metadata.get("factory_restart_after"):
+        return False
     comments = seat.read_comments(seat_key)
     _note, ended_without_a_note = seat.latest_handoff_note(comments)
     if not ended_without_a_note:
@@ -535,7 +558,13 @@ def settle(seat_key: str, in_flight: InFlight, report: PassReport) -> bool:
         issues_taken=in_flight.taken,
         model=model,
     )
-    if not left_a_handoff_note:
+    to_start_again = not left_a_handoff_note and not was_stopped and not in_flight.restart_of
+    if to_start_again:
+        set_seat_metadata(
+            seat_key,
+            {"factory_restart_after": in_flight.session, "factory_restart_taken": ",".join(in_flight.taken)},
+        )
+    elif not left_a_handoff_note:
         record(
             "seat_skipped",
             f"The {seat_key} seat is skipped until the owner has looked: its last agent session left no handoff note.",
@@ -549,8 +578,16 @@ def settle(seat_key: str, in_flight: InFlight, report: PassReport) -> bool:
             f"{seat_key}: its agent session was still running after six hours, did not hand off when asked "
             f"once more, and was stopped. It left no handoff note, {until_you_have_looked}"
         )
+    elif to_start_again:
+        report.lines.append(
+            f"{seat_key}: its agent session ended with no handoff note, so the seat will be started once more, "
+            "and the new session told where that one's output and worktrees are. If it also leaves no note, "
+            "the seat is skipped until you have looked."
+        )
     elif not left_a_handoff_note:
-        report.lines.append(f"{seat_key}: its agent session ended with no handoff note, {until_you_have_looked}")
+        report.lines.append(
+            f"{seat_key}: its second agent session in a row ended with no handoff note, {until_you_have_looked}"
+        )
     elif not in_flight.taken:
         line = f"{seat_key}: its agent session took no issue and handed off."
         queue = queue_of(seat_key)
@@ -728,14 +765,47 @@ def model_for(seat_key: str) -> str:
     return SEAT_MODELS.get(seat_key, SEAT_MODEL_DEFAULT)
 
 
-def session_task(seat_key: str, session: str) -> str:
-    """What the agent session is told. This is its whole first prompt."""
+def restart_part(seat_key: str, dead_session: str, taken: list[str]) -> str:
+    """What a session started in place of one that left no handoff note is told about that one."""
+    sessions_folder = factory_folder() / "sessions"
+    session_worktree = worktrees_folder() / f"factory-session-{seat_key}-{dead_session[:8]}"
+    output_file = sessions_folder / f"{dead_session}.output.jsonl"
+    lines = [
+        f"The agent session before this one in the {seat_key} seat, {dead_session}, ended with no handoff "
+        "note, so the factory started this one in its place. The latest handoff note you were given is "
+        f"older than that session. Its output is in {output_file}; the last lines show what it was doing "
+        "when it ended. Before you take anything new, look in each folder it was given for work it did not "
+        "commit or push (`git status`, `git log --oneline @{upstream}..` or `git log origin/main..`), and "
+        "carry it on or say in your handoff note why you left it.",
+        "",
+        f"- The folder it started in: {session_worktree}",
+    ]
+    for issue_id in taken:
+        attempt = attempts_so_far(show_issue(issue_id))
+        suffix = "" if attempt <= 1 else f"-{attempt}"
+        lines.append(f"- {issue_id}, which it took: {worktrees_folder() / f'factory-{issue_id}{suffix}'}")
+    lines.append("")
+    lines.append(
+        "Each issue it took and did not finish counts as a failed attempt, and an issue that fails twice is "
+        "parked for the owner. If this session also ends with no handoff note, the seat is skipped until "
+        "the owner looks, so hand off before you stop."
+    )
+    return "\n".join(lines)
+
+
+def session_task(seat_key: str, session: str, restart_after: str = "", restart_taken: list[str] | None = None) -> str:
+    """What the agent session is told. This is its whole first prompt.
+
+    `restart_after` is the session that ended with no handoff note, when this one is started in its place.
+    """
     take_command = f"{COMMAND} take <issue id> --seat {seat_key} --session {session}"
     parts: list[str] = []
     parts.append(
         "The factory started this agent session (ADRs 0035 and 0036). No person is watching it, and nobody "
         f"will answer a question.\n\nYou hold the {seat_key} seat. This agent session's id is {session}."
     )
+    if restart_after:
+        parts.append(restart_part(seat_key, restart_after, restart_taken or []))
     parts.append("Work your seat's queue. How much of it you do in this session, and how you do it, is your judgment.")
     parts.append(
         f"1. Ask what is next: `{next_command(seat_key, session)}`. It shows your queue, most urgent first, "
@@ -1046,7 +1116,10 @@ def start_session(seat_key: str, queue: list[dict[str, object]], report: PassRep
     sessions_folder = factory_folder() / "sessions"
     task_file = sessions_folder / f"{session}.task.md"
     output_file = sessions_folder / f"{session}.output.jsonl"
-    task_file.write_text(session_task(seat_key, session))
+    metadata = seat_metadata(seat_key)
+    restart_after = metadata.get("factory_restart_after", "")
+    restart_taken = [issue_id for issue_id in metadata.get("factory_restart_taken", "").split(",") if issue_id]
+    task_file.write_text(session_task(seat_key, session, restart_after, restart_taken))
 
     shell_command = (
         f"env GOODALL_SEAT={seat_key} claude -p --model {model_for(seat_key)} "
@@ -1065,14 +1138,19 @@ def start_session(seat_key: str, queue: list[dict[str, object]], report: PassRep
         )
         return
 
-    set_seat_metadata(
-        seat_key,
-        {
-            "factory_session": session,
-            "factory_started_at": seat.now_in_utc(),
-            "factory_comments_before": str(len(seat.read_comments(seat_key))),
-        },
-    )
+    in_flight_values = {
+        "factory_session": session,
+        "factory_started_at": seat.now_in_utc(),
+        "factory_comments_before": str(len(seat.read_comments(seat_key))),
+    }
+    if restart_after:
+        in_flight_values["factory_restart_of"] = restart_after
+    set_seat_metadata(seat_key, in_flight_values)
+    if restart_after:
+        arguments = ["update", seat.issue_id_for(seat_key)]
+        for key in RESTART_KEYS:
+            arguments += ["--unset-metadata", key]
+        seat.bd_or_problem(arguments)
     report.changed_beads = True
     record(
         "session_started",
@@ -1083,10 +1161,12 @@ def start_session(seat_key: str, queue: list[dict[str, object]], report: PassRep
         model=model_for(seat_key),
         worktree=str(worktree),
         queue_size=len(queue),
+        restart_of=restart_after,
     )
     how_many = "1 issue" if len(queue) == 1 else f"{len(queue)} issues"
+    in_place_of = f", in place of {restart_after}, which left no handoff note" if restart_after else ""
     report.lines.append(
-        f"{seat_key}: started, with {how_many} in its queue, the most urgent {name_of(queue[0])}. "
+        f"{seat_key}: started{in_place_of}, with {how_many} in its queue, the most urgent {name_of(queue[0])}. "
         f"Watch with `tmux attach -t {name}`."
     )
 

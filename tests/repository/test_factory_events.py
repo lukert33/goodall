@@ -119,7 +119,9 @@ def test_a_seat_skipped_for_no_note_is_recorded_once_and_the_owner_looking_is_re
     start_and_take(workspace, "capture", "goodall-aaa")
     workspace.update_issue("goodall-aaa", status="in_progress", external_ref="https://example.com/pull/7")
     workspace.end_tmux_session("goodall-capture")
-    workspace.factory("tick")
+    workspace.factory("tick")  # the first session to leave no note: the seat is started once more
+    workspace.end_tmux_session("goodall-capture")
+    workspace.factory("tick")  # the second in a row: the seat is skipped
     workspace.factory("tick")
 
     workspace.factory("looked", "capture")
@@ -127,6 +129,10 @@ def test_a_seat_skipped_for_no_note_is_recorded_once_and_the_owner_looking_is_re
     names = event_names(workspace)
     assert names.count("seat_skipped") == 1
     assert names.count("owner_looked") == 1
+    started_again = [
+        entry for entry in events(workspace) if entry["event"] == "session_started" and entry["restart_of"]
+    ]
+    assert len(started_again) == 1
 
 
 def test_asking_to_hand_off_and_a_run_starting_and_stopping_are_recorded(workspace: FactoryWorkspace) -> None:
