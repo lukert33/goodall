@@ -72,6 +72,7 @@ NOT_ROUTED_REASON = "Not yet given to a seat"
 NOT_A_SEAT_REASON = "Assigned to someone who is not a seat"
 NO_TRIAGE_LABEL_REASON = "No triage label yet"
 NOT_CURRENT = "not a current triage label"
+IN_A_QUEUE = "in a seat's queue"
 
 APPLIED = "applied"
 REPLACED = "replaced"
@@ -342,14 +343,17 @@ def owner_marks_on_replaced(entries: list[dict[str, object]]) -> ReplacedMarks:
 # --- The page's section ----------------------------------------------------------------------
 
 
-def count_in_html(issues: list[dict[str, object]]) -> str:
-    """A count that opens to the issues it counts, by id and title."""
+def count_in_html(issues: list[dict[str, object]], what: str = "") -> str:
+    """A count that opens to the issues it counts, by id and title. `what` is said after the count."""
+    summary = str(len(issues))
+    if what:
+        summary = f"<strong>{len(issues)}</strong> {html.escape(what, quote=False)}"
     if not issues:
-        return "0"
+        return summary
     items: list[str] = []
     for issue in issues:
         items.append(f"<li>{html.escape(str(issue.get('id')))} {html.escape(str(issue.get('title') or ''))}</li>")
-    return f"<details><summary>{len(issues)}</summary><ul>{''.join(items)}</ul></details>"
+    return f"<details><summary>{summary}</summary><ul>{''.join(items)}</ul></details>"
 
 
 def table_in_html(table: ReadyTable) -> str:
@@ -379,17 +383,17 @@ def reasons_in_html(issues_by_reason: dict[str, list[dict[str, object]]]) -> str
         return ""
     items: list[str] = []
     for reason, issues in issues_by_reason.items():
-        items.append(f"<li>{html.escape(reason)} {count_in_html(issues)}</li>")
+        items.append(f"<li>{count_in_html(issues, reason)}</li>")
     return "<ul>" + "".join(items) + "</ul>"
 
 
 def where_in_html(where: WhereReadyIssuesAre, ready_count: int) -> str:
     return (
         f"<p><strong>{ready_count} ready issues.</strong></p>"
-        f"<p>In a seat's queue: {len(where.in_a_queue)} {count_in_html(where.in_a_queue)}</p>"
-        f"<p>Waiting on the owner: {where.count_waiting_on_the_owner()}</p>"
+        f"<p>{count_in_html(where.in_a_queue, IN_A_QUEUE)}</p>"
+        f"<p><strong>{where.count_waiting_on_the_owner()}</strong> waiting on the owner:</p>"
         + reasons_in_html(where.waiting_on_the_owner)
-        + f"<p>Neither, for now: {where.count_elsewhere()}</p>"
+        + f"<p><strong>{where.count_elsewhere()}</strong> neither, for now:</p>"
         + reasons_in_html(where.elsewhere)
     )
 

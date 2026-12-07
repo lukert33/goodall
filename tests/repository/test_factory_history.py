@@ -225,8 +225,8 @@ def test_view_shows_why_the_queues_hold_what_they_hold_and_changes_nothing(tmp_p
 
     assert "Queued &lt;work&gt;" in body
     assert "4 ready issues" in body
-    assert "In a seat's queue: 1" in body
-    assert "Waiting on the owner: 1" in body
+    assert "<strong>1</strong> in a seat's queue" in body
+    assert "<strong>1</strong> waiting on the owner" in body
     assert "ready-for-human" in body
     assert "under 0.8" in body
     assert "would have let 1 through" in body

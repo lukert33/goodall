@@ -240,6 +240,7 @@ def page_in_html(
         ".side-by-side{display:flex;flex-wrap:wrap;gap:2rem}.wide{flex:3 1 36rem}.narrow{flex:1 1 18rem}"
         ".counts td,.counts th{text-align:right}.counts th:first-child{text-align:left}"
         ".counts td.total{font-weight:600}.counts details ul{text-align:left;font-weight:400;padding-left:1rem}"
+        ".narrow ul{list-style:none;padding-left:1rem}"
         "</style></head><body>"
         "<h1>Factory history</h1><p>Read only.</p>"
         + factory_backlog.section_in_html(ready_issues, entries, triage_labels)
