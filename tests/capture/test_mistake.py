@@ -7,6 +7,7 @@ checks only what they could observe: the exit code, what was printed, and
 the files and commits in the record repo.
 """
 
+import fcntl
 import io
 import json
 import os
@@ -17,6 +18,7 @@ from pathlib import Path
 
 import pytest
 
+from goodall.capture import record_repo
 from goodall.command_line import cli
 from goodall.core import exit_codes
 from goodall.core.fake_runner import FakeRunner
@@ -630,3 +632,165 @@ def test_list_passes_over_a_file_not_named_by_a_mistake_id(eval_account: EvalAcc
 
     assert [mistake["id"] for mistake in document["mistakes"]] == [mistake_file.stem]
     assert document["failures"] == []
+
+
+def refuse_every_commit(eval_account: EvalAccount) -> Path:
+    """Add a pre-commit hook to the record repo that refuses every commit, and return it to remove later."""
+    hook = eval_account.record_repo / ".git" / "hooks" / "pre-commit"
+    hook.write_text("#!/bin/sh\necho 'commits are frozen today' >&2\nexit 1\n")
+    hook.chmod(0o755)
+    return hook
+
+
+def test_a_secret_in_a_header_comment_added_by_hand_is_never_committed(eval_account: EvalAccount) -> None:
+    mistake_file = mark(eval_account)
+    lines = mistake_file.read_text().split("\n")
+    impact_line_number = lines.index('impact = "unknown"') + 1
+    mistake_file.write_text(
+        mistake_file.read_text().replace('impact = "unknown"', f'impact = "unknown" # {FAKE_SECRET}')
+    )
+
+    run = run_goodall(["mistake", "change", mistake_file.stem, "--impact", "quick_fix"])
+
+    assert run.exit_code == exit_codes.ERROR
+    assert FAKE_SECRET not in git(eval_account.record_repo, "log", "-p", "--all")
+    assert FAKE_SECRET not in run.standard_error
+    assert f"Line {impact_line_number} of" in flattened(run.standard_error)
+    assert len(eval_account.commit_subjects()) == 2
+
+
+def test_a_change_retried_after_git_refused_it_is_committed(eval_account: EvalAccount) -> None:
+    mistake_file = mark(eval_account)
+    hook = refuse_every_commit(eval_account)
+    refused = run_goodall(["mistake", "change", mistake_file.stem, "--impact", "quick_fix"])
+    assert refused.exit_code == exit_codes.ERROR
+    hook.unlink()
+
+    run = run_goodall(["mistake", "change", mistake_file.stem, "--impact", "quick_fix"])
+
+    assert run.exit_code == exit_codes.SUCCESS, run.standard_error
+    assert eval_account.commit_subjects()[:2] == [
+        f"Change mistake {mistake_file.stem}",
+        f"Mark mistake {mistake_file.stem}",
+    ]
+    assert git(eval_account.record_repo, "status", "--porcelain") == ""
+
+
+def test_a_mark_git_will_not_commit_leaves_nothing_behind_so_running_it_again_marks_it(
+    eval_account: EvalAccount,
+) -> None:
+    hook = refuse_every_commit(eval_account)
+
+    refused = run_goodall(["mistake", "mark", FIRST_WORDS])
+
+    assert refused.exit_code == exit_codes.ERROR
+    assert eval_account.mistake_files() == []
+    assert git(eval_account.record_repo, "status", "--porcelain") == ""
+    assert "commits are frozen today" in refused.standard_error
+    assert "run the same command again" in flattened(refused.standard_error)
+    assert "git commit" not in refused.standard_error
+    hook.unlink()
+    mark(eval_account)
+    assert len(eval_account.commit_subjects()) == 2
+
+
+@pytest.mark.parametrize(
+    ("field", "replacement"),
+    [("marked_at", "marked_at = 2020-01-01T00:00:00Z"), ("contributor_id", 'contributor_id = "grace-hopper"')],
+)
+def test_a_hand_edit_to_a_field_that_never_changes_is_refused(
+    eval_account: EvalAccount, field: str, replacement: str
+) -> None:
+    roster_with_two = EVAL_CONFIG_TEXT.replace(
+        "[[scope]]", '[[contributors]]\nid = "grace-hopper"\ndisplay_name = "Grace Hopper"\n\n[[scope]]'
+    )
+    (eval_account.record_repo / "eval.toml").write_text(roster_with_two)
+    git(eval_account.record_repo, "commit", "--quiet", "-am", "Add a contributor")
+    mistake_file = mark(eval_account)
+    lines = []
+    for line in mistake_file.read_text().split("\n"):
+        if line.startswith(f"{field} = "):
+            line = replacement
+        lines.append(line)
+    mistake_file.write_text("\n".join(lines))
+
+    run = run_goodall(["mistake", "change", mistake_file.stem, "--impact", "quick_fix"])
+
+    assert run.exit_code == exit_codes.ERROR
+    assert field in run.standard_error
+    assert f"goodall mistake versions {mistake_file.stem}" in run.standard_error
+    assert eval_account.commit_subjects()[0] == f"Mark mistake {mistake_file.stem}"
+
+
+@pytest.mark.parametrize("deletion_committed", [False, True])
+def test_restore_brings_back_a_mistake_whose_file_was_deleted_by_hand(
+    eval_account: EvalAccount, deletion_committed: bool
+) -> None:
+    mistake_file = mark(eval_account)
+    first_text = mistake_file.read_text()
+    first_version = git(eval_account.record_repo, "rev-parse", "HEAD").strip()
+    if deletion_committed:
+        git(eval_account.record_repo, "rm", "--quiet", "--", f"mistakes/{mistake_file.name}")
+        git(eval_account.record_repo, "commit", "--quiet", "-m", "Remove a mistake")
+    else:
+        mistake_file.unlink()
+
+    run = run_goodall(["mistake", "restore", mistake_file.stem, first_version])
+
+    assert run.exit_code == exit_codes.SUCCESS, run.standard_error
+    assert mistake_file.read_text() == first_text
+    assert git(eval_account.record_repo, "status", "--porcelain") == ""
+
+
+def test_change_of_a_mistake_whose_file_was_deleted_offers_to_restore_it(eval_account: EvalAccount) -> None:
+    mistake_file = mark(eval_account)
+    mistake_file.unlink()
+
+    run = run_goodall(["mistake", "change", mistake_file.stem, "--impact", "quick_fix"])
+
+    assert run.exit_code == exit_codes.ERROR
+    assert f"goodall mistake versions {mistake_file.stem}" in run.standard_error
+    assert not mistake_file.exists()
+
+
+def test_change_with_empty_text_is_a_usage_error_as_mark_is(eval_account: EvalAccount) -> None:
+    mistake_file = mark(eval_account)
+    before = mistake_file.read_text()
+
+    run = run_goodall(["mistake", "change", mistake_file.stem, "--text", "  "])
+
+    assert run.exit_code == exit_codes.USAGE_ERROR
+    assert mistake_file.read_text() == before
+    assert len(eval_account.commit_subjects()) == 2
+
+
+def test_inside_claude_code_the_json_refusal_names_the_mistake_given(
+    eval_account: EvalAccount, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CLAUDECODE", "1")
+    mistake_id = "20261116T093000Z-ada-lovelace-7f3a9c2e"
+
+    run = run_goodall(["mistake", "change", mistake_id, "--impact", "quick_fix", "--json"])
+
+    assert run.exit_code == exit_codes.ERROR
+    assert json.loads(run.standard_output)["id"] == mistake_id
+
+
+def test_a_change_waits_for_another_goodall_command_changing_the_record_repo_and_then_gives_up(
+    eval_account: EvalAccount, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    mistake_file = mark(eval_account)
+    before = mistake_file.read_text()
+    monkeypatch.setattr(record_repo, "LOCK_WAIT", timedelta(milliseconds=50))
+    lock_file = eval_account.record_repo / ".git" / "goodall-record-repo.lock"
+    descriptor = os.open(lock_file, os.O_WRONLY | os.O_CREAT, 0o600)
+    fcntl.flock(descriptor, fcntl.LOCK_EX)
+    try:
+        run = run_goodall(["mistake", "change", mistake_file.stem, "--impact", "quick_fix"])
+    finally:
+        os.close(descriptor)
+
+    assert run.exit_code == exit_codes.ERROR
+    assert mistake_file.read_text() == before
+    assert "another goodall command" in flattened(run.standard_error)
+    assert len(eval_account.commit_subjects()) == 2

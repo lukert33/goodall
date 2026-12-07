@@ -315,9 +315,11 @@ concluded later. `goodall mistake versions` lists the versions and
 `goodall mistake restore` puts one back, as a new commit; history is never
 rewritten. A change made to the file by hand is committed as a version of
 its own the next time goodall changes or restores it, if it still reads as
-a mistake and holds no secret; otherwise `change` refuses until it is
-fixed, and `restore` replaces it. The `id` in the header must stay the
-file's name.
+a mistake, keeps `marked_at` and `contributor_id` as the first version has
+them, and holds no secret on any line, comments included; otherwise
+`change` refuses until it is fixed, and `restore` replaces it. `restore`
+also brings back a file deleted by hand. The `id` in the header must stay
+the file's name.
 
 | Field | Required | Value |
 | --- | --- | --- |
