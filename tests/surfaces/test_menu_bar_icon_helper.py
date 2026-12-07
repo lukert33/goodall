@@ -28,6 +28,7 @@ from pathlib import Path
 import pytest
 
 from goodall.command_line import cli
+from goodall.setup import system_places
 from goodall.surfaces import notifications
 
 REPOSITORY_ROOT = Path(__file__).parent.parent.parent
@@ -69,6 +70,20 @@ def test_every_goodall_command_the_helper_runs_is_one_the_command_line_has() -> 
             assert parser.parse_args(["annotate", "--page"]).page is True
         else:
             parser.parse_args([command_name])
+
+
+def test_a_helper_nobody_told_where_goodall_is_uses_the_goodall_installed_for_every_account(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A person who opens goodall.app from Spotlight or Finder starts it with no
+    # GOODALL_COMMAND. The tests move the install folder somewhere harmless, so
+    # undo that here: the helper has to name the real one.
+    monkeypatch.undo()
+    source = (HELPER_FOLDER / "main.swift").read_text()
+
+    assert f'let installedGoodallPath = "{system_places.installed_goodall()}"' in source
+    assert 'environment["GOODALL_COMMAND"] ?? installedGoodallIfThere()' in source
+    assert "isExecutableFile(atPath: installedGoodallPath)" in source
 
 
 def test_the_helper_draws_binoculars_and_shows_no_clock() -> None:
