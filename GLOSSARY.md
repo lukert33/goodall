@@ -276,6 +276,10 @@ _Avoid_: User error, operator error
 A mistake that the person and an agent both contributed to, such as an agent filling a gap in an unclear instruction the wrong way.
 _Avoid_: Shared error, joint failure
 
+**Retrospective**:
+A person's review of one or more work blocks, in which they read the work block summaries and mark mistakes. It is something the person does, not a record of its own.
+_Avoid_: Review (which is where a mistake may be caught), debrief, post-mortem
+
 **Off-agent work**:
 What a person does for the eval outside any agent session, such as searching, reading, or writing instructions for an agent to follow.
 _Avoid_: Manual work, human-only work
