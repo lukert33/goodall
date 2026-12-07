@@ -64,7 +64,7 @@ def test_a_session_that_finished_its_issue_leaves_entries_listing_it_start_to_en
     assert ended["event"] == "session_ended"
     assert ended["left_a_handoff_note"] is True
     for entry in (started, taken, settled, ended):
-        assert entry["version"] == 1
+        assert entry["version"] == 2
         assert str(entry["at"]).endswith("Z")
 
 

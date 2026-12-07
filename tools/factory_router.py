@@ -229,7 +229,7 @@ def apply_decision(issue: dict[str, object], decision: RoutingDecision) -> None:
     seat.bd_or_problem(arguments)
 
 
-def log_decision(decision: RoutingDecision) -> None:
+def log_decision(decision: RoutingDecision, model: str) -> None:
     entry: dict[str, object] = {
         "kind": "triage",
         "issue_id": decision.issue_id,
@@ -239,6 +239,7 @@ def log_decision(decision: RoutingDecision) -> None:
         "label_applied": decision.label_applied,
         "confidence": decision.confidence,
         "reason": decision.reason,
+        "model": model,
         "decided_at": seat.now_in_utc(),
     }
     factory_log.add_entry(entry, sentence_about(decision))
@@ -292,7 +293,7 @@ def route(dry_run: bool, limit: int) -> RoutingReport:
             report.not_routed.append(NotRouted(issue_id, issue_title, problem, left_for_the_owner=True))
             continue
 
-        answered, answer = factory_agent.ask(question_for(issue))
+        answered, answer, model = factory_agent.ask(question_for(issue))
         decision = None
         problem = answer
         if answered:
@@ -308,7 +309,7 @@ def route(dry_run: bool, limit: int) -> RoutingReport:
 
         if not dry_run:
             apply_decision(issue, decision)
-            log_decision(decision)
+            log_decision(decision, model)
         report.decisions.append(decision)
 
     return report

@@ -172,6 +172,7 @@ IN_FLIGHT_KEYS = [
     "factory_handoff_asked",
     "factory_last_handoff_asked_at",
     "factory_issue",
+    "factory_model",
 ]
 
 
@@ -327,6 +328,55 @@ def in_flight_for(metadata: dict[str, str]) -> InFlight | None:
     )
 
 
+def model_reported_by(session: str) -> str:
+    """The model a session says it is running, read from its output, or "" before it has said.
+
+    Claude Code writes a `system` line with subtype `init` first, naming the model it really runs. That is
+    what is recorded, and not the name the factory could have asked for, because an alias such as "opus"
+    follows Claude Code to a newer model.
+    """
+    output_file = factory_folder() / "sessions" / f"{session}.output.jsonl"
+    try:
+        lines = output_file.read_text().splitlines()
+    except OSError:
+        return ""
+    for line in lines:
+        try:
+            message = json.loads(line)
+        except json.JSONDecodeError:
+            continue  # `2>&1` can put a warning that is not JSON in the file
+        if isinstance(message, dict) and message.get("type") == "system" and message.get("subtype") == "init":
+            return str(message.get("model") or "")
+    return ""
+
+
+def model_of_session(metadata: dict[str, str], session: str) -> str:
+    """The model of a session the factory started: the one recorded on the seat's issue, else the one it reports."""
+    return metadata.get("factory_model") or model_reported_by(session)
+
+
+def model_of_seat(seat_key: str) -> str:
+    """The model of the session working a seat, or "" when it cannot be known.
+
+    It cannot be known for a seat held by a session the factory did not start, which leaves no output.
+    """
+    metadata = seat_metadata(seat_key)
+    if not metadata.get("factory_session"):
+        return ""
+    return model_of_session(metadata, metadata["factory_session"])
+
+
+def remember_model(seat_key: str, session: str) -> str:
+    """Record the session's model on the seat's issue once it has reported one. Returns it, or ""."""
+    metadata = seat_metadata(seat_key)
+    if metadata.get("factory_model"):
+        return metadata["factory_model"]
+    model = model_reported_by(session)
+    if model:
+        set_seat_metadata(seat_key, {"factory_model": model})
+    return model
+
+
 def queue_of(seat_key: str) -> list[dict[str, object]]:
     """A seat's queue, most urgent first: its ready issues labeled ready-for-agent (ADR 0035)."""
     output = seat.bd_or_problem(["ready", "--assignee", seat_key, "--label", READY_FOR_AGENT, "--json", "--limit", "0"])
@@ -450,6 +500,8 @@ def settle(seat_key: str, in_flight: InFlight, report: PassReport) -> bool:
             session=in_flight.session,
         )
 
+    model = model_of_session(seat_metadata(seat_key), in_flight.session)
+
     # A session that was stopped, or that crashed, may not have freed its seat.
     if seat.read_seat(seat_key).held_session == in_flight.session:
         seat.release(seat_key)
@@ -476,6 +528,7 @@ def settle(seat_key: str, in_flight: InFlight, report: PassReport) -> bool:
         was_stopped=was_stopped,
         left_a_handoff_note=left_a_handoff_note,
         issues_taken=in_flight.taken,
+        model=model,
     )
     if not left_a_handoff_note:
         record(
@@ -791,6 +844,7 @@ def take(seat_key: str, session: str, issue_id: str) -> str:
         stamps += ["--set-metadata", f"factory_feedback_seen_at={seat.now_in_utc()}"]
     seat.bd_or_problem(["update", issue_id, "--assignee", seat_key, "--status", "in_progress", *stamps])
     set_seat_metadata(seat_key, {"factory_taken": ",".join([*in_flight.taken, issue_id])})
+    model = remember_model(seat_key, session)
     record(
         "issue_taken",
         f"The {seat_key} seat's agent session took {issue_id}, attempt {attempt}, on branch {branch}.",
@@ -800,6 +854,7 @@ def take(seat_key: str, session: str, issue_id: str) -> str:
         attempt=attempt,
         worktree=str(worktree),
         branch=branch,
+        model=model,
     )
     return steps_for(seat_key, issue, session, worktree, branch, attempt, branch_to_change)
 
@@ -1166,8 +1221,10 @@ def status() -> dict[str, object]:
         tmux_session = ""
         started_at = ""
         attempts = 0
+        model = ""
         if in_flight is not None:
             started_at = in_flight.started_at
+            model = model_of_session(metadata, in_flight.session)
             for issue_id in in_flight.taken:
                 taken_issue = show_issue(issue_id)
                 issues.append({"issue_id": issue_id, "issue_title": str(taken_issue.get("title") or "")})
@@ -1210,6 +1267,9 @@ def status() -> dict[str, object]:
                 "started_by_factory": in_flight is not None,
                 "started_at": started_at,
                 "attempts": attempts,
+                # What the session reports it runs. "" is not known: nothing reported yet, or the factory did
+                # not start the session.
+                "model": model,
             }
         )
     running = tmux_session_exists(LOOP_TMUX_SESSION)
@@ -1258,6 +1318,7 @@ def status_in_words(current: dict[str, object]) -> str:
             detail = f"working, and has taken {taken}. "
             if one_seat["handoff_asked"]:
                 detail += "It has been asked to hand off. "
+            detail += f"Model {one_seat['model'] or 'not known'}. "
             detail += f"Watch with `tmux attach -t {one_seat['tmux_session']}`"
         elif one_seat["state"] == TO_SETTLE:
             detail = f"its agent session has ended, having taken {taken}, and the next pass will settle it"
@@ -1268,6 +1329,7 @@ def status_in_words(current: dict[str, object]) -> str:
                 elapsed = how_long_since(str(one_seat["held_since"]))
                 if elapsed:
                     detail += f" (held for {elapsed})"
+            detail += ", model not known"
         elif one_seat["state"] == SKIPPED:
             detail = (
                 "skipped, because its last agent session left no handoff note. When you have looked, run "

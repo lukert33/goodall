@@ -643,6 +643,8 @@ def record_verdict(pull_request: PullRequest, issue_id: str, verdict: Verdict) -
         "confidence": verdict.confidence,
         "reason": verdict.reason,
         "assumptions": assumptions,
+        # The model of the seat's session, when the factory started it; "" when it cannot be known.
+        "model": factory_runner.model_of_seat(verdict.seat),
         "head": pull_request.head,
         "decided_at": seat.now_in_utc(),
     }
