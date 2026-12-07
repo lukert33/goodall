@@ -77,6 +77,7 @@ import factory_feedback
 import factory_review
 import factory_router
 import factory_runner
+import factory_watch
 import seat
 
 EXIT_ERROR = 1
@@ -98,6 +99,12 @@ def parse_arguments(arguments: list[str]) -> argparse.Namespace:
 
     status_parser = subcommands.add_parser("status", help="Say what each seat is doing.")
     status_parser.add_argument("--json", action="store_true", help="Print the status as JSON.")
+
+    watch_parser = subcommands.add_parser(
+        "watch", help="Show seats, queues, failures and what waits on you, redrawn every few seconds."
+    )
+    watch_parser.add_argument("--redraws", type=int, default=0, help="Draw this many times and stop. 0 goes on.")
+    watch_parser.add_argument("--seconds-between-redraws", type=int, default=factory_watch.SECONDS_BETWEEN_REDRAWS)
 
     looked_parser = subcommands.add_parser("looked", help="Say you have looked at a seat the factory is skipping.")
     looked_parser.add_argument("seat")
@@ -423,6 +430,8 @@ def main(arguments: list[str]) -> int:
             print(factory_runner.stop())
         elif parsed.subcommand == "status":
             return run_status(parsed)
+        elif parsed.subcommand == "watch":
+            return factory_watch.watch(parsed.redraws, parsed.seconds_between_redraws)
         elif parsed.subcommand == "looked":
             return run_looked(seat_key)
         elif parsed.subcommand == "ask-handoff":
