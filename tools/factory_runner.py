@@ -677,7 +677,8 @@ def session_task(seat_key: str, session: str) -> str:
     parts.append(
         f"1. Ask what is next: `{next_command(seat_key, session)}`. It shows your queue, most urgent first, "
         "or says to hand off. Run it before you take anything, and again after each issue: it is the only "
-        "way the owner and the factory can reach you.\n"
+        "way the owner and the factory can reach you. Run the factory's commands from the folder this "
+        "session started in: an issue's worktree may be cut from a branch that does not have them yet.\n"
         f"2. Take an issue: `{take_command}`. That makes the issue yours, makes a worktree and a branch for "
         "it, and prints the steps for that kind of issue. Take from the top of the queue unless you have a "
         "reason to do otherwise, and give the reason in your handoff note. A review request and an issue "
@@ -821,8 +822,8 @@ def steps_for(
         start_point = f"the tip of `{branch_to_change}`" if branch_to_change else "origin/main"
         parts.append(
             f"Its worktree is {worktree}, on the branch `{branch}`, cut from {start_point}. Do the work "
-            "there, or give that folder to the subagent that does it. Leave the folder this session started "
-            "in as it is."
+            "there, or give that folder to the subagent that does it. Change nothing in the folder this "
+            "session started in, and run the factory's commands from it."
         )
     if attempt > 1 and not branch_to_change:
         parts.append(
@@ -1194,6 +1195,10 @@ def status() -> dict[str, object]:
             {
                 "seat": seat_key,
                 "state": state,
+                # The issue the session took last, which is the one it most likely has in hand. These two
+                # keys are older than `issues` and are kept: the shape is a contract (AGENTS.md).
+                "issue_id": issues[-1]["issue_id"] if issues else "",
+                "issue_title": issues[-1]["issue_title"] if issues else "",
                 "issues": issues,
                 "handoff_asked": handoff_asked,
                 "tmux_session": tmux_session,
