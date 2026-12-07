@@ -1,0 +1,216 @@
+"""Agent sessions goodall starts itself, such as a headless Claude Code asked to summarize a work block (ADR 0038).
+
+When a person asks for something a model writes, goodall starts the
+person's own agent program through the runner. That session must pass the
+prompt gate whether or not a work block is active, must not be taken for
+the person's work, and must still be copied verbatim and marked as
+goodall's. This module is the mark: before starting the program, the caller
+asks start_goodall_session for an id, which writes a record of it in the
+log directory, and passes the program the arguments and environment that
+come back. It also leaves a note that the session is still to be copied.
+The record stays, so anything computed later can tell the
+session was goodall's.
+
+Who calls it: whatever starts such a session (the model-written part of a
+work block summary first), and goodall.capture.hook, which asks
+is_goodall_started_session on every hook. goodall.capture.agent_session_copies
+copies the session once it has finished.
+
+The record is `goodall-started-sessions/<agent session id>.json` in the log
+directory, written once and never changed:
+
+    {"schema_version": 1, "app_family": "Claude",
+     "agent_session_id": "<lowercase UUID>",
+     "started_at": "2026-12-07T18:00:00Z", "purpose": "work_block_summary"}
+
+Decisions a reader would otherwise reverse-engineer:
+
+- Goodall chooses the session's id and passes it with `--session-id`, so it
+  is known before the program starts and the hook can match it exactly.
+- How the hook knows: the environment variable GOODALL_STARTED_SESSION
+  names the session, and a record of that session must exist. Claude Code
+  passes its own environment to its hooks. The variable alone opens
+  nothing, and the record alone opens nothing: an ordinary session has no
+  variable, and a `claude` started by a tool inside goodall's session
+  inherits the variable but has an id of its own, so it meets the gate as
+  every session does. This is honest, not a lock: anything in the eval
+  account that can write the log directory could forge both, as it could
+  forge a heartbeat.
+- A session goodall started leaves no heartbeat, even inside a work block:
+  its prompts are goodall's, so it is not listed among the work block's
+  agent sessions and does not keep an idle work block alive. It is still
+  copied, by the work block's copying when it ran inside one, and on its
+  own otherwise.
+- It is recognized only after local settings and the log directory are
+  found, since its record lives there; goodall not set up still refuses it.
+- Standard library only: the hook imports this module (AGENTS.md
+  invariant 7). Asked when the variable is not set, the check reads
+  nothing, so the prompt gate stays as fast as before.
+"""
+
+import json
+import os
+import re
+import uuid
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+
+from goodall.capture import records
+from goodall.capture.verbatim_copies import SYNC_FOLDER_NAME, make_folders
+
+# The environment variable naming the session goodall started; the hooks of
+# that session see it because Claude Code passes its environment on.
+ENVIRONMENT_VARIABLE = "GOODALL_STARTED_SESSION"
+
+# The folder, directly inside the log directory, holding one record for
+# each agent session goodall started.
+FOLDER_NAME = "goodall-started-sessions"
+
+# The folder, inside `transcript-sync/`, holding a note for each session
+# goodall started and has not copied yet. goodall.capture.agent_session_copies
+# removes a note once its session is copied. The note is written with the
+# record, before the program starts, so a goodall stopped mid-run still
+# copies the session later.
+TO_COPY_FOLDER_NAME = "goodall-started-sessions-to-copy"
+
+SCHEMA_VERSION = 1
+
+# The one app family goodall starts today (ADR 0038: Claude Code first).
+CLAUDE_APP_FAMILY = "Claude"
+
+# What a purpose may be: one plain lowercase word, underscores allowed, so a
+# record never carries what the person asked for.
+PURPOSE_PATTERN = re.compile(r"[a-z][a-z0-9_]{0,63}")
+
+FILE_PERMISSIONS = 0o600
+
+
+@dataclass(frozen=True)
+class GoodallStartedSession:
+    """The record of one agent session goodall started: which, when, and for what."""
+
+    app_family: str
+    agent_session_id: str
+    started_at: datetime
+    purpose: str
+
+    def claude_arguments(self) -> list[str]:
+        """What to add to `claude`'s arguments so the session gets the id recorded for it."""
+        return ["--session-id", self.agent_session_id]
+
+    def environment(self) -> dict[str, str]:
+        """The environment variable to give the program (the runner's `extra_environment`), so its hooks know it."""
+        return {ENVIRONMENT_VARIABLE: self.agent_session_id}
+
+
+def record_file(log_directory: Path, agent_session_id: str) -> Path:
+    """Where the record of one session goodall started is kept."""
+    return log_directory / FOLDER_NAME / f"{agent_session_id}.json"
+
+
+def start_goodall_session(log_directory: Path, now: datetime, purpose: str) -> GoodallStartedSession:
+    """Choose an id for a Claude Code session goodall is about to start, and record that goodall starts it.
+
+    Call it just before starting the program, then pass the program
+    claude_arguments() and environment(). Raises ValueError for a purpose
+    that is not one plain word, and OSError when the log directory cannot
+    be written: a session goodall could not mark must not be started.
+    """
+    if not PURPOSE_PATTERN.fullmatch(purpose):
+        raise ValueError(f"A purpose is one lowercase word, such as work_block_summary, not {purpose!r}.")
+    session = GoodallStartedSession(
+        app_family=CLAUDE_APP_FAMILY,
+        agent_session_id=str(uuid.uuid4()),
+        started_at=now.astimezone(UTC),
+        purpose=purpose,
+    )
+    make_folders(log_directory, [FOLDER_NAME])
+    values = {
+        "schema_version": SCHEMA_VERSION,
+        "app_family": session.app_family,
+        "agent_session_id": session.agent_session_id,
+        "started_at": format_time(session.started_at),
+        "purpose": session.purpose,
+    }
+    text = json.dumps(values) + "\n"
+    write_new_file(record_file(log_directory, session.agent_session_id), text)
+    make_folders(log_directory, [SYNC_FOLDER_NAME, TO_COPY_FOLDER_NAME])
+    write_new_file(to_copy_note(log_directory, session.agent_session_id), text)
+    return session
+
+
+def to_copy_note(log_directory: Path, agent_session_id: str) -> Path:
+    """Where the note saying one session goodall started is still to be copied is kept."""
+    return log_directory / SYNC_FOLDER_NAME / TO_COPY_FOLDER_NAME / f"{agent_session_id}.json"
+
+
+def write_new_file(path: Path, text: str) -> None:
+    """Write `text` to a file that must not exist yet; raises FileExistsError when it does."""
+    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, FILE_PERMISSIONS)
+    with os.fdopen(descriptor, "w", encoding="utf-8") as file:
+        file.write(text)
+
+
+def format_time(moment: datetime) -> str:
+    """A moment in UTC to the second, as goodall's records write it: `2026-12-07T18:00:00Z`."""
+    return moment.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def is_goodall_started_session(log_directory: Path, claude_session: str | None) -> bool:
+    """True when the hook firing now belongs to a session goodall started: the variable names it and it was recorded.
+
+    Never raises. With the variable unset, nothing is read.
+    """
+    named = os.environ.get(ENVIRONMENT_VARIABLE, "")
+    if named == "" or claude_session is None or named != claude_session:
+        return False
+    if not records.CLAUDE_SESSION_ID_PATTERN.fullmatch(claude_session):
+        return False
+    session = read_record(record_file(log_directory, claude_session))
+    return session is not None and session.agent_session_id == claude_session
+
+
+def read_record(path: Path) -> GoodallStartedSession | None:
+    """The record in `path`, or None when it cannot be read or is not one this goodall knows. Never raises."""
+    try:
+        values = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return None
+    if not isinstance(values, dict) or values.get("schema_version") != SCHEMA_VERSION:
+        return None
+    app_family = values.get("app_family")
+    agent_session_id = values.get("agent_session_id")
+    started_at_text = values.get("started_at")
+    purpose = values.get("purpose")
+    if not isinstance(app_family, str) or not isinstance(purpose, str) or not isinstance(started_at_text, str):
+        return None
+    if not isinstance(agent_session_id, str) or not records.CLAUDE_SESSION_ID_PATTERN.fullmatch(agent_session_id):
+        return None
+    try:
+        started_at = datetime.strptime(started_at_text, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
+    except ValueError:
+        return None
+    return GoodallStartedSession(app_family, agent_session_id, started_at, purpose)
+
+
+def read_goodall_started_sessions(log_directory: Path) -> list[GoodallStartedSession]:
+    """Every session goodall started that this log directory records, oldest first.
+
+    For anything computed from the records, such as the timeline, that must
+    tell goodall's sessions from the person's. A file that is not a record
+    this goodall can read is left out. Raises OSError only when the folder
+    exists and cannot be listed.
+    """
+    folder = log_directory / FOLDER_NAME
+    if not folder.is_dir():
+        return []
+    sessions = []
+    for path in sorted(folder.iterdir()):
+        if path.suffix != ".json":
+            continue
+        session = read_record(path)
+        if session is not None and path.stem == session.agent_session_id:
+            sessions.append(session)
+    sessions.sort(key=lambda session: session.started_at)
+    return sessions

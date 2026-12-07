@@ -24,7 +24,9 @@ Two jobs, by event:
   the prompt is refused the same way, with a message that says so (in
   dedicated account mode; in mixed account mode a pause refuses nothing).
   When a work block is active but what Claude Code sent cannot be read, the
-  prompt still goes through (see below).
+  prompt still goes through (see below). A session goodall started itself
+  (goodall.capture.goodall_started_sessions, ADR 0038) goes through whether or
+  not a work block is active, and leaves no heartbeat on any event.
 - Every other event leaves a heartbeat when a work block is active, and
   always exits 0 with nothing printed. These events must never disrupt
   Claude Code: exit 2 from a Stop hook, for one, would stop Claude from
@@ -119,7 +121,14 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
-from goodall.capture import claude_family, hook_problems, records, telemetry_capture, work_blocks
+from goodall.capture import (
+    claude_family,
+    goodall_started_sessions,
+    hook_problems,
+    records,
+    telemetry_capture,
+    work_blocks,
+)
 from goodall.core import exit_codes
 from goodall.core.folders import describe_folder_problem
 from goodall.core.local_settings import MIXED_ACCOUNT_MODE, LocalSettings, read_local_settings
@@ -419,7 +428,11 @@ class GateOutcome:
     work_block: work_blocks.RunningWorkBlock | None = None
 
 
-def decide_gate(now: datetime, record_heartbeat: Callable[[Path], work_blocks.RunningWorkBlock | None]) -> GateOutcome:
+def decide_gate(
+    now: datetime,
+    record_heartbeat: Callable[[Path], work_blocks.RunningWorkBlock | None],
+    is_goodall_started: Callable[[Path], bool] | None = None,
+) -> GateOutcome:
     """The checks every prompt gate shares, Claude Code's and Antigravity's, in one order.
 
     Checked in the order a person would fix things: goodall set up at all,
@@ -428,6 +441,11 @@ def decide_gate(now: datetime, record_heartbeat: Callable[[Path], work_blocks.Ru
     agent session the app named; it returns the active work block, or None
     when no work block is active, so the heartbeat and the question are
     one step.
+
+    `is_goodall_started`, when given, is asked with the log directory
+    before any heartbeat: True means the prompt comes from a session goodall
+    started itself (goodall.capture.goodall_started_sessions, ADR 0038), which
+    goes through with no heartbeat, whether or not a work block is active.
 
     In mixed account mode the last two never refuse: the prompt goes
     through silently, recorded only when a work block is active (ADR 0021).
@@ -445,6 +463,9 @@ def decide_gate(now: datetime, record_heartbeat: Callable[[Path], work_blocks.Ru
         if gate_is_off:
             return GateOutcome(GateDecision())
         return GateOutcome(GateDecision(refusal=LOG_DIRECTORY_UNREACHABLE_REFUSAL))
+
+    if is_goodall_started is not None and is_goodall_started(log_directory):
+        return GateOutcome(GateDecision())
 
     # record_heartbeat answers "is a work block active?" and records the
     # heartbeat in one step. None covers no work block, an overdue one, and a
@@ -476,7 +497,11 @@ def check_prompt(hook_input_text: str | None, now: datetime) -> GateDecision:
     if hook_input is not None:
         claude_session = hook_input.claude_session
 
-    outcome = decide_gate(now, lambda log_directory: work_blocks.record_heartbeat(log_directory, now, claude_session))
+    outcome = decide_gate(
+        now,
+        lambda log_directory: work_blocks.record_heartbeat(log_directory, now, claude_session),
+        lambda log_directory: goodall_started_sessions.is_goodall_started_session(log_directory, claude_session),
+    )
     if outcome.log_directory is None or outcome.work_block is None:
         return outcome.decision
     log_directory = outcome.log_directory
@@ -514,7 +539,8 @@ def receiver_newly_down(log_directory: Path, work_block_id: str, now: datetime) 
 def record_activity(event_name: str, hook_input_text: str | None, now: datetime) -> None:
     """Leave a heartbeat if a work block is active, and remember which Claude config folder this Claude Code uses.
 
-    Unreadable input still leaves a heartbeat, without a Claude session: the
+    A session goodall started itself leaves no heartbeat
+    (goodall.capture.goodall_started_sessions). Unreadable input still leaves a heartbeat, without a Claude session: the
     moment is evidence even when the session is unknown.
 
     The config folder is remembered because a terminal running `goodall
@@ -535,7 +561,8 @@ def record_activity(event_name: str, hook_input_text: str | None, now: datetime)
         claude_session = hook_input.claude_session
     active = None
     try:
-        active = work_blocks.record_heartbeat(log_directory, now, claude_session)
+        if not goodall_started_sessions.is_goodall_started_session(log_directory, claude_session):
+            active = work_blocks.record_heartbeat(log_directory, now, claude_session)
     except Exception:
         # Silent, as every event but the prompt gate is; see the module docstring.
         pass

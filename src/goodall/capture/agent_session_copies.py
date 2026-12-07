@@ -61,10 +61,17 @@ import json
 import os
 import secrets
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
-from goodall.capture import antigravity_family, claude_family, codex_family, work_blocks
+from goodall.capture import (
+    antigravity_family,
+    claude_family,
+    codex_family,
+    goodall_started_sessions,
+    records,
+    work_blocks,
+)
 from goodall.capture.source_applications import AppFamily
 from goodall.capture.verbatim_copies import (
     FILE_PERMISSIONS,
@@ -98,6 +105,12 @@ COPYING_LOCK_NAME = "copying-agent-sessions"
 # {"deleted_agent_sessions": [{"app_family": "Claude", "id": "..."}, ...]}.
 DELETED_FILE_NAME = "deleted-agent-sessions.json"
 DELETED_LOCK_NAME = "deleted-agent-sessions"
+
+# How long after a session goodall started goodall's own commands wait
+# before copying it, when what started it did not copy it (goodall was
+# stopped mid-run). A session still running would be copied short and its
+# note removed, so the wait is far longer than a summary takes.
+GOODALL_STARTED_SESSION_FINISHED_AFTER = timedelta(hours=1)
 
 
 @dataclass
@@ -274,6 +287,98 @@ def copy_ended_work_blocks(log_directory: Path, now: datetime) -> CopyResult:
         return result
     for work_block_id in work_block_ids:
         result.add(copy_work_block(log_directory, work_block_id, now))
+    result.add(copy_finished_goodall_started_sessions(log_directory, now))
+    return result
+
+
+# ---------------------------------------------------------------------------
+# Sessions goodall started itself (goodall.capture.goodall_started_sessions)
+
+
+def goodall_started_sessions_to_copy(log_directory: Path) -> list[str]:
+    """The ids of the sessions goodall started and has not copied yet, in name order."""
+    folder = log_directory / SYNC_FOLDER_NAME / goodall_started_sessions.TO_COPY_FOLDER_NAME
+    if not folder.is_dir():
+        return []
+    agent_session_ids = []
+    for path in sorted(folder.iterdir()):
+        if path.suffix == ".json" and records.CLAUDE_SESSION_ID_PATTERN.fullmatch(path.stem):
+            agent_session_ids.append(path.stem)
+    return agent_session_ids
+
+
+def copy_finished_goodall_started_sessions(log_directory: Path, now: datetime) -> CopyResult:
+    """Copy each session goodall started that is still to be copied and has surely finished.
+
+    What starts a session copies it as soon as it ends; this catches one
+    left behind when goodall was stopped first. One started less than
+    GOODALL_STARTED_SESSION_FINISHED_AFTER ago is left for later, since it
+    may still be running. Never raises for anything on the disk.
+    """
+    result = CopyResult()
+    try:
+        agent_session_ids = goodall_started_sessions_to_copy(log_directory)
+    except OSError as error:
+        result.problems.append(
+            f"The sessions goodall started that are still to copy, in the log directory: {describe_error(error)}."
+        )
+        return result
+    for agent_session_id in agent_session_ids:
+        note = goodall_started_sessions.read_record(
+            goodall_started_sessions.to_copy_note(log_directory, agent_session_id)
+        )
+        if note is not None and now - note.started_at < GOODALL_STARTED_SESSION_FINISHED_AFTER:
+            continue
+        result.add(copy_goodall_started_session(log_directory, agent_session_id, now))
+    return result
+
+
+def copy_goodall_started_session(log_directory: Path, agent_session_id: str, now: datetime) -> CopyResult:
+    """Copy one session goodall started, whole and byte for byte, and remove its note if all went well.
+
+    Called by whatever started the session, once the program has ended,
+    whether or not a work block was active: the session is goodall's
+    work, so it is copied on its own and nothing else is (no other agent
+    session running at the same moment). Only the Claude family is
+    started today. A session a person deleted the copies of is not copied
+    again. Never raises for anything on the disk.
+    """
+    result = CopyResult()
+    described = f"The Claude agent session goodall started, {agent_session_id},"
+    try:
+        with held_lock(log_directory, COPYING_LOCK_NAME, "another goodall command copying agent sessions"):
+            deleted = read_deleted_agent_sessions(log_directory)
+            if deleted is None:
+                result.problems.append(
+                    f"The list of agent sessions a person deleted, {deleted_file(log_directory)}, cannot be read, "
+                    "so goodall copies nothing until it can, rather than copy back what was deleted."
+                )
+                return result
+            if (claude_family.APP_FAMILY.name, agent_session_id) in deleted:
+                result.deleted_agent_sessions_left_out += 1
+            else:
+                found = claude_family.APP_FAMILY.find_agent_sessions(log_directory)
+                matching = []
+                for agent_session in found.agent_sessions:
+                    if agent_session.id == agent_session_id:
+                        matching.append(agent_session)
+                if not matching:
+                    result.problems.extend(found.problems)
+                    result.problems.append(
+                        f"{described} was not found in any Claude config folder, so it is not copied yet."
+                    )
+                for agent_session in matching:
+                    copying = claude_family.APP_FAMILY.copy_agent_session(agent_session, log_directory, now)
+                    if copying.skipped:
+                        result.problems.append(f"{described}: {describe_skipped(copying.skipped)}.")
+                    result.agent_sessions_copied += 1
+                    result.earlier_copies_kept += copying.earlier_copies_kept()
+            if not result.problems:
+                goodall_started_sessions.to_copy_note(log_directory, agent_session_id).unlink(missing_ok=True)
+    except TimeoutError as error:
+        result.problems.append(f"Copying agent sessions did not start: {error}.")
+    except OSError as error:
+        result.problems.append(f"{described} {describe_error(error)}.")
     return result
 
 
