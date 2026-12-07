@@ -301,17 +301,26 @@ def build_parser() -> argparse.ArgumentParser:
     annotate.set_defaults(command_name="annotate")
 
     timeline = commands.add_parser(
-        "timeline", help="Show one ended work block in time order: who did what, when, with no private text."
+        "timeline",
+        help=(
+            "Show one work block in time order: who did what, when, with no private text. One still running is "
+            "shown up to the moment you ask."
+        ),
     )
     # Named as goodall fixblock names one: the id by itself, first.
     timeline.add_argument(
         "work_block_id",
         nargs="?",
         metavar="<work block id>",
-        help="The id of the work block to show, as goodall stop shows it. Leave it out for the last one.",
+        help=(
+            "The id of the work block to show, as goodall start and stop show it. Leave it out for the one running, "
+            "or else the last one that ended."
+        ),
     )
     timeline.add_argument(
-        "--rebuild", action="store_true", help="Build the timeline again from the raw records before showing it."
+        "--rebuild",
+        action="store_true",
+        help="Build the timeline again from the raw records before showing it. A running work block always is.",
     )
     timeline.add_argument("--all", dest="show_all", action="store_true", help="Show bookkeeping entries too.")
     timeline.add_argument(
@@ -585,7 +594,7 @@ def main(
             show_pointers=arguments.pointers,
             as_json=arguments.json,
         )
-        return run_timeline(terminal, clock, timeline_request)
+        return run_timeline(terminal, runner, clock, timeline_request)
 
     if command_name == "analyze":
         return run_analyze(terminal, clock, AnalyzeRequest(layer_name=arguments.layer_name, as_json=arguments.json))

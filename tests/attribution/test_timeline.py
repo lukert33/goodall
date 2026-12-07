@@ -29,6 +29,7 @@ from urllib.parse import quote
 
 import pytest
 
+from activitywatch_simulation import PORT, SimulatedActivityWatch
 from goodall.attribution import human_actions, timeline, timeline_activitywatch, timeline_claude, timeline_entries
 from goodall.attribution.human_actions import Interruption, ParseResult
 from goodall.capture import records
@@ -164,8 +165,11 @@ class GoodallRun:
         return self.standard_output + "\n" + self.standard_error
 
 
-def run_goodall(arguments: list[str], now: datetime) -> GoodallRun:
-    """Run a goodall command in this process at the moment `now`, with a captured terminal and the fake runner."""
+def run_goodall(arguments: list[str], now: datetime, server: SimulatedActivityWatch | None = None) -> GoodallRun:
+    """Run a goodall command in this process at the moment `now`, with a captured terminal and the fake runner.
+
+    With `server`, every `curl` and `open` reaches that simulated ActivityWatch.
+    """
     runner = FakeRunner()
     runner.answer(["claude", "--version"], standard_output="2.1.274 (Claude Code)\n")
     # goodall start's telemetry receiver, which these tests do not look at.
@@ -173,6 +177,8 @@ def run_goodall(arguments: list[str], now: datetime) -> GoodallRun:
         [sys.executable, "-I", "-m", "goodall.capture.telemetry_receiver"],
         lambda: PretendProgram(ready_line='{"port": 4318}'),
     )
+    if server is not None:
+        server.script(runner)
     standard_output = io.StringIO()
     standard_error = io.StringIO()
     terminal = Terminal(standard_output=standard_output, standard_error=standard_error)
@@ -917,11 +923,11 @@ def test_an_id_picks_an_earlier_work_block_an_unknown_one_lists_the_latest_and_a
     assert "SYNTHETIC" not in not_an_id.everything_printed
 
 
-def test_with_no_ended_work_block_goodall_timeline_says_so_and_exits_1(eval_account: EvalAccount) -> None:
+def test_with_no_work_block_running_or_ended_goodall_timeline_says_so_and_exits_1(eval_account: EvalAccount) -> None:
     timeline_run = run_goodall(["timeline"], BLOCK_START)
 
     assert timeline_run.exit_code == 1
-    assert "No work block has ended yet" in " ".join(timeline_run.standard_error.split())
+    assert "No work block is running or has ended yet" in " ".join(timeline_run.standard_error.split())
 
     as_json = run_goodall(["timeline", "--json"], BLOCK_START)
 
@@ -941,7 +947,15 @@ def test_a_work_block_nobody_stopped_is_in_the_timeline_once_the_next_goodall_st
 
     assert "was left running" in " ".join(next_morning.standard_output.split())
     assert len(everything_in(eval_account.timeline_file)["work_blocks"]) == 1
-    document = timeline_as_json([], BLOCK_START + timedelta(hours=25))
+    # The work block that start began is running, so the closed one is asked for by its id.
+    connection = sqlite3.connect(eval_account.timeline_file)
+    try:
+        (closed_path,) = connection.execute(
+            "SELECT path FROM raw_records JOIN work_blocks ON work_blocks.raw_record_id = raw_records.id"
+        ).fetchone()
+    finally:
+        connection.close()
+    document = timeline_as_json([Path(closed_path).stem], BLOCK_START + timedelta(hours=25))
     work_block = document["work_block"]
     assert isinstance(work_block, dict)
     assert work_block["end_state"] == "inferred"
@@ -1075,3 +1089,212 @@ def test_goodall_timeline_shows_a_codex_thread_copied_in_the_work_block_with_who
         "ai message_text codex_tui",
     ]
     assert "Fixture" not in timeline.everything_printed
+
+
+# ---------------------------------------------------------------------------
+# The work block still running, up to the moment asked
+
+
+def files_and_contents(folder: Path) -> dict[str, bytes]:
+    """Every file under a folder, by its path inside it, with what it holds: to show a command changed nothing."""
+    found = {}
+    for path in sorted(folder.rglob("*")):
+        # The lock goodall takes while it builds a running work block's timeline is left, empty, as every lock is.
+        if path.is_file() and path.parent.name != "locks":
+            found[path.relative_to(folder).as_posix()] = path.read_bytes()
+    return found
+
+
+def test_goodall_timeline_during_a_work_block_shows_it_up_to_the_moment_asked_and_changes_nothing(
+    eval_account: EvalAccount,
+) -> None:
+    assert run_goodall(["start"], BLOCK_START).exit_code == 0
+    # 09:35:00 to 09:36:10: the Claude session, and a note at 09:40.
+    write_claude_session(eval_account, BLOCK_START + timedelta(minutes=5))
+    write_record(
+        eval_account,
+        records.build_note(
+            "ada-lovelace", BLOCK_START + timedelta(minutes=10), BLOCK_START + timedelta(minutes=10), NOTE_TEXT
+        ),
+    )
+    log_directory_before = files_and_contents(eval_account.log_directory)
+    asked_at = BLOCK_START + timedelta(minutes=12)
+
+    timeline_run = run_goodall(["timeline"], asked_at)
+
+    assert timeline_run.exit_code == 0, timeline_run.everything_printed
+    assert rows_shown(timeline_run) == [
+        "human typed_prompt claude_desktop_code_tab",
+        "ai thinking claude_desktop_code_tab",
+        "ai tool_call WebSearch claude_desktop_code_tab",
+        "harness tool_result WebSearch ok claude_desktop_code_tab",
+        "ai tool_call mcp_tool claude_desktop_code_tab",
+        "harness tool_result mcp_tool error claude_desktop_code_tab",
+        "ai message_text claude_desktop_code_tab",
+        "human note record_repo",
+    ]
+    printed = " ".join(timeline_run.standard_output.split())
+    assert "still running" in printed
+    assert_nothing_private_in(timeline_run.everything_printed)
+    # Nothing about the work block changed, no copy was made, and the scratch folder is gone.
+    assert files_and_contents(eval_account.log_directory) == log_directory_before
+    status = run_goodall(["status", "--json"], asked_at)
+    assert json.loads(status.standard_output)["work_block_active"] is True
+
+
+def test_goodall_timeline_json_says_the_work_block_is_still_running_and_when_it_was_asked(
+    eval_account: EvalAccount,
+) -> None:
+    assert run_goodall(["start"], BLOCK_START).exit_code == 0
+    write_claude_session(eval_account, BLOCK_START + timedelta(minutes=5))
+    asked_at = BLOCK_START + timedelta(minutes=12)
+
+    document = timeline_as_json([], asked_at)
+
+    work_block = document["work_block"]
+    assert isinstance(work_block, dict)
+    assert work_block["active"] is True
+    assert work_block["started_at"] == "2026-11-16T09:30:00.000000Z"
+    assert work_block["ended_at"] is None
+    assert work_block["end_state"] is None
+    assert work_block["shown_until_at"] == "2026-11-16T09:42:00.000000Z"
+    assert sorted(document) == ["entries", "entries_not_shown", "failures", "rule_versions", "warnings", "work_block"]
+    assert document["warnings"] == []
+    entries = document["entries"]
+    assert isinstance(entries, list)
+    assert len(entries) == 7
+
+
+def test_the_active_work_blocks_id_shows_it_and_an_ended_work_blocks_id_still_shows_that_one(
+    eval_account: EvalAccount,
+) -> None:
+    run_a_work_block(eval_account)
+    ended = timeline_as_json([], BLOCK_END + timedelta(minutes=1))["work_block"]
+    assert isinstance(ended, dict)
+    assert ended["active"] is False
+    assert ended["shown_until_at"] == ended["ended_at"]
+    afternoon = BLOCK_END + timedelta(hours=4)
+    assert run_goodall(["start"], afternoon).exit_code == 0
+    active = timeline_as_json([], afternoon + timedelta(minutes=5))["work_block"]
+    assert isinstance(active, dict)
+
+    by_id = timeline_as_json([str(active["id"])], afternoon + timedelta(minutes=5))["work_block"]
+    earlier = timeline_as_json([str(ended["id"])], afternoon + timedelta(minutes=5))["work_block"]
+
+    assert isinstance(by_id, dict) and isinstance(earlier, dict)
+    assert by_id["active"] is True
+    assert by_id["id"] == active["id"]
+    assert earlier["active"] is False
+    assert earlier["id"] == ended["id"]
+
+
+def test_what_is_written_after_the_moment_asked_is_not_shown(eval_account: EvalAccount) -> None:
+    assert run_goodall(["start"], BLOCK_START).exit_code == 0
+    # The session's lines are at 09:35:00, 09:35:10 and so on, every ten seconds.
+    write_claude_session(eval_account, BLOCK_START + timedelta(minutes=5))
+
+    document = timeline_as_json([], BLOCK_START + timedelta(minutes=5, seconds=15))
+
+    entries = document["entries"]
+    assert isinstance(entries, list)
+    assert [entry["kind"] for entry in entries] == ["typed_prompt", "thinking"]
+
+
+def test_an_agent_sessions_entries_keep_their_event_addresses_once_the_work_block_ends(
+    eval_account: EvalAccount,
+) -> None:
+    assert run_goodall(["start"], BLOCK_START).exit_code == 0
+    write_claude_session(eval_account, BLOCK_START + timedelta(minutes=5))
+    while_running = entries_by_event_address(timeline_as_json(["--all"], BLOCK_START + timedelta(minutes=12)))
+    assert run_goodall(["stop"], BLOCK_END).exit_code == 0
+
+    once_ended = entries_by_event_address(timeline_as_json(["--all"], BLOCK_END + timedelta(minutes=1)))
+
+    assert len(while_running) == 8
+    assert set(while_running) <= set(once_ended)
+
+
+def include_activitywatch(eval_account: EvalAccount) -> None:
+    """Make the eval one that includes ActivityWatch, with its port and identifier in local settings."""
+    eval_config = eval_account.record_repo / "eval.toml"
+    eval_config.write_text(
+        eval_config.read_text().replace(
+            'description = "A test eval."\n', 'description = "A test eval."\nactivitywatch = true\n'
+        )
+    )
+    git(eval_account.record_repo, "commit", "--quiet", "-am", "Include ActivityWatch")
+    settings = eval_account.config_directory / "local-settings.toml"
+    settings.write_text(
+        settings.read_text() + f'activitywatch_port = {PORT}\nactivitywatch_device_id = "{DEVICE_ID}"\n'
+    )
+
+
+def test_a_running_work_blocks_window_activity_is_asked_of_activitywatch_and_no_copy_is_kept(
+    eval_account: EvalAccount,
+) -> None:
+    include_activitywatch(eval_account)
+    server = SimulatedActivityWatch(device_id=DEVICE_ID)
+    server.add_bucket(
+        WINDOW_BUCKET_ID,
+        "currentwindow",
+        [
+            activitywatch_event(1, BLOCK_START - timedelta(hours=2), 60.0, {"app": "Safari", "title": WINDOW_TITLE}),
+            activitywatch_event(2, BLOCK_START + timedelta(minutes=1), 120.0, {"app": "Claude", "title": WINDOW_TITLE}),
+        ],
+    )
+    assert run_goodall(["start"], BLOCK_START, server).exit_code == 0
+    log_directory_before = files_and_contents(eval_account.log_directory)
+
+    timeline_run = run_goodall(["timeline"], BLOCK_START + timedelta(minutes=12), server)
+
+    assert timeline_run.exit_code == 0, timeline_run.everything_printed
+    assert rows_shown(timeline_run) == ["human application_focus Claude (2 min) activitywatch"]
+    assert_nothing_private_in(timeline_run.everything_printed)
+    assert files_and_contents(eval_account.log_directory) == log_directory_before
+
+
+def test_a_running_work_block_is_shown_without_window_activity_when_activitywatch_does_not_answer(
+    eval_account: EvalAccount,
+) -> None:
+    include_activitywatch(eval_account)
+    server = SimulatedActivityWatch(device_id=DEVICE_ID)
+    assert run_goodall(["start"], BLOCK_START, server).exit_code == 0
+    write_claude_session(eval_account, BLOCK_START + timedelta(minutes=5))
+    server.answering = False
+    server.comes_up_when_opened = False
+
+    timeline_run = run_goodall(["timeline", "--json"], BLOCK_START + timedelta(minutes=12), server)
+
+    assert timeline_run.exit_code == 0, timeline_run.everything_printed
+    document = json.loads(timeline_run.standard_output)
+
+    entries = document["entries"]
+    assert isinstance(entries, list)
+    assert len(entries) == 7
+    warnings = document["warnings"]
+    assert isinstance(warnings, list)
+    assert [warning["kind"] for warning in warnings] == ["timeline_activitywatch_left_out"]
+
+
+def test_an_agent_session_a_person_deleted_is_not_shown_in_the_running_work_block(eval_account: EvalAccount) -> None:
+    assert run_goodall(["start"], BLOCK_START).exit_code == 0
+    write_claude_session(eval_account, BLOCK_START + timedelta(minutes=5))
+    deleted_list = eval_account.log_directory / "transcript-sync" / "deleted-agent-sessions.json"
+    deleted_list.parent.mkdir(parents=True, exist_ok=True)
+    deleted_list.write_text(json.dumps({"deleted_agent_sessions": [{"app_family": "Claude", "id": CLAUDE_SESSION}]}))
+
+    document = timeline_as_json([], BLOCK_START + timedelta(minutes=12))
+
+    assert document["entries"] == []
+
+
+def test_a_scratch_folder_left_by_a_goodall_that_was_killed_is_removed_by_the_next(eval_account: EvalAccount) -> None:
+    assert run_goodall(["start"], BLOCK_START).exit_code == 0
+    left_behind = eval_account.log_directory / "timeline" / "active-work-block" / "transcripts" / "stale.jsonl"
+    left_behind.parent.mkdir(parents=True)
+    left_behind.write_text("{}\n")
+
+    document = timeline_as_json([], BLOCK_START + timedelta(minutes=12))
+
+    assert document["entries"] == []
+    assert not (eval_account.log_directory / "timeline" / "active-work-block").exists()

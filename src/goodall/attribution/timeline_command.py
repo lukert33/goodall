@@ -1,7 +1,8 @@
 """`goodall timeline`: read one work block from the timeline, in time order.
 
-Called by `cli.main`. It shows what happened in one ended work block, the
-last one unless a work block's id is given: what the person did in each
+Called by `cli.main`. It shows what happened in one work block, the one
+running now or else the last one that ended, unless a work block's id is
+given: what the person did in each
 application, what they asked the agent, which tools the agent used and how
 they ended, and the notes written, each on one line at its time of day.
 Below the rows it says how to correct the record: a note is never edited,
@@ -16,22 +17,28 @@ person who wants to open it and read the rest.
 In order:
 
 1. Find this account's eval, as `goodall status` does.
-2. Build the timeline if `--rebuild` was given, if there is none yet, or if
+2. When a work block is running and no id was given, or its id was, show
+   it as it stood when the command started, built apart from the eval's
+   timeline (goodall.attribution.timeline_active), and changing nothing
+   about the work block. Steps 3 and 4 are then skipped.
+3. Build the timeline if `--rebuild` was given, if there is none yet, or if
    the one there was built by other versions of goodall's rules
    (goodall.attribution.timeline.is_current). Otherwise it is read as it is: `goodall
    stop` builds it when a work block ends.
-3. Pick the work block and read every entry that overlaps it.
-4. Show them as text, or as one JSON document with `--json`. The document
+4. Pick the work block and read every entry that overlaps it.
+5. Show them as text, or as one JSON document with `--json`. The document
    always has the keys `work_block`, `entries`, `entries_not_shown`,
-   `rule_versions`, `warnings` and `failures`.
+   `rule_versions`, `warnings` and `failures`. The work block says whether
+   it is `active`, and `shown_until_at`, the moment its entries go up to:
+   when it ended, or, for one still running, when the command started.
 
 Bookkeeping lines of a transcript (kind `entry`) are left out unless
 `--all` is given: there are many, and they say little about the work.
 
 Exit codes, as `goodall fixblock` uses them: 0 when a work block was shown;
 1 when there is nothing to show, the timeline could not be read, or the id
-given is not an ended work block in it; 2 when what was given is not
-shaped like a work block id at all.
+given is neither the running work block nor an ended one in the timeline;
+2 when what was given is not shaped like a work block id at all.
 
 The id of a deleted work block (`goodall delete`, ADR 0021) is answered
 from the record repo before the timeline is read: what it captured was
@@ -50,11 +57,18 @@ way in both, by its id.
 import sqlite3
 from dataclasses import dataclass
 from datetime import datetime
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
-from goodall.attribution import timeline
-from goodall.attribution.timeline_entries import KIND_ENTRY, KIND_UNFAMILIAR_ENTRY, TimelineEntry, TimelineWorkBlock
-from goodall.capture import records
+from goodall.attribution import timeline, timeline_active
+from goodall.attribution.timeline_entries import (
+    IN_LOG_DIRECTORY,
+    KIND_ENTRY,
+    KIND_UNFAMILIAR_ENTRY,
+    RawRecordPointer,
+    TimelineEntry,
+    TimelineWorkBlock,
+)
+from goodall.capture import records, work_blocks
 from goodall.capture.annotate_command import CORRECTING_THE_RECORD
 from goodall.capture.work_block_commands import (
     Clock,
@@ -66,6 +80,7 @@ from goodall.capture.work_block_commands import (
 from goodall.capture.work_block_deletion import read_deleted_work_block
 from goodall.core import exit_codes
 from goodall.core.eval_config import EvalForThisAccount
+from goodall.core.runner import Runner
 from goodall.core.terminal import Failure, Terminal
 
 # The kinds left out unless --all is given.
@@ -108,6 +123,55 @@ def build_timeline_after_work_block(eval_reading: EvalForThisAccount, now: datet
 
 
 @dataclass(frozen=True)
+class ShownWorkBlock:
+    """The work block being shown: an ended one from the timeline, or the one running now.
+
+    `ended_at` and `end_state` are None while it runs. `shown_until_at` is
+    the moment its entries go up to: when it ended, or, while it runs, when
+    the command started. `raw_record` points at its record, or, while it
+    runs, at its marker (goodall.capture.work_blocks).
+    """
+
+    id: str
+    started_at: datetime
+    ended_at: datetime | None
+    end_state: str | None
+    shown_until_at: datetime
+    raw_record: RawRecordPointer
+
+    @property
+    def active(self) -> bool:
+        return self.ended_at is None
+
+
+def ended_work_block_shown(work_block: TimelineWorkBlock) -> ShownWorkBlock:
+    """An ended work block from the timeline, as it is shown."""
+    return ShownWorkBlock(
+        id=work_block_id_of(work_block),
+        started_at=work_block.started_at,
+        ended_at=work_block.ended_at,
+        end_state=work_block.end_state,
+        shown_until_at=work_block.ended_at,
+        raw_record=work_block.raw_record,
+    )
+
+
+def running_work_block_shown(
+    running: work_blocks.RunningWorkBlock, log_directory: Path, now: datetime
+) -> ShownWorkBlock:
+    """The work block running now, as it is shown up to `now`."""
+    marker = work_blocks.WorkBlockFiles(log_directory).marker
+    return ShownWorkBlock(
+        id=running.id,
+        started_at=running.record.started_at,
+        ended_at=None,
+        end_state=None,
+        shown_until_at=now,
+        raw_record=RawRecordPointer(IN_LOG_DIRECTORY, PurePosixPath(marker.relative_to(log_directory).as_posix())),
+    )
+
+
+@dataclass(frozen=True)
 class TimelineRequest:
     """What the person asked `goodall timeline` for."""
 
@@ -118,42 +182,81 @@ class TimelineRequest:
     as_json: bool
 
 
-def run_timeline(terminal: Terminal, clock: Clock, request: TimelineRequest) -> int:
+def run_timeline(terminal: Terminal, runner: Runner, clock: Clock, request: TimelineRequest) -> int:
     """Show one work block's entries in time order, and return the exit code."""
+    # Read once: a work block still running is shown as it stood at this moment.
+    now = clock()
     if request.work_block_id is not None and not records.RECORD_ID_PATTERN.fullmatch(request.work_block_id):
         return show_failures(terminal, request, [work_block_id_invalid_failure()], exit_codes.USAGE_ERROR)
     eval_reading = find_eval_for_work_blocks()
     if isinstance(eval_reading, list):
         return show_failures(terminal, request, eval_reading, exit_codes.ERROR)
-    timeline_file = timeline.timeline_file_in(eval_reading.local_settings.log_directory.path)
+    log_directory = eval_reading.local_settings.log_directory.path
+    running = work_blocks.active_work_block(log_directory, now)
+    if running is not None and request.work_block_id in (None, running.id):
+        return show_running_work_block(terminal, runner, request, eval_reading, running, now)
+    timeline_file = timeline.timeline_file_in(log_directory)
     deleted = None
     if request.work_block_id is not None:
         deleted = read_deleted_work_block(eval_reading.local_settings.record_repo.path, request.work_block_id)
     warnings = []
     if request.rebuild or not timeline.is_current(timeline_file):
-        build = build_timeline(eval_reading, clock())
+        build = build_timeline(eval_reading, now)
         if not build.built:
             return show_failures(terminal, request, [timeline.build_problems_failure(build)], exit_codes.ERROR)
         if build.problems:
             warnings.append(timeline.build_problems_failure(build))
     try:
-        work_blocks = timeline.read_work_blocks(timeline_file)
+        ended_work_blocks = timeline.read_work_blocks(timeline_file)
         if deleted is not None:
-            failure = work_block_deleted_failure(deleted, work_blocks_not_deleted(work_blocks, deleted.id))
+            failure = work_block_deleted_failure(deleted, work_blocks_not_deleted(ended_work_blocks, deleted.id))
             return show_failures(terminal, request, [failure], exit_codes.ERROR)
-        if not work_blocks:
+        if not ended_work_blocks:
             return show_failures(terminal, request, [no_work_block_failure()], exit_codes.ERROR)
-        work_block = work_blocks[-1]
+        work_block = ended_work_blocks[-1]
         if request.work_block_id is not None:
-            chosen = find_work_block(work_blocks, request.work_block_id)
+            chosen = find_work_block(ended_work_blocks, request.work_block_id)
             if chosen is None:
-                return show_failures(terminal, request, [work_block_unknown_failure(work_blocks)], exit_codes.ERROR)
+                return show_failures(
+                    terminal, request, [work_block_unknown_failure(ended_work_blocks)], exit_codes.ERROR
+                )
             work_block = chosen
         entries = timeline.read_entries_overlapping(timeline_file, work_block.started_at, work_block.ended_at)
         metadata = timeline.read_metadata(timeline_file)
     except sqlite3.Error:
         return show_failures(terminal, request, [timeline_unreadable_failure(timeline_file)], exit_codes.ERROR)
+    return show_entries(terminal, request, ended_work_block_shown(work_block), entries, metadata, warnings)
 
+
+def show_running_work_block(
+    terminal: Terminal,
+    runner: Runner,
+    request: TimelineRequest,
+    eval_reading: EvalForThisAccount,
+    running: work_blocks.RunningWorkBlock,
+    now: datetime,
+) -> int:
+    """Show the work block running now, as it stood at `now`, and return the exit code.
+
+    `--rebuild` changes nothing here: this timeline is always built afresh.
+    """
+    built = timeline_active.build_active_timeline(runner, eval_reading, running, now)
+    if isinstance(built, Failure):
+        return show_failures(terminal, request, [built], exit_codes.ERROR)
+    log_directory = eval_reading.local_settings.log_directory.path
+    work_block = running_work_block_shown(running, log_directory, now)
+    return show_entries(terminal, request, work_block, built.entries, built.metadata, built.warnings)
+
+
+def show_entries(
+    terminal: Terminal,
+    request: TimelineRequest,
+    work_block: ShownWorkBlock,
+    entries: list[TimelineEntry],
+    metadata: dict[str, str],
+    warnings: list[Failure],
+) -> int:
+    """Show a work block and its entries, as text or as the JSON document, and return the exit code."""
     shown = []
     for entry in entries:
         if request.show_all or entry.kind not in BOOKKEEPING_KINDS:
@@ -213,21 +316,26 @@ def find_work_block(work_blocks: list[TimelineWorkBlock], work_block_id: str) ->
 def show_work_block(
     terminal: Terminal,
     request: TimelineRequest,
-    work_block: TimelineWorkBlock,
+    work_block: ShownWorkBlock,
     shown: list[TimelineEntry],
     not_shown_count: int,
     rule_versions: dict[str, str],
 ) -> None:
     """Write the work block's facts, then one row for each entry, then what the rows leave out."""
+    started = describe_moment(work_block.started_at)
+    until = describe_moment(work_block.shown_until_at)
+    duration = describe_duration(work_block.shown_until_at - work_block.started_at)
+    if work_block.active:
+        ran = f"{started}, and still running; shown up to {until} ({duration} so far)"
+        end_state = "still running"
+    else:
+        ran = f"{started} to {until} ({duration})"
+        end_state = work_block.end_state or "not recorded"
     terminal.show_facts(
         [
-            ("Work block", work_block_id_of(work_block)),
-            (
-                "Ran",
-                f"{describe_moment(work_block.started_at)} to {describe_moment(work_block.ended_at)} "
-                f"({describe_duration(work_block.ended_at - work_block.started_at)})",
-            ),
-            ("End state", work_block.end_state or "not recorded"),
+            ("Work block", work_block.id),
+            ("Ran", ran),
+            ("End state", end_state),
             ("Entries", str(len(shown))),
             (
                 "Rules",
@@ -255,6 +363,11 @@ def show_work_block(
     if rows:
         terminal.show_rows(column_names, rows)
     closing = []
+    if work_block.active:
+        closing.append(
+            f"This work block is still running, so this is how it stood at {until}, when you asked. Nothing about "
+            "it was changed; run goodall timeline again to see it as it stands then."
+        )
     if not_shown_count == 1:
         closing.append("1 bookkeeping entry is not shown; add --all to see it.")
     elif not_shown_count > 1:
@@ -265,6 +378,11 @@ def show_work_block(
     )
     if not request.show_pointers:
         closing.append("Add --pointers to see where each entry is in a raw record.")
+    elif work_block.active:
+        closing.append(
+            "While a work block runs, its copies are not made yet: an agent session's entry will be at the place "
+            "shown once the work block ends, and an ActivityWatch entry's place will change then."
+        )
     terminal.show_paragraph(" ".join(closing))
     terminal.show_paragraph(CORRECTING_THE_RECORD)
 
@@ -313,13 +431,18 @@ def describe_pointer(entry: TimelineEntry) -> str:
     return pointer
 
 
-def work_block_as_json(work_block: TimelineWorkBlock) -> dict[str, object]:
-    """One work block for the JSON document."""
+def work_block_as_json(work_block: ShownWorkBlock) -> dict[str, object]:
+    """One work block for the JSON document. `ended_at` and `end_state` are None while it runs."""
+    ended_at = None
+    if work_block.ended_at is not None:
+        ended_at = timeline.format_time(work_block.ended_at)
     return {
-        "id": work_block_id_of(work_block),
+        "id": work_block.id,
+        "active": work_block.active,
         "started_at": timeline.format_time(work_block.started_at),
-        "ended_at": timeline.format_time(work_block.ended_at),
+        "ended_at": ended_at,
         "end_state": work_block.end_state,
+        "shown_until_at": timeline.format_time(work_block.shown_until_at),
         "raw_record": {"kept_in": work_block.raw_record.kept_in, "path": str(work_block.raw_record.path)},
     }
 
@@ -357,12 +480,10 @@ def no_work_block_failure() -> Failure:
     """The failure for a timeline with no ended work block in it."""
     return Failure(
         kind="timeline_has_no_work_block",
-        what_happened="No work block has ended yet, so there is nothing to show.",
-        why="goodall timeline shows one ended work block at a time, and the timeline is built when one ends.",
-        what_to_do_next=(
-            "If a work block is running, run goodall stop to end it, then goodall timeline. To begin one, run "
-            "goodall start."
-        ),
+        what_happened="No work block is running or has ended yet, so there is nothing to show.",
+        why="goodall timeline shows one work block at a time: the one running, or one that has ended.",
+        what_to_do_next="To begin a work block, run goodall start.",
+        commands_to_try=("goodall start",),
     )
 
 
@@ -373,7 +494,7 @@ def work_block_unknown_failure(work_blocks: list[TimelineWorkBlock]) -> Failure:
         latest_ids.append(work_block_id_of(work_block))
     return Failure(
         kind="work_block_not_in_timeline",
-        what_happened="The id given is not the id of an ended work block in the timeline.",
+        what_happened="The id given is not the id of the running work block or of an ended one in the timeline.",
         why=(
             "A work block's id is shown by goodall stop, and is the name of its file in the record repo's "
             "work-blocks folder."
