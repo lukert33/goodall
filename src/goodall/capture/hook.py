@@ -500,7 +500,7 @@ def check_prompt(hook_input_text: str | None, now: datetime) -> GateDecision:
     outcome = decide_gate(
         now,
         lambda log_directory: work_blocks.record_heartbeat(log_directory, now, claude_session),
-        lambda log_directory: goodall_started_sessions.is_goodall_started_session(log_directory, claude_session, now),
+        lambda log_directory: goodall_started_sessions.let_through(log_directory, claude_session, now),
     )
     if outcome.log_directory is None or outcome.work_block is None:
         return outcome.decision

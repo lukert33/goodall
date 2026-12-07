@@ -159,8 +159,12 @@ with `--session-id`, and sets the environment variable
 `goodall-started-sessions/<session id>.json` in the log directory:
 
 ```json
-{"schema_version": 1, "app_family": "Claude", "agent_session_id": "0f6c1d2e-3a4b-4c5d-8e9f-a0b1c2d3e4f5", "started_at": "2026-12-07T18:00:00Z", "purpose": "work_block_summary"}
+{"schema_version": 1, "app_family": "Claude", "agent_session_id": "0f6c1d2e-3a4b-4c5d-8e9f-a0b1c2d3e4f5", "started_at": "2026-12-07T18:00:00Z", "purpose": "work_block_summary", "work_block_id": "20261207T175000Z-ada-lovelace-0a1b2c3d"}
 ```
+
+`work_block_id` is the work block the session is about, or `null` when it
+is about none, so that deleting a work block can find what goodall gave a
+model about it.
 
 When a hook fires for a session whose id the variable names, whose record
 is there, and which started less than an hour ago, goodall:
@@ -168,7 +172,10 @@ is there, and which started less than an hour ago, goodall:
 - lets every prompt through, with or without a work block, and prints nothing;
 - records no heartbeat on any event, so the session is not listed among
   the work block's agent sessions and does not keep an idle work block
-  alive.
+  alive;
+- on a prompt, puts back the note that the session is still to be copied
+  if it is missing, so whatever passes the gate as goodall's is copied
+  later, even a session whose record was written by hand.
 
 The variable alone opens nothing, and neither does the record, and after
 an hour neither does both: resuming goodall's session later meets the gate
@@ -181,10 +188,15 @@ account that can write the log directory could write such a record.
 Goodall still needs to be set up and its log directory reachable: without
 them the prompt is refused as usual.
 
-The session is copied whole and byte for byte, like any other, into
-`transcripts/` and `claude-config/`. Whatever started it copies it when it
-ends, whether or not a work block was active, and a work block it ran
-inside copies it too. Only that session is copied: a session of yours
+The session is copied whole and byte for byte, like any other, but into a
+folder of its own, `goodall-started-session-copies/`, laid out inside as
+the log directory is (`transcripts/`, `claude-config/`). It is never put in
+`transcripts/`, because what goodall gives the model may hold a note's
+prose, and the Scout export reads `transcripts/` whole (ADR 0031). For the
+same reason a work block's copying leaves it out, even when it ran inside
+the block, and leaves its note in place, since it may still be running.
+Whatever started it copies it when it ends, whether or not a work block
+was active. Only that session is copied: a session of yours
 running at the same moment outside a work block is not. A note in
 `transcript-sync/goodall-started-sessions-to-copy/` stays until the copy
 succeeds. If goodall stopped before copying, the next `goodall start`,

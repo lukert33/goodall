@@ -28,6 +28,8 @@ GOODALL_COMMAND = str(Path(sys.executable).parent / "goodall")
 
 STARTED_AT = datetime(2026, 12, 7, 18, 0, tzinfo=UTC)
 
+WORK_BLOCK_ID = "20261207T175000Z-ada-lovelace-0a1b2c3d"
+
 
 @dataclass(frozen=True)
 class EvalAccount:
@@ -183,6 +185,22 @@ def test_another_session_started_from_inside_a_goodall_session_during_a_work_blo
     assert len(heartbeat_lines(eval_account.log_directory, work_block)) == 1
 
 
+def test_a_session_let_through_without_a_note_to_copy_it_gets_one(tmp_path: Path) -> None:
+    # A record written by hand, or a note already cleared by an early copy:
+    # whatever passes the gate as goodall's is still copied later.
+    eval_account = make_eval_account(tmp_path)
+    started = goodall_started_sessions.start_goodall_session(eval_account.log_directory, just_now(), "summary")
+    note = goodall_started_sessions.to_copy_note(eval_account.log_directory, started.agent_session_id)
+    note.unlink()
+
+    completed = run_hook(eval_account, "UserPromptSubmit", started.agent_session_id, started.environment())
+
+    assert completed.returncode == 0, completed.stderr
+    assert agent_session_copies.goodall_started_sessions_to_copy(eval_account.log_directory) == [
+        started.agent_session_id
+    ]
+
+
 def test_a_session_goodall_started_still_needs_goodall_set_up(tmp_path: Path) -> None:
     eval_account = make_eval_account(tmp_path)
     started = goodall_started_sessions.start_goodall_session(eval_account.log_directory, just_now(), "summary")
@@ -201,7 +219,9 @@ def test_starting_a_session_records_that_goodall_started_it(tmp_path: Path) -> N
     log_directory = tmp_path / "logs"
     log_directory.mkdir()
 
-    started = goodall_started_sessions.start_goodall_session(log_directory, STARTED_AT, "work_block_summary")
+    started = goodall_started_sessions.start_goodall_session(
+        log_directory, STARTED_AT, "work_block_summary", work_block_id=WORK_BLOCK_ID
+    )
 
     assert records.CLAUDE_SESSION_ID_PATTERN.fullmatch(started.agent_session_id)
     assert started.claude_arguments() == ["--session-id", started.agent_session_id]
@@ -213,6 +233,7 @@ def test_starting_a_session_records_that_goodall_started_it(tmp_path: Path) -> N
         "agent_session_id": started.agent_session_id,
         "started_at": "2026-12-07T18:00:00Z",
         "purpose": "work_block_summary",
+        "work_block_id": WORK_BLOCK_ID,
     }
     assert goodall_started_sessions.read_goodall_started_sessions(log_directory) == [
         goodall_started_sessions.GoodallStartedSession(
@@ -220,6 +241,7 @@ def test_starting_a_session_records_that_goodall_started_it(tmp_path: Path) -> N
             agent_session_id=started.agent_session_id,
             started_at=STARTED_AT,
             purpose="work_block_summary",
+            work_block_id=WORK_BLOCK_ID,
         )
     ]
 
@@ -234,6 +256,19 @@ def test_two_sessions_started_at_once_get_different_ids(tmp_path: Path) -> None:
 def test_a_purpose_that_is_not_one_plain_word_is_refused(tmp_path: Path) -> None:
     with pytest.raises(ValueError):
         goodall_started_sessions.start_goodall_session(tmp_path, STARTED_AT, "Summarize ada's block")
+
+
+def test_a_session_about_no_work_block_records_none(tmp_path: Path) -> None:
+    started = goodall_started_sessions.start_goodall_session(tmp_path, STARTED_AT, "classify")
+
+    record_file = tmp_path / "goodall-started-sessions" / f"{started.agent_session_id}.json"
+    assert json.loads(record_file.read_text())["work_block_id"] is None
+    assert started.work_block_id is None
+
+
+def test_a_work_block_id_that_is_not_one_is_refused(tmp_path: Path) -> None:
+    with pytest.raises(ValueError):
+        goodall_started_sessions.start_goodall_session(tmp_path, STARTED_AT, "summary", work_block_id="../ada")
 
 
 def test_a_session_started_through_the_runner_passes_its_environment_to_the_prompt_gate(tmp_path: Path) -> None:
@@ -286,6 +321,18 @@ def write_transcript(eval_account: EvalAccount, claude_session: str, moment: dat
 
 
 def copied_transcript(eval_account: EvalAccount, claude_session: str) -> Path:
+    """Where a session goodall started is copied: a folder of its own, laid out as the log directory is."""
+    return (
+        eval_account.log_directory
+        / "goodall-started-session-copies"
+        / "transcripts"
+        / PROJECT_FOLDER_NAME
+        / f"{claude_session}.jsonl"
+    )
+
+
+def work_block_copy(eval_account: EvalAccount, claude_session: str) -> Path:
+    """Where a work block's copying puts an agent session, and where the Scout export reads from."""
     return eval_account.log_directory / "transcripts" / PROJECT_FOLDER_NAME / f"{claude_session}.jsonl"
 
 
@@ -308,6 +355,9 @@ def test_a_session_goodall_started_outside_a_work_block_is_copied_verbatim_and_a
     assert result.agent_sessions_copied == 1
     assert copied_transcript(eval_account, started.agent_session_id).read_bytes() == transcript.read_bytes()
     assert not copied_transcript(eval_account, PERSON_SESSION).exists()
+    # Not where the work blocks' copies are, which the Scout export reads
+    # whole: what goodall fed the model may hold a note's prose (ADR 0031).
+    assert not work_block_copy(eval_account, started.agent_session_id).exists()
     assert agent_session_copies.goodall_started_sessions_to_copy(eval_account.log_directory) == []
 
 
@@ -387,13 +437,17 @@ def test_a_record_opens_the_gate_only_while_the_session_may_still_be_running(tmp
     assert completed.returncode == 2
 
 
-def test_copying_a_work_block_that_held_goodalls_session_clears_its_note(
+def test_a_work_blocks_copying_leaves_goodalls_session_out_and_its_note_in_place(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # Goodall's session may still be running when the work block ends, so
+    # its note stays for what started it, and it is copied only with the
+    # sessions goodall started, never into the work block's copies.
     eval_account = make_eval_account(tmp_path)
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(eval_account.claude_config_directory))
     started = goodall_started_sessions.start_goodall_session(eval_account.log_directory, STARTED_AT, "summary")
     write_transcript(eval_account, started.agent_session_id, STARTED_AT + timedelta(seconds=5))
+    write_transcript(eval_account, PERSON_SESSION, STARTED_AT + timedelta(seconds=5))
     agent_session_copies.note_work_block_to_copy(
         eval_account.log_directory,
         "20261207T175000Z-ada-lovelace-0a1b2c3d",
@@ -405,7 +459,11 @@ def test_copying_a_work_block_that_held_goodalls_session_clears_its_note(
 
     assert result.problems == []
     assert result.agent_sessions_copied == 1
-    assert agent_session_copies.goodall_started_sessions_to_copy(eval_account.log_directory) == []
+    assert work_block_copy(eval_account, PERSON_SESSION).exists()
+    assert not work_block_copy(eval_account, started.agent_session_id).exists()
+    assert agent_session_copies.goodall_started_sessions_to_copy(eval_account.log_directory) == [
+        started.agent_session_id
+    ]
 
 
 def test_a_session_that_never_wrote_a_transcript_stops_being_looked_for_after_a_day(

@@ -21,7 +21,19 @@ directory, written once and never changed:
 
     {"schema_version": 1, "app_family": "Claude",
      "agent_session_id": "<lowercase UUID>",
-     "started_at": "2026-12-07T18:00:00Z", "purpose": "work_block_summary"}
+     "started_at": "2026-12-07T18:00:00Z", "purpose": "work_block_summary",
+     "work_block_id": "20261207T175000Z-ada-lovelace-0a1b2c3d"}
+
+`work_block_id` names the work block the session is about, or is null
+when it is about none. It is there so that deleting a work block can
+find what goodall fed a model about it.
+
+The copy of the session goes in `goodall-started-session-copies/` in the
+log directory, laid out inside as the log directory's own copies are
+(`transcripts/`, `claude-config/`). It is never in `transcripts/`: what
+goodall gives the model may hold a note's prose, and the Scout export
+reads `transcripts/` whole (ADR 0031). A work block's copying leaves such
+a session out for the same reason, even when it ran inside the block.
 
 Decisions a reader would otherwise reverse-engineer:
 
@@ -38,9 +50,12 @@ Decisions a reader would otherwise reverse-engineer:
   forge a heartbeat.
 - A session goodall started leaves no heartbeat, even inside a work block:
   its prompts are goodall's, so it is not listed among the work block's
-  agent sessions and does not keep an idle work block alive. It is still
-  copied, by the work block's copying when it ran inside one, and on its
-  own otherwise.
+  agent sessions and does not keep an idle work block alive. It is copied
+  on its own, by id, never by a work block's copying.
+- The note that a session is still to be copied is put back by the hook
+  whenever the session passes the gate without one, so every prompt let
+  through as goodall's is copied later, even one whose record was written
+  by hand, or that ran on after what started it copied it.
 - Only for RUNNING_LIMIT after it started, so the record is not a
   lasting pass: resuming that session later meets the gate as usual.
 - A program started with Claude Code's `--bare` runs no hooks at all, so
@@ -75,6 +90,11 @@ ENVIRONMENT_VARIABLE = "GOODALL_STARTED_SESSION"
 # The folder, directly inside the log directory, holding one record for
 # each agent session goodall started.
 FOLDER_NAME = "goodall-started-sessions"
+
+# The folder, directly inside the log directory, holding the copies of the
+# sessions goodall started, laid out inside as the log directory's own
+# copies are. Kept apart from `transcripts/`, which the Scout export reads.
+COPIES_FOLDER_NAME = "goodall-started-session-copies"
 
 # The folder, inside `transcript-sync/`, holding a note for each session
 # goodall started and has not copied yet. goodall.capture.agent_session_copies
@@ -111,6 +131,7 @@ class GoodallStartedSession:
     agent_session_id: str
     started_at: datetime
     purpose: str
+    work_block_id: str | None
 
     def claude_arguments(self) -> list[str]:
         """What to add to `claude`'s arguments so the session gets the id recorded for it."""
@@ -126,21 +147,28 @@ def record_file(log_directory: Path, agent_session_id: str) -> Path:
     return log_directory / FOLDER_NAME / f"{agent_session_id}.json"
 
 
-def start_goodall_session(log_directory: Path, now: datetime, purpose: str) -> GoodallStartedSession:
+def start_goodall_session(
+    log_directory: Path, now: datetime, purpose: str, work_block_id: str | None = None
+) -> GoodallStartedSession:
     """Choose an id for a Claude Code session goodall is about to start, and record that goodall starts it.
 
     Call it just before starting the program, then pass the program
-    claude_arguments() and environment(). Raises ValueError for a purpose
-    that is not one plain word, and OSError when the log directory cannot
-    be written: a session goodall could not mark must not be started.
+    claude_arguments() and environment(). `work_block_id` is the work
+    block the session is about, if any. Raises ValueError for a purpose
+    that is not one plain word or a work block id that is not one, and
+    OSError when the log directory cannot be written: a session goodall
+    could not mark must not be started.
     """
     if not PURPOSE_PATTERN.fullmatch(purpose):
         raise ValueError(f"A purpose is one lowercase word, such as work_block_summary, not {purpose!r}.")
+    if work_block_id is not None and not records.RECORD_ID_PATTERN.fullmatch(work_block_id):
+        raise ValueError(f"{work_block_id!r} is not a work block id.")
     session = GoodallStartedSession(
         app_family=CLAUDE_APP_FAMILY,
         agent_session_id=str(uuid.uuid4()),
         started_at=now.astimezone(UTC),
         purpose=purpose,
+        work_block_id=work_block_id,
     )
     make_folders(log_directory, [FOLDER_NAME])
     values = {
@@ -149,6 +177,7 @@ def start_goodall_session(log_directory: Path, now: datetime, purpose: str) -> G
         "agent_session_id": session.agent_session_id,
         "started_at": format_time(session.started_at),
         "purpose": session.purpose,
+        "work_block_id": session.work_block_id,
     }
     text = json.dumps(values) + "\n"
     write_new_file(record_file(log_directory, session.agent_session_id), text)
@@ -191,6 +220,27 @@ def is_goodall_started_session(log_directory: Path, claude_session: str | None, 
     return session.started_at <= now < session.started_at + RUNNING_LIMIT
 
 
+def let_through(log_directory: Path, claude_session: str | None, now: datetime) -> bool:
+    """For the prompt gate: is_goodall_started_session, and if so make sure a note says it is still to be copied.
+
+    The note is put back when it is missing, so a session that passes the
+    gate as goodall's is always copied later, whoever wrote its record and
+    however long it ran after what started it copied it. A note that cannot
+    be written does not refuse the prompt. Never raises.
+    """
+    if not is_goodall_started_session(log_directory, claude_session, now) or claude_session is None:
+        return False
+    note = to_copy_note(log_directory, claude_session)
+    if not note.exists():
+        try:
+            text = record_file(log_directory, claude_session).read_text(encoding="utf-8")
+            make_folders(log_directory, [SYNC_FOLDER_NAME, TO_COPY_FOLDER_NAME])
+            write_new_file(note, text)
+        except (OSError, UnicodeDecodeError):
+            pass
+    return True
+
+
 def read_record(path: Path) -> GoodallStartedSession | None:
     """The record in `path`, or None when it cannot be read or is not one this goodall knows. Never raises."""
     try:
@@ -203,15 +253,20 @@ def read_record(path: Path) -> GoodallStartedSession | None:
     agent_session_id = values.get("agent_session_id")
     started_at_text = values.get("started_at")
     purpose = values.get("purpose")
+    work_block_id = values.get("work_block_id")
     if not isinstance(app_family, str) or not isinstance(purpose, str) or not isinstance(started_at_text, str):
         return None
     if not isinstance(agent_session_id, str) or not records.CLAUDE_SESSION_ID_PATTERN.fullmatch(agent_session_id):
+        return None
+    if work_block_id is not None and (
+        not isinstance(work_block_id, str) or not records.RECORD_ID_PATTERN.fullmatch(work_block_id)
+    ):
         return None
     try:
         started_at = datetime.strptime(started_at_text, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
     except ValueError:
         return None
-    return GoodallStartedSession(app_family, agent_session_id, started_at, purpose)
+    return GoodallStartedSession(app_family, agent_session_id, started_at, purpose, work_block_id)
 
 
 def read_goodall_started_sessions(log_directory: Path) -> list[GoodallStartedSession]:
