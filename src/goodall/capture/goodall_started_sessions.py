@@ -41,6 +41,15 @@ Decisions a reader would otherwise reverse-engineer:
   agent sessions and does not keep an idle work block alive. It is still
   copied, by the work block's copying when it ran inside one, and on its
   own otherwise.
+- Only for RUNNING_LIMIT after it started, so the record is not a
+  lasting pass: resuming that session later meets the gate as usual.
+- A program started with Claude Code's `--bare` runs no hooks at all, so
+  it needs none of this, but its config folder is then not remembered
+  either; start it without `--bare`.
+- In mixed account mode the gate refuses nothing anyway, but the session
+  is still recorded and copied outside a work block: it is goodall's own
+  work, done because the person asked for it, not the person's other use
+  of the account (ADR 0021 is about that).
 - It is recognized only after local settings and the log directory are
   found, since its record lives there; goodall not set up still refuses it.
 - Standard library only: the hook imports this module (AGENTS.md
@@ -53,7 +62,7 @@ import os
 import re
 import uuid
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from goodall.capture import records
@@ -84,6 +93,14 @@ CLAUDE_APP_FAMILY = "Claude"
 PURPOSE_PATTERN = re.compile(r"[a-z][a-z0-9_]{0,63}")
 
 FILE_PERMISSIONS = 0o600
+
+# How long after it starts a session goodall started may run. The hook lets
+# it through only this long, so a record cannot open the gate for good
+# (resuming goodall's session a day later meets the gate as any session
+# does), and goodall's own commands copy a session left uncopied only once
+# this long has passed, since before then it may still be running. A
+# summary takes minutes.
+RUNNING_LIMIT = timedelta(hours=1)
 
 
 @dataclass(frozen=True)
@@ -157,10 +174,11 @@ def format_time(moment: datetime) -> str:
     return moment.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def is_goodall_started_session(log_directory: Path, claude_session: str | None) -> bool:
+def is_goodall_started_session(log_directory: Path, claude_session: str | None, now: datetime) -> bool:
     """True when the hook firing now belongs to a session goodall started: the variable names it and it was recorded.
 
-    Never raises. With the variable unset, nothing is read.
+    Only within RUNNING_LIMIT of when it started. Never raises. With the
+    variable unset, nothing is read.
     """
     named = os.environ.get(ENVIRONMENT_VARIABLE, "")
     if named == "" or claude_session is None or named != claude_session:
@@ -168,7 +186,9 @@ def is_goodall_started_session(log_directory: Path, claude_session: str | None) 
     if not records.CLAUDE_SESSION_ID_PATTERN.fullmatch(claude_session):
         return False
     session = read_record(record_file(log_directory, claude_session))
-    return session is not None and session.agent_session_id == claude_session
+    if session is None or session.agent_session_id != claude_session:
+        return False
+    return session.started_at <= now < session.started_at + RUNNING_LIMIT
 
 
 def read_record(path: Path) -> GoodallStartedSession | None:

@@ -106,11 +106,12 @@ COPYING_LOCK_NAME = "copying-agent-sessions"
 DELETED_FILE_NAME = "deleted-agent-sessions.json"
 DELETED_LOCK_NAME = "deleted-agent-sessions"
 
-# How long after a session goodall started goodall's own commands wait
-# before copying it, when what started it did not copy it (goodall was
-# stopped mid-run). A session still running would be copied short and its
-# note removed, so the wait is far longer than a summary takes.
-GOODALL_STARTED_SESSION_FINISHED_AFTER = timedelta(hours=1)
+# How long goodall keeps looking for a session it started that has written
+# nothing it can find. Such a session most likely never ran (the program
+# was missing, or stopped before its first record), so there is nothing to
+# copy; after this long its note is dropped rather than warned about for
+# ever. Its record stays.
+GOODALL_STARTED_SESSION_SEARCH_LIMIT = timedelta(days=1)
 
 
 @dataclass
@@ -131,6 +132,9 @@ class CopyResult:
     earlier_copies_kept: int = 0
     deleted_agent_sessions_left_out: int = 0
     problems: list[str] = field(default_factory=list)
+    # Set only by copy_goodall_started_session: the session was in no
+    # Claude config folder goodall looked in.
+    not_found: bool = False
 
     def add(self, other: "CopyResult") -> None:
         """Take in what copying for another work block did."""
@@ -312,8 +316,13 @@ def copy_finished_goodall_started_sessions(log_directory: Path, now: datetime) -
 
     What starts a session copies it as soon as it ends; this catches one
     left behind when goodall was stopped first. One started less than
-    GOODALL_STARTED_SESSION_FINISHED_AFTER ago is left for later, since it
-    may still be running. Never raises for anything on the disk.
+    goodall_started_sessions.RUNNING_LIMIT ago is left for later, since it
+    may still be running. One still not found after
+    GOODALL_STARTED_SESSION_SEARCH_LIMIT is no longer looked for.
+
+    What is copied here is not counted in `agent_sessions_copied`, which
+    `goodall status` reports as the agent sessions of ended work blocks;
+    only problems are reported. Never raises for anything on the disk.
     """
     result = CopyResult()
     try:
@@ -324,12 +333,24 @@ def copy_finished_goodall_started_sessions(log_directory: Path, now: datetime) -
         )
         return result
     for agent_session_id in agent_session_ids:
-        note = goodall_started_sessions.read_record(
-            goodall_started_sessions.to_copy_note(log_directory, agent_session_id)
-        )
-        if note is not None and now - note.started_at < GOODALL_STARTED_SESSION_FINISHED_AFTER:
+        note_path = goodall_started_sessions.to_copy_note(log_directory, agent_session_id)
+        note = goodall_started_sessions.read_record(note_path)
+        if note is None:
+            # When the session started is unknown, so it may still be running.
+            result.problems.append(
+                f"The note that the Claude agent session goodall started, {agent_session_id}, is still to be "
+                f"copied, {note_path}, cannot be read; check the session has ended, then delete the note and run "
+                "goodall status to copy it."
+            )
             continue
-        result.add(copy_goodall_started_session(log_directory, agent_session_id, now))
+        if now < note.started_at + goodall_started_sessions.RUNNING_LIMIT:
+            continue
+        copied = copy_goodall_started_session(log_directory, agent_session_id, now)
+        if copied.not_found and now >= note.started_at + GOODALL_STARTED_SESSION_SEARCH_LIMIT:
+            note_path.unlink(missing_ok=True)
+            continue
+        result.problems.extend(copied.problems)
+        result.deleted_agent_sessions_left_out += copied.deleted_agent_sessions_left_out
     return result
 
 
@@ -363,6 +384,7 @@ def copy_goodall_started_session(log_directory: Path, agent_session_id: str, now
                     if agent_session.id == agent_session_id:
                         matching.append(agent_session)
                 if not matching:
+                    result.not_found = True
                     result.problems.extend(found.problems)
                     result.problems.append(
                         f"{described} was not found in any Claude config folder, so it is not copied yet."
@@ -472,3 +494,7 @@ def copy_agent_sessions_inside(
             result.problems.append(f"{described}: {describe_skipped(copying.skipped)}.")
         result.agent_sessions_copied += 1
         result.earlier_copies_kept += copying.earlier_copies_kept()
+        if not copying.skipped and app_family.name == claude_family.APP_FAMILY.name:
+            # A session goodall started inside the work block is copied now,
+            # like any other, so it is not copied again on its own later.
+            goodall_started_sessions.to_copy_note(log_directory, agent_session.id).unlink(missing_ok=True)

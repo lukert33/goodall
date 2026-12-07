@@ -71,6 +71,11 @@ def start_work_block(log_directory: Path) -> records.WorkBlockRecord:
     return running
 
 
+def just_now() -> datetime:
+    """A minute ago by the real clock, which the hook reads: goodall's session is let through only for a while."""
+    return datetime.now(UTC) - timedelta(minutes=1)
+
+
 def hook_input(event_name: str, claude_session: str) -> str:
     """The JSON Claude Code sends on standard input."""
     fields = {
@@ -117,7 +122,7 @@ def heartbeat_lines(log_directory: Path, work_block: records.WorkBlockRecord) ->
 
 def test_a_session_goodall_started_passes_the_prompt_gate_with_no_work_block_active(tmp_path: Path) -> None:
     eval_account = make_eval_account(tmp_path)
-    started = goodall_started_sessions.start_goodall_session(eval_account.log_directory, STARTED_AT, "summary")
+    started = goodall_started_sessions.start_goodall_session(eval_account.log_directory, just_now(), "summary")
 
     completed = run_hook(eval_account, "UserPromptSubmit", started.agent_session_id, started.environment())
 
@@ -131,7 +136,7 @@ def test_a_session_goodall_started_during_a_work_block_leaves_no_heartbeat(tmp_p
     # among the work block's agent sessions and keep an idle block alive.
     eval_account = make_eval_account(tmp_path)
     work_block = start_work_block(eval_account.log_directory)
-    started = goodall_started_sessions.start_goodall_session(eval_account.log_directory, STARTED_AT, "summary")
+    started = goodall_started_sessions.start_goodall_session(eval_account.log_directory, just_now(), "summary")
 
     for event_name in ["SessionStart", "UserPromptSubmit", "PostToolUse", "Stop", "SessionEnd"]:
         completed = run_hook(eval_account, event_name, started.agent_session_id, started.environment())
@@ -158,7 +163,7 @@ def test_another_session_started_from_inside_a_goodall_session_is_gated_as_usual
     # A `claude` started by a tool inside goodall's session inherits the
     # variable but has an id of its own.
     eval_account = make_eval_account(tmp_path)
-    started = goodall_started_sessions.start_goodall_session(eval_account.log_directory, STARTED_AT, "summary")
+    started = goodall_started_sessions.start_goodall_session(eval_account.log_directory, just_now(), "summary")
 
     completed = run_hook(eval_account, "UserPromptSubmit", PERSON_SESSION, started.environment())
 
@@ -170,7 +175,7 @@ def test_another_session_started_from_inside_a_goodall_session_during_a_work_blo
 ) -> None:
     eval_account = make_eval_account(tmp_path)
     work_block = start_work_block(eval_account.log_directory)
-    started = goodall_started_sessions.start_goodall_session(eval_account.log_directory, STARTED_AT, "summary")
+    started = goodall_started_sessions.start_goodall_session(eval_account.log_directory, just_now(), "summary")
 
     completed = run_hook(eval_account, "UserPromptSubmit", PERSON_SESSION, started.environment())
 
@@ -180,7 +185,7 @@ def test_another_session_started_from_inside_a_goodall_session_during_a_work_blo
 
 def test_a_session_goodall_started_still_needs_goodall_set_up(tmp_path: Path) -> None:
     eval_account = make_eval_account(tmp_path)
-    started = goodall_started_sessions.start_goodall_session(eval_account.log_directory, STARTED_AT, "summary")
+    started = goodall_started_sessions.start_goodall_session(eval_account.log_directory, just_now(), "summary")
     (eval_account.config_directory / "local-settings.toml").unlink()
 
     completed = run_hook(eval_account, "UserPromptSubmit", started.agent_session_id, started.environment())
@@ -235,7 +240,7 @@ def test_a_session_started_through_the_runner_passes_its_environment_to_the_prom
     # The runner builds the started program's environment; Claude Code
     # passes its own environment on to the hooks it runs.
     eval_account = make_eval_account(tmp_path)
-    started = goodall_started_sessions.start_goodall_session(eval_account.log_directory, STARTED_AT, "summary")
+    started = goodall_started_sessions.start_goodall_session(eval_account.log_directory, just_now(), "summary")
     command = Command(
         ["claude", "-p", "Summarize.", *started.claude_arguments()], extra_environment=started.environment()
     )
@@ -275,6 +280,8 @@ def write_transcript(eval_account: EvalAccount, claude_session: str, moment: dat
     transcript = eval_account.claude_config_directory / "projects" / PROJECT_FOLDER_NAME / f"{claude_session}.jsonl"
     line = {"type": "user", "sessionId": claude_session, "timestamp": moment.strftime("%Y-%m-%dT%H:%M:%S.000Z")}
     transcript.write_text(json.dumps(line) + "\n")
+    # Copying skips a file last changed before the work block began.
+    os.utime(transcript, (moment.timestamp(), moment.timestamp()))
     return transcript
 
 
@@ -341,7 +348,9 @@ def test_one_left_uncopied_is_copied_by_a_later_goodall_command_once_it_has_sure
 
     later = agent_session_copies.copy_ended_work_blocks(eval_account.log_directory, STARTED_AT + timedelta(hours=2))
     assert later.problems == []
-    assert later.agent_sessions_copied == 1
+    # Counted nowhere: `goodall status` reports copies of ended work blocks,
+    # and this was none. It is copied all the same.
+    assert later.agent_sessions_copied == 0
     assert copied_transcript(eval_account, started.agent_session_id).exists()
     assert agent_session_copies.goodall_started_sessions_to_copy(eval_account.log_directory) == []
 
@@ -364,3 +373,74 @@ def test_a_session_goodall_started_whose_copies_a_person_deleted_is_not_copied_a
     assert result.deleted_agent_sessions_left_out == 1
     assert not copied_transcript(eval_account, started.agent_session_id).exists()
     assert agent_session_copies.goodall_started_sessions_to_copy(eval_account.log_directory) == []
+
+
+def test_a_record_opens_the_gate_only_while_the_session_may_still_be_running(tmp_path: Path) -> None:
+    # Resuming goodall's session long after, with the variable set by hand,
+    # meets the gate as any session does.
+    eval_account = make_eval_account(tmp_path)
+    long_ago = datetime.now(UTC) - timedelta(hours=2)
+    started = goodall_started_sessions.start_goodall_session(eval_account.log_directory, long_ago, "summary")
+
+    completed = run_hook(eval_account, "UserPromptSubmit", started.agent_session_id, started.environment())
+
+    assert completed.returncode == 2
+
+
+def test_copying_a_work_block_that_held_goodalls_session_clears_its_note(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    eval_account = make_eval_account(tmp_path)
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(eval_account.claude_config_directory))
+    started = goodall_started_sessions.start_goodall_session(eval_account.log_directory, STARTED_AT, "summary")
+    write_transcript(eval_account, started.agent_session_id, STARTED_AT + timedelta(seconds=5))
+    agent_session_copies.note_work_block_to_copy(
+        eval_account.log_directory,
+        "20261207T175000Z-ada-lovelace-0a1b2c3d",
+        STARTED_AT,
+        STARTED_AT + timedelta(hours=1),
+    )
+
+    result = agent_session_copies.copy_ended_work_blocks(eval_account.log_directory, STARTED_AT + timedelta(minutes=20))
+
+    assert result.problems == []
+    assert result.agent_sessions_copied == 1
+    assert agent_session_copies.goodall_started_sessions_to_copy(eval_account.log_directory) == []
+
+
+def test_a_session_that_never_wrote_a_transcript_stops_being_looked_for_after_a_day(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The program was missing or was stopped before its first record:
+    # there is nothing to copy, and nothing to warn about for ever.
+    eval_account = make_eval_account(tmp_path)
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(eval_account.claude_config_directory))
+    goodall_started_sessions.start_goodall_session(eval_account.log_directory, STARTED_AT, "summary")
+
+    within_a_day = agent_session_copies.copy_ended_work_blocks(
+        eval_account.log_directory, STARTED_AT + timedelta(hours=2)
+    )
+    assert len(within_a_day.problems) == 1
+
+    after_a_day = agent_session_copies.copy_ended_work_blocks(
+        eval_account.log_directory, STARTED_AT + timedelta(days=2)
+    )
+    assert after_a_day.problems == []
+    assert agent_session_copies.goodall_started_sessions_to_copy(eval_account.log_directory) == []
+    # The record stays: goodall did start it.
+    assert len(goodall_started_sessions.read_goodall_started_sessions(eval_account.log_directory)) == 1
+
+
+def test_a_leftover_note_that_cannot_be_read_is_a_problem_and_nothing_is_copied(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    eval_account = make_eval_account(tmp_path)
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(eval_account.claude_config_directory))
+    started = goodall_started_sessions.start_goodall_session(eval_account.log_directory, STARTED_AT, "summary")
+    write_transcript(eval_account, started.agent_session_id, STARTED_AT + timedelta(seconds=5))
+    goodall_started_sessions.to_copy_note(eval_account.log_directory, started.agent_session_id).write_text("broken")
+
+    result = agent_session_copies.copy_ended_work_blocks(eval_account.log_directory, STARTED_AT + timedelta(hours=2))
+
+    assert len(result.problems) == 1
+    assert not copied_transcript(eval_account, started.agent_session_id).exists()

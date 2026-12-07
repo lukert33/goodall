@@ -500,7 +500,7 @@ def check_prompt(hook_input_text: str | None, now: datetime) -> GateDecision:
     outcome = decide_gate(
         now,
         lambda log_directory: work_blocks.record_heartbeat(log_directory, now, claude_session),
-        lambda log_directory: goodall_started_sessions.is_goodall_started_session(log_directory, claude_session),
+        lambda log_directory: goodall_started_sessions.is_goodall_started_session(log_directory, claude_session, now),
     )
     if outcome.log_directory is None or outcome.work_block is None:
         return outcome.decision
@@ -561,7 +561,7 @@ def record_activity(event_name: str, hook_input_text: str | None, now: datetime)
         claude_session = hook_input.claude_session
     active = None
     try:
-        if not goodall_started_sessions.is_goodall_started_session(log_directory, claude_session):
+        if not goodall_started_sessions.is_goodall_started_session(log_directory, claude_session, now):
             active = work_blocks.record_heartbeat(log_directory, now, claude_session)
     except Exception:
         # Silent, as every event but the prompt gate is; see the module docstring.

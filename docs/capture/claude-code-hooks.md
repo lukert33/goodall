@@ -145,9 +145,11 @@ prompt. (In mixed account mode neither refuses it; see the table above.)
 
 ## A Claude Code session goodall starts itself
 
-When you ask goodall for something a model writes, such as the
-model-written part of a work block summary, goodall starts your own Claude
-Code without a window, through its runner (ADR 0038). That session's hooks
+ADR 0038 lets goodall start your own Claude Code without a window, through
+its runner, when you ask for something a model writes, such as the
+model-written part of a work block summary (being built in goodall-k8h.7,
+"Model-written part of a work block summary"). This section describes what
+capture does for such a session. That session's hooks
 are goodall's hooks too, so the prompt gate has to let it through when no
 work block is active, and must not count it as your work when one is.
 
@@ -160,15 +162,17 @@ with `--session-id`, and sets the environment variable
 {"schema_version": 1, "app_family": "Claude", "agent_session_id": "0f6c1d2e-3a4b-4c5d-8e9f-a0b1c2d3e4f5", "started_at": "2026-12-07T18:00:00Z", "purpose": "work_block_summary"}
 ```
 
-When a hook fires for a session whose id the variable names and whose
-record is there, goodall:
+When a hook fires for a session whose id the variable names, whose record
+is there, and which started less than an hour ago, goodall:
 
 - lets every prompt through, with or without a work block, and prints nothing;
 - records no heartbeat on any event, so the session is not listed among
   the work block's agent sessions and does not keep an idle work block
   alive.
 
-The variable alone opens nothing, and neither does the record. A `claude`
+The variable alone opens nothing, and neither does the record, and after
+an hour neither does both: resuming goodall's session later meets the gate
+as any session does. A `claude`
 that a tool inside goodall's session starts inherits the variable, but has
 an id of its own, so it meets the gate as any session does. This marks
 goodall's sessions honestly; it is not a lock, because anything in the eval
@@ -178,14 +182,21 @@ Goodall still needs to be set up and its log directory reachable: without
 them the prompt is refused as usual.
 
 The session is copied whole and byte for byte, like any other, into
-`transcripts/` and `claude-config/`, as soon as it ends, whether or not a
-work block was active. Only that session is copied: a session of yours
+`transcripts/` and `claude-config/`. Whatever started it copies it when it
+ends, whether or not a work block was active, and a work block it ran
+inside copies it too. Only that session is copied: a session of yours
 running at the same moment outside a work block is not. A note in
 `transcript-sync/goodall-started-sessions-to-copy/` stays until the copy
-succeeds; if goodall stopped before copying, the next `goodall start`,
+succeeds. If goodall stopped before copying, the next `goodall start`,
 `goodall stop` or `goodall status` an hour or more after the session
-started copies it. The record stays, so the timeline and every analysis
-can tell the session was goodall's.
+started copies it, without counting it among a work block's copies. A
+session that wrote nothing goodall can find (the program never ran) is
+warned about for a day and then no longer looked for. The record stays, so
+the timeline and every analysis can tell the session was goodall's.
+
+This holds in mixed account mode too: the session is goodall's own work,
+done because you asked for it, so it is recorded and copied even outside a
+work block.
 
 ## When goodall's telemetry receiver has stopped
 
