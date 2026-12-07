@@ -447,7 +447,7 @@ def main(arguments: list[str]) -> int:
         elif parsed.subcommand == "watch":
             return factory_watch.watch(parsed.redraws, parsed.seconds_between_redraws)
         elif parsed.subcommand == "waiting":
-            waiting = factory_owner.gather()
+            waiting = factory_owner.gather_and_save()
             print(factory_owner.as_json(waiting) if parsed.json else factory_owner.as_text(waiting))
         elif parsed.subcommand == "looked":
             return run_looked(seat_key)

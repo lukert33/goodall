@@ -328,7 +328,7 @@ def make_current_page() -> str:
     entries = factory_log.read_entries()
     waiting: list[factory_owner.WaitingItem] | None
     try:
-        waiting = factory_owner.gather().items
+        waiting = factory_owner.gather_and_save().items
     except (seat.SeatProblem, factory_runner.RunnerProblem):
         # The history is still worth showing when what waits cannot be gathered.
         waiting = None

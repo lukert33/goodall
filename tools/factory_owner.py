@@ -8,7 +8,8 @@ module gathers every kind into one list, each item with the step to take.
 
 Who calls it. `tools/factory.py waiting` prints the list; `tools/factory.py`
 tick and run call `tell_the_owner_of_what_is_new` once a pass; the history
-page (`tools/factory_history.py`) shows the list at its top.
+page (`tools/factory_history.py`) shows the list at its top; and
+`tools/factory.py watch` shows it at its foot (`list_shown_by_watch`).
 
 What waits on the owner:
 
@@ -31,6 +32,14 @@ Design decisions a reader would otherwise have to reverse-engineer:
 - When GitHub cannot be read, the pull request items are missing from that
   pass, not gone: the keys told before are kept, so they are not told again
   when GitHub answers.
+- Each time the list is gathered it is saved, whole, in
+  `.git/goodall-factory/owner-waiting.json`. `watch` redraws every five
+  seconds, and gathering asks GitHub, so `watch` shows the saved list while
+  it is under a minute old and gathers again only after that. A pass runs
+  once a minute, so while the factory is on, `watch` rarely gathers at all.
+  `watch` and `waiting` therefore list the same items, at most a minute
+  apart (goodall-23i). The file is rebuilt at every gathering, so it keeps
+  no shape of its own worth upgrading: one it cannot read is gathered again.
 - The owner is told with a macOS notification through `osascript`, the text
   passed as an argument so no quoting can change it. Where there is no
   `osascript` the pass says so in its report and goes on. The
@@ -53,6 +62,10 @@ LABELS_THAT_ASK_FOR_THE_OWNER = [factory_runner.NEEDS_HUMAN_INPUT, "needs-human-
 OUTCOMES_THAT_WAIT_FOR_THE_OWNER = [factory_review.TO_OWNER, factory_review.WAITS_FOR_OWNER]
 PULL_REQUEST_KEY_START = "pull request "
 NOTIFICATION_TITLE = "goodall factory"
+LIST_FILE_NAME = "owner-waiting.json"
+LIST_FILE_VERSION = 1
+# How old a saved list `watch` still shows: one pass of the factory's loop.
+MOST_SECONDS_WATCH_SHOWS_A_SAVED_LIST = factory_runner.SECONDS_BETWEEN_PASSES
 MOST_OPEN_PULL_REQUESTS_READ = 200
 
 
@@ -264,6 +277,57 @@ def gather() -> WaitingList:
     return WaitingList(items, warnings, pull_requests is not None)
 
 
+def save(waiting: WaitingList) -> None:
+    """Keep the list just gathered, for `watch` to show (see the module docstring)."""
+    items: list[dict[str, str]] = []
+    for item in waiting.items:
+        items.append(asdict(item))
+    saved = {
+        "version": LIST_FILE_VERSION,
+        "gathered_at": seat.now_in_utc(),
+        "items": items,
+        "warnings": waiting.warnings,
+        "github_was_read": waiting.github_was_read,
+    }
+    factory_runner.factory_folder().joinpath(LIST_FILE_NAME).write_text(json.dumps(saved, indent=2) + "\n")
+
+
+def gather_and_save() -> WaitingList:
+    """Gather the list, as `gather` does, and keep it for `watch`."""
+    waiting = gather()
+    save(waiting)
+    return waiting
+
+
+def saved_list_if_recent() -> WaitingList | None:
+    """The list saved in the last minute, or None when there is none or it cannot be read."""
+    try:
+        saved = json.loads(factory_runner.factory_folder().joinpath(LIST_FILE_NAME).read_text())
+        if saved.get("version") != LIST_FILE_VERSION:
+            return None
+        gathered_at = str(saved["gathered_at"])
+        items: list[WaitingItem] = []
+        for item in saved["items"]:
+            items.append(WaitingItem(str(item["key"]), str(item["kind"]), str(item["what"]), str(item["next_step"])))
+        warnings = [str(warning) for warning in saved["warnings"]]
+        github_was_read = bool(saved["github_was_read"])
+    except (OSError, json.JSONDecodeError, KeyError, TypeError, AttributeError):
+        return None
+    age = factory_runner.seconds_since(gathered_at)
+    # A time in the future (a clock set back) is not trusted as recent.
+    if age < 0 or age > MOST_SECONDS_WATCH_SHOWS_A_SAVED_LIST:
+        return None
+    return WaitingList(items, warnings, github_was_read)
+
+
+def list_shown_by_watch() -> WaitingList:
+    """The saved list while it is under a minute old, or a new one, gathered and saved."""
+    recent = saved_list_if_recent()
+    if recent is not None:
+        return recent
+    return gather_and_save()
+
+
 # --- Showing -------------------------------------------------------------------
 
 
@@ -318,7 +382,7 @@ def notify(text: str) -> bool:
 def tell_the_owner_of_what_is_new() -> factory_runner.PassReport:
     """Once a pass: tell the owner of each item that was not waiting at the last pass."""
     report = factory_runner.PassReport()
-    waiting = gather()
+    waiting = gather_and_save()
     told_before = keys_told_before()
     keys_now: set[str] = set()
     for item in waiting.items:
