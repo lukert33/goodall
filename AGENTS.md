@@ -59,10 +59,13 @@ contributor.
     `python3 tools/seat.py release <key>`.
 - **The factory**: `python3 tools/factory.py` is what the owner starts and
   stops to route ready issues to seats and start a free seat on its queue
-  (ADR 0035, and "Developing goodall" in `GLOSSARY.md`). In Claude Code,
-  `/factory` gives the commands (`.claude/skills/factory/SKILL.md`). An
-  agent session the factory starts does the one issue it was given, opens
-  its pull request, and hands off.
+  (ADRs 0035 and 0036, and "Developing goodall" in `GLOSSARY.md`). In
+  Claude Code, `/factory` gives the commands
+  (`.claude/skills/factory/SKILL.md`). An agent session the factory starts
+  works its seat's queue by its own judgment: it takes issues with
+  `factory.py take`, does each one itself or gives it to a subagent, and
+  hands off when it decides to, or when `factory.py next` says the owner or
+  the factory has asked.
 - **The owner's strategy briefs**: `docs/strategy-briefs/human-maintained/`.
   Read them to learn what goodall is for. `storytelling-context.md` there
   is the guidance for everything goodall shows or sends a person. Until the

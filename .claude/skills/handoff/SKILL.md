@@ -10,6 +10,11 @@ goodall" in `GLOSSARY.md`). It is a request, never a kill: the owner asks you
 for one, or you ask the owner. If you are asking, say why in a line and wait
 for a yes before you start.
 
+An agent session the factory started has nobody to ask (ADR 0036). It hands
+off when `python3 tools/factory.py next` says to, and otherwise when it
+judges that the next holder would do the rest better than it would now. It
+follows the same steps, and its note says where each issue it took stands.
+
 You know which seat you hold and this agent session's id from what
 `tools/seat.py` printed when the seat woke. If you hold no seat, say so and
 stop: there is nothing to hand off.

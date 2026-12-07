@@ -15,9 +15,11 @@ issue (`factory_feedback_seen_at`): a verdict whose answer is no, or a
 comment from the owner. If there is some, it puts the same issue back at
 the top of its seat's queue (status open, priority 0, its pull request link
 kept), says in a comment on the issue which feedback it was sent back for,
-and records where the branch is so the runner starts the session on it. The
-next session changes the same branch, replies to the feedback, and asks the
-seats for a fresh review (a new round, `tools/factory_review.py`).
+and records where the branch is so the session that takes it is given a
+worktree at that branch. That session, which may be the one that wrote the
+change if it is still running (ADR 0036), changes the same branch, replies
+to the feedback, and asks the seats for a fresh review (a new round,
+`tools/factory_review.py`).
 
 Design decisions a reader would otherwise have to reverse-engineer:
 
@@ -30,12 +32,12 @@ Design decisions a reader would otherwise have to reverse-engineer:
   again; the session's task says so.
 - A pass keeps nothing in memory. The time of the newest feedback sent is on
   the issue, so a stopped loop loses nothing and the same feedback is never
-  sent twice. The runner stamps the time when it starts a first session on an
+  sent twice. The runner stamps the time when a session first takes an
   issue. An issue with no stamp (one the factory did not start) is stamped
   with now the first time it is seen, and sent nothing, so feedback already
   handled by hand does not come back.
-- A send-back counts as an attempt: the runner adds one when it starts the
-  session. An issue already at the attempts limit is parked for the owner
+- A send-back counts as an attempt: the runner adds one when a session
+  takes the issue. An issue already at the attempts limit is parked for the owner
   instead of sent back, so one that keeps coming back stops.
 - The priority becomes 0 so the issue is at the top of the queue. Its old
   priority is not kept; the owner can set it again once the pull request merges.
@@ -227,15 +229,18 @@ def park_instead(issue: dict[str, object], newest: str, report: factory_runner.P
 def send_back_feedback() -> factory_runner.PassReport:
     """One look at every open pull request a seat wrote. Sends back the ones with new feedback."""
     report = factory_runner.PassReport()
-    in_flight_issues: set[str] = set()
+    # The issue a running session took last is the one it most likely still has in hand: it may be
+    # opening that pull request or replying on it this minute. Feedback on it waits for a later pass.
+    # An issue the session took earlier is sent back at once, so the same session can answer it.
+    issues_in_hand: set[str] = set()
     for seat_key in seat.SEAT_KEYS:
         in_flight = factory_runner.in_flight_for(factory_runner.seat_metadata(seat_key))
-        if in_flight is not None:
-            in_flight_issues.add(in_flight.issue_id)
+        if in_flight is not None and in_flight.taken:
+            issues_in_hand.add(in_flight.taken[-1])
 
     for issue in issues_with_pull_requests():
         issue_id = str(issue.get("id"))
-        if issue_id in in_flight_issues or factory_runner.PARKED in factory_runner.labels_of(issue):
+        if issue_id in issues_in_hand or factory_runner.PARKED in factory_runner.labels_of(issue):
             continue
         pull_request_url = str(issue.get("external_ref"))
         pull_request = read_pull_request_state(pull_request_url)

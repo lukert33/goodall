@@ -15,6 +15,7 @@ as a separate process, with stand-ins for Beads, GitHub, tmux and the agent.
 from __future__ import annotations
 
 import json
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -56,8 +57,17 @@ def review_requests(workspace: FactoryWorkspace) -> list[str]:
     return found
 
 
-def session_issue(workspace: FactoryWorkspace) -> str:
-    return workspace.metadata("goodall-seat-capture").get("factory_issue", "")
+def session_started(workspace: FactoryWorkspace) -> bool:
+    """Whether the factory started the capture seat, which it does when the seat's queue holds an issue."""
+    return bool(workspace.metadata("goodall-seat-capture").get("factory_session"))
+
+
+def take_it(workspace: FactoryWorkspace) -> subprocess.CompletedProcess[str]:
+    """What the capture seat's session runs to take the issue that was sent back."""
+    session = workspace.metadata("goodall-seat-capture")["factory_session"]
+    taken = workspace.factory("take", "goodall-aaa", "--seat", "capture", "--session", session)
+    assert taken.returncode == 0, taken.stderr
+    return taken
 
 
 def test_a_no_verdict_puts_the_issue_back_at_the_top_of_the_authors_queue(workspace: FactoryWorkspace) -> None:
@@ -71,8 +81,9 @@ def test_a_no_verdict_puts_the_issue_back_at_the_top_of_the_authors_queue(worksp
     assert issue["priority"] == 0
     assert "ready-for-agent" in workspace.labels("goodall-aaa")
     assert workspace.metadata("goodall-aaa")["factory_feedback_seen_at"] == LATER
-    # The seat is free, so the same pass starts it on the issue.
-    assert session_issue(workspace) == "goodall-aaa"
+    # The seat is free, so the same pass starts it, and taking the issue counts as an attempt.
+    assert session_started(workspace)
+    take_it(workspace)
     assert workspace.metadata("goodall-aaa")["factory_attempts"] == "2"
     assert "sent back" in result.stdout
 
@@ -93,7 +104,7 @@ def test_an_owner_comment_puts_the_issue_back_in_the_queue(workspace: FactoryWor
 
     workspace.factory("tick")
 
-    assert session_issue(workspace) == "goodall-aaa"
+    assert session_started(workspace)
     assert "Please rename the flag." in workspace.comment_texts("goodall-aaa")[0]
 
 
@@ -102,7 +113,7 @@ def test_a_yes_verdict_does_nothing(workspace: FactoryWorkspace) -> None:
 
     workspace.factory("tick")
 
-    assert session_issue(workspace) == ""
+    assert not session_started(workspace)
     assert workspace.issue("goodall-aaa")["status"] == "in_progress"
     assert workspace.metadata("goodall-aaa")["factory_attempts"] == "1"
 
@@ -122,7 +133,7 @@ def test_the_factorys_own_comments_and_a_seats_replies_are_not_owner_comments(
 
     workspace.factory("tick")
 
-    assert session_issue(workspace) == ""
+    assert not session_started(workspace)
 
 
 def test_a_comment_from_a_bot_is_not_an_owner_comment(workspace: FactoryWorkspace) -> None:
@@ -130,7 +141,7 @@ def test_a_comment_from_a_bot_is_not_an_owner_comment(workspace: FactoryWorkspac
 
     workspace.factory("tick")
 
-    assert session_issue(workspace) == ""
+    assert not session_started(workspace)
 
 
 def test_feedback_from_before_the_factory_last_looked_is_not_sent_again(workspace: FactoryWorkspace) -> None:
@@ -138,20 +149,20 @@ def test_feedback_from_before_the_factory_last_looked_is_not_sent_again(workspac
 
     workspace.factory("tick")
 
-    assert session_issue(workspace) == ""
+    assert not session_started(workspace)
 
 
 def test_the_same_feedback_is_sent_back_once(workspace: FactoryWorkspace) -> None:
     workspace.add_pull_request_comment(7, NO_VERDICT, LATER)
     workspace.factory("tick")
     # The session takes the issue, finishes and hands off.
-    workspace.update_issue("goodall-aaa", status="in_progress")
+    take_it(workspace)
     workspace.add_seat_comment("capture", "# Handoff\n\nChanged the branch.")
     workspace.end_tmux_session("goodall-capture")
 
     workspace.factory("tick")
 
-    assert session_issue(workspace) == ""
+    assert not session_started(workspace)
     assert workspace.metadata("goodall-aaa")["factory_attempts"] == "2"
     assert len(workspace.comment_texts("goodall-aaa")) == 1
 
@@ -160,7 +171,7 @@ def test_new_feedback_after_a_send_back_sends_it_back_again(workspace: FactoryWo
     workspace.set_metadata("goodall-aaa", factory_attempts="0")
     workspace.add_pull_request_comment(7, NO_VERDICT, LATER)
     workspace.factory("tick")
-    workspace.update_issue("goodall-aaa", status="in_progress")
+    take_it(workspace)
     workspace.add_seat_comment("capture", "# Handoff\n\nChanged the branch.")
     workspace.end_tmux_session("goodall-capture")
     workspace.add_pull_request_comment(7, "Still wrong.", "2026-12-04T12:00:00Z")
@@ -169,7 +180,9 @@ def test_new_feedback_after_a_send_back_sends_it_back_again(workspace: FactoryWo
     workspace.factory("tick")
     workspace.factory("tick")
 
-    assert session_issue(workspace) == "goodall-aaa"
+    assert session_started(workspace)
+    assert workspace.issue("goodall-aaa")["status"] == "open"
+    take_it(workspace)
     assert workspace.metadata("goodall-aaa")["factory_attempts"] == "2"
 
 
@@ -179,7 +192,7 @@ def test_an_issue_that_keeps_coming_back_is_parked(workspace: FactoryWorkspace) 
 
     result = workspace.factory("tick")
 
-    assert session_issue(workspace) == ""
+    assert not session_started(workspace)
     assert sorted(workspace.labels("goodall-aaa")) == ["parked", "ready-for-human"]
     assert workspace.issue("goodall-aaa")["status"] == "in_progress"
     assert "parked" in result.stdout
@@ -191,7 +204,7 @@ def test_the_first_look_at_a_pull_request_sends_nothing_and_remembers_the_time(w
 
     workspace.factory("tick")
 
-    assert session_issue(workspace) == ""
+    assert not session_started(workspace)
     assert workspace.metadata("goodall-aaa")["factory_feedback_seen_at"] > SEEN
 
 
@@ -201,24 +214,68 @@ def test_a_merged_pull_request_is_left_alone(workspace: FactoryWorkspace) -> Non
 
     workspace.factory("tick")
 
-    assert session_issue(workspace) == ""
+    assert not session_started(workspace)
 
 
 def test_the_session_is_told_to_change_the_same_branch_and_reply_to_each_comment(workspace: FactoryWorkspace) -> None:
     workspace.add_pull_request_comment(7, NO_VERDICT, LATER)
+    workspace.factory("tick")
+
+    steps = take_it(workspace).stdout
+
+    assert PULL_REQUEST in steps
+    assert "git push origin HEAD:factory/goodall-aaa" in steps
+    assert "Open no new pull request" in steps
+    assert "**Reply from the capture seat:**" in steps
+    assert "python3 tools/factory.py review 7" in steps
+    assert "#issuecomment-1" in steps
+    worktree = workspace.working_directory / ".claude" / "worktrees" / "factory-goodall-aaa-2"
+    assert str(worktree) in steps
+    assert workspace.git("rev-parse", "HEAD", folder=worktree) == workspace.git("rev-parse", "origin/main")
+
+
+def test_a_session_still_running_can_take_back_its_own_issue_when_feedback_arrives(
+    workspace: FactoryWorkspace,
+) -> None:
+    """Answering a request for changes no longer waits for the session to end and another to start."""
+    workspace.add_issue("goodall-bbb", assignee="capture", labels=["ready-for-agent"])
+    workspace.factory("tick")
+    session = workspace.metadata("goodall-seat-capture")["factory_session"]
+    workspace.add_pull_request_comment(7, "Please rename the flag.", LATER)
+
+    workspace.factory("tick")
+    asked = workspace.factory("next", "--seat", "capture", "--session", session)
+
+    assert workspace.metadata("goodall-seat-capture")["factory_session"] == session
+    assert "goodall-aaa (sent back with feedback on its pull request)" in asked.stdout
+    assert asked.stdout.index("goodall-aaa") < asked.stdout.index("goodall-bbb")
+    take_it(workspace)
+    assert workspace.metadata("goodall-seat-capture")["factory_taken"] == "goodall-aaa"
+
+
+def test_feedback_on_an_issue_the_running_session_took_earlier_is_sent_back_at_once(
+    workspace: FactoryWorkspace,
+) -> None:
+    workspace.add_issue("goodall-bbb", assignee="capture", labels=["ready-for-agent"])
+    workspace.factory("tick")
+    workspace.set_metadata("goodall-seat-capture", factory_taken="goodall-aaa,goodall-bbb")
+    workspace.add_pull_request_comment(7, "Please rename the flag.", LATER)
 
     workspace.factory("tick")
 
-    session = workspace.metadata("goodall-seat-capture")["factory_session"]
-    task = (workspace.working_directory / ".git" / "goodall-factory" / "sessions" / f"{session}.task.md").read_text()
-    assert PULL_REQUEST in task
-    assert "git push origin HEAD:factory/goodall-aaa" in task
-    assert "Open no new pull request" in task
-    assert "**Reply from the capture seat:**" in task
-    assert "python3 tools/factory.py review 7" in task
-    assert "#issuecomment-1" in task
-    worktree = Path(workspace.tmux_sessions()["goodall-capture"]["folder"])
-    assert workspace.git("rev-parse", "HEAD", folder=worktree) == workspace.git("rev-parse", "origin/main")
+    assert workspace.issue("goodall-aaa")["status"] == "open"
+
+
+def test_feedback_on_the_issue_a_running_session_took_last_waits(workspace: FactoryWorkspace) -> None:
+    """It most likely still has that issue in hand, and may be replying on the pull request this minute."""
+    workspace.add_issue("goodall-bbb", assignee="capture", labels=["ready-for-agent"])
+    workspace.factory("tick")
+    workspace.set_metadata("goodall-seat-capture", factory_taken="goodall-aaa")
+    workspace.add_pull_request_comment(7, "Please rename the flag.", LATER)
+
+    workspace.factory("tick")
+
+    assert workspace.issue("goodall-aaa")["status"] == "in_progress"
 
 
 def test_a_fresh_round_of_reviews_can_be_asked_for_and_given_after_a_send_back(workspace: FactoryWorkspace) -> None:
