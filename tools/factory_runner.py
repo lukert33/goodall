@@ -998,9 +998,15 @@ def status() -> dict[str, object]:
         issues: list[dict[str, str]] = []
         handoff_asked = ""
         tmux_session = ""
+        started_at = ""
+        attempts = 0
         if in_flight is not None:
+            started_at = in_flight.started_at
             for issue_id in in_flight.taken:
-                issues.append({"issue_id": issue_id, "issue_title": str(show_issue(issue_id).get("title") or "")})
+                taken_issue = show_issue(issue_id)
+                issues.append({"issue_id": issue_id, "issue_title": str(taken_issue.get("title") or "")})
+                # The attempts on the issue taken last: the one the session is most likely still on.
+                attempts = attempts_so_far(taken_issue)
             handoff_asked = in_flight.handoff_asked
             if tmux_session_exists(name):
                 state = WORKING
@@ -1012,6 +1018,11 @@ def status() -> dict[str, object]:
         elif waits_for_the_owner_to_look(seat_key, metadata):
             state = SKIPPED
 
+        record = seat.read_seat(seat_key)
+        queue: list[dict[str, str]] = []
+        for queued_issue in queue_of(seat_key):
+            queue.append({"issue_id": str(queued_issue.get("id")), "issue_title": str(queued_issue.get("title") or "")})
+
         seats.append(
             {
                 "seat": seat_key,
@@ -1019,11 +1030,31 @@ def status() -> dict[str, object]:
                 "issues": issues,
                 "handoff_asked": handoff_asked,
                 "tmux_session": tmux_session,
-                "queue_length": len(queue_of(seat_key)),
+                "queue_length": len(queue),
+                "queue": queue,
+                "held_since": record.held_since,
+                "held_worktree": record.held_worktree,
+                "held_session": record.held_session,
+                "started_by_factory": in_flight is not None,
+                "started_at": started_at,
+                "attempts": attempts,
             }
         )
     running = tmux_session_exists(LOOP_TMUX_SESSION)
     return {"running": running, "run_started_at": run_started_at() if running else "", "seats": seats}
+
+
+def how_long_since(utc_time: str) -> str:
+    """ "3 hours 5 minutes" since a time in the seat command's format, or "" when it cannot be read."""
+    try:
+        then = calendar.timegm(time.strptime(utc_time, "%Y-%m-%dT%H:%M:%SZ"))
+    except ValueError:
+        return ""
+    minutes = max(0, int((time.time() - then) // 60))
+    hours, minutes = divmod(minutes, 60)
+    if hours == 0:
+        return f"{minutes} minutes"
+    return f"{hours} hours {minutes} minutes"
 
 
 def issues_in_words(issues: list[dict[str, str]]) -> str:
@@ -1060,6 +1091,11 @@ def status_in_words(current: dict[str, object]) -> str:
             detail = f"its agent session has ended, having taken {taken}, and the next pass will settle it"
         elif one_seat["state"] == HELD:
             detail = "held by an agent session the factory did not start"
+            if one_seat["held_since"]:
+                detail += f", since {one_seat['held_since']}"
+                elapsed = how_long_since(str(one_seat["held_since"]))
+                if elapsed:
+                    detail += f" (held for {elapsed})"
         elif one_seat["state"] == SKIPPED:
             detail = (
                 "skipped, because its last agent session left no handoff note. When you have looked, run "
