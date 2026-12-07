@@ -30,7 +30,14 @@ from urllib.parse import quote
 import pytest
 
 from activitywatch_simulation import PORT, SimulatedActivityWatch
-from goodall.attribution import human_actions, timeline, timeline_activitywatch, timeline_claude, timeline_entries
+from goodall.attribution import (
+    human_actions,
+    timeline,
+    timeline_active,
+    timeline_activitywatch,
+    timeline_claude,
+    timeline_entries,
+)
 from goodall.attribution.human_actions import Interruption, ParseResult
 from goodall.capture import records
 from goodall.command_line import cli
@@ -1298,3 +1305,65 @@ def test_a_scratch_folder_left_by_a_goodall_that_was_killed_is_removed_by_the_ne
 
     assert document["entries"] == []
     assert not (eval_account.log_directory / "timeline" / "active-work-block").exists()
+
+
+def test_what_is_written_in_the_second_after_the_moment_asked_is_not_shown(eval_account: EvalAccount) -> None:
+    assert run_goodall(["start"], BLOCK_START).exit_code == 0
+    # The session's lines are at 09:35:00, 09:35:10 and so on: asked half a second before the second line.
+    write_claude_session(eval_account, BLOCK_START + timedelta(minutes=5))
+
+    document = timeline_as_json([], BLOCK_START + timedelta(minutes=5, seconds=9, milliseconds=500))
+
+    entries = document["entries"]
+    assert isinstance(entries, list)
+    assert [entry["kind"] for entry in entries] == ["typed_prompt"]
+
+
+def test_a_work_block_nobody_stopped_is_named_as_waiting_to_be_closed_rather_than_as_an_unknown_id(
+    eval_account: EvalAccount,
+) -> None:
+    run_a_work_block(eval_account)
+    afternoon = BLOCK_END + timedelta(hours=4)
+    assert run_goodall(["start"], afternoon).exit_code == 0
+    forgotten = timeline_as_json([], afternoon + timedelta(minutes=5))["work_block"]
+    assert isinstance(forgotten, dict)
+    next_morning = afternoon + timedelta(hours=20)
+
+    by_id = run_goodall(["timeline", "--json", str(forgotten["id"])], next_morning)
+    without_id = run_goodall(["timeline", "--json"], next_morning)
+
+    for timeline_run in [by_id, without_id]:
+        assert timeline_run.exit_code == 1, timeline_run.everything_printed
+        failures = json.loads(timeline_run.standard_output)["failures"]
+        assert [failure["kind"] for failure in failures] == ["timeline_work_block_not_closed"]
+        assert "goodall status" in failures[0]["what_to_do_next"]
+
+
+def test_a_scratch_folder_that_cannot_be_removed_is_a_warning_that_says_where_it_is(
+    eval_account: EvalAccount, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert run_goodall(["start"], BLOCK_START).exit_code == 0
+    write_claude_session(eval_account, BLOCK_START + timedelta(minutes=5))
+    scratch_folder = eval_account.log_directory / "timeline" / "active-work-block"
+    build_in_scratch_folder = timeline_active.build_in_scratch_folder
+
+    def build_then_lock_a_folder(*arguments: object) -> object:
+        built = build_in_scratch_folder(*arguments)  # type: ignore[arg-type]
+        # A folder this account cannot write to: what it holds cannot be deleted.
+        (scratch_folder / "transcripts").chmod(0o500)
+        return built
+
+    monkeypatch.setattr(timeline_active, "build_in_scratch_folder", build_then_lock_a_folder)
+    try:
+        timeline_run = run_goodall(["timeline", "--json"], BLOCK_START + timedelta(minutes=12))
+    finally:
+        (scratch_folder / "transcripts").chmod(0o700)
+
+    assert timeline_run.exit_code == 0, timeline_run.everything_printed
+    document = json.loads(timeline_run.standard_output)
+    entries = document["entries"]
+    assert isinstance(entries, list)
+    assert len(entries) == 7
+    warnings = document["warnings"]
+    assert [warning["kind"] for warning in warnings] == ["timeline_scratch_folder_left"]
+    assert str(scratch_folder) in warnings[0]["what_happened"]

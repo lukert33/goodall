@@ -313,8 +313,8 @@ def build_parser() -> argparse.ArgumentParser:
         nargs="?",
         metavar="<work block id>",
         help=(
-            "The id of the work block to show, as goodall start and stop show it. Leave it out for the one running, "
-            "or else the last one that ended."
+            "The id of the work block to show, as goodall stop and goodall timeline show it. Leave it out for the "
+            "one running, or else the last one that ended."
         ),
     )
     timeline.add_argument(

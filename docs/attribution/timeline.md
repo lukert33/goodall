@@ -45,7 +45,7 @@ it stood when the command started (see "A work block still running" below).
 
 | Option | What it does |
 |---|---|
-| `<work block id>` | Given first, by itself, as for `goodall fixblock`: shows that work block instead. The id is the one `goodall start` and `goodall stop` show; the running work block's id shows it as it stands. For a deleted work block (`goodall delete`) it says that what the work block captured was deleted, and exits 1. |
+| `<work block id>` | Given first, by itself, as for `goodall fixblock`: shows that work block instead. The id is the one `goodall stop` and `goodall timeline` show; the running work block's id shows it as it stands. A work block nobody stopped, which has had no activity for longer than three hours and is not closed yet, is not shown: it says to run `goodall status`, which closes it, and exits 1, with or without its id. For a deleted work block (`goodall delete`) it says that what the work block captured was deleted, and exits 1. |
 | `--pointers` | Adds where each entry is in a raw record: the folder, the path inside it, the line or the event, and the content block. |
 | `--all` | Shows the bookkeeping lines of a transcript too (kind `entry`). |
 | `--rebuild` | Builds the timeline again from the raw records first. A running work block's is always built afresh. |
@@ -83,7 +83,12 @@ the copies made when one ends. To show the work block still running,
    taken before the work block began are fetched into the scratch folder.
 3. A timeline is built there from those copies and the record repo, by the
    rules below, and the entries that overlap the work block up to the
-   moment asked are shown.
+   moment asked are shown. The moment is exact: an entry that began even a
+   fraction of a second after it is left out, unlike an ended work block,
+   which includes the whole of its last second.
+4. The scratch folder is deleted. When it cannot be, a warning names it,
+   because it holds copies of agent sessions; the next `goodall timeline`,
+   or `goodall delete`, removes it.
 
 What this cannot know, or changes:
 

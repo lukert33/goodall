@@ -2,7 +2,8 @@
 
 `goodall timeline` shows a work block that is still recording, so a person
 need not pause to see what has happened so far (Beads issue goodall-k8h.1,
-and the work block summary in GLOSSARY.md). The eval's own timeline cannot
+"Build the timeline for the active work block, up to the moment asked").
+The eval's own timeline cannot
 answer that: it is built from the copies made when a work block ends, and
 a running work block has none yet.
 
@@ -21,8 +22,11 @@ How it works, all inside one scratch folder,
    too (goodall.capture.activitywatch_copies.take_copy).
 3. A timeline is built from the scratch folder and the record repo, into
    the scratch folder (goodall.attribution.timeline), and the entries that
-   overlap the work block up to now are read from it.
-4. The scratch folder is deleted, whatever happened.
+   overlap the work block up to now are read from it. One that began after
+   now is left out, though it is in the copy: see below.
+4. The scratch folder is deleted, whatever happened. One that cannot be
+   deleted is a warning that names it, because it holds copies of agent
+   sessions.
 
 Decisions a reader would otherwise reverse-engineer:
 
@@ -50,6 +54,11 @@ Decisions a reader would otherwise reverse-engineer:
   the work block's beginning out. With no earlier copy it holds
   everything ActivityWatch has, as a first copy does, which can take a
   while.
+- The moment asked is exact. An ended work block's entries include the
+  whole of its last second, as the rule for which records belong to a
+  work block does (goodall.capture.source_applications), but here the
+  agent's files are copied a moment after `now`, so a line written in
+  that second would show something that happened after the moment asked.
 - A problem with ActivityWatch or with one agent session is a warning,
   and the rest is still shown, as when a work block ends.
 """
@@ -108,9 +117,14 @@ def build_active_timeline(
     try:
         with held_lock(log_directory, LOCK_NAME, "another goodall timeline showing the running work block"):
             try:
-                return build_in_scratch_folder(runner, eval_reading, running, now, scratch_folder)
-            finally:
-                shutil.rmtree(scratch_folder, ignore_errors=True)
+                built = build_in_scratch_folder(runner, eval_reading, running, now, scratch_folder)
+            except BaseException:
+                remove_scratch_folder(scratch_folder)
+                raise
+            removal_problem = remove_scratch_folder(scratch_folder)
+            if removal_problem is not None and isinstance(built, ActiveTimeline):
+                built.warnings.append(scratch_folder_left_failure(scratch_folder, removal_problem))
+            return built
     except TimeoutError:
         return another_timeline_running_failure()
     except OSError as error:
@@ -126,8 +140,12 @@ def build_in_scratch_folder(
 ) -> ActiveTimeline | Failure:
     """Steps 1 to 3 of the module docstring. Raises OSError when the scratch folder cannot be made."""
     log_directory = eval_reading.local_settings.log_directory.path
-    # One left by a goodall that was killed mid-way goes first.
-    shutil.rmtree(scratch_folder, ignore_errors=True)
+    # One left by a goodall that was killed mid-way goes first. Building on
+    # top of what it holds would show what it held, so a folder that cannot
+    # be removed is the failure.
+    removal_problem = remove_scratch_folder(scratch_folder)
+    if removal_problem is not None:
+        return scratch_folder_failure(scratch_folder, removal_problem)
     make_folders(log_directory, [TIMELINE_FOLDER_NAME, SCRATCH_FOLDER_NAME])
     result = ActiveTimeline()
     started_at = running.record.started_at
@@ -145,9 +163,27 @@ def build_in_scratch_folder(
     if build.problems:
         result.warnings.append(timeline.build_problems_failure(build))
     timeline_file = timeline.timeline_file_in(scratch_folder)
-    result.entries = timeline.read_entries_overlapping(timeline_file, started_at, now)
+    # read_entries_overlapping counts the whole of now's last second; the
+    # moment asked here is exact (module docstring).
+    for entry in timeline.read_entries_overlapping(timeline_file, started_at, now):
+        if entry.started_at <= now:
+            result.entries.append(entry)
     result.metadata = timeline.read_metadata(timeline_file)
     return result
+
+
+def remove_scratch_folder(scratch_folder: Path) -> str | None:
+    """Delete the scratch folder and everything in it, and return None, or a plain reason it could not be.
+
+    A folder that is not there is already gone.
+    """
+    try:
+        shutil.rmtree(scratch_folder)
+    except FileNotFoundError:
+        return None
+    except OSError as error:
+        return describe_error(error)
+    return None
 
 
 def copy_agent_sessions(log_directory: Path, scratch_folder: Path, started_at: datetime, now: datetime) -> list[str]:
@@ -288,6 +324,27 @@ def another_timeline_running_failure() -> Failure:
         what_happened="Another goodall timeline is already showing the running work block, so this one stopped.",
         why="Both would build it in the same scratch folder.",
         what_to_do_next="Wait for the other one to finish, then run goodall timeline again.",
+        commands_to_try=("goodall timeline",),
+    )
+
+
+def scratch_folder_left_failure(scratch_folder: Path, reason: str) -> Failure:
+    """The warning for a scratch folder that could not be deleted after the running work block was shown."""
+    return Failure(
+        kind="timeline_scratch_folder_left",
+        what_happened=(
+            f"The running work block was shown, but the folder it was built in, {scratch_folder}, could not be "
+            f"deleted ({reason}). It holds copies of the work block's agent sessions."
+        ),
+        why=(
+            "Goodall copies a running work block's agent sessions into that folder for a moment, to read them, and "
+            "deletes it again. The copies are in the log directory, which only this account can read, and the next "
+            "goodall timeline or goodall delete removes them."
+        ),
+        what_to_do_next=(
+            f"Check that this account can write to {scratch_folder} and everything in it, then delete the folder, "
+            "or run goodall timeline again, which deletes it first."
+        ),
         commands_to_try=("goodall timeline",),
     )
 

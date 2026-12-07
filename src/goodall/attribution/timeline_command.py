@@ -37,8 +37,10 @@ Bookkeeping lines of a transcript (kind `entry`) are left out unless
 
 Exit codes, as `goodall fixblock` uses them: 0 when a work block was shown;
 1 when there is nothing to show, the timeline could not be read, or the id
-given is neither the running work block nor an ended one in the timeline;
-2 when what was given is not shaped like a work block id at all.
+given is neither the running work block nor an ended one in the timeline,
+or names a work block nobody stopped that has not been closed yet (it is
+shown once goodall status closes it); 2 when what was given is not shaped
+like a work block id at all.
 
 The id of a deleted work block (`goodall delete`, ADR 0021) is answered
 from the record repo before the timeline is read: what it captured was
@@ -195,6 +197,9 @@ def run_timeline(terminal: Terminal, runner: Runner, clock: Clock, request: Time
     running = work_blocks.active_work_block(log_directory, now)
     if running is not None and request.work_block_id in (None, running.id):
         return show_running_work_block(terminal, runner, request, eval_reading, running, now)
+    forgotten = work_block_not_closed(log_directory, now)
+    if forgotten is not None and request.work_block_id in (None, forgotten.id):
+        return show_failures(terminal, request, [work_block_not_closed_failure(forgotten)], exit_codes.ERROR)
     timeline_file = timeline.timeline_file_in(log_directory)
     deleted = None
     if request.work_block_id is not None:
@@ -476,6 +481,46 @@ def entry_as_json(entry: TimelineEntry) -> dict[str, object]:
     }
 
 
+def work_block_not_closed(log_directory: Path, now: datetime) -> work_blocks.RunningWorkBlock | None:
+    """The work block nobody stopped, whose marker is still in place, or None when there is none.
+
+    Such a work block is no longer running (work_blocks.IDLE_LIMIT), and has
+    not ended either: only goodall start, stop or status close it, and only
+    then are its copies made and its timeline built. Showing the last ended
+    work block in its place, or calling its id unknown, would mislead.
+    """
+    marker = work_blocks.read_marker(log_directory)
+    if isinstance(marker, work_blocks.RunningWorkBlock) and marker.is_overdue(now):
+        return marker
+    return None
+
+
+def work_block_not_closed_failure(forgotten: work_blocks.RunningWorkBlock) -> Failure:
+    """The failure for a work block nobody stopped, which goodall status closes before it can be shown."""
+    return Failure(
+        kind="timeline_work_block_not_closed",
+        what_happened=(
+            f"Work block {forgotten.id} was left running: nobody has worked in it since "
+            f"{describe_moment(forgotten.last_heartbeat_at)}, and it has not been closed yet, so it is not shown."
+        ),
+        why=(
+            "A work block with no activity for longer than "
+            f"{describe_idle_limit()} stops recording, and is closed at its last activity by the next goodall "
+            "status, start or stop. Its copies are made and its timeline built then."
+        ),
+        what_to_do_next="Run goodall status, which closes it, then goodall timeline.",
+        commands_to_try=("goodall status", "goodall timeline"),
+    )
+
+
+def describe_idle_limit() -> str:
+    """work_blocks.IDLE_LIMIT in words, such as "3 hours"."""
+    hours = int(work_blocks.IDLE_LIMIT.total_seconds() // 3600)
+    if hours == 1:
+        return "1 hour"
+    return f"{hours} hours"
+
+
 def no_work_block_failure() -> Failure:
     """The failure for a timeline with no ended work block in it."""
     return Failure(
@@ -496,8 +541,8 @@ def work_block_unknown_failure(work_blocks: list[TimelineWorkBlock]) -> Failure:
         kind="work_block_not_in_timeline",
         what_happened="The id given is not the id of the running work block or of an ended one in the timeline.",
         why=(
-            "A work block's id is shown by goodall stop, and is the name of its file in the record repo's "
-            "work-blocks folder."
+            "A work block's id is shown by goodall stop and goodall timeline, and is the name of its file in the "
+            "record repo's work-blocks folder."
         ),
         what_to_do_next=(
             f"Use one of the latest: {', '.join(latest_ids)}; or leave the id out to see the last one. If the "
