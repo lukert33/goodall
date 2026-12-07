@@ -41,6 +41,10 @@ import seat
 LOG_ISSUE_ID = "goodall-factory"
 ENTRY_PREFIX = "[factory] "
 ENTRY_VERSION = 1  # an entry kind whose shape changed names its own newer version
+# Version 2 of routing ("triage") and verdict entries added `model`: the model that made the decision, or ""
+# when it is not known. Version 1 entries are never rewritten; `upgrade_entry` reads them as version 2.
+MODEL_ENTRY_VERSION = 2
+KINDS_THAT_NAME_A_MODEL = ["triage", "verdict"]
 
 
 def make_sure_the_log_exists() -> None:
@@ -119,5 +123,14 @@ def read_entries() -> list[dict[str, object]]:
         except json.JSONDecodeError:
             continue
         if isinstance(entry, dict):
-            entries.append(entry)
+            entries.append(upgrade_entry(entry))
     return entries
+
+
+def upgrade_entry(entry: dict[str, object]) -> dict[str, object]:
+    """An entry in the current shape. An older one is upgraded in memory only (ADR 0028)."""
+    upgraded = dict(entry)
+    if upgraded.get("version") == 1 and upgraded.get("kind") in KINDS_THAT_NAME_A_MODEL:
+        upgraded["model"] = ""
+        upgraded["version"] = MODEL_ENTRY_VERSION
+    return upgraded

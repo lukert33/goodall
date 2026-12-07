@@ -44,7 +44,15 @@ def main(arguments: list[str]) -> int:
     answers: dict[str, str] = json.loads(Path(os.environ["FAKE_CLAUDE_ANSWERS"]).read_text())
     for piece_of_text, answer in answers.items():
         if piece_of_text in question:
-            print(json.dumps({"type": "result", "is_error": False, "result": answer, "session_id": "fake-session"}))
+            reply = {
+                "type": "result",
+                "is_error": False,
+                "result": answer,
+                "session_id": "fake-session",
+                # Claude Code names each model that did work, with what it cost, under this key.
+                "modelUsage": {os.environ.get("FAKE_CLAUDE_MODEL", "claude-fake-judge-1"): {"costUSD": 0.01}},
+            }
+            print(json.dumps(reply))
             return 0
 
     print("fake claude: no answer was prepared for this question", file=sys.stderr)

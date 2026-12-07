@@ -115,7 +115,7 @@ def test_route_writes_each_decision_to_the_calibration_log(workspace: FactoryWor
     workspace.factory("route")
 
     first, second = workspace.log_entries()
-    assert first["version"] == 1
+    assert first["version"] == 2
     assert first["kind"] == "triage"
     assert first["issue_id"] == "goodall-aaa"
     assert first["seat"] == "capture"

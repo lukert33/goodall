@@ -39,8 +39,12 @@ JUDGING_MODEL = "sonnet"
 AGENT_TIMEOUT_SECONDS = 300
 
 
-def ask(question: str) -> tuple[bool, str]:
-    """Ask the agent one question. Returns (it answered, its answer or what went wrong)."""
+def ask(question: str) -> tuple[bool, str, str]:
+    """Ask the agent one question. Returns (it answered, its answer or what went wrong, the model that answered).
+
+    The model is the one Claude Code reports having used (`modelUsage` in its reply), not `JUDGING_MODEL`:
+    an alias follows Claude Code to a newer model. It is "" when the reply does not name one.
+    """
     arguments = ["claude", "-p", "--output-format", "json", "--model", JUDGING_MODEL, "--tools", ""]
     with tempfile.TemporaryDirectory(prefix="goodall-factory-") as empty_folder:
         try:
@@ -54,18 +58,27 @@ def ask(question: str) -> tuple[bool, str]:
                 check=False,
             )
         except (OSError, subprocess.TimeoutExpired) as error:
-            return False, f"the agent could not be asked ({error})"
+            return False, f"the agent could not be asked ({error})", ""
 
     if completed.returncode != 0:
         complaint = completed.stderr.strip() or "no reason given"
-        return False, f"the agent did not answer ({complaint})"
+        return False, f"the agent did not answer ({complaint})", ""
     try:
         reply = json.loads(completed.stdout)
     except json.JSONDecodeError:
-        return False, "the agent's reply was not the JSON that `claude -p --output-format json` gives"
+        return False, "the agent's reply was not the JSON that `claude -p --output-format json` gives", ""
     if not isinstance(reply, dict) or reply.get("is_error") or not isinstance(reply.get("result"), str):
-        return False, "the agent's reply held no answer"
-    return True, reply["result"]
+        return False, "the agent's reply held no answer", ""
+    return True, reply["result"], model_in(reply)
+
+
+def model_in(reply: dict[str, object]) -> str:
+    """The model a `claude -p --output-format json` reply says did the work, or "" when it names none."""
+    usage = reply.get("modelUsage")
+    if isinstance(usage, dict):
+        for model in usage:
+            return str(model)
+    return ""
 
 
 def json_object_in(answer: str) -> dict[str, object] | None:
