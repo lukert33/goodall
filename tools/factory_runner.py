@@ -83,6 +83,14 @@ Design decisions a reader would otherwise have to reverse-engineer:
   handoff note is skipped until the owner runs `looked <seat>`, which
   writes the time on the seat's issue. A later session that leaves no note
   is later than that time, so the seat is skipped again.
+- A print-mode session stays alive while a background command or
+  subagent it started itself is running, and is woken when it finishes.
+  A command a subagent started in the background is not: once that
+  subagent reports, nothing wakes the session for it, so a session that
+  ends its turn to wait on it ends, and the command is killed
+  (goodall-77e, reproduced on 2026-12-07 with `claude -p`). The task
+  therefore tells each session to have its subagents run every command in
+  the foreground, and to wait in the foreground itself.
 - Standard library only, under whichever `python3` is found, and it calls
   `subprocess` directly (see `tools/seat.py`).
 """
@@ -753,7 +761,11 @@ def session_task(seat_key: str, session: str) -> str:
         "in the work (ADR 0032). A subagent holds no seat and its work counts as yours: tell it the "
         "issue, its worktree and what done looks like; read what it changed before it leaves this Mac; and "
         "run `take`, `verdict` and the handoff yourself. Its commits end with your seat's trailer. "
-        "Subagents may work at the same time only in different worktrees.\n"
+        "Subagents may work at the same time only in different worktrees. Tell each subagent to run every "
+        "command in the foreground and to report only when its work is committed, or pushed when you asked "
+        "for that: a command a subagent leaves running in the background when it reports is killed when "
+        "this session ends. If a subagent reports that it is still waiting on something, its work is not "
+        "done: finish it yourself in its worktree.\n"
         "4. Decide when to hand off. When `next` says to hand off, do it then. Otherwise hand off when you "
         "judge that whoever holds the seat next would do the rest better than you would now: your context "
         "is deep, your queue is empty, or the work has reached a good place to stop. One issue and a "
@@ -771,6 +783,13 @@ def session_task(seat_key: str, session: str) -> str:
         "Whether to use it, and when, is your judgment. It holds no seat and its work counts as yours "
         "(ADR 0032): the rules for a subagent above apply to it, and it is told nothing you have not "
         "told it. If SendMessage cannot reach it, start another."
+    )
+    parts.append(
+        "This session ends when you end a turn with nothing of your own running in the background: a "
+        "background command or subagent you started yourself wakes you when it finishes, and nothing else "
+        "does. So wait for anything else in the foreground, with a Bash `until` loop on its output file, "
+        "and never end a turn to wait on a command a subagent started. When it ends, whatever is not "
+        "committed and pushed is left for whoever comes next to find."
     )
     parts.append(
         "Take work only with `take`, and only from your queue. Something you notice on the way that is not "
