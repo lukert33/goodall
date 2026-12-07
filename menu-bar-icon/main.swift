@@ -83,6 +83,12 @@ let logPath: String =
 // How often to ask goodall again even if nothing seemed to change.
 let slowPollSeconds = 60.0
 
+// How far macOS may move the slow poll to batch its wake-up with other timers, which
+// keeps the processor asleep longer on battery. The poll is only the fallback behind the
+// folder watch and the check for a work block passing its idle limit, so a few seconds'
+// drift changes nothing a person sees.
+let slowPollToleranceSeconds = 10.0
+
 // After the watched folder changes, wait this long before asking, so that the several
 // changes one goodall command makes lead to one question, not five.
 let settleSeconds = 0.3
@@ -209,6 +215,7 @@ final class MenuBarIcon: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let slowPoll = Timer(timeInterval: slowPollSeconds, repeats: true) { [weak self] _ in
             self?.askGoodallForState()
         }
+        slowPoll.tolerance = slowPollToleranceSeconds
         RunLoop.main.add(slowPoll, forMode: .common)
     }
 
