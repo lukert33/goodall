@@ -100,7 +100,9 @@ class Decision:
     mark: str  # "agree", "disagree", "charter", or "" when the owner has not marked it
     issue_id: str = ""  # a triage decision's issue
     seat: str = ""
-    label: str = ""
+    label: str = ""  # the label the router gave, which differs from the agent's choice when it was held back
+    label_the_agent_chose: str = ""
+    label_applied: bool = False  # False when a person's label was kept
     latest_mark: Mark | None = None
     earlier_marks: list[str] = field(default_factory=list)  # what earlier marks said, oldest first
 
@@ -160,7 +162,15 @@ def upgrade_mark(entry: dict[str, object]) -> Mark:
 
 def read_decisions() -> list[Decision]:
     """Every decision in the log, numbered, with the owner's latest mark where there is one."""
-    entries = factory_log.read_entries()
+    return decisions_from(factory_log.read_entries())
+
+
+def decisions_from(entries: list[dict[str, object]]) -> list[Decision]:
+    """The decisions among the log's entries, numbered, with the owner's latest mark on each.
+
+    Pure, so the history page (`tools/factory_backlog.py`) numbers decisions and reads marks exactly as
+    `calibrate` does.
+    """
     marks: dict[int, list[Mark]] = {}
     for entry in entries:
         if entry.get("kind") == "mark":
@@ -183,6 +193,8 @@ def read_decisions() -> list[Decision]:
             decision.issue_id = str(entry.get("issue_id"))
             decision.seat = str(entry.get("seat"))
             decision.label = str(entry.get("label"))
+            decision.label_the_agent_chose = str(entry.get("label_the_agent_chose") or entry.get("label"))
+            decision.label_applied = bool(entry.get("label_applied"))
         if marks_on_it:
             decision.latest_mark = marks_on_it[-1]
             decision.mark = marks_on_it[-1].outcome

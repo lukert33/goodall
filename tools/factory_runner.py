@@ -382,14 +382,31 @@ def remember_model(seat_key: str, session: str) -> str:
     return model
 
 
+def is_in_the_queue_of(issue: dict[str, object], seat_key: str) -> bool:
+    """Whether a ready issue is in a seat's queue: the one definition of a queue (ADR 0035).
+
+    It is assigned to the seat, labeled ready-for-agent, not an epic and not parked. `queue_of` asks Beads
+    for the ready issues and keeps these; the history page counts the ready issues with it
+    (`tools/factory_backlog.py`), so the two cannot disagree.
+    """
+    if issue.get("assignee") != seat_key:
+        return False
+    if READY_FOR_AGENT not in labels_of(issue):
+        return False
+    if issue.get("issue_type") == "epic":
+        return False
+    if PARKED in labels_of(issue):
+        return False
+    return True
+
+
 def queue_of(seat_key: str) -> list[dict[str, object]]:
     """A seat's queue, most urgent first: its ready issues labeled ready-for-agent (ADR 0035)."""
     output = seat.bd_or_problem(["ready", "--assignee", seat_key, "--label", READY_FOR_AGENT, "--json", "--limit", "0"])
     queue: list[dict[str, object]] = []
     for issue in json.loads(output):
-        if issue.get("issue_type") == "epic" or PARKED in labels_of(issue):
-            continue
-        queue.append(issue)
+        if is_in_the_queue_of(issue, seat_key):
+            queue.append(issue)
     return queue
 
 
