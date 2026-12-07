@@ -276,6 +276,10 @@ _Avoid_: User error, operator error
 A mistake that the person and an agent both contributed to, such as an agent filling a gap in an unclear instruction the wrong way.
 _Avoid_: Shared error, joint failure
 
+**Work block summary**:
+Goodall's account of one work block, shown to the person whose work it is. It has two parts: a factual part built from the record each time it is shown, and, when the person has turned model use on, a part written by a model, kept as a judgmental layer's run and labeled with the model that wrote it.
+_Avoid_: Report, recap, digest, session summary
+
 **Retrospective**:
 A person's review of one or more work blocks, in which they read the work block summaries and mark mistakes. It is something the person does, not a record of its own.
 _Avoid_: Review (which is where a mistake may be caught), debrief, post-mortem
