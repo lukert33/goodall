@@ -287,6 +287,25 @@ def test_a_record_and_the_variable_without_a_run_under_way_do_not_open_the_gate(
     assert completed.returncode == 2
 
 
+def test_a_run_note_that_cannot_be_removed_keeps_the_note_that_its_prompt_passed(tmp_path: Path) -> None:
+    # Otherwise the run's note alone would let one more prompt through.
+    eval_account = make_eval_account(tmp_path)
+    started = goodall_started_sessions.start_goodall_session(eval_account.log_directory, just_now(), "summary")
+    first = run_hook(eval_account, "UserPromptSubmit", started.agent_session_id, started.environment())
+    mark = run_mark(eval_account, started.agent_session_id)
+    text = mark.read_text()
+    mark.unlink()
+    mark.mkdir()
+
+    goodall_started_sessions.end_goodall_session(eval_account.log_directory, started)
+
+    mark.rmdir()
+    mark.write_text(text)
+    second = run_hook(eval_account, "UserPromptSubmit", started.agent_session_id, started.environment())
+    assert first.returncode == 0, first.stderr
+    assert second.returncode == 2
+
+
 @pytest.mark.parametrize("process_id", [0, -1, True, "1", None, 1.5])
 def test_a_run_mark_that_names_no_process_does_not_open_the_gate(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, process_id: object

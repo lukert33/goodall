@@ -13,8 +13,8 @@ caller says so with end_goodall_session. The record stays, so anything
 computed later can tell the session was goodall's.
 
 Who calls it: whatever starts such a session (the model-written part of a
-work block summary first), and goodall.capture.hook, which asks
-is_goodall_started_session on every hook. goodall.capture.agent_session_copies
+work block summary first), and goodall.capture.hook, which asks let_through
+on a prompt and is_goodall_started_session on every other event. goodall.capture.agent_session_copies
 copies the session once it has finished.
 
 The record is `goodall-started-sessions/<agent session id>.json` in the log
@@ -34,7 +34,9 @@ log directory, laid out inside as the log directory's own copies are
 (`transcripts/`, `claude-config/`). It is never in `transcripts/`: what
 goodall gives the model may hold a note's prose, and the Scout export
 reads `transcripts/` whole (ADR 0031). A work block's copying leaves such
-a session out for the same reason, even when it ran inside the block.
+a session out for the same reason, even when it ran inside the block,
+unless a person went on to work in it during the block: then it is copied
+with the block, into this same folder.
 
 Decisions a reader would otherwise reverse-engineer:
 
@@ -70,7 +72,8 @@ Decisions a reader would otherwise reverse-engineer:
 - A session goodall started leaves no heartbeat, even inside a work block:
   its prompts are goodall's, so it is not listed among the work block's
   agent sessions and does not keep an idle work block alive. It is copied
-  on its own, by id, never by a work block's copying.
+  on its own, by id, and by a work block's copying only when that work
+  block's heartbeats name it, which says a person resumed it there.
 - The note that a session is still to be copied is put back by the hook
   whenever the session passes the gate without one, so every prompt let
   through as goodall's is copied later, even one whose record was written
@@ -236,11 +239,14 @@ def end_goodall_session(log_directory: Path, session: GoodallStartedSession) -> 
 
 def remove_run_notes(log_directory: Path, agent_session_id: str) -> None:
     """Remove the note that a run is under way, and the one that its prompt has passed. Never raises."""
-    for note in [run_note(log_directory, agent_session_id), prompt_passed_note(log_directory, agent_session_id)]:
-        try:
-            note.unlink(missing_ok=True)
-        except OSError:
-            pass
+    # The run's note goes first, and the prompt's only once it is gone:
+    # the prompt's note alone opens nothing, while the run's note alone
+    # would let one more prompt through.
+    try:
+        run_note(log_directory, agent_session_id).unlink(missing_ok=True)
+        prompt_passed_note(log_directory, agent_session_id).unlink(missing_ok=True)
+    except OSError:
+        pass
 
 
 def run_note(log_directory: Path, agent_session_id: str) -> Path:

@@ -213,7 +213,10 @@ the work block ends. That copy still goes in
 `goodall-started-session-copies/`, not `transcripts/`, because the
 session opens with what goodall gave the model. So work you do in a
 session goodall started is recorded, but is not in the Scout export or
-the timeline.
+the timeline. Goodall knows such a session only by its id and by the
+heartbeats your work leaves. A resume that Claude Code gives a new
+session id (`--fork-session`) is a session goodall has no record of
+starting, so it is copied like any other of yours.
 
 Goodall still needs to be set up and its log directory reachable: without
 them the prompt is refused as usual.

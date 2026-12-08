@@ -27,7 +27,8 @@ Two jobs, by event:
   prompt still goes through (see below). The one prompt of a run goodall
   started itself (goodall.capture.goodall_started_sessions, ADR 0038) goes
   through whether or not a work block is active, and that run leaves no
-  heartbeat on any event.
+  heartbeat on any event. A second prompt under the same session is not
+  goodall's, and is gated and recorded as any prompt is.
 - Every other event leaves a heartbeat when a work block is active, and
   always exits 0 with nothing printed. These events must never disrupt
   Claude Code: exit 2 from a Stop hook, for one, would stop Claude from
