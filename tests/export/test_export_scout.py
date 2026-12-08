@@ -18,6 +18,7 @@ import asyncio
 import importlib.util
 import io
 import json
+import os
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -719,3 +720,104 @@ def test_a_notes_prose_appears_nowhere_in_the_export(pretend_eval: PretendEval) 
     assert event.data["occurred_at"] == "2026-11-16T10:10:00Z"
     assert event.data["written_at"] == "2026-11-16T10:12:00Z"
     assert event.metadata["goodall_note_prose"] == "left_out"
+
+
+# A second project folder Claude Code kept the working session under too,
+# as it sometimes does when a session's working folder moves. It sorts after
+# PROJECT_FOLDER, so PROJECT_FOLDER's copy is the first by path.
+MOVED_PROJECT_FOLDER = "-work-example-moved"
+
+
+def write_session_in_two_project_folders(
+    log_directory: Path, first_entries: list[dict[str, Any]], second_entries: list[dict[str, Any]]
+) -> tuple[Path, Path]:
+    """Keep the working session under two project folders; return the files, first by path first.
+
+    The second file is made the newer, as the copy Claude Code went on
+    writing would be, so that an export choosing by time would choose it.
+    """
+    transcripts = log_directory / "transcripts"
+    first = transcripts / PROJECT_FOLDER / f"{WORKING_SESSION}.jsonl"
+    second = transcripts / MOVED_PROJECT_FOLDER / f"{WORKING_SESSION}.jsonl"
+    write_jsonl(first, first_entries)
+    write_jsonl(second, second_entries)
+    os.utime(first, (1_800_000_000, 1_800_000_000))
+    os.utime(second, (1_800_000_100, 1_800_000_100))
+    return first, second
+
+
+def claude_code_transcripts(database: Path) -> dict[str, Any]:
+    from inspect_scout import columns
+
+    return read_transcripts(database, columns.goodall_transcript_kind == "claude_code")
+
+
+@needs_scout
+def test_a_session_kept_whole_in_two_project_folders_is_exported_once_from_the_first_by_path(
+    pretend_eval: PretendEval,
+) -> None:
+    first, second = write_session_in_two_project_folders(
+        pretend_eval.log_directory, working_session_entries(), working_session_entries()
+    )
+    raw_before = {first: first.read_bytes(), second: second.read_bytes()}
+
+    run = run_goodall(["export", "scout", "--json"])
+
+    assert run.exit_code == exit_codes.SUCCESS, run.standard_error
+    document = json.loads(run.standard_output)
+    assert document["transcripts"]["claude_code"] == 1
+    assert document["events_added"]["approval"] == 2
+    transcripts = claude_code_transcripts(pretend_eval.default_database)
+    assert list(transcripts) == [WORKING_SESSION]
+    working = transcripts[WORKING_SESSION]
+    assert working.source_uri.startswith(f"file://{first}")
+    assert len(events_of_type(working, "approval")) == 2
+    assert working.metadata["goodall_human_actions"] == 3
+    assert working.metadata["goodall_ai_entries"] == 3
+    # The export is derived: the raw copies it read are left as they were.
+    assert {first: first.read_bytes(), second: second.read_bytes()} == raw_before
+
+
+@needs_scout
+def test_a_partial_copy_of_a_session_gives_only_the_entries_the_first_file_lacks(
+    pretend_eval: PretendEval,
+) -> None:
+    # The first file by path stops after the approved tool call; the moved
+    # copy holds the whole session, so only its last three entries are new.
+    first, second = write_session_in_two_project_folders(
+        pretend_eval.log_directory, working_session_entries()[:3], working_session_entries()
+    )
+    raw_before = {first: first.read_bytes(), second: second.read_bytes()}
+
+    run = run_goodall(["export", "scout", "--json"])
+
+    assert run.exit_code == exit_codes.SUCCESS, run.standard_error
+    document = json.loads(run.standard_output)
+    copy_id = f"{WORKING_SESSION}-in-{MOVED_PROJECT_FOLDER}"
+    transcripts = claude_code_transcripts(pretend_eval.default_database)
+    assert sorted(transcripts) == sorted([WORKING_SESSION, copy_id])
+    assert document["transcripts"]["claude_code"] == 2
+    assert transcripts[WORKING_SESSION].source_uri.startswith(f"file://{first}")
+    assert transcripts[copy_id].source_uri.startswith(f"file://{second}")
+
+    # Every entry is in the export once: the first file's three, and the
+    # copy's other three, which hold the rejected tool call.
+    message_ids = []
+    for transcript in transcripts.values():
+        for message in transcript.messages:
+            message_ids.append(message.text)
+    assert sorted(message_ids) == sorted(set(message_ids))
+    decisions = []
+    for transcript_id in [WORKING_SESSION, copy_id]:
+        for approval in events_of_type(transcripts[transcript_id], "approval"):
+            decisions.append((transcript_id, approval.decision, approval.call.id))
+    assert decisions == [(WORKING_SESSION, "approve", "toolu_1"), (copy_id, "reject", "toolu_2")]
+    assert document["events_added"]["approval"] == 2
+
+    # goodall's metadata describes the whole session, counted once.
+    for transcript in transcripts.values():
+        assert transcript.metadata["goodall_claude_session_id"] == WORKING_SESSION
+        assert transcript.metadata["goodall_human_actions"] == 3
+        assert transcript.metadata["goodall_ai_entries"] == 3
+        assert transcript.metadata["goodall_human_entries"] == 3
+    assert {first: first.read_bytes(), second: second.read_bytes()} == raw_before

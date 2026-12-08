@@ -9,9 +9,11 @@ starts and prints its address.
 from __future__ import annotations
 
 import http.client
+import socket
 import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -20,6 +22,7 @@ from factory_workspace import FACTORY_COMMAND, FactoryWorkspace
 sys.path.insert(0, str(FACTORY_COMMAND.parent))
 import factory_history  # noqa: E402
 import factory_owner  # noqa: E402
+import factory_refresher  # noqa: E402
 
 RUN = "2026-12-07T09:00:00Z"
 
@@ -106,7 +109,7 @@ def test_the_page_names_issues_by_id_and_title_and_links_the_pull_request_safely
         "goodall-bbb": factory_history.IssueDetails("Other", "javascript:alert(1)"),
     }
 
-    page = factory_history.page_in_html(a_run(), details)
+    page = factory_history.page_in_html(a_run(), details, [], [])
 
     assert "goodall-aaa (Fix &lt;b&gt;the&lt;/b&gt; thing)" in page
     assert '<a href="https://github.com/lukert33/goodall/pull/1">pull request</a>' in page
@@ -115,7 +118,7 @@ def test_the_page_names_issues_by_id_and_title_and_links_the_pull_request_safely
 
 
 def test_the_page_with_no_log_says_so() -> None:
-    assert "has not logged any run" in factory_history.page_in_html([], {})
+    assert "has not logged any run" in factory_history.page_in_html([], {}, [], [])
 
 
 @pytest.fixture
@@ -175,19 +178,14 @@ def test_the_history_page_is_read_only_and_other_paths_are_not_found(server: obj
     assert request(server, "GET", path="/elsewhere")[0] == 404
 
 
-def test_view_prints_its_address_and_serves_the_log(tmp_path: Path) -> None:
-    workspace = FactoryWorkspace(tmp_path)
-    workspace.add_issue("goodall-aaa", title="Fix the thing")
-    workspace.add_log_entry(kind="event", event="run_started", run=RUN, at=RUN)
-    workspace.add_log_entry(
-        kind="event", event="issue_taken", run=RUN, at=RUN, seat="capture", issue_id="goodall-aaa", attempt=1
-    )
+def served_page(workspace: FactoryWorkspace) -> str:
+    """Run `factory.py view` as the owner does, fetch the page once, and stop it."""
     process = subprocess.Popen(
-        [sys.executable, str(FACTORY_COMMAND), "view"],
+        [sys.executable, str(FACTORY_COMMAND), "view", "--port", "0"],
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
-        cwd=tmp_path,
+        cwd=workspace.base_directory,
         env=workspace.environment(),
     )
     try:
@@ -195,14 +193,79 @@ def test_view_prints_its_address_and_serves_the_log(tmp_path: Path) -> None:
         first_line = process.stdout.readline()
         address = first_line.split("is at ")[1].split(" ")[0]
         port = int(address.rsplit(":", 1)[1].rstrip("/"))
-        connection = http.client.HTTPConnection("127.0.0.1", port, timeout=20)
-        connection.request("GET", "/")
-        body = connection.getresponse().read().decode()
+        body = fetch(port)
+        # The first answer may be the page's frame, drawn before the first read of Beads ends.
+        deadline = time.monotonic() + 20
+        while factory_history.READING_BEADS in body and time.monotonic() < deadline:
+            time.sleep(0.1)
+            body = fetch(port)
     finally:
         process.terminate()
         process.wait(timeout=10)
+    return body
+
+
+def fetch(port: int) -> str:
+    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=20)
+    connection.request("GET", "/")
+    body = connection.getresponse().read().decode()
+    connection.close()
+    return body
+
+
+def start_serving(workspace: FactoryWorkspace) -> tuple[subprocess.Popen[str], int]:
+    """Run `factory.py view` as the owner does, and return it with the port it serves on."""
+    process = subprocess.Popen(
+        [sys.executable, str(FACTORY_COMMAND), "view"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        cwd=workspace.base_directory,
+        env=workspace.environment(),
+    )
+    assert process.stdout is not None
+    first_line = process.stdout.readline()
+    address = first_line.split("is at ")[1].split(" ")[0]
+    return process, int(address.rsplit(":", 1)[1].rstrip("/"))
+
+
+def test_view_prints_its_address_and_serves_the_log(tmp_path: Path) -> None:
+    workspace = FactoryWorkspace(tmp_path)
+    workspace.add_issue("goodall-aaa", title="Fix the thing")
+    workspace.add_log_entry(kind="event", event="run_started", run=RUN, at=RUN)
+    workspace.add_log_entry(
+        kind="event", event="issue_taken", run=RUN, at=RUN, seat="capture", issue_id="goodall-aaa", attempt=1
+    )
+
+    body = served_page(workspace)
 
     assert "goodall-aaa (Fix the thing)" in body
+
+
+def test_view_shows_why_the_queues_hold_what_they_hold(tmp_path: Path) -> None:
+    workspace = FactoryWorkspace(tmp_path)
+    workspace.add_issue("goodall-aaa", title="Queued <work>", assignee="capture", labels=["ready-for-agent"])
+    workspace.add_issue("goodall-bbb", title="A decision", assignee="capture", labels=["needs-human-input"])
+    workspace.add_issue("goodall-ccc", title="Not routed yet", labels=[])
+    workspace.add_issue("goodall-ddd", title="Old label", assignee="analysis", labels=["ready-for-human"])
+    workspace.add_log_entry(
+        kind="triage", version=2, issue_id="goodall-ccc", seat="capture", label="needs-agent-triage",
+        label_the_agent_chose="ready-for-agent", label_applied=True, confidence=0.6, reason="unsure",
+        decided_at="2026-12-07T09:00:00Z",
+    )  # fmt: skip
+    workspace.add_log_entry(
+        kind="mark", version=2, decision=1, mark="disagree", seat_judgment="right", label_judgment="wrong",
+        right_label="ready-for-agent", marked_at="2026-12-07T10:00:00Z",
+    )  # fmt: skip
+    body = served_page(workspace)
+
+    assert "Queued &lt;work&gt;" in body
+    assert "4 ready issues" in body
+    assert "<strong>1</strong> in a seat's queue" in body
+    assert "<strong>1</strong> waiting on the owner" in body
+    assert "ready-for-human" in body
+    assert "under 0.8" in body
+    assert "would have let 1 through" in body
 
 
 def test_the_page_lists_what_waits_on_the_owner_first_and_safely() -> None:
@@ -215,6 +278,36 @@ def test_the_page_lists_what_waits_on_the_owner_first_and_safely() -> None:
     assert page.index("Waiting on you") < page.index("Issues done")
     assert "goodall-ppp &lt;b&gt;is&lt;/b&gt; parked" in page
     assert "bd show goodall-ppp" in page
+
+
+def test_the_list_of_what_waits_on_the_owner_has_an_address_of_its_own() -> None:
+    page = factory_history.page_in_html(a_run(), {}, waiting=[])
+
+    assert f'<h2 id="{factory_history.WAITING_ON_YOU_ANCHOR}">Waiting on you</h2>' in page
+
+
+def test_view_serves_on_a_fixed_port_by_default(tmp_path: Path) -> None:
+    workspace = FactoryWorkspace(tmp_path)
+
+    result = workspace.factory("view", "--help")
+
+    assert result.returncode == 0, result.stderr
+    assert f"Default: {factory_history.DEFAULT_PORT}" in result.stdout
+
+
+def test_view_says_where_the_page_already_is_when_its_port_is_taken(tmp_path: Path) -> None:
+    workspace = FactoryWorkspace(tmp_path)
+    with socket.socket() as taken:
+        taken.bind(("127.0.0.1", 0))
+        taken.listen()
+        port = taken.getsockname()[1]
+
+        result = workspace.factory("view", "--port", str(port))
+
+    assert result.returncode == 1
+    assert f"http://127.0.0.1:{port}/" in result.stderr
+    assert "--port 0" in result.stderr
+    assert "Traceback" not in result.stderr
 
 
 def test_the_page_says_when_nothing_waits_on_the_owner() -> None:
@@ -233,3 +326,64 @@ def test_the_page_shows_a_decision_that_waits_for_the_owner() -> None:
     page = factory_history.page_in_html(a_run() + [waiting], {})
 
     assert "waits for the owner to decide: Whether the export may copy window titles." in page
+
+
+# --- Drawn at once, filled in behind (goodall-g6t.2) ------------------------------------------------
+
+
+def test_the_page_is_answered_at_once_while_beads_is_slow(tmp_path: Path) -> None:
+    workspace = FactoryWorkspace(tmp_path)
+    workspace.install_tmux()
+    workspace.add_issue("goodall-aaa", title="Fix the thing")
+    workspace.make_bd_slow(10)
+    process, port = start_serving(workspace)
+    try:
+        timings: list[float] = []
+        bodies: list[str] = []
+        for _request in range(2):
+            started = time.monotonic()
+            bodies.append(fetch(port))
+            timings.append(time.monotonic() - started)
+    finally:
+        process.terminate()
+        process.wait(timeout=10)
+
+    assert timings[1] < 0.2
+    assert factory_history.READING_BEADS in bodies[0]
+    assert "The factory is off." in bodies[0]
+
+
+def page_data(title: str) -> factory_history.PageData:
+    entries = [event("run_started", RUN), event("issue_taken", RUN, seat="capture", issue_id="goodall-aaa", attempt=1)]
+    details = {"goodall-aaa": factory_history.IssueDetails(title=title, pull_request_url="")}
+    return factory_history.PageData(entries=entries, details=details, ready=[], triage_labels=[], waiting=[])
+
+
+def test_a_page_from_the_last_read_says_how_old_it_is() -> None:
+    latest = factory_refresher.Latest(value=page_data("Fix the thing"), read_at=100.0)
+
+    page = factory_history.page_from_latest(latest, switch="", now=112.0)
+
+    assert "goodall-aaa (Fix the thing)" in page
+    assert "Read from Beads 12 seconds ago" in page
+
+
+def test_a_failed_read_keeps_the_last_good_page_and_says_the_read_failed() -> None:
+    latest = factory_refresher.Latest(
+        value=page_data("Fix the thing"), read_at=100.0, failure="Beads could not answer.", failed_at=130.0
+    )
+
+    page = factory_history.page_from_latest(latest, switch="", now=131.0)
+
+    assert "goodall-aaa (Fix the thing)" in page
+    assert "The last read of Beads failed" in page
+    assert "Beads could not answer." in page
+
+
+def test_before_the_first_read_ends_the_page_is_a_frame_that_reloads_itself() -> None:
+    page = factory_history.page_from_latest(factory_refresher.Latest(), switch="<p>the switch</p>", now=1.0)
+
+    assert factory_history.READING_BEADS in page
+    assert "<p>the switch</p>" in page
+    assert '<meta http-equiv="refresh" content="2;url=/">' in page
+    assert "has not logged any run" not in page

@@ -411,6 +411,24 @@ def remember_model(seat_key: str, session: str) -> str:
     return model
 
 
+def is_in_the_queue_of(issue: dict[str, object], seat_key: str) -> bool:
+    """Whether a ready issue is in a seat's queue: the one definition of a queue (ADR 0035).
+
+    It is assigned to the seat, labeled ready-for-agent or needs-agent-triage (ADR 0037), not an epic and
+    not parked. `queue_from` keeps these when it cuts a queue from the ready issues, and the history page
+    counts the ready issues with it (`tools/factory_backlog.py`), so the two cannot disagree.
+    """
+    if issue.get("assignee") != seat_key:
+        return False
+    if READY_FOR_AGENT not in labels_of(issue) and NEEDS_AGENT_TRIAGE not in labels_of(issue):
+        return False
+    if issue.get("issue_type") == "epic":
+        return False
+    if PARKED in labels_of(issue):
+        return False
+    return True
+
+
 def queue_of(seat_key: str) -> list[dict[str, object]]:
     """A seat's queue, most urgent first.
 
@@ -429,13 +447,12 @@ def queue_from(ready: list[dict[str, object]], seat_key: str) -> list[dict[str, 
 
     It is the one place the cut is made, so the views' queues (one `bd ready` for every seat) and the
     runner's own (one `bd ready` for each) cannot disagree. `ready` is in Beads' order, and a filter keeps it.
+    Which issues belong is `is_in_the_queue_of`; the order is ready-for-agent first, then needs-agent-triage.
     """
     queue: list[dict[str, object]] = []
     for label in [READY_FOR_AGENT, NEEDS_AGENT_TRIAGE]:
         for issue in ready:
-            if issue.get("assignee") != seat_key or label not in labels_of(issue):
-                continue
-            if issue.get("issue_type") == "epic" or PARKED in labels_of(issue):
+            if label not in labels_of(issue) or not is_in_the_queue_of(issue, seat_key):
                 continue
             if any(issue.get("id") == queued.get("id") for queued in queue):
                 continue

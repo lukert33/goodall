@@ -1,4 +1,4 @@
-# The timeline: rules version 5, schema version 4
+# The timeline: rules version 7, schema version 4
 
 The timeline is a derived record, one for each eval, that lists in time order
 what happened: what the person did in each application, what they asked an
@@ -140,7 +140,7 @@ fails, names the address, and leaves the last good timeline in place.
 | column | holds |
 |---|---|
 | `id` | A number |
-| `kept_in` | `log_directory` or `record_repo` |
+| `kept_in` | `log_directory`, `record_repo`, or `claude_projects` for Claude Code's projects folder read in place by a preview timeline |
 | `path` | The path inside that folder, with forward slashes. The one text not from a list |
 
 **`work_blocks`**: one row for each ended work block.
@@ -188,7 +188,9 @@ this page in the same commit, and raise `TIMELINE_RULES_VERSION` (ADR 0004).
 
 Read from `transcripts/` in the log directory: each Claude session's
 transcript and its subagents' transcripts. Earlier copies kept in
-`superseded-transcripts/` are not read.
+`superseded-transcripts/` are not read. A preview timeline (below) reads
+Claude Code's projects folder in place instead, which has the same layout,
+by the same rules.
 
 1. A line with no time is in no entry. The time is the line's top-level
    `timestamp`. Titles, modes and other bookkeeping lines carry none; they are
@@ -210,6 +212,14 @@ transcript and its subagents' transcripts. Earlier copies kept in
    the raw list, including any goodall does not read, so it is the place
    Claude Code gave it. A human action read from one tool result holds that
    block's place too; one read from the line as a whole has none.
+6. New in version 7. A line whose entry (its `sessionId` and `uuid`) is also
+   in another transcript read with it gives no entry there: it is in the
+   timeline once, from the transcript first by path, compared folder by
+   folder. Claude Code sometimes keeps one session's transcript under two
+   project folders, and both are copied verbatim. A forked session's copies
+   of its parent's entries are not affected: they are counted in the
+   parent's transcript, as before (human-action rule 0b in
+   [human-action-rules.md](human-action-rules.md)).
 
 ### Codex family rollout files (`src/goodall/attribution/timeline_codex.py`)
 
@@ -280,6 +290,29 @@ them (ADR 0029). Goodall reads each of those as a note and never rewrites it
    block still running is not in the timeline. Neither is a deleted work
    block (`goodall delete`): its record no longer says when it ran, so it is
    passed over, and that is not a problem to report.
+
+## A preview timeline
+
+A preview timeline is built straight from Claude Code's projects folder
+(`$CLAUDE_CONFIG_DIR/projects`, or `~/.claude/projects`), read in place with
+nothing copied, for the backfill's preview report. The report calls
+`build_preview_timeline` in `src/goodall/attribution/timeline_preview.py`
+with the Claude sessions' transcripts to read, a range of time and a folder
+to write in.
+
+- It holds what an eval's timeline holds, by the same rules and the same
+  column rule, from Claude sessions only: no Codex, no ActivityWatch, no
+  notes and no `work_blocks` rows.
+- Each pointer's `kept_in` is `claude_projects`, and its path is the
+  transcript's path inside the projects folder,
+  `<project folder>/<session id>.jsonl`.
+- Only the sessions given are read, each with its subagents. Only the
+  entries any part of which is inside the range are kept, the whole of the
+  range's last second included.
+- It is written to `preview/timeline.sqlite3` inside the folder the caller
+  names, readable only by this account, so it never replaces an eval's
+  timeline. A folder inside the projects folder is refused: nothing in the
+  folder read is written or changed.
 
 ## Not in this version
 

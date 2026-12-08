@@ -53,7 +53,7 @@ CONFLICTING = "CONFLICTING"
 FAILED_CONCLUSIONS = ["FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE"]
 FAILED_STATES = ["FAILURE", "ERROR"]
 MOST_SECONDS_BEFORE_NO_GATE_IS_ABSENT = 600
-FIELDS = "number,url,state,isDraft,headRefName,baseRefName,headRefOid,mergeable,statusCheckRollup,commits"
+FIELDS = "number,url,state,isDraft,headRefName,baseRefName,headRefOid,mergeable,statusCheckRollup,commits,updatedAt"
 
 
 def gate_state(rollup: list[dict[str, object]], head_committed_at: str) -> str:
@@ -80,10 +80,18 @@ def gate_state(rollup: list[dict[str, object]], head_committed_at: str) -> str:
 
 
 def head_committed_at(pull_request: dict[str, object]) -> str:
+    """When the head could have started its checks: the later of its commit time and the pull request's last update.
+
+    The trap (goodall-h4r5): a seat commits, runs the long test suite, then pushes, so the commit's own date can
+    be far older than the push. GitHub's `updatedAt` moves on a push (and on any comment, which only delays the
+    send-back), and both are UTC times in the same format, so the later one is found by comparing the text.
+    """
+    committed = ""
     commits = pull_request.get("commits")
     if isinstance(commits, list) and commits and isinstance(commits[-1], dict):
-        return str(commits[-1].get("committedDate") or "")
-    return ""
+        committed = str(commits[-1].get("committedDate") or "")
+    updated = str(pull_request.get("updatedAt") or "")
+    return max(committed, updated)
 
 
 def problem_with(pull_request: dict[str, object]) -> str:

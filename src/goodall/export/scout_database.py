@@ -14,9 +14,19 @@ Design decisions a reader would otherwise reverse-engineer:
   calling the importer directly hands goodall each transcript on its way to
   the database. It also starts no program, so the runner gateway (ADR 0011)
   has nothing to run. goodall does not convert transcripts itself.
-- The importer is always given `<log directory>/transcripts`. Given no path
-  it would read the person's own Claude Code folder in their home folder.
-  `superseded-transcripts/` sits beside it and is never read (ADR 0015).
+- The importer is always given `<log directory>/transcripts`, or a folder
+  made from it (goodall.export.scout_import_folder) when one session's
+  transcript is kept under two project folders: then the lines whose entry
+  the transcript first by path keeps are left out of the other (human-action
+  rule 0b). Given no path it would read the person's own Claude Code folder
+  in their home folder. `superseded-transcripts/` sits beside it and is
+  never read (ADR 0015).
+- Each Scout transcript's `source_uri` names the raw copy it was made from,
+  even when the importer read a folder made from them, and transcripts are
+  taken in path order. A copy that still holds entries of its own becomes a
+  transcript of its own, but Scout names a transcript for its session
+  alone, so its id gets `-in-<project folder>`: the database keeps only the
+  first transcript of any one id.
 - Every Scout transcript is held in memory until all are read, because a
   human action is placed in the part of its Claude session it happened in,
   and a session split by /clear arrives as several transcripts. An eval's
@@ -38,6 +48,7 @@ Design decisions a reader would otherwise reverse-engineer:
 
 import asyncio
 import functools
+import shutil
 from collections.abc import AsyncIterator, Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -60,6 +71,7 @@ from goodall.export.scout_additions import (
     ScoutAdditions,
     in_time_order,
 )
+from goodall.export.scout_import_folder import write_import_folder
 
 # The source type of goodall's own transcripts, beside Scout's "claude_code".
 GOODALL_SOURCE_TYPE = "goodall"
@@ -67,6 +79,10 @@ GOODALL_SOURCE_TYPE = "goodall"
 # The metadata key that says which redaction policy a transcript went
 # through. A transcript without it is unredacted.
 REDACTION_POLICY_VERSION_KEY = "goodall_redaction_policy_version"
+
+# The folder, inside the new database's, that Scout's importer reads when
+# lines have to be left out; it is deleted before the database is written.
+IMPORT_FOLDER_NAME = "goodall-import-transcripts"
 
 # The time given to an event when neither it nor its transcript has one.
 NO_TIME = datetime.fromtimestamp(0, UTC)
@@ -104,10 +120,18 @@ async def build_database_async(
 ) -> DatabaseSummary:
     """The asynchronous body of `build_database`; Scout's importer and database are asynchronous."""
     summary = DatabaseSummary()
-    scout_transcripts = []
+    imported = []
     if transcripts_folder.is_dir():
-        async for transcript in claude_code(path=str(transcripts_folder)):
-            scout_transcripts.append(transcript)
+        staging_folder = database_folder / IMPORT_FOLDER_NAME
+        try:
+            import_folder = write_import_folder(transcripts_folder, additions.kept_elsewhere, staging_folder)
+            async for transcript in claude_code(path=str(import_folder)):
+                imported.append(transcript)
+        finally:
+            shutil.rmtree(staging_folder, ignore_errors=True)
+        scout_transcripts = as_made_from_raw_copies(imported, import_folder, transcripts_folder)
+    else:
+        scout_transcripts = []
 
     placed_events = place_session_events(scout_transcripts, additions.claude_sessions.values())
     finished: list[Transcript] = []
@@ -206,6 +230,54 @@ def fixed_words_in(property_schema: Any) -> set[str]:
     if property_schema.get("type") == "array":
         words.update(fixed_words_in(property_schema.get("items")))
     return words
+
+
+def as_made_from_raw_copies(
+    imported: list[Transcript], import_folder: Path, transcripts_folder: Path
+) -> list[Transcript]:
+    """Point each imported transcript at the raw copy it came from, in path order, each with an id of its own.
+
+    Scout's `source_uri` is `file://<file it read>#<transcript id>`. When
+    the importer read a folder made from the raw copies, the file is
+    renamed to the raw copy's path. A transcript whose id an earlier one by
+    path already has is from a copy of the same session under another
+    project folder, holding only entries the earlier one lacks; it gets
+    `-in-<project folder>` on its id.
+    """
+    by_file: list[tuple[tuple[str, ...], Transcript]] = []
+    for transcript in imported:
+        raw_file = raw_file_of(transcript, import_folder, transcripts_folder)
+        update: dict[str, Any] = {}
+        if raw_file is not None and transcript.source_uri is not None:
+            fragment = transcript.source_uri.partition("#")[2]
+            update["source_uri"] = f"file://{raw_file}" + (f"#{fragment}" if fragment else "")
+        sort_key: tuple[str, ...] = ()
+        if raw_file is not None:
+            sort_key = raw_file.parts
+        by_file.append((sort_key, transcript.model_copy(update=update)))
+    by_file.sort(key=lambda key_and_transcript: key_and_transcript[0])
+
+    named: list[Transcript] = []
+    taken_ids: set[str] = set()
+    for sort_key, transcript in by_file:
+        if transcript.transcript_id in taken_ids and len(sort_key) >= 2:
+            copy_id = f"{transcript.transcript_id}-in-{sort_key[-2]}"
+            transcript = transcript.model_copy(update={"transcript_id": copy_id})
+        taken_ids.add(transcript.transcript_id)
+        named.append(transcript)
+    return named
+
+
+def raw_file_of(transcript: Transcript, import_folder: Path, transcripts_folder: Path) -> Path | None:
+    """The raw copy in `transcripts_folder` a transcript was made from, or None when its `source_uri` does not say."""
+    source_uri = transcript.source_uri
+    if not isinstance(source_uri, str) or not source_uri.startswith("file://"):
+        return None
+    read_file = Path(source_uri.removeprefix("file://").partition("#")[0])
+    try:
+        return transcripts_folder / read_file.relative_to(import_folder)
+    except ValueError:
+        return None
 
 
 async def as_async(transcripts: Iterable[Transcript]) -> AsyncIterator[Transcript]:

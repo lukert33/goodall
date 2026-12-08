@@ -207,7 +207,7 @@ with.
 
 ## Adopted: continuous integration
 
-What `.github/workflows/quality-gates.yml` relies on. None of it ships to
+What `.github/workflows/quality-gates.yml` and `menu-bar-icon.yml` rely on. None of it ships to
 people who install goodall, but it runs this repository's code, so it is held
 to the same standard.
 

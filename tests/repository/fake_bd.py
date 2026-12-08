@@ -19,8 +19,13 @@ A file named `bd-fails` beside the state file makes every call fail, the way
 makes only `bd dolt push` fail, the way it does with no network. A file named
 `bd-show-fails-once` makes the next `bd show` fail with "not found" even though the issue
 exists, then removes itself: the transient failure seen on 2026-12-04 (goodall-yjt.14).
+A file named `bd-slow` holding a number of seconds makes every call wait that long before it
+answers, the way `bd` does while another process holds its database lock (goodall-g6t.2).
 `bd create` with an `--id` that exists fails the way the real one does, and
 so does `bd close` on an issue whose assignee is not the actor (goodall-brl).
+
+`bd where` prints the folder `beads` beside the state file, which holds a stand-in Dolt journal that is a
+link to the state file: the factory's views notice a write by the journal's size (goodall-g6t.3).
 
 Every call is also appended, as one JSON list of its arguments, to `bd-calls.jsonl` beside the state
 file, so a test can count how many times the factory asked Beads (goodall-g6t.1). `bd show` takes
@@ -34,6 +39,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+import time
 from pathlib import Path
 
 # Who the real bd takes a command to come from when it is given no --actor: git's user name.
@@ -92,6 +98,9 @@ def main(arguments: list[str]) -> int:
     state_path = Path(os.environ["FAKE_BD_STATE"])
     with (state_path.parent / "bd-calls.jsonl").open("a") as call_log:
         call_log.write(json.dumps(arguments) + "\n")
+    slow_file = state_path.parent / "bd-slow"
+    if slow_file.exists():
+        time.sleep(float(slow_file.read_text()))
     if (state_path.parent / "bd-fails").exists():
         print("Error: failed to open database", file=sys.stderr)
         return 1
@@ -102,6 +111,13 @@ def main(arguments: list[str]) -> int:
     issues = state["issues"]
     comments = state["comments"]
     command = arguments[0]
+
+    if command == "where":
+        # The real `bd where` prints the Beads folder first. The workspace puts a stand-in database there
+        # whose journal is this state file, so its size changes when, and only when, something is written
+        # (goodall-g6t.3).
+        print(state_path.parent / "beads")
+        return 0
 
     if command == "show":
         fail_once = state_path.parent / "bd-show-fails-once"

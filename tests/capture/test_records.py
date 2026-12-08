@@ -1279,7 +1279,7 @@ def test_an_antigravity_conversation_id_that_is_not_a_uuid_makes_the_record_inva
 
 
 # ---------------------------------------------------------------------------
-# Marked mistakes (ADR 0037)
+# Marked mistakes (ADR 0039)
 # ---------------------------------------------------------------------------
 
 

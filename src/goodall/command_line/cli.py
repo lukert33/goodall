@@ -9,10 +9,13 @@ exit code, so `main` returns a number instead of calling `sys.exit` itself.
 `goodall doctor` (goodall.setup.doctor),
 `goodall annotate` (goodall.capture.annotate_command, and goodall.surfaces.note_form for `--page`),
 `goodall start`, `goodall pause` and `goodall stop` (goodall.capture.work_block_commands),
-`goodall fixblock` (goodall.capture.fixblock), `goodall mistake` (goodall.capture.mistake_command),
+`goodall fixblock` (goodall.capture.fixblock),
+`goodall mistake` (goodall.capture.mistake_command, and goodall.surfaces.mistake_form for `mark --page`),
 `goodall sign-in` (goodall.setup.sign_in), `goodall timeline`
-(goodall.attribution.timeline_command), `goodall analyze` (goodall.analysis.analyze_command), `goodall export scout`
-(goodall.export.scout_export), `goodall teardown` (goodall.setup.teardown), and `goodall hook` (goodall.capture.hook)
+(goodall.attribution.timeline_command), `goodall analyze` (goodall.analysis.analyze_command),
+`goodall report` (goodall.analysis.report_command), `goodall export scout`
+(goodall.export.scout_export), `goodall teardown` (goodall.setup.teardown), `goodall backfill --dry-run`
+(goodall.capture.backfill_command), and `goodall hook` (goodall.capture.hook)
 are built. The `goodall` command itself starts in goodall.command_line.entry_point, which sends `goodall hook`
 to goodall.capture.hook without loading this module, for speed; `main` routes it there too, so both agree.
 Every other subcommand is still a stub: it reports that it is not
@@ -43,9 +46,11 @@ from pathlib import Path
 
 from goodall import __version__
 from goodall.analysis.analyze_command import AnalyzeRequest, run_analyze
+from goodall.analysis.report_command import ReportRequest, run_report
 from goodall.attribution.timeline_command import TimelineRequest, build_timeline_after_work_block, run_timeline
 from goodall.capture import records
 from goodall.capture.annotate_command import CORRECTING_THE_RECORD, NoteRequest, run_annotate
+from goodall.capture.backfill_command import BackfillRequest, run_backfill
 from goodall.capture.delete_command import run_delete
 from goodall.capture.fixblock import run_fixblock
 from goodall.capture.hook import run_hook_words
@@ -62,6 +67,7 @@ from goodall.setup.sign_in import run_sign_in
 from goodall.setup.teardown import run_teardown
 from goodall.surfaces import notifications
 from goodall.surfaces.icon_state import run_icon_state
+from goodall.surfaces.mistake_form import run_mistake_form
 from goodall.surfaces.note_form import run_note_form
 from goodall.surfaces.settings_command import run_settings
 from goodall.surfaces.setup_page import run_setup_page_onboarding
@@ -336,6 +342,25 @@ def build_parser() -> argparse.ArgumentParser:
     analyze.add_argument("--json", action="store_true", help="Print what was built as one JSON document.")
     analyze.set_defaults(command_name="analyze")
 
+    report = commands.add_parser(
+        "report",
+        help="Show a preview report of the Claude Code history on this Mac, read in place, copying nothing.",
+        description=(
+            "Show a preview report of the Claude Code history on this Mac: coverage, sessions and days by "
+            "repository, the person's actions by kind, and oversight moments with the file and line of each. "
+            "It reads Claude Code's own folders without changing them, copies no transcript, shows no prompt "
+            "or reply, and needs no eval (docs/analysis/preview-report.md)."
+        ),
+    )
+    add_history_selection_arguments(report)
+    report.add_argument(
+        "--include-unattributed",
+        action="store_true",
+        help="Also count sessions goodall could not place in a repository.",
+    )
+    report.add_argument("--json", action="store_true", help="Print the report as one JSON document.")
+    report.set_defaults(command_name="report")
+
     hook = commands.add_parser("hook", help="Handle a Claude Code hook event (called by Claude Code, not by people).")
     # Optional to argparse so a missing event name is reported by
     # goodall.capture.hook, which exits 1 rather than argparse's 2: Claude Code reads
@@ -414,6 +439,35 @@ def build_parser() -> argparse.ArgumentParser:
     )
     export_scout.set_defaults(command_name="export scout")
 
+    # goodall backfill (goodall.capture.backfill_command): only --dry-run is built, and it needs no eval.
+    backfill = commands.add_parser(
+        "backfill",
+        help=(
+            "With --dry-run, list the agent history already on this Mac, by repository, copying nothing "
+            "and writing nothing. Copying it into an eval is not built yet."
+        ),
+    )
+    backfill.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="List what is here and change nothing. The only way to run this command today.",
+    )
+    add_history_selection_arguments(backfill)
+    backfill.add_argument(
+        "--include-unattributed",
+        action="store_true",
+        help=(
+            "Also list, as one group with no folder named, the sessions whose repository goodall could not name. "
+            "Without it they are only counted."
+        ),
+    )
+    backfill.add_argument(
+        "--json",
+        action="store_true",
+        help="Print the result as one JSON document on standard output, for agents and scripts.",
+    )
+    backfill.set_defaults(command_name="backfill")
+
     dry_run = commands.add_parser(
         "dry-run", help="Not built yet. Rehearse a whole work block without recording a real eval."
     )
@@ -468,6 +522,45 @@ def add_background_argument(parser: argparse.ArgumentParser, reasons: dict[str, 
             f"{', '.join(reason_names)}, so goodall shows a notification saying so. Leave it out when you run the "
             "command yourself."
         ),
+    )
+
+
+def add_history_selection_arguments(parser: argparse.ArgumentParser) -> None:
+    """Add the flags that choose which history on this Mac a command is about.
+
+    `goodall backfill --dry-run` takes them, and so does any command that
+    works on the same sessions; goodall.capture.backfill_command.selection_from_flags
+    turns what was typed into the sessions chosen, so they all choose alike.
+    """
+    parser.add_argument(
+        "--since",
+        metavar="<YYYY-MM-DD>",
+        help="Only sessions with a record on or after this day, in this Mac's local time.",
+    )
+    parser.add_argument(
+        "--until",
+        metavar="<YYYY-MM-DD>",
+        help="Only sessions with a record on or before this day, in this Mac's local time.",
+    )
+    parser.add_argument(
+        "--repo",
+        action="append",
+        default=[],
+        dest="repos",
+        metavar="<folder>",
+        help=(
+            "Only this repository, with every worktree of it and everything that worked inside its folder. May "
+            "be given more than once. A folder that is not a repository's main checkout stands for the sessions "
+            "that worked in it or inside it."
+        ),
+    )
+    parser.add_argument(
+        "--exclude",
+        action="append",
+        default=[],
+        dest="excludes",
+        metavar="<folder>",
+        help="Leave this repository or folder out, chosen as --repo chooses. May be given more than once.",
     )
 
 
@@ -592,6 +685,8 @@ def main(
             return run_note_form(terminal, runner, clock, note_request)
         return run_annotate(terminal, runner, clock, note_request)
 
+    if command_name == "mistake mark" and arguments.page:
+        return run_mistake_form(terminal, runner, clock, mistake_request(command_name, arguments))
     if command_name is not None and command_name.startswith("mistake "):
         return run_mistake(terminal, runner, clock, mistake_request(command_name, arguments))
 
@@ -610,6 +705,29 @@ def main(
 
     if command_name == "analyze":
         return run_analyze(terminal, clock, AnalyzeRequest(layer_name=arguments.layer_name, as_json=arguments.json))
+
+    if command_name == "report":
+        report_request = ReportRequest(
+            since=arguments.since,
+            until=arguments.until,
+            repos=tuple(arguments.repos),
+            excludes=tuple(arguments.excludes),
+            include_unattributed=arguments.include_unattributed,
+            as_json=arguments.json,
+        )
+        return run_report(terminal, runner, clock, report_request)
+
+    if command_name == "backfill":
+        backfill_request = BackfillRequest(
+            dry_run=arguments.dry_run,
+            since=arguments.since,
+            until=arguments.until,
+            repos=tuple(arguments.repos),
+            excludes=tuple(arguments.excludes),
+            include_unattributed=arguments.include_unattributed,
+            as_json=arguments.json,
+        )
+        return run_backfill(terminal, runner, backfill_request)
 
     if command_name == "hook":
         return run_hook_words(arguments.event_words, terminal, clock)
@@ -631,7 +749,7 @@ def main(
 
 
 def add_mistake_commands(commands: argparse._SubParsersAction) -> None:  # type: ignore[type-arg]
-    """Add `goodall mistake` and its subcommands (goodall.capture.mistake_command, ADR 0037)."""
+    """Add `goodall mistake` and its subcommands (goodall.capture.mistake_command, ADR 0039)."""
     mistake = commands.add_parser(
         "mistake",
         help="Mark a mistake for the record, and change it later as you learn more.",
@@ -651,12 +769,22 @@ def add_mistake_commands(commands: argparse._SubParsersAction) -> None:  # type:
         epilog=(
             "examples:\n"
             '  goodall mistake mark "The agent pushed to main without asking."\n'
-            "  pbpaste | goodall mistake mark"
+            "  pbpaste | goodall mistake mark\n"
+            "  goodall mistake mark --page             (a mistake form in your browser, as Mark mistake… opens)"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     mark.add_argument("text", nargs="?", help="What went wrong, in your words. Leave it out to pipe the text in.")
     add_json_argument(mark)
+    mark.add_argument(
+        "--page",
+        action="store_true",
+        help=(
+            "Say what went wrong on a mistake form in your browser instead, as the menu bar icon's Mark mistake… "
+            "does: the mistake is marked at the moment you ran this, once the form's Save mistake is pressed "
+            "(docs/surfaces/mistake-form.md). Takes no text."
+        ),
+    )
     mark.set_defaults(command_name="mistake mark")
 
     change = mistake_commands.add_parser(

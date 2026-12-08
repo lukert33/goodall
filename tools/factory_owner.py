@@ -74,6 +74,18 @@ LABELS_THAT_ASK_FOR_THE_OWNER = [factory_runner.NEEDS_HUMAN_INPUT, "needs-human-
 OUTCOMES_THAT_WAIT_FOR_THE_OWNER = [factory_review.TO_OWNER, factory_review.WAITS_FOR_OWNER]
 PULL_REQUEST_KEY_START = "pull request "
 NOTIFICATION_TITLE = "goodall factory"
+# A macOS banner shows its title and about two lines of text before it is cut
+# off, so the text is kept to what two lines hold (goodall-vb3r).
+BANNER_MOST_CHARACTERS = 70
+# Each kind of item in a banner: its name for one, and for more than one.
+KIND_IN_WORDS = {
+    "parked": ("parked issue", "parked issues"),
+    "skipped": ("skipped seat", "skipped seats"),
+    "asks": ("issue that asks for you", "issues that ask for you"),
+    "pull_request": ("pull request to decide", "pull requests to decide"),
+    "stacked_on": ("pull request others stand on", "pull requests others stand on"),
+    "cited_draft": ("draft others cite", "drafts others cite"),
+}
 LIST_FILE_NAME = "owner-waiting.json"
 LIST_FILE_VERSION = 1
 # How old a saved list `watch` still shows: one pass of the factory's loop.
@@ -466,6 +478,44 @@ def notify(text: str) -> str:
     return complaint or "osascript failed and gave no reason"
 
 
+def kind_in_words(kind: str, count: int) -> str:
+    one, more_than_one = KIND_IN_WORDS.get(kind, ("thing", "things"))
+    if count == 1:
+        return one
+    return more_than_one
+
+
+def banner_text(new_items: list[WaitingItem]) -> str:
+    """What the notification says: how many new items, and of what kind.
+
+    Only the count and the kind fit in a banner (goodall-vb3r). An earlier
+    text began a sentence about the first item and ended with a command to
+    type, and the banner cut it off before either could be read. The items
+    themselves, each with its next step, are in the pass's report and in
+    `factory.py waiting`.
+    """
+    count_of_each_kind: dict[str, int] = {}
+    for item in new_items:
+        count_of_each_kind[item.kind] = count_of_each_kind.get(item.kind, 0) + 1
+    total = len(new_items)
+    verb = "waits" if total == 1 else "wait"
+    if len(count_of_each_kind) == 1:
+        (kind,) = count_of_each_kind
+        return f"{total} new {kind_in_words(kind, total)} {verb} on you."
+    commonest_kind = ""
+    commonest_count = 0
+    # Ties go to the kind seen first, which is the order the list is gathered in.
+    for kind, count in count_of_each_kind.items():
+        if count > commonest_count:
+            commonest_kind = kind
+            commonest_count = count
+    if commonest_count == 1:
+        return f"{total} new things of different kinds wait on you."
+    return (
+        f"{total} new things wait on you, {commonest_count} of them {kind_in_words(commonest_kind, commonest_count)}."
+    )
+
+
 def tell_the_owner_of_what_is_new() -> factory_runner.PassReport:
     """Once a pass: tell the owner of each item that was not waiting at the last pass."""
     report = factory_runner.PassReport()
@@ -485,12 +535,7 @@ def tell_the_owner_of_what_is_new() -> factory_runner.PassReport:
             new_items.append(item)
 
     if new_items:
-        if len(new_items) == 1:
-            text = f"New, waiting on you: {new_items[0].what}"
-        else:
-            text = f"{len(new_items)} new things wait on you. The first: {new_items[0].what}"
-        text += f" See `{factory_runner.COMMAND} waiting`."
-        failure = notify(text)
+        failure = notify(banner_text(new_items))
         if failure:
             report.lines.append(f"The owner could not be notified ({failure}). The new items follow.")
         for item in new_items:

@@ -9,8 +9,9 @@ That session's input is the text of agent sessions and the person's notes.
 Any of it may hold text that reads as an instruction: a copied web page, a
 tool's output, a pasted email. So goodall starts the session with nothing it
 could act with, and the model can only write text back.
-`src/goodall/analysis/model_sessions.py` builds the command; every caller goes
-through `run_tools_off_session`.
+`src/goodall/analysis/model_sessions.py` builds the command in
+`run_tools_off_session`. Nothing calls it yet; the work block summary will,
+and nothing yet makes every caller go through it.
 
 ## The flags
 
@@ -28,11 +29,28 @@ Checked against `claude --help` of Claude Code 2.1.326 on 2026-12-08.
 The prompt goes last, after `--`, so a prompt that starts with a dash is never
 read as a flag.
 
-`run_tools_off_session` refuses, before anything runs, an extra argument that
-could give a tool back (`--tools`, `--allowedTools`, `--mcp-config`,
-`--chrome`, the permission flags, `--plugin-dir`, `--agents` and the like).
-Claude Code reads a repeated flag's last value, so one added after
-`--tools ""` would undo it.
+A caller may add only these flags, each with its own value (`--flag value`
+or `--flag=value`). `run_tools_off_session` refuses anything else before
+anything runs, including a value that starts with a dash, which Claude Code
+would read as a flag of its own.
+
+| Flag a caller may add | Why it gives no tool back |
+|---|---|
+| `--session-id` | Names the session, so goodall can find and copy it. |
+| `--name` | A display name for the session. |
+| `--model`, `--fallback-model` | Which model writes; no tool comes with a model. |
+| `--effort` | How hard the model thinks. |
+| `--output-format`, `--json-schema` | The shape of what the model writes back. |
+| `--system-prompt`, `--append-system-prompt` | Text for the model; text alone cannot turn a tool on. |
+| `--max-budget-usd` | A ceiling on what the session spends. |
+
+Goodall names what may pass rather than what may not. It once refused a list
+of dangerous flags, and that list missed `--brief` (which turns on a tool),
+`--settings`, `--agent` and `--add-dir`; a new Claude Code release can add
+another at any time. Claude Code reads a repeated flag's last value, so a
+`--tools` added after `--tools ""` would undo the promise. To allow a new
+flag, add it to `FLAGS_A_CALLER_MAY_ADD` and to this table, with the reason
+it gives no tool back.
 
 ## What is still loaded, and why
 

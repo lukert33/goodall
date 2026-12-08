@@ -5,16 +5,20 @@ with, placed where goodall.capture.claude_family copies a Claude session to.
 """
 
 import json
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import pytest
 
 from goodall.attribution import timeline_claude
-from goodall.attribution.timeline_entries import TimelineEntry
+from goodall.attribution.timeline_entries import IN_CLAUDE_PROJECTS, TimelineEntry
 
 FIXTURES = Path(__file__).parent.parent / "fixtures" / "claude_code_transcripts"
 PROJECT_FOLDER_NAME = "-Users-ada-work"
 CLAUDE_SESSION = "0f6c1d2e-3a4b-4c5d-8e9f-a0b1c2d3e4f5"
+# Made-up Claude sessions for the tests that write their own transcripts.
+SESSION_A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+PARENT_SESSION = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+FORK_SESSION = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
 
 
 @pytest.fixture
@@ -288,3 +292,90 @@ def test_a_relayed_prompt_and_a_prompt_an_app_composed_are_the_persons_under_kin
     for entry in gathered.entries:
         if entry.kind in ("relayed_prompt", "wrapped_prompt"):
             assert entry.category == "directed_the_agent"
+
+
+def test_a_projects_folder_read_in_place_is_pointed_at_as_claude_projects_and_only_chosen_sessions_are_read(
+    tmp_path: Path,
+) -> None:
+    projects_folder = tmp_path / "home" / ".claude" / "projects"
+    chosen = projects_folder / PROJECT_FOLDER_NAME / f"{CLAUDE_SESSION}.jsonl"
+    chosen.parent.mkdir(parents=True)
+    chosen.write_bytes((FIXTURES / "session-u.jsonl").read_bytes())
+    subagent = chosen.with_suffix("") / "subagents" / "agent-example.jsonl"
+    subagent.parent.mkdir(parents=True)
+    subagent.write_bytes((FIXTURES / "session-u" / "subagents" / "agent-example.jsonl").read_bytes())
+    other_session = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"
+    (projects_folder / PROJECT_FOLDER_NAME / f"{other_session}.jsonl").write_bytes(
+        (FIXTURES / "typed_prompts.jsonl").read_bytes()
+    )
+
+    gathered = timeline_claude.entries_from_projects_folder(
+        projects_folder, IN_CLAUDE_PROJECTS, PurePosixPath(), session_files=[chosen]
+    )
+
+    assert gathered.problems == []
+    pointers = {(entry.raw_record.kept_in, str(entry.raw_record.path)) for entry in gathered.entries}
+    assert pointers == {
+        (IN_CLAUDE_PROJECTS, f"{PROJECT_FOLDER_NAME}/{CLAUDE_SESSION}.jsonl"),
+        (IN_CLAUDE_PROJECTS, f"{PROJECT_FOLDER_NAME}/{CLAUDE_SESSION}/subagents/agent-example.jsonl"),
+    }
+
+
+def write_transcript_lines(transcript: Path, lines: list[dict[str, object]]) -> None:
+    """Write made-up entries as one transcript, making its folders."""
+    transcript.parent.mkdir(parents=True, exist_ok=True)
+    transcript.write_text("".join(json.dumps(line) + "\n" for line in lines))
+
+
+def made_up_prompt(entry_id: str, session_id: str, minute: int) -> dict[str, object]:
+    """A made-up prompt the person typed, in the shape Claude Code writes."""
+    return {
+        "type": "user",
+        "uuid": entry_id,
+        "sessionId": session_id,
+        "timestamp": f"2026-03-11T09:{minute:02d}:00.000Z",
+        "origin": {"kind": "human"},
+        "message": {"role": "user", "content": f"Example prompt {entry_id}."},
+    }
+
+
+def test_a_session_kept_in_two_project_folders_gives_each_entry_once_from_the_first_by_path(tmp_path: Path) -> None:
+    projects_folder = tmp_path / "projects"
+    lines = [made_up_prompt("u-1", SESSION_A, 1), made_up_prompt("u-2", SESSION_A, 2)]
+    # The second folder has only the first prompt, so its copy is not the
+    # same file: each entry is kept from the first file that holds it.
+    write_transcript_lines(projects_folder / "-work-b" / f"{SESSION_A}.jsonl", lines)
+    write_transcript_lines(projects_folder / "-work-a" / f"{SESSION_A}.jsonl", lines[:1])
+
+    gathered = timeline_claude.entries_from_projects_folder(projects_folder, IN_CLAUDE_PROJECTS, PurePosixPath())
+
+    assert gathered.problems == []
+    found = []
+    for entry in gathered.entries:
+        found.append((str(entry.raw_record.path), entry.position, entry.kind))
+    assert sorted(found) == [
+        (f"-work-a/{SESSION_A}.jsonl", 1, "typed_prompt"),
+        (f"-work-b/{SESSION_A}.jsonl", 2, "typed_prompt"),
+    ]
+
+
+def test_a_fork_read_before_its_parent_still_leaves_the_parents_prompt_counted_in_the_parent(tmp_path: Path) -> None:
+    # A forked session's copies of its parent's entries name the parent's
+    # session, and are counted in the parent's file (human-action rule 0),
+    # wherever the two files sort.
+    projects_folder = tmp_path / "projects"
+    write_transcript_lines(
+        projects_folder / "-work-b" / f"{PARENT_SESSION}.jsonl", [made_up_prompt("u-1", PARENT_SESSION, 1)]
+    )
+    write_transcript_lines(
+        projects_folder / "-work-a" / f"{FORK_SESSION}.jsonl",
+        [made_up_prompt("u-1", PARENT_SESSION, 1), made_up_prompt("u-2", FORK_SESSION, 2)],
+    )
+
+    gathered = timeline_claude.entries_from_projects_folder(projects_folder, IN_CLAUDE_PROJECTS, PurePosixPath())
+
+    typed_prompts = []
+    for entry in gathered.entries:
+        if entry.kind == "typed_prompt":
+            typed_prompts.append((str(entry.raw_record.path), entry.position))
+    assert sorted(typed_prompts) == [(f"-work-a/{FORK_SESSION}.jsonl", 2), (f"-work-b/{PARENT_SESSION}.jsonl", 1)]

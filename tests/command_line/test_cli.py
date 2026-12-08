@@ -44,12 +44,14 @@ PLANNED_COMMANDS = [
     "mistake list",
     "timeline",
     "analyze",
+    "report",
     "hook",
     "sign-in",
     "sync",
     "logs",
     "export scout",
     "dry-run",
+    "backfill",
     "teardown",
     "release",
 ]
@@ -176,9 +178,11 @@ BUILT_COMMANDS = [
     "delete",
     "timeline",
     "analyze",
+    "report",
     "hook",
     "sign-in",
     "export scout",
+    "backfill",
     "teardown",
 ]
 
