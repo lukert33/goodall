@@ -7,9 +7,10 @@ the person's work, and must still be copied verbatim and marked as
 goodall's. This module is the mark: before starting the program, the caller
 asks start_goodall_session for an id, which writes a record of it in the
 log directory, and passes the program the arguments and environment that
-come back. It also leaves a note that the session is still to be copied.
-The record stays, so anything computed later can tell the
-session was goodall's.
+come back. It also leaves a note that the session is still to be copied,
+and a note that the run is under way. When the program has exited, the
+caller says so with end_goodall_session. The record stays, so anything
+computed later can tell the session was goodall's.
 
 Who calls it: whatever starts such a session (the model-written part of a
 work block summary first), and goodall.capture.hook, which asks
@@ -40,14 +41,32 @@ Decisions a reader would otherwise reverse-engineer:
 - Goodall chooses the session's id and passes it with `--session-id`, so it
   is known before the program starts and the hook can match it exactly.
 - How the hook knows: the environment variable GOODALL_STARTED_SESSION
-  names the session, and a record of that session must exist. Claude Code
-  passes its own environment to its hooks. The variable alone opens
-  nothing, and the record alone opens nothing: an ordinary session has no
-  variable, and a `claude` started by a tool inside goodall's session
-  inherits the variable but has an id of its own, so it meets the gate as
-  every session does. This is honest, not a lock: anything in the eval
-  account that can write the log directory could forge both, as it could
-  forge a heartbeat.
+  names the session, a record of that session exists, and the run goodall
+  made is under way (next point). Claude Code passes its own environment
+  to its hooks. The variable alone opens nothing, and the record alone
+  opens nothing: an ordinary session has no variable, and a `claude`
+  started by a tool inside goodall's session inherits the variable but has
+  an id of its own, so it meets the gate as every session does. This is
+  honest, not a lock: anything in the eval account that can write the log
+  directory could forge all three, as it could forge a heartbeat.
+- The mark is good for the one run goodall made, and no longer. A note in
+  `transcript-sync/goodall-started-session-runs/<agent session id>.json`
+  says the run is under way and names the goodall process that started
+  the program. The session is goodall's only while that note is there and
+  that process is alive: end_goodall_session removes the note when the
+  program has exited, and a goodall that was stopped first takes the mark
+  with it. The process named is goodall's own, not the program's, because
+  the note is written before the program starts and goodall waits for
+  the program to exit. So a person who resumes goodall's session
+  afterwards meets the gate as usual, and their work there is recorded as
+  theirs.
+- The run sends one prompt, and the gate lets one through. Passing it
+  leaves `<agent session id>.prompt` beside the run's note, made in one
+  step that fails when the file is there, so a second prompt under the
+  same id, even while the run is under way, is not goodall's: it meets
+  the gate as any session's does. The run's other events are still
+  goodall's until the run ends. A caller that needs a second prompt starts
+  a second session.
 - A session goodall started leaves no heartbeat, even inside a work block:
   its prompts are goodall's, so it is not listed among the work block's
   agent sessions and does not keep an idle work block alive. It is copied
@@ -56,8 +75,9 @@ Decisions a reader would otherwise reverse-engineer:
   whenever the session passes the gate without one, so every prompt let
   through as goodall's is copied later, even one whose record was written
   by hand, or that ran on after what started it copied it.
-- Only for RUNNING_LIMIT after it started, so the record is not a
-  lasting pass: resuming that session later meets the gate as usual.
+- RUNNING_LIMIT after it started the mark ends whatever else is true, so
+  a note left behind by a stopped goodall cannot come back to life when
+  the system gives its process number to another process.
 - A program started with Claude Code's `--bare` runs no hooks at all, so
   it needs none of this, but its config folder is then not remembered
   either; start it without `--bare`.
@@ -96,6 +116,14 @@ FOLDER_NAME = "goodall-started-sessions"
 # copies are. Kept apart from `transcripts/`, which the Scout export reads.
 COPIES_FOLDER_NAME = "goodall-started-session-copies"
 
+# The folder, inside `transcript-sync/`, holding a note for each run goodall
+# has under way (`<agent session id>.json`) and, once that run's one prompt
+# has passed the gate, an empty `<agent session id>.prompt` beside it.
+# end_goodall_session removes both.
+RUNS_FOLDER_NAME = "goodall-started-session-runs"
+
+RUN_SCHEMA_VERSION = 1
+
 # The folder, inside `transcript-sync/`, holding a note for each session
 # goodall started and has not copied yet. goodall.capture.agent_session_copies
 # removes a note once its session is copied. The note is written with the
@@ -114,12 +142,11 @@ PURPOSE_PATTERN = re.compile(r"[a-z][a-z0-9_]{0,63}")
 
 FILE_PERMISSIONS = 0o600
 
-# How long after it starts a session goodall started may run. The hook lets
-# it through only this long, so a record cannot open the gate for good
-# (resuming goodall's session a day later meets the gate as any session
-# does), and goodall's own commands copy a session left uncopied only once
-# this long has passed, since before then it may still be running. A
-# summary takes minutes.
+# How long after it starts a session goodall started may run. The mark
+# ends then even if the run's note is still there and names a live process
+# (see the top of this file), and goodall's own commands copy a session
+# left uncopied only once this long has passed, since before then it may
+# still be running. A summary takes minutes.
 RUNNING_LIMIT = timedelta(hours=1)
 
 
@@ -153,8 +180,11 @@ def start_goodall_session(
     """Choose an id for a Claude Code session goodall is about to start, and record that goodall starts it.
 
     Call it just before starting the program, then pass the program
-    claude_arguments() and environment(). `work_block_id` is the work
-    block the session is about, if any. Raises ValueError for a purpose
+    claude_arguments() and environment(), wait for it to exit, and call
+    end_goodall_session, whether or not the program ran (a `finally`).
+    The process that calls this must be the one that waits: the session
+    passes the gate only while this process is alive. `work_block_id` is
+    the work block the session is about, if any. Raises ValueError for a purpose
     that is not one plain word or a work block id that is not one, and
     OSError when the log directory cannot be written: a session goodall
     could not mark must not be started.
@@ -183,7 +213,44 @@ def start_goodall_session(
     write_new_file(record_file(log_directory, session.agent_session_id), text)
     make_folders(log_directory, [SYNC_FOLDER_NAME, TO_COPY_FOLDER_NAME])
     write_new_file(to_copy_note(log_directory, session.agent_session_id), text)
+    run_values = {
+        "schema_version": RUN_SCHEMA_VERSION,
+        "agent_session_id": session.agent_session_id,
+        "started_at": format_time(session.started_at),
+        "process_id": os.getpid(),
+    }
+    make_folders(log_directory, [SYNC_FOLDER_NAME, RUNS_FOLDER_NAME])
+    write_new_file(run_note(log_directory, session.agent_session_id), json.dumps(run_values) + "\n")
     return session
+
+
+def end_goodall_session(log_directory: Path, session: GoodallStartedSession) -> None:
+    """Say that the run goodall started has ended: from now on the session is gated as any other is.
+
+    Call it once the program has exited, before copying the session.
+    Calling it twice does nothing more. Never raises: a note that cannot
+    be removed stops counting when this goodall exits.
+    """
+    remove_run_notes(log_directory, session.agent_session_id)
+
+
+def remove_run_notes(log_directory: Path, agent_session_id: str) -> None:
+    """Remove the note that a run is under way, and the one that its prompt has passed. Never raises."""
+    for note in [run_note(log_directory, agent_session_id), prompt_passed_note(log_directory, agent_session_id)]:
+        try:
+            note.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
+def run_note(log_directory: Path, agent_session_id: str) -> Path:
+    """Where the note saying the run goodall started is under way is kept."""
+    return log_directory / SYNC_FOLDER_NAME / RUNS_FOLDER_NAME / f"{agent_session_id}.json"
+
+
+def prompt_passed_note(log_directory: Path, agent_session_id: str) -> Path:
+    """Where the note saying the run's one prompt has passed the gate is kept."""
+    return log_directory / SYNC_FOLDER_NAME / RUNS_FOLDER_NAME / f"{agent_session_id}.prompt"
 
 
 def to_copy_note(log_directory: Path, agent_session_id: str) -> Path:
@@ -204,10 +271,10 @@ def format_time(moment: datetime) -> str:
 
 
 def is_goodall_started_session(log_directory: Path, claude_session: str | None, now: datetime) -> bool:
-    """True when the hook firing now belongs to a session goodall started: the variable names it and it was recorded.
+    """True when the hook firing now belongs to the run goodall started: the variable names the session, it was
+    recorded, and the run is under way.
 
-    Only within RUNNING_LIMIT of when it started. Never raises. With the
-    variable unset, nothing is read.
+    Never raises. With the variable unset, nothing is read.
     """
     named = os.environ.get(ENVIRONMENT_VARIABLE, "")
     if named == "" or claude_session is None or named != claude_session:
@@ -217,18 +284,72 @@ def is_goodall_started_session(log_directory: Path, claude_session: str | None, 
     session = read_record(record_file(log_directory, claude_session))
     if session is None or session.agent_session_id != claude_session:
         return False
-    return session.started_at <= now < session.started_at + RUNNING_LIMIT
+    return run_is_under_way(log_directory, claude_session, now)
+
+
+def run_is_under_way(log_directory: Path, agent_session_id: str, now: datetime) -> bool:
+    """True when the run's note is there, the goodall process it names is alive, and RUNNING_LIMIT has not passed.
+
+    Never raises. A note that cannot be read, or that names no process,
+    says no run is under way.
+    """
+    try:
+        values = json.loads(run_note(log_directory, agent_session_id).read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return False
+    if not isinstance(values, dict) or values.get("schema_version") != RUN_SCHEMA_VERSION:
+        return False
+    if values.get("agent_session_id") != agent_session_id:
+        return False
+    started_at_text = values.get("started_at")
+    if not isinstance(started_at_text, str):
+        return False
+    try:
+        started_at = datetime.strptime(started_at_text, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
+    except ValueError:
+        return False
+    if not started_at <= now < started_at + RUNNING_LIMIT:
+        return False
+    process_id = values.get("process_id")
+    # True is an int to Python; 0 and negative numbers name groups of
+    # processes to os.kill, never one process.
+    if not isinstance(process_id, int) or isinstance(process_id, bool) or process_id <= 0:
+        return False
+    return process_is_alive(process_id)
+
+
+def process_is_alive(process_id: int) -> bool:
+    """True when a process with this number exists. Sends nothing: signal 0 only asks."""
+    try:
+        os.kill(process_id, 0)
+    except PermissionError:
+        # It exists and belongs to another account.
+        return True
+    except (OSError, OverflowError):
+        return False
+    return True
 
 
 def let_through(log_directory: Path, claude_session: str | None, now: datetime) -> bool:
-    """For the prompt gate: is_goodall_started_session, and if so make sure a note says it is still to be copied.
+    """For the prompt gate: True for the one prompt of the run goodall started, and never again for that run.
 
-    The note is put back when it is missing, so a session that passes the
-    gate as goodall's is always copied later, whoever wrote its record and
-    however long it ran after what started it copied it. A note that cannot
-    be written does not refuse the prompt. Never raises.
+    The prompt is let through as goodall's only when
+    is_goodall_started_session says so and no prompt of this run has
+    passed before. Passing is noted in one step that fails when the note
+    is already there, so of two prompts arriving together one passes. When
+    the note cannot be written the prompt is not goodall's, since nothing
+    could then stop the next one.
+
+    The note that the session is still to be copied is put back when it is
+    missing, so a session that passes the gate as goodall's is always
+    copied later, whoever wrote its record. That note failing to be
+    written does not refuse the prompt. Never raises.
     """
     if not is_goodall_started_session(log_directory, claude_session, now) or claude_session is None:
+        return False
+    try:
+        write_new_file(prompt_passed_note(log_directory, claude_session), "")
+    except OSError:
         return False
     note = to_copy_note(log_directory, claude_session)
     if not note.exists():

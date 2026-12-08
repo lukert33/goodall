@@ -166,24 +166,54 @@ with `--session-id`, and sets the environment variable
 is about none, so that deleting a work block can find what goodall gave a
 model about it.
 
-When a hook fires for a session whose id the variable names, whose record
-is there, and which started less than an hour ago, goodall:
+The record is lasting. What opens the gate is not: a second note,
+`transcript-sync/goodall-started-session-runs/<session id>.json`, says the
+run is under way and names the goodall process that started the program.
+Goodall removes it as soon as the program exits.
 
-- lets every prompt through, with or without a work block, and prints nothing;
+```json
+{"schema_version": 1, "agent_session_id": "0f6c1d2e-3a4b-4c5d-8e9f-a0b1c2d3e4f5", "started_at": "2026-12-07T18:00:00Z", "process_id": 4242}
+```
+
+A hook belongs to the run goodall started when the variable names its
+session, the record is there, the run's note is there, the goodall process
+the note names is still alive, and the run started less than an hour ago.
+For such a hook goodall:
+
+- lets one prompt through, with or without a work block, and prints
+  nothing. Passing leaves an empty `<session id>.prompt` beside the run's
+  note, and a second prompt under the same id is not goodall's, even while
+  the run is under way;
 - records no heartbeat on any event, so the session is not listed among
   the work block's agent sessions and does not keep an idle work block
   alive;
-- on a prompt, puts back the note that the session is still to be copied
-  if it is missing, so whatever passes the gate as goodall's is copied
-  later, even a session whose record was written by hand.
+- on that prompt, puts back the note that the session is still to be
+  copied if it is missing, so whatever passes the gate as goodall's is
+  copied later, even a session whose record was written by hand.
 
-The variable alone opens nothing, and neither does the record, and after
-an hour neither does both: resuming goodall's session later meets the gate
-as any session does. A `claude`
-that a tool inside goodall's session starts inherits the variable, but has
-an id of its own, so it meets the gate as any session does. This marks
-goodall's sessions honestly; it is not a lock, because anything in the eval
-account that can write the log directory could write such a record.
+The mark covers that one run and nothing after it:
+
+| What happens | What the gate does |
+|---|---|
+| The program exits, and you later resume the session (`claude --resume`) | Gated as any session: refused with no work block, recorded as yours during one. |
+| A second prompt arrives under the same session id during the run | Gated as any session. |
+| Goodall is stopped before the program exits | The mark ends with the goodall process; the program's next prompt is gated as any session's. |
+| The run's note is still there an hour after the run started | The mark has ended. |
+| The variable is set but there is no record, or no run's note | Gated as any session. |
+
+A `claude` that a tool inside goodall's session starts inherits the
+variable, but has an id of its own, so it meets the gate as any session
+does. This marks goodall's sessions honestly; it is not a lock, because
+anything in the eval account that can write the log directory could write
+the record and the run's note.
+
+If you resume goodall's session during a work block, your work in it
+leaves heartbeats like any other, and the session is copied again when
+the work block ends. That copy still goes in
+`goodall-started-session-copies/`, not `transcripts/`, because the
+session opens with what goodall gave the model. So work you do in a
+session goodall started is recorded, but is not in the Scout export or
+the timeline.
 
 Goodall still needs to be set up and its log directory reachable: without
 them the prompt is refused as usual.
@@ -201,7 +231,8 @@ running at the same moment outside a work block is not. A note in
 `transcript-sync/goodall-started-sessions-to-copy/` stays until the copy
 succeeds. If goodall stopped before copying, the next `goodall start`,
 `goodall stop` or `goodall status` an hour or more after the session
-started copies it, without counting it among a work block's copies. A
+started copies it, without counting it among a work block's copies, and
+removes the run's note. A
 session that wrote nothing goodall can find (the program never ran) is
 warned about for a day and then no longer looked for. The record stays, so
 the timeline and every analysis can tell the session was goodall's.
