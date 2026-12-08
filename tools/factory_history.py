@@ -225,13 +225,22 @@ def run_in_html(run: Run, details: dict[str, IssueDetails]) -> str:
 
 
 def waiting_in_html(waiting: list[factory_owner.WaitingItem]) -> str:
-    """What waits on the owner, at the top of the page (goodall-5t1)."""
-    if not waiting:
-        return "<h2>Waiting on you</h2><p>Nothing waits on you.</p>"
-    rows = ""
-    for item in waiting:
-        rows += f"<tr><td>{html.escape(item.what)}</td><td><code>{html.escape(item.next_step)}</code></td></tr>"
-    return "<h2>Waiting on you</h2><table><tr><th>What</th><th>Next step</th></tr>" + rows + "</table>"
+    """What waits on the owner, at the top of the page (goodall-5t1), then what waits on a seat (goodall-3cf)."""
+    for_the_owner = [item for item in waiting if item.waiting_on == "owner"]
+    for_seats = [item for item in waiting if item.waiting_on != "owner"]
+    if not for_the_owner:
+        page = "<h2>Waiting on you</h2><p>Nothing waits on you.</p>"
+    else:
+        rows = ""
+        for item in for_the_owner:
+            rows += f"<tr><td>{html.escape(item.what)}</td><td><code>{html.escape(item.next_step)}</code></td></tr>"
+        page = "<h2>Waiting on you</h2><table><tr><th>What</th><th>Next step</th></tr>" + rows + "</table>"
+    if for_seats:
+        page += "<h2>Waiting on a seat</h2><ul>"
+        for item in for_seats:
+            page += f"<li>{html.escape(item.what)}</li>"
+        page += "</ul>"
+    return page
 
 
 def page_in_html(

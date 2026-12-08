@@ -82,6 +82,7 @@ import factory_review
 import factory_router
 import factory_runner
 import factory_triage
+import factory_unmergeable
 import factory_watch
 import seat
 
@@ -283,10 +284,11 @@ def run_tick() -> int:
         print(routing_report_as_text(routing, dry_run=False))
 
     sent_back = factory_feedback.send_back_feedback()
-    for line in sent_back.lines:
+    sent_back_unmergeable = factory_unmergeable.send_back_unmergeable()
+    for line in sent_back.lines + sent_back_unmergeable.lines:
         print(line)
     passed = factory_runner.one_pass()
-    passed.changed_beads = passed.changed_beads or sent_back.changed_beads
+    passed.changed_beads = passed.changed_beads or sent_back.changed_beads or sent_back_unmergeable.changed_beads
     for line in passed.lines:
         print(line)
     # After the pass, so what it parked or skipped is told in the same minute.
