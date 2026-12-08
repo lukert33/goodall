@@ -629,7 +629,7 @@ def test_goodall_timeline_json_has_a_stable_shape_with_the_rule_versions_used(ev
         "timeline_rules_version": timeline_entries.TIMELINE_RULES_VERSION,
         "actor_label_rules_version": "4",
         "codex_actor_label_rules_version": "2",
-        "human_action_rules_version": "5",
+        "human_action_rules_version": "6",
         "activitywatch_rules_version": "1",
     }
     work_block = document["work_block"]

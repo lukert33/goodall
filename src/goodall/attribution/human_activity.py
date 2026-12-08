@@ -32,7 +32,14 @@ from pathlib import Path
 from typing import Protocol
 
 from goodall.attribution.activitywatch import parse_activitywatch_export
-from goodall.attribution.human_actions import Interruption, parse_human_actions
+from goodall.attribution.human_actions import (
+    Interruption,
+    ParseResult,
+    first_transcript_of_each_entry,
+    identity_of_action,
+    is_counted_in_another_transcript,
+    parse_human_actions,
+)
 
 
 class HumanAction(Protocol):
@@ -110,10 +117,26 @@ def human_actions_in_time_range(
     action is in the range when it began in it, even if its duration runs
     past `end`. An action whose time cannot be read is in no range; the
     per-source parsers report what they could not read.
+
+    An entry kept in more than one of the transcripts, as when Claude Code
+    keeps one session under two project folders, gives its actions once:
+    from the transcript first by path (`is_counted_in_another_transcript`).
     """
-    actions: list[HumanAction] = []
+    parse_results: list[tuple[Path, ParseResult]] = []
     for transcript_path in transcript_paths:
-        actions.extend(parse_human_actions(transcript_path).actions)
+        parse_results.append((transcript_path, parse_human_actions(transcript_path)))
+    counted_entries = []
+    for transcript_path, parse_result in parse_results:
+        counted_entries.append((transcript_path, parse_result.counted_entries_by_line.values()))
+    first_transcript_by_entry = first_transcript_of_each_entry(counted_entries)
+
+    actions: list[HumanAction] = []
+    for transcript_path, parse_result in parse_results:
+        for transcript_action in parse_result.actions:
+            if not is_counted_in_another_transcript(
+                identity_of_action(transcript_action), transcript_path, first_transcript_by_entry
+            ):
+                actions.append(transcript_action)
     for export_path in activitywatch_export_paths:
         actions.extend(parse_activitywatch_export(export_path).actions)
 
