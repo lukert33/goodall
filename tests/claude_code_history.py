@@ -150,9 +150,14 @@ class RecordWriter:
     ) -> None:
         self.clock = self.clock + after
         parent_uuid = self.records[-1]["uuid"] if self.records else None
+        # Every entry's uuid is its own, as Claude Code's are: a subagent's
+        # entries name their main session, so its uuids carry the agent too.
+        uuid_prefix = self.session_id[:8]
+        if self.agent_id is not None:
+            uuid_prefix += f"-{self.agent_id}"
         record: dict[str, Any] = {
             "type": record_type,
-            "uuid": f"{self.session_id[:8]}-{len(self.records) + 1:04d}",
+            "uuid": f"{uuid_prefix}-{len(self.records) + 1:04d}",
             "parentUuid": parent_uuid,
             "sessionId": self.session_id,
             "timestamp": timestamp_text(self.clock),
