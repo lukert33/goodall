@@ -13,6 +13,7 @@ separate process, with the stand-ins in `factory_workspace.py`.
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 
 import pytest
@@ -25,6 +26,10 @@ from test_factory_runner import (
     start_and_take,
     take,
 )
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
+
+import factory_runner  # noqa: E402
 
 
 @pytest.fixture
@@ -150,7 +155,7 @@ def test_triaged_ready_for_agent_relabels_adds_to_the_description_and_logs_the_d
     assert entry["label_after"] == "ready-for-agent"
     assert entry["confidence"] == 0.85
     assert "one function" in str(entry["reasoning"])
-    assert entry["model"] == "opus"
+    assert entry["model"] == factory_runner.model_for("capture")
 
 
 def test_the_issue_triaged_to_ready_is_back_in_the_queue_to_build(workspace: FactoryWorkspace) -> None:

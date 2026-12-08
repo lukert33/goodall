@@ -607,3 +607,144 @@ def test_a_beads_failure_is_an_error_that_says_what_to_do(workspace: Workspace) 
 
     assert result.returncode == 1
     assert "bd doctor" in result.stderr
+
+
+# --- A handoff says what is left uncommitted and unpushed ---------------------------
+
+
+class GitWorkspace(Workspace):
+    """A workspace whose worktree is a real git checkout, with an `origin` its branch is pushed to."""
+
+    def __init__(self, base_directory: Path) -> None:
+        super().__init__(base_directory)
+        origin = base_directory / "origin.git"
+        self.git("init", "--quiet", "--bare", "--initial-branch=main", str(origin))
+        self.git("init", "--quiet", "--initial-branch=main")
+        self.git("config", "user.name", "Test Person")
+        self.git("config", "user.email", "test@example.test")
+        self.git("config", "commit.gpgsign", "false")
+        (self.worktree / "README.md").write_text("A repository for a test.\n")
+        self.git("add", "README.md")
+        self.git("commit", "--quiet", "--no-verify", "-m", "The first commit")
+        self.git("remote", "add", "origin", str(origin))
+        self.git("push", "--quiet", "-u", "origin", "main")
+        self.git("switch", "--quiet", "-c", "work-branch")
+        self.git("push", "--quiet", "-u", "origin", "work-branch")
+        # The note is written outside the checkout, as the handoff skill says, so it is not a loose end itself.
+        self.notes = base_directory / "notes"
+        self.notes.mkdir()
+
+    def git(self, *arguments: str, folder: Path | None = None) -> None:
+        subprocess.run(["git", *arguments], cwd=folder or self.worktree, check=True, capture_output=True)
+
+    def commit(self, file_name: str, folder: Path | None = None) -> None:
+        folder = folder or self.worktree
+        (folder / file_name).write_text("Some work.\n")
+        self.git("add", file_name, folder=folder)
+        self.git("commit", "--quiet", "--no-verify", "-m", f"Add {file_name}", folder=folder)
+
+    def handoff(self, seat_key: str, session: str, note: str, *options: str) -> subprocess.CompletedProcess[str]:
+        note_file = self.notes / "handoff-note.md"
+        note_file.write_text(note)
+        return self.seat("handoff", seat_key, "--session", session, "--note-file", str(note_file), *options)
+
+
+@pytest.fixture
+def git_workspace(tmp_path: Path) -> GitWorkspace:
+    return GitWorkspace(tmp_path)
+
+
+def test_a_handoff_with_everything_committed_and_pushed_goes_ahead(git_workspace: GitWorkspace) -> None:
+    git_workspace.wake("capture", "session-one")
+    git_workspace.commit("receipts.py")
+    git_workspace.git("push", "--quiet")
+
+    result = git_workspace.handoff("capture", "session-one", "Receipts are pushed.")
+
+    assert result.returncode == 0, result.stderr
+    assert git_workspace.comment_texts("capture") == ["Receipts are pushed."]
+
+
+def test_a_handoff_is_refused_while_changes_are_uncommitted(git_workspace: GitWorkspace) -> None:
+    git_workspace.wake("capture", "session-one")
+    (git_workspace.worktree / "receipts.py").write_text("Half a fix.\n")
+
+    result = git_workspace.handoff("capture", "session-one", "Receipts are done.")
+
+    assert result.returncode == 1
+    assert f"{git_workspace.worktree.resolve()}: 1 file changed and not committed" in result.stderr
+    assert "--loose-ends-noted" in result.stderr
+    assert git_workspace.is_held("capture")
+    assert git_workspace.comment_texts("capture") == []
+
+
+def test_a_handoff_is_refused_while_commits_are_not_pushed(git_workspace: GitWorkspace) -> None:
+    git_workspace.wake("capture", "session-one")
+    git_workspace.commit("receipts.py")
+    git_workspace.commit("more-receipts.py")
+
+    result = git_workspace.handoff("capture", "session-one", "Receipts are done.")
+
+    assert result.returncode == 1
+    assert "2 commits on work-branch not pushed" in result.stderr
+    assert git_workspace.is_held("capture")
+
+
+def test_a_branch_that_was_never_pushed_counts_as_not_pushed(git_workspace: GitWorkspace) -> None:
+    git_workspace.wake("capture", "session-one")
+    git_workspace.git("switch", "--quiet", "-c", "never-pushed")
+    git_workspace.commit("receipts.py")
+
+    result = git_workspace.handoff("capture", "session-one", "Receipts are done.")
+
+    assert result.returncode == 1
+    assert "1 commit on never-pushed not pushed" in result.stderr
+
+
+def test_the_worktree_of_an_issue_the_seat_has_in_progress_is_looked_at_too(git_workspace: GitWorkspace) -> None:
+    """A factory session works in one worktree for each issue, beside the one it woke in."""
+    git_workspace.wake("capture", "session-one")
+    issue_worktree = git_workspace.worktree / ".claude" / "worktrees" / "factory-goodall-aaa.43"
+    git_workspace.git("worktree", "add", "--quiet", "-b", "factory/goodall-aaa.43", str(issue_worktree), "main")
+    other_seats_worktree = git_workspace.worktree / ".claude" / "worktrees" / "factory-goodall-bbb"
+    git_workspace.git("worktree", "add", "--quiet", "-b", "factory/goodall-bbb", str(other_seats_worktree), "main")
+    git_workspace.add_issue(
+        {"id": "goodall-aaa.43", "title": "Parse the list", "status": "in_progress", "assignee": "capture"}
+    )
+    git_workspace.add_issue(
+        {"id": "goodall-bbb", "title": "Another seat's", "status": "in_progress", "assignee": "foundations"}
+    )
+    (issue_worktree / "parser.py").write_text("A whole fix.\n")
+    (other_seats_worktree / "theirs.py").write_text("Not this seat's.\n")
+    # The worktrees live inside the checkout the seat woke in, so git shows their folder there as untracked.
+    (git_workspace.worktree / ".gitignore").write_text(".claude/\n.gitignore\n")
+
+    result = git_workspace.handoff("capture", "session-one", "The list is parsed.")
+
+    assert result.returncode == 1
+    assert f"{issue_worktree.resolve()}: 1 file changed and not committed" in result.stderr
+    assert "factory-goodall-bbb" not in result.stderr
+
+
+def test_loose_ends_the_note_covers_are_kept_with_the_note(git_workspace: GitWorkspace) -> None:
+    """Whoever holds the seat next reads what git said, beside what the session said."""
+    git_workspace.wake("capture", "session-one")
+    (git_workspace.worktree / "receipts.py").write_text("Half a fix.\n")
+
+    result = git_workspace.handoff(
+        "capture", "session-one", "Receipts are half done: receipts.py is not committed.", "--loose-ends-noted"
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert not git_workspace.is_held("capture")
+    (note,) = git_workspace.comment_texts("capture")
+    assert note.startswith("Receipts are half done: receipts.py is not committed.")
+    assert f"{git_workspace.worktree.resolve()}: 1 file changed and not committed" in note
+
+
+def test_a_seat_woken_outside_any_git_checkout_hands_off_as_before(workspace: Workspace) -> None:
+    workspace.wake("capture", "session-one")
+
+    result = workspace.handoff("capture", "session-one", "Nothing to commit here.")
+
+    assert result.returncode == 0, result.stderr

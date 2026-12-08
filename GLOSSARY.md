@@ -276,6 +276,38 @@ _Avoid_: User error, operator error
 A mistake that the person and an agent both contributed to, such as an agent filling a gap in an unclear instruction the wrong way.
 _Avoid_: Shared error, joint failure
 
+**Marked mistake**:
+A mistake a person recorded. Only a person marks mistakes: goodall detects none itself.
+_Avoid_: Flagged mistake, reported mistake, human-identified mistake
+
+**Mistake origin**:
+The moment or moments in the record where a mistake was made, as the person who marked it has pointed to them.
+_Avoid_: Origin (by itself), root cause, source
+
+**Traced mistake**, **untraced mistake**:
+A marked mistake is traced when it has a mistake origin and untraced when it has none. Who made a mistake can be known without tracing it.
+_Avoid_: Attributed mistake, located mistake
+
+**Postmortem summary**:
+The account of why a mistake happened, looking back, such as a five whys. Any marked mistake may have one; for an untraced mistake it is the only account of the cause.
+_Avoid_: Cause account, root cause analysis, explanation
+
+**Impact**:
+What a marked mistake cost, as the person who marked it judges, as one of four values. **Quick fix**: put right in minutes, with nothing else affected. **Costly fix**: put right, but it took real time or money. **Project damage**: set the project back in a way fixing did not fully undo. **Harm beyond the project**: affected people or things outside it. Unknown until the person says.
+_Avoid_: Severity, priority, seriousness, rework (for a costly fix)
+
+**Agent briefing**:
+A file goodall writes for a person to give their agents, holding what the record has to tell them, such as the marked mistakes. Goodall records each one it writes and keeps its exact text, because giving it to an agent steers the work that follows.
+_Avoid_: Mistake briefing, export (it is not prepared for sharing with other people), memory, context file
+
+**Work block summary**:
+Goodall's account of one work block, shown to the person whose work it is. It has two parts: a factual part built from the record each time it is shown, and, when the person has turned model use on, a part written by a model, kept as a judgmental layer's run and labeled with the model that wrote it.
+_Avoid_: Report, recap, digest, session summary
+
+**Retrospective**:
+A person's review of one or more work blocks, in which they read the work block summaries and mark mistakes. It is something the person does, not a record of its own.
+_Avoid_: Review (which is where a mistake may be caught), debrief, postmortem (a postmortem summary is about one mistake)
+
 **Off-agent work**:
 What a person does for the eval outside any agent session, such as searching, reading, or writing instructions for an agent to follow.
 _Avoid_: Manual work, human-only work

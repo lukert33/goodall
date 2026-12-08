@@ -200,3 +200,15 @@ def test_a_pass_with_nothing_waiting_tells_nobody(workspace: FactoryWorkspace) -
     workspace.factory("tick")
 
     assert workspace.notifications() == []
+
+
+def test_a_notification_that_fails_is_reported_with_the_reason_osascript_gave(workspace: FactoryWorkspace) -> None:
+    skip_a_seat(workspace, "capture")
+    workspace.extra_environment["FAKE_OSASCRIPT_COMPLAINT"] = "execution error: Not authorized (-1743)"
+
+    result = workspace.factory("tick")
+
+    assert result.returncode == 0, result.stderr
+    assert "Not authorized (-1743)" in result.stdout
+    assert "no osascript here" not in result.stdout
+    assert "waits on you" in result.stdout
