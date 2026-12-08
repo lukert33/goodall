@@ -47,7 +47,8 @@ Project Halibut
 
 This is the only way version 0 replaces a name. Write each spelling you
 use: `Zebra Mills` does not find `Zebra-Mills` or `ZebraMills`. A short
-term also matches inside longer words. Without the file, the export still
+term also matches inside longer words, except the fixed words of
+Inspect's format described below. Without the file, the export still
 runs and says where the file goes. A file that is there and cannot be read
 stops the export.
 
@@ -101,6 +102,17 @@ Fields that are ids by their name (`id`, `uuid`, `model`, and names ending
 in `_id`, `_ids`, `_uuid`, `Id`, `Ids` or `Uuid`) are not checked for the shape-alone rule, so
 transcripts in a redacted export still join to each other. Every other rule
 applies to them.
+
+Some fields of Inspect's transcript format hold one of a few fixed words:
+a message's role (`user`, `assistant`), an event's kind (`model`,
+`tool`), a content part's type (`text`). Inspect refuses a transcript with
+any other word there, and a short term can occur inside one (`ser` in
+`user`). So a value that is exactly one of the words its field allows,
+as Inspect's own schema of a transcript lists them, is kept whole. The same
+word anywhere else is redacted as usual. The cost: a free-text field that
+shares its name with such a field and holds nothing but one of its words
+keeps that word. If a redaction still makes a transcript Inspect refuses,
+the export stops, writes nothing, and says to look in the term list.
 
 ## What is redacted, and where it goes
 

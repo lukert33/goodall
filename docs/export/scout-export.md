@@ -66,6 +66,9 @@ unredacted one.
   the events are the same ones, in the same order, as in the unredacted
   database. Scout's importer gives its own events new ids on every import,
   so those differ between any two exports.
+- The fixed words of Inspect's format, such as a message's role and an
+  event's kind, are kept even when a term occurs inside them, so the
+  redacted transcripts are ones Scout can read (`redaction-rules.md`).
 - The command prints the number of replacements each rule made, and
   `--json` holds them under `redaction` (`null` when not redacting).
 

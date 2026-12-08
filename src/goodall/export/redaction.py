@@ -39,6 +39,14 @@ Design decisions a reader would otherwise reverse-engineer:
   `uuid`, a key ending in `_id`), and there the guess that a long run of
   letters and digits is a key is not made, so the transcripts of an
   export still join to each other. Every other rule still applies there.
+- A fixed word of the transcript's format is kept. Some fields hold one
+  of a few words the format allows (a message's role is "user" or
+  "assistant", an event's kind is "model" or "tool"), and Inspect refuses
+  a transcript with any other word there. A term may be found inside such
+  a word ("Ser" in "user"), so `redact_value` is given the fixed words by
+  key and leaves a value alone when it is one of the words its key allows.
+  This module does not know the format; goodall.export.scout_database
+  reads the words from Inspect's own schema.
 - Standard library only, and it reuses the checks goodall already has:
   the key formats and the random-token guess in goodall.core.quoting, and
   the email pattern in goodall.capture.records.
@@ -236,6 +244,16 @@ ID_KEYS = {"id", "uuid", "model"}
 ID_KEY_ENDINGS = ("_id", "_ids", "_uuid", "Id", "Ids", "Uuid")
 
 
+class RedactionBrokeATranscript(Exception):
+    """Raised when a redacted transcript is one Inspect's format refuses.
+
+    Keeping the format's fixed words (see the module docstring) is meant to
+    prevent it; this is what the export stops with if it happens anyway.
+    The error carries no text from the transcript, because that text is
+    what redaction is for.
+    """
+
+
 # ---------------------------------------------------------------------------
 # The term list
 # ---------------------------------------------------------------------------
@@ -306,31 +324,39 @@ class Redactor:
 
     # -- What the export calls ------------------------------------------------
 
-    def redact_value(self, value: Any, key: str | None = None) -> Any:
+    def redact_value(self, value: Any, key: str | None = None, fixed_words: dict[str, set[str]] | None = None) -> Any:
         """A copy of `value` with every text inside it redacted.
 
         `value` is what a transcript is made of: dictionaries, lists, texts,
         and numbers and other values that are returned as they are. `key` is
         the dictionary key the value sits under, if any; a list's items sit
         under the list's key. Dictionary keys themselves are not redacted.
+
+        `fixed_words` maps a key to the words the transcript's format allows
+        under it. A text that is exactly one of its key's words is kept
+        whole (see the module docstring); any other text is redacted.
         """
+        if fixed_words is None:
+            fixed_words = {}
         if isinstance(value, str):
+            if key is not None and value in fixed_words.get(key, set()):
+                return value
             return self.redact_text(value, guess_random_looking=not is_id_key(key))
         if isinstance(value, dict):
             redacted_dictionary = {}
             for item_key, item in value.items():
                 item_key_text = item_key if isinstance(item_key, str) else None
-                redacted_dictionary[item_key] = self.redact_value(item, item_key_text)
+                redacted_dictionary[item_key] = self.redact_value(item, item_key_text, fixed_words)
             return redacted_dictionary
         if isinstance(value, list):
             redacted_list = []
             for item in value:
-                redacted_list.append(self.redact_value(item, key))
+                redacted_list.append(self.redact_value(item, key, fixed_words))
             return redacted_list
         if isinstance(value, tuple):
             redacted_items = []
             for item in value:
-                redacted_items.append(self.redact_value(item, key))
+                redacted_items.append(self.redact_value(item, key, fixed_words))
             return tuple(redacted_items)
         return value
 

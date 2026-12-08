@@ -37,6 +37,7 @@ Design decisions a reader would otherwise reverse-engineer:
 """
 
 import asyncio
+import functools
 from collections.abc import AsyncIterator, Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -50,7 +51,7 @@ from inspect_ai.tool import ToolCall
 from inspect_scout import Transcript, transcripts_db
 from inspect_scout.sources import claude_code
 
-from goodall.export.redaction import REDACTION_POLICY_VERSION, Redactor
+from goodall.export.redaction import REDACTION_POLICY_VERSION, RedactionBrokeATranscript, Redactor
 from goodall.export.scout_additions import (
     WORK_BLOCK_TRANSCRIPT_PREFIX,
     AddedEvent,
@@ -142,11 +143,69 @@ def redacted_transcript(transcript: Transcript, redactor: Redactor) -> Transcrip
 
     The transcript is the unit that is written, so redacting it whole
     covers its messages, its events and its metadata alike, whether Scout's
-    importer or goodall put them there.
+    importer or goodall put them there. The format's fixed words are kept
+    (see `fixed_words_of_the_format`). Raises RedactionBrokeATranscript,
+    with no text of the transcript in it, if Inspect refuses the result.
     """
-    as_plain_values = redactor.redact_value(transcript.model_dump())
+    as_plain_values = redactor.redact_value(transcript.model_dump(), fixed_words=fixed_words_of_the_format())
     as_plain_values["metadata"][REDACTION_POLICY_VERSION_KEY] = REDACTION_POLICY_VERSION
-    return Transcript.model_validate(as_plain_values)
+    try:
+        return Transcript.model_validate(as_plain_values)
+    except ValueError:
+        # Inspect's validation error is a ValueError. Its own message
+        # quotes the values it refused, so it is not passed on.
+        raise RedactionBrokeATranscript() from None
+
+
+@functools.cache
+def fixed_words_of_the_format() -> dict[str, set[str]]:
+    """For each field of Inspect's transcript format that may hold a fixed word, the words it allows.
+
+    A message's role, an event's kind and a content part's type are each
+    one of a few words, and Inspect refuses a transcript with any other
+    word there, so redaction must not change them (goodall.export.redaction
+    explains why it could). The words are read from Inspect's own schema
+    of a transcript, where each is a `const` or an `enum`, so a word a new
+    version of Inspect adds is kept without a change here. The same key
+    may be free text in another part of the format; the redactor keeps a
+    value only when it is exactly one of these words.
+    """
+    words_by_key: dict[str, set[str]] = {}
+    schema_parts: list[Any] = [Transcript.model_json_schema()]
+    while schema_parts:
+        part = schema_parts.pop()
+        if isinstance(part, list):
+            schema_parts.extend(part)
+            continue
+        if not isinstance(part, dict):
+            continue
+        properties = part.get("properties")
+        if isinstance(properties, dict):
+            for key, property_schema in properties.items():
+                words = fixed_words_in(property_schema)
+                if words:
+                    words_by_key.setdefault(key, set()).update(words)
+        schema_parts.extend(part.values())
+    return words_by_key
+
+
+def fixed_words_in(property_schema: Any) -> set[str]:
+    """The fixed words one property's schema allows: its `const` and `enum` texts, and those of its alternatives."""
+    words: set[str] = set()
+    if not isinstance(property_schema, dict):
+        return words
+    constant = property_schema.get("const")
+    if isinstance(constant, str):
+        words.add(constant)
+    for allowed in property_schema.get("enum", []):
+        if isinstance(allowed, str):
+            words.add(allowed)
+    for combinator in ("anyOf", "oneOf", "allOf"):
+        for alternative in property_schema.get(combinator, []):
+            words.update(fixed_words_in(alternative))
+    if property_schema.get("type") == "array":
+        words.update(fixed_words_in(property_schema.get("items")))
+    return words
 
 
 async def as_async(transcripts: Iterable[Transcript]) -> AsyncIterator[Transcript]:

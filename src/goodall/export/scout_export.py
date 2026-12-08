@@ -78,6 +78,7 @@ from goodall.export.redaction import (
     TERM_LIST_FILE_NAME,
     TERMS,
     URLS,
+    RedactionBrokeATranscript,
     Redactor,
     read_term_list,
 )
@@ -219,6 +220,10 @@ def export_scout(output: Path | None, redact: bool = False) -> ExportResult:
     except OSError as folder_error:
         shutil.rmtree(building, ignore_errors=True)
         result.failures.append(database_not_written_failure(database, folder_error))
+        return result
+    except RedactionBrokeATranscript:
+        shutil.rmtree(building, ignore_errors=True)
+        result.failures.append(redaction_broke_a_transcript_failure(term_list))
         return result
     except Exception as import_error:
         # Scout's importer can fail on a transcript in a shape it does not
@@ -440,6 +445,26 @@ def database_not_written_failure(database: Path, folder_error: OSError) -> Failu
         what_to_do_next=(
             f"Make sure this macOS user account can write to {database.parent}, or choose another folder with "
             "--output. Then run goodall export scout again."
+        ),
+    )
+
+
+def redaction_broke_a_transcript_failure(term_list: Path) -> Failure:
+    """The failure for a redacted transcript that Inspect's format refuses."""
+    return Failure(
+        kind="redaction_broke_a_transcript",
+        what_happened=(
+            "Redacting changed a transcript into one Inspect Scout refuses, so nothing was exported. "
+            "The last redacted export, if any, is unchanged."
+        ),
+        why=(
+            "A redaction rule, most likely a term in your term list, replaced part of a word that Inspect's "
+            "format needs exactly as it is, such as a message's role or an event's kind."
+        ),
+        what_to_do_next=(
+            f"Look in {term_list} for a short term that can occur inside such a word (like 'ser' inside 'user'), "
+            f"write it out more fully, and run {REDACT_COMMAND} again. If no term explains it, report it to "
+            "whoever looks after goodall."
         ),
     )
 

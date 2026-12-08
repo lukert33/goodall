@@ -291,6 +291,29 @@ def test_an_id_is_not_taken_for_a_secret_by_its_shape_alone() -> None:
     assert after["text"] == "resuming [SECRET_1]"
 
 
+def test_a_fixed_word_of_the_format_is_kept_whole_under_its_own_key_only() -> None:
+    # A transcript's format has fields that hold one of a few fixed words: a
+    # message's role, an event's kind. A term found inside one would make
+    # the transcript one Inspect refuses, so such a word is kept when it is
+    # the whole value under its own key. The same word anywhere else, and
+    # any other value under that key, is redacted as usual.
+    redactor = Redactor(["Ser"])
+    fixed_words = {"role": {"user", "assistant"}}
+    value = {
+        "role": "user",
+        "text": "user",
+        "messages": [{"role": "user"}, {"role": "a user named Serena"}],
+    }
+
+    after = redactor.redact_value(value, fixed_words=fixed_words)
+
+    assert after == {
+        "role": "user",
+        "text": "u[TERM_1]",
+        "messages": [{"role": "user"}, {"role": "a u[TERM_1] named [TERM_1]ena"}],
+    }
+
+
 def test_a_key_in_a_published_format_is_redacted_even_under_a_key_that_says_it_is_an_id() -> None:
     redactor = Redactor([])
 

@@ -337,3 +337,52 @@ def test_a_term_list_that_cannot_be_read_stops_the_export(corpus_eval: PretendEv
     assert run.exit_code == exit_codes.ERROR
     assert str(term_list) in run.standard_error
     assert not redacted_database(corpus_eval).exists()
+
+
+# Short terms that occur inside the fixed words of Inspect's format: a
+# message's role ("user", "assistant"), an event's kind ("model"), a
+# content part's type ("text"). Whole words of that format are terms too.
+TERMS_INSIDE_FORMAT_WORDS = "Ser\nAnt\nOde\nuser\ntext\n"
+
+
+@needs_scout
+def test_a_term_inside_a_word_of_inspects_format_leaves_that_word_alone(corpus_eval: PretendEval) -> None:
+    term_list = corpus_eval.record_repo / "redaction-terms.txt"
+    term_list.write_text(TERM_LIST_TEXT + TERMS_INSIDE_FORMAT_WORDS)
+    run_goodall(["export", "scout"])
+
+    run = run_goodall(["export", "scout", "--redact"])
+
+    assert run.exit_code == exit_codes.SUCCESS, run.standard_error
+    unredacted = read_transcripts(corpus_eval.default_database)
+    after = read_transcripts(redacted_database(corpus_eval))
+    for transcript_id, transcript in unredacted.items():
+        roles_before = [message.role for message in transcript.messages]
+        roles_after = [message.role for message in after[transcript_id].messages]
+        assert roles_after == roles_before
+        events_before = [event.event for event in transcript.events]
+        events_after = [event.event for event in after[transcript_id].events]
+        assert events_after == events_before
+    # A term is still found inside a word of what someone wrote.
+    assert "[TERM_" in after[CORPUS_SESSION].model_dump_json()
+
+
+@needs_scout
+def test_a_redaction_that_breaks_a_transcripts_shape_names_the_term_list_and_writes_nothing(
+    corpus_eval: PretendEval, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Were the words of Inspect's format not kept, the term "Ser" would
+    # make the role "user" into "u[TERM_1]", which Inspect refuses.
+    from goodall.export import scout_database
+
+    monkeypatch.setattr(scout_database, "fixed_words_of_the_format", lambda: {})
+    term_list = corpus_eval.record_repo / "redaction-terms.txt"
+    term_list.write_text("Ser\n")
+
+    run = run_goodall(["export", "scout", "--redact"])
+
+    assert run.exit_code == exit_codes.ERROR
+    assert str(term_list) in run.standard_error
+    assert "Ser" not in run.standard_error
+    assert not redacted_database(corpus_eval).exists()
+    assert list(redacted_database(corpus_eval).parent.glob("scout-redacted*")) == []
