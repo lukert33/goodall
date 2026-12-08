@@ -614,6 +614,42 @@ def test_export_refuses_to_write_inside_the_raw_transcripts(pretend_eval: Preten
     assert not inside.exists()
 
 
+@pytest.mark.parametrize(
+    "folder_inside_log_directory",
+    [
+        "claude-config",
+        "superseded-claude-config",
+        "codex",
+        "superseded-codex",
+        "gemini",
+        "activitywatch",
+        "goodall-started-session-copies",
+        "timeline",
+        "a-folder-goodall-adds-later",
+    ],
+)
+def test_export_refuses_every_folder_of_the_log_directory_but_exports(
+    pretend_eval: PretendEval, folder_inside_log_directory: str
+) -> None:
+    inside = pretend_eval.log_directory / folder_inside_log_directory / "scout"
+
+    run = run_goodall(["export", "scout", "--output", str(inside), "--json"])
+
+    assert run.exit_code == exit_codes.ERROR
+    document = json.loads(run.standard_output)
+    assert document["failures"][0]["kind"] == "export_folder_inside_raw_records"
+    assert folder_inside_log_directory in document["failures"][0]["what_happened"]
+    assert not inside.exists()
+
+
+def test_export_refuses_the_log_directory_itself(pretend_eval: PretendEval) -> None:
+    run = run_goodall(["export", "scout", "--output", str(pretend_eval.log_directory), "--json"])
+
+    assert run.exit_code == exit_codes.ERROR
+    document = json.loads(run.standard_output)
+    assert document["failures"][0]["kind"] == "export_folder_inside_raw_records"
+
+
 def test_export_without_the_scout_extra_says_how_to_install_it(
     pretend_eval: PretendEval, monkeypatch: pytest.MonkeyPatch
 ) -> None:

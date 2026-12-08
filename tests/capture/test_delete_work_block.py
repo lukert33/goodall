@@ -559,6 +559,33 @@ def test_fixes_go_with_the_record_and_notes_and_activitywatch_copies_stay_and_ar
     assert git(eval_account.record_repo, "status", "--porcelain") == ""
 
 
+def test_marked_mistakes_naming_the_work_block_stay_and_are_counted_apart_from_notes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    eval_account = make_eval_account(tmp_path)
+    work_block_id = record_a_morning_work_block(eval_account, monkeypatch)
+    mistake = records.build_mistake("ada-lovelace", MORNING_END, "Pushed to main.", work_block_id=work_block_id)
+    mistake_file = eval_account.record_repo / records.relative_path_for(mistake)
+    mistake_file.parent.mkdir()
+    mistake_file.write_text(records.render_record(mistake))
+    git(eval_account.record_repo, "add", ".")
+    git(eval_account.record_repo, "commit", "--quiet", "-m", "Mark a mistake")
+
+    delete = run_goodall(
+        eval_account, monkeypatch, ["delete", work_block_id, "--delete-captured-data", "--json"], AFTERNOON_START
+    )
+
+    assert delete.exit_code == 0, delete.everything_printed
+    assert mistake_file.exists()
+    left_kinds = [left["kind"] for left in json.loads(delete.standard_output)["left_in_place"]]
+    assert "notes_left" not in left_kinds
+    [mistakes_left] = [
+        left for left in json.loads(delete.standard_output)["left_in_place"] if left["kind"] == "mistakes_left"
+    ]
+    assert mistakes_left["what_happened"].startswith("1 marked mistake(s)")
+    assert "goodall mistake" in mistakes_left["what_to_do_next"]
+
+
 def test_a_copy_goodall_cannot_read_stops_the_deletion_before_anything_is_deleted(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

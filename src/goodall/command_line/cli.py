@@ -9,7 +9,8 @@ exit code, so `main` returns a number instead of calling `sys.exit` itself.
 `goodall doctor` (goodall.setup.doctor),
 `goodall annotate` (goodall.capture.annotate_command, and goodall.surfaces.note_form for `--page`),
 `goodall start`, `goodall pause` and `goodall stop` (goodall.capture.work_block_commands),
-`goodall fixblock` (goodall.capture.fixblock), `goodall sign-in` (goodall.setup.sign_in), `goodall timeline`
+`goodall fixblock` (goodall.capture.fixblock), `goodall mistake` (goodall.capture.mistake_command),
+`goodall sign-in` (goodall.setup.sign_in), `goodall timeline`
 (goodall.attribution.timeline_command), `goodall analyze` (goodall.analysis.analyze_command), `goodall export scout`
 (goodall.export.scout_export), `goodall teardown` (goodall.setup.teardown), and `goodall hook` (goodall.capture.hook)
 are built. The `goodall` command itself starts in goodall.command_line.entry_point, which sends `goodall hook`
@@ -48,6 +49,7 @@ from goodall.capture.annotate_command import CORRECTING_THE_RECORD, NoteRequest,
 from goodall.capture.delete_command import run_delete
 from goodall.capture.fixblock import run_fixblock
 from goodall.capture.hook import run_hook_words
+from goodall.capture.mistake_command import MistakeRequest, run_mistake
 from goodall.capture.status import run_status
 from goodall.capture.work_block_commands import Clock, run_pause, run_start, run_stop
 from goodall.core import exit_codes
@@ -299,6 +301,8 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     annotate.set_defaults(command_name="annotate")
+
+    add_mistake_commands(commands)
 
     timeline = commands.add_parser(
         "timeline", help="Show one ended work block in time order: who did what, when, with no private text."
@@ -588,6 +592,9 @@ def main(
             return run_note_form(terminal, runner, clock, note_request)
         return run_annotate(terminal, runner, clock, note_request)
 
+    if command_name is not None and command_name.startswith("mistake "):
+        return run_mistake(terminal, runner, clock, mistake_request(command_name, arguments))
+
     if command_name == "export scout":
         return run_export_scout(terminal, arguments.output, as_json=arguments.json, redact=arguments.redact)
 
@@ -621,6 +628,121 @@ def main(
         )
 
     return run_stub(command_name, terminal)
+
+
+def add_mistake_commands(commands: argparse._SubParsersAction) -> None:  # type: ignore[type-arg]
+    """Add `goodall mistake` and its subcommands (goodall.capture.mistake_command, ADR 0037)."""
+    mistake = commands.add_parser(
+        "mistake",
+        help="Mark a mistake for the record, and change it later as you learn more.",
+        description=(
+            "A marked mistake is your own account of something that went wrong: a file in the record repo you may "
+            "change, each save a commit, the first version always kept. Mark one with a few words as it happens; "
+            "set its impact, who made it, where it was caught, where it was made and why, later. Run it yourself "
+            "in the Terminal app: marking and changing refuse to run from inside Claude Code."
+        ),
+    )
+    mistake.set_defaults(group_parser=mistake)
+    mistake_commands = mistake.add_subparsers(title="mistake commands", metavar="<mistake command>")
+
+    mark = mistake_commands.add_parser(
+        "mark",
+        help="Mark a mistake with a few words about what went wrong.",
+        epilog=(
+            "examples:\n"
+            '  goodall mistake mark "The agent pushed to main without asking."\n'
+            "  pbpaste | goodall mistake mark"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    mark.add_argument("text", nargs="?", help="What went wrong, in your words. Leave it out to pipe the text in.")
+    add_json_argument(mark)
+    mark.set_defaults(command_name="mistake mark")
+
+    change = mistake_commands.add_parser(
+        "change",
+        help="Change a marked mistake: its words, impact, who made it, where it was caught, origin or postmortem.",
+        epilog=(
+            "examples:\n"
+            f"  goodall mistake change {records.EXAMPLE_RECORD_ID} --impact costly_fix --made-by hybrid\n"
+            f'  goodall mistake change {records.EXAMPLE_RECORD_ID} --caught downstream --postmortem-summary "..."\n'
+            f'  goodall mistake change {records.EXAMPLE_RECORD_ID} --origin \'{{"kept_in": "...", "path": "..."}}\''
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    change.add_argument(
+        "mistake_id", metavar="<mistake id>", help="The id of the mistake, as goodall mistake list shows it."
+    )
+    change.add_argument("--text", help="New words for what went wrong, in place of the old.")
+    change.add_argument(
+        "--postmortem-summary",
+        metavar="<text>",
+        help='Why it happened, looking back, such as a five whys. "" removes it.',
+    )
+    change.add_argument("--impact", choices=records.IMPACTS, help="What the mistake cost, as you judge it.")
+    change.add_argument("--made-by", choices=records.MADE_BY, help="Who made the mistake.")
+    change.add_argument("--caught", choices=records.CAUGHT, help="Where the mistake was caught.")
+    change.add_argument(
+        "--origin",
+        action="append",
+        default=[],
+        metavar="<event address>",
+        help=(
+            "An event the mistake was made at, as JSON with kept_in, path, position, content_block and kind, "
+            "copied from goodall timeline --json. Give it once for each event; together they replace the origin."
+        ),
+    )
+    change.add_argument("--untraced", action="store_true", help="Say where the mistake was made is not known.")
+    add_json_argument(change)
+    change.set_defaults(command_name="mistake change")
+
+    versions = mistake_commands.add_parser("versions", help="List the saved versions of a marked mistake.")
+    versions.add_argument("mistake_id", metavar="<mistake id>", help="The id of the mistake.")
+    add_json_argument(versions)
+    versions.set_defaults(command_name="mistake versions")
+
+    restore = mistake_commands.add_parser(
+        "restore", help="Put an earlier version of a marked mistake back, as a new version."
+    )
+    restore.add_argument("mistake_id", metavar="<mistake id>", help="The id of the mistake.")
+    restore.add_argument("version", metavar="<version>", help="The version, as goodall mistake versions shows it.")
+    add_json_argument(restore)
+    restore.set_defaults(command_name="mistake restore")
+
+    show = mistake_commands.add_parser("show", help="Show a marked mistake as it now stands.")
+    show.add_argument("mistake_id", metavar="<mistake id>", help="The id of the mistake.")
+    add_json_argument(show)
+    show.set_defaults(command_name="mistake show")
+
+    mistake_list = mistake_commands.add_parser("list", help="List the marked mistakes in the record repo.")
+    add_json_argument(mistake_list)
+    mistake_list.set_defaults(command_name="mistake list")
+
+
+def add_json_argument(parser: argparse.ArgumentParser) -> None:
+    """Add the --json flag every command agents call offers."""
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        help="Print the result as one JSON document on standard output, for agents and scripts.",
+    )
+
+
+def mistake_request(command_name: str, arguments: argparse.Namespace) -> MistakeRequest:
+    """Gather a `goodall mistake` subcommand's arguments into one request."""
+    return MistakeRequest(
+        action=command_name.removeprefix("mistake "),
+        as_json=arguments.json,
+        mistake_id=getattr(arguments, "mistake_id", None),
+        text=getattr(arguments, "text", None),
+        version=getattr(arguments, "version", None),
+        postmortem_summary=getattr(arguments, "postmortem_summary", None),
+        impact=getattr(arguments, "impact", None),
+        made_by=getattr(arguments, "made_by", None),
+        caught=getattr(arguments, "caught", None),
+        origins=tuple(getattr(arguments, "origin", [])),
+        untraced=getattr(arguments, "untraced", False),
+    )
 
 
 def real_clock() -> datetime:
