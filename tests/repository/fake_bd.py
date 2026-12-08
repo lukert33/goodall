@@ -155,6 +155,9 @@ def main(arguments: list[str]) -> int:
             metadata[key] = value
         for key in option_values(arguments, "--unset-metadata"):
             metadata.pop(key, None)
+        new_description = first_option_value(arguments, ["--body-file"])
+        if new_description:
+            issue["description"] = Path(new_description).read_text()
         assignee = first_option_value(arguments, ["-a", "--assignee"])
         if assignee:
             issue["assignee"] = assignee
