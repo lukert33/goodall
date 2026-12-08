@@ -21,6 +21,7 @@ TOOLS = Path(__file__).resolve().parents[2] / "tools"
 sys.path.insert(0, str(TOOLS))
 
 import factory_runner  # noqa: E402
+import factory_settings  # noqa: E402
 
 
 @pytest.fixture
@@ -37,19 +38,19 @@ def test_a_session_is_started_on_the_default_model(workspace: FactoryWorkspace) 
 
     assert result.returncode == 0, result.stderr
     shell_command = workspace.tmux_sessions()["goodall-capture"]["shell_command"]
-    assert f"--model {factory_runner.SEAT_MODEL_DEFAULT} " in shell_command
-    assert factory_runner.SEAT_MODEL_DEFAULT == "opus"
+    assert f"--model {factory_settings.SEAT_MODEL_DEFAULT} " in shell_command
+    assert factory_settings.SEAT_MODEL_DEFAULT == "opus"
 
 
 def test_a_seat_in_the_table_gets_its_own_model(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(factory_runner, "SEAT_MODELS", {"capture": "sonnet"})
+    monkeypatch.setattr(factory_settings, "SEAT_MODELS", {"capture": "sonnet"})
 
     assert factory_runner.model_for("capture") == "sonnet"
-    assert factory_runner.model_for("analysis") == factory_runner.SEAT_MODEL_DEFAULT
+    assert factory_runner.model_for("analysis") == factory_settings.SEAT_MODEL_DEFAULT
 
 
 def test_the_table_starts_empty() -> None:
-    assert factory_runner.SEAT_MODELS == {}
+    assert factory_settings.SEAT_MODELS == {}
 
 
 def test_the_task_names_the_partner_and_how_to_keep_it() -> None:

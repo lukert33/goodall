@@ -33,9 +33,8 @@ import json
 import subprocess
 import tempfile
 
-# The model that makes the factory's judgments. An alias, so that it follows
-# Claude Code to the newest model of that name.
-JUDGING_MODEL = "sonnet"
+from factory_settings import JUDGING_MODEL
+
 AGENT_TIMEOUT_SECONDS = 300
 
 

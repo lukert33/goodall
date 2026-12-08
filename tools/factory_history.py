@@ -59,6 +59,7 @@ from pathlib import Path
 
 import factory_log
 import factory_marking
+import factory_owner
 import factory_runner
 import seat
 
@@ -323,9 +324,28 @@ def start_or_stop(fields: dict[str, str]) -> tuple[str, bool]:
     )
 
 
-def page_in_html(entries: list[dict[str, object]], details: dict[str, IssueDetails], switch: str = "") -> str:
+def waiting_in_html(waiting: list[factory_owner.WaitingItem]) -> str:
+    """What waits on the owner, at the top of the page (goodall-5t1)."""
+    if not waiting:
+        return "<h2>Waiting on you</h2><p>Nothing waits on you.</p>"
+    rows = ""
+    for item in waiting:
+        rows += f"<tr><td>{html.escape(item.what)}</td><td><code>{html.escape(item.next_step)}</code></td></tr>"
+    return "<h2>Waiting on you</h2><table><tr><th>What</th><th>Next step</th></tr>" + rows + "</table>"
+
+
+def page_in_html(
+    entries: list[dict[str, object]],
+    details: dict[str, IssueDetails],
+    switch: str = "",
+    waiting: list[factory_owner.WaitingItem] | None = None,
+) -> str:
+    """The whole page. `switch` is the start/stop box; `waiting` is None when it could not be
+    gathered, and then its section is left out."""
     runs = group_into_runs(entries)
     body = "".join(run_in_html(run, details) for run in runs) or "<p>The factory has not logged any run yet.</p>"
+    if waiting is not None:
+        body = waiting_in_html(waiting) + body
     return (
         '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Factory history</title>'
         "<style>body{font-family:system-ui,sans-serif;margin:2rem auto;max-width:60rem;padding:0 1rem}"
@@ -471,14 +491,23 @@ def make_factory_server(port: int) -> ThreadingHTTPServer:
 def make_current_page(notice: tuple[str, bool] | None = None) -> str:
     """The history page as the log and the factory are now. `notice` is what a start or stop just did."""
     switch = current_switch(notice)
+    waiting: list[factory_owner.WaitingItem] | None
+    try:
+        waiting = factory_owner.gather_and_save().items
+    except (seat.SeatProblem, factory_runner.RunnerProblem):
+        # The history is still worth showing when what waits cannot be gathered.
+        waiting = None
     try:
         entries = factory_log.read_entries()
     except seat.SeatProblem as problem:
         # The switch still shows, so the owner can see what a start or stop did while Beads is failing.
         return page_in_html(
-            [], {}, switch + f'<p class="notice refused">The log could not be read. {html.escape(str(problem))}</p>'
+            [],
+            {},
+            switch + f'<p class="notice refused">The log could not be read. {html.escape(str(problem))}</p>',
+            waiting,
         )
-    return page_in_html(entries, issue_details_for(entries), switch)
+    return page_in_html(entries, issue_details_for(entries), switch, waiting)
 
 
 def serve(port: int) -> str:

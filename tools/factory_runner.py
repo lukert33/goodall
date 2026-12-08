@@ -53,8 +53,8 @@ Design decisions a reader would otherwise have to reverse-engineer:
   is it stopped. Being stopped fails only the issues it took and did not
   finish.
 - An unattended agent cannot answer a permission prompt, so each session
-  runs with the permission mode in `PERMISSION_MODE`. Changing it is the
-  owner's decision (AGENTS.md, "Git": the checks and hooks themselves).
+  runs with the permission mode in `PERMISSION_MODE`. It is set in
+  `tools/factory_settings.py`, and changing it waits for the owner (AGENTS.md, "Git").
 - A session starts in a worktree of its own, on no branch, at
   `origin/main`. Each issue it takes gets a worktree and a branch of its
   own beside it, under `.claude/worktrees/` of the main checkout, so two
@@ -124,6 +124,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import factory_log
+import factory_settings
 import seat
 
 # --- The stops, and the settings the owner may want to change --------------------
@@ -138,13 +139,6 @@ ATTEMPTS_BEFORE_AN_ISSUE_IS_PARKED = 2
 SECONDS_BETWEEN_PASSES = 60
 # A loop whose every pass fails (Beads will not open, say) ends itself after this many in a row.
 FAILED_PASSES_BEFORE_A_RUN_ENDS = 5
-# How an unattended agent session's permission prompts are answered. Changing this waits for the owner.
-PERMISSION_MODE = "auto"
-# The model each seat's agent session runs on, as a Claude Code alias so it follows the newest model of
-# that kind. A seat in SEAT_MODELS gets its own; every other seat gets the default. Changing either waits
-# for the owner. A session the owner opens by hand is not affected: it runs on the model the owner picked.
-SEAT_MODEL_DEFAULT = "opus"
-SEAT_MODELS: dict[str, str] = {}
 
 READY_FOR_AGENT = "ready-for-agent"
 NEEDS_HUMAN_INPUT = "needs-human-input"
@@ -849,7 +843,7 @@ def handing_off(seat_key: str, session: str) -> str:
 
 def model_for(seat_key: str) -> str:
     """The model a seat's agent session runs on: its own in `SEAT_MODELS`, else the default."""
-    return SEAT_MODELS.get(seat_key, SEAT_MODEL_DEFAULT)
+    return factory_settings.SEAT_MODELS.get(seat_key, factory_settings.SEAT_MODEL_DEFAULT)
 
 
 def restart_part(seat_key: str, dead_session: str, taken: list[str]) -> str:
@@ -1308,7 +1302,7 @@ def start_session(seat_key: str, queue: list[dict[str, object]], report: PassRep
 
     shell_command = (
         f"env GOODALL_SEAT={seat_key} claude -p --model {model_for(seat_key)} "
-        f"--session-id {session} --permission-mode {PERMISSION_MODE} "
+        f"--session-id {session} --permission-mode {factory_settings.PERMISSION_MODE} "
         f"--add-dir {shlex.quote(str(worktrees_folder()))} "
         f"--output-format stream-json --verbose < {shlex.quote(str(task_file))} 2>&1 "
         f"| tee {shlex.quote(str(output_file))}"

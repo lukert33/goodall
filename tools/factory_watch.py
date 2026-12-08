@@ -19,6 +19,11 @@ Design decisions a reader would otherwise have to reverse-engineer:
 - A redraw that fails (Beads is busy, for example) draws a line that says so
   and tries again next time. The view never exits on a failure: it is left
   running in a pane for hours.
+- What waits on the owner is the list `factory.py waiting` prints, from
+  `factory_owner`. Gathering it asks GitHub, so the view shows the list the
+  factory saved in the last minute and gathers it only when that is older
+  (`factory_owner.list_shown_by_watch`). A due calibration is added after
+  it, as the next thing the owner has to do.
 - A session "close to the limit" is one past five hours: the factory asks
   for a handoff at three hours and again at six, and stops the session half
   an hour after that.
@@ -26,12 +31,12 @@ Design decisions a reader would otherwise have to reverse-engineer:
 
 from __future__ import annotations
 
-import json
 import sys
 import time
 
 import factory_calibration
 import factory_log
+import factory_owner
 import factory_router
 import factory_runner
 import seat
@@ -63,17 +68,6 @@ def failures_in_this_run(run_started_at: str) -> list[str]:
     return sentences
 
 
-def parked_issues() -> list[dict[str, str]]:
-    """The issues the factory parked for the owner, by id and title."""
-    output = seat.bd_or_problem(["list", "--label", factory_runner.PARKED, "--json", "--limit", "0"])
-    parked: list[dict[str, str]] = []
-    for issue in json.loads(output):
-        if issue.get("status") == "closed":
-            continue
-        parked.append({"issue_id": str(issue.get("id")), "issue_title": str(issue.get("title") or "")})
-    return parked
-
-
 def gather() -> dict[str, object]:
     """Everything one screen shows. Raises a problem when Beads cannot be read."""
     current = factory_runner.status()
@@ -82,7 +76,7 @@ def gather() -> dict[str, object]:
         "status": current,
         "unrouted": len(factory_router.unassigned_ready_issues()),
         "failures": failures_in_this_run(run_started_at),
-        "parked": parked_issues(),
+        "waiting": factory_owner.list_shown_by_watch(),
         "calibration_due": factory_calibration.is_due(),
     }
 
@@ -127,21 +121,16 @@ def seat_age(one_seat: dict[str, object]) -> str:
     return factory_runner.how_long_since(str(one_seat["started_at"]))
 
 
-def waits_on_the_owner(view: dict[str, object], seats: list[dict[str, object]]) -> list[str]:
-    """What waits on the owner, each with the command to type."""
+def waits_on_the_owner(view: dict[str, object]) -> list[str]:
+    """What waits on the owner, each with the step to take: `factory.py waiting`'s list, then a due calibration."""
+    waiting = view["waiting"]
+    assert isinstance(waiting, factory_owner.WaitingList)
     lines: list[str] = []
-    for issue in view["parked"]:  # type: ignore[attr-defined]
-        lines.append(
-            f'{issue["issue_id"]} ("{issue["issue_title"]}") is parked after failed attempts: '
-            f"bd show {issue['issue_id']}"
-        )
-    for one_seat in seats:
-        if one_seat["state"] == factory_runner.SKIPPED:
-            lines.append(
-                f"{one_seat['seat']} is skipped until you look: {factory_runner.COMMAND} looked {one_seat['seat']}"
-            )
+    for item in waiting.items:
+        lines.append(f"{item.what} Next: {item.next_step}")
     if view["calibration_due"]:
         lines.append(f"A calibration is due: {factory_runner.COMMAND} calibrate")
+    lines += waiting.warnings
     return lines
 
 
@@ -179,7 +168,7 @@ def draw(view: dict[str, object]) -> str:
         lines.append("Failures in this run: none")
 
     lines.append("")
-    waiting = waits_on_the_owner(view, seats)
+    waiting = waits_on_the_owner(view)
     if waiting:
         lines.append("Waiting on you")
         for sentence in waiting:

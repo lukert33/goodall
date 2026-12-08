@@ -52,6 +52,7 @@ from dataclasses import dataclass, field
 import factory_calibration
 import factory_log
 import factory_router
+import factory_settings
 import seat
 
 TRIAGE_LABELS_DOC = seat.REPOSITORY_ROOT / "docs" / "agents" / "triage-labels.md"
@@ -259,7 +260,7 @@ def what_the_router_did(row: Row) -> str:
             f"person gave; it would have chosen {decision.label}."
         )
     if label_was_replaced(row):
-        threshold = entry.get("confidence_needed", factory_router.CONFIDENCE_NEEDED_FOR_READY_FOR_AGENT)
+        threshold = entry.get("confidence_needed", factory_settings.CONFIDENCE_NEEDED_FOR_READY_FOR_AGENT)
         sentences.append(
             f"The agent chose {entry.get('label_the_agent_chose')}, but at {decision.confidence:.2f}, which is under "
             f"the router's threshold of {threshold} for "
