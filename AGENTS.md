@@ -361,6 +361,12 @@ facts are the provenance.
   order they must merge, oldest base first, and says which of them can
   merge in any order.
 
+  ### Worktrees
+  Before editing or committing, run `git rev-parse --show-toplevel` and `git branch --show-current`. Confirm they match the worktree for the issue you are working on (factory/<issue-id>). Never edit files in another issue's worktree. If you are in the wrong one, stop and move to the correct one before writing any code.
+
+  ### Gates before push
+  Run all four gates (tests, ruff, mypy, and the remaining gate) locally and confirm they pass before any `git push` or PR update. Never push a branch with known failures expecting CI to catch them. Fix line-length and formatting issues before committing.
+
 ## Beads sync
 
 This section takes precedence over the Beads sections below.
@@ -407,6 +413,9 @@ This section takes precedence over the Beads sections below.
   no longer changes by itself. Leave it out of ordinary commits; refresh it
   with `bd export -o .beads/issues.jsonl` only when the owner asks for a
   snapshot.
+  
+  ### 'File a bead' means file, not fix
+  When the user agrees with an idea in a consulting or Q&A session (e.g. 'Yes, add tolerance'), file a Beads issue with `bd` by default. Only change code if the user explicitly asks you to implement it. Also treat `status --json` keys and other CLI output schemas as public contracts: never rename them without asking.
 
 ## Upstream contributions
 
@@ -430,6 +439,8 @@ upstream is written in their style from the start.
 
 Pass non-interactive flags (`cp -f`, `mv -f`, `rm -f`, `ssh -o BatchMode=yes`)
 so a command never waits on a prompt.
+
+Do not use multi-line `sed` edits. Use the Edit tool, or Python for complex replacements. Never pipe a bare `cat` with no input into a command; use `--body-file` or a heredoc for `gh pr create`. For long waits, use the background or Monitor tools, not `sleep`.
 
 ## The owner's ways of working across projects
 
