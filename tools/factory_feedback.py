@@ -298,7 +298,12 @@ def tell_the_owner(
     )
 
 
-def park_instead(issue: dict[str, object], newest: str, report: factory_runner.PassReport) -> None:
+def park_instead(
+    issue: dict[str, object],
+    newest: str,
+    report: factory_runner.PassReport,
+    why: str = "its pull request got feedback again",
+) -> None:
     issue_id = str(issue.get("id"))
     seat_key = str(issue.get("assignee"))
     seat.bd_or_problem(
@@ -317,7 +322,7 @@ def park_instead(issue: dict[str, object], newest: str, report: factory_runner.P
     )
     factory_runner.add_comment(
         issue_id,
-        f"The factory parked this issue: its pull request got feedback again, and the {seat_key} seat has "
+        f"The factory parked this issue: {why}, and the {seat_key} seat has "
         f"already used its {factory_runner.ATTEMPTS_BEFORE_AN_ISSUE_IS_PARKED} attempts (the first build counts "
         "as one, each send-back as another). The feedback is on the pull request. It stays assigned to "
         f"{seat_key} and is in no queue.\n\nTo send it back once you have looked: `bd update {issue_id} "
@@ -326,15 +331,14 @@ def park_instead(issue: dict[str, object], newest: str, report: factory_runner.P
     )
     factory_runner.record(
         "issue_parked",
-        f"{issue_id} was parked for the owner: its pull request got feedback again and the {seat_key} seat "
-        "had used its attempts.",
+        f"{issue_id} was parked for the owner: {why} and the {seat_key} seat had used its attempts.",
         seat=seat_key,
         issue_id=issue_id,
-        reason="feedback again after the attempts were used",
+        reason=f"{why}, after the attempts were used",
     )
     report.changed_beads = True
     report.lines.append(
-        f"{seat_key}: {issue_id} got feedback again but has used its attempts. It is parked for the owner: "
+        f"{seat_key}: {issue_id}: {why}, but the seat has used its attempts. It is parked for the owner: "
         f"it is labeled {factory_runner.PARKED} and {factory_runner.NEEDS_HUMAN_INPUT}."
     )
 

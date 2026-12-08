@@ -56,6 +56,7 @@ from dataclasses import asdict, dataclass
 import factory_log
 import factory_review
 import factory_runner
+import factory_unmergeable
 import seat
 
 LABELS_THAT_ASK_FOR_THE_OWNER = [factory_runner.NEEDS_HUMAN_INPUT, "needs-human-factory-judgment"]
@@ -72,9 +73,10 @@ MOST_OPEN_PULL_REQUESTS_READ = 200
 @dataclass
 class WaitingItem:
     key: str  # the same while the item waits; see the module docstring
-    kind: str  # parked, skipped, asks, pull_request, stacked_on, cited_draft
+    kind: str  # parked, skipped, asks, pull_request, stacked_on, cited_draft, waits_on_seat
     what: str
     next_step: str
+    waiting_on: str = "owner"  # "owner", or the key of the seat that has to fix the pull request
 
 
 @dataclass
@@ -180,7 +182,7 @@ def open_pull_requests() -> list[dict[str, object]] | None:
             "--state",
             "open",
             "--json",
-            "number,url,title,isDraft,headRefName,baseRefName,body,comments",
+            "number,url,title,isDraft,headRefName,baseRefName,headRefOid,mergeable,statusCheckRollup,commits,body,comments",
             "--limit",
             str(MOST_OPEN_PULL_REQUESTS_READ),
         ]
@@ -213,10 +215,25 @@ def mentions(text: str, url: str) -> bool:
 def pull_request_items(pull_requests: list[dict[str, object]]) -> list[WaitingItem]:
     items: list[WaitingItem] = []
     outcomes = latest_outcomes()
+    seats = factory_unmergeable.seats_by_pull_request()
     for pull_request in pull_requests:
         url = str(pull_request.get("url"))
         number = pull_request.get("number")
         look = f"gh pr view {number} --web"
+
+        # A pull request that cannot merge waits on the seat that wrote it, whatever else is true of it.
+        problem = factory_unmergeable.problem_with(pull_request)
+        if problem and url in seats:
+            items.append(
+                WaitingItem(
+                    f"{PULL_REQUEST_KEY_START}{url} on its seat",
+                    "waits_on_seat",
+                    f"{url} waits on the {seats[url]} seat: {problem}.",
+                    "none for you: the factory sends it back to the seat",
+                    seats[url],
+                )
+            )
+            continue
 
         outcome = outcomes.get(url)
         if outcome is not None and outcome.get("outcome") in OUTCOMES_THAT_WAIT_FOR_THE_OWNER:
@@ -308,7 +325,15 @@ def saved_list_if_recent() -> WaitingList | None:
         gathered_at = str(saved["gathered_at"])
         items: list[WaitingItem] = []
         for item in saved["items"]:
-            items.append(WaitingItem(str(item["key"]), str(item["kind"]), str(item["what"]), str(item["next_step"])))
+            items.append(
+                WaitingItem(
+                    str(item["key"]),
+                    str(item["kind"]),
+                    str(item["what"]),
+                    str(item["next_step"]),
+                    str(item.get("waiting_on") or "owner"),
+                )
+            )
         warnings = [str(warning) for warning in saved["warnings"]]
         github_was_read = bool(saved["github_was_read"])
     except (OSError, json.JSONDecodeError, KeyError, TypeError, AttributeError):
@@ -331,6 +356,24 @@ def list_shown_by_watch() -> WaitingList:
 # --- Showing -------------------------------------------------------------------
 
 
+def owner_items(waiting: WaitingList) -> list[WaitingItem]:
+    """The items that wait on the owner, not on a seat."""
+    found: list[WaitingItem] = []
+    for item in waiting.items:
+        if item.waiting_on == "owner":
+            found.append(item)
+    return found
+
+
+def seat_items(waiting: WaitingList) -> list[WaitingItem]:
+    """The items that wait on a seat: a pull request that cannot merge as it stands."""
+    found: list[WaitingItem] = []
+    for item in waiting.items:
+        if item.waiting_on != "owner":
+            found.append(item)
+    return found
+
+
 def as_json(waiting: WaitingList) -> str:
     listed: list[dict[str, str]] = []
     for item in waiting.items:
@@ -340,13 +383,19 @@ def as_json(waiting: WaitingList) -> str:
 
 def as_text(waiting: WaitingList) -> str:
     lines: list[str] = []
-    if not waiting.items:
+    for_the_owner = owner_items(waiting)
+    if not for_the_owner:
         lines.append("Nothing waits on you.")
     else:
         lines.append("Waiting on you:")
-        for item in waiting.items:
+        for item in for_the_owner:
             lines.append(f"- {item.what}")
             lines.append(f"  Next: {item.next_step}")
+    for_seats = seat_items(waiting)
+    if for_seats:
+        lines.append("Waiting on a seat:")
+        for item in for_seats:
+            lines.append(f"- {item.what}")
     lines += waiting.warnings
     return "\n".join(lines)
 
@@ -385,7 +434,7 @@ def tell_the_owner_of_what_is_new() -> factory_runner.PassReport:
     waiting = gather_and_save()
     told_before = keys_told_before()
     keys_now: set[str] = set()
-    for item in waiting.items:
+    for item in owner_items(waiting):
         keys_now.add(item.key)
     if not waiting.github_was_read:
         for key in told_before:
@@ -393,7 +442,7 @@ def tell_the_owner_of_what_is_new() -> factory_runner.PassReport:
                 keys_now.add(key)
 
     new_items: list[WaitingItem] = []
-    for item in waiting.items:
+    for item in owner_items(waiting):
         if item.key not in told_before:
             new_items.append(item)
 
