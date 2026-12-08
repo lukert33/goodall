@@ -19,7 +19,8 @@ A file named `bd-fails` beside the state file makes every call fail, the way
 makes only `bd dolt push` fail, the way it does with no network. A file named
 `bd-show-fails-once` makes the next `bd show` fail with "not found" even though the issue
 exists, then removes itself: the transient failure seen on 2026-12-04 (goodall-yjt.14).
-`bd create` with an `--id` that exists fails the way the real one does.
+`bd create` with an `--id` that exists fails the way the real one does, and
+so does `bd close` on an issue whose assignee is not the actor (goodall-brl).
 """
 
 from __future__ import annotations
@@ -28,6 +29,9 @@ import json
 import os
 import sys
 from pathlib import Path
+
+# Who the real bd takes a command to come from when it is given no --actor: git's user name.
+ACTOR_WHEN_NONE_IS_GIVEN = "Test Person"
 
 
 def option_values(arguments: list[str], name: str) -> list[str]:
@@ -138,6 +142,17 @@ def main(arguments: list[str]) -> int:
     elif command == "close":
         issue = issues[arguments[1]]
         assert isinstance(issue, dict)
+        # The real bd closes an issue that has an assignee only for that assignee, or with --force
+        # (checked by hand against bd on 2026-12-08). Its actor is --actor, or else git's user name.
+        actor = first_option_value(arguments, ["--actor"]) or ACTOR_WHEN_NONE_IS_GIVEN
+        issue_assignee = issue.get("assignee")
+        if issue_assignee and issue_assignee != actor and "--force" not in arguments:
+            print(
+                f'cannot close {arguments[1]}: assignee is "{issue_assignee}", actor is "{actor}"; '
+                "reclaim or use --force to override",
+                file=sys.stderr,
+            )
+            return 1
         issue["status"] = "closed"
 
     elif command == "ready":
