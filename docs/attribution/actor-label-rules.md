@@ -85,8 +85,10 @@ synthetic and trimmed to the keys the rule looks at.
    is named for (`<session id>.jsonl`), or, for a subagent's transcript,
    the folder above `subagents/`. When no entry in the file names that
    session (a renamed file), no entry is taken for a copy. Every entry
-   type, not only prompts, is matched here, first, so a copy is never
-   counted as what its original was. Decided by
+   type, not only prompts, is matched here, so a copy is never counted as
+   what its original was. An entry of a type no rule knows, and a prompt
+   sent through the SDK, are set aside just before this rule; a copied SDK
+   prompt still counts once, because human actions skip copies. Decided by
    `goodall.attribution.human_actions` (`is_copied_from_another_session`).
 
    `{"type":"user","sessionId":"<the parent session's id>","uuid":"<the original's uuid>",...}` in `<fork session id>.jsonl`

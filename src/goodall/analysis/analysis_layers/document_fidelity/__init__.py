@@ -51,8 +51,9 @@ from goodall.analysis.analysis_layers.layer import LayerInputs, open_database
 # The version of this layer's rules (docs/analysis/analysis-layers/document_fidelity.md).
 # Version 2 added the replay check (rule d); version 3 follows each edit's
 # lines into the file's later versions (rule e); version 4 adds the
-# sufficiency report, `analyzable`, and the before-state's characteristics.
-RULES_VERSION = "4"
+# sufficiency report, `analyzable`, and the before-state's characteristics;
+# version 5 takes a relayed or wrapped prompt as an instruction (rule a).
+RULES_VERSION = "5"
 
 
 def build(inputs: LayerInputs) -> dict[str, int]:

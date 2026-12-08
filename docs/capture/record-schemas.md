@@ -306,7 +306,7 @@ I stopped it mid-edit and told it to fix the date parsing instead.
 ## Marked mistake (Markdown)
 
 A mistake a person marked: their own account of something that went wrong
-(ADR 0037). Folder: `mistakes/`. Written by `goodall mistake`. Unlike every
+(ADR 0039). Folder: `mistakes/`. Written by `goodall mistake`. Unlike every
 other record, the person may change it as they learn more, so goodall
 rewrites the file and commits each save. Git keeps every version, and the
 first commit always holds the moment it was marked and the person's first
@@ -334,7 +334,7 @@ the file's name.
 Marking a mistake asks for prose alone: every judgment starts as `unknown`
 and the origin as untraced, to be filled in at a retrospective. A marked
 mistake holds the person's prose, so, like a note, it stays on this Mac and
-out of every export until redaction exists (ADR 0037).
+out of every export until redaction exists (ADR 0039).
 
 <!-- example: mistake -->
 ````markdown

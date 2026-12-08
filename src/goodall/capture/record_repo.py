@@ -21,7 +21,7 @@ Rules this module keeps, and why:
   once written: a file that already exists is refused, never overwritten.
   The exceptions are `replace_with_deleted_work_block`, for a work block
   whose captured data a person deleted (ADR 0021), and `replace_file_text`,
-  for a marked mistake, which the person may change (ADR 0037). Git history
+  for a marked mistake, which the person may change (ADR 0039). Git history
   is never rewritten, so every earlier version stays readable
   (`file_versions`, `file_text_at_version`).
 - Only the file written is staged and committed. Anything else in the
@@ -304,7 +304,7 @@ def replace_file_text(
     """Write `text` over the record file at `relative_path`, and commit it with `message`.
 
     For a marked mistake, which the person may change or restore to an
-    earlier version (ADR 0037); the caller has checked the text. It goes to
+    earlier version (ADR 0039); the caller has checked the text. It goes to
     a temporary file that is renamed over the old, so the folder never holds
     half a record, and only this one file is staged and committed, as
     `write_record` does.

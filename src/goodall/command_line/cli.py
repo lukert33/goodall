@@ -9,7 +9,8 @@ exit code, so `main` returns a number instead of calling `sys.exit` itself.
 `goodall doctor` (goodall.setup.doctor),
 `goodall annotate` (goodall.capture.annotate_command, and goodall.surfaces.note_form for `--page`),
 `goodall start`, `goodall pause` and `goodall stop` (goodall.capture.work_block_commands),
-`goodall fixblock` (goodall.capture.fixblock), `goodall mistake` (goodall.capture.mistake_command),
+`goodall fixblock` (goodall.capture.fixblock),
+`goodall mistake` (goodall.capture.mistake_command, and goodall.surfaces.mistake_form for `mark --page`),
 `goodall sign-in` (goodall.setup.sign_in), `goodall timeline`
 (goodall.attribution.timeline_command), `goodall analyze` (goodall.analysis.analyze_command), `goodall export scout`
 (goodall.export.scout_export), `goodall teardown` (goodall.setup.teardown), and `goodall hook` (goodall.capture.hook)
@@ -62,6 +63,7 @@ from goodall.setup.sign_in import run_sign_in
 from goodall.setup.teardown import run_teardown
 from goodall.surfaces import notifications
 from goodall.surfaces.icon_state import run_icon_state
+from goodall.surfaces.mistake_form import run_mistake_form
 from goodall.surfaces.note_form import run_note_form
 from goodall.surfaces.settings_command import run_settings
 from goodall.surfaces.setup_page import run_setup_page_onboarding
@@ -578,6 +580,8 @@ def main(
             return run_note_form(terminal, runner, clock, note_request)
         return run_annotate(terminal, runner, clock, note_request)
 
+    if command_name == "mistake mark" and arguments.page:
+        return run_mistake_form(terminal, runner, clock, mistake_request(command_name, arguments))
     if command_name is not None and command_name.startswith("mistake "):
         return run_mistake(terminal, runner, clock, mistake_request(command_name, arguments))
 
@@ -617,7 +621,7 @@ def main(
 
 
 def add_mistake_commands(commands: argparse._SubParsersAction) -> None:  # type: ignore[type-arg]
-    """Add `goodall mistake` and its subcommands (goodall.capture.mistake_command, ADR 0037)."""
+    """Add `goodall mistake` and its subcommands (goodall.capture.mistake_command, ADR 0039)."""
     mistake = commands.add_parser(
         "mistake",
         help="Mark a mistake for the record, and change it later as you learn more.",
@@ -637,12 +641,22 @@ def add_mistake_commands(commands: argparse._SubParsersAction) -> None:  # type:
         epilog=(
             "examples:\n"
             '  goodall mistake mark "The agent pushed to main without asking."\n'
-            "  pbpaste | goodall mistake mark"
+            "  pbpaste | goodall mistake mark\n"
+            "  goodall mistake mark --page             (a mistake form in your browser, as Mark mistake… opens)"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     mark.add_argument("text", nargs="?", help="What went wrong, in your words. Leave it out to pipe the text in.")
     add_json_argument(mark)
+    mark.add_argument(
+        "--page",
+        action="store_true",
+        help=(
+            "Say what went wrong on a mistake form in your browser instead, as the menu bar icon's Mark mistake… "
+            "does: the mistake is marked at the moment you ran this, once the form's Save mistake is pressed "
+            "(docs/surfaces/mistake-form.md). Takes no text."
+        ),
+    )
     mark.set_defaults(command_name="mistake mark")
 
     change = mistake_commands.add_parser(
