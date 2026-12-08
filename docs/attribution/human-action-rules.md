@@ -95,9 +95,10 @@ function that applied it.
    probably when the session's working folder moves. Both files are named
    for the session, so rule 0 takes neither for a copy. Where goodall reads
    several transcripts at once (`human_actions_in_time_range` in
-   `goodall.attribution.human_activity`, the timeline, and the backfill's
-   preview timeline), an entry whose `sessionId` and `uuid` are
-   counted in more than one of them is counted once: in the transcript first
+   `goodall.attribution.human_activity`, the timeline, the backfill's
+   preview timeline, and the Scout export), an entry whose `sessionId` and
+   `uuid` are counted in more than one of them is counted once: in the
+   transcript first
    by path, compared folder by folder (`first_transcript_of_each_entry`),
    whatever order the files were given in. The choice goes entry by entry,
    so a copy that holds only part of the session gives the entries the
@@ -299,9 +300,8 @@ the subagent's. Each file's parse keeps its own record; the merged list in
   was forked from is missing.
 - **One session kept in two project folders, read one file at a time.**
   Rule 0b counts each entry once wherever several transcripts are read
-  together. `parse_human_actions` on one of the two files, and anything
-  built from one session's files alone (such as a Scout transcript, one for
-  each session file), still counts every entry that file holds.
+  together, the Scout export included. `parse_human_actions` on one of the
+  two files still counts every entry that file holds.
 
 - **Permission approvals before Claude Code 2.1.289**, which wrote no
   `permissionDecision`.
