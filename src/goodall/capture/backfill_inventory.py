@@ -9,8 +9,9 @@ application wrote them. It reads in place. It copies nothing and writes
 nothing.
 
 Who calls it: `goodall backfill --dry-run` (goodall.capture.backfill_command),
-which prints it, and any command that chooses sessions with the same flags
-(the preview report), which reads each chosen session's `transcript`. It
+which prints it, and `goodall report` (goodall.analysis.preview_report),
+which chooses sessions with the same flags and reads each listed session's
+`transcript`, walking the repository groups itself. It
 lives in `capture/`, so it imports only the standard library, and reaches
 git only through the runner (AGENTS.md, invariants 7 and 9).
 
