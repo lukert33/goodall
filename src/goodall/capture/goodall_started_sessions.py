@@ -27,7 +27,9 @@ directory, written once and never changed:
 
 `work_block_id` names the work block the session is about, or is null
 when it is about none. It is there so that deleting a work block can
-find what goodall fed a model about it.
+find what goodall fed a model about it. Deleting a work block also takes
+a session a person went on to work in during it, whatever it is about
+(goodall.capture.work_block_deletion).
 
 The copy of the session goes in `goodall-started-session-copies/` in the
 log directory, laid out inside as the log directory's own copies are

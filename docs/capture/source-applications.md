@@ -264,14 +264,21 @@ never edited, so what remains is still verbatim. Per kind:
   named in the output and in the deleted work block record. Each one is
   listed in `transcript-sync/deleted-agent-sessions.json` and never copied
   again, even when used in a later work block. A session goodall started
-  itself is never one of them, even when it ran inside the work block.
-- **Sessions goodall started about the work block** (such as a summary of
-  it; `docs/capture/claude-code-hooks.md`), found by the `work_block_id` in
-  each record in `goodall-started-sessions/`. One about no work block or
-  another one is left, whenever it ran. Each loses all its copies in
+  itself is never one of them: the next point covers it.
+- **Sessions goodall started** (such as a summary of a work block;
+  `docs/capture/claude-code-hooks.md`), for either of two reasons. One is
+  about the work block: it is found by the `work_block_id` in its record
+  in `goodall-started-sessions/`. Or you resumed it and worked in it
+  during the work block, whatever it is about: the work block's record
+  lists it among its Claude sessions, because your work there left
+  heartbeats. One that goodall only ran during the work block, about
+  another work block or about none, is left. Each loses all its copies in
   `goodall-started-session-copies/`, earlier copies kept aside included,
   and its note that it is still to be copied, and is listed as never to be
-  copied again, so a session still running cannot copy itself back. Its
+  copied again, so a session still running cannot copy itself back, and a
+  later work block you resume it in does not copy it. As with any agent
+  session, it is deleted whole, and every other work block you worked in
+  it during is named in the output and in the deleted work block record. Its
   record stays, so that a session still running is still known as
   goodall's, and copying a work block still leaves it out. In `--json` they
   are listed in `goodall_started_sessions`, and their kind is
