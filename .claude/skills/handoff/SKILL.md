@@ -61,5 +61,12 @@ stop: there is nothing to hand off.
    It keeps the note on the seat's Beads issue, frees the seat and pushes
    the Beads database. If it warns that the push failed, run `bd dolt push`
    and tell the owner.
+
+   It first asks git what is not committed, or not pushed, where you woke
+   and in the worktree of each issue your seat has in progress. If there is
+   any, it lists it and the seat stays yours. Go back to step 2 for what is
+   finished. For what you are leaving, check that your note says what it is
+   and why, then run the command again with `--loose-ends-noted`: the list
+   is kept under your note for the next holder.
 7. **Tell the owner** the handoff is done, in a line or two, and do no more
    work as this seat.
