@@ -26,6 +26,19 @@ SEEN = "2026-12-04T10:00:00Z"
 LATER = "2026-12-04T11:00:00Z"
 NO_VERDICT = "**Verdict from the analysis seat (Quill), as a reviewer: no**\n\nIt breaks the export.\n"
 YES_VERDICT = "**Verdict from the analysis seat (Quill), as a reviewer: yes**\n\nIt works.\n"
+DECISION = "Whether the export may copy window titles."
+WAITS_FOR_THE_OWNER_VERDICT = (
+    "**Verdict from the analysis seat (Quill), as a reviewer: no**\n\n"
+    "It changes what goodall copies.\n\n"
+    "Asked of the author: nothing. The change waits for the owner.\n"
+    f"Waits for the owner to decide: {DECISION}\n"
+)
+FIX_AND_WAITS_VERDICT = (
+    "**Verdict from the analysis seat (Quill), as a reviewer: no**\n\n"
+    "The second case has no test.\n\n"
+    "Asked of the author: the changes the reason names.\n"
+    f"Waits for the owner to decide: {DECISION}\n"
+)
 
 
 @pytest.fixture
@@ -292,3 +305,87 @@ def test_a_fresh_round_of_reviews_can_be_asked_for_and_given_after_a_send_back(w
     assert asked.returncode == 0, asked.stderr
     assert len(review_requests(workspace)) == 4
     assert again.returncode == 0, again.stderr
+
+
+# --- A verdict that waits for the owner ----------------------------------------------
+
+
+def test_a_no_verdict_that_asks_for_nothing_waits_for_the_owner_and_is_not_sent_back(
+    workspace: FactoryWorkspace,
+) -> None:
+    """goodall-k8h.1 was parked for a verdict that asked its seat for nothing, and the owner was not told."""
+    workspace.add_pull_request_comment(7, WAITS_FOR_THE_OWNER_VERDICT, LATER)
+
+    result = workspace.factory("tick")
+
+    assert result.returncode == 0, result.stderr
+    assert not session_started(workspace)
+    issue = workspace.issue("goodall-aaa")
+    assert issue["status"] == "in_progress"
+    assert issue["priority"] == 2
+    assert sorted(workspace.labels("goodall-aaa")) == ["needs-human-input", "ready-for-agent"]
+    assert workspace.metadata("goodall-aaa")["factory_attempts"] == "1"
+    assert workspace.metadata("goodall-aaa")["factory_feedback_seen_at"] == LATER
+    (comment,) = workspace.comment_texts("goodall-aaa")
+    assert DECISION in comment
+    assert "#issuecomment-1" in comment
+    assert "waits for the owner" in result.stdout
+
+
+def test_a_verdict_that_waits_for_the_owner_is_not_parked_when_the_attempts_are_used(
+    workspace: FactoryWorkspace,
+) -> None:
+    workspace.set_metadata("goodall-aaa", factory_attempts="2")
+    workspace.add_pull_request_comment(7, WAITS_FOR_THE_OWNER_VERDICT, LATER)
+
+    workspace.factory("tick")
+
+    assert "parked" not in workspace.labels("goodall-aaa")
+    assert "needs-human-input" in workspace.labels("goodall-aaa")
+
+
+def test_the_owner_is_told_of_a_waiting_decision_once(workspace: FactoryWorkspace) -> None:
+    workspace.add_pull_request_comment(7, WAITS_FOR_THE_OWNER_VERDICT, LATER)
+
+    workspace.factory("tick")
+    workspace.factory("tick")
+
+    assert len(workspace.comment_texts("goodall-aaa")) == 1
+
+
+def test_a_verdict_that_asks_for_a_fix_and_waits_for_the_owner_is_sent_back_and_the_owners_part_listed(
+    workspace: FactoryWorkspace,
+) -> None:
+    workspace.add_pull_request_comment(7, FIX_AND_WAITS_VERDICT, LATER)
+
+    workspace.factory("tick")
+
+    assert session_started(workspace)
+    assert workspace.issue("goodall-aaa")["status"] == "open"
+    assert "needs-human-input" in workspace.labels("goodall-aaa")
+    comments = "\n".join(workspace.comment_texts("goodall-aaa"))
+    assert "The second case has no test." in comments
+    assert f"decide: {DECISION}" in comments
+
+
+def test_a_verdict_posted_by_the_factory_round_trips_through_the_send_back(workspace: FactoryWorkspace) -> None:
+    """The lines `verdict` writes are the lines the send-back reads."""
+    verdict_file = workspace.base_directory / "verdict.json"
+    verdict = {
+        "verdict": "no",
+        "confidence": 0.9,
+        "reason": "It changes what goodall copies.",
+        "assumptions": [],
+        "asks_for_changes": False,
+        "owner_decision": DECISION,
+    }
+    verdict_file.write_text(json.dumps(verdict))
+    given = workspace.factory("verdict", "7", "--seat", "capture", "--file", str(verdict_file))
+    assert given.returncode == 0, given.stderr
+    (posted,) = workspace.pull_request_comments(7)
+    workspace.add_pull_request_comment(7, posted, LATER)
+
+    workspace.factory("tick")
+
+    assert workspace.issue("goodall-aaa")["status"] == "in_progress"
+    assert "needs-human-input" in workspace.labels("goodall-aaa")

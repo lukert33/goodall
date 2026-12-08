@@ -19,6 +19,7 @@ from factory_workspace import FACTORY_COMMAND, FactoryWorkspace
 
 sys.path.insert(0, str(FACTORY_COMMAND.parent))
 import factory_history  # noqa: E402
+import factory_owner  # noqa: E402
 
 RUN = "2026-12-07T09:00:00Z"
 
@@ -119,7 +120,7 @@ def test_the_page_with_no_log_says_so() -> None:
 
 @pytest.fixture
 def server() -> object:
-    running = factory_history.make_server(0, lambda: "<p>the page</p>")
+    running = factory_history.make_server(0, {"/": lambda query: "<p>the page</p>"}, {})
     thread = threading.Thread(target=running.serve_forever, daemon=True)
     thread.start()
     yield running
@@ -154,6 +155,11 @@ def test_the_server_refuses_a_request_from_another_origin(server: object) -> Non
     assert status == 403
 
 
+def test_the_server_refuses_a_post_that_does_not_say_where_it_came_from(server: object) -> None:
+    """Every current browser sends Origin with a post, so a post without one is not trusted."""
+    assert request(server, "POST")[0] == 403
+
+
 def test_the_server_accepts_a_request_from_its_own_origin(server: object) -> None:
     port = server.server_address[1]  # type: ignore[attr-defined]
 
@@ -162,8 +168,10 @@ def test_the_server_accepts_a_request_from_its_own_origin(server: object) -> Non
     assert status == 200
 
 
-def test_the_server_is_read_only_and_has_one_page(server: object) -> None:
-    assert request(server, "POST")[0] == 405
+def test_the_history_page_is_read_only_and_other_paths_are_not_found(server: object) -> None:
+    port = server.server_address[1]  # type: ignore[attr-defined]
+
+    assert request(server, "POST", {"Origin": f"http://127.0.0.1:{port}"})[0] == 405
     assert request(server, "GET", path="/elsewhere")[0] == 404
 
 
@@ -204,7 +212,7 @@ def test_view_prints_its_address_and_serves_the_log(tmp_path: Path) -> None:
     assert "goodall-aaa (Fix the thing)" in body
 
 
-def test_view_shows_why_the_queues_hold_what_they_hold_and_changes_nothing(tmp_path: Path) -> None:
+def test_view_shows_why_the_queues_hold_what_they_hold(tmp_path: Path) -> None:
     workspace = FactoryWorkspace(tmp_path)
     workspace.add_issue("goodall-aaa", title="Queued <work>", assignee="capture", labels=["ready-for-agent"])
     workspace.add_issue("goodall-bbb", title="A decision", assignee="capture", labels=["needs-human-input"])
@@ -219,8 +227,6 @@ def test_view_shows_why_the_queues_hold_what_they_hold_and_changes_nothing(tmp_p
         kind="mark", version=2, decision=1, mark="disagree", seat_judgment="right", label_judgment="wrong",
         right_label="ready-for-agent", marked_at="2026-12-07T10:00:00Z",
     )  # fmt: skip
-    state_before = workspace.state_file.read_text()
-
     body = served_page(workspace)
 
     assert "Queued &lt;work&gt;" in body
@@ -230,4 +236,33 @@ def test_view_shows_why_the_queues_hold_what_they_hold_and_changes_nothing(tmp_p
     assert "ready-for-human" in body
     assert "under 0.8" in body
     assert "would have let 1 through" in body
-    assert workspace.state_file.read_text() == state_before
+
+
+def test_the_page_lists_what_waits_on_the_owner_first_and_safely() -> None:
+    waiting = [
+        factory_owner.WaitingItem("parked goodall-ppp", "parked", "goodall-ppp <b>is</b> parked", "bd show goodall-ppp")
+    ]
+
+    page = factory_history.page_in_html(a_run(), {}, waiting=waiting)
+
+    assert page.index("Waiting on you") < page.index("Issues done")
+    assert "goodall-ppp &lt;b&gt;is&lt;/b&gt; parked" in page
+    assert "bd show goodall-ppp" in page
+
+
+def test_the_page_says_when_nothing_waits_on_the_owner() -> None:
+    assert "Nothing waits on you." in factory_history.page_in_html(a_run(), {}, waiting=[])
+
+
+def test_the_page_shows_a_decision_that_waits_for_the_owner() -> None:
+    waiting = event(
+        "waits_for_owner",
+        "2026-12-07T10:40:00Z",
+        seat="capture",
+        issue_id="goodall-aaa",
+        reason="Whether the export may copy window titles.",
+    )
+
+    page = factory_history.page_in_html(a_run() + [waiting], {})
+
+    assert "waits for the owner to decide: Whether the export may copy window titles." in page

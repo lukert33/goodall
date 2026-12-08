@@ -17,7 +17,7 @@ from factory_workspace import FACTORY_COMMAND, REPOSITORY_ROOT
 
 sys.path.insert(0, str(FACTORY_COMMAND.parent))
 import factory_backlog  # noqa: E402
-import factory_router  # noqa: E402
+import factory_settings  # noqa: E402
 
 LABELS = [
     factory_backlog.TriageLabel("ready-for-agent", "An agent builds it as written."),
@@ -185,7 +185,7 @@ def test_every_ready_issue_is_in_a_queue_waiting_on_the_owner_or_elsewhere_with_
     assert elsewhere[factory_backlog.NOT_ROUTED_REASON] == ["goodall-ccc"]
     assert elsewhere[factory_backlog.NOT_A_SEAT_REASON] == ["goodall-ggg"]
     assert elsewhere[factory_backlog.NO_TRIAGE_LABEL_REASON] == ["goodall-fff"]
-    assert ids_for_the_reason_starting(where.elsewhere, "needs-agent-triage: ") == ["goodall-bbb"]
+    assert ids(where.in_a_queue) == ["goodall-aaa", "goodall-bbb"]  # a seat takes its triage issues (ADR 0037)
     assert ids_for_the_reason_starting(where.elsewhere, "ready-for-human: not a current") == ["goodall-ddd"]
     assert len(where.in_a_queue) + where.count_waiting_on_the_owner() + where.count_elsewhere() == len(issues)
 
@@ -272,7 +272,7 @@ def test_the_section_escapes_titles_and_lists_each_counts_issues_by_id_and_title
 def test_the_section_shows_the_routers_threshold_from_its_constant() -> None:
     section = factory_backlog.section_in_html([], [triage("ready-for-agent", "needs-agent-triage", True)], LABELS)
 
-    assert str(factory_router.CONFIDENCE_NEEDED_FOR_READY_FOR_AGENT) in section
+    assert str(factory_settings.CONFIDENCE_NEEDED_FOR_READY_FOR_AGENT) in section
 
 
 def test_the_terminal_line_counts_ready_in_a_queue_and_waiting_on_the_owner() -> None:

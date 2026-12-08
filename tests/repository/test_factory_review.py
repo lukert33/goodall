@@ -159,15 +159,18 @@ def test_review_asks_only_once_for_one_pull_request(workspace: FactoryWorkspace)
         "GLOSSARY.md",
         "docs/adr/0035-a-new-decision.md",
         "docs/seats/capture.md",
+        "docs/strategy-briefs/anything.md",
         ".claude/hooks/seat_wake.py",
-        ".github/workflows/quality-gates.yml",
+        ".claude/settings.json",
         ".beads/hooks/commit-msg",
-        "tools/seat.py",
-        "tests/repository/test_layout.py",
+        ".github/scripts/human_maintained_commits.py",
+        "tools/factory_settings.py",
+        "tools/factory_review.py",
+        "tools/factory_calibration.py",
+        "tools/factory_log.py",
         "pyproject.toml",
         "uv.lock",
         "docs/DEPENDENCIES.md",
-        "docs/strategy-briefs/anything.md",
     ],
 )
 def test_a_pull_request_that_touches_what_waits_for_the_owner_is_not_reviewed(
@@ -185,6 +188,51 @@ def test_a_pull_request_that_touches_what_waits_for_the_owner_is_not_reviewed(
     (comment,) = workspace.pull_request_comments(7)
     assert path in comment
     assert "waits for the owner" in result.stdout
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "tests/repository/test_layout.py",
+        ".github/workflows/quality-gates.yml",
+        ".github/pull_request_template.md",
+        ".claude/skills/factory/SKILL.md",
+        ".claude/agents/partner.md",
+        ".beads/config.yaml",
+        "tools/factory.py",
+        "tools/factory_runner.py",
+        "tools/factory_router.py",
+        "tools/factory_agent.py",
+        "tools/seat.py",
+        "tools/seat_trailer.py",
+    ],
+)
+def test_a_pull_request_that_touches_what_the_owner_let_go_is_sent_to_seats_for_review(
+    workspace: FactoryWorkspace, path: str
+) -> None:
+    workspace.add_pull_request(7, files=["src/goodall/capture/hook.py", path])
+
+    result = workspace.factory("review", "7")
+
+    assert result.returncode == 0, result.stderr
+    assert len(review_issues(workspace)) == 2
+
+
+def test_the_factory_settings_live_in_one_file_the_other_modules_read() -> None:
+    tools = Path(__file__).resolve().parents[2] / "tools"
+    settings = (tools / "factory_settings.py").read_text()
+    for name in [
+        "PERMISSION_MODE",
+        "SEAT_MODEL_DEFAULT",
+        "SEAT_MODELS",
+        "JUDGING_MODEL",
+        "CONFIDENCE_NEEDED_FOR_READY_FOR_AGENT",
+        "LABELS_THE_ROUTER_MAY_APPLY",
+    ]:
+        assert f"\n{name}" in settings
+        for module in ["factory_runner.py", "factory_router.py", "factory_agent.py"]:
+            for line in (tools / module).read_text().splitlines():
+                assert not line.startswith(f"{name} =") and not line.startswith(f"{name}:")
 
 
 def test_review_refuses_a_pull_request_that_no_issue_is_linked_to(workspace: FactoryWorkspace) -> None:
@@ -326,7 +374,9 @@ def test_a_verdict_from_a_seat_that_was_not_asked_is_refused(workspace: FactoryW
 def test_a_seat_gives_one_verdict_on_a_pull_request(workspace: FactoryWorkspace) -> None:
     workspace.factory("verdict", "7", "--seat", "capture", "--file", write_verdict(workspace))
 
-    result = workspace.factory("verdict", "7", "--seat", "capture", "--file", write_verdict(workspace, verdict="no"))
+    result = workspace.factory(
+        "verdict", "7", "--seat", "capture", "--file", write_verdict(workspace, verdict="no", asks_for_changes=True)
+    )
 
     assert result.returncode == 1
     assert "already" in result.stderr
@@ -358,7 +408,7 @@ def test_no_outcome_is_recorded_until_all_three_verdicts_are_in(workspace: Facto
 
 
 def test_any_no_sends_the_pull_request_to_the_owner_with_the_reason_named(workspace: FactoryWorkspace) -> None:
-    give_all_three_verdicts(workspace, verdict="no", reason="The second case has no test.")
+    give_all_three_verdicts(workspace, verdict="no", asks_for_changes=True, reason="The second case has no test.")
 
     (outcome,) = outcomes(workspace)
     assert outcome["outcome"] == "to_owner"
@@ -432,8 +482,12 @@ def test_new_commits_after_the_verdicts_start_a_new_round_of_two_fresh_reviews(w
     workspace.add_pull_request(7, files=["src/goodall/capture/hook.py"], headRefOid="aaa111")
     workspace.factory("verdict", "7", "--seat", "capture", "--file", write_verdict(workspace))
     first, second = reviewers(workspace)
-    workspace.factory("verdict", "7", "--seat", first, "--file", write_verdict(workspace, verdict="no"))
-    workspace.factory("verdict", "7", "--seat", second, "--file", write_verdict(workspace, verdict="no"))
+    workspace.factory(
+        "verdict", "7", "--seat", first, "--file", write_verdict(workspace, verdict="no", asks_for_changes=True)
+    )
+    workspace.factory(
+        "verdict", "7", "--seat", second, "--file", write_verdict(workspace, verdict="no", asks_for_changes=True)
+    )
     workspace.add_pull_request(7, files=["src/goodall/capture/hook.py"], headRefOid="bbb222")
 
     result = workspace.factory("review", "7")
@@ -508,3 +562,75 @@ def test_a_send_back_followed_by_new_commits_starts_one_round_not_two(workspace:
     request = review_issues(workspace)[-1]
     assert request["metadata"]["factory_review_round"] == "1"  # type: ignore[index]
     assert [entry["kind"] for entry in workspace.log_entries()].count("new_round") == 0
+
+
+# --- What a no verdict asks for ----------------------------------------------------
+
+
+def test_a_no_verdict_must_say_whether_it_asks_for_changes(workspace: FactoryWorkspace) -> None:
+    result = workspace.factory("verdict", "7", "--seat", "capture", "--file", write_verdict(workspace, verdict="no"))
+
+    assert result.returncode == 1
+    assert "asks_for_changes" in result.stderr
+    assert workspace.pull_request_comments(7) == []
+
+
+def test_a_no_verdict_that_asks_for_nothing_must_name_the_owners_decision(workspace: FactoryWorkspace) -> None:
+    verdict_file = write_verdict(workspace, verdict="no", asks_for_changes=False)
+
+    result = workspace.factory("verdict", "7", "--seat", "capture", "--file", verdict_file)
+
+    assert result.returncode == 1
+    assert "owner_decision" in result.stderr
+    assert workspace.pull_request_comments(7) == []
+
+
+def test_a_verdict_that_waits_for_the_owner_says_so_on_the_pull_request_and_in_the_log(
+    workspace: FactoryWorkspace,
+) -> None:
+    verdict_file = write_verdict(
+        workspace,
+        verdict="no",
+        asks_for_changes=False,
+        owner_decision="Whether the export may copy\nwindow titles.",
+    )
+
+    result = workspace.factory("verdict", "7", "--seat", "capture", "--file", verdict_file)
+
+    assert result.returncode == 0, result.stderr
+    (comment,) = workspace.pull_request_comments(7)
+    assert "Asked of the author: nothing. The change waits for the owner." in comment
+    assert "Waits for the owner to decide: Whether the export may copy window titles." in comment
+    (entry,) = [entry for entry in workspace.log_entries() if entry["kind"] == "verdict"]
+    assert entry["asks_for_changes"] is False
+    assert entry["owner_decision"] == "Whether the export may copy window titles."
+
+
+def test_a_no_verdict_that_asks_for_changes_says_so_on_the_pull_request(workspace: FactoryWorkspace) -> None:
+    verdict_file = write_verdict(workspace, verdict="no", asks_for_changes=True)
+
+    workspace.factory("verdict", "7", "--seat", "capture", "--file", verdict_file)
+
+    (comment,) = workspace.pull_request_comments(7)
+    assert "Asked of the author: the changes the reason names." in comment
+    assert "Waits for the owner to decide" not in comment
+
+
+def test_a_decision_a_verdict_names_is_among_the_reasons_it_goes_to_the_owner(workspace: FactoryWorkspace) -> None:
+    give_all_three_verdicts(workspace, owner_decision="Whether to keep the old flag.")
+
+    (outcome,) = outcomes(workspace)
+    assert outcome["outcome"] == "to_owner"
+    second_reviewer = reviewers(workspace)[1]
+    assert outcome["reasons"] == [
+        f"The {second_reviewer} seat says the owner has to decide: Whether to keep the old flag."
+    ]
+
+
+def test_a_reviewer_is_told_how_to_say_a_no_only_waits_for_the_owner(workspace: FactoryWorkspace) -> None:
+    workspace.factory("review", "7")
+
+    description = str(review_issues(workspace)[0]["description"])
+
+    assert '"asks_for_changes": false' in description
+    assert "owner_decision" in description

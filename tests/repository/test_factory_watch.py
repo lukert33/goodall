@@ -12,6 +12,7 @@ draws once and exits, so a test needs no terminal.
 
 from __future__ import annotations
 
+import json
 import time
 from pathlib import Path
 
@@ -23,6 +24,8 @@ from factory_workspace import FactoryWorkspace
 def workspace(tmp_path: Path) -> FactoryWorkspace:
     workspace = FactoryWorkspace(tmp_path)
     workspace.install_tmux()
+    # What waits on the owner includes pull requests, so the view reads GitHub: never the real one.
+    workspace.install_gh()
     workspace.make_repository()
     return workspace
 
@@ -161,7 +164,8 @@ def test_what_waits_on_the_owner_comes_with_the_command_to_type(workspace: Facto
     assert "Waiting on you" in screen
     assert 'goodall-ppp ("A stuck issue") is parked' in screen
     assert "bd show goodall-ppp" in screen
-    assert "analysis is skipped until you look: python3 tools/factory.py looked analysis" in screen
+    assert "The analysis seat is skipped until you look" in screen
+    assert "python3 tools/factory.py looked analysis" in screen
 
 
 def test_a_due_calibration_waits_on_the_owner(workspace: FactoryWorkspace) -> None:
@@ -190,3 +194,84 @@ def test_a_redraw_that_fails_says_so_and_the_view_goes_on(workspace: FactoryWork
     assert result.returncode == 0, result.stderr
     assert result.stdout.count("Could not redraw") == 2
     assert "Trying again" in result.stdout
+
+
+URL = "https://github.com/example/goodall/pull/"
+
+
+def a_pull_request_the_seats_sent_to_the_owner(workspace: FactoryWorkspace, number: int) -> None:
+    workspace.add_pull_request(number, files=["src/goodall/capture/hook.py"])
+    workspace.add_log_entry(
+        kind="merge_outcome", pull_request=f"{URL}{number}", issue_id="goodall-rrr", outcome="to_owner",
+        reasons=["It changes what goodall copies."], decided_at="2026-12-07T10:00:00Z",
+    )  # fmt: skip
+
+
+def waiting_items(workspace: FactoryWorkspace) -> list[dict[str, str]]:
+    result = workspace.factory("waiting", "--json")
+    assert result.returncode == 0, result.stderr
+    found: list[dict[str, str]] = json.loads(result.stdout)["waiting"]
+    return found
+
+
+def owner_list_file(workspace: FactoryWorkspace) -> Path:
+    return workspace.working_directory / ".git" / "goodall-factory" / "owner-waiting.json"
+
+
+def test_watch_lists_the_same_items_as_waiting(workspace: FactoryWorkspace) -> None:
+    workspace.add_issue("goodall-ppp", title="A stuck issue", labels=["parked"])
+    workspace.add_issue("goodall-qqq", title="A question", labels=["needs-human-input"])
+    workspace.add_seat_comment(
+        "analysis", "[seat] no-handoff session=s1 at=2020-01-01T00:00:00Z how=ended\nEnded without a note."
+    )
+    a_pull_request_the_seats_sent_to_the_owner(workspace, 7)
+
+    screen = watch_once(workspace)
+    items = waiting_items(workspace)
+
+    assert len(items) == 4
+    for item in items:
+        assert item["what"] in screen
+        assert item["next_step"] in screen
+
+
+def test_watch_shows_the_list_a_pass_gathered_in_the_last_minute_without_asking_github_again(
+    workspace: FactoryWorkspace,
+) -> None:
+    a_pull_request_the_seats_sent_to_the_owner(workspace, 7)
+    workspace.factory("tick")
+    # GitHub no longer lists it, but the list gathered a moment ago still does.
+    workspace.gh_state_file.write_text(json.dumps({"pull_requests": {}, "comments": {}}))
+
+    screen = watch_once(workspace)
+
+    assert f"{URL}7 waits for you" in screen
+
+
+def test_watch_gathers_the_list_again_once_it_is_over_a_minute_old(workspace: FactoryWorkspace) -> None:
+    owner_list_file(workspace).parent.mkdir(parents=True, exist_ok=True)
+    owner_list_file(workspace).write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "gathered_at": "2020-01-01T00:00:00Z",
+                "items": [{"key": "old", "kind": "asks", "what": "An item that went away.", "next_step": "nothing"}],
+                "warnings": [],
+            }
+        )
+    )
+    a_pull_request_the_seats_sent_to_the_owner(workspace, 7)
+
+    screen = watch_once(workspace)
+
+    assert "An item that went away." not in screen
+    assert f"{URL}7 waits for you" in screen
+
+
+def test_watch_says_when_github_could_not_be_read(workspace: FactoryWorkspace) -> None:
+    (workspace.fake_bin / "gh").unlink()
+    workspace.extra_environment["PATH"] = str(workspace.fake_bin) + ":/usr/bin:/bin"
+
+    screen = watch_once(workspace)
+
+    assert "GitHub could not be read" in screen

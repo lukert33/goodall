@@ -45,19 +45,10 @@ from dataclasses import dataclass
 import factory_agent
 import factory_log
 import seat
+from factory_settings import CONFIDENCE_NEEDED_FOR_READY_FOR_AGENT, LABELS_THE_ROUTER_MAY_APPLY
 
 READY_FOR_AGENT = "ready-for-agent"
 NEEDS_AGENT_TRIAGE = "needs-agent-triage"
-
-# The labels the router may choose between, with what each one claims. It may not apply
-# `needs-human-input` (only a seat writes the question and the options that label needs),
-# `needs-human-factory-judgment` or `wontfix` (ADR 0035; docs/agents/triage-labels.md).
-LABELS_THE_ROUTER_MAY_APPLY = {
-    READY_FOR_AGENT: "fully specified: an agent could build it from the issue alone, with no decision left to a person",
-    "needs-human-hands": "a person must do it by hand, because an agent cannot do it with the right fidelity",
-    NEEDS_AGENT_TRIAGE: "you cannot tell which of the others applies, or it needs elaborating first, or it waits on a "
-    "decision that a seat should prepare",
-}
 
 # A label that says a person has already triaged the issue, or that the factory parked it. The router keeps it.
 LABELS_A_PERSON_GAVE = [
@@ -68,9 +59,6 @@ LABELS_A_PERSON_GAVE = [
     "wontfix",
     "parked",
 ]
-
-# Below this confidence the router does not put an issue in a seat's queue.
-CONFIDENCE_NEEDED_FOR_READY_FOR_AGENT = 0.8
 
 FAILURES_METADATA_KEY = "factory_route_failures"
 FAILURES_BEFORE_THE_ROUTER_STOPS_ASKING = 2
@@ -86,6 +74,7 @@ class RoutingDecision:
     label: str  # the label the router gives the issue
     label_the_agent_chose: str  # differs from `label` when the agent was not sure enough of ready-for-agent
     label_applied: bool  # False when a person's label was kept instead
+    labels_before: list[str]  # the issue's labels when the router read it
     confidence: float
     reason: str
 
@@ -216,6 +205,7 @@ def decision_from_answer(issue: dict[str, object], answer: str) -> tuple[Routing
         label=label_the_router_gives,
         label_the_agent_chose=str(label),
         label_applied=True,
+        labels_before=labels_of(issue),
         confidence=float(confidence),
         reason=reason.strip(),
     )
@@ -240,13 +230,15 @@ def apply_decision(issue: dict[str, object], decision: RoutingDecision) -> None:
 
 def log_decision(decision: RoutingDecision, model: str) -> None:
     entry: dict[str, object] = {
-        "version": factory_log.MODEL_ENTRY_VERSION,
+        "version": factory_log.TRIAGE_ENTRY_VERSION,
         "kind": "triage",
         "issue_id": decision.issue_id,
         "seat": decision.seat,
         "label": decision.label,
         "label_the_agent_chose": decision.label_the_agent_chose,
         "label_applied": decision.label_applied,
+        "labels_before": decision.labels_before,
+        "confidence_needed": CONFIDENCE_NEEDED_FOR_READY_FOR_AGENT,
         "confidence": decision.confidence,
         "reason": decision.reason,
         "model": model,

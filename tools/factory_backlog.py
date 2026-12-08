@@ -39,7 +39,7 @@ Design decisions a reader would otherwise have to reverse-engineer:
   "replaced" when the router gave a different label than the agent chose,
   which it does only for a ready-for-agent under its confidence threshold;
   it is "kept" when a person's label was left in place, whatever the router
-  would have given. The threshold shown is the router's own constant.
+  would have given. The threshold shown is the one in `tools/factory_settings.py`.
 - Decisions are numbered and marks are read by
   `factory_calibration.decisions_from`, the same function `calibrate` uses.
 - Read only. Nothing here writes Beads or the log.
@@ -57,6 +57,7 @@ from pathlib import Path
 import factory_calibration
 import factory_router
 import factory_runner
+import factory_settings
 import seat
 
 TRIAGE_LABELS_DOCUMENT = Path(__file__).resolve().parent.parent / "docs" / "agents" / "triage-labels.md"
@@ -399,7 +400,7 @@ def where_in_html(where: WhereReadyIssuesAre, ready_count: int) -> str:
 
 
 def router_in_html(entries: list[dict[str, object]]) -> str:
-    threshold = factory_router.CONFIDENCE_NEEDED_FOR_READY_FOR_AGENT
+    threshold = factory_settings.CONFIDENCE_NEEDED_FOR_READY_FOR_AGENT
     lines = [
         "<h3>What the router chose</h3>",
         f"<p>When the router's agent chooses {html.escape(factory_router.READY_FOR_AGENT)} with a confidence "
@@ -453,7 +454,8 @@ def section_in_html(
     return (
         "<section><h2>Ready issues and the queues</h2>"
         "<p>Read from Beads when this page was made. A seat's queue holds the ready issues assigned to that "
-        f"seat and labeled {html.escape(factory_runner.READY_FOR_AGENT)}, except epics and parked issues; "
+        f"seat and labeled {html.escape(factory_runner.READY_FOR_AGENT)} or "
+        f"{html.escape(factory_runner.NEEDS_AGENT_TRIAGE)}, except epics and parked issues; "
         "the factory starts a seat only on its queue. Each count opens to its issues.</p>"
         + labels_note
         + '<div class="side-by-side"><div class="wide"><h3>By seat and triage label</h3>'

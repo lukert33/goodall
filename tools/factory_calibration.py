@@ -62,7 +62,7 @@ import seat
 
 DECISIONS_IN_A_BATCH = 20
 DECISIONS_SHOWN_FROM_A_BATCH = 5
-DECISION_KINDS = ["triage", "verdict"]
+DECISION_KINDS = ["triage", "verdict", "seat_triage"]
 AGREE = "agree"
 DISAGREE = "disagree"
 MARK_VERSION = 2
@@ -87,6 +87,7 @@ class Mark:
     right_label: str = ""
     reason: str = ""
     charter_issue: str = ""
+    marked_at: str = ""
 
 
 @dataclass
@@ -105,6 +106,8 @@ class Decision:
     label_applied: bool = False  # False when a person's label was kept
     latest_mark: Mark | None = None
     earlier_marks: list[str] = field(default_factory=list)  # what earlier marks said, oldest first
+    marks: list[Mark] = field(default_factory=list)  # every mark on it, oldest first
+    entry: dict[str, object] = field(default_factory=dict)  # the decision as the log holds it
 
 
 # --- Reading the log -------------------------------------------------------------
@@ -122,6 +125,12 @@ def confidence_of(entry: dict[str, object]) -> float:
 
 def summary_of(entry: dict[str, object]) -> str:
     """One line about a decision, for the owner to judge it by."""
+    if entry.get("kind") == "seat_triage":
+        return (
+            f"{entry.get('issue_id')}: the {entry.get('seat')} seat triaged it from {entry.get('label_before')} "
+            f"to {entry.get('label_after')} (confidence {float(str(entry.get('confidence') or 0)):.2f}). "
+            f"{entry.get('reasoning')}"
+        )
     if entry.get("kind") == "triage":
         if entry.get("label_applied"):
             label = f"labeled {entry.get('label')}"
@@ -146,9 +155,10 @@ def upgrade_mark(entry: dict[str, object]) -> Mark:
     """Read a mark of either version as the current shape."""
     outcome = str(entry.get("mark"))
     if "seat_judgment" not in entry:  # version 1: only agree or disagree
+        marked_at = str(entry.get("marked_at") or "")
         if outcome == AGREE:
-            return Mark(outcome=AGREE, seat_judgment=RIGHT, label_judgment=RIGHT)
-        return Mark(outcome=outcome, seat_judgment="", label_judgment="")
+            return Mark(outcome=AGREE, seat_judgment=RIGHT, label_judgment=RIGHT, marked_at=marked_at)
+        return Mark(outcome=outcome, seat_judgment="", label_judgment="", marked_at=marked_at)
     return Mark(
         outcome=outcome,
         seat_judgment=str(entry.get("seat_judgment") or ""),
@@ -157,6 +167,7 @@ def upgrade_mark(entry: dict[str, object]) -> Mark:
         right_label=str(entry.get("right_label") or ""),
         reason=str(entry.get("reason") or ""),
         charter_issue=str(entry.get("charter_issue") or ""),
+        marked_at=str(entry.get("marked_at") or ""),
     )
 
 
@@ -188,6 +199,7 @@ def decisions_from(entries: list[dict[str, object]]) -> list[Decision]:
             confidence=confidence_of(entry),
             summary=summary_of(entry),
             mark="",
+            entry=entry,
         )
         if entry.get("kind") == "triage":
             decision.issue_id = str(entry.get("issue_id"))
@@ -195,6 +207,7 @@ def decisions_from(entries: list[dict[str, object]]) -> list[Decision]:
             decision.label = str(entry.get("label"))
             decision.label_the_agent_chose = str(entry.get("label_the_agent_chose") or entry.get("label"))
             decision.label_applied = bool(entry.get("label_applied"))
+        decision.marks = marks_on_it
         if marks_on_it:
             decision.latest_mark = marks_on_it[-1]
             decision.mark = marks_on_it[-1].outcome

@@ -155,6 +155,9 @@ def main(arguments: list[str]) -> int:
             metadata[key] = value
         for key in option_values(arguments, "--unset-metadata"):
             metadata.pop(key, None)
+        new_description = first_option_value(arguments, ["--body-file"])
+        if new_description:
+            issue["description"] = Path(new_description).read_text()
         assignee = first_option_value(arguments, ["-a", "--assignee"])
         if assignee:
             issue["assignee"] = assignee
@@ -195,9 +198,12 @@ def main(arguments: list[str]) -> int:
         metadata_key = first_option_value(arguments, ["--has-metadata-key"])
         external_reference = first_option_value(arguments, ["--external-ref"])
         label = first_option_value(arguments, ["--label"])
+        wanted_ids = first_option_value(arguments, ["--id"])
         matching = []
         for issue in issues.values():
             assert isinstance(issue, dict)
+            if wanted_ids and issue.get("id") not in wanted_ids.split(","):
+                continue
             issue_labels = issue.get("labels") or []
             assert isinstance(issue_labels, list)
             if label and label not in issue_labels:
