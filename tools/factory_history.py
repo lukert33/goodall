@@ -64,6 +64,7 @@ Design decisions a reader would otherwise have to reverse-engineer:
 
 from __future__ import annotations
 
+import calendar
 import html
 import json
 import sys
@@ -153,11 +154,26 @@ class Run:
 def seconds_between(earlier: str, later: str) -> int:
     """Seconds from one UTC time like 2026-12-07T09:00:00Z to another, never below zero."""
     try:
-        start = time.mktime(time.strptime(earlier, "%Y-%m-%dT%H:%M:%SZ"))
-        end = time.mktime(time.strptime(later, "%Y-%m-%dT%H:%M:%SZ"))
+        # timegm reads the struct as UTC. mktime would read it as local time, which is an hour off
+        # across a daylight saving change.
+        start = calendar.timegm(time.strptime(earlier, "%Y-%m-%dT%H:%M:%SZ"))
+        end = calendar.timegm(time.strptime(later, "%Y-%m-%dT%H:%M:%SZ"))
     except ValueError:
         return 0
     return max(0, int(end - start))
+
+
+def local_time_of(utc_time: str) -> str:
+    """A UTC stamp like 2026-12-07T09:00:00Z in the owner's local time: the time alone when it is today,
+    the date and time otherwise. A stamp that cannot be read is returned as it is."""
+    try:
+        seconds = calendar.timegm(time.strptime(utc_time, "%Y-%m-%dT%H:%M:%SZ"))
+    except ValueError:
+        return utc_time
+    shown = time.localtime(seconds)
+    if time.strftime("%Y-%m-%d", shown) == time.strftime("%Y-%m-%d"):
+        return time.strftime("%H:%M:%S", shown)
+    return time.strftime("%Y-%m-%d %H:%M:%S", shown)
 
 
 def duration_in_words(seconds: int) -> str:
@@ -324,8 +340,8 @@ def sentence_for(entry: dict[str, object]) -> str:
 
 def run_in_html(run: Run, details: dict[str, IssueDetails]) -> str:
     totals = run.totals
-    title = f"Run started {run.started_at}" if run.started_at else "Passes made by hand (no run)"
-    stopped = f"stopped {run.stopped_at}" if run.stopped_at else "no stop recorded"
+    title = f"Run started {local_time_of(run.started_at)}" if run.started_at else "Passes made by hand (no run)"
+    stopped = f"stopped {local_time_of(run.stopped_at)}" if run.stopped_at else "no stop recorded"
     average = ""
     if totals.session_seconds:
         average = f", each session took {', '.join(duration_in_words(s) for s in totals.session_seconds)}"
@@ -340,7 +356,7 @@ def run_in_html(run: Run, details: dict[str, IssueDetails]) -> str:
         issue_id = str(entry.get("issue_id") or "")
         rows.append(
             "<tr><td>{at}</td><td>{seat}</td><td>{what}</td><td>{issue}</td></tr>".format(
-                at=html.escape(at),
+                at=html.escape(local_time_of(at)),
                 seat=html.escape(str(entry.get("seat") or "")),
                 what=html.escape(sentence_for(entry)),
                 issue=link_to_issue(issue_id, details),
@@ -476,6 +492,7 @@ def head_in_html(reload_itself: bool) -> str:
         ".settings td:nth-child(2){white-space:nowrap}"
         ".switch{border:1px solid #ccc;padding:0 1rem;margin-bottom:1rem}"
         ".notice{padding:.5rem;border:2px solid;white-space:pre-wrap;font-family:inherit}"
+        ".age.stale{color:#b00020;font-weight:600}.connection.down{color:#b00020;font-weight:600}"
         ".notice.done{border-color:#2a7a2a}.notice.refused{border-color:#b00020}</style>" + "</head><body>"
     )
 
@@ -761,11 +778,16 @@ def failure_notice(latest: factory_refresher.Latest[PageData]) -> str:
     )
 
 
+# Data older than this is shown as stale: a quiet factory and a stuck view must look different.
+STALE_AFTER_SECONDS = 15
+
+
 # What opens the stream and applies what it sends. Three things it must not do: reset the scroll position,
 # close a section the owner opened, or replace a form the owner has begun to fill in (the update waits until
 # the form is sent or the field is put back). It also keeps the age line's clock ticking between reads.
 LIVE_SCRIPT = """<script>
 (function () {
+  var STALE_AFTER_SECONDS = __STALE_AFTER_SECONDS__;
   var live = document.getElementById("live");
   var age = document.getElementById("age");
   if (!live || !window.EventSource) { return; }
@@ -802,12 +824,31 @@ LIVE_SCRIPT = """<script>
     seconds = Math.max(0, Math.floor(seconds));
     return seconds < 120 ? seconds + " seconds" : Math.floor(seconds / 60) + " minutes";
   }
+  function pad(number) { return (number < 10 ? "0" : "") + number; }
+  function local(seconds) {
+    var date = new Date(seconds * 1000);
+    var text = pad(date.getHours()) + ":" + pad(date.getMinutes()) + ":" + pad(date.getSeconds());
+    return date.toDateString() === new Date().toDateString() ? text : date.toLocaleDateString() + " " + text;
+  }
   function tick() {
     if (age && readAt) {
-      age.innerHTML = "Read from Beads " + words(Date.now() / 1000 - readAt) + ' ago. <a href="/">Look again</a>.';
+      var seconds = Date.now() / 1000 - readAt;
+      age.className = seconds > STALE_AFTER_SECONDS ? "age stale" : "age";
+      age.innerHTML = "Read from Beads at " + local(readAt) + ", " + words(seconds)
+        + ' ago. <a href="/">Look again</a>.';
     }
   }
+  var connection = document.getElementById("connection");
+  function connected(isUp) {
+    if (!connection) { return; }
+    connection.className = isUp ? "connection" : "connection down";
+    connection.textContent = isUp
+      ? "Connected: this page updates as the factory changes."
+      : "Reconnecting to the factory\u2026 what is shown may be out of date.";
+  }
   var source = new EventSource("/events");
+  source.onopen = function () { connected(true); };
+  source.onerror = function () { connected(false); };
   source.addEventListener("page", function (message) {
     var page = JSON.parse(message.data);
     readAt = page.read_at;
@@ -818,13 +859,21 @@ LIVE_SCRIPT = """<script>
   live.addEventListener("submit", function () { source.close(); });
   setInterval(tick, 1000);
 })();
-</script>"""
+</script>""".replace("__STALE_AFTER_SECONDS__", str(STALE_AFTER_SECONDS))
 
 
 def age_in_html(read_at: float, now: float) -> str:
+    """The line that says when the data was read, in the viewer's local time, and how long ago.
+
+    The server writes it in its own local time, which is the owner's (the server runs on their Mac). The
+    page's script rewrites it every second from `data-read-at`, using the browser's clock and zone.
+    """
+    stale = " stale" if now - read_at > STALE_AFTER_SECONDS else ""
+    when = time.strftime("%H:%M:%S", time.localtime(read_at))
     return (
-        f'<p class="age" id="age" data-read-at="{read_at}">'
-        f'Read from Beads {seconds_in_words(now - read_at)} ago. <a href="/">Look again</a>.</p>'
+        f'<p class="age{stale}" id="age" data-read-at="{read_at}">'
+        f'Read from Beads at {when}, {seconds_in_words(now - read_at)} ago. <a href="/">Look again</a>.</p>'
+        '<p class="connection" id="connection">Reconnecting to the factory&hellip;</p>'
     )
 
 
