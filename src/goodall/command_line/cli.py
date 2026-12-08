@@ -12,7 +12,8 @@ exit code, so `main` returns a number instead of calling `sys.exit` itself.
 `goodall fixblock` (goodall.capture.fixblock),
 `goodall mistake` (goodall.capture.mistake_command, and goodall.surfaces.mistake_form for `mark --page`),
 `goodall sign-in` (goodall.setup.sign_in), `goodall timeline`
-(goodall.attribution.timeline_command), `goodall analyze` (goodall.analysis.analyze_command), `goodall export scout`
+(goodall.attribution.timeline_command), `goodall analyze` (goodall.analysis.analyze_command),
+`goodall report` (goodall.analysis.report_command), `goodall export scout`
 (goodall.export.scout_export), `goodall teardown` (goodall.setup.teardown), and `goodall hook` (goodall.capture.hook)
 are built. The `goodall` command itself starts in goodall.command_line.entry_point, which sends `goodall hook`
 to goodall.capture.hook without loading this module, for speed; `main` routes it there too, so both agree.
@@ -39,11 +40,12 @@ Design decisions a reader might otherwise reverse-engineer:
 """
 
 import argparse
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 from goodall import __version__
 from goodall.analysis.analyze_command import AnalyzeRequest, run_analyze
+from goodall.analysis.report_command import ReportRequest, run_report
 from goodall.attribution.timeline_command import TimelineRequest, build_timeline_after_work_block, run_timeline
 from goodall.capture import records
 from goodall.capture.annotate_command import CORRECTING_THE_RECORD, NoteRequest, run_annotate
@@ -338,6 +340,48 @@ def build_parser() -> argparse.ArgumentParser:
     analyze.add_argument("--json", action="store_true", help="Print what was built as one JSON document.")
     analyze.set_defaults(command_name="analyze")
 
+    report = commands.add_parser(
+        "report",
+        help="Show a preview report of the Claude Code history on this Mac, read in place, copying nothing.",
+        description=(
+            "Show a preview report of the Claude Code history on this Mac: coverage, sessions and days by "
+            "repository, the person's actions by kind, and oversight moments with the file and line of each. "
+            "It reads Claude Code's own folders without changing them, copies no transcript, shows no prompt "
+            "or reply, and needs no eval (docs/analysis/preview-report.md)."
+        ),
+    )
+    report.add_argument(
+        "--since", type=local_date, help="The first day to include, as YYYY-MM-DD in local time. Default: no limit."
+    )
+    report.add_argument(
+        "--until", type=local_date, help="The last day to include, as YYYY-MM-DD in local time. Default: now."
+    )
+    report.add_argument(
+        "--repo",
+        dest="repositories",
+        type=Path,
+        action="append",
+        default=[],
+        metavar="<folder>",
+        help="Only the repository at this folder, or the repositories inside it. Give it once for each.",
+    )
+    report.add_argument(
+        "--exclude",
+        dest="excluded_folders",
+        type=Path,
+        action="append",
+        default=[],
+        metavar="<folder>",
+        help="Leave out sessions that worked in this folder or inside it. Give it once for each.",
+    )
+    report.add_argument(
+        "--include-unattributed",
+        action="store_true",
+        help="Also count sessions goodall could not place in a repository.",
+    )
+    report.add_argument("--json", action="store_true", help="Print the report as one JSON document.")
+    report.set_defaults(command_name="report")
+
     hook = commands.add_parser("hook", help="Handle a Claude Code hook event (called by Claude Code, not by people).")
     # Optional to argparse so a missing event name is reported by
     # goodall.capture.hook, which exits 1 rather than argparse's 2: Claude Code reads
@@ -493,6 +537,14 @@ def run_stub(command_name: str, terminal: Terminal) -> int:
     return exit_codes.ERROR
 
 
+def local_date(text: str) -> date:
+    """A day typed as YYYY-MM-DD, for argparse; anything else is a usage error that says the shape."""
+    try:
+        return date.fromisoformat(text)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError(f"{text!r} is not a day written as YYYY-MM-DD") from error
+
+
 def main(
     argv: list[str] | None = None,
     terminal: Terminal | None = None,
@@ -600,6 +652,17 @@ def main(
 
     if command_name == "analyze":
         return run_analyze(terminal, clock, AnalyzeRequest(layer_name=arguments.layer_name, as_json=arguments.json))
+
+    if command_name == "report":
+        report_request = ReportRequest(
+            since=arguments.since,
+            until=arguments.until,
+            repositories=arguments.repositories,
+            excluded_folders=arguments.excluded_folders,
+            include_unattributed=arguments.include_unattributed,
+            as_json=arguments.json,
+        )
+        return run_report(terminal, runner, clock, report_request)
 
     if command_name == "hook":
         return run_hook_words(arguments.event_words, terminal, clock)

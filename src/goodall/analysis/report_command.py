@@ -1,0 +1,273 @@
+"""`goodall report`: a preview report of the Claude Code history on this Mac, read in place.
+
+Called by `cli.main`. The counting is goodall.analysis.preview_report; this
+module turns the flags into a range and a selection, and shows the report
+as text or, with `--json`, as one JSON document whose shape is given in
+docs/analysis/preview-report.md.
+
+It takes the same flags as `goodall backfill --dry-run` (Beads issue
+goodall-1wj.3): `--since` and `--until` (dates, in this Mac's local time,
+both days included), `--repo` and `--exclude` (folders, each repeatable),
+and `--include-unattributed`. It works without an eval set up, and writes
+nothing in Claude Code's folders.
+
+Exit codes: 0 when the report was shown, even when it found no session;
+2 for a `--since` after its `--until`; 1 when the preview timeline could not
+be built, with what to do next.
+
+Decisions a reader would otherwise reverse-engineer:
+
+- The word "preview" begins the output, so the report is never taken for
+  an eval's record.
+- The text never says how long anyone worked, gives no single share of the
+  work, and calls nothing a mistake (docs/outreach/backfill-demo.md and
+  docs/strategy-briefs/human-maintained/storytelling-context.md).
+- Each kind of oversight moment lists at most OVERSIGHT_SHOWN_PER_KIND as
+  text, and says how many more there are; `--json` lists every one.
+"""
+
+from dataclasses import dataclass
+from datetime import date, datetime, time, timedelta
+from pathlib import Path
+
+from goodall.analysis import preview_report
+from goodall.analysis.desktop_sessions import desktop_sessions_folder
+from goodall.analysis.preview_report import PreviewReport, Selection
+from goodall.capture import claude_family
+from goodall.capture.work_block_commands import Clock
+from goodall.core import exit_codes
+from goodall.core.runner import Runner
+from goodall.core.terminal import Failure, Terminal
+
+# How many oversight moments of each kind the text shows.
+OVERSIGHT_SHOWN_PER_KIND = 5
+
+# What each kind of oversight moment is called in the text.
+OVERSIGHT_NAMES = {
+    "interruption": "Interruption",
+    "tool_call_rejection": "Rejected tool call",
+    "question_answer": "Answered question",
+    "plan_approval": "Plan approval",
+    "permission_mode_change": "Permission-mode change",
+}
+
+# What each line of the steer section's prompts is called in the text.
+PROMPT_LINE_NAMES = {
+    preview_report.TYPED_BY_THE_PERSON: "Typed, in a session the person started",
+    preview_report.TYPED_IN_A_SESSION_ANOTHER_STARTED: "Marked as typed, in a session another agent or the app started",
+    preview_report.SENT_BY_ANOTHER: "Sent by another agent or a program",
+    preview_report.UNDECIDED: "Sender undecided",
+}
+
+
+@dataclass(frozen=True)
+class ReportRequest:
+    """What the person asked `goodall report` for. Folders are as typed; dates are local days, both included."""
+
+    since: date | None
+    until: date | None
+    repositories: list[Path]
+    excluded_folders: list[Path]
+    include_unattributed: bool
+    as_json: bool
+
+
+def run_report(terminal: Terminal, runner: Runner, clock: Clock, request: ReportRequest) -> int:
+    """Build the preview report, show it, and return the exit code."""
+    if request.since is not None and request.until is not None and request.since > request.until:
+        terminal.show_failure(range_backwards_failure())
+        return exit_codes.USAGE_ERROR
+    now = clock()
+    started_at = None
+    if request.since is not None:
+        started_at = start_of_local_day(request.since)
+    ended_at = now
+    if request.until is not None:
+        ended_at = start_of_local_day(request.until + timedelta(days=1)) - timedelta(seconds=1)
+    selection = Selection(
+        repositories=resolved_folders(request.repositories),
+        excluded_folders=resolved_folders(request.excluded_folders),
+        include_unattributed=request.include_unattributed,
+    )
+    report = preview_report.build_report(
+        claude_family.claude_projects_folder(), desktop_sessions_folder(), runner, selection, started_at, ended_at, now
+    )
+    if not report.built:
+        failure = preview_not_built_failure(report)
+        if request.as_json:
+            terminal.write_json({"preview": True, "failures": [failure.as_json()], "problems": report.problems})
+        else:
+            terminal.show_failure(failure)
+        return exit_codes.ERROR
+
+    since = request.since.isoformat() if request.since is not None else None
+    until = request.until.isoformat() if request.until is not None else None
+    if request.as_json:
+        terminal.write_json(preview_report.report_as_json(report, since, until))
+        return exit_codes.SUCCESS
+    show_report(terminal, report, since, until)
+    return exit_codes.SUCCESS
+
+
+def start_of_local_day(day: date) -> datetime:
+    """The first moment of a day in this Mac's local time, with its time zone."""
+    return datetime.combine(day, time()).astimezone()
+
+
+def resolved_folders(folders: list[Path]) -> list[Path]:
+    """Each folder as an absolute path with `~` expanded and links followed, as git names repositories."""
+    resolved = []
+    for folder in folders:
+        resolved.append(folder.expanduser().resolve())
+    return resolved
+
+
+def local_time(moment: datetime | None) -> str:
+    """A moment as a person reads it here: local date and time, to the minute."""
+    if moment is None:
+        return "none"
+    return moment.astimezone().strftime("%Y-%m-%d %H:%M")
+
+
+def show_report(terminal: Terminal, report: PreviewReport, since: str | None, until: str | None) -> None:
+    """Write the report's four sections as text."""
+    terminal.show_paragraph(
+        "PREVIEW: a report built from the Claude Code history on this Mac, read where Claude Code keeps it. "
+        "No transcript was copied, and nothing in Claude Code's folders was changed. "
+        "It shows counts, times, folders and where each moment is, and no prompt, reply or tool output."
+    )
+    show_coverage(terminal, report, since, until)
+    if report.sessions_found == 0:
+        terminal.show_paragraph(
+            "No Claude Code session has a record in this range for the folders chosen. Try a wider range with "
+            "--since and --until, or leave out --repo."
+        )
+        show_problems(terminal, report)
+        return
+    show_repositories(terminal, report)
+    show_steer(terminal, report)
+    show_oversight(terminal, report)
+    show_problems(terminal, report)
+
+
+def show_coverage(terminal: Terminal, report: PreviewReport, since: str | None, until: str | None) -> None:
+    terminal.show_paragraph("Coverage")
+    range_asked = f"{since or 'the first record'} to {until or 'now'}, local time"
+    range_found = "no record found"
+    if report.first_record_at is not None:
+        range_found = f"{local_time(report.first_record_at)} to {local_time(report.last_record_at)}"
+    terminal.show_facts(
+        [
+            ("Range asked", range_asked),
+            ("Range found", range_found),
+            ("Sessions found", str(report.sessions_found)),
+            ("Known to be gone", f"{report.sessions_known_to_be_gone} (the desktop app lists them; no transcript)"),
+            ("Not read", ", ".join(preview_report.SOURCES_NOT_READ.values())),
+        ]
+    )
+    terminal.show_paragraph(
+        "Claude Code removes old transcripts by its own retention setting, so the range found can start later "
+        "than the range asked."
+    )
+
+
+def show_repositories(terminal: Terminal, report: PreviewReport) -> None:
+    terminal.show_paragraph("By repository")
+    rows = []
+    for summary in report.repositories:
+        name = str(summary.repository) if summary.repository is not None else "(not in a repository goodall found)"
+        rows.append(
+            [
+                name,
+                str(summary.sessions),
+                str(summary.interactive_sessions),
+                str(summary.headless_sessions),
+                str(summary.active_days),
+                f"{summary.seconds_with_agent_activity / 3600:.1f}",
+                str(summary.sessions_known_to_be_gone),
+            ]
+        )
+    terminal.show_rows(
+        ["Repository", "Sessions", "Interactive", "Headless", "Days", "Agent-active hours", "Gone"], rows
+    )
+    terminal.show_paragraph(
+        "Agent-active hours join the times of records written no more than 15 minutes apart. They say when "
+        "agents were recording in a repository, not how long anyone spent on it."
+    )
+
+
+def show_steer(terminal: Terminal, report: PreviewReport) -> None:
+    steer = report.steer
+    terminal.show_paragraph("Steer: the person's actions in the transcripts, by provisional category")
+    category_facts = []
+    for category in sorted(steer.actions_by_category):
+        category_facts.append((category.replace("_", " "), str(steer.actions_by_category[category])))
+    if category_facts:
+        terminal.show_facts(category_facts)
+    prompt_facts = []
+    for key, name in PROMPT_LINE_NAMES.items():
+        prompt_facts.append((name, str(steer.prompts.get(key, 0))))
+    terminal.show_paragraph("Prompts, by who sent them")
+    terminal.show_facts(prompt_facts)
+    terminal.show_paragraph(
+        f"The desktop app's session file was found for {steer.sessions_with_desktop_metadata} of "
+        f"{report.sessions_found} sessions. A session with none, such as one started in a terminal, is counted "
+        "as started by the person."
+    )
+    if steer.prompts_marked_human_with_unusual_delivery:
+        terminal.show_paragraph(
+            f"Of the prompts marked as the person's, {steer.prompts_marked_human_with_unusual_delivery} carry a "
+            "field that marks an unusual delivery path (textNotTyped, sentAtMs or queueSkipSlashCommands)."
+        )
+
+
+def show_oversight(terminal: Terminal, report: PreviewReport) -> None:
+    terminal.show_paragraph("Oversight moments, each with the transcript file and line it came from")
+    if not report.oversight:
+        terminal.show_paragraph("None in this range.")
+        return
+    for kind, name in OVERSIGHT_NAMES.items():
+        moments = []
+        for moment in report.oversight:
+            if moment.kind == kind:
+                moments.append(moment)
+        if not moments:
+            continue
+        rows = []
+        for moment in moments[:OVERSIGHT_SHOWN_PER_KIND]:
+            place = str(moment.file) if moment.line is None else f"{moment.file}:{moment.line}"
+            rows.append([local_time(moment.at), place])
+        terminal.show_paragraph(f"{name}: {len(moments)}")
+        terminal.show_rows(["When", "Where"], rows)
+        hidden = len(moments) - OVERSIGHT_SHOWN_PER_KIND
+        if hidden > 0:
+            terminal.show_paragraph(f"And {hidden} more. goodall report --json lists every one.")
+
+
+def show_problems(terminal: Terminal, report: PreviewReport) -> None:
+    if not report.problems:
+        return
+    terminal.show_paragraph("Not everything could be read")
+    for problem in report.problems:
+        terminal.show_paragraph(problem)
+
+
+def range_backwards_failure() -> Failure:
+    return Failure(
+        kind="report_range_backwards",
+        what_happened="The report was not built.",
+        why="The day given with --since is after the day given with --until.",
+        what_to_do_next="Give a --since on or before the --until, or leave one of them out.",
+    )
+
+
+def preview_not_built_failure(report: PreviewReport) -> Failure:
+    why = "The preview timeline could not be built."
+    if report.problems:
+        why = report.problems[-1]
+    return Failure(
+        kind="preview_not_built",
+        what_happened="The report was not built, and nothing in Claude Code's folders was changed.",
+        why=why,
+        what_to_do_next="Check that the folder for temporary files has room, then run goodall report again.",
+    )
