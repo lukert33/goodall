@@ -16,6 +16,9 @@ Design decisions a reader would otherwise have to reverse-engineer:
   Beads.
 - One redraw reads Beads three times, in one snapshot (`factory_snapshot`, goodall-g6t.1), and the
   log once: the screen is from one moment, and a redraw does not slow the factory's own loop.
+- One line counts the ready issues, those in a queue and those waiting on
+  the owner, made by `tools/factory_backlog.py` from the snapshot's ready
+  issues as the history page's section is, so the two agree.
 - The seats and their queues come from `factory_runner.status()`, the data
   `status --json` prints, so the two never disagree.
 - A redraw that fails (Beads is busy, for example) draws a line that says so
@@ -36,6 +39,7 @@ from __future__ import annotations
 import sys
 import time
 
+import factory_backlog
 import factory_calibration
 import factory_owner
 import factory_router
@@ -78,6 +82,7 @@ def gather() -> dict[str, object]:
     return {
         "status": current,
         "unrouted": len(factory_router.unassigned_ready_issues(snapshot.ready)),
+        "ready": factory_backlog.one_line(snapshot.ready, factory_backlog.current_triage_labels()),
         "failures": failures_in_this_run(run_started_at, snapshot.log_entries),
         "waiting": factory_owner.list_shown_by_watch(snapshot),
         "calibration_due": factory_calibration.is_due(snapshot.log_entries),
@@ -159,6 +164,7 @@ def draw(view: dict[str, object]) -> str:
         for queued_issue in one_seat["queue"]:
             lines.append(f"      {queued_issue['issue_id']}  {queued_issue['issue_title']}")
     lines.append("")
+    lines.append(str(view["ready"]))
     lines.append(f"Ready and not yet routed: {view['unrouted']}")
 
     lines.append("")

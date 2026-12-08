@@ -7,13 +7,16 @@ JSON comments in Beads is slow. This module turns the entries into one
 HTML page and serves it.
 
 Who calls it. `python3 tools/factory.py view` serves the page until it is
-stopped. The functions that make the page are pure: they take the log's
-entries and a lookup of issue details and return text, so a test needs no
-server for the page's content. The same server serves the page where the
-owner marks the router's decisions, at /marks (`tools/factory_marking.py`).
-The history page also says whether the factory is on, with one button to
-start or stop it (goodall-gt7), and shows the factory's settings now and
-those each run started with (goodall-xko, `tools/factory_settings_view.py`).
+stopped. Above the runs, the page counts the ready issues and says why so
+few are in a queue; that section is made by `tools/factory_backlog.py`.
+The functions that make the page are pure: they take the log's entries, a
+lookup of issue details and the ready issues, and return text, so a test
+needs no server for the page's content. The same server serves the page
+where the owner marks the router's decisions, at /marks
+(`tools/factory_marking.py`). The history page also says whether the
+factory is on, with one button to start or stop it (goodall-gt7), and shows
+the factory's settings now and those each run started with (goodall-xko,
+`tools/factory_settings_view.py`).
 
 Design decisions a reader would otherwise have to reverse-engineer:
 
@@ -57,6 +60,7 @@ from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+import factory_backlog
 import factory_marking
 import factory_owner
 import factory_runner
@@ -419,28 +423,44 @@ def waiting_in_html(waiting: list[factory_owner.WaitingItem]) -> str:
 def page_in_html(
     entries: list[dict[str, object]],
     details: dict[str, IssueDetails],
+    ready_issues: list[dict[str, object]] | None = None,
+    triage_labels: list[factory_backlog.TriageLabel] | None = None,
     switch: str = "",
     waiting: list[factory_owner.WaitingItem] | None = None,
 ) -> str:
-    """The whole page. `switch` is the start/stop box; `waiting` is None when it could not be
-    gathered, and then its section is left out."""
+    """The whole page: what waits on the owner, the switch, the ready issues and the queues (goodall-l28),
+    then each run.
+
+    `switch` is the start/stop box. `ready_issues` and `waiting` are None when they could not be
+    gathered, and then their sections are left out.
+    """
     runs = group_into_runs(entries)
     body = "".join(run_in_html(run, details) for run in runs) or "<p>The factory has not logged any run yet.</p>"
+    waiting_section = ""
     if waiting is not None:
-        body = waiting_in_html(waiting) + body
+        waiting_section = waiting_in_html(waiting)
+    backlog = ""
+    if ready_issues is not None:
+        backlog = factory_backlog.section_in_html(ready_issues, entries, triage_labels or [])
     return (
         '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Factory history</title>'
-        "<style>body{font-family:system-ui,sans-serif;margin:2rem auto;max-width:60rem;padding:0 1rem}"
+        "<style>body{font-family:system-ui,sans-serif;margin:2rem auto;max-width:80rem;padding:0 1rem}"
         "table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #ccc;padding:.3rem;"
         "text-align:left;vertical-align:top}td:first-child{white-space:nowrap}.totals{font-weight:600}"
+        ".side-by-side{display:flex;flex-wrap:wrap;gap:2rem}.wide{flex:3 1 36rem}.narrow{flex:1 1 18rem}"
+        ".counts td,.counts th{text-align:right}.counts th:first-child{text-align:left}"
+        ".counts td.total{font-weight:600}.counts details ul{text-align:left;font-weight:400;padding-left:1rem}"
+        ".narrow ul{list-style:none;padding-left:1rem}"
         ".settings td:nth-child(2){white-space:nowrap}"
         ".switch{border:1px solid #ccc;padding:0 1rem;margin-bottom:1rem}"
         ".notice{padding:.5rem;border:2px solid;white-space:pre-wrap;font-family:inherit}"
         ".notice.done{border-color:#2a7a2a}.notice.refused{border-color:#b00020}</style></head><body>"
         "<h1>Factory history</h1>"
         + switch
+        + waiting_section
         + settings_in_html()
-        + '<p>Runs, newest first. <a href="/marks">Mark the router\'s decisions</a>.</p>'
+        + backlog
+        + '<h2>Runs, newest first</h2><p><a href="/marks">Mark the router\'s decisions</a>.</p>'
         + body
         + "</body></html>"
     )
@@ -586,8 +606,8 @@ def make_current_page(notice: tuple[str, bool] | None = None) -> str:
         return page_in_html(
             [],
             {},
-            switch + f'<p class="notice refused">The log could not be read. {html.escape(str(problem))}</p>',
-            None,
+            switch=switch + f'<p class="notice refused">The log could not be read. {html.escape(str(problem))}</p>',
+            waiting=None,
         )
     waiting: list[factory_owner.WaitingItem] | None
     try:
@@ -595,7 +615,14 @@ def make_current_page(notice: tuple[str, bool] | None = None) -> str:
     except (seat.SeatProblem, factory_runner.RunnerProblem):
         # The history is still worth showing when what waits cannot be gathered.
         waiting = None
-    return page_in_html(snapshot.log_entries, issue_details_for(snapshot.log_entries, snapshot.issues), switch, waiting)
+    return page_in_html(
+        snapshot.log_entries,
+        issue_details_for(snapshot.log_entries, snapshot.issues),
+        snapshot.ready,
+        factory_backlog.current_triage_labels(),
+        switch,
+        waiting,
+    )
 
 
 def serve(port: int) -> str:
