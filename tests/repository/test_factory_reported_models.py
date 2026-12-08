@@ -141,7 +141,7 @@ def test_a_verdict_names_the_model_of_the_seat_that_gave_it(workspace: FactoryWo
 
     assert result.returncode == 0, result.stderr
     (entry,) = [entry for entry in workspace.log_entries() if entry["kind"] == "verdict"]
-    assert entry["version"] == 2
+    assert entry["version"] == 3
     assert entry["model"] == "claude-opus-5-5"
 
 
@@ -176,3 +176,25 @@ def test_an_older_entry_is_upgraded_in_memory_with_no_model() -> None:
     assert upgraded["labels_before"] is None  # not recorded, which is not the same as none
     assert upgraded["confidence_needed"] == 0.8
     assert upgraded["issue_id"] == "goodall-aaa"
+
+
+def test_an_older_verdict_is_upgraded_in_memory_and_a_no_read_as_asking_for_changes() -> None:
+    """Before version 3 a verdict could not say it asked for nothing, so every no was sent back."""
+    program = (
+        "import json, factory_log;"
+        "print(json.dumps([factory_log.upgrade_entry({'version': version, 'kind': 'verdict', 'verdict': answer})"
+        " for version, answer in [(1, 'no'), (2, 'yes')]]))"
+    )
+    completed = subprocess.run(
+        [sys.executable, "-c", program],
+        cwd=REPOSITORY_ROOT / "tools",
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    older_no, older_yes = json.loads(completed.stdout)
+    assert older_no["version"] == 3
+    assert older_no["model"] == ""
+    assert older_no["asks_for_changes"] is True
+    assert older_no["owner_decision"] == ""
+    assert older_yes["asks_for_changes"] is False

@@ -29,6 +29,7 @@ And a seat's agent session that the factory started (ADR 0036):
 
     python3 tools/factory.py next --seat <key> --session <id>
     python3 tools/factory.py take <issue> --seat <key> --session <id>
+    python3 tools/factory.py triaged <issue> --seat <key> --file <file>
 
 `start` begins a run and `stop` ends it. `status` says what each seat is
 doing. `looked` tells the factory the owner has looked at a seat it was
@@ -51,7 +52,7 @@ Design decisions a reader would otherwise have to reverse-engineer:
 - This file only reads the command line and prints. Each part of the
   factory is a module beside it (`factory_router.py`, `factory_runner.py`,
   `factory_review.py`, `factory_calibration.py`, `factory_history.py`, `factory_log.py`,
-  `factory_agent.py`), found because Python puts a script's own folder
+  `factory_owner.py`, `factory_agent.py`), found because Python puts a script's own folder
   first on its search path.
 - The loop ends itself when a stop is asked for, and after five passes in
   a row that failed, so a broken Beads database is not retried for ever.
@@ -79,9 +80,12 @@ import factory_calibration
 import factory_feedback
 import factory_history
 import factory_log
+import factory_owner
 import factory_review
 import factory_router
 import factory_runner
+import factory_triage
+import factory_unmergeable
 import factory_watch
 import seat
 
@@ -111,6 +115,11 @@ def parse_arguments(arguments: list[str]) -> argparse.Namespace:
     watch_parser.add_argument("--redraws", type=int, default=0, help="Draw this many times and stop. 0 goes on.")
     watch_parser.add_argument("--seconds-between-redraws", type=int, default=factory_watch.SECONDS_BETWEEN_REDRAWS)
 
+    waiting_parser = subcommands.add_parser(
+        "waiting", help="List everything that waits on you, each with the next step to take."
+    )
+    waiting_parser.add_argument("--json", action="store_true", help="Print the list as JSON.")
+
     looked_parser = subcommands.add_parser("looked", help="Say you have looked at a seat the factory is skipping.")
     looked_parser.add_argument("seat")
 
@@ -130,6 +139,14 @@ def parse_arguments(arguments: list[str]) -> argparse.Namespace:
     take_parser.add_argument("issue", help="The issue's id.")
     take_parser.add_argument("--seat", default=seat_from_the_environment, help="Your seat's key.")
     take_parser.add_argument("--session", required=True, help="This agent session's id.")
+
+    triaged_parser = subcommands.add_parser(
+        "triaged", help="For a seat's agent session: say what you decided about an issue you took for triage."
+    )
+    triaged_parser.add_argument("issue", help="The issue's id.")
+    triaged_parser.add_argument("--seat", default=seat_from_the_environment, help="Your seat's key.")
+    triaged_parser.add_argument("--session", default="", help="This agent session's id.")
+    triaged_parser.add_argument("--file", required=True, type=Path, help="The JSON file your triage is in.")
 
     review_parser = subcommands.add_parser("review", help="Ask two seats to review a pull request.")
     review_parser.add_argument("pull_request", help="The pull request's number or address.")
@@ -258,11 +275,15 @@ def run_tick() -> int:
         print(routing_report_as_text(routing, dry_run=False))
 
     sent_back = factory_feedback.send_back_feedback()
-    for line in sent_back.lines:
+    sent_back_unmergeable = factory_unmergeable.send_back_unmergeable()
+    for line in sent_back.lines + sent_back_unmergeable.lines:
         print(line)
     passed = factory_runner.one_pass()
-    passed.changed_beads = passed.changed_beads or sent_back.changed_beads
+    passed.changed_beads = passed.changed_beads or sent_back.changed_beads or sent_back_unmergeable.changed_beads
     for line in passed.lines:
+        print(line)
+    # After the pass, so what it parked or skipped is told in the same minute.
+    for line in factory_owner.tell_the_owner_of_what_is_new().lines:
         print(line)
     if factory_calibration.is_due():
         print(f"A calibration is due: run `{factory_runner.COMMAND} calibrate` and mark the decisions it shows.")
@@ -351,6 +372,17 @@ def run_take(parsed: argparse.Namespace, seat_key: str) -> int:
     return 0
 
 
+def run_triaged(parsed: argparse.Namespace, seat_key: str) -> int:
+    if not seat_key:
+        print(SAY_WHICH_SEAT, file=sys.stderr)
+        return EXIT_USAGE_ERROR
+    print(factory_triage.triaged(parsed.issue, seat_key, parsed.file))
+    warning = factory_log.push_beads()
+    if warning:
+        print(warning, file=sys.stderr)
+    return 0
+
+
 def run_review(parsed: argparse.Namespace) -> int:
     pull_request = factory_review.read_pull_request(parsed.pull_request)
     issue = factory_review.issue_for(pull_request)
@@ -428,6 +460,9 @@ def main(arguments: list[str]) -> int:
             return run_status(parsed)
         elif parsed.subcommand == "watch":
             return factory_watch.watch(parsed.redraws, parsed.seconds_between_redraws)
+        elif parsed.subcommand == "waiting":
+            waiting = factory_owner.gather_and_save()
+            print(factory_owner.as_json(waiting) if parsed.json else factory_owner.as_text(waiting))
         elif parsed.subcommand == "looked":
             return run_looked(seat_key)
         elif parsed.subcommand == "ask-handoff":
@@ -436,6 +471,8 @@ def main(arguments: list[str]) -> int:
             return run_next(parsed, seat_key)
         elif parsed.subcommand == "take":
             return run_take(parsed, seat_key)
+        elif parsed.subcommand == "triaged":
+            return run_triaged(parsed, seat_key)
         elif parsed.subcommand == "review":
             return run_review(parsed)
         elif parsed.subcommand == "verdict":

@@ -1,82 +1,50 @@
-"""The settings the owner tunes the factory by, read from their constants.
+"""The factory's settings: the few values the owner decides.
 
-Why this exists. The owner tunes the factory (ADR 0035) by changing a few
-constants in `tools/`, each in a pull request the owner merges. A run's
-history is easier to read beside the settings it ran with (goodall-xko), so
-the history page shows them, and `factory_runner.start` records them in the
-run_started event.
+Why this exists. A change to the permission mode, a model, the router's
+confidence threshold or the labels the router may apply always waits for the
+owner (AGENTS.md, "Git"). The list of files that wait is by path, so these
+values live in one file of their own: a change to this file is a change of
+setting, and a change to the runner, the router or the agent module is not.
 
-Who calls it. `tools/factory_history.py` shows the settings now and those a
-past run recorded. `factory_runner.start` records them.
+Who reads it. `tools/factory_runner.py`, `tools/factory_router.py` and
+`tools/factory_agent.py`, which import these names. Tests change a setting
+by patching the name in the module that uses it.
 
 Design decisions a reader would otherwise have to reverse-engineer:
 
-- Each setting is named by its module and constant, and its value is read
-  with `getattr` each time it is asked for. Nothing is copied, so the page
-  always shows what the code will use, and a test can change a constant.
-- This module imports `factory_runner`, which imports it back inside
-  `start` only. `factory_calibration` imports `factory_runner` too, so the
-  runner cannot import this module at its top without a cycle.
-- The page is read only. Changing a setting stays an edit to its constant.
+- Nothing here is computed and nothing is imported, so reading the file is
+  reading the settings.
+- The labels are written as plain strings, not as the constants the router
+  and the runner define, so this file imports neither of them.
+- Standard library only, under whichever `python3` is found (see
+  `tools/seat.py`).
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from types import ModuleType
+# How an unattended agent session's permission prompts are answered.
+PERMISSION_MODE = "auto"
 
-import factory_calibration
-import factory_runner
+# The model each seat's agent session runs on, as a Claude Code alias so it follows the newest model of
+# that kind. A seat in SEAT_MODELS gets its own; every other seat gets the default. A session the owner
+# opens by hand is not affected: it runs on the model the owner picked.
+SEAT_MODEL_DEFAULT = "opus"
+SEAT_MODELS: dict[str, str] = {}
 
-SECONDS = "seconds"
-COUNT = "count"
-TEXT = "text"
+# The model that makes the factory's judgments (the router's, the triage's). An alias, so that it follows
+# Claude Code to the newest model of that name.
+JUDGING_MODEL = "sonnet"
 
+# Below this confidence the router does not put an issue in a seat's queue.
+CONFIDENCE_NEEDED_FOR_READY_FOR_AGENT = 0.8
 
-@dataclass
-class Setting:
-    module: ModuleType
-    constant: str
-    label: str
-    kind: str  # SECONDS, COUNT or TEXT: how the page writes the value
-
-    @property
-    def file(self) -> str:
-        return f"tools/{self.module.__name__}.py"
-
-
-# In the order the owner reads them: how sessions run, when they are stopped, the loop, then calibration.
-SETTINGS = [
-    Setting(factory_runner, "PERMISSION_MODE", "How an agent session's permission prompts are answered", TEXT),
-    Setting(
-        factory_runner, "SESSION_IS_ASKED_TO_HAND_OFF_AFTER_SECONDS", "A session is asked to hand off after", SECONDS
-    ),
-    Setting(
-        factory_runner,
-        "SESSION_IS_ASKED_ONCE_MORE_AFTER_SECONDS",
-        "It is asked once more, and told it will be stopped, after",
-        SECONDS,
-    ),
-    Setting(
-        factory_runner, "SECONDS_TO_ANSWER_THE_LAST_REQUEST", "It is stopped if it has not handed off within", SECONDS
-    ),
-    Setting(factory_runner, "SECONDS_BETWEEN_PASSES", "Time between the loop's passes", SECONDS),
-    Setting(factory_runner, "ATTEMPTS_BEFORE_AN_ISSUE_IS_PARKED", "Failed attempts before an issue is parked", COUNT),
-    Setting(factory_calibration, "DECISIONS_IN_A_BATCH", "Decisions in a calibration batch", COUNT),
-    Setting(factory_calibration, "DECISIONS_SHOWN_FROM_A_BATCH", "Decisions the owner marks from each batch", COUNT),
-]
-
-
-def setting_named(constant: str) -> Setting | None:
-    for setting in SETTINGS:
-        if setting.constant == constant:
-            return setting
-    return None
-
-
-def settings_now() -> dict[str, object]:
-    """Each setting's value as the code holds it now, keyed by its constant's name, in the order shown."""
-    values: dict[str, object] = {}
-    for setting in SETTINGS:
-        values[setting.constant] = getattr(setting.module, setting.constant)
-    return values
+# The labels the router may choose between, with what each one claims. It may not apply
+# `needs-human-input` (only a seat writes the question and the options that label needs),
+# `needs-human-factory-judgment` or `wontfix` (ADR 0035; docs/agents/triage-labels.md).
+LABELS_THE_ROUTER_MAY_APPLY = {
+    "ready-for-agent": "fully specified: an agent could build it from the issue alone, "
+    "with no decision left to a person",
+    "needs-human-hands": "a person must do it by hand, because an agent cannot do it with the right fidelity",
+    "needs-agent-triage": "you cannot tell which of the others applies, or it needs elaborating first, "
+    "or it waits on a decision that a seat should prepare",
+}

@@ -161,8 +161,9 @@ def test_a_refused_start_shows_why_and_what_to_do_next(
     workspace: FactoryWorkspace, server: object, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     (workspace.fake_bin / "tmux").unlink()
-    # Only the stand-ins are on PATH, so a tmux that happens to be installed is not found.
-    monkeypatch.setenv("PATH", str(workspace.fake_bin) + ":/usr/bin:/bin")
+    # Only the stand-ins are on PATH, so a tmux that happens to be installed (CI's Linux runner has one in
+    # /usr/bin) is not found.
+    monkeypatch.setenv("PATH", str(workspace.fake_bin))
 
     status, page = post(server, {"action": "start"})
 

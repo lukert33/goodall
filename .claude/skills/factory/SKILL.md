@@ -61,6 +61,19 @@ in progress. When the owner says they have looked:
 python3 tools/factory.py looked <seat's key>
 ```
 
+## Say what waits on the owner
+
+```bash
+python3 tools/factory.py waiting
+```
+
+lists everything that waits on the owner, each with the next step: parked
+issues, skipped seats, issues labeled needs-human-input or
+needs-human-factory-judgment, pull requests the seats' verdicts send to
+the owner, and pull requests other open work is stacked on or cites as a
+draft. `--json` gives the same list to a program. The history page shows it
+at the top, and each pass of a run notifies the owner once of each new item.
+
 ## Ask a seat to hand off
 
 ```bash
@@ -157,5 +170,10 @@ log: keep out anything private. A mark moves no issue.
 - It merges nothing. Merging a pull request waits for the owner
   (AGENTS.md, "Git").
 - It does not change the factory's rules. Those are in `tools/factory_*.py`
-  (the stops and the permission mode are named constants at the top of
-  `tools/factory_runner.py`), and a change to them waits for the owner.
+  (the stops are named constants at the top of `tools/factory_runner.py`).
+  A change to the factory's settings (`tools/factory_settings.py`: the
+  permission mode, each model, the router's confidence threshold and the
+  labels it may apply) or to the merge rule and its record
+  (`tools/factory_review.py`, `tools/factory_calibration.py`,
+  `tools/factory_log.py`) waits for the owner. Other changes to the factory
+  are reviewed by seats.

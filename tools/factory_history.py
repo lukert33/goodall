@@ -13,7 +13,7 @@ server for the page's content. The same server serves the page where the
 owner marks the router's decisions, at /marks (`tools/factory_marking.py`).
 The history page also says whether the factory is on, with one button to
 start or stop it (goodall-gt7), and shows the factory's settings now and
-those each run started with (goodall-xko, `tools/factory_settings.py`).
+those each run started with (goodall-xko, `tools/factory_settings_view.py`).
 
 Design decisions a reader would otherwise have to reverse-engineer:
 
@@ -60,8 +60,9 @@ from pathlib import Path
 
 import factory_log
 import factory_marking
+import factory_owner
 import factory_runner
-import factory_settings
+import factory_settings_view
 import seat
 
 # The most a posted form may hold. A form of marks is a few kilobytes.
@@ -85,6 +86,7 @@ EVENT_NAMES_SHOWN = (
     "issue_taken",
     "issue_settled",
     "issue_parked",
+    "waits_for_owner",
     "session_ended",
     "session_stopped",
     "seat_skipped",
@@ -195,7 +197,7 @@ def totals_for(run: Run) -> RunTotals:
 
 def setting_in_words(kind: str, value: object) -> str:
     """A setting's value as the owner reads it: a duration in hours, minutes and seconds, or as it is."""
-    if kind == factory_settings.SECONDS and isinstance(value, int):
+    if kind == factory_settings_view.SECONDS and isinstance(value, int):
         words = duration_in_words(value)
         leftover_seconds = value % 60
         if 60 <= value < 3600 and leftover_seconds:
@@ -206,9 +208,9 @@ def setting_in_words(kind: str, value: object) -> str:
 
 def settings_in_html() -> str:
     """The factory's settings as the code holds them now, each with the constant that sets it."""
-    now = factory_settings.settings_now()
+    now = factory_settings_view.settings_now()
     rows: list[str] = []
-    for setting in factory_settings.SETTINGS:
+    for setting in factory_settings_view.SETTINGS:
         value = now[setting.constant]
         label = html.escape(setting.label)
         value_in_words = html.escape(setting_in_words(setting.kind, value))
@@ -224,11 +226,11 @@ def settings_in_html() -> str:
 
 def recorded_settings_in_html(recorded: dict[str, object]) -> str:
     """The settings a run started with: first what differs from now, then every one, folded away."""
-    now = factory_settings.settings_now()
+    now = factory_settings_view.settings_now()
     changed: list[str] = []
     every_one: list[str] = []
     for constant, value in recorded.items():
-        setting = factory_settings.setting_named(constant)
+        setting = factory_settings_view.setting_named(constant)
         if setting is None:
             words = f"{constant}: {value} (no longer a setting)"
             changed.append(words)
@@ -276,6 +278,7 @@ def sentence_for(entry: dict[str, object]) -> str:
         "issue_taken": f"The {seat_key} seat took an issue (attempt {entry.get('attempt')})",
         "issue_settled": f"The {seat_key} seat's attempt {entry.get('attempt')} {entry.get('outcome')}",
         "issue_parked": f"Parked for the owner after failed attempts by the {seat_key} seat",
+        "waits_for_owner": f"A pull request by the {seat_key} seat waits for the owner to decide",
         "session_ended": f"The {seat_key} seat's session ended"
         + (" (stopped)" if entry.get("was_stopped") else "")
         + (", handoff note left" if entry.get("left_a_handoff_note") else ", no handoff note"),
@@ -395,9 +398,37 @@ def start_or_stop(fields: dict[str, str]) -> tuple[str, bool]:
     )
 
 
-def page_in_html(entries: list[dict[str, object]], details: dict[str, IssueDetails], switch: str = "") -> str:
+def waiting_in_html(waiting: list[factory_owner.WaitingItem]) -> str:
+    """What waits on the owner, at the top of the page (goodall-5t1), then what waits on a seat (goodall-3cf)."""
+    for_the_owner = [item for item in waiting if item.waiting_on == "owner"]
+    for_seats = [item for item in waiting if item.waiting_on != "owner"]
+    if not for_the_owner:
+        page = "<h2>Waiting on you</h2><p>Nothing waits on you.</p>"
+    else:
+        rows = ""
+        for item in for_the_owner:
+            rows += f"<tr><td>{html.escape(item.what)}</td><td><code>{html.escape(item.next_step)}</code></td></tr>"
+        page = "<h2>Waiting on you</h2><table><tr><th>What</th><th>Next step</th></tr>" + rows + "</table>"
+    if for_seats:
+        page += "<h2>Waiting on a seat</h2><ul>"
+        for item in for_seats:
+            page += f"<li>{html.escape(item.what)}</li>"
+        page += "</ul>"
+    return page
+
+
+def page_in_html(
+    entries: list[dict[str, object]],
+    details: dict[str, IssueDetails],
+    switch: str = "",
+    waiting: list[factory_owner.WaitingItem] | None = None,
+) -> str:
+    """The whole page. `switch` is the start/stop box; `waiting` is None when it could not be
+    gathered, and then its section is left out."""
     runs = group_into_runs(entries)
     body = "".join(run_in_html(run, details) for run in runs) or "<p>The factory has not logged any run yet.</p>"
+    if waiting is not None:
+        body = waiting_in_html(waiting) + body
     return (
         '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Factory history</title>'
         "<style>body{font-family:system-ui,sans-serif;margin:2rem auto;max-width:60rem;padding:0 1rem}"
@@ -545,14 +576,23 @@ def make_factory_server(port: int) -> ThreadingHTTPServer:
 def make_current_page(notice: tuple[str, bool] | None = None) -> str:
     """The history page as the log and the factory are now. `notice` is what a start or stop just did."""
     switch = current_switch(notice)
+    waiting: list[factory_owner.WaitingItem] | None
+    try:
+        waiting = factory_owner.gather_and_save().items
+    except (seat.SeatProblem, factory_runner.RunnerProblem):
+        # The history is still worth showing when what waits cannot be gathered.
+        waiting = None
     try:
         entries = factory_log.read_entries()
     except seat.SeatProblem as problem:
         # The switch still shows, so the owner can see what a start or stop did while Beads is failing.
         return page_in_html(
-            [], {}, switch + f'<p class="notice refused">The log could not be read. {html.escape(str(problem))}</p>'
+            [],
+            {},
+            switch + f'<p class="notice refused">The log could not be read. {html.escape(str(problem))}</p>',
+            waiting,
         )
-    return page_in_html(entries, issue_details_for(entries), switch)
+    return page_in_html(entries, issue_details_for(entries), switch, waiting)
 
 
 def serve(port: int) -> str:

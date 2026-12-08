@@ -29,7 +29,7 @@ from factory_workspace import FACTORY_COMMAND, REPOSITORY_ROOT, FactoryWorkspace
 sys.path.insert(0, str(FACTORY_COMMAND.parent))
 import factory_history  # noqa: E402
 import factory_marking  # noqa: E402
-import factory_router  # noqa: E402
+import factory_settings  # noqa: E402
 
 # --- Making the log ---------------------------------------------------------------
 
@@ -173,7 +173,7 @@ def test_a_ready_for_agent_the_router_replaced_for_low_confidence_is_said_in_wor
     page = words_on(page_for(entries))
 
     assert "The agent chose ready-for-agent" in page
-    assert f"under the router's threshold of {factory_router.CONFIDENCE_NEEDED_FOR_READY_FOR_AGENT}" in page
+    assert f"under the router's threshold of {factory_settings.CONFIDENCE_NEEDED_FOR_READY_FOR_AGENT}" in page
 
 
 def test_a_label_a_person_gave_and_the_router_kept_is_said_in_words() -> None:
@@ -231,7 +231,7 @@ def test_the_label_choices_are_the_triage_labels_in_the_triage_labels_doc() -> N
     for label in labels:
         assert f"| `{label}`" in doc
     assert "needs-human-factory-judgment" in labels
-    for label in factory_router.LABELS_THE_ROUTER_MAY_APPLY:
+    for label in factory_settings.LABELS_THE_ROUTER_MAY_APPLY:
         assert label in labels
     assert "seat:foundations" not in labels
 
@@ -580,7 +580,7 @@ def test_the_router_records_its_threshold_with_each_decision(tmp_path: Path) -> 
     workspace.factory("route")
 
     (entry,) = workspace.log_entries()
-    assert entry["confidence_needed"] == factory_router.CONFIDENCE_NEEDED_FOR_READY_FOR_AGENT
+    assert entry["confidence_needed"] == factory_settings.CONFIDENCE_NEEDED_FOR_READY_FOR_AGENT
 
 
 def test_a_save_of_one_decision_keeps_the_unsaved_choices_on_the_others(

@@ -290,11 +290,23 @@ facts are the provenance.
   then, a pull request that touches any of these always waits for the
   owner, and the owner expects this list to change:
   - `AGENTS.md`, the ADRs, the charters and the glossary;
-  - the checks and hooks themselves: `.claude/`, `.github/`, `.beads/`,
-    `tools/` and `tests/repository/`;
+  - the hooks, and what switches them on: `.claude/hooks/`,
+    `.claude/settings.json`, `.beads/hooks/`, and the pull request check
+    that protects the owner's strategy briefs
+    (`.github/scripts/human_maintained_commits.py`);
+  - the factory's settings (the permission mode, each model, the router's
+    confidence threshold and the labels it may apply), in
+    `tools/factory_settings.py`;
+  - the merge rule and the record it is judged by:
+    `tools/factory_review.py`, `tools/factory_calibration.py` and
+    `tools/factory_log.py`;
   - dependencies: `pyproject.toml`, `uv.lock` and `docs/DEPENDENCIES.md`;
   - anything upstream (see "Upstream contributions");
   - any change to what goodall copies, exports or promises about privacy.
+- **A seat keeps its open pull requests mergeable.** When one conflicts
+  with its base, the seat gives the fix to a subagent at once, ahead of new
+  work, including while the pull request waits for review: a conflict left
+  waiting blocks a whole feature.
 - **A merged branch is finished.** Once a branch's pull request is merged,
   further work starts on a new branch from `origin/main`. Claude Code hooks
   (`.claude/hooks/branch_merge_status.py`) report a merged branch when a Claude

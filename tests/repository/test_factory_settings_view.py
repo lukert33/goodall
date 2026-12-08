@@ -21,11 +21,15 @@ import factory_history  # noqa: E402
 import factory_log  # noqa: E402
 import factory_runner  # noqa: E402
 import factory_settings  # noqa: E402
+import factory_settings_view  # noqa: E402
 
 RUN = "2026-12-07T09:00:00Z"
 
 CONSTANTS_THE_OWNER_TUNES = [
     "PERMISSION_MODE",
+    "SEAT_MODEL_DEFAULT",
+    "JUDGING_MODEL",
+    "CONFIDENCE_NEEDED_FOR_READY_FOR_AGENT",
     "SESSION_IS_ASKED_TO_HAND_OFF_AFTER_SECONDS",
     "SESSION_IS_ASKED_ONCE_MORE_AFTER_SECONDS",
     "SECONDS_TO_ANSWER_THE_LAST_REQUEST",
@@ -58,7 +62,10 @@ def test_start_records_the_settings_the_run_starts_with(tmp_path: Path) -> None:
     recorded = run_started_entries[0]
     assert recorded["version"] == factory_log.RUN_STARTED_ENTRY_VERSION
     assert recorded["settings"] == {
-        "PERMISSION_MODE": factory_runner.PERMISSION_MODE,
+        "PERMISSION_MODE": factory_settings.PERMISSION_MODE,
+        "SEAT_MODEL_DEFAULT": factory_settings.SEAT_MODEL_DEFAULT,
+        "JUDGING_MODEL": factory_settings.JUDGING_MODEL,
+        "CONFIDENCE_NEEDED_FOR_READY_FOR_AGENT": factory_settings.CONFIDENCE_NEEDED_FOR_READY_FOR_AGENT,
         "SESSION_IS_ASKED_TO_HAND_OFF_AFTER_SECONDS": factory_runner.SESSION_IS_ASKED_TO_HAND_OFF_AFTER_SECONDS,
         "SESSION_IS_ASKED_ONCE_MORE_AFTER_SECONDS": factory_runner.SESSION_IS_ASKED_ONCE_MORE_AFTER_SECONDS,
         "SECONDS_TO_ANSWER_THE_LAST_REQUEST": factory_runner.SECONDS_TO_ANSWER_THE_LAST_REQUEST,
@@ -73,14 +80,14 @@ def test_start_records_the_settings_the_run_starts_with(tmp_path: Path) -> None:
 
 
 def test_the_settings_are_read_from_their_constants_when_asked() -> None:
-    assert list(factory_settings.settings_now()) == CONSTANTS_THE_OWNER_TUNES
+    assert list(factory_settings_view.settings_now()) == CONSTANTS_THE_OWNER_TUNES
 
 
 def test_a_changed_constant_shows_at_once(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(factory_runner, "SECONDS_BETWEEN_PASSES", 90)
     monkeypatch.setattr(factory_calibration, "DECISIONS_IN_A_BATCH", 30)
 
-    settings = factory_settings.settings_now()
+    settings = factory_settings_view.settings_now()
 
     assert settings["SECONDS_BETWEEN_PASSES"] == 90
     assert settings["DECISIONS_IN_A_BATCH"] == 30
@@ -110,7 +117,7 @@ def test_the_page_shows_each_setting_now_with_the_constant_that_sets_it() -> Non
         assert constant in page
     assert "tools/factory_runner.py" in page
     assert "tools/factory_calibration.py" in page
-    assert f"<td>{factory_runner.PERMISSION_MODE}</td>" in page
+    assert f"<td>{factory_settings.PERMISSION_MODE}</td>" in page
     assert "pull request" in page  # how a setting is changed
 
 
@@ -126,7 +133,7 @@ def test_the_page_shows_durations_in_words(monkeypatch: pytest.MonkeyPatch) -> N
 
 def test_a_past_run_shows_the_settings_it_ran_with_and_what_changed_since(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(factory_runner, "SECONDS_BETWEEN_PASSES", 60)
-    recorded = factory_settings.settings_now()
+    recorded = factory_settings_view.settings_now()
     recorded["SECONDS_BETWEEN_PASSES"] = 120
 
     page = factory_history.page_in_html([run_started(settings=recorded)], {})
@@ -138,7 +145,7 @@ def test_a_past_run_shows_the_settings_it_ran_with_and_what_changed_since(monkey
 
 
 def test_a_past_run_with_the_settings_of_now_says_so() -> None:
-    page = factory_history.page_in_html([run_started(settings=factory_settings.settings_now())], {})
+    page = factory_history.page_in_html([run_started(settings=factory_settings_view.settings_now())], {})
 
     assert "This run started with the settings shown above." in page
 
