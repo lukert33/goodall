@@ -50,7 +50,7 @@ Design decisions a reader would otherwise have to reverse-engineer:
 - This file only reads the command line and prints. Each part of the
   factory is a module beside it (`factory_router.py`, `factory_runner.py`,
   `factory_review.py`, `factory_calibration.py`, `factory_history.py`, `factory_log.py`,
-  `factory_agent.py`), found because Python puts a script's own folder
+  `factory_owner.py`, `factory_agent.py`), found because Python puts a script's own folder
   first on its search path.
 - The loop ends itself when a stop is asked for, and after five passes in
   a row that failed, so a broken Beads database is not retried for ever.
@@ -77,6 +77,7 @@ from pathlib import Path
 import factory_calibration
 import factory_feedback
 import factory_history
+import factory_owner
 import factory_review
 import factory_router
 import factory_runner
@@ -109,6 +110,11 @@ def parse_arguments(arguments: list[str]) -> argparse.Namespace:
     )
     watch_parser.add_argument("--redraws", type=int, default=0, help="Draw this many times and stop. 0 goes on.")
     watch_parser.add_argument("--seconds-between-redraws", type=int, default=factory_watch.SECONDS_BETWEEN_REDRAWS)
+
+    waiting_parser = subcommands.add_parser(
+        "waiting", help="List everything that waits on you, each with the next step to take."
+    )
+    waiting_parser.add_argument("--json", action="store_true", help="Print the list as JSON.")
 
     looked_parser = subcommands.add_parser("looked", help="Say you have looked at a seat the factory is skipping.")
     looked_parser.add_argument("seat")
@@ -282,6 +288,9 @@ def run_tick() -> int:
     passed = factory_runner.one_pass()
     passed.changed_beads = passed.changed_beads or sent_back.changed_beads
     for line in passed.lines:
+        print(line)
+    # After the pass, so what it parked or skipped is told in the same minute.
+    for line in factory_owner.tell_the_owner_of_what_is_new().lines:
         print(line)
     if factory_calibration.is_due():
         print(f"A calibration is due: run `{factory_runner.COMMAND} calibrate` and mark the decisions it shows.")
@@ -458,6 +467,9 @@ def main(arguments: list[str]) -> int:
             return run_status(parsed)
         elif parsed.subcommand == "watch":
             return factory_watch.watch(parsed.redraws, parsed.seconds_between_redraws)
+        elif parsed.subcommand == "waiting":
+            waiting = factory_owner.gather_and_save()
+            print(factory_owner.as_json(waiting) if parsed.json else factory_owner.as_text(waiting))
         elif parsed.subcommand == "looked":
             return run_looked(seat_key)
         elif parsed.subcommand == "ask-handoff":

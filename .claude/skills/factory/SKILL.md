@@ -61,6 +61,19 @@ in progress. When the owner says they have looked:
 python3 tools/factory.py looked <seat's key>
 ```
 
+## Say what waits on the owner
+
+```bash
+python3 tools/factory.py waiting
+```
+
+lists everything that waits on the owner, each with the next step: parked
+issues, skipped seats, issues labeled needs-human-input or
+needs-human-factory-judgment, pull requests the seats' verdicts send to
+the owner, and pull requests other open work is stacked on or cites as a
+draft. `--json` gives the same list to a program. The history page shows it
+at the top, and each pass of a run notifies the owner once of each new item.
+
 ## Ask a seat to hand off
 
 ```bash
