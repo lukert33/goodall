@@ -819,3 +819,34 @@ def test_a_partial_copy_of_a_session_gives_only_the_entries_the_first_file_lacks
         assert transcript.metadata["goodall_ai_entries"] == 3
         assert transcript.metadata["goodall_human_entries"] == 3
     assert {first: first.read_bytes(), second: second.read_bytes()} == raw_before
+
+
+@needs_scout
+def test_the_folder_scouts_importer_reads_is_never_beside_the_export(
+    pretend_eval: PretendEval, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A copy of a transcript with lines left out holds transcript text.
+    # Written in the folder the person chose for the export (the database is
+    # built in a folder beside it, then renamed), it would be left there by a
+    # process killed before it could delete it, ready to be shared with it.
+    from goodall.export import scout_database
+
+    write_session_in_two_project_folders(
+        pretend_eval.log_directory, working_session_entries()[:3], working_session_entries()
+    )
+    folders_read: list[Path] = []
+    scouts_importer = scout_database.claude_code  # type: ignore[attr-defined]
+
+    def recording_importer(path: str) -> Any:
+        folders_read.append(Path(path))
+        return scouts_importer(path=path)
+
+    monkeypatch.setattr(scout_database, "claude_code", recording_importer)
+
+    run = run_goodall(["export", "scout", "--json"])
+
+    assert run.exit_code == exit_codes.SUCCESS, run.standard_error
+    assert len(folders_read) == 1
+    folder_holding_the_export = pretend_eval.default_database.parent.resolve()
+    assert not folders_read[0].resolve().is_relative_to(folder_holding_the_export)
+    assert not folders_read[0].exists()
