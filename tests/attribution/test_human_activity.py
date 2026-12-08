@@ -4,11 +4,12 @@ The tests drive `human_actions_in_time_range`, the one place to ask what the
 person did, with the same synthetic fixtures the per-source parsers use.
 """
 
+import json
 from datetime import UTC, datetime
 from pathlib import Path
 
 from goodall.attribution.activitywatch import parse_activitywatch_export
-from goodall.attribution.human_actions import Interruption, parse_human_actions
+from goodall.attribution.human_actions import Interruption, TypedPrompt, parse_human_actions
 from goodall.attribution.human_activity import (
     INTERRUPTION_MERGE_WINDOW_SECONDS,
     PROVISIONAL_CATEGORIES,
@@ -93,6 +94,48 @@ def test_one_interruption_seen_by_a_main_agent_and_its_subagent_counts_once() ->
     assert third_call.interrupted_tool_call_id == "toolu_example_53"
     assert summarize_human_actions(actions).actions_by_kind["interruption"] == 3
     assert INTERRUPTION_MERGE_WINDOW_SECONDS == 2.0
+
+
+def write_transcript_lines(transcript: Path, lines: list[dict[str, object]]) -> Path:
+    """Write made-up entries as one transcript, making its folders; return its path."""
+    transcript.parent.mkdir(parents=True, exist_ok=True)
+    transcript.write_text("".join(json.dumps(line) + "\n" for line in lines))
+    return transcript
+
+
+def made_up_prompt(entry_id: str, session_id: str, minute: int) -> dict[str, object]:
+    """A made-up prompt the person typed, in the shape Claude Code writes."""
+    return {
+        "type": "user",
+        "uuid": entry_id,
+        "sessionId": session_id,
+        "timestamp": f"2026-03-11T09:{minute:02d}:00.000Z",
+        "origin": {"kind": "human"},
+        "message": {"role": "user", "content": f"Example prompt {entry_id}."},
+    }
+
+
+def test_a_session_kept_in_two_project_folders_counts_each_action_once_from_the_first_by_path(
+    tmp_path: Path,
+) -> None:
+    # Claude Code sometimes keeps one session's transcript under two project
+    # folders, both named for the session, so each file's own parse finds
+    # every prompt. Read together, each entry is counted once.
+    lines = [made_up_prompt("u-1", "session-a", 1), made_up_prompt("u-2", "session-a", 2)]
+    first_by_path = write_transcript_lines(tmp_path / "-work-a" / "session-a.jsonl", lines)
+    second_by_path = write_transcript_lines(tmp_path / "-work-b" / "session-a.jsonl", lines)
+    assert len(parse_human_actions(second_by_path).actions) == 2
+
+    for given_order in ([first_by_path, second_by_path], [second_by_path, first_by_path]):
+        actions = human_actions_in_time_range(
+            at("2026-03-11T00:00:00"), at("2026-03-12T00:00:00"), transcript_paths=given_order
+        )
+
+        found = []
+        for action in actions:
+            assert isinstance(action, TypedPrompt)
+            found.append((action.entry_id, action.transcript_path))
+        assert found == [("u-1", first_by_path), ("u-2", first_by_path)]
 
 
 def test_every_kind_any_source_produces_has_a_provisional_category() -> None:

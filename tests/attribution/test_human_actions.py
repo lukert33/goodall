@@ -96,7 +96,7 @@ def test_every_action_says_its_source_the_rule_that_found_it_and_its_file() -> N
         assert action.transcript_path == transcript_path
         # A transcript entry is a moment, not a stretch of time.
         assert action.duration_seconds is None
-    assert result.rules_version == RULES_VERSION == "5"
+    assert result.rules_version == RULES_VERSION == "6"
 
 
 def test_interruptions_say_what_was_interrupted() -> None:
@@ -783,6 +783,27 @@ def test_an_entry_copied_from_the_session_a_session_was_forked_from_is_counted_o
 
     assert found == [("parent-session", "u-1"), ("fork-session", "u-2")]
     assert parse_human_actions(fork).unfamiliar_entries == []
+
+
+def test_a_parse_names_the_session_and_uuid_of_each_entry_it_counts_and_none_it_takes_for_a_copy(
+    tmp_path: Path,
+) -> None:
+    # Readers of several transcripts use these to count an entry kept in two
+    # files once. Every entry the file counts is named, with or without an
+    # action, and a copy from another session is not.
+    fork = write_lines(
+        tmp_path / "project" / "fork-session.jsonl",
+        [
+            prompt_entry("u-1", "parent-session", 1),
+            prompt_entry("u-2", "fork-session", 2),
+            {"type": "assistant", "uuid": "a-3", "sessionId": "fork-session", "message": {"content": []}},
+            {"type": "user", "sessionId": "fork-session", "message": {"content": "An entry with no uuid."}},
+        ],
+    )
+
+    result = parse_human_actions(fork)
+
+    assert result.counted_entries_by_line == {2: ("fork-session", "u-2"), 3: ("fork-session", "a-3")}
 
 
 def test_a_subagents_transcript_belongs_to_the_session_in_the_folder_above_it(tmp_path: Path) -> None:
