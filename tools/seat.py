@@ -678,7 +678,12 @@ def session_start(session: str, seat_key: str, worktree: Path) -> str:
     return (
         "Every agent session that works on goodall holds one seat (ADR 0032). This one holds none yet.\n\n"
         + "\n".join(roster_lines(seats))
-        + "\n\nWhen the person's first prompt arrives, take the seat whose charter covers it: run "
+        + "\n\nTake a seat only when you are about to change the repository: edit a file, commit, or take an "
+        "issue. Running `factory.py` or `seat.py` for the owner, or answering a question, takes no seat, and "
+        "neither does a `/factory` command: the owner uses sessions as an interface to those commands, and a "
+        "session that takes a seat for them can keep it while idle and block the factory's own session. If "
+        "this session already holds a seat only because of such a command, hand it off.\n\n"
+        "When you are about to change the repository, take the seat whose charter covers it: run "
         f"`{COMMAND} wake <key> --session {session}`, say in the first line of your reply which seat you took, "
         "and work from what the command prints. If the person names a seat, take that one. If no charter "
         "covers the request, take foundations and say that a charter may need amending. If the seat is held, "
