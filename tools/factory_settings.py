@@ -29,7 +29,7 @@ PERMISSION_MODE = "auto"
 # that kind. A seat in SEAT_MODELS gets its own; every other seat gets the default. A session the owner
 # opens by hand is not affected: it runs on the model the owner picked.
 SEAT_MODEL_DEFAULT = "opus"
-SEAT_MODELS: dict[str, str] = {}
+SEAT_MODELS: dict[str, str] = {"capture": "fable"}
 
 # The model that makes the factory's judgments (the router's, the triage's). An alias, so that it follows
 # Claude Code to the newest model of that name.
