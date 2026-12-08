@@ -269,10 +269,14 @@ never edited, so what remains is still verbatim. Per kind:
   names this work block, so the next `goodall start` continues nothing.
 - **What is derived from every transcript**, each deleted whole and listed
   with the command that builds it again from the raw records left: the
-  Scout export in `exports/scout` (`goodall export scout`), and the timeline
+  Scout export in `exports/scout` (`goodall export scout`), the timeline
   in `timeline/` (`goodall timeline`; the next `goodall stop` builds it
-  too). In `--json`, each entry of `kinds` carries that command as
-  `rebuild_command`, which is null for a kind that cannot be built again.
+  too), and each factual analysis layer's database in `analyses/<layer>/`
+  (`goodall analyze <layer>`, named for each layer found;
+  `docs/analysis/analysis-layers.md`). In `--json`, each entry of `kinds`
+  carries that command as `rebuild_command`, which is null for a kind that
+  cannot be built again; for the `analysis_layers` kind it is
+  `goodall analyze <name>`.
 - **The record repo.** The work block's record is replaced by a deleted work
   block (`docs/capture/record-schemas.md`) and its fixes are removed, in one commit.
   Git history is left alone. A later work block that names this one in
@@ -299,6 +303,12 @@ Left in place, and said so in the output with a next step:
 - **ActivityWatch's copies**, each of which covers the stretch between two
   copies whatever work blocks fell in it, so goodall cannot tell which part
   is this work block's.
+- **Runs of a judgmental analysis layer**, the folders inside
+  `analyses/<layer>/`. Each run is kept because it cannot be built again
+  (ADR 0026); deleting the runs about a deleted work block is a later
+  change (`goodall-z5a`, "Deleting a work block leaves behind a
+  model-written summary about it"). A person who wants them gone now deletes them by
+  hand.
 - **Notes** that name the work block (and journal entries and
   interventions written before notes replaced them): they are the person's
   own writing. A note is never edited: to correct the record, add a new
