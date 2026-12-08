@@ -24,7 +24,7 @@ import pytest
 
 from claude_code_history import SyntheticHistory, write_synthetic_history
 from goodall.capture import backfill_inventory
-from goodall.capture.backfill_inventory import Selection, find_history
+from goodall.capture.backfill_inventory import Inventory, Selection, find_history
 from goodall.command_line import cli
 from goodall.core import exit_codes
 from goodall.core.fake_runner import FakeRunner
@@ -571,6 +571,30 @@ def test_find_history_names_each_listed_sessions_transcript(history: SyntheticHi
     )
 
     transcripts = []
-    for session in inventory.chosen_sessions(include_unattributed=False):
-        transcripts.append(session.transcript)
+    for listed_history in inventory.listed_histories(include_unattributed=False):
+        for session in listed_history.sessions:
+            transcripts.append(session.transcript)
     assert transcripts == [history.sessions["second_repository"].transcript]
+
+
+def test_listed_histories_add_the_unattributed_group_last_and_only_when_asked_for(
+    history: SyntheticHistory,
+) -> None:
+    inventory = find_history(
+        Selection(),
+        FakeRunner(),
+        history.projects_folder,
+        backfill_inventory.desktop_sessions_folder(),
+    )
+
+    without_unattributed = inventory.listed_histories(include_unattributed=False)
+    with_unattributed = inventory.listed_histories(include_unattributed=True)
+
+    assert without_unattributed == inventory.repositories
+    assert with_unattributed == [*inventory.repositories, inventory.unattributed]
+
+
+def test_listed_histories_leave_out_an_empty_unattributed_group_even_when_asked_for() -> None:
+    inventory = Inventory()
+
+    assert inventory.listed_histories(include_unattributed=True) == []

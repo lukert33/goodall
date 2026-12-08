@@ -61,7 +61,7 @@ from goodall.attribution import timeline, timeline_preview
 from goodall.attribution.human_activity import INTERRUPTION_MERGE_WINDOW_SECONDS, category_of
 from goodall.attribution.timeline_entries import TimelineEntry
 from goodall.capture import backfill_inventory
-from goodall.capture.backfill_inventory import Inventory, RepositoryHistory, Selection
+from goodall.capture.backfill_inventory import RepositoryHistory, Selection
 from goodall.core.runner import Runner
 
 # The version of the rules in this module and in docs/analysis/preview-report.md.
@@ -212,7 +212,7 @@ def build_report(
     if not include_unattributed:
         report.unattributed_sessions_left_out = len(inventory.unattributed.sessions)
 
-    histories = listed_histories(inventory, include_unattributed)
+    histories = inventory.listed_histories(include_unattributed)
     repository_of_session: dict[SessionKey, Path | None] = {}
     chosen_files = []
     for history in histories:
@@ -279,18 +279,6 @@ def build_report(
     if interruptions:
         report.steer.actions_by_category[category_of("interruption")] = interruptions
     return report
-
-
-def listed_histories(inventory: Inventory, include_unattributed: bool) -> list[RepositoryHistory]:
-    """The repositories with something to list, then the unattributed group when it was asked for and holds anything.
-
-    The same groups `goodall backfill --dry-run` lists for the same flags.
-    """
-    histories = list(inventory.repositories)
-    unattributed = inventory.unattributed
-    if include_unattributed and (unattributed.sessions or unattributed.gone_sessions):
-        histories.append(unattributed)
-    return histories
 
 
 def key_of_transcript(projects_folder: Path, transcript: Path) -> SessionKey:
