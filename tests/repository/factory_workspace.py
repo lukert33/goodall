@@ -40,6 +40,10 @@ class FactoryWorkspace:
         self.fake_bin.mkdir()
         self.install_stand_in("bd", "fake_bd.py")
         self.install_stand_in("claude", "fake_claude.py")
+        # Always: a pass looks at GitHub and may notify the owner, and a test reaches neither for real.
+        self.install_stand_in("gh", "fake_gh.py")
+        self.install_stand_in("osascript", "fake_osascript.py")
+        self.notifications_file = base_directory / "osascript-calls.jsonl"
         self.state_file = base_directory / "bd-state.json"
         self.state_file.write_text(json.dumps({"issues": {}, "comments": {}}))
         self.answers_file = base_directory / "claude-answers.json"
@@ -65,6 +69,7 @@ class FactoryWorkspace:
         environment["FAKE_CLAUDE_CALLS"] = str(self.calls_file)
         environment["FAKE_TMUX_STATE"] = str(self.tmux_state_file)
         environment["FAKE_GH_STATE"] = str(self.gh_state_file)
+        environment["FAKE_OSASCRIPT_CALLS"] = str(self.notifications_file)
         # A test must behave the same whether or not it is run from inside a seat's own agent session.
         environment.pop("GOODALL_SEAT", None)
         environment.update(self.extra_environment)
@@ -296,6 +301,15 @@ class FactoryWorkspace:
         state = json.loads(self.gh_state_file.read_text())
         state["pull_requests"][str(number)] = pull_request
         self.gh_state_file.write_text(json.dumps(state))
+
+    def notifications(self) -> list[list[str]]:
+        """The arguments of each call to `osascript`, oldest first."""
+        if not self.notifications_file.exists():
+            return []
+        calls: list[list[str]] = []
+        for line in self.notifications_file.read_text().splitlines():
+            calls.append(json.loads(line))
+        return calls
 
     def add_pull_request_comment(self, number: int, body: str, created_at: str, login: str = "owner") -> None:
         """Add a comment to a pull request as `gh pr view --json comments` shows it.

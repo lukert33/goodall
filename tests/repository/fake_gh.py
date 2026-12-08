@@ -9,6 +9,7 @@ environment variable, and answers only the commands the review uses:
 
     gh pr view <number or address> --json <fields>
     gh pr comment <number> --body-file <file>
+    gh pr list --state open --json <fields> --limit <n>
 
 `gh pr view` prints the fields a test stored for the pull request, in the
 shape the real `gh` gives (checked by hand against gh on 2026-12-04). A
@@ -27,6 +28,16 @@ def main(arguments: list[str]) -> int:
     state_path = Path(os.environ["FAKE_GH_STATE"])
     state: dict[str, dict[str, object]] = json.loads(state_path.read_text())
     pull_requests = state["pull_requests"]
+
+    if arguments[:2] == ["pr", "list"]:
+        # Every open pull request, with every field stored; the real `gh` prints only those asked for.
+        listed = []
+        for pull_request in pull_requests.values():
+            assert isinstance(pull_request, dict)
+            if pull_request.get("state", "OPEN") == "OPEN":
+                listed.append(pull_request)
+        print(json.dumps(listed))
+        return 0
 
     if arguments[:2] not in (["pr", "view"], ["pr", "comment"]):
         print(f"fake gh: no such command {' '.join(arguments[:2])}", file=sys.stderr)

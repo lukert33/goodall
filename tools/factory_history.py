@@ -1,0 +1,609 @@
+"""The factory's history page: each run's events in order, served from this Mac.
+
+Why this exists. The owner tunes the factory (ADR 0035) by reading what it
+did: which sessions ran, how each was settled, what failed, what was parked.
+The log holds all of that as entries (`tools/factory_log.py`), but reading
+JSON comments in Beads is slow. This module turns the entries into one
+HTML page and serves it.
+
+Who calls it. `python3 tools/factory.py view` serves the page until it is
+stopped. The functions that make the page are pure: they take the log's
+entries and a lookup of issue details and return text, so a test needs no
+server for the page's content. The same server serves the page where the
+owner marks the router's decisions, at /marks (`tools/factory_marking.py`).
+The history page also says whether the factory is on, with one button to
+start or stop it (goodall-gt7), and shows the factory's settings now and
+those each run started with (goodall-xko, `tools/factory_settings_view.py`).
+
+Design decisions a reader would otherwise have to reverse-engineer:
+
+- The page is served and is not a file, because the owner acts from it:
+  marking the router's decisions, and turning the factory on and off.
+- The button runs `factory_runner.start` and `factory_runner.stop`, the same
+  code as `factory.py start` and `factory.py stop`, and shows what the command
+  would have printed, a refusal included. It posts to / itself and is answered
+  with the page, not a redirect, so a reload sends the post again: the page
+  therefore offers a plain link to itself wherever it says to look again.
+  Two clicks at once are run one after the other, because the server answers
+  each request in a thread of its own and two starts at once would race.
+  A stale page can send start while a run is going; start then refuses, as
+  the command does, and the page says so. Start and stop are the only
+  actions the page takes besides marking: every other one stays a typed
+  command. The button is the owner's to click; ADR 0035's notes say an
+  agent's own permission checks refuse to turn the factory on.
+- The server listens on 127.0.0.1 only, and refuses a request whose Host or
+  Origin header is not its own address. Without that, a web page open in
+  the same browser could make requests to it (DNS rebinding, cross-site
+  posts). A form posted to it must carry its own Origin: every current
+  browser sends one with a post, so a post without one is refused rather
+  than trusted. It holds and needs no credentials.
+- Issue titles and pull request links come from Beads at the moment the page
+  is made, never from the log, so a retitled issue shows its title now.
+- "Waited to start" is an upper bound. The log does not record when a seat
+  became free with work, so the page counts the time from the run's start,
+  or from a session's end, to the seat's next session start. A seat with
+  nothing to do is counted as waiting too.
+- Standard library only, plain HTML made by Python, no build step.
+"""
+
+from __future__ import annotations
+
+import html
+import json
+import threading
+import time
+import urllib.parse
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+import factory_log
+import factory_marking
+import factory_owner
+import factory_runner
+import factory_settings_view
+import seat
+
+# The most a posted form may hold. A form of marks is a few kilobytes.
+LARGEST_FORM_IN_BYTES = 1_000_000
+
+# A page takes the query string's values; a form takes the posted fields. Each returns the page to show.
+Page = Callable[[dict[str, str]], str]
+Form = Callable[[dict[str, str]], str]
+
+# The program that `start` puts in tmux. The page starts the loop exactly as the command does.
+FACTORY_COMMAND = Path(__file__).resolve().parent / "factory.py"
+
+# Held while start or stop runs, so two clicks at once cannot both pass start's "already running" check.
+SWITCH_LOCK = threading.Lock()
+
+# The entries that tell the story of a run, in the order a person reads them.
+EVENT_NAMES_SHOWN = (
+    "run_started",
+    "run_stop_asked",
+    "session_started",
+    "issue_taken",
+    "issue_settled",
+    "issue_parked",
+    "waits_for_owner",
+    "session_ended",
+    "session_stopped",
+    "seat_skipped",
+    "owner_looked",
+)
+
+
+@dataclass
+class IssueDetails:
+    title: str
+    pull_request_url: str
+
+
+@dataclass
+class RunTotals:
+    issues_done: int = 0
+    failed_attempts: int = 0
+    parked: int = 0
+    sent_back: int = 0
+    seconds_waited_to_start: int = 0
+    session_seconds: list[int] = field(default_factory=list)
+
+
+@dataclass
+class Run:
+    started_at: str  # "" for passes made by hand with `tick`
+    stopped_at: str = ""
+    # The settings its run_started event recorded, keyed by constant name. None when the event is from
+    # before runs recorded their settings; `has_run_started` is False when the log has no such event.
+    settings: dict[str, object] | None = None
+    has_run_started: bool = False
+    entries: list[dict[str, object]] = field(default_factory=list)
+    totals: RunTotals = field(default_factory=RunTotals)
+
+
+def seconds_between(earlier: str, later: str) -> int:
+    """Seconds from one UTC time like 2026-12-07T09:00:00Z to another, never below zero."""
+    try:
+        start = time.mktime(time.strptime(earlier, "%Y-%m-%dT%H:%M:%SZ"))
+        end = time.mktime(time.strptime(later, "%Y-%m-%dT%H:%M:%SZ"))
+    except ValueError:
+        return 0
+    return max(0, int(end - start))
+
+
+def duration_in_words(seconds: int) -> str:
+    hours, remainder = divmod(seconds, 3600)
+    minutes = remainder // 60
+    if hours and minutes:
+        return f"{hours} h {minutes} min"
+    if hours:
+        return f"{hours} h"
+    if minutes:
+        return f"{minutes} min"
+    return f"{seconds} s"
+
+
+def group_into_runs(entries: list[dict[str, object]]) -> list[Run]:
+    """Split the log into runs, newest first, each with its events in the order they happened."""
+    runs_by_start: dict[str, Run] = {}
+    for entry in entries:
+        is_event = entry.get("kind") == "event" and entry.get("event") in EVENT_NAMES_SHOWN
+        is_send_back = entry.get("kind") == "send_back"
+        if not (is_event or is_send_back):
+            continue
+        started_at = str(entry.get("run") or "")
+        if started_at not in runs_by_start:
+            runs_by_start[started_at] = Run(started_at=started_at)
+        run = runs_by_start[started_at]
+        run.entries.append(entry)
+        if entry.get("event") == "run_stop_asked":
+            run.stopped_at = str(entry.get("at") or "")
+        if entry.get("event") == "run_started":
+            run.has_run_started = True
+            recorded = entry.get("settings")
+            run.settings = recorded if isinstance(recorded, dict) else None
+
+    runs = list(runs_by_start.values())
+    for run in runs:
+        run.totals = totals_for(run)
+    runs.sort(key=lambda run: run.started_at, reverse=True)
+    return runs
+
+
+def totals_for(run: Run) -> RunTotals:
+    totals = RunTotals()
+    seat_free_since: dict[str, str] = {}
+    for entry in run.entries:
+        event = entry.get("event")
+        seat_key = str(entry.get("seat") or "")
+        at = str(entry.get("at") or entry.get("decided_at") or "")
+        if entry.get("kind") == "send_back":
+            totals.sent_back += 1
+        elif event == "issue_settled" and entry.get("outcome") == "succeeded":
+            totals.issues_done += 1
+        elif event == "issue_settled":
+            totals.failed_attempts += 1
+        elif event == "issue_parked":
+            totals.parked += 1
+        elif event == "session_started":
+            free_since = seat_free_since.get(seat_key) or run.started_at or at
+            totals.seconds_waited_to_start += seconds_between(free_since, at)
+        elif event == "session_ended":
+            seat_free_since[seat_key] = at
+            totals.session_seconds.append(seconds_between(str(entry.get("started_at") or at), at))
+    return totals
+
+
+def setting_in_words(kind: str, value: object) -> str:
+    """A setting's value as the owner reads it: a duration in hours, minutes and seconds, or as it is."""
+    if kind == factory_settings_view.SECONDS and isinstance(value, int):
+        words = duration_in_words(value)
+        leftover_seconds = value % 60
+        if 60 <= value < 3600 and leftover_seconds:
+            words += f" {leftover_seconds} s"
+        return words
+    return str(value)
+
+
+def settings_in_html() -> str:
+    """The factory's settings as the code holds them now, each with the constant that sets it."""
+    now = factory_settings_view.settings_now()
+    rows: list[str] = []
+    for setting in factory_settings_view.SETTINGS:
+        value = now[setting.constant]
+        label = html.escape(setting.label)
+        value_in_words = html.escape(setting_in_words(setting.kind, value))
+        set_by = f"<code>{html.escape(setting.file)}</code>: <code>{html.escape(setting.constant)}</code>"
+        rows.append(f"<tr><td>{label}</td><td>{value_in_words}</td><td>{set_by}</td></tr>")
+    return (
+        '<section class="settings"><h2>Settings</h2>'
+        "<p>What the factory runs with now, read from the code. A setting is changed by editing its constant "
+        "in a pull request the owner merges; a run that is going keeps what it started with.</p>"
+        "<table><tr><th>Setting</th><th>Now</th><th>Set by</th></tr>" + "".join(rows) + "</table></section>"
+    )
+
+
+def recorded_settings_in_html(recorded: dict[str, object]) -> str:
+    """The settings a run started with: first what differs from now, then every one, folded away."""
+    now = factory_settings_view.settings_now()
+    changed: list[str] = []
+    every_one: list[str] = []
+    for constant, value in recorded.items():
+        setting = factory_settings_view.setting_named(constant)
+        if setting is None:
+            words = f"{constant}: {value} (no longer a setting)"
+            changed.append(words)
+            every_one.append(words)
+            continue
+        words = f"{setting.label}: {setting_in_words(setting.kind, value)}"
+        every_one.append(words)
+        if now[constant] != value:
+            changed.append(f"{words} (now {setting_in_words(setting.kind, now[constant])})")
+    if changed:
+        summary = "This run started with settings that differ from now: " + "; ".join(changed) + "."
+    else:
+        summary = "This run started with the settings shown above."
+    items = "".join(f"<li>{html.escape(words)}</li>" for words in every_one)
+    return (
+        f'<p class="run-settings">{html.escape(summary)}</p>'
+        f"<details><summary>Every setting this run started with</summary><ul>{items}</ul></details>"
+    )
+
+
+def link_to_issue(issue_id: str, details: dict[str, IssueDetails]) -> str:
+    """An issue's id and title, with its pull request linked when it has one."""
+    if not issue_id:
+        return ""
+    known = details.get(issue_id)
+    text = html.escape(issue_id)
+    if known is None:
+        return text
+    text += " (" + html.escape(known.title) + ")"
+    if known.pull_request_url.startswith("https://"):
+        text += f' <a href="{html.escape(known.pull_request_url, quote=True)}">pull request</a>'
+    return text
+
+
+def sentence_for(entry: dict[str, object]) -> str:
+    """What happened, in words, naming the seat."""
+    event = str(entry.get("event") or entry.get("kind"))
+    feedback = entry.get("feedback")
+    feedback_count = len(feedback) if isinstance(feedback, list) else 0
+    seat_key = str(entry.get("seat") or "")
+    labels = {
+        "run_started": "The run started",
+        "run_stop_asked": "The owner asked the run to stop",
+        "session_started": f"A session started for the {seat_key} seat",
+        "issue_taken": f"The {seat_key} seat took an issue (attempt {entry.get('attempt')})",
+        "issue_settled": f"The {seat_key} seat's attempt {entry.get('attempt')} {entry.get('outcome')}",
+        "issue_parked": f"Parked for the owner after failed attempts by the {seat_key} seat",
+        "waits_for_owner": f"A pull request by the {seat_key} seat waits for the owner to decide",
+        "session_ended": f"The {seat_key} seat's session ended"
+        + (" (stopped)" if entry.get("was_stopped") else "")
+        + (", handoff note left" if entry.get("left_a_handoff_note") else ", no handoff note"),
+        "session_stopped": f"The {seat_key} seat's session was stopped after six hours",
+        "seat_skipped": f"The {seat_key} seat is skipped until the owner looks",
+        "owner_looked": f"The owner looked at the {seat_key} seat",
+        "send_back": f"Sent back to the {seat_key} seat with {feedback_count} piece(s) of feedback",
+    }
+    sentence = labels.get(event, event)
+    reason = entry.get("reason")
+    if reason:
+        sentence += f": {reason}"
+    return sentence
+
+
+def run_in_html(run: Run, details: dict[str, IssueDetails]) -> str:
+    totals = run.totals
+    title = f"Run started {run.started_at}" if run.started_at else "Passes made by hand (no run)"
+    stopped = f"stopped {run.stopped_at}" if run.stopped_at else "no stop recorded"
+    average = ""
+    if totals.session_seconds:
+        average = f", each session took {', '.join(duration_in_words(s) for s in totals.session_seconds)}"
+    settings = ""
+    if run.has_run_started and run.settings is None:
+        settings = "<p>This run did not record its settings: it started before runs recorded them.</p>"
+    elif run.settings is not None:
+        settings = recorded_settings_in_html(run.settings)
+    rows: list[str] = []
+    for entry in run.entries:
+        at = str(entry.get("at") or entry.get("decided_at") or "")
+        issue_id = str(entry.get("issue_id") or "")
+        rows.append(
+            "<tr><td>{at}</td><td>{seat}</td><td>{what}</td><td>{issue}</td></tr>".format(
+                at=html.escape(at),
+                seat=html.escape(str(entry.get("seat") or "")),
+                what=html.escape(sentence_for(entry)),
+                issue=link_to_issue(issue_id, details),
+            )
+        )
+    return (
+        f"<section><h2>{html.escape(title)}</h2><p>{html.escape(stopped)}</p>"
+        f'<p class="totals">Issues done: {totals.issues_done}. Failed attempts: {totals.failed_attempts}. '
+        f"Parked: {totals.parked}. Sent back: {totals.sent_back}. "
+        f"Time seats waited to start (upper bound): {duration_in_words(totals.seconds_waited_to_start)}"
+        f"{html.escape(average)}.</p>"
+        + settings
+        + "<table><tr><th>When</th><th>Seat</th><th>What happened</th><th>Issue</th></tr>"
+        + "".join(rows)
+        + "</table></section>"
+    )
+
+
+def switch_in_html(running: bool, started_at: str, stopping: bool, notice: tuple[str, bool] | None) -> str:
+    """Whether the factory is on, and the one button that turns it the other way.
+
+    `notice` is (what start or stop printed, whether it worked). A refusal is
+    shown in full, because it says what to do next.
+    """
+    parts = ['<section class="switch"><h2>The factory</h2>']
+    if notice is not None:
+        words, worked = notice
+        parts.append(f'<pre class="notice {"done" if worked else "refused"}">{html.escape(words)}</pre>')
+    if running and stopping:
+        parts.append(
+            "<p>The factory is stopping: its loop ends within a few seconds. "
+            '<a href="/">Look again</a> to start it once it has.</p>'
+        )
+    elif running:
+        since = f" This run started at {html.escape(started_at)}." if started_at else ""
+        parts.append(
+            f"<p>The factory is on.{since}</p>"
+            '<form method="post" action="/"><button name="action" value="stop">Stop the factory</button></form>'
+            "<p>No new agent session starts. Each agent session still running finishes the issue it has in hand, "
+            "takes no other, and hands off.</p>"
+        )
+    else:
+        parts.append(
+            "<p>The factory is off.</p>"
+            '<form method="post" action="/"><button name="action" value="start">Start the factory</button></form>'
+            "<p>Once a minute it routes ready issues to seats and starts each free seat whose queue is not empty.</p>"
+        )
+    parts.append(
+        f"<p>The same from a terminal: <code>{factory_runner.COMMAND} start</code> and "
+        f"<code>{factory_runner.COMMAND} stop</code>.</p></section>"
+    )
+    return "".join(parts)
+
+
+def current_switch(notice: tuple[str, bool] | None = None) -> str:
+    """The switch as the factory is now: on while its loop's tmux session exists."""
+    running = factory_runner.tmux_session_exists(factory_runner.LOOP_TMUX_SESSION)
+    try:
+        started_at = factory_runner.run_started_at()
+        stopping = factory_runner.stop_was_asked_for()
+    except factory_runner.RunnerProblem:
+        # Not inside goodall's repository: the factory cannot be on, and start will say why.
+        started_at, stopping = "", False
+    return switch_in_html(running, started_at, stopping, notice)
+
+
+def start_or_stop(fields: dict[str, str]) -> tuple[str, bool]:
+    """Run start or stop as the command does, and return (what it printed, whether it worked)."""
+    action = fields.get("action", "")
+    try:
+        with SWITCH_LOCK:
+            if action == "start":
+                return factory_runner.start(FACTORY_COMMAND), True
+            if action == "stop":
+                return factory_runner.stop(), True
+    except (factory_runner.RunnerProblem, seat.SeatProblem) as problem:
+        # The same refusals `factory.py` prints; a Beads failure says what to do about Beads.
+        return str(problem), False
+    return (
+        "This page starts and stops the factory, and nothing else. "
+        f"Every other action is a `{factory_runner.COMMAND}` command.",
+        False,
+    )
+
+
+def waiting_in_html(waiting: list[factory_owner.WaitingItem]) -> str:
+    """What waits on the owner, at the top of the page (goodall-5t1), then what waits on a seat (goodall-3cf)."""
+    for_the_owner = [item for item in waiting if item.waiting_on == "owner"]
+    for_seats = [item for item in waiting if item.waiting_on != "owner"]
+    if not for_the_owner:
+        page = "<h2>Waiting on you</h2><p>Nothing waits on you.</p>"
+    else:
+        rows = ""
+        for item in for_the_owner:
+            rows += f"<tr><td>{html.escape(item.what)}</td><td><code>{html.escape(item.next_step)}</code></td></tr>"
+        page = "<h2>Waiting on you</h2><table><tr><th>What</th><th>Next step</th></tr>" + rows + "</table>"
+    if for_seats:
+        page += "<h2>Waiting on a seat</h2><ul>"
+        for item in for_seats:
+            page += f"<li>{html.escape(item.what)}</li>"
+        page += "</ul>"
+    return page
+
+
+def page_in_html(
+    entries: list[dict[str, object]],
+    details: dict[str, IssueDetails],
+    switch: str = "",
+    waiting: list[factory_owner.WaitingItem] | None = None,
+) -> str:
+    """The whole page. `switch` is the start/stop box; `waiting` is None when it could not be
+    gathered, and then its section is left out."""
+    runs = group_into_runs(entries)
+    body = "".join(run_in_html(run, details) for run in runs) or "<p>The factory has not logged any run yet.</p>"
+    if waiting is not None:
+        body = waiting_in_html(waiting) + body
+    return (
+        '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Factory history</title>'
+        "<style>body{font-family:system-ui,sans-serif;margin:2rem auto;max-width:60rem;padding:0 1rem}"
+        "table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #ccc;padding:.3rem;"
+        "text-align:left;vertical-align:top}td:first-child{white-space:nowrap}.totals{font-weight:600}"
+        ".settings td:nth-child(2){white-space:nowrap}"
+        ".switch{border:1px solid #ccc;padding:0 1rem;margin-bottom:1rem}"
+        ".notice{padding:.5rem;border:2px solid;white-space:pre-wrap;font-family:inherit}"
+        ".notice.done{border-color:#2a7a2a}.notice.refused{border-color:#b00020}</style></head><body>"
+        "<h1>Factory history</h1>"
+        + switch
+        + settings_in_html()
+        + '<p>Runs, newest first. <a href="/marks">Mark the router\'s decisions</a>.</p>'
+        + body
+        + "</body></html>"
+    )
+
+
+def issue_details_for(entries: list[dict[str, object]]) -> dict[str, IssueDetails]:
+    """Look up each issue the entries name. An issue Beads cannot show is left out, and shows as its id."""
+    details: dict[str, IssueDetails] = {}
+    for entry in entries:
+        issue_id = str(entry.get("issue_id") or "")
+        if not issue_id or issue_id in details:
+            continue
+        succeeded, output, _complaint = seat.run_bd(["show", issue_id, "--json"])
+        if not succeeded:
+            continue
+        try:
+            issue = json.loads(output)[0]
+        except (json.JSONDecodeError, IndexError, KeyError, TypeError):
+            continue
+        details[issue_id] = IssueDetails(
+            title=str(issue.get("title") or ""), pull_request_url=str(issue.get("external_ref") or "")
+        )
+    return details
+
+
+def values_of(encoded: str) -> dict[str, str]:
+    """A query string or a posted form, as one value for each name. A name given twice keeps its last value."""
+    values: dict[str, str] = {}
+    for name, value in urllib.parse.parse_qsl(encoded, keep_blank_values=True):
+        values[name] = value
+    return values
+
+
+def make_handler(
+    own_addresses: Callable[[], set[str]], pages: dict[str, Page], forms: dict[str, Form]
+) -> type[BaseHTTPRequestHandler]:
+    """The request handler. `own_addresses` is the set of Host values this server answers to."""
+
+    class Handler(BaseHTTPRequestHandler):
+        def refuse(self, status: int, why: str) -> None:
+            body = why.encode()
+            self.send_response(status)
+            self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def show(self, page: str) -> None:
+            body = page.encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            # Another page may not show this one inside itself, where a click could save a mark unseen.
+            self.send_header("X-Frame-Options", "DENY")
+            self.send_header("Content-Security-Policy", "frame-ancestors 'none'")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def from_another_page(self, origin_required: bool) -> bool:
+            """Refuse a request for another host or from another page, and say whether it was refused."""
+            if self.headers.get("Host", "") not in own_addresses():
+                self.refuse(403, "Refused: this page answers only to its own address.")
+                return True
+            origin = self.headers.get("Origin")
+            if origin is None and not origin_required:
+                return False
+            if origin is None or origin.replace("http://", "", 1) not in own_addresses():
+                self.refuse(403, "Refused: this request came from another page.")
+                return True
+            return False
+
+        def do_GET(self) -> None:
+            if self.from_another_page(origin_required=False):
+                return
+            path, _separator, query = self.path.partition("?")
+            page = pages.get(path)
+            if page is None:
+                self.refuse(404, "There is the history page, at /, and the marks page, at /marks.")
+                return
+            self.show(page(values_of(query)))
+
+        def do_POST(self) -> None:
+            if self.from_another_page(origin_required=True):
+                return
+            form = forms.get(self.path.partition("?")[0])
+            if form is None:
+                self.refuse(405, "This page is read only.")
+                return
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                length = -1
+            if not 0 <= length <= LARGEST_FORM_IN_BYTES:
+                self.refuse(400, "Refused: the form is missing its length or is too large.")
+                return
+            self.show(form(values_of(self.rfile.read(length).decode("utf-8", errors="replace"))))
+
+        def log_message(self, format: str, *arguments: object) -> None:
+            # The page holds nothing secret, but the owner's terminal is not a request log.
+            return
+
+    return Handler
+
+
+def make_server(port: int, pages: dict[str, Page], forms: dict[str, Form]) -> ThreadingHTTPServer:
+    """A server on 127.0.0.1 only. Port 0 picks a free one."""
+    holder: list[ThreadingHTTPServer] = []
+
+    def own_addresses() -> set[str]:
+        actual_port = holder[0].server_address[1]
+        return {f"127.0.0.1:{actual_port}", f"localhost:{actual_port}"}
+
+    server = ThreadingHTTPServer(("127.0.0.1", port), make_handler(own_addresses, pages, forms))
+    holder.append(server)
+    return server
+
+
+def make_factory_server(port: int) -> ThreadingHTTPServer:
+    """The server `view` runs: the history page, and the page where the owner marks routing decisions."""
+
+    def history_page(query: dict[str, str]) -> str:
+        return make_current_page()
+
+    def switch_and_show(fields: dict[str, str]) -> str:
+        return make_current_page(start_or_stop(fields))
+
+    pages: dict[str, Page] = {"/": history_page, "/marks": factory_marking.current_page}
+    forms: dict[str, Form] = {"/": switch_and_show, "/marks": factory_marking.save_and_show}
+    return make_server(port, pages, forms)
+
+
+def make_current_page(notice: tuple[str, bool] | None = None) -> str:
+    """The history page as the log and the factory are now. `notice` is what a start or stop just did."""
+    switch = current_switch(notice)
+    waiting: list[factory_owner.WaitingItem] | None
+    try:
+        waiting = factory_owner.gather_and_save().items
+    except (seat.SeatProblem, factory_runner.RunnerProblem):
+        # The history is still worth showing when what waits cannot be gathered.
+        waiting = None
+    try:
+        entries = factory_log.read_entries()
+    except seat.SeatProblem as problem:
+        # The switch still shows, so the owner can see what a start or stop did while Beads is failing.
+        return page_in_html(
+            [],
+            {},
+            switch + f'<p class="notice refused">The log could not be read. {html.escape(str(problem))}</p>',
+            waiting,
+        )
+    return page_in_html(entries, issue_details_for(entries), switch, waiting)
+
+
+def serve(port: int) -> str:
+    """Serve the page until the owner stops this with Ctrl-C."""
+    server = make_factory_server(port)
+    address = f"http://127.0.0.1:{server.server_address[1]}/"
+    print(f"The factory's history is at {address} . Press Ctrl-C to stop serving it.", flush=True)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+    return "Stopped serving the history page."

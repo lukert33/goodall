@@ -61,6 +61,19 @@ in progress. When the owner says they have looked:
 python3 tools/factory.py looked <seat's key>
 ```
 
+## Say what waits on the owner
+
+```bash
+python3 tools/factory.py waiting
+```
+
+lists everything that waits on the owner, each with the next step: parked
+issues, skipped seats, issues labeled needs-human-input or
+needs-human-factory-judgment, pull requests the seats' verdicts send to
+the owner, and pull requests other open work is stacked on or cites as a
+draft. `--json` gives the same list to a program. The history page shows it
+at the top, and each pass of a run notifies the owner once of each new item.
+
 ## Ask a seat to hand off
 
 ```bash
@@ -82,7 +95,7 @@ when its queue changes or main moves. Its latest handoff note says why it
 took nothing; if the owner wants it started anyway, `looked` does that too.
 
 An issue two agent sessions failed to finish is parked: it carries the
-labels `parked` and `ready-for-human`, and a comment on it says why and how
+labels `parked` and `needs-human-input`, and a comment on it says why and how
 to put it back in the queue. List them with `bd list --label parked`.
 
 ## Route ready issues to seats
@@ -104,7 +117,8 @@ label, writes each decision to the calibration log (the Beads issue
 route only the most urgent issues, and `--json` for a report to parse.
 
 Tell the owner, in a few lines: how many issues went to each seat, which
-are now in a seat's queue (`ready-for-agent`), which wait for the owner,
+are now in a seat's queue (`ready-for-agent`), which wait for a seat's session (`needs-agent-triage`) or for the owner
+(`needs-human-hands`),
 and any the router could not route. If it warns that Beads could not be
 pushed, run `bd dolt push` and say so.
 
@@ -134,16 +148,32 @@ shows the decisions the factory was least sure of, five from every twenty,
 and how the shadow period stands: for each reviewed pull request, what the
 seats would have done beside what the owner did. Show the owner each
 decision in full and ask for agree or disagree on each. Never mark one
-yourself. Then record the owner's answers:
+yourself. The owner may mark any decision, not only those five
+(`calibrate --all` lists every unmarked one, least sure first). Then record
+the owner's answers:
 
 ```bash
-python3 tools/factory.py calibrate --agree <numbers> --disagree <numbers>
+python3 tools/factory.py calibrate --agree <numbers>
+python3 tools/factory.py calibrate --disagree <number> [--seat <right seat>] [--label <right label>] [--reason "..."]
+python3 tools/factory.py calibrate --charter <number> [--seat <seat the owner would choose>] [--charter-issue <issue id>]
 ```
+
+A disagreement names what was right, the seat and the label judged apart:
+leave out the one that was right. `--charter` is for a decision where the
+router followed the charters as written and the charter is what the owner
+would change. A later mark on a decision replaces the earlier one (the log
+keeps both). The reason is the owner's words about an issue in a public
+log: keep out anything private. A mark moves no issue.
 
 ## What this skill does not do
 
 - It merges nothing. Merging a pull request waits for the owner
   (AGENTS.md, "Git").
 - It does not change the factory's rules. Those are in `tools/factory_*.py`
-  (the stops and the permission mode are named constants at the top of
-  `tools/factory_runner.py`), and a change to them waits for the owner.
+  (the stops are named constants at the top of `tools/factory_runner.py`).
+  A change to the factory's settings (`tools/factory_settings.py`: the
+  permission mode, each model, the router's confidence threshold and the
+  labels it may apply) or to the merge rule and its record
+  (`tools/factory_review.py`, `tools/factory_calibration.py`,
+  `tools/factory_log.py`) waits for the owner. Other changes to the factory
+  are reviewed by seats.

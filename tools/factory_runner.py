@@ -53,8 +53,8 @@ Design decisions a reader would otherwise have to reverse-engineer:
   is it stopped. Being stopped fails only the issues it took and did not
   finish.
 - An unattended agent cannot answer a permission prompt, so each session
-  runs with the permission mode in `PERMISSION_MODE`. Changing it is the
-  owner's decision (AGENTS.md, "Git": the checks and hooks themselves).
+  runs with the permission mode in `PERMISSION_MODE`. It is set in
+  `tools/factory_settings.py`, and changing it waits for the owner (AGENTS.md, "Git").
 - A session starts in a worktree of its own, on no branch, at
   `origin/main`. Each issue it takes gets a worktree and a branch of its
   own beside it, under `.claude/worktrees/` of the main checkout, so two
@@ -70,8 +70,21 @@ Design decisions a reader would otherwise have to reverse-engineer:
   its verdict is given. Anything else is a failed attempt.
 - A handoff note is a comment on the seat's issue, added after the session
   started, that is not one of the seat command's own markers. A session
-  that leaves none does not fail the issues it finished; its seat is
-  skipped until the owner looks.
+  that leaves none does not fail the issues it finished.
+- A session that ends with no handoff note is started again once, by
+  itself (goodall-9k6). On 2026-12-07 a session died while two pull
+  requests waited on it, and the seat stayed skipped until the owner
+  noticed by hand. The new session is told that the last one left no
+  note, where its output is, and which worktrees it was given, so it can
+  pick up work that was never pushed. Each issue the dead session took and
+  did not finish still counts as a failed attempt, so an issue that kills
+  two sessions in a row is parked like any other. Only when the session
+  started again also leaves no note is the seat skipped until the owner
+  looks. A session that was stopped after six hours is not started again:
+  it ran away once, and the owner looks first. The dead session's id and
+  issues wait on the seat's issue (`factory_restart_after`,
+  `factory_restart_taken`) until the seat is next started, and the session
+  then started carries `factory_restart_of` while it runs.
 - A session may judge that it should take nothing: its issues wait on a
   pull request that has not merged, say. Its seat is then not started
   again until something has changed: the queue holds different issues, or
@@ -83,6 +96,14 @@ Design decisions a reader would otherwise have to reverse-engineer:
   handoff note is skipped until the owner runs `looked <seat>`, which
   writes the time on the seat's issue. A later session that leaves no note
   is later than that time, so the seat is skipped again.
+- A print-mode session stays alive while a background command or
+  subagent it started itself is running, and is woken when it finishes.
+  A command a subagent started in the background is not: once that
+  subagent reports, nothing wakes the session for it, so a session that
+  ends its turn to wait on it ends, and the command is killed
+  (goodall-77e, reproduced on 2026-12-07 with `claude -p`). The task
+  therefore tells each session to have its subagents run every command in
+  the foreground, and to wait in the foreground itself.
 - Standard library only, under whichever `python3` is found, and it calls
   `subprocess` directly (see `tools/seat.py`).
 """
@@ -103,6 +124,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import factory_log
+import factory_settings
 import seat
 
 # --- The stops, and the settings the owner may want to change --------------------
@@ -117,11 +139,10 @@ ATTEMPTS_BEFORE_AN_ISSUE_IS_PARKED = 2
 SECONDS_BETWEEN_PASSES = 60
 # A loop whose every pass fails (Beads will not open, say) ends itself after this many in a row.
 FAILED_PASSES_BEFORE_A_RUN_ENDS = 5
-# How an unattended agent session's permission prompts are answered. Changing this waits for the owner.
-PERMISSION_MODE = "auto"
 
 READY_FOR_AGENT = "ready-for-agent"
-READY_FOR_HUMAN = "ready-for-human"
+NEEDS_HUMAN_INPUT = "needs-human-input"
+NEEDS_AGENT_TRIAGE = "needs-agent-triage"
 PARKED = "parked"
 # A review request under the merge rule (`tools/factory_review.py`). Its seat opens no pull request.
 REVIEW = "review"
@@ -129,6 +150,13 @@ REVIEW = "review"
 SEND_BACK_COMMENT_START = "[factory] Sent back"
 # Set on an issue that `factory_feedback.py` sent back: the pull request's own branch, to change.
 SEND_BACK_BRANCH_KEY = "factory_send_back_branch"
+# Triage attempts are counted apart from building attempts, so a triage that failed once does not
+# leave the building of the same issue with one attempt fewer (ADR 0037).
+TRIAGE_ATTEMPTS_KEY = "factory_triage_attempts"
+# What the session took an issue for, "triage" or "build", so the next pass knows what to settle.
+TAKEN_FOR_KEY = "factory_taken_for"
+TRIAGE = "triage"
+BUILD = "build"
 
 LOOP_TMUX_SESSION = "goodall-factory"
 COMMAND = "python3 tools/factory.py"
@@ -172,7 +200,11 @@ IN_FLIGHT_KEYS = [
     "factory_handoff_asked",
     "factory_last_handoff_asked_at",
     "factory_issue",
+    "factory_model",
+    "factory_restart_of",
 ]
+# What a session that ended with no handoff note leaves for the session started in its place.
+RESTART_KEYS = ["factory_restart_after", "factory_restart_taken"]
 
 
 class RunnerProblem(Exception):
@@ -189,6 +221,7 @@ class InFlight:
     taken: list[str]  # the issues the session took, in the order it took them
     handoff_asked: str  # who asked it to hand off (one of the ASKED_ values), or "" when nobody has
     last_asked_at: str  # when it was asked once more, after six hours, or "" when it has not been
+    restart_of: str = ""  # the session that ended with no handoff note, when this one was started in its place
 
 
 @dataclass
@@ -324,18 +357,81 @@ def in_flight_for(metadata: dict[str, str]) -> InFlight | None:
         taken=taken,
         handoff_asked=metadata.get("factory_handoff_asked", ""),
         last_asked_at=metadata.get("factory_last_handoff_asked_at", ""),
+        restart_of=metadata.get("factory_restart_of", ""),
     )
 
 
+def model_reported_by(session: str) -> str:
+    """The model a session says it is running, read from its output, or "" before it has said.
+
+    Claude Code writes a `system` line with subtype `init` first, naming the model it really runs. That is
+    what is recorded, and not the name the factory could have asked for, because an alias such as "opus"
+    follows Claude Code to a newer model.
+    """
+    output_file = factory_folder() / "sessions" / f"{session}.output.jsonl"
+    try:
+        lines = output_file.read_text().splitlines()
+    except OSError:
+        return ""
+    for line in lines:
+        try:
+            message = json.loads(line)
+        except json.JSONDecodeError:
+            continue  # `2>&1` can put a warning that is not JSON in the file
+        if isinstance(message, dict) and message.get("type") == "system" and message.get("subtype") == "init":
+            return str(message.get("model") or "")
+    return ""
+
+
+def model_of_session(metadata: dict[str, str], session: str) -> str:
+    """The model of a session the factory started: the one recorded on the seat's issue, else the one it reports."""
+    return metadata.get("factory_model") or model_reported_by(session)
+
+
+def model_of_seat(seat_key: str) -> str:
+    """The model of the session working a seat, or "" when it cannot be known.
+
+    It cannot be known for a seat held by a session the factory did not start, which leaves no output.
+    """
+    metadata = seat_metadata(seat_key)
+    if not metadata.get("factory_session"):
+        return ""
+    return model_of_session(metadata, metadata["factory_session"])
+
+
+def remember_model(seat_key: str, session: str) -> str:
+    """Record the session's model on the seat's issue once it has reported one. Returns it, or ""."""
+    metadata = seat_metadata(seat_key)
+    if metadata.get("factory_model"):
+        return metadata["factory_model"]
+    model = model_reported_by(session)
+    if model:
+        set_seat_metadata(seat_key, {"factory_model": model})
+    return model
+
+
 def queue_of(seat_key: str) -> list[dict[str, object]]:
-    """A seat's queue, most urgent first: its ready issues labeled ready-for-agent (ADR 0035)."""
-    output = seat.bd_or_problem(["ready", "--assignee", seat_key, "--label", READY_FOR_AGENT, "--json", "--limit", "0"])
+    """A seat's queue, most urgent first.
+
+    Its ready issues labeled ready-for-agent (ADR 0035), then its ready issues labeled
+    needs-agent-triage, which come below building and reviews whatever their priority (ADR 0037).
+    """
     queue: list[dict[str, object]] = []
-    for issue in json.loads(output):
-        if issue.get("issue_type") == "epic" or PARKED in labels_of(issue):
-            continue
-        queue.append(issue)
+    for label in [READY_FOR_AGENT, NEEDS_AGENT_TRIAGE]:
+        output = seat.bd_or_problem(["ready", "--assignee", seat_key, "--label", label, "--json", "--limit", "0"])
+        for issue in json.loads(output):
+            if issue.get("issue_type") == "epic" or PARKED in labels_of(issue):
+                continue
+            if any(issue.get("id") == queued.get("id") for queued in queue):
+                continue
+            queue.append(issue)
     return queue
+
+
+def is_triage(issue: dict[str, object]) -> bool:
+    """Whether a seat takes this issue to work out whether it is ready, not to build it."""
+    labels = labels_of(issue)
+    return NEEDS_AGENT_TRIAGE in labels and READY_FOR_AGENT not in labels
 
 
 def record(event: str, sentence: str, **details: object) -> None:
@@ -354,7 +450,12 @@ def add_comment(issue_id: str, text: str) -> None:
 
 
 def waits_for_the_owner_to_look(seat_key: str, metadata: dict[str, str]) -> bool:
-    """Whether the seat's last agent session left no handoff note and the owner has not looked since."""
+    """Whether the seat's last agent session left no handoff note and the owner has not looked since.
+
+    A seat waiting to be started again in place of a session that left no note does not wait for the owner.
+    """
+    if metadata.get("factory_restart_after"):
+        return False
     comments = seat.read_comments(seat_key)
     _note, ended_without_a_note = seat.latest_handoff_note(comments)
     if not ended_without_a_note:
@@ -450,6 +551,8 @@ def settle(seat_key: str, in_flight: InFlight, report: PassReport) -> bool:
             session=in_flight.session,
         )
 
+    model = model_of_session(seat_metadata(seat_key), in_flight.session)
+
     # A session that was stopped, or that crashed, may not have freed its seat.
     if seat.read_seat(seat_key).held_session == in_flight.session:
         seat.release(seat_key)
@@ -476,8 +579,15 @@ def settle(seat_key: str, in_flight: InFlight, report: PassReport) -> bool:
         was_stopped=was_stopped,
         left_a_handoff_note=left_a_handoff_note,
         issues_taken=in_flight.taken,
+        model=model,
     )
-    if not left_a_handoff_note:
+    to_start_again = not left_a_handoff_note and not was_stopped and not in_flight.restart_of
+    if to_start_again:
+        set_seat_metadata(
+            seat_key,
+            {"factory_restart_after": in_flight.session, "factory_restart_taken": ",".join(in_flight.taken)},
+        )
+    elif not left_a_handoff_note:
         record(
             "seat_skipped",
             f"The {seat_key} seat is skipped until the owner has looked: its last agent session left no handoff note.",
@@ -491,8 +601,16 @@ def settle(seat_key: str, in_flight: InFlight, report: PassReport) -> bool:
             f"{seat_key}: its agent session was still running after six hours, did not hand off when asked "
             f"once more, and was stopped. It left no handoff note, {until_you_have_looked}"
         )
+    elif to_start_again:
+        report.lines.append(
+            f"{seat_key}: its agent session ended with no handoff note, so the seat will be started once more, "
+            "and the new session told where that one's output and worktrees are. If it also leaves no note, "
+            "the seat is skipped until you have looked."
+        )
     elif not left_a_handoff_note:
-        report.lines.append(f"{seat_key}: its agent session ended with no handoff note, {until_you_have_looked}")
+        report.lines.append(
+            f"{seat_key}: its second agent session in a row ended with no handoff note, {until_you_have_looked}"
+        )
     elif not in_flight.taken:
         line = f"{seat_key}: its agent session took no issue and handed off."
         queue = queue_of(seat_key)
@@ -562,6 +680,9 @@ def nothing_changed_since_its_session_took_nothing(metadata: dict[str, str], que
 def settle_issue(seat_key: str, session: str, issue_id: str, session_was_stopped: bool, report: PassReport) -> None:
     """Say whether the session finished one issue it took, and count a failed attempt if it did not."""
     issue = show_issue(issue_id)
+    if metadata_of(issue).get(TAKEN_FOR_KEY) == TRIAGE:
+        settle_triage(seat_key, session, issue, session_was_stopped, report)
+        return
     is_a_review = REVIEW in labels_of(issue)
     # A review is done when its verdict is given, which closes the request. Building is done
     # when a pull request is linked to the issue.
@@ -602,7 +723,7 @@ def settle_issue(seat_key: str, session: str, issue_id: str, session_was_stopped
         park(seat_key, issue_id, failure)
         report.lines.append(
             f"{seat_key}: attempt {attempts} at {issue_id} failed ({failure}). The issue is parked "
-            f"for the owner: it is labeled {PARKED} and {READY_FOR_HUMAN}, and a comment on it says why."
+            f"for the owner: it is labeled {PARKED} and {NEEDS_HUMAN_INPUT}, and a comment on it says why."
         )
         return
     if issue.get("status") == "in_progress":
@@ -611,23 +732,78 @@ def settle_issue(seat_key: str, session: str, issue_id: str, session_was_stopped
     report.lines.append(f"{seat_key}: attempt {attempts} at {issue_id} failed ({failure}). It will be tried once more.")
 
 
-def attempts_so_far(issue: dict[str, object]) -> int:
+def settle_triage(
+    seat_key: str, session: str, issue: dict[str, object], session_was_stopped: bool, report: PassReport
+) -> None:
+    """Say whether the session triaged an issue it took for triage (ADR 0037).
+
+    A triage is done when the issue no longer carries needs-agent-triage: `triaged` relabeled it, or
+    closed it after splitting it. One that ends with the label unchanged is a failed attempt, and
+    two park the issue. The attempts are counted apart from those at building.
+    """
+    issue_id = str(issue.get("id"))
+    attempts = attempts_so_far(issue, TRIAGE_ATTEMPTS_KEY)
+    if issue.get("status") == "closed" or NEEDS_AGENT_TRIAGE not in labels_of(issue):
+        report.lines.append(f"{seat_key}: finished {issue_id}. Its triage is logged.")
+        record(
+            "issue_settled",
+            f"{issue_id}: the {seat_key} seat's triage attempt {attempts} succeeded.",
+            seat=seat_key,
+            session=session,
+            issue_id=issue_id,
+            attempt=attempts,
+            outcome="succeeded",
+        )
+        return
+
+    failure = "its agent session was stopped after six hours" if session_was_stopped else "it ended without triaging it"
+    record(
+        "issue_settled",
+        f"{issue_id}: the {seat_key} seat's triage attempt {attempts} failed: {failure}.",
+        seat=seat_key,
+        session=session,
+        issue_id=issue_id,
+        attempt=attempts,
+        outcome="failed",
+        reason=failure,
+    )
+    if attempts >= ATTEMPTS_BEFORE_AN_ISSUE_IS_PARKED:
+        park(seat_key, issue_id, failure, label_to_remove=NEEDS_AGENT_TRIAGE, attempts_key=TRIAGE_ATTEMPTS_KEY)
+        report.lines.append(
+            f"{seat_key}: triage attempt {attempts} at {issue_id} failed ({failure}). The issue is parked "
+            f"for the owner: it is labeled {PARKED} and {NEEDS_HUMAN_INPUT}, and a comment on it says why."
+        )
+        return
+    if issue.get("status") == "in_progress":
+        seat.bd_or_problem(["update", issue_id, "--status", "open"])
+    report.lines.append(
+        f"{seat_key}: triage attempt {attempts} at {issue_id} failed ({failure}). It will be tried once more."
+    )
+
+
+def attempts_so_far(issue: dict[str, object], key: str = "factory_attempts") -> int:
     try:
-        return int(metadata_of(issue).get("factory_attempts", "0"))
+        return int(metadata_of(issue).get(key, "0"))
     except ValueError:
         return 0
 
 
-def park(seat_key: str, issue_id: str, last_failure: str) -> None:
+def park(
+    seat_key: str,
+    issue_id: str,
+    last_failure: str,
+    label_to_remove: str = READY_FOR_AGENT,
+    attempts_key: str = "factory_attempts",
+) -> None:
     """Take an issue out of its seat's queue and leave it for the owner (ADR 0035)."""
     seat.bd_or_problem(
         [
             "update",
             issue_id,
             "--remove-label",
-            READY_FOR_AGENT,
+            label_to_remove,
             "--add-label",
-            READY_FOR_HUMAN,
+            NEEDS_HUMAN_INPUT,
             "--add-label",
             PARKED,
         ]
@@ -637,7 +813,7 @@ def park(seat_key: str, issue_id: str, last_failure: str) -> None:
         f"The factory parked this issue: two agent sessions in the {seat_key} seat tried it and neither "
         f"finished. The last time, {last_failure}. It stays assigned to {seat_key} and is in no queue.\n\n"
         f"To put it back in the queue once you have looked: `bd update {issue_id} --remove-label {PARKED} "
-        f"--remove-label {READY_FOR_HUMAN} --add-label {READY_FOR_AGENT} --unset-metadata factory_attempts`.\n",
+        f"--remove-label {NEEDS_HUMAN_INPUT} --add-label {label_to_remove} --unset-metadata {attempts_key}`.\n",
     )
     record(
         "issue_parked",
@@ -661,18 +837,58 @@ def handing_off(seat_key: str, session: str) -> str:
         "Write a handoff note that someone with no memory of this work could continue from. Say where "
         "each issue you took in this session stands. The next holder is shown only the latest note, so "
         "carry forward whatever in the note you were given still holds. Then run "
-        f"`python3 tools/seat.py handoff {seat_key} --session {session} --note-file <file>`, and stop."
+        f"`python3 tools/seat.py handoff {seat_key} --session {session} --note-file <file>`, and stop. "
+        "If it answers that work is not committed or not pushed, the seat is still yours: finish that work, "
+        "or say in your note what you are leaving and why, and run it again with `--loose-ends-noted`."
     )
 
 
-def session_task(seat_key: str, session: str) -> str:
-    """What the agent session is told. This is its whole first prompt."""
+def model_for(seat_key: str) -> str:
+    """The model a seat's agent session runs on: its own in `SEAT_MODELS`, else the default."""
+    return factory_settings.SEAT_MODELS.get(seat_key, factory_settings.SEAT_MODEL_DEFAULT)
+
+
+def restart_part(seat_key: str, dead_session: str, taken: list[str]) -> str:
+    """What a session started in place of one that left no handoff note is told about that one."""
+    sessions_folder = factory_folder() / "sessions"
+    session_worktree = worktrees_folder() / f"factory-session-{seat_key}-{dead_session[:8]}"
+    output_file = sessions_folder / f"{dead_session}.output.jsonl"
+    lines = [
+        f"The agent session before this one in the {seat_key} seat, {dead_session}, ended with no handoff "
+        "note, so the factory started this one in its place. The latest handoff note you were given is "
+        f"older than that session. Its output is in {output_file}; the last lines show what it was doing "
+        "when it ended. Before you take anything new, look in each folder it was given for work it did not "
+        "commit or push (`git status`, `git log --oneline @{upstream}..` or `git log origin/main..`), and "
+        "carry it on or say in your handoff note why you left it.",
+        "",
+        f"- The folder it started in: {session_worktree}",
+    ]
+    for issue_id in taken:
+        attempt = attempts_so_far(show_issue(issue_id))
+        suffix = "" if attempt <= 1 else f"-{attempt}"
+        lines.append(f"- {issue_id}, which it took: {worktrees_folder() / f'factory-{issue_id}{suffix}'}")
+    lines.append("")
+    lines.append(
+        "Each issue it took and did not finish counts as a failed attempt, and an issue that fails twice is "
+        "parked for the owner. If this session also ends with no handoff note, the seat is skipped until "
+        "the owner looks, so hand off before you stop."
+    )
+    return "\n".join(lines)
+
+
+def session_task(seat_key: str, session: str, restart_after: str = "", restart_taken: list[str] | None = None) -> str:
+    """What the agent session is told. This is its whole first prompt.
+
+    `restart_after` is the session that ended with no handoff note, when this one is started in its place.
+    """
     take_command = f"{COMMAND} take <issue id> --seat {seat_key} --session {session}"
     parts: list[str] = []
     parts.append(
         "The factory started this agent session (ADRs 0035 and 0036). No person is watching it, and nobody "
         f"will answer a question.\n\nYou hold the {seat_key} seat. This agent session's id is {session}."
     )
+    if restart_after:
+        parts.append(restart_part(seat_key, restart_after, restart_taken or []))
     parts.append("Work your seat's queue. How much of it you do in this session, and how you do it, is your judgment.")
     parts.append(
         f"1. Ask what is next: `{next_command(seat_key, session)}`. It shows your queue, most urgent first, "
@@ -680,9 +896,13 @@ def session_task(seat_key: str, session: str) -> str:
         "way the owner and the factory can reach you. Run the factory's commands from the folder this "
         "session started in: an issue's worktree may be cut from a branch that does not have them yet.\n"
         f"2. Take an issue: `{take_command}`. That makes the issue yours, makes a worktree and a branch for "
-        "it, and prints the steps for that kind of issue. Take from the top of the queue unless you have a "
-        "reason to do otherwise, and give the reason in your handoff note. A review request and an issue "
-        "sent back with feedback are at the top because another seat or the owner is waiting on them.\n"
+        "it (none for a triage), and prints the steps for that kind of issue. A hook refuses an edit or a "
+        "commit in a worktree of this repository that is not the folder you started in or one `take` made "
+        "for you, so do each issue's work in its own worktree. Take from the top of the queue "
+        "unless you have a reason to do otherwise, and give the reason in your handoff note. A review request "
+        "and an issue "
+        "sent back with feedback are at the top because another seat or the owner is waiting on them; "
+        "an issue marked triage is at the bottom, and you work it out with subagents before anyone builds it.\n"
         "3. Decide whether to do the issue yourself or give it to a subagent. Do it yourself when it needs "
         "what you know as this seat or what you learned earlier in this session, or when it is small. Give "
         "it to a subagent when it stands by itself and doing it would fill your context with detail you "
@@ -690,7 +910,11 @@ def session_task(seat_key: str, session: str) -> str:
         "in the work (ADR 0032). A subagent holds no seat and its work counts as yours: tell it the "
         "issue, its worktree and what done looks like; read what it changed before it leaves this Mac; and "
         "run `take`, `verdict` and the handoff yourself. Its commits end with your seat's trailer. "
-        "Subagents may work at the same time only in different worktrees.\n"
+        "Subagents may work at the same time only in different worktrees. Tell each subagent to run every "
+        "command in the foreground and to report only when its work is committed, or pushed when you asked "
+        "for that: a command a subagent leaves running in the background when it reports is killed when "
+        "this session ends. If a subagent reports that it is still waiting on something, its work is not "
+        "done: finish it yourself in its worktree.\n"
         "4. Decide when to hand off. When `next` says to hand off, do it then. Otherwise hand off when you "
         "judge that whoever holds the seat next would do the rest better than you would now: your context "
         "is deep, your queue is empty, or the work has reached a good place to stop. One issue and a "
@@ -700,9 +924,33 @@ def session_task(seat_key: str, session: str) -> str:
         f"5. To hand off: {handing_off(seat_key, session)}"
     )
     parts.append(
+        "You have a partner: a subagent of type `partner`, which runs on the fable model "
+        "(`.claude/agents/partner.md`). Start it once, with the Agent tool, the first time you want a "
+        "second mind: to think a design through, to check your work, or to review. After that, talk to "
+        "the same one with SendMessage, using the name or id the Agent tool gave you, rather than "
+        "starting a fresh one for each question, so it keeps what it has learned about this seat's work. "
+        "Whether to use it, and when, is your judgment. It holds no seat and its work counts as yours "
+        "(ADR 0032): the rules for a subagent above apply to it, and it is told nothing you have not "
+        "told it. If SendMessage cannot reach it, start another."
+    )
+    parts.append(
+        "This session ends when you end a turn with nothing of your own running in the background: a "
+        "background command or subagent you started yourself wakes you when it finishes, and nothing else "
+        "does. So wait for anything else in the foreground, with a Bash `until` loop on its output file, "
+        "and never end a turn to wait on a command a subagent started. When it ends, whatever is not "
+        "committed and pushed is left for whoever comes next to find."
+    )
+    parts.append(
         "Take work only with `take`, and only from your queue. Something you notice on the way that is not "
         "the issue in hand, even a small thing, is a new issue: file it with `bd create` and leave it for "
         "the router."
+    )
+    parts.append(
+        'Keep your open pull requests mergeable (AGENTS.md, "Git"). When one conflicts with its base, give '
+        "the fix to a subagent at once, ahead of new work, even while it waits for review: a conflict left "
+        "waiting holds up everything stacked on it. Yours are linked on your issues in progress "
+        f"(`bd list --assignee {seat_key} --status in_progress`); `gh pr view <number> --json mergeable` says "
+        "whether one conflicts."
     )
     parts.append('Do not merge anything. Merging a pull request waits for the owner (AGENTS.md, "Git").')
     return "\n\n".join(parts) + "\n"
@@ -724,6 +972,8 @@ def kind_of(issue: dict[str, object]) -> str:
     """What kind of work a queued issue is, in a few words, or "" when it is ordinary building."""
     if REVIEW in labels_of(issue):
         return " (a review request)"
+    if is_triage(issue):
+        return " (triage: work out whether it is ready)"
     if metadata_of(issue).get(SEND_BACK_BRANCH_KEY):
         return " (sent back with feedback on its pull request)"
     return ""
@@ -771,11 +1021,14 @@ def take(seat_key: str, session: str, issue_id: str) -> str:
     if issue_id not in queued_ids:
         raise RunnerProblem(
             f"{issue_id} was not taken: it is not in the {seat_key} seat's queue. A seat's queue is its ready "
-            f"issues that are assigned to it and labeled {READY_FOR_AGENT}; an issue you filed yourself waits "
+            f"issues that are assigned to it and labeled {READY_FOR_AGENT} or {NEEDS_AGENT_TRIAGE}; "
+            f"an issue you filed yourself waits "
             f"for the router. See the queue with `{next_command(seat_key, session)}`."
         )
 
     issue = show_issue(issue_id)
+    if is_triage(issue):
+        return take_for_triage(seat_key, session, issue, in_flight)
     attempt = attempts_so_far(issue) + 1
     branch_to_change = metadata_of(issue).get(SEND_BACK_BRANCH_KEY, "")
     try:
@@ -785,12 +1038,13 @@ def take(seat_key: str, session: str, issue_id: str) -> str:
             f"{issue_id} was not taken: {problem}. Take another issue, or hand off and say so in your note."
         ) from problem
 
-    stamps = ["--set-metadata", f"factory_attempts={attempt}"]
+    stamps = ["--set-metadata", f"factory_attempts={attempt}", "--set-metadata", f"{TAKEN_FOR_KEY}={BUILD}"]
     if "factory_feedback_seen_at" not in metadata_of(issue):
         # Feedback on the pull request this session opens is looked for from now on (`factory_feedback.py`).
         stamps += ["--set-metadata", f"factory_feedback_seen_at={seat.now_in_utc()}"]
     seat.bd_or_problem(["update", issue_id, "--assignee", seat_key, "--status", "in_progress", *stamps])
     set_seat_metadata(seat_key, {"factory_taken": ",".join([*in_flight.taken, issue_id])})
+    model = remember_model(seat_key, session)
     record(
         "issue_taken",
         f"The {seat_key} seat's agent session took {issue_id}, attempt {attempt}, on branch {branch}.",
@@ -800,8 +1054,82 @@ def take(seat_key: str, session: str, issue_id: str) -> str:
         attempt=attempt,
         worktree=str(worktree),
         branch=branch,
+        model=model,
     )
     return steps_for(seat_key, issue, session, worktree, branch, attempt, branch_to_change)
+
+
+def take_for_triage(seat_key: str, session: str, issue: dict[str, object], in_flight: InFlight) -> str:
+    """Make a needs-agent-triage issue the session's own. No worktree or branch: building comes later."""
+    issue_id = str(issue.get("id"))
+    attempt = attempts_so_far(issue, TRIAGE_ATTEMPTS_KEY) + 1
+    seat.bd_or_problem(
+        [
+            "update",
+            issue_id,
+            "--assignee",
+            seat_key,
+            "--status",
+            "in_progress",
+            "--set-metadata",
+            f"{TRIAGE_ATTEMPTS_KEY}={attempt}",
+            "--set-metadata",
+            f"{TAKEN_FOR_KEY}={TRIAGE}",
+        ]
+    )
+    set_seat_metadata(seat_key, {"factory_taken": ",".join([*in_flight.taken, issue_id])})
+    record(
+        "issue_taken",
+        f"The {seat_key} seat's agent session took {issue_id} for triage, attempt {attempt}.",
+        seat=seat_key,
+        session=session,
+        issue_id=issue_id,
+        attempt=attempt,
+        taken_for=TRIAGE,
+    )
+    return triage_steps(seat_key, issue, session, attempt)
+
+
+def triage_steps(seat_key: str, issue: dict[str, object], session: str, attempt: int) -> str:
+    """What a session is told about an issue it has taken for triage (ADR 0037)."""
+    issue_id = str(issue.get("id"))
+    parts = [f"{issue_id} is yours, for triage: {issue.get('title')}"]
+    parts.append(
+        "It is not ready for an agent to build yet, or the router doubted it. You have no worktree or branch "
+        "for it: you make one by taking the issue again once you have triaged it to ready-for-agent."
+    )
+    if attempt > 1:
+        parts.append(
+            "An earlier agent session took this issue for triage and left its label unchanged. Read the "
+            "issue's comments before you start."
+        )
+    parts.append(
+        f"1. Read it in full with `bd show {issue_id}` and `bd comments {issue_id}`.\n"
+        "2. Convene subagents, each with a different job. A subagent holds no seat (ADR 0032), and its work "
+        "counts as yours:\n"
+        "   - one reads the code the issue touches;\n"
+        "   - one reads the ADRs, your charter and the glossary that bear on it;\n"
+        "   - one is charged to find the reason it is not ready, as a reviewer is charged to find the "
+        "reason to say no.\n"
+        "3. Decide what comes out, one of: `ready-for-agent`, with a fuller description and what done looks "
+        "like; `needs-human-input`, with exactly what is to be decided, the options, and the one you would "
+        "choose; `needs-human-hands`, with the steps for the owner to run; or `split`, into smaller issues "
+        "you file with `bd create`, each labeled, which wait for the router like any issue you file.\n"
+        "4. Write a JSON file with `outcome`, `confidence` (0 to 1: how sure you are of the outcome), "
+        "`reasoning`, `description_addition` (what you add to the description; you leave what the filer "
+        "wrote), `model` if it is not your seat's usual one, and for `split` the ids in `children`. Then "
+        f"run `{COMMAND} triaged {issue_id} --seat {seat_key} --file <file>`. That changes the label, adds to "
+        "the description, and logs your decision for the owner to mark, as the router's are.\n"
+        "5. You may build an issue you triaged to ready-for-agent: it is back in your queue, and you take "
+        "it like any other. When you are done, ask what is next: "
+        f"`{next_command(seat_key, session)}`."
+    )
+    parts.append(
+        f"If you cannot finish, say why in a comment on the issue (`bd comments add {issue_id} -f <file>`) "
+        "and go on to step 5. A triage that ends with the label unchanged is a failed attempt, and two "
+        "park the issue for the owner."
+    )
+    return "\n\n".join(parts) + "\n"
 
 
 def steps_for(
@@ -971,10 +1299,14 @@ def start_session(seat_key: str, queue: list[dict[str, object]], report: PassRep
     sessions_folder = factory_folder() / "sessions"
     task_file = sessions_folder / f"{session}.task.md"
     output_file = sessions_folder / f"{session}.output.jsonl"
-    task_file.write_text(session_task(seat_key, session))
+    metadata = seat_metadata(seat_key)
+    restart_after = metadata.get("factory_restart_after", "")
+    restart_taken = [issue_id for issue_id in metadata.get("factory_restart_taken", "").split(",") if issue_id]
+    task_file.write_text(session_task(seat_key, session, restart_after, restart_taken))
 
     shell_command = (
-        f"env GOODALL_SEAT={seat_key} claude -p --session-id {session} --permission-mode {PERMISSION_MODE} "
+        f"env GOODALL_SEAT={seat_key} claude -p --model {model_for(seat_key)} "
+        f"--session-id {session} --permission-mode {factory_settings.PERMISSION_MODE} "
         f"--add-dir {shlex.quote(str(worktrees_folder()))} "
         f"--output-format stream-json --verbose < {shlex.quote(str(task_file))} 2>&1 "
         f"| tee {shlex.quote(str(output_file))}"
@@ -989,26 +1321,35 @@ def start_session(seat_key: str, queue: list[dict[str, object]], report: PassRep
         )
         return
 
-    set_seat_metadata(
-        seat_key,
-        {
-            "factory_session": session,
-            "factory_started_at": seat.now_in_utc(),
-            "factory_comments_before": str(len(seat.read_comments(seat_key))),
-        },
-    )
+    in_flight_values = {
+        "factory_session": session,
+        "factory_started_at": seat.now_in_utc(),
+        "factory_comments_before": str(len(seat.read_comments(seat_key))),
+    }
+    if restart_after:
+        in_flight_values["factory_restart_of"] = restart_after
+    set_seat_metadata(seat_key, in_flight_values)
+    if restart_after:
+        arguments = ["update", seat.issue_id_for(seat_key)]
+        for key in RESTART_KEYS:
+            arguments += ["--unset-metadata", key]
+        seat.bd_or_problem(arguments)
     report.changed_beads = True
     record(
         "session_started",
-        f"An agent session started for the {seat_key} seat, with {len(queue)} issue(s) in its queue.",
+        f"An agent session started for the {seat_key} seat on the {model_for(seat_key)} model, "
+        f"with {len(queue)} issue(s) in its queue.",
         seat=seat_key,
         session=session,
+        model=model_for(seat_key),
         worktree=str(worktree),
         queue_size=len(queue),
+        restart_of=restart_after,
     )
     how_many = "1 issue" if len(queue) == 1 else f"{len(queue)} issues"
+    in_place_of = f", in place of {restart_after}, which left no handoff note" if restart_after else ""
     report.lines.append(
-        f"{seat_key}: started, with {how_many} in its queue, the most urgent {name_of(queue[0])}. "
+        f"{seat_key}: started{in_place_of}, with {how_many} in its queue, the most urgent {name_of(queue[0])}. "
         f"Watch with `tmux attach -t {name}`."
     )
 
@@ -1095,7 +1436,15 @@ def start(factory_command: Path) -> str:
             f"tmux could not start the factory's loop ({complaint or 'no reason given'}).\n"
             f"Check that `tmux new-session` works in a terminal, then run `{COMMAND} start` again."
         )
-    record("run_started", "A run of the factory started.")
+    # Imported here, not at the top: factory_settings_view imports this module (see its docstring).
+    import factory_settings_view
+
+    record(
+        "run_started",
+        "A run of the factory started.",
+        version=factory_log.RUN_STARTED_ENTRY_VERSION,
+        settings=factory_settings_view.settings_now(),
+    )
     return (
         f"The factory is on. This run started at {started_at}.\n"
         "Once a minute it routes ready issues to seats and starts each free seat whose queue is not empty. "
@@ -1166,8 +1515,10 @@ def status() -> dict[str, object]:
         tmux_session = ""
         started_at = ""
         attempts = 0
+        model = ""
         if in_flight is not None:
             started_at = in_flight.started_at
+            model = model_of_session(metadata, in_flight.session)
             for issue_id in in_flight.taken:
                 taken_issue = show_issue(issue_id)
                 issues.append({"issue_id": issue_id, "issue_title": str(taken_issue.get("title") or "")})
@@ -1210,6 +1561,9 @@ def status() -> dict[str, object]:
                 "started_by_factory": in_flight is not None,
                 "started_at": started_at,
                 "attempts": attempts,
+                # What the session reports it runs. "" is not known: nothing reported yet, or the factory did
+                # not start the session.
+                "model": model,
             }
         )
     running = tmux_session_exists(LOOP_TMUX_SESSION)
@@ -1258,6 +1612,7 @@ def status_in_words(current: dict[str, object]) -> str:
             detail = f"working, and has taken {taken}. "
             if one_seat["handoff_asked"]:
                 detail += "It has been asked to hand off. "
+            detail += f"Model {one_seat['model'] or 'not known'}. "
             detail += f"Watch with `tmux attach -t {one_seat['tmux_session']}`"
         elif one_seat["state"] == TO_SETTLE:
             detail = f"its agent session has ended, having taken {taken}, and the next pass will settle it"
@@ -1268,6 +1623,7 @@ def status_in_words(current: dict[str, object]) -> str:
                 elapsed = how_long_since(str(one_seat["held_since"]))
                 if elapsed:
                     detail += f" (held for {elapsed})"
+            detail += ", model not known"
         elif one_seat["state"] == SKIPPED:
             detail = (
                 "skipped, because its last agent session left no handoff note. When you have looked, run "

@@ -40,8 +40,8 @@ def test_route_assigns_an_unassigned_ready_issue_to_the_seat_the_agent_chose(wor
     assert "capture" in result.stdout
 
 
-def test_route_applies_the_label_the_agent_chose_in_place_of_needs_triage(workspace: FactoryWorkspace) -> None:
-    workspace.add_issue("goodall-aaa", labels=["needs-triage", "onboarding"])
+def test_route_applies_the_label_the_agent_chose_in_place_of_needs_agent_triage(workspace: FactoryWorkspace) -> None:
+    workspace.add_issue("goodall-aaa", labels=["needs-agent-triage", "onboarding"])
     workspace.answer("goodall-aaa", routing_answer("setup-and-surfaces", label="ready-for-agent"))
 
     workspace.factory("route")
@@ -49,32 +49,37 @@ def test_route_applies_the_label_the_agent_chose_in_place_of_needs_triage(worksp
     assert workspace.labels("goodall-aaa") == ["onboarding", "ready-for-agent"]
 
 
-def test_route_keeps_needs_triage_when_the_agent_cannot_say_the_issue_is_ready(workspace: FactoryWorkspace) -> None:
+def test_route_keeps_needs_agent_triage_when_the_agent_cannot_say_the_issue_is_ready(
+    workspace: FactoryWorkspace,
+) -> None:
     workspace.add_issue("goodall-aaa")
-    workspace.answer("goodall-aaa", routing_answer("analysis", label="needs-triage", confidence=0.4))
+    workspace.answer("goodall-aaa", routing_answer("analysis", label="needs-agent-triage", confidence=0.4))
 
     workspace.factory("route")
 
     assert workspace.issue("goodall-aaa")["assignee"] == "analysis"
-    assert workspace.labels("goodall-aaa") == ["needs-triage"]
+    assert workspace.labels("goodall-aaa") == ["needs-agent-triage"]
 
 
 def test_route_does_not_queue_an_issue_the_agent_called_ready_without_being_sure(workspace: FactoryWorkspace) -> None:
     """`ready-for-agent` puts an issue in a seat's queue, where an agent session will build it."""
-    workspace.add_issue("goodall-aaa", labels=["needs-triage"])
+    workspace.add_issue("goodall-aaa", labels=["needs-agent-triage"])
     workspace.answer("goodall-aaa", routing_answer("capture", label="ready-for-agent", confidence=0.6))
 
     result = workspace.factory("route")
 
     assert workspace.issue("goodall-aaa")["assignee"] == "capture"
-    assert workspace.labels("goodall-aaa") == ["needs-triage"]
+    assert workspace.labels("goodall-aaa") == ["needs-agent-triage"]
     (entry,) = workspace.log_entries()
-    assert entry["label"] == "needs-triage"
+    assert entry["label"] == "needs-agent-triage"
     assert entry["label_the_agent_chose"] == "ready-for-agent"
     assert "the agent chose ready-for-agent" in result.stdout
 
 
-@pytest.mark.parametrize("label_a_person_gave", ["ready-for-human", "needs-info", "human-only", "parked"])
+@pytest.mark.parametrize(
+    "label_a_person_gave",
+    ["needs-human-hands", "needs-human-input", "needs-human-factory-judgment", "wontfix", "parked"],
+)
 def test_route_keeps_a_triage_label_a_person_gave(workspace: FactoryWorkspace, label_a_person_gave: str) -> None:
     workspace.add_issue("goodall-aaa", labels=[label_a_person_gave])
     workspace.answer("goodall-aaa", routing_answer("capture", label="ready-for-agent"))
@@ -105,12 +110,12 @@ def test_route_writes_each_decision_to_the_calibration_log(workspace: FactoryWor
     workspace.add_issue("goodall-aaa")
     workspace.add_issue("goodall-bbb")
     workspace.answer("goodall-aaa", routing_answer("capture", confidence=0.95))
-    workspace.answer("goodall-bbb", routing_answer("analysis", label="needs-info", confidence=0.55))
+    workspace.answer("goodall-bbb", routing_answer("analysis", label="needs-human-hands", confidence=0.55))
 
     workspace.factory("route")
 
     first, second = workspace.log_entries()
-    assert first["version"] == 1
+    assert first["version"] == 3
     assert first["kind"] == "triage"
     assert first["issue_id"] == "goodall-aaa"
     assert first["seat"] == "capture"
@@ -120,9 +125,23 @@ def test_route_writes_each_decision_to_the_calibration_log(workspace: FactoryWor
     assert first["reason"] == "It is capture's area."
     assert str(first["decided_at"]).endswith("Z")
     assert second["issue_id"] == "goodall-bbb"
-    assert second["label"] == "needs-info"
+    assert second["label"] == "needs-human-hands"
     # The line under the JSON is for a person reading the log in Beads.
     assert "goodall-aaa" in workspace.comment_texts("goodall-factory")[0].splitlines()[1]
+
+
+def test_route_records_the_labels_an_issue_had_before_it_was_routed(workspace: FactoryWorkspace) -> None:
+    """The owner judges a routing decision better knowing what the issue was labeled before (goodall-cat)."""
+    workspace.add_issue("goodall-aaa", labels=["needs-agent-triage", "onboarding"])
+    workspace.add_issue("goodall-bbb")
+    workspace.answer("goodall-aaa", routing_answer("capture"))
+    workspace.answer("goodall-bbb", routing_answer("capture"))
+
+    workspace.factory("route")
+
+    first, second = workspace.log_entries()
+    assert first["labels_before"] == ["needs-agent-triage", "onboarding"]
+    assert second["labels_before"] == []
 
 
 def test_the_calibration_log_is_an_issue_that_never_shows_as_ready_work(workspace: FactoryWorkspace) -> None:
@@ -186,14 +205,14 @@ def test_route_asks_an_agent_that_holds_no_seat_and_has_no_tools(workspace: Fact
     ],
 )
 def test_route_changes_nothing_on_an_answer_it_cannot_use(workspace: FactoryWorkspace, bad_answer: str) -> None:
-    workspace.add_issue("goodall-aaa", labels=["needs-triage"])
+    workspace.add_issue("goodall-aaa", labels=["needs-agent-triage"])
     workspace.answer("goodall-aaa", bad_answer)
 
     result = workspace.factory("route")
 
     assert result.returncode == 0, result.stderr
     assert "assignee" not in workspace.issue("goodall-aaa")
-    assert workspace.labels("goodall-aaa") == ["needs-triage"]
+    assert workspace.labels("goodall-aaa") == ["needs-agent-triage"]
     assert workspace.comment_texts("goodall-factory") == []
     assert 'goodall-aaa ("The title of goodall-aaa")' in result.stdout
     assert "not routed" in result.stdout
@@ -244,7 +263,7 @@ def test_route_stops_asking_about_an_issue_it_failed_to_route_twice(workspace: F
 
 
 def test_route_dry_run_asks_the_agent_and_changes_nothing(workspace: FactoryWorkspace) -> None:
-    workspace.add_issue("goodall-aaa", labels=["needs-triage"])
+    workspace.add_issue("goodall-aaa", labels=["needs-agent-triage"])
     workspace.answer("goodall-aaa", routing_answer("capture"))
     state_before = workspace.state()
 
@@ -348,3 +367,24 @@ def test_route_runs_under_the_macs_own_python(workspace: FactoryWorkspace) -> No
 
     assert result.returncode == 0, result.stderr
     assert workspace.issue("goodall-aaa")["assignee"] == "capture"
+
+
+def test_route_refuses_needs_human_input_from_the_agent(workspace: FactoryWorkspace) -> None:
+    """Only a seat writes the question and options that `needs-human-input` needs (goodall-1f3)."""
+    workspace.add_issue("goodall-aaa")
+    workspace.answer("goodall-aaa", routing_answer("capture", label="needs-human-input"))
+
+    workspace.factory("route")
+
+    assert "assignee" not in workspace.issue("goodall-aaa")
+    assert workspace.labels("goodall-aaa") == []
+
+
+@pytest.mark.parametrize("retired_label", ["ready-for-human", "needs-info", "human-only", "needs-triage"])
+def test_route_refuses_a_retired_label_from_the_agent(workspace: FactoryWorkspace, retired_label: str) -> None:
+    workspace.add_issue("goodall-aaa")
+    workspace.answer("goodall-aaa", routing_answer("capture", label=retired_label))
+
+    workspace.factory("route")
+
+    assert workspace.labels("goodall-aaa") == []

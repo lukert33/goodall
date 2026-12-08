@@ -36,6 +36,17 @@ Design decisions a reader would otherwise have to reverse-engineer:
   issue. An issue with no stamp (one the factory did not start) is stamped
   with now the first time it is seen, and sent nothing, so feedback already
   handled by hand does not come back.
+- A no verdict that asks nothing of the author (its comment carries
+  `factory_review.ASKS_NOTHING_LINE`) is not feedback to send back: the
+  change only waits for a decision of the owner's, and the seat can do
+  nothing about it. Any verdict that names such a decision
+  (`factory_review.OWNER_DECISION_START`) gets the issue labeled
+  needs-human-input with a comment naming the decision, and its status,
+  priority and attempts are left alone. A no that asks for changes and
+  names a decision is sent back for the changes, and the decision is
+  listed too. goodall-k8h.1 ("Build the timeline for the active work
+  block") was parked for want of this: its second no asked for nothing,
+  and the owner was not told.
 - A send-back counts as an attempt: the runner adds one when a session
   takes the issue. An issue already at the attempts limit is parked for the owner
   instead of sent back, so one that keeps coming back stops.
@@ -68,9 +79,38 @@ class Feedback:
     created_at: str
 
 
+@dataclass
+class OwnerDecision:
+    """A decision a verdict says the owner has to make before the pull request can merge."""
+
+    decision: str
+    url: str
+    created_at: str
+
+
+def is_a_verdict(body: str) -> bool:
+    return body.lstrip().startswith(factory_review.VERDICT_COMMENT_START)
+
+
 def is_a_no_verdict(body: str) -> bool:
     first_line = body.strip().splitlines()[0] if body.strip() else ""
-    return first_line.startswith(factory_review.VERDICT_COMMENT_START) and first_line.endswith(": no**")
+    return is_a_verdict(body) and first_line.endswith(": no**")
+
+
+def asks_for_nothing(body: str) -> bool:
+    """Whether a verdict says it asks nothing of the author. A verdict from before the line existed does not."""
+    for line in body.splitlines():
+        if line.strip() == factory_review.ASKS_NOTHING_LINE:
+            return True
+    return False
+
+
+def owner_decision_named_in(body: str) -> str:
+    """The decision a verdict says the owner has to make, or "" when it names none."""
+    for line in body.splitlines():
+        if line.startswith(factory_review.OWNER_DECISION_START):
+            return line[len(factory_review.OWNER_DECISION_START) :].strip()
+    return ""
 
 
 def is_a_factory_comment(body: str) -> bool:
@@ -84,9 +124,13 @@ def is_a_factory_comment(body: str) -> bool:
     return body.lstrip().startswith(starts)
 
 
-def feedback_in(comments: list[dict[str, object]], seen_at: str) -> list[Feedback]:
-    """The comments newer than `seen_at` that send work back: no verdicts and the owner's comments."""
+def feedback_in(comments: list[dict[str, object]], seen_at: str) -> tuple[list[Feedback], list[OwnerDecision]]:
+    """The comments newer than `seen_at`: those that send work back, and the decisions left to the owner.
+
+    What sends work back is a no verdict that asks for changes, and a comment from the owner.
+    """
     found: list[Feedback] = []
+    decisions: list[OwnerDecision] = []
     for comment in comments:
         created_at = str(comment.get("createdAt") or "")
         # Both times are UTC in one format, so comparing the text compares the times.
@@ -96,11 +140,15 @@ def feedback_in(comments: list[dict[str, object]], seen_at: str) -> list[Feedbac
         author = comment.get("author")
         login = str(author.get("login") or "") if isinstance(author, dict) else ""
         url = str(comment.get("url") or "")
-        if is_a_no_verdict(body):
-            found.append(Feedback("a no verdict", body, url, created_at))
+        if is_a_verdict(body):
+            decision = owner_decision_named_in(body)
+            if decision:
+                decisions.append(OwnerDecision(decision, url, created_at))
+            if is_a_no_verdict(body) and not asks_for_nothing(body):
+                found.append(Feedback("a no verdict", body, url, created_at))
         elif not is_a_factory_comment(body) and not login.endswith("[bot]"):
             found.append(Feedback("a comment from the owner", body, url, created_at))
-    return found
+    return found, decisions
 
 
 def read_pull_request_state(pull_request_url: str) -> dict[str, object] | None:
@@ -194,7 +242,68 @@ def put_back_in_the_queue(
     )
 
 
-def park_instead(issue: dict[str, object], newest: str, report: factory_runner.PassReport) -> None:
+def owner_decisions_comment(issue_id: str, pull_request_url: str, decisions: list[OwnerDecision]) -> str:
+    lines = [
+        f"{pull_request_url} waits for the owner to decide. A seat's verdict named the decision, so this issue "
+        f"is labeled {factory_runner.NEEDS_HUMAN_INPUT}:",
+        "",
+    ]
+    for item in decisions:
+        lines.append(f"- {item.decision} ({item.url})")
+    lines += [
+        "",
+        f"Once it is decided, answer on the pull request, and remove the label: `bd update {issue_id} "
+        f"--remove-label {factory_runner.NEEDS_HUMAN_INPUT}`.",
+        "",
+    ]
+    return "\n".join(lines)
+
+
+def tell_the_owner(
+    issue: dict[str, object],
+    decisions: list[OwnerDecision],
+    newest: str,
+    report: factory_runner.PassReport,
+) -> None:
+    """Label the issue needs-human-input and name the decisions. Status, priority and attempts stay as they are."""
+    issue_id = str(issue.get("id"))
+    seat_key = str(issue.get("assignee"))
+    pull_request_url = str(issue.get("external_ref"))
+    # The comment first: if the pass dies between the two, the decision is not lost, only said twice.
+    factory_runner.add_comment(issue_id, owner_decisions_comment(issue_id, pull_request_url, decisions))
+    seat.bd_or_problem(
+        [
+            "update",
+            issue_id,
+            "--add-label",
+            factory_runner.NEEDS_HUMAN_INPUT,
+            "--set-metadata",
+            f"{SEEN_AT_KEY}={newest}",
+        ]
+    )
+    named = " ".join(item.decision for item in decisions)
+    factory_runner.record(
+        "waits_for_owner",
+        f"{pull_request_url} waits for the owner to decide: {named}",
+        seat=seat_key,
+        issue_id=issue_id,
+        pull_request=pull_request_url,
+        decisions=[item.decision for item in decisions],
+        reason=named,
+    )
+    report.changed_beads = True
+    report.lines.append(
+        f"{seat_key}: {pull_request_url} waits for the owner to decide: {named} {issue_id} is labeled "
+        f"{factory_runner.NEEDS_HUMAN_INPUT}."
+    )
+
+
+def park_instead(
+    issue: dict[str, object],
+    newest: str,
+    report: factory_runner.PassReport,
+    why: str = "its pull request got feedback again",
+) -> None:
     issue_id = str(issue.get("id"))
     seat_key = str(issue.get("assignee"))
     seat.bd_or_problem(
@@ -204,7 +313,7 @@ def park_instead(issue: dict[str, object], newest: str, report: factory_runner.P
             "--remove-label",
             factory_runner.READY_FOR_AGENT,
             "--add-label",
-            factory_runner.READY_FOR_HUMAN,
+            factory_runner.NEEDS_HUMAN_INPUT,
             "--add-label",
             factory_runner.PARKED,
             "--set-metadata",
@@ -213,25 +322,24 @@ def park_instead(issue: dict[str, object], newest: str, report: factory_runner.P
     )
     factory_runner.add_comment(
         issue_id,
-        f"The factory parked this issue: its pull request got feedback again, and the {seat_key} seat has "
+        f"The factory parked this issue: {why}, and the {seat_key} seat has "
         f"already used its {factory_runner.ATTEMPTS_BEFORE_AN_ISSUE_IS_PARKED} attempts (the first build counts "
         "as one, each send-back as another). The feedback is on the pull request. It stays assigned to "
         f"{seat_key} and is in no queue.\n\nTo send it back once you have looked: `bd update {issue_id} "
-        f"--status open --remove-label {factory_runner.PARKED} --remove-label {factory_runner.READY_FOR_HUMAN} "
+        f"--status open --remove-label {factory_runner.PARKED} --remove-label {factory_runner.NEEDS_HUMAN_INPUT} "
         f"--add-label {factory_runner.READY_FOR_AGENT} --unset-metadata factory_attempts`.\n",
     )
     factory_runner.record(
         "issue_parked",
-        f"{issue_id} was parked for the owner: its pull request got feedback again and the {seat_key} seat "
-        "had used its attempts.",
+        f"{issue_id} was parked for the owner: {why} and the {seat_key} seat had used its attempts.",
         seat=seat_key,
         issue_id=issue_id,
-        reason="feedback again after the attempts were used",
+        reason=f"{why}, after the attempts were used",
     )
     report.changed_beads = True
     report.lines.append(
-        f"{seat_key}: {issue_id} got feedback again but has used its attempts. It is parked for the owner: "
-        f"it is labeled {factory_runner.PARKED} and {factory_runner.READY_FOR_HUMAN}."
+        f"{seat_key}: {issue_id}: {why}, but the seat has used its attempts. It is parked for the owner: "
+        f"it is labeled {factory_runner.PARKED} and {factory_runner.NEEDS_HUMAN_INPUT}."
     )
 
 
@@ -270,11 +378,14 @@ def send_back_feedback() -> factory_runner.PassReport:
             report.changed_beads = True
             continue
 
-        feedback = feedback_in(comments, seen_at)
-        if not feedback:
-            continue
-        if factory_runner.attempts_so_far(issue) >= factory_runner.ATTEMPTS_BEFORE_AN_ISSUE_IS_PARKED:
-            park_instead(issue, max(item.created_at for item in feedback), report)
-        else:
-            put_back_in_the_queue(issue, pull_request, feedback, report)
+        feedback, decisions = feedback_in(comments, seen_at)
+        if feedback:
+            if factory_runner.attempts_so_far(issue) >= factory_runner.ATTEMPTS_BEFORE_AN_ISSUE_IS_PARKED:
+                park_instead(issue, max(item.created_at for item in feedback), report)
+            else:
+                put_back_in_the_queue(issue, pull_request, feedback, report)
+        if decisions:
+            # After a send-back, so the time it stamps is the newest of everything seen in this pass.
+            newest = max([item.created_at for item in decisions] + [item.created_at for item in feedback])
+            tell_the_owner(issue, decisions, newest, report)
     return report

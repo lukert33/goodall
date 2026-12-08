@@ -40,7 +40,24 @@ import seat
 
 LOG_ISSUE_ID = "goodall-factory"
 ENTRY_PREFIX = "[factory] "
-ENTRY_VERSION = 1
+ENTRY_VERSION = 1  # an entry kind whose shape changed names its own newer version
+# Version 2 of routing ("triage") and verdict entries added `model`: the model that made the decision, or ""
+# when it is not known. Version 1 entries are never rewritten; `upgrade_entry` reads them as version 2.
+MODEL_ENTRY_VERSION = 2
+KINDS_THAT_NAME_A_MODEL = ["triage", "verdict"]
+# Version 3 of routing entries added `labels_before`, the labels the issue had when the router read it, and
+# `confidence_needed`, the router's threshold for ready-for-agent at the time. An older entry is read with
+# `labels_before` None, which means not recorded and is not the same as no labels, and with `confidence_needed`
+# 0.8, the only threshold the router had before version 3 (it never changed from the router's first commit).
+TRIAGE_ENTRY_VERSION = 3
+THRESHOLD_BEFORE_VERSION_3 = 0.8
+# Version 2 of the run_started event added `settings`: the factory's settings when the run started, keyed by
+# constant name (`tools/factory_settings_view.py`). A version 1 run_started is read with `settings` None: not recorded.
+RUN_STARTED_ENTRY_VERSION = 2
+# Version 3 of verdict entries added `asks_for_changes` (whether a no asks the author to change something)
+# and `owner_decision` (what the owner has to decide, or ""). Before it, every no was sent back, so an older
+# no is read as asking for changes.
+VERDICT_ENTRY_VERSION = 3
 
 
 def make_sure_the_log_exists() -> None:
@@ -79,7 +96,7 @@ def add_entry(entry: dict[str, object], sentence: str) -> None:
     """Write one decision to the log. `sentence` says it in words, for a person."""
     make_sure_the_log_exists()
     versioned_entry: dict[str, object] = {"version": ENTRY_VERSION}
-    versioned_entry.update(entry)
+    versioned_entry.update(entry)  # an entry that carries its own `version` keeps it
     text = ENTRY_PREFIX + json.dumps(versioned_entry) + "\n" + sentence + "\n"
     # The comment is added from a file, so no quoting can change the text.
     with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False) as comment_file:
@@ -119,5 +136,37 @@ def read_entries() -> list[dict[str, object]]:
         except json.JSONDecodeError:
             continue
         if isinstance(entry, dict):
-            entries.append(entry)
+            entries.append(upgrade_entry(entry))
     return entries
+
+
+def upgrade_entry(entry: dict[str, object]) -> dict[str, object]:
+    """An entry in the current shape. An older one is upgraded in memory only (ADR 0028)."""
+    upgraded = dict(entry)
+    if upgraded.get("version") == 1 and upgraded.get("kind") in KINDS_THAT_NAME_A_MODEL:
+        upgraded["model"] = ""
+        upgraded["version"] = MODEL_ENTRY_VERSION
+    if upgraded.get("version") == MODEL_ENTRY_VERSION and upgraded.get("kind") == "triage":
+        upgraded["labels_before"] = None
+        upgraded["confidence_needed"] = THRESHOLD_BEFORE_VERSION_3
+        upgraded["version"] = TRIAGE_ENTRY_VERSION
+    if upgraded.get("version") == 1 and upgraded.get("kind") == "event" and upgraded.get("event") == "run_started":
+        upgraded["settings"] = None
+        upgraded["version"] = RUN_STARTED_ENTRY_VERSION
+    if upgraded.get("version") == MODEL_ENTRY_VERSION and upgraded.get("kind") == "verdict":
+        upgraded["asks_for_changes"] = upgraded.get("verdict") == "no"
+        upgraded["owner_decision"] = ""
+        upgraded["version"] = VERDICT_ENTRY_VERSION
+    return upgraded
+
+
+def push_beads() -> str:
+    """Back up the Beads database after something was written to it. Returns a warning, or "" when it worked."""
+    pushed, _output, complaint = seat.run_bd(["dolt", "push"])
+    if pushed:
+        return ""
+    reason = complaint or "no reason given"
+    return (
+        f"Warning: what was asked is done, but the Beads database could not be pushed ({reason}). "
+        "It is not backed up yet: run `bd dolt push`."
+    )
