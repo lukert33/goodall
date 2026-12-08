@@ -33,6 +33,13 @@ Decisions a reader would otherwise reverse-engineer:
   range began is not opened, because a record from inside the range was
   written inside it or later. Trap: a file brought from another Mac by a
   tool that kept an old modification time would be missed.
+- A forked session's transcript begins with copies of its parent's
+  records, each still naming the parent's `sessionId`, at the parent's
+  times. They are passed over, so a fork is in range by its own records,
+  and the preview report, whose timeline leaves the copies out by the same
+  rule (docs/attribution/actor-label-rules.md, rule 0), finds the same
+  sessions. When no record in a file names its own session (a renamed
+  file), none is taken for a copy.
 - What is kept about a session is about its records inside the range only:
   a session that ran for three days, asked about for its last day, has one
   active day. So the range found is never wider than the range asked.
@@ -368,7 +375,7 @@ def read_session(
     times = RecordTimes()
     for record_file in record_files:
         try:
-            read_record_times(record_file, selection, times)
+            read_record_times(record_file, session_id, selection, times)
         except FileNotFoundError:
             # A session with subagents' transcripts and none of its own.
             continue
@@ -402,42 +409,69 @@ class RecordTimes:
     entrypoint: str | None = None
 
 
-def read_record_times(record_file: Path, selection: Selection, times: RecordTimes) -> None:
-    """Add to `times` the time of each record in `record_file` that is inside the range.
+def read_record_times(record_file: Path, session_id: str, selection: Selection, times: RecordTimes) -> None:
+    """Add to `times` the time of each of `session_id`'s own records in `record_file` that is inside the range.
 
     Raises OSError when the file cannot be read. A file last changed before
-    the range began is not opened (see the module docstring). The file is
-    read as bytes, a line at a time, because a record may hold bytes that
-    are not valid text.
+    the range began is not opened, and a record copied from another session
+    is passed over (see the module docstring). The file is read as bytes, a
+    line at a time, because a record may hold bytes that are not valid text.
     """
     if selection.started_at is not None and record_file.stat().st_mtime < selection.started_at.timestamp():
         return
+    own_records: list[tuple[datetime, object]] = []
+    copied_records: list[tuple[datetime, object]] = []
+    names_own_session = False
+    own_session_bytes = session_id.encode()
     with record_file.open("rb") as lines:
         for line in lines:
-            # Most record types carry no time; they are passed over without being parsed.
-            if b'"timestamp"' not in line:
+            # Most record types carry no time, and are passed over without
+            # being parsed, unless one may be the first to name this file's
+            # own session: a fork never prompted may do so only in a record
+            # with no time, and its copies are copies all the same.
+            has_time = b'"timestamp"' in line
+            may_name_own_session = not names_own_session and own_session_bytes in line
+            if not has_time and not may_name_own_session:
                 continue
             try:
                 record = json.loads(line)
             except (ValueError, RecursionError):
                 # RecursionError: a line nested too deeply for the parser.
                 continue
+            if not isinstance(record, dict):
+                continue
+            named_session = record.get("sessionId")
+            if named_session == session_id:
+                names_own_session = True
+            if not has_time:
+                continue
             moment = zoned_time(record, "timestamp")
             if moment is None or not selection.holds(moment):
                 continue
-            try:
-                local_day = moment.astimezone().date()
-            except (OverflowError, ValueError, OSError):
-                # A time at the very edge of what Python can hold has no local day; it is no record of real work.
-                continue
-            if times.first_record_at is None or moment < times.first_record_at:
-                times.first_record_at = moment
-            if times.last_record_at is None or moment > times.last_record_at:
-                times.last_record_at = moment
-            times.active_days.add(local_day)
-            entrypoint = record.get("entrypoint")
-            if times.entrypoint is None and isinstance(entrypoint, str) and entrypoint != "":
-                times.entrypoint = entrypoint
+            if isinstance(named_session, str) and named_session != session_id:
+                copied_records.append((moment, record.get("entrypoint")))
+            else:
+                own_records.append((moment, record.get("entrypoint")))
+    if not names_own_session:
+        own_records.extend(copied_records)
+    for moment, entrypoint in own_records:
+        add_record_time(times, moment, entrypoint)
+
+
+def add_record_time(times: RecordTimes, moment: datetime, entrypoint: object) -> None:
+    """Count one record, at `moment` and naming `entrypoint`, into what is known of its session."""
+    try:
+        local_day = moment.astimezone().date()
+    except (OverflowError, ValueError, OSError):
+        # A time at the very edge of what Python can hold has no local day; it is no record of real work.
+        return
+    if times.first_record_at is None or moment < times.first_record_at:
+        times.first_record_at = moment
+    if times.last_record_at is None or moment > times.last_record_at:
+        times.last_record_at = moment
+    times.active_days.add(local_day)
+    if times.entrypoint is None and isinstance(entrypoint, str) and entrypoint != "":
+        times.entrypoint = entrypoint
 
 
 def gone_sessions_in_range(

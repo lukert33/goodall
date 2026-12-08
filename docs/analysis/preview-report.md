@@ -18,9 +18,11 @@ goodall report --since 2026-11-24 --json
   temporary folder and removed before the command ends.
 - The Claude desktop app's session files, in
   `~/Library/Application Support/Claude/claude-code-sessions/`, for five
-  fields only: `cliSessionId`, `cwd`, `createdAt`, `lastActivityAt`, and
+  fields only: `cliSessionId`, `cwd`, `createdAt` and `lastActivityAt`, read
+  by the backfill inventory (`goodall.capture.backfill_inventory`), and
   whether `spawnedFrom`, `remoteControlSpawn` or `steeredByRemoteClient`
-  marks the session (`goodall.analysis.desktop_sessions`). Never the title.
+  marks the session (`goodall.analysis.desktop_session_markers`). Never the
+  title.
 - Git, through the runner, to say which repository each session's folder
   belongs to (`goodall.capture.session_repositories`).
 
@@ -32,52 +34,52 @@ chats, Codex and Antigravity. The report says so every time.
 
 ## Flags
 
-The same as `goodall backfill --dry-run` (goodall-1wj.3):
+The same as `goodall backfill --dry-run` (goodall-1wj.3), read by the
+same code, so for the same flags the two commands list the same sessions,
+repository by repository (goodall-1wj.12). What each flag chooses is
+written once, in [the backfill's page](../capture/backfill.md):
 
 | flag | meaning |
 |---|---|
 | `--since <YYYY-MM-DD>` | the first day, in local time. Default: no limit |
 | `--until <YYYY-MM-DD>` | the last day, in local time, the whole day included. Default: now |
-| `--repo <folder>` | only the repository this folder is in (a worktree or a subfolder stands for its repository), or, for a folder in no repository, the repositories inside it. Repeatable |
-| `--exclude <folder>` | leave out sessions whose repository or folder is inside it. Repeatable |
+| `--repo <folder>` | a repository's main checkout stands for the whole repository, every worktree included; any other folder, a worktree too, for the sessions that worked in it or inside it. Repeatable |
+| `--exclude <folder>` | leave out what the same folder would choose with `--repo`; it wins over `--repo`. Repeatable |
 | `--include-unattributed` | also count sessions goodall could not place in a repository |
 | `--json` | one JSON document, in the shape below |
 
-A `--since` after its `--until` is a usage error (exit 2). A range with no
+A day goodall cannot read, or a `--since` after its `--until`, is a usage
+error (exit 2). A range with no
 session is not an error: the report says so and exits 0. Exit 1 means the
 preview timeline could not be built.
 
-## The rules, version 1
+## The rules, version 2
 
 `REPORT_RULES_VERSION` in `goodall.analysis.preview_report`. Change this
 page in the same edit as a rule, and raise the version.
 
-1. **Which sessions.** Every `<project>/<session id>.jsonl` in the projects
-   folder is placed in a repository. It is chosen when `--exclude` does not
-   cover it, it is in a repository (or `--include-unattributed` is given),
-   and, when `--repo` is given, its repository is one of those folders or
-   inside one. A chosen session's subagents are read with it. With
-   `--since`, a session whose transcript and subagents' transcripts were
-   all last changed before the range is not read: Claude Code appends as it
-   writes, so it can hold no record in range, and reading every session of
-   a long history takes a minute or more.
-2. **In range.** A session is found when any of its timeline entries is at
-   least partly in the range, by the preview timeline's own rule. Lines a
-   fork copied from its parent (actor label rule
-   `entry_copied_from_another_session`) are left out of everything: they
-   carry the parent's times, and the parent's transcript counts them.
-3. **Listed, no transcript** (`sessions_known_to_be_gone`). A desktop session file whose `cliSessionId` has no
-   transcript in the projects folder, whose `createdAt` to
-   `lastActivityAt` overlaps the range, and whose `cwd` is chosen by rule 1.
-   A file with no times or no folder is not counted.
-4. **Interactive or headless.** By the first source application a
-   session's entries name: the terminal and the desktop app's Code tab are
-   counted as "terminal or app" (`interactive_sessions`), the SDK as "SDK"
-   (`headless_sessions`), anything else as other. A program can start
+1. **Which sessions, and in range.** Chosen by the backfill inventory,
+   by its rules: a session is in range when one of its records, or its
+   subagents' records, carries a time inside the range; records a fork
+   copied from its parent are passed over; a file last changed before the
+   range began is not opened. Version 1 had rules of its own here, and
+   could list other sessions than the backfill.
+2. **Lines a fork copied.** Timeline entries of actor label rule
+   `entry_copied_from_another_session` are left out of everything: they
+   carry the parent's times, and the parent's transcript counts them. So
+   is an entry that began before the range, as a record would be.
+3. **Listed, no transcript** (`sessions_known_to_be_gone`). The
+   inventory's sessions whose transcript is gone: a desktop session file
+   whose `cliSessionId` has no transcript in the projects folder, and whose
+   `createdAt` to `lastActivityAt` touches the range.
+4. **Interactive or headless.** The inventory's count, by the first
+   `entrypoint` a session's records name: `cli` and `claude-desktop` are
+   "terminal or app" (`interactive_sessions`), `sdk-cli` is "SDK"
+   (`headless_sessions`), anything else is other. A program can start
    Claude Code in a terminal, so "terminal or app" does not mean a person
    was there.
 5. **Days.** The local calendar days on which a repository's sessions have
-   an entry.
+   a record in the range, as the backfill lists them.
 6. **Agent-active hours.** A repository's entry times in order, with every
    gap of 15 minutes or less added up. A gap over 15 minutes adds nothing,
    and an entry alone adds nothing. This is when agents were recording, not
@@ -99,7 +101,7 @@ page in the same edit as a rule, and raise the version.
       started* (`marked_typed_in_sessions_another_agent_or_the_app_started`): the
       same kinds, in a session whose desktop file has a `spawnedFrom` or
       `remoteControlSpawn` object, or `steeredByRemoteClient` true. Trap:
-      `spawnedFrom` is also written for a fork the person made; version 1
+      `spawnedFrom` is also written for a fork the person made; version 2
       counts that here too.
    3. *Sent by another agent or a program*: an `sdk_prompt`, or a line whose
       actor label rule is `another_agent_sent_message` or
@@ -133,7 +135,7 @@ request (goodall-1wj.5); the text says only what the records mark.
 ```json
 {
   "preview": true,
-  "report_rules_version": "1",
+  "report_rules_version": "2",
   "timeline_rules_version": "6",
   "coverage": {
     "range_asked": {"since": "2026-11-29", "until": "2026-12-07",
@@ -141,6 +143,8 @@ request (goodall-1wj.5); the text says only what the records mark.
     "range_found": {"first_record_at": "2026-11-30T09:01:00Z", "last_record_at": "2026-12-02T09:04:00Z"},
     "sessions_found": 5,
     "sessions_known_to_be_gone": 1,
+    "unattributed_sessions_left_out": 1,
+    "unmatched_folders": [],
     "sources_not_read": ["claude_code_cloud_sessions", "cowork", "claude_chat", "codex", "antigravity"]
   },
   "repositories": [
@@ -166,7 +170,11 @@ request (goodall-1wj.5); the text says only what the records mark.
 ```
 
 Times are UTC, to the second. `repository` is null for the sessions goodall
-could not place. `started_at` is null when no `--since` was given. When the
+could not place. `started_at` is null when no `--since` was given.
+`unattributed_sessions_left_out` counts the sessions goodall could not
+place that were left out because `--include-unattributed` was not given
+(0 when it was), and `unmatched_folders` names each `--repo` or
+`--exclude` folder that covered no session in the range. When the
 preview could not be built, the document is `{"preview": true, "failures":
 [...], "problems": [...]}` and the exit code is 1.
 
