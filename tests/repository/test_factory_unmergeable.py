@@ -151,6 +151,14 @@ def test_gates_that_are_still_running_or_not_yet_reported_on_a_new_head_wait(wor
     assert send_backs(workspace) == []
 
 
+def test_a_head_committed_long_ago_but_pushed_just_now_has_time_for_its_gates(workspace: FactoryWorkspace) -> None:
+    add_pull_request(workspace, statusCheckRollup=[], updatedAt="2999-01-01T00:00:00Z")
+
+    workspace.factory("tick")
+
+    assert send_backs(workspace) == []
+
+
 def test_a_pull_request_that_can_merge_with_passing_gates_still_waits_on_the_owner(workspace: FactoryWorkspace) -> None:
     add_pull_request(workspace)
     a_pull_request_the_seats_sent_to_the_owner(workspace)
