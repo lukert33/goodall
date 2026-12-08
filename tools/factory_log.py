@@ -51,6 +51,9 @@ KINDS_THAT_NAME_A_MODEL = ["triage", "verdict"]
 # 0.8, the only threshold the router had before version 3 (it never changed from the router's first commit).
 TRIAGE_ENTRY_VERSION = 3
 THRESHOLD_BEFORE_VERSION_3 = 0.8
+# Version 2 of the run_started event added `settings`: the factory's settings when the run started, keyed by
+# constant name (`tools/factory_settings_view.py`). A version 1 run_started is read with `settings` None: not recorded.
+RUN_STARTED_ENTRY_VERSION = 2
 # Version 3 of verdict entries added `asks_for_changes` (whether a no asks the author to change something)
 # and `owner_decision` (what the owner has to decide, or ""). Before it, every no was sent back, so an older
 # no is read as asking for changes.
@@ -147,6 +150,9 @@ def upgrade_entry(entry: dict[str, object]) -> dict[str, object]:
         upgraded["labels_before"] = None
         upgraded["confidence_needed"] = THRESHOLD_BEFORE_VERSION_3
         upgraded["version"] = TRIAGE_ENTRY_VERSION
+    if upgraded.get("version") == 1 and upgraded.get("kind") == "event" and upgraded.get("event") == "run_started":
+        upgraded["settings"] = None
+        upgraded["version"] = RUN_STARTED_ENTRY_VERSION
     if upgraded.get("version") == MODEL_ENTRY_VERSION and upgraded.get("kind") == "verdict":
         upgraded["asks_for_changes"] = upgraded.get("verdict") == "no"
         upgraded["owner_decision"] = ""

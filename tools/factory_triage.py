@@ -136,7 +136,10 @@ def triaged(issue_id: str, seat_key: str, triage_file: Path) -> str:
         if addition:
             Path(description_path).unlink(missing_ok=True)
     if outcome == SPLIT:
-        seat.bd_or_problem(["close", issue_id, "--reason", "Split into smaller issues: " + ", ".join(children) + "."])
+        # As the seat: the session took the issue, so the seat is its assignee, and Beads closes an
+        # issue only for its assignee (goodall-brl).
+        reason = "Split into smaller issues: " + ", ".join(children) + "."
+        seat.bd_or_problem(["close", issue_id, "--reason", reason, "--actor", seat_key])
 
     model = triage.get("model")
     entry: dict[str, object] = {

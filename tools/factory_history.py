@@ -12,7 +12,8 @@ entries and a lookup of issue details and return text, so a test needs no
 server for the page's content. The same server serves the page where the
 owner marks the router's decisions, at /marks (`tools/factory_marking.py`).
 The history page also says whether the factory is on, with one button to
-start or stop it (goodall-gt7).
+start or stop it (goodall-gt7), and shows the factory's settings now and
+those each run started with (goodall-xko, `tools/factory_settings_view.py`).
 
 Design decisions a reader would otherwise have to reverse-engineer:
 
@@ -61,6 +62,7 @@ import factory_log
 import factory_marking
 import factory_owner
 import factory_runner
+import factory_settings_view
 import seat
 
 # The most a posted form may hold. A form of marks is a few kilobytes.
@@ -112,6 +114,10 @@ class RunTotals:
 class Run:
     started_at: str  # "" for passes made by hand with `tick`
     stopped_at: str = ""
+    # The settings its run_started event recorded, keyed by constant name. None when the event is from
+    # before runs recorded their settings; `has_run_started` is False when the log has no such event.
+    settings: dict[str, object] | None = None
+    has_run_started: bool = False
     entries: list[dict[str, object]] = field(default_factory=list)
     totals: RunTotals = field(default_factory=RunTotals)
 
@@ -129,8 +135,10 @@ def seconds_between(earlier: str, later: str) -> int:
 def duration_in_words(seconds: int) -> str:
     hours, remainder = divmod(seconds, 3600)
     minutes = remainder // 60
-    if hours:
+    if hours and minutes:
         return f"{hours} h {minutes} min"
+    if hours:
+        return f"{hours} h"
     if minutes:
         return f"{minutes} min"
     return f"{seconds} s"
@@ -151,6 +159,10 @@ def group_into_runs(entries: list[dict[str, object]]) -> list[Run]:
         run.entries.append(entry)
         if entry.get("event") == "run_stop_asked":
             run.stopped_at = str(entry.get("at") or "")
+        if entry.get("event") == "run_started":
+            run.has_run_started = True
+            recorded = entry.get("settings")
+            run.settings = recorded if isinstance(recorded, dict) else None
 
     runs = list(runs_by_start.values())
     for run in runs:
@@ -181,6 +193,62 @@ def totals_for(run: Run) -> RunTotals:
             seat_free_since[seat_key] = at
             totals.session_seconds.append(seconds_between(str(entry.get("started_at") or at), at))
     return totals
+
+
+def setting_in_words(kind: str, value: object) -> str:
+    """A setting's value as the owner reads it: a duration in hours, minutes and seconds, or as it is."""
+    if kind == factory_settings_view.SECONDS and isinstance(value, int):
+        words = duration_in_words(value)
+        leftover_seconds = value % 60
+        if 60 <= value < 3600 and leftover_seconds:
+            words += f" {leftover_seconds} s"
+        return words
+    return str(value)
+
+
+def settings_in_html() -> str:
+    """The factory's settings as the code holds them now, each with the constant that sets it."""
+    now = factory_settings_view.settings_now()
+    rows: list[str] = []
+    for setting in factory_settings_view.SETTINGS:
+        value = now[setting.constant]
+        label = html.escape(setting.label)
+        value_in_words = html.escape(setting_in_words(setting.kind, value))
+        set_by = f"<code>{html.escape(setting.file)}</code>: <code>{html.escape(setting.constant)}</code>"
+        rows.append(f"<tr><td>{label}</td><td>{value_in_words}</td><td>{set_by}</td></tr>")
+    return (
+        '<section class="settings"><h2>Settings</h2>'
+        "<p>What the factory runs with now, read from the code. A setting is changed by editing its constant "
+        "in a pull request the owner merges; a run that is going keeps what it started with.</p>"
+        "<table><tr><th>Setting</th><th>Now</th><th>Set by</th></tr>" + "".join(rows) + "</table></section>"
+    )
+
+
+def recorded_settings_in_html(recorded: dict[str, object]) -> str:
+    """The settings a run started with: first what differs from now, then every one, folded away."""
+    now = factory_settings_view.settings_now()
+    changed: list[str] = []
+    every_one: list[str] = []
+    for constant, value in recorded.items():
+        setting = factory_settings_view.setting_named(constant)
+        if setting is None:
+            words = f"{constant}: {value} (no longer a setting)"
+            changed.append(words)
+            every_one.append(words)
+            continue
+        words = f"{setting.label}: {setting_in_words(setting.kind, value)}"
+        every_one.append(words)
+        if now[constant] != value:
+            changed.append(f"{words} (now {setting_in_words(setting.kind, now[constant])})")
+    if changed:
+        summary = "This run started with settings that differ from now: " + "; ".join(changed) + "."
+    else:
+        summary = "This run started with the settings shown above."
+    items = "".join(f"<li>{html.escape(words)}</li>" for words in every_one)
+    return (
+        f'<p class="run-settings">{html.escape(summary)}</p>'
+        f"<details><summary>Every setting this run started with</summary><ul>{items}</ul></details>"
+    )
 
 
 def link_to_issue(issue_id: str, details: dict[str, IssueDetails]) -> str:
@@ -233,6 +301,11 @@ def run_in_html(run: Run, details: dict[str, IssueDetails]) -> str:
     average = ""
     if totals.session_seconds:
         average = f", each session took {', '.join(duration_in_words(s) for s in totals.session_seconds)}"
+    settings = ""
+    if run.has_run_started and run.settings is None:
+        settings = "<p>This run did not record its settings: it started before runs recorded them.</p>"
+    elif run.settings is not None:
+        settings = recorded_settings_in_html(run.settings)
     rows: list[str] = []
     for entry in run.entries:
         at = str(entry.get("at") or entry.get("decided_at") or "")
@@ -251,7 +324,8 @@ def run_in_html(run: Run, details: dict[str, IssueDetails]) -> str:
         f"Parked: {totals.parked}. Sent back: {totals.sent_back}. "
         f"Time seats waited to start (upper bound): {duration_in_words(totals.seconds_waited_to_start)}"
         f"{html.escape(average)}.</p>"
-        "<table><tr><th>When</th><th>Seat</th><th>What happened</th><th>Issue</th></tr>"
+        + settings
+        + "<table><tr><th>When</th><th>Seat</th><th>What happened</th><th>Issue</th></tr>"
         + "".join(rows)
         + "</table></section>"
     )
@@ -360,11 +434,13 @@ def page_in_html(
         "<style>body{font-family:system-ui,sans-serif;margin:2rem auto;max-width:60rem;padding:0 1rem}"
         "table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #ccc;padding:.3rem;"
         "text-align:left;vertical-align:top}td:first-child{white-space:nowrap}.totals{font-weight:600}"
+        ".settings td:nth-child(2){white-space:nowrap}"
         ".switch{border:1px solid #ccc;padding:0 1rem;margin-bottom:1rem}"
         ".notice{padding:.5rem;border:2px solid;white-space:pre-wrap;font-family:inherit}"
         ".notice.done{border-color:#2a7a2a}.notice.refused{border-color:#b00020}</style></head><body>"
         "<h1>Factory history</h1>"
         + switch
+        + settings_in_html()
         + '<p>Runs, newest first. <a href="/marks">Mark the router\'s decisions</a>.</p>'
         + body
         + "</body></html>"
