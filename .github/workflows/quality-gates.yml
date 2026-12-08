@@ -37,11 +37,21 @@ jobs:
     # Goodall targets macOS, but the tests use only git, sh and Python, and
     # Linux runners are cheaper and quicker to start.
     runs-on: ubuntu-24.04
-    # The tests alone took 11 to 15 minutes on 2026-12-08, up from about 3.5
-    # on 2026-12-05, and a run that passed 15 minutes was cancelled as a
-    # failure. 25 leaves room while the slow tests are fixed; bring it back
-    # down once the gates run well under 15 again.
-    timeout-minutes: 25
+    # The tests run in parallel jobs, one for each shard that
+    # tools/test_shards.py names, plus one, `checks`, for the stress tests,
+    # lint, formatting and type check (goodall-4yf7). Run one after another
+    # they took 11 to 15 minutes on 2026-12-08; split, each job takes under
+    # 5. When one job grows slow, move a test file to another shard there.
+    # tests/repository/test_test_shards.py keeps this list and the tool's in
+    # step, so no test file is left out.
+    strategy:
+      # One failing shard does not cancel the others, so a run shows every
+      # failure at once.
+      fail-fast: false
+      matrix:
+        shard: [factory-send-back, factory-runner-1, factory-runner-2, factory-review, factory-other, rest, checks]
+    name: gates (${{ matrix.shard }})
+    timeout-minutes: 15
     env:
       # Use the runner's own Python 3.12 rather than downloading one.
       UV_PYTHON_DOWNLOADS: never
@@ -72,21 +82,32 @@ jobs:
         # them hide them from a fresh interpreter instead.
         run: uv sync --locked --extra scout
 
-      - name: Tests
-        run: uv run pytest
+      - name: Tests in this shard
+        if: matrix.shard != 'checks'
+        # The shard's file list comes from the checkout's own tool, so a
+        # pull request that moves a test file is tested by its own split.
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          python3 tools/test_shards.py files "$SHARD" > "$RUNNER_TEMP/shard-files.txt"
+          xargs uv run pytest < "$RUNNER_TEMP/shard-files.txt"
 
       - name: Stress tests
+        if: matrix.shard == 'checks'
         # About 20 seconds. Heavy bursts against the telemetry receiver, with
-        # every request accounted for; skipped by the plain test run above.
+        # every request accounted for; skipped by the plain test runs above.
         run: uv run pytest -m stress
 
       - name: Lint
+        if: matrix.shard == 'checks'
         run: uv run ruff check .
 
       - name: Formatting
+        if: matrix.shard == 'checks'
         run: uv run ruff format --check .
 
       - name: Type check
+        if: matrix.shard == 'checks'
         run: uv run mypy
 
   human-maintained-docs:

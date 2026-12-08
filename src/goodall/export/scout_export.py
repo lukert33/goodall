@@ -17,9 +17,9 @@ Design decisions a reader would otherwise reverse-engineer:
   made itself, which it knows by the `goodall-export.json` file it leaves in
   it. Any other folder that is not empty is refused.
 - The default destination is `<log directory>/exports/scout`: beside the
-  raw records it is made from, private to this Mac, and never inside
-  `transcripts/` or `superseded-transcripts/`, where an importer would take
-  it for raw records (ADR 0015). Those two are refused as destinations.
+  raw records it is made from, private to this Mac. Inside the log
+  directory an export may go only in `exports/`: every other folder there
+  holds goodall's records, where a reader would take it for one (ADR 0015).
 - inspect-ai and inspect-scout are the optional `scout` extra. This module
   imports goodall.export.scout_database, which needs them, only inside
   `run_export_scout`, so `goodall` loads and every other command runs
@@ -39,7 +39,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from goodall.capture.claude_family import SUPERSEDED_FOLDER_NAME, TRANSCRIPTS_FOLDER_NAME
+from goodall.capture.claude_family import TRANSCRIPTS_FOLDER_NAME
 from goodall.core import exit_codes
 from goodall.core.derived_folders import DEFAULT_EXPORT_FOLDER, EXPORT_MARKER_FILE_NAME
 from goodall.core.eval_config import read_eval_config
@@ -164,12 +164,22 @@ def destination_for(output: Path | None, log_directory: Path) -> Path:
 
 
 def check_destination(database: Path, log_directory: Path) -> Failure | None:
-    """Refuse a destination inside the raw transcripts, or a folder goodall did not make."""
+    """Refuse a destination among goodall's records, or a folder goodall did not make.
+
+    Inside the log directory an export may go only in `exports/`. The rule
+    names the one folder allowed rather than the folders refused, because
+    capture keeps adding folders of raw copies (claude-config/, codex/,
+    activitywatch/, ...) and a list of refused names fell behind them.
+    """
     resolved = database.resolve()
-    for raw_folder_name in [TRANSCRIPTS_FOLDER_NAME, SUPERSEDED_FOLDER_NAME]:
-        raw_folder = (log_directory / raw_folder_name).resolve()
-        if resolved == raw_folder or raw_folder in resolved.parents:
-            return export_folder_inside_raw_records_failure(database, raw_folder_name)
+    resolved_log_directory = log_directory.resolve()
+    if resolved == resolved_log_directory:
+        return export_folder_inside_raw_records_failure(database, None)
+    if resolved_log_directory in resolved.parents:
+        exports_folder = (log_directory / DEFAULT_EXPORT_FOLDER.parts[0]).resolve()
+        if exports_folder not in resolved.parents:
+            folder_name = resolved.relative_to(resolved_log_directory).parts[0]
+            return export_folder_inside_raw_records_failure(database, folder_name)
     if not database.exists():
         return None
     if not database.is_dir():
@@ -233,18 +243,28 @@ def log_directory_missing_failure(settings: LocalSettings, problem: str) -> Fail
     )
 
 
-def export_folder_inside_raw_records_failure(database: Path, raw_folder_name: str) -> Failure:
-    """The failure for a destination inside the folders of raw transcripts."""
+def export_folder_inside_raw_records_failure(database: Path, folder_name: str | None) -> Failure:
+    """The failure for a destination in the log directory, outside its exports/ folder.
+
+    `folder_name` is the log directory's folder the destination is in, or None
+    when the destination is the log directory itself.
+    """
+    if folder_name is None:
+        where = "it is the log directory itself"
+    else:
+        where = f"it is inside {folder_name}/ in the log directory"
     return Failure(
         kind="export_folder_inside_raw_records",
-        what_happened=(
-            f"goodall did not export to {database}, because it is inside {raw_folder_name}/ in the log directory."
-        ),
+        what_happened=f"goodall did not export to {database}, because {where}. Nothing was changed.",
         why=(
-            "That folder holds raw records exactly as they were copied, and an importer reading it would take "
-            "anything else there for a Claude session."
+            "The log directory holds goodall's records, many of them raw copies kept exactly as they were made, "
+            "and a reader of those folders would take anything else there for a record. Inside the log directory "
+            "an export goes only in exports/."
         ),
-        what_to_do_next="Choose a folder outside it with --output, or leave --output out to use the default.",
+        what_to_do_next=(
+            "Choose a folder inside exports/ in the log directory, or outside the log directory, with --output, "
+            "or leave --output out to use the default."
+        ),
     )
 
 

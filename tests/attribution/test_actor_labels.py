@@ -7,6 +7,7 @@ like the entries Claude Code writes. Real transcripts hold a contributor's
 private prompts and must never be copied into fixtures.
 """
 
+import json
 import subprocess
 import sys
 from pathlib import Path
@@ -93,7 +94,7 @@ def test_the_result_says_which_rules_version_produced_it() -> None:
     result = label_transcript(FIXTURES / "actor_labels.jsonl")
 
     assert result.rules_version == ACTOR_LABEL_RULES_VERSION
-    assert result.rules_version == "3"
+    assert result.rules_version == "4"
 
 
 def test_the_module_loads_nothing_outside_the_standard_library() -> None:
@@ -138,6 +139,7 @@ def test_human_labels_fall_on_exactly_the_lines_holding_a_human_action() -> None
         "queued_prompts.jsonl",
         "blocked_prompts.jsonl",
         "permission_modes.jsonl",
+        "relayed_and_side_sessions.jsonl",
     )
     for fixture_name in fixture_names:
         labels = label_transcript(FIXTURES / fixture_name).labels
@@ -211,11 +213,15 @@ def test_the_summary_shows_how_a_transcript_divides() -> None:
     summary = summarize_labels(label_transcript(FIXTURES / "actor_labels.jsonl"))
 
     assert summary == LabelSummary(
-        rules_version="3",
+        rules_version="4",
         entries_by_label={"human": 5, "ai": 8, "harness": 8},
         entries_by_rule={
+            "entry_copied_from_another_session": 0,
             "person_typed_prompt": 1,
             "person_typed_prompt_behind_harness_context": 1,
+            "person_prompt_relayed": 0,
+            "person_prompt_relayed_inside_app_text": 0,
+            "person_sent_prompt_an_app_composed": 0,
             "person_rejected_tool_call": 1,
             "person_interrupted": 1,
             "person_ran_shell_command": 0,
@@ -227,6 +233,8 @@ def test_the_summary_shows_how_a_transcript_divides() -> None:
             "person_queued_prompt": 0,
             "person_prompt_blocked_by_hook": 0,
             "another_agent_sent_message": 2,
+            "harness_reported_side_session_event": 0,
+            "agent_started_side_session": 0,
             "model_summarised_conversation_when_asked": 0,
             "model_summarised_conversation_unprompted": 0,
             "model_summarised_conversation": 1,
@@ -251,3 +259,53 @@ def test_the_summary_lists_every_label_and_rule_even_when_unused() -> None:
 
     assert summary.entries_by_label["harness"] == 0
     assert summary.entries_by_rule["person_rejected_tool_call"] == 0
+
+
+def test_relayed_and_wrapped_prompts_side_sessions_and_new_bookkeeping_each_have_a_rule() -> None:
+    result = label_transcript(FIXTURES / "relayed_and_side_sessions.jsonl")
+
+    decided = []
+    for label in result.labels:
+        decided.append((label.line_number, label.actor_label, label.rule_name, label.mixed, label.initiated_by))
+    assert decided == [
+        (1, "human", "person_typed_prompt", False, "human"),
+        (2, "human", "person_prompt_relayed", False, "human"),
+        # The app wrote the wake wrapper around the relayed words.
+        (3, "human", "person_prompt_relayed_inside_app_text", True, "human"),
+        (4, "human", "person_sent_prompt_an_app_composed", True, "human"),
+        (5, "human", "person_sent_prompt_an_app_composed", True, "human"),
+        (6, "human", "person_sent_prompt_an_app_composed", True, "human"),
+        (7, "human", "person_typed_prompt", False, "human"),
+        (8, "ai", "agent_started_side_session", False, "ai"),
+        (9, "harness", "harness_reported_side_session_event", False, "harness"),
+        # Sent through the SDK, the same report is still the harness's text.
+        (10, "harness", "harness_injected_user_entry", False, "harness"),
+        (11, "harness", "bookkeeping_entry", False, "harness"),
+        (12, "harness", "bookkeeping_entry", False, "harness"),
+        (13, "harness", "bookkeeping_entry", False, "harness"),
+    ]
+    assert result.unmatched == []
+
+
+def test_an_entry_copied_from_the_session_a_session_was_forked_from_is_labeled_as_a_copy(tmp_path: Path) -> None:
+    # Whoever wrote the original is labeled where the original is; the copy
+    # is Claude Code's, so the person's prompt is counted once.
+    def prompt(entry_id: str, session_id: str) -> dict[str, object]:
+        return {
+            "type": "user",
+            "uuid": entry_id,
+            "sessionId": session_id,
+            "origin": {"kind": "human"},
+            "message": {"role": "user", "content": f"Example prompt {entry_id}."},
+        }
+
+    fork = tmp_path / "fork-session.jsonl"
+    lines = [prompt("u-1", "parent-session"), prompt("u-2", "fork-session")]
+    fork.write_text("".join(json.dumps(line) + "\n" for line in lines))
+
+    result = label_transcript(fork)
+
+    assert result.labels == [
+        EntryLabel(1, "u-1", "user", "harness", "entry_copied_from_another_session", mixed=False, initiated_by=None),
+        EntryLabel(2, "u-2", "user", "human", "person_typed_prompt", mixed=False, initiated_by="human"),
+    ]

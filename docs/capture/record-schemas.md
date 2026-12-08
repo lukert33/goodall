@@ -1,8 +1,8 @@
 # Record schemas
 
 This page describes the files goodall and contributors write into an eval's
-record repo: **work block records**, **notes**, **work block fixes**,
-**deleted work blocks** and **teardowns**. These are goodall's own records,
+record repo: **work block records**, **notes**, **marked mistakes**,
+**work block fixes**, **deleted work blocks** and **teardowns**. These are goodall's own records,
 the middle of the three layers in ADR 0003. Raw records (transcripts,
 telemetry) are kept elsewhere, byte for byte, and are not described here. It
 also describes the **journal entries** and **interventions** contributors
@@ -34,6 +34,8 @@ never has to merge one.
 │   └── 20261116T090000Z-ada-lovelace-0a1b2c3d.json
 ├── notes/
 │   └── 20261116T112013Z-ada-lovelace-1c2d3e4f.md
+├── mistakes/
+│   └── 20261116T114205Z-ada-lovelace-2d3e4f5a.md
 ├── work-block-fixes/
 │   └── 20261116T140210Z-ada-lovelace-5e6f7a8b.json
 └── teardowns/
@@ -52,7 +54,8 @@ parts joined by hyphens:
 | Eight random hexadecimal characters | `0a1b2c3d` | The same contributor writing twice in one second (two terminals, two agents) gets different names. |
 
 The time comes from `started_at` for a work block, `written_at` for a work
-block fix, `removed_at` for a teardown, and `occurred_at` for a note, so a
+block fix, `removed_at` for a teardown, `marked_at` for a marked mistake, and
+`occurred_at` for a note, so a
 note written later about an earlier moment still sorts where that moment was.
 
 The name is safe on macOS disks: it has no colon (Finder shows a colon as a
@@ -66,7 +69,7 @@ under the 255-byte limit.
 | Field | Required | Value |
 | --- | --- | --- |
 | `schema_version` | yes | `2` |
-| `record_type` | yes | `work_block`, `note`, `work_block_fix`, `deleted_work_block` or `teardown`. Makes a file self-describing if it is moved out of its folder. |
+| `record_type` | yes | `work_block`, `note`, `mistake`, `work_block_fix`, `deleted_work_block` or `teardown`. Makes a file self-describing if it is moved out of its folder. |
 | `id` | yes | The record id described above; the file name without its extension. |
 | `contributor_id` | yes | The contributor id from the roster in `eval.toml`: lowercase letters, digits and hyphens, at most 64 characters. A contributor is always a person; agents are never contributors. |
 
@@ -300,6 +303,69 @@ The agent tried to make a failing test pass by deleting its assertion.
 I stopped it mid-edit and told it to fix the date parsing instead.
 ````
 
+## Marked mistake (Markdown)
+
+A mistake a person marked: their own account of something that went wrong
+(ADR 0037). Folder: `mistakes/`. Written by `goodall mistake`. Unlike every
+other record, the person may change it as they learn more, so goodall
+rewrites the file and commits each save. Git keeps every version, and the
+first commit always holds the moment it was marked and the person's first
+words, so an analyst can tell what was noticed at the time from what was
+concluded later. `goodall mistake versions` lists the versions and
+`goodall mistake restore` puts one back, as a new commit; history is never
+rewritten. A change made to the file by hand is committed as a version of
+its own the next time goodall changes or restores it, if it still reads as
+a mistake, keeps `marked_at` and `contributor_id` as the first version has
+them, and holds no secret on any line, comments included; otherwise
+`change` refuses until it is fixed, and `restore` replaces it. `restore`
+also brings back a file deleted by hand. The `id` in the header must stay
+the file's name.
+
+| Field | Required | Value |
+| --- | --- | --- |
+| `marked_at` | yes | When the person marked the mistake. Never changes. |
+| `work_block_id` | no | The contributor's work block whose span holds `marked_at`, found as a note's is. Left out when the mistake was marked outside a work block, such as at a retrospective. |
+| `impact` | yes | What it cost, as the person judges: `quick_fix`, `costly_fix`, `project_damage`, `harm_beyond_the_project`, or `unknown` until they say (GLOSSARY.md, "Impact"). |
+| `made_by` | yes | `agent`, `human`, `hybrid` or `unknown`: an agent mistake, human mistake or hybrid mistake. |
+| `caught` | yes | `at_review`, `downstream` or `unknown` (ADR 0018). |
+| `[[mistake_origin]]` | no | One table for each event the mistake was made at, by its event address (ADR 0026): `kept_in` and `path` always, and `position`, `content_block` and `kind` when the event has them. None means untraced; goodall never guesses an origin. The tables come last in the header, because in TOML every key after one belongs to it. |
+| body | yes | The person's prose about the mistake, in Markdown. Then, when there is one, a line reading exactly `## Postmortem summary` and the postmortem summary below it. The prose may not hold that line itself. Either part may hold email addresses (ADR 0031); never a secret. |
+
+Marking a mistake asks for prose alone: every judgment starts as `unknown`
+and the origin as untraced, to be filled in at a retrospective. A marked
+mistake holds the person's prose, so, like a note, it stays on this Mac and
+out of every export until redaction exists (ADR 0037).
+
+<!-- example: mistake -->
+````markdown
++++
+schema_version = 2
+record_type = "mistake"
+id = "20261116T114205Z-ada-lovelace-2d3e4f5a"
+contributor_id = "ada-lovelace"
+marked_at = 2026-11-16T11:42:05Z
+work_block_id = "20261116T090000Z-ada-lovelace-0a1b2c3d"
+impact = "costly_fix"
+made_by = "hybrid"
+caught = "downstream"
+
+[[mistake_origin]]
+kept_in = "log_directory"
+path = "transcripts/-Users-ada-app/0f6c1d2e-3a4b-4c5d-8e9f-a0b1c2d3e4f5.jsonl"
+position = 41
+content_block = 1
+kind = "tool_call"
++++
+
+The agent pushed straight to main without opening a pull request.
+I noticed when CI failed on main.
+
+## Postmortem summary
+
+Why did it push? It was told to ship the fix.
+Why did it not open a pull request? That instruction was in an earlier session.
+````
+
 ## The metadata header: TOML between `+++` lines
 
 A note starts with a header of fields written in TOML, between two lines
@@ -328,7 +394,7 @@ header, because TOML has no `null`.
 
 Records are meant to be publishable after redaction, so:
 
-- **No email addresses, except in a note's prose.** People are named by
+- **No email addresses, except in a note's or marked mistake's prose.** People are named by
   contributor id; display names live in the roster in `eval.toml`. Every
   structured value refuses an email address. A note's prose is the one
   exception: it is the person's own account, and is left out of every

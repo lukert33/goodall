@@ -105,9 +105,13 @@ def problem_with(pull_request: dict[str, object]) -> str:
 
 def seats_by_pull_request() -> dict[str, str]:
     """The seat that wrote each pull request, by its address. Open issues count: a sent-back one is open."""
-    output = seat.bd_or_problem(["list", "--json", "--limit", "0"])
+    return seats_by_pull_request_from(json.loads(seat.bd_or_problem(["list", "--json", "--limit", "0"])))
+
+
+def seats_by_pull_request_from(issues: list[dict[str, object]]) -> dict[str, str]:
+    """The same, from issues a view has read already, so a redraw asks Beads no more (goodall-g6t.1)."""
     found: dict[str, str] = {}
-    for issue in json.loads(output):
+    for issue in issues:
         reference = str(issue.get("external_ref") or "")
         if "/pull/" in reference and issue.get("assignee") in seat.SEAT_KEYS and issue.get("status") != "closed":
             found[reference] = str(issue["assignee"])

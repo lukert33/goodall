@@ -49,7 +49,6 @@ Design decisions a reader would otherwise have to reverse-engineer:
 from __future__ import annotations
 
 import html
-import json
 import threading
 import time
 import urllib.parse
@@ -58,11 +57,11 @@ from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-import factory_log
 import factory_marking
 import factory_owner
 import factory_runner
 import factory_settings_view
+import factory_snapshot
 import seat
 
 # The most a posted form may hold. A form of marks is a few kilobytes.
@@ -447,19 +446,20 @@ def page_in_html(
     )
 
 
-def issue_details_for(entries: list[dict[str, object]]) -> dict[str, IssueDetails]:
-    """Look up each issue the entries name. An issue Beads cannot show is left out, and shows as its id."""
+def issue_details_for(
+    entries: list[dict[str, object]], issues: dict[str, dict[str, object]]
+) -> dict[str, IssueDetails]:
+    """Look up each issue the entries name in `issues`, every issue Beads holds (`factory_snapshot`).
+
+    An issue Beads does not hold is left out, and shows as its id.
+    """
     details: dict[str, IssueDetails] = {}
     for entry in entries:
         issue_id = str(entry.get("issue_id") or "")
         if not issue_id or issue_id in details:
             continue
-        succeeded, output, _complaint = seat.run_bd(["show", issue_id, "--json"])
-        if not succeeded:
-            continue
-        try:
-            issue = json.loads(output)[0]
-        except (json.JSONDecodeError, IndexError, KeyError, TypeError):
+        issue = issues.get(issue_id)
+        if issue is None:
             continue
         details[issue_id] = IssueDetails(
             title=str(issue.get("title") or ""), pull_request_url=str(issue.get("external_ref") or "")
@@ -574,25 +574,28 @@ def make_factory_server(port: int) -> ThreadingHTTPServer:
 
 
 def make_current_page(notice: tuple[str, bool] | None = None) -> str:
-    """The history page as the log and the factory are now. `notice` is what a start or stop just did."""
+    """The history page as the log and the factory are now. `notice` is what a start or stop just did.
+
+    Beads is read once, in one snapshot, for the log, the issues it names and what waits (goodall-g6t.1).
+    """
     switch = current_switch(notice)
-    waiting: list[factory_owner.WaitingItem] | None
     try:
-        waiting = factory_owner.gather_and_save().items
-    except (seat.SeatProblem, factory_runner.RunnerProblem):
-        # The history is still worth showing when what waits cannot be gathered.
-        waiting = None
-    try:
-        entries = factory_log.read_entries()
+        snapshot = factory_snapshot.take()
     except seat.SeatProblem as problem:
         # The switch still shows, so the owner can see what a start or stop did while Beads is failing.
         return page_in_html(
             [],
             {},
             switch + f'<p class="notice refused">The log could not be read. {html.escape(str(problem))}</p>',
-            waiting,
+            None,
         )
-    return page_in_html(entries, issue_details_for(entries), switch, waiting)
+    waiting: list[factory_owner.WaitingItem] | None
+    try:
+        waiting = factory_owner.gather_and_save(snapshot).items
+    except (seat.SeatProblem, factory_runner.RunnerProblem):
+        # The history is still worth showing when what waits cannot be gathered.
+        waiting = None
+    return page_in_html(snapshot.log_entries, issue_details_for(snapshot.log_entries, snapshot.issues), switch, waiting)
 
 
 def serve(port: int) -> str:

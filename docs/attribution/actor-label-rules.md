@@ -1,4 +1,4 @@
-# Actor labeling rules, version 3
+# Actor labeling rules, version 4
 
 These are the rules `goodall.attribution.actor_labels` uses to give every entry of one
 Claude Code transcript an actor label: `human` (the person), `ai` (a model) or
@@ -66,15 +66,30 @@ here.
 One entry gets one label: the actor who produced what the entry is for, its
 **primary producer**. When the entry also holds words from another actor, it
 is marked `mixed`. Whether a rule's entries are mixed is fixed by the rule, so
-the list below says it for each. In version 3 the mixed entries are all
-`human`: a typed prompt with harness reminders in front, and the person's
-commands, decisions, refusals and interruptions, which the harness writes up
-in its own tags and fixed words.
+the list below says it for each. In version 4 the mixed entries are all
+`human`: a typed or relayed prompt with harness reminders or an app's
+wrapper around it, and the person's commands, decisions, refusals and
+interruptions, which the harness writes up in its own tags and fixed words.
 
 ## Rules
 
 Applied in order; the first rule that matches decides. Example shapes are
 synthetic and trimmed to the keys the rule looks at.
+
+0. **`entry_copied_from_another_session`** → `harness`, `initiated_by`
+   empty. New in version 4. A forked or side session's transcript begins
+   with copies of its parent's entries, `uuid` and all, each still naming
+   the parent's `sessionId`. Such a copy is labeled here, and whoever wrote
+   the original is labeled in the parent's transcript, so the person's
+   prompts are counted once. A transcript's own session is the one its file
+   is named for (`<session id>.jsonl`), or, for a subagent's transcript,
+   the folder above `subagents/`. When no entry in the file names that
+   session (a renamed file), no entry is taken for a copy. Every entry
+   type, not only prompts, is matched here, first, so a copy is never
+   counted as what its original was. Decided by
+   `goodall.attribution.human_actions` (`is_copied_from_another_session`).
+
+   `{"type":"user","sessionId":"<the parent session's id>","uuid":"<the original's uuid>",...}` in `<fork session id>.jsonl`
 
 1. **`person_typed_prompt`** → `human`. The person typed this prompt, and the
    harness added nothing. Decided by `goodall.attribution.human_actions` (typed prompt).
@@ -86,6 +101,18 @@ synthetic and trimmed to the keys the rule looks at.
    in front. The person's words are why the entry exists.
 
    `{"type":"user","message":{"content":[{"type":"text","text":"<system-reminder>...</system-reminder>"},{"type":"text","text":"Make it return a number."}]}}`
+
+2a. **Prompts relayed or composed by an app** → `human`, `initiated_by`
+   `human`. New in version 4. Decided by `goodall.attribution.human_actions`
+   (`relayed_prompt` and `wrapped_prompt`).
+
+   | rule | entry | mixed |
+   |---|---|---|
+   | `person_prompt_relayed` | `origin.kind` `human` and `textNotTyped: true`, with nothing around the text | no |
+   | `person_prompt_relayed_inside_app_text` | as above, inside a known prompt wrapper (`<wake ...>`) or behind reminder blocks | yes |
+   | `person_sent_prompt_an_app_composed` | a prompt from the person opening with `<artifact-view-context`, `<pasted_content`, `<create-pr-command` or `<wake` | yes: the app wrote the wrapper and what it holds |
+
+   `{"type":"user","origin":{"kind":"human"},"textNotTyped":true,"message":{"content":"An example prompt sent from another app."}}`
 
 3. **`person_rejected_tool_call`** → `human`, mixed. The person refused a tool
    call. The harness wrote the result, but the decision, and any feedback, is
@@ -125,6 +152,21 @@ synthetic and trimmed to the keys the rule looks at.
    comes before rule 9. `identity` names the sender when the origin does.
 
    `{"type":"user","isMeta":true,"origin":{"kind":"peer","name":"example-peer"},"message":{"content":"..."}}`
+
+4b'. **Side sessions.** New in version 4. A user entry with no `origin` and
+   a `turnOrigin` of `host_synthetic`, which Claude Code writes for a side
+   session. Only the opening tag is tested; the text is never stored.
+
+   | rule | entry | label | initiated_by |
+   |---|---|---|---|
+   | `harness_reported_side_session_event` | text begins with `<side-sessions-event>` | `harness` | `harness` |
+   | `agent_started_side_session` | any other text that opens with no harness wrapper | `ai` | `ai` |
+
+   The same `<side-sessions-event>` report sent with `turnOrigin: sdk` is
+   the harness's too: since human-action rules version 5 the tag is a
+   harness wrapper, so it is not an SDK prompt and rule 9 labels it.
+
+   `{"type":"user","turnOrigin":"host_synthetic","message":{"content":"<side-sessions-event>...</side-sessions-event>"}}`
 
 4c. **Titles and compaction summaries** → `ai`. **A chosen direction, open
    to revision** like everything about attribution: the label says who chose
@@ -197,7 +239,22 @@ reported as unmatched before any rule is tried, with the reason "prompt sent
 through the SDK: whether that is the person is undecided". See "Undecided,
 waiting for evidence" in [human-action-rules.md](human-action-rules.md).
 
-## Known to be wrong or unknowable in version 3
+## Known to be wrong or unknowable in version 4
+
+- **A copy whose original is missing.** Rule 0 assumes the session a
+  transcript was forked from is in the record too. When it is not (left
+  out of a backfill, or deleted), the person's prompts in the copied part
+  are counted nowhere. The rule cannot tell, since it reads one file.
+- **The same session in two project folders.** When Claude Code keeps one
+  session's transcript under two project folders, both files are named for
+  that session, so rule 0 takes neither for a copy and each entry is
+  counted twice. Telling them apart needs more than one file at a time.
+- **Who sent a relayed prompt** (rule 2a). `textNotTyped` says the words
+  were not typed into this prompt box; the origin says the person. Neither
+  says where the words came from, or whether the person wrote them or only
+  sent them on (a wake-up they set earlier, text they pasted).
+- **Who an agent starting a side session is** (rule 4b'). The entry names
+  no agent, so `identity` is empty.
 
 - **`custom-title`** entries are labeled `ai` (rule 4c), but may record a
   name the person typed when renaming a Claude session; the entry does not

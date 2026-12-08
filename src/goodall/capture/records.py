@@ -1,8 +1,8 @@
-"""Goodall's own records: work blocks, notes, work block fixes, deleted work blocks and teardowns.
+"""Goodall's own records: work blocks, notes, marked mistakes, work block fixes, deleted work blocks and teardowns.
 
-This module defines the five kinds of record that goodall and contributors
+This module defines the six kinds of record that goodall and contributors
 write into an eval's record repo, and turns each between a Python value and
-the text of its file. The commands that write records (`goodall annotate`,
+the text of its file. The commands that write records (`goodall annotate`, `goodall mistake`,
 the work-block commands `goodall start` and `goodall stop`, `goodall
 fixblock`, `goodall delete` and `goodall teardown`) and the export to
 Inspect call it. It reads and writes no files and runs no programs: every
@@ -23,19 +23,25 @@ Design decisions a reader would otherwise have to reverse-engineer:
   captured (`goodall delete`, goodall.capture.work_block_deletion), its record is
   replaced by a deleted work block, which keeps only its id, who asked and
   when. Git history is left alone, so the deletion itself stays visible.
+- A marked mistake is the other exception (ADR 0037): it is the person's
+  account of a mistake, which they may change as they learn more, so its
+  file is rewritten and each save committed (goodall.capture.mistake_command).
+  Git keeps every version, and the first commit always holds the moment it
+  was marked and the first words.
 - A work block record that needs
   a value corrected, such as the workstream `unknown` that goodall records
   when it cannot tell, gets a work block fix: a new small record that names
   the work block and gives the corrected value (ADR 0014). Analysis asks
   `effective_workstreams` which workstream each work block counts towards.
 - Work block records, work block fixes, deleted work blocks and teardowns
-  are data, so they are JSON. Notes are prose written by people, so they
-  are Markdown with a metadata header. The header is TOML between two
+  are data, so they are JSON. Notes and marked mistakes are prose written
+  by people, so they are Markdown with a metadata header. The header is TOML between two
   `+++` lines: the standard
   library can read TOML (`tomllib`), the project already uses TOML for its
   settings, and YAML would need a third-party package. The standard library
   cannot write TOML, so this module has a writer of its own that covers only
-  the value types records use (whole numbers, strings and UTC timestamps).
+  the value types records use (whole numbers, strings and UTC timestamps),
+  and a marked mistake's list of event addresses as an array of tables.
 - Journal entries and interventions, which contributors wrote before notes
   replaced them (ADR 0029), are still read, as notes (`parse_note`), and
   never written or rewritten (ADR 0028). Only their step functions know
@@ -77,6 +83,7 @@ NOTE_RECORD_TYPE = "note"
 WORK_BLOCK_FIX_RECORD_TYPE = "work_block_fix"
 DELETED_WORK_BLOCK_RECORD_TYPE = "deleted_work_block"
 TEARDOWN_RECORD_TYPE = "teardown"
+MISTAKE_RECORD_TYPE = "mistake"
 
 # The `record_type` of the two kinds of file a note was written as before
 # notes replaced them (ADR 0029). Goodall reads them as notes, never writes them.
@@ -90,6 +97,7 @@ JOURNAL_FOLDER = "journal"
 INTERVENTIONS_FOLDER = "interventions"
 WORK_BLOCK_FIXES_FOLDER = "work-block-fixes"
 TEARDOWNS_FOLDER = "teardowns"
+MISTAKES_FOLDER = "mistakes"
 
 # Everything `goodall teardown` can remove, in the order it removes them:
 # each a file or folder goodall installed or added (goodall.setup.teardown says
@@ -132,6 +140,21 @@ END_STATES = ("clean", "abnormal", "inferred")
 # all. A record without the field says nothing either way, because it was
 # written before goodall captured telemetry, or goodall never tried to.
 TELEMETRY_STATES = ("captured", "incomplete", "missing")
+
+# What a marked mistake says it was, each value as GLOSSARY.md defines it
+# (ADR 0037). Every one starts as UNKNOWN when the mistake is marked, and the
+# person sets it later, at a retrospective. Impact is the person's judgment
+# of their own work, not an oversight score; where it was caught keeps its
+# two values (ADR 0018).
+UNKNOWN = "unknown"
+IMPACTS = ("quick_fix", "costly_fix", "project_damage", "harm_beyond_the_project", UNKNOWN)
+MADE_BY = ("agent", "human", "hybrid", UNKNOWN)
+CAUGHT = ("at_review", "downstream", UNKNOWN)
+
+# The line that divides a marked mistake's prose from its postmortem
+# summary. Everything after the first line that holds exactly this is the
+# summary, so the prose itself may never hold the line (`_Checker.mistake_text`).
+POSTMORTEM_HEADING = "## Postmortem summary"
 
 # UNKNOWN_WORKSTREAM, the workstream recorded when goodall cannot tell which
 # one a work block was for, is defined in core/eval_config.py, where the config
@@ -178,6 +201,48 @@ class Note:
     body: str
     upgraded_from: str | None = None
     kept_fields: dict[str, str] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class MistakeOrigin:
+    """One event in the record a marked mistake was made at, by its event address (ADR 0026).
+
+    The same five parts every analysis layer points with, read from the
+    verbatim raw record, so it survives a rebuild of the timeline. An event
+    with no timeline entry is addressed by `kept_in` and `path` alone, so
+    the other three may be None.
+    """
+
+    kept_in: str
+    path: str
+    position: int | None = None
+    content_block: int | None = None
+    kind: str | None = None
+
+
+@dataclass(frozen=True)
+class Mistake:
+    """A mistake a person marked, which they may change later (ADR 0037).
+
+    `marked_at` is when it was marked and `work_block_id` the work block
+    active then, or None after one. `text` is the person's prose about it.
+    `impact`, `made_by` and `caught` take one value each from IMPACTS,
+    MADE_BY and CAUGHT, and start as UNKNOWN. `mistake_origin` holds the
+    events it was made at; empty means untraced, and goodall never guesses
+    one. `postmortem_summary` is the person's account of why, or None.
+    """
+
+    schema_version: int
+    id: str
+    contributor_id: str
+    marked_at: datetime
+    work_block_id: str | None
+    impact: str
+    made_by: str
+    caught: str
+    mistake_origin: tuple[MistakeOrigin, ...]
+    text: str
+    postmortem_summary: str | None
 
 
 @dataclass(frozen=True)
@@ -300,7 +365,7 @@ class Teardown:
 
 
 # Any one of goodall's own records.
-Record = WorkBlockRecord | Note | WorkBlockFix | DeletedWorkBlock | Teardown
+Record = WorkBlockRecord | Note | Mistake | WorkBlockFix | DeletedWorkBlock | Teardown
 
 
 @dataclass(frozen=True)
@@ -372,6 +437,34 @@ def build_note(
         written_at=_as_utc(written_at),
         work_block_id=work_block_id,
         body=_tidy_body(body),
+    )
+
+
+def build_mistake(
+    contributor_id: str,
+    marked_at: datetime,
+    text: str,
+    work_block_id: str | None = None,
+    suffix: str | None = None,
+) -> Mistake:
+    """Build a newly marked mistake: the person's first words, and every judgment unknown.
+
+    The id uses `marked_at`, so a folder of mistakes sorts in the order they
+    were marked.
+    """
+    marked_at = _as_utc(marked_at)
+    return Mistake(
+        schema_version=SCHEMA_VERSION,
+        id=make_record_id(marked_at, contributor_id, suffix),
+        contributor_id=contributor_id,
+        marked_at=marked_at,
+        work_block_id=work_block_id,
+        impact=UNKNOWN,
+        made_by=UNKNOWN,
+        caught=UNKNOWN,
+        mistake_origin=(),
+        text=_tidy_body(text),
+        postmortem_summary=None,
     )
 
 
@@ -489,6 +582,8 @@ def relative_path_for(record: Record) -> PurePosixPath:
         return PurePosixPath(WORK_BLOCKS_FOLDER) / f"{record.id}.json"
     if isinstance(record, Note):
         return PurePosixPath(NOTES_FOLDER) / f"{record.id}.md"
+    if isinstance(record, Mistake):
+        return PurePosixPath(MISTAKES_FOLDER) / f"{record.id}.md"
     if isinstance(record, Teardown):
         return PurePosixPath(TEARDOWNS_FOLDER) / f"{record.id}.json"
     return PurePosixPath(WORK_BLOCK_FIXES_FOLDER) / f"{record.id}.json"
@@ -528,6 +623,8 @@ def _render_without_checks(record: Record) -> str:
         return _render_deleted_work_block(record)
     if isinstance(record, Teardown):
         return _render_teardown(record)
+    if isinstance(record, Mistake):
+        return _render_mistake(record)
     note_header: list[tuple[str, object]] = [
         ("schema_version", record.schema_version),
         ("record_type", NOTE_RECORD_TYPE),
@@ -621,6 +718,51 @@ def _render_teardown(record: Teardown) -> str:
         "left_in_place": list(record.left_in_place),
     }
     return json.dumps(values, indent=2, ensure_ascii=False) + "\n"
+
+
+def _render_mistake(record: Mistake) -> str:
+    """Write a marked mistake: its header, each event of its mistake origin as a table, then its prose.
+
+    The origin's tables come last in the header because in TOML every key
+    after a `[[mistake_origin]]` line belongs to that table. The postmortem
+    summary, when there is one, follows the prose under POSTMORTEM_HEADING,
+    so the file reads as the person wrote it.
+    """
+    header_values: list[tuple[str, object]] = [
+        ("schema_version", record.schema_version),
+        ("record_type", MISTAKE_RECORD_TYPE),
+        ("id", record.id),
+        ("contributor_id", record.contributor_id),
+        ("marked_at", record.marked_at),
+        ("work_block_id", record.work_block_id),
+        ("impact", record.impact),
+        ("made_by", record.made_by),
+        ("caught", record.caught),
+    ]
+    header_lines = [HEADER_FENCE]
+    for key, value in header_values:
+        if value is None:
+            continue
+        header_lines.append(f"{key} = {_toml_value(value)}")
+    for origin in record.mistake_origin:
+        origin_values: list[tuple[str, object]] = [
+            ("kept_in", origin.kept_in),
+            ("path", origin.path),
+            ("position", origin.position),
+            ("content_block", origin.content_block),
+            ("kind", origin.kind),
+        ]
+        header_lines.append("")
+        header_lines.append("[[mistake_origin]]")
+        for key, value in origin_values:
+            if value is None:
+                continue
+            header_lines.append(f"{key} = {_toml_value(value)}")
+    header_lines.append(HEADER_FENCE)
+    body = record.text
+    if record.postmortem_summary is not None:
+        body = f"{body}\n\n{POSTMORTEM_HEADING}\n\n{record.postmortem_summary}"
+    return "\n".join(header_lines) + "\n\n" + body + "\n"
 
 
 def _render_markdown_record(header_values: list[tuple[str, object]], body: str) -> str:
@@ -806,6 +948,76 @@ def parse_note(text: str) -> ParseResult[Note]:
         kept_fields=kept_fields,
     )
     return ParseResult(record=note, problems=problems)
+
+
+def parse_mistake(text: str) -> ParseResult[Mistake]:
+    """Read the text of a marked mistake's file, which the person may also have edited by hand."""
+    problems: list[RecordProblem] = []
+    split = _split_markdown_record(text, problems)
+    if split is None:
+        return ParseResult(record=None, problems=problems)
+    header, body = split
+    values = upgrade_to_current_schema(header)
+    reader = _FieldReader(values, problems)
+    _check_record_type(reader, MISTAKE_RECORD_TYPE)
+    schema_version = reader.schema_version()
+    record_id = reader.text("id")
+    contributor_id = reader.text("contributor_id")
+    marked_at = reader.timestamp("marked_at")
+    work_block_id = reader.optional_text("work_block_id")
+    impact = reader.text("impact")
+    made_by = reader.text("made_by")
+    caught = reader.text("caught")
+    origin_tables = reader.optional_table_list("mistake_origin")
+    reader.report_unknown_keys()
+
+    mistake_origin: list[MistakeOrigin] = []
+    for table_number, table in enumerate(origin_tables):
+        origin_reader = _FieldReader(table, problems, prefix=f"mistake_origin[{table_number}].")
+        kept_in = origin_reader.text("kept_in")
+        path = origin_reader.text("path")
+        position = origin_reader.optional_whole_number("position")
+        content_block = origin_reader.optional_whole_number("content_block")
+        kind = origin_reader.optional_text("kind")
+        origin_reader.report_unknown_keys()
+        if kept_in is not None and path is not None:
+            mistake_origin.append(MistakeOrigin(kept_in, path, position, content_block, kind))
+
+    if schema_version is None or record_id is None or contributor_id is None or marked_at is None:
+        return ParseResult(record=None, problems=problems)
+    if impact is None or made_by is None or caught is None:
+        return ParseResult(record=None, problems=problems)
+    mistake_text, postmortem_summary = split_postmortem_summary(body)
+    mistake = Mistake(
+        schema_version=schema_version,
+        id=record_id,
+        contributor_id=contributor_id,
+        marked_at=marked_at,
+        work_block_id=work_block_id,
+        impact=impact,
+        made_by=made_by,
+        caught=caught,
+        mistake_origin=tuple(mistake_origin),
+        text=mistake_text,
+        postmortem_summary=postmortem_summary,
+    )
+    return ParseResult(record=mistake, problems=problems)
+
+
+def split_postmortem_summary(body: str) -> tuple[str, str | None]:
+    """Split a marked mistake's body at the first POSTMORTEM_HEADING line: (prose, summary or None).
+
+    A heading with nothing under it gives None, as if it were not there.
+    """
+    lines = body.split("\n")
+    for line_number, line in enumerate(lines):
+        if line.strip() == POSTMORTEM_HEADING:
+            mistake_text = "\n".join(lines[:line_number]).strip("\n")
+            summary = "\n".join(lines[line_number + 1 :]).strip("\n")
+            if summary.strip() == "":
+                return mistake_text, None
+            return mistake_text, summary
+    return body, None
 
 
 def parse_work_block_fix(text: str) -> ParseResult[WorkBlockFix]:
@@ -1156,6 +1368,34 @@ class _FieldReader:
             return None
         return self.text_list(key)
 
+    def optional_whole_number(self, key: str) -> int | None:
+        self.keys_read.add(key)
+        value = self.values.get(key)
+        if value is None:
+            return None
+        # bool is a kind of int in Python, so `true` would otherwise pass.
+        if isinstance(value, bool) or not isinstance(value, int):
+            self._add(key, "must be a whole number, without quotes; correct it.")
+            return None
+        return value
+
+    def optional_table_list(self, key: str) -> list[dict[str, Any]]:
+        """A TOML array of tables (`[[key]]`) that may be left out; empty when it is, or is not one (reported)."""
+        self.keys_read.add(key)
+        value = self.values.get(key)
+        if value is None:
+            return []
+        if not isinstance(value, list):
+            self._add(key, f"must be written as [[{key}]] tables, one for each; correct it.")
+            return []
+        tables: list[dict[str, Any]] = []
+        for item in value:
+            if not isinstance(item, dict):
+                self._add(key, f"must be written as [[{key}]] tables, one for each; correct it.")
+                return []
+            tables.append(item)
+        return tables
+
     def timestamp(self, key: str) -> datetime | None:
         self.keys_read.add(key)
         if key not in self.values:
@@ -1260,6 +1500,8 @@ def validate_record(
         checker.timestamp("deleted_at", record.deleted_at)
         for other_work_block in record.other_work_block_ids_that_lost_transcripts:
             checker.record_id("other_work_block_ids_that_lost_transcripts", other_work_block)
+    elif isinstance(record, Mistake):
+        _validate_mistake(checker, record)
     elif isinstance(record, Teardown):
         checker.timestamp("removed_at", record.removed_at)
         for item in record.removed:
@@ -1359,6 +1601,26 @@ def _validate_note(checker: "_Checker", record: Note) -> None:
     for key, value in record.kept_fields.items():
         checker.publishable(key, value)
     checker.note_body(record.body)
+
+
+def _validate_mistake(checker: "_Checker", record: Mistake) -> None:
+    checker.timestamp("marked_at", record.marked_at)
+    checker.optional_record_id("work_block_id", record.work_block_id)
+    checker.one_of("impact", record.impact, IMPACTS)
+    checker.one_of("made_by", record.made_by, MADE_BY)
+    checker.one_of("caught", record.caught, CAUGHT)
+    for table_number, origin in enumerate(record.mistake_origin):
+        where = f"mistake_origin[{table_number}]."
+        checker.required_text(where + "kept_in", origin.kept_in)
+        checker.required_text(where + "path", origin.path)
+        if origin.kind is not None:
+            checker.required_text(where + "kind", origin.kind)
+        for name, number in [("position", origin.position), ("content_block", origin.content_block)]:
+            if number is not None and number < 0:
+                checker.add(where + name, f"{where}{name} is below zero; copy it from goodall timeline --json.")
+    checker.mistake_text(record.text)
+    if record.postmortem_summary is not None:
+        checker.prose("postmortem_summary", "The postmortem summary", record.postmortem_summary)
 
 
 class _Checker:
@@ -1477,6 +1739,45 @@ class _Checker:
             return
         if value.strip() == "":
             self.add(field, f"{field} is empty; fill it in.")
+
+    def mistake_text(self, text: str) -> None:
+        """Check a marked mistake's prose as a note's is checked, and that it never holds POSTMORTEM_HEADING.
+
+        The heading is where the file divides the prose from the postmortem
+        summary, so prose holding it would come back split in two.
+        """
+        if not self.prose("text", "The text", text):
+            return
+        for line in text.split("\n"):
+            if line.strip() == POSTMORTEM_HEADING:
+                self.add(
+                    "text",
+                    f"The text has a line that reads {POSTMORTEM_HEADING}, which goodall keeps for the postmortem "
+                    "summary; reword that line, and give the summary with --postmortem-summary.",
+                )
+                return
+
+    def prose(self, field: str, name: str, text: str) -> bool:
+        """Check a person's prose in a marked mistake: not empty, and no secret on any line. True if it passes.
+
+        An email address is allowed, as in a note's prose (ADR 0031): a
+        marked mistake stays out of exports until redaction (ADR 0037).
+        """
+        if text.strip() == "":
+            self.add(field, f"{name} is empty; write it, or leave it out.")
+            return False
+        line_number = 0
+        for line in text.split("\n"):
+            line_number += 1
+            for pattern in SECRET_PATTERNS:
+                if pattern.search(line):
+                    self.add(
+                        field,
+                        f"{name} looks like it contains a secret (an API key, token or private key) on line "
+                        f"{line_number}. Remove it, and if it was real, revoke it in the service that issued it.",
+                    )
+                    return False
+        return True
 
     def note_body(self, body: str) -> None:
         """Check a note's prose: not empty, and no secret on any line.
