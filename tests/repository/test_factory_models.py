@@ -21,6 +21,7 @@ TOOLS = Path(__file__).resolve().parents[2] / "tools"
 sys.path.insert(0, str(TOOLS))
 
 import factory_runner  # noqa: E402
+import factory_settings  # noqa: E402
 
 
 @pytest.fixture
@@ -32,24 +33,32 @@ def workspace(tmp_path: Path) -> FactoryWorkspace:
     return workspace
 
 
-def test_a_session_is_started_on_the_default_model(workspace: FactoryWorkspace) -> None:
+def test_a_session_is_started_on_its_seats_model(workspace: FactoryWorkspace) -> None:
+    # The fixture's seat is capture, which `SEAT_MODELS` may name (a sprint can move it to another model),
+    # so the expected model is read from the table rather than assumed to be the default.
     result = workspace.factory("tick")
 
     assert result.returncode == 0, result.stderr
     shell_command = workspace.tmux_sessions()["goodall-capture"]["shell_command"]
-    assert f"--model {factory_runner.SEAT_MODEL_DEFAULT} " in shell_command
-    assert factory_runner.SEAT_MODEL_DEFAULT == "opus"
+    assert f"--model {factory_runner.model_for('capture')} " in shell_command
+
+
+def test_the_default_model_is_opus() -> None:
+    assert factory_settings.SEAT_MODEL_DEFAULT == "opus"
 
 
 def test_a_seat_in_the_table_gets_its_own_model(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(factory_runner, "SEAT_MODELS", {"capture": "sonnet"})
+    monkeypatch.setattr(factory_settings, "SEAT_MODELS", {"capture": "sonnet"})
 
     assert factory_runner.model_for("capture") == "sonnet"
-    assert factory_runner.model_for("analysis") == factory_runner.SEAT_MODEL_DEFAULT
+    assert factory_runner.model_for("analysis") == factory_settings.SEAT_MODEL_DEFAULT
 
 
-def test_the_table_starts_empty() -> None:
-    assert factory_runner.SEAT_MODELS == {}
+def test_the_table_names_only_seats_that_exist_and_models_claude_code_knows() -> None:
+    seats = {charter.stem for charter in (TOOLS.parent / "docs" / "seats").glob("*.md")}
+
+    assert set(factory_settings.SEAT_MODELS) <= seats
+    assert set(factory_settings.SEAT_MODELS.values()) <= {"opus", "sonnet", "haiku", "fable"}
 
 
 def test_the_task_names_the_partner_and_how_to_keep_it() -> None:
@@ -60,6 +69,14 @@ def test_the_task_names_the_partner_and_how_to_keep_it() -> None:
     assert "same one" in task
 
 
+def test_the_task_says_to_keep_open_pull_requests_mergeable_ahead_of_new_work() -> None:
+    # The owner, 2026-12-07: a conflict left waiting blocks a whole feature (goodall-chq).
+    task = factory_runner.session_task("capture", "abc")
+
+    assert "Keep your open pull requests mergeable" in task
+    assert "ahead of new work" in task
+
+
 def test_the_partner_agent_runs_on_fable() -> None:
     definition = (TOOLS.parent / ".claude" / "agents" / "partner.md").read_text()
 
@@ -67,8 +84,24 @@ def test_the_partner_agent_runs_on_fable() -> None:
     assert "model: fable" in definition
 
 
+def test_the_task_says_the_session_ends_when_it_ends_a_turn_with_nothing_of_its_own_running() -> None:
+    # goodall-77e: a session ended its turn to wait on a subagent's background test run. The subagent had
+    # already reported, so nothing was left to wake the session, and `claude -p` exited and killed the run.
+    task = factory_runner.session_task("capture", "abc")
+
+    assert "ends when you end a turn" in task
+    assert "in the foreground" in task
+    assert "still waiting on something, its work is not done" in task
+
+
+def test_the_partner_is_told_to_finish_its_commands_before_it_answers() -> None:
+    definition = (TOOLS.parent / ".claude" / "agents" / "partner.md").read_text()
+
+    assert "in the foreground" in definition
+
+
 def test_the_session_started_event_records_the_model(workspace: FactoryWorkspace) -> None:
     workspace.factory("tick")
 
     started = [entry for entry in workspace.log_entries() if entry.get("event") == "session_started"]
-    assert [entry["model"] for entry in started] == ["opus"]
+    assert [entry["model"] for entry in started] == [factory_runner.model_for("capture")]

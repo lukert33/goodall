@@ -1,0 +1,485 @@
+"""One list of what waits on the owner, and telling them when it grows (goodall-5t1).
+
+Why this exists. On 2026-12-07 a parked issue, a seat skipped until the
+owner looked, and a draft pull request that other work stood on all waited
+on the owner at once. Each was shown only in the factory's tmux pane or in
+`factory.py watch`, so the owner found them by reading pull requests. This
+module gathers every kind into one list, each item with the step to take.
+
+Who calls it. `tools/factory.py waiting` prints the list; `tools/factory.py`
+tick and run call `tell_the_owner_of_what_is_new` once a pass; the history
+page (`tools/factory_history.py`) shows the list at its top; and
+`tools/factory.py watch` shows it at its foot (`list_shown_by_watch`).
+
+What waits on the owner:
+
+- an issue the factory parked;
+- a seat skipped until the owner looks (its last session left no handoff);
+- an issue labeled needs-human-input or needs-human-factory-judgment;
+- an open pull request whose latest merge outcome, in its current review
+  round, sends it to the owner or says it always waits for the owner;
+- an open pull request that another open one is stacked on, and an open
+  draft that another open pull request cites (in its description or a
+  comment): other work stands on it, so the owner has to merge or settle it.
+
+Design decisions a reader would otherwise have to reverse-engineer:
+
+- Each item has a `key` that stays the same while the item waits, such as
+  `skipped capture`. A pass compares the keys with those it told the owner
+  of last time, kept in `.git/goodall-factory/owner-told.json`, and tells
+  the owner only of the new ones. An item that goes away and comes back is
+  told again, because the file holds only what waited at the last pass.
+- When GitHub cannot be read, the pull request items are missing from that
+  pass, not gone: the keys told before are kept, so they are not told again
+  when GitHub answers.
+- Each time the list is gathered it is saved, whole, in
+  `.git/goodall-factory/owner-waiting.json`. `watch` redraws every five
+  seconds, and gathering asks GitHub, so `watch` shows the saved list while
+  it is under a minute old and gathers again only after that. A pass runs
+  once a minute, so while the factory is on, `watch` rarely gathers at all.
+  `watch` and `waiting` therefore list the same items, at most a minute
+  apart (goodall-23i). The file is rebuilt at every gathering, so it keeps
+  no shape of its own worth upgrading: one it cannot read is gathered again.
+- The owner is told with a macOS notification through `osascript`, the text
+  passed as an argument so no quoting can change it. When `osascript`
+  fails, the pass reports that with the reason it gave and goes on. The
+  trap: `osascript` exits 0 even when macOS's notification settings for
+  Script Editor, under whose name it posts, keep the notification off the
+  screen. A notification that never appears with no report line means
+  those settings.
+- Not goodall's own notifications (goodall-kxq, decided by the
+  setup-and-surfaces seat, which owns them). Goodall posts its
+  notifications through the menu bar icon's helper in
+  `/Applications/goodall.app` (`src/goodall/surfaces/notifications.py`,
+  ADR 0024). The factory runs in a development account that need not have
+  goodall installed, and that bundle's notification permission belongs to
+  whoever records an eval, so the owner's development messages neither
+  depend on it nor appear under goodall's name.
+- Standard library only (it runs under whichever `python3` is found).
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import asdict, dataclass
+
+import factory_log
+import factory_review
+import factory_runner
+import factory_unmergeable
+import seat
+
+LABELS_THAT_ASK_FOR_THE_OWNER = [factory_runner.NEEDS_HUMAN_INPUT, "needs-human-factory-judgment"]
+OUTCOMES_THAT_WAIT_FOR_THE_OWNER = [factory_review.TO_OWNER, factory_review.WAITS_FOR_OWNER]
+PULL_REQUEST_KEY_START = "pull request "
+NOTIFICATION_TITLE = "goodall factory"
+LIST_FILE_NAME = "owner-waiting.json"
+LIST_FILE_VERSION = 1
+# How old a saved list `watch` still shows: one pass of the factory's loop.
+MOST_SECONDS_WATCH_SHOWS_A_SAVED_LIST = factory_runner.SECONDS_BETWEEN_PASSES
+MOST_OPEN_PULL_REQUESTS_READ = 200
+
+
+@dataclass
+class WaitingItem:
+    key: str  # the same while the item waits; see the module docstring
+    kind: str  # parked, skipped, asks, pull_request, stacked_on, cited_draft, waits_on_seat
+    what: str
+    next_step: str
+    waiting_on: str = "owner"  # "owner", or the key of the seat that has to fix the pull request
+
+
+@dataclass
+class WaitingList:
+    items: list[WaitingItem]
+    warnings: list[str]
+    github_was_read: bool
+
+
+# --- Gathering -----------------------------------------------------------------
+
+
+def issue_in_words(issue: dict[str, object]) -> str:
+    return f'{issue.get("id")} ("{issue.get("title") or ""}")'
+
+
+def issues_with_label(label: str) -> list[dict[str, object]]:
+    output = seat.bd_or_problem(["list", "--label", label, "--json", "--limit", "0"])
+    found: list[dict[str, object]] = []
+    for issue in json.loads(output):
+        if issue.get("status") != "closed":
+            found.append(issue)
+    return found
+
+
+def issue_items() -> list[WaitingItem]:
+    """Parked issues, then issues that ask for the owner. An issue is listed once."""
+    items: list[WaitingItem] = []
+    listed: set[str] = set()
+    for issue in issues_with_label(factory_runner.PARKED):
+        issue_id = str(issue.get("id"))
+        listed.add(issue_id)
+        items.append(
+            WaitingItem(
+                f"parked {issue_id}",
+                "parked",
+                f"{issue_in_words(issue)} is parked after failed attempts.",
+                f"bd show {issue_id}; its last comment says how to put it back in the queue",
+            )
+        )
+    for label in LABELS_THAT_ASK_FOR_THE_OWNER:
+        for issue in issues_with_label(label):
+            issue_id = str(issue.get("id"))
+            if issue_id in listed:
+                continue
+            listed.add(issue_id)
+            items.append(
+                WaitingItem(
+                    f"asks {issue_id}",
+                    "asks",
+                    f"{issue_in_words(issue)} is labeled {label}.",
+                    f"bd show {issue_id}; answer it, then remove the label",
+                )
+            )
+    return items
+
+
+def skipped_seat_items() -> list[WaitingItem]:
+    """The seats skipped until the owner looks, by the same test `factory_runner.status` uses.
+
+    It does not call `status`, which reads every seat's queue too: this runs on every pass.
+    """
+    items: list[WaitingItem] = []
+    for seat_key in seat.SEAT_KEYS:
+        metadata = factory_runner.seat_metadata(seat_key)
+        if factory_runner.in_flight_for(metadata) is not None or seat.read_seat(seat_key).is_held:
+            continue
+        if not factory_runner.waits_for_the_owner_to_look(seat_key, metadata):
+            continue
+        items.append(
+            WaitingItem(
+                f"skipped {seat_key}",
+                "skipped",
+                f"The {seat_key} seat is skipped until you look: its last agent session left no handoff note.",
+                f"{factory_runner.COMMAND} looked {seat_key}",
+            )
+        )
+    return items
+
+
+def latest_outcomes() -> dict[str, dict[str, object]]:
+    """Each pull request's latest merge outcome in its current review round, by its address."""
+    latest: dict[str, dict[str, object]] = {}
+    for entry in factory_log.read_entries():
+        url = str(entry.get("pull_request") or "")
+        if not url:
+            continue
+        if entry.get("kind") in factory_review.ROUND_ENDING_KINDS:
+            # The code changed or went back to its seat: an earlier outcome is about code that is gone.
+            latest.pop(url, None)
+        elif entry.get("kind") == "merge_outcome":
+            latest[url] = entry
+    return latest
+
+
+def open_pull_requests() -> list[dict[str, object]] | None:
+    """Every open pull request, or None when GitHub could not be read."""
+    succeeded, output, _complaint = factory_runner.run_program(
+        [
+            "gh",
+            "pr",
+            "list",
+            "--state",
+            "open",
+            "--json",
+            "number,url,title,isDraft,headRefName,baseRefName,headRefOid,mergeable,statusCheckRollup,commits,body,comments",
+            "--limit",
+            str(MOST_OPEN_PULL_REQUESTS_READ),
+        ]
+    )
+    if not succeeded:
+        return None
+    found: list[dict[str, object]] = json.loads(output)
+    return found
+
+
+def text_of(pull_request: dict[str, object]) -> str:
+    """A pull request's description and comments, where it would cite another."""
+    pieces = [str(pull_request.get("body") or "")]
+    for comment in pull_request.get("comments") or []:  # type: ignore[attr-defined]
+        pieces.append(str(comment.get("body") or ""))
+    return "\n".join(pieces)
+
+
+def mentions(text: str, url: str) -> bool:
+    """Whether `text` names the pull request at `url`, and not one whose number only starts the same."""
+    start = text.find(url)
+    while start != -1:
+        after = text[start + len(url) : start + len(url) + 1]
+        if not after.isdigit():
+            return True
+        start = text.find(url, start + 1)
+    return False
+
+
+def pull_request_items(pull_requests: list[dict[str, object]]) -> list[WaitingItem]:
+    items: list[WaitingItem] = []
+    outcomes = latest_outcomes()
+    seats = factory_unmergeable.seats_by_pull_request()
+    for pull_request in pull_requests:
+        url = str(pull_request.get("url"))
+        number = pull_request.get("number")
+        look = f"gh pr view {number} --web"
+
+        # A pull request that cannot merge waits on the seat that wrote it, whatever else is true of it.
+        problem = factory_unmergeable.problem_with(pull_request)
+        if problem and url in seats:
+            items.append(
+                WaitingItem(
+                    f"{PULL_REQUEST_KEY_START}{url} on its seat",
+                    "waits_on_seat",
+                    f"{url} waits on the {seats[url]} seat: {problem}.",
+                    "none for you: the factory sends it back to the seat",
+                    seats[url],
+                )
+            )
+            continue
+
+        outcome = outcomes.get(url)
+        if outcome is not None and outcome.get("outcome") in OUTCOMES_THAT_WAIT_FOR_THE_OWNER:
+            reasons = " ".join(str(reason) for reason in outcome.get("reasons") or [])  # type: ignore[attr-defined]
+            items.append(
+                WaitingItem(
+                    f"{PULL_REQUEST_KEY_START}{url}",
+                    "pull_request",
+                    f"{url} waits for you to merge it or say what to change. {reasons}".strip(),
+                    look,
+                )
+            )
+
+        head = str(pull_request.get("headRefName") or "")
+        stacked: list[str] = []
+        citing: list[str] = []
+        for other in pull_requests:
+            if other is pull_request:
+                continue
+            if head and other.get("baseRefName") == head:
+                stacked.append(str(other.get("url")))
+            elif pull_request.get("isDraft") and mentions(text_of(other), url):
+                citing.append(str(other.get("url")))
+        if stacked:
+            items.append(
+                WaitingItem(
+                    f"{PULL_REQUEST_KEY_START}stacked on {url}",
+                    "stacked_on",
+                    f"{url} has open work stacked on it: {', '.join(stacked)}. It merges first.",
+                    look,
+                )
+            )
+        if citing:
+            items.append(
+                WaitingItem(
+                    f"{PULL_REQUEST_KEY_START}cited draft {url}",
+                    "cited_draft",
+                    f"{url} is a draft, and other open work cites it: {', '.join(citing)}. "
+                    "Finish it, or say what happens to what stands on it.",
+                    look,
+                )
+            )
+    return items
+
+
+def gather() -> WaitingList:
+    """Everything that waits on the owner. Raises a problem when Beads cannot be read."""
+    items = issue_items() + skipped_seat_items()
+    warnings: list[str] = []
+    pull_requests = open_pull_requests()
+    if pull_requests is None:
+        warnings.append(
+            "GitHub could not be read, so pull requests are not in this list. Check `gh auth status`, "
+            "then run this again."
+        )
+    else:
+        items += pull_request_items(pull_requests)
+    return WaitingList(items, warnings, pull_requests is not None)
+
+
+def save(waiting: WaitingList) -> None:
+    """Keep the list just gathered, for `watch` to show (see the module docstring)."""
+    items: list[dict[str, str]] = []
+    for item in waiting.items:
+        items.append(asdict(item))
+    saved = {
+        "version": LIST_FILE_VERSION,
+        "gathered_at": seat.now_in_utc(),
+        "items": items,
+        "warnings": waiting.warnings,
+        "github_was_read": waiting.github_was_read,
+    }
+    factory_runner.factory_folder().joinpath(LIST_FILE_NAME).write_text(json.dumps(saved, indent=2) + "\n")
+
+
+def gather_and_save() -> WaitingList:
+    """Gather the list, as `gather` does, and keep it for `watch`."""
+    waiting = gather()
+    save(waiting)
+    return waiting
+
+
+def saved_list_if_recent() -> WaitingList | None:
+    """The list saved in the last minute, or None when there is none or it cannot be read."""
+    try:
+        saved = json.loads(factory_runner.factory_folder().joinpath(LIST_FILE_NAME).read_text())
+        if saved.get("version") != LIST_FILE_VERSION:
+            return None
+        gathered_at = str(saved["gathered_at"])
+        items: list[WaitingItem] = []
+        for item in saved["items"]:
+            items.append(
+                WaitingItem(
+                    str(item["key"]),
+                    str(item["kind"]),
+                    str(item["what"]),
+                    str(item["next_step"]),
+                    str(item.get("waiting_on") or "owner"),
+                )
+            )
+        warnings = [str(warning) for warning in saved["warnings"]]
+        github_was_read = bool(saved["github_was_read"])
+    except (OSError, json.JSONDecodeError, KeyError, TypeError, AttributeError):
+        return None
+    age = factory_runner.seconds_since(gathered_at)
+    # A time in the future (a clock set back) is not trusted as recent.
+    if age < 0 or age > MOST_SECONDS_WATCH_SHOWS_A_SAVED_LIST:
+        return None
+    return WaitingList(items, warnings, github_was_read)
+
+
+def list_shown_by_watch() -> WaitingList:
+    """The saved list while it is under a minute old, or a new one, gathered and saved."""
+    recent = saved_list_if_recent()
+    if recent is not None:
+        return recent
+    return gather_and_save()
+
+
+# --- Showing -------------------------------------------------------------------
+
+
+def owner_items(waiting: WaitingList) -> list[WaitingItem]:
+    """The items that wait on the owner, not on a seat."""
+    found: list[WaitingItem] = []
+    for item in waiting.items:
+        if item.waiting_on == "owner":
+            found.append(item)
+    return found
+
+
+def seat_items(waiting: WaitingList) -> list[WaitingItem]:
+    """The items that wait on a seat: a pull request that cannot merge as it stands."""
+    found: list[WaitingItem] = []
+    for item in waiting.items:
+        if item.waiting_on != "owner":
+            found.append(item)
+    return found
+
+
+def as_json(waiting: WaitingList) -> str:
+    listed: list[dict[str, str]] = []
+    for item in waiting.items:
+        listed.append(asdict(item))
+    return json.dumps({"waiting": listed, "warnings": waiting.warnings}, indent=2)
+
+
+def as_text(waiting: WaitingList) -> str:
+    lines: list[str] = []
+    for_the_owner = owner_items(waiting)
+    if not for_the_owner:
+        lines.append("Nothing waits on you.")
+    else:
+        lines.append("Waiting on you:")
+        for item in for_the_owner:
+            lines.append(f"- {item.what}")
+            lines.append(f"  Next: {item.next_step}")
+    for_seats = seat_items(waiting)
+    if for_seats:
+        lines.append("Waiting on a seat:")
+        for item in for_seats:
+            lines.append(f"- {item.what}")
+    lines += waiting.warnings
+    return "\n".join(lines)
+
+
+# --- Telling the owner ---------------------------------------------------------
+
+
+def keys_told_before() -> set[str]:
+    try:
+        found = json.loads(factory_runner.factory_folder().joinpath("owner-told.json").read_text())
+    except (OSError, json.JSONDecodeError):
+        return set()
+    return set(found.get("keys") or [])
+
+
+def notify(text: str) -> str:
+    """Hand a macOS notification to `osascript`. Returns why it failed, or "" when it did not.
+
+    "" means `osascript` accepted it, not that it reached the screen: see the
+    module docstring for the settings that can still keep it off.
+    """
+    succeeded, _output, complaint = factory_runner.run_program(
+        [
+            "osascript",
+            "-e",
+            "on run argv",
+            "-e",
+            f'display notification (item 1 of argv) with title "{NOTIFICATION_TITLE}"',
+            "-e",
+            "end run",
+            text,
+        ]
+    )
+    if succeeded:
+        return ""
+    return complaint or "osascript failed and gave no reason"
+
+
+def tell_the_owner_of_what_is_new() -> factory_runner.PassReport:
+    """Once a pass: tell the owner of each item that was not waiting at the last pass."""
+    report = factory_runner.PassReport()
+    waiting = gather_and_save()
+    told_before = keys_told_before()
+    keys_now: set[str] = set()
+    for item in owner_items(waiting):
+        keys_now.add(item.key)
+    if not waiting.github_was_read:
+        for key in told_before:
+            if key.startswith(PULL_REQUEST_KEY_START):
+                keys_now.add(key)
+
+    new_items: list[WaitingItem] = []
+    for item in owner_items(waiting):
+        if item.key not in told_before:
+            new_items.append(item)
+
+    if new_items:
+        if len(new_items) == 1:
+            text = f"New, waiting on you: {new_items[0].what}"
+        else:
+            text = f"{len(new_items)} new things wait on you. The first: {new_items[0].what}"
+        text += f" See `{factory_runner.COMMAND} waiting`."
+        failure = notify(text)
+        if failure:
+            report.lines.append(f"The owner could not be notified ({failure}). The new items follow.")
+        for item in new_items:
+            report.lines.append(f"New, waits on you: {item.what} Next: {item.next_step}")
+        factory_runner.record(
+            "owner_told",
+            f"The owner was told of {len(new_items)} new thing(s) waiting on them.",
+            keys=[item.key for item in new_items],
+        )
+
+    factory_runner.factory_folder().joinpath("owner-told.json").write_text(
+        json.dumps({"keys": sorted(keys_now)}, indent=2)
+    )
+    return report

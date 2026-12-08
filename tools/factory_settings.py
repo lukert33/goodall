@@ -1,0 +1,50 @@
+"""The factory's settings: the few values the owner decides.
+
+Why this exists. A change to the permission mode, a model, the router's
+confidence threshold or the labels the router may apply always waits for the
+owner (AGENTS.md, "Git"). The list of files that wait is by path, so these
+values live in one file of their own: a change to this file is a change of
+setting, and a change to the runner, the router or the agent module is not.
+
+Who reads it. `tools/factory_runner.py`, `tools/factory_router.py` and
+`tools/factory_agent.py`, which import these names. Tests change a setting
+by patching the name in the module that uses it.
+
+Design decisions a reader would otherwise have to reverse-engineer:
+
+- Nothing here is computed and nothing is imported, so reading the file is
+  reading the settings.
+- The labels are written as plain strings, not as the constants the router
+  and the runner define, so this file imports neither of them.
+- Standard library only, under whichever `python3` is found (see
+  `tools/seat.py`).
+"""
+
+from __future__ import annotations
+
+# How an unattended agent session's permission prompts are answered.
+PERMISSION_MODE = "auto"
+
+# The model each seat's agent session runs on, as a Claude Code alias so it follows the newest model of
+# that kind. A seat in SEAT_MODELS gets its own; every other seat gets the default. A session the owner
+# opens by hand is not affected: it runs on the model the owner picked.
+SEAT_MODEL_DEFAULT = "opus"
+SEAT_MODELS: dict[str, str] = {"capture": "fable"}
+
+# The model that makes the factory's judgments (the router's, the triage's). An alias, so that it follows
+# Claude Code to the newest model of that name.
+JUDGING_MODEL = "sonnet"
+
+# Below this confidence the router does not put an issue in a seat's queue.
+CONFIDENCE_NEEDED_FOR_READY_FOR_AGENT = 0.8
+
+# The labels the router may choose between, with what each one claims. It may not apply
+# `needs-human-input` (only a seat writes the question and the options that label needs),
+# `needs-human-factory-judgment` or `wontfix` (ADR 0035; docs/agents/triage-labels.md).
+LABELS_THE_ROUTER_MAY_APPLY = {
+    "ready-for-agent": "fully specified: an agent could build it from the issue alone, "
+    "with no decision left to a person",
+    "needs-human-hands": "a person must do it by hand, because an agent cannot do it with the right fidelity",
+    "needs-agent-triage": "you cannot tell which of the others applies, or it needs elaborating first, "
+    "or it waits on a decision that a seat should prepare",
+}
