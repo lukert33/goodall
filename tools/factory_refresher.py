@@ -20,6 +20,8 @@ Design decisions a reader would otherwise have to reverse-engineer:
   runs in a thread of its own: an error left to escape would end that thread silently, and the view
   would wait for a read that never ends. The kinds the caller names are shown in their own words;
   any other is shown with its type, since it is a bug to fix.
+- It runs under the Mac's own `python3`, as every factory tool does, so it
+  uses `Generic` and `TypeVar` rather than the newer type parameter syntax.
 - The reading thread is a daemon. When the owner presses Ctrl-C the program ends at once, without
   waiting for a `bd` call that may take seconds more.
 """
@@ -30,10 +32,13 @@ import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Generic, TypeVar
+
+Value = TypeVar("Value")
 
 
 @dataclass
-class Latest[Value]:
+class Latest(Generic[Value]):  # noqa: UP046 - the Mac's own python3 has no type parameters
     """What a view can draw from now. Times are `time.time()` seconds; None until the first such read."""
 
     value: Value | None = None
@@ -44,7 +49,7 @@ class Latest[Value]:
     reading: bool = False
 
 
-class Refresher[Value]:
+class Refresher(Generic[Value]):  # noqa: UP046 - as for Latest
     """Runs `read` in a background thread when asked, and keeps the last value it gave."""
 
     def __init__(self, read: Callable[[], Value], expected_problems: tuple[type[Exception], ...]) -> None:
