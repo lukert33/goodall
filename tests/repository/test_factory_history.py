@@ -12,6 +12,7 @@ import http.client
 import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -20,6 +21,7 @@ from factory_workspace import FACTORY_COMMAND, FactoryWorkspace
 sys.path.insert(0, str(FACTORY_COMMAND.parent))
 import factory_history  # noqa: E402
 import factory_owner  # noqa: E402
+import factory_refresher  # noqa: E402
 
 RUN = "2026-12-07T09:00:00Z"
 
@@ -190,13 +192,40 @@ def served_page(workspace: FactoryWorkspace) -> str:
         first_line = process.stdout.readline()
         address = first_line.split("is at ")[1].split(" ")[0]
         port = int(address.rsplit(":", 1)[1].rstrip("/"))
-        connection = http.client.HTTPConnection("127.0.0.1", port, timeout=20)
-        connection.request("GET", "/")
-        body = connection.getresponse().read().decode()
+        body = fetch(port)
+        # The first answer may be the page's frame, drawn before the first read of Beads ends.
+        deadline = time.monotonic() + 20
+        while factory_history.READING_BEADS in body and time.monotonic() < deadline:
+            time.sleep(0.1)
+            body = fetch(port)
     finally:
         process.terminate()
         process.wait(timeout=10)
     return body
+
+
+def fetch(port: int) -> str:
+    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=20)
+    connection.request("GET", "/")
+    body = connection.getresponse().read().decode()
+    connection.close()
+    return body
+
+
+def start_serving(workspace: FactoryWorkspace) -> tuple[subprocess.Popen[str], int]:
+    """Run `factory.py view` as the owner does, and return it with the port it serves on."""
+    process = subprocess.Popen(
+        [sys.executable, str(FACTORY_COMMAND), "view"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        cwd=workspace.base_directory,
+        env=workspace.environment(),
+    )
+    assert process.stdout is not None
+    first_line = process.stdout.readline()
+    address = first_line.split("is at ")[1].split(" ")[0]
+    return process, int(address.rsplit(":", 1)[1].rstrip("/"))
 
 
 def test_view_prints_its_address_and_serves_the_log(tmp_path: Path) -> None:
@@ -266,3 +295,64 @@ def test_the_page_shows_a_decision_that_waits_for_the_owner() -> None:
     page = factory_history.page_in_html(a_run() + [waiting], {})
 
     assert "waits for the owner to decide: Whether the export may copy window titles." in page
+
+
+# --- Drawn at once, filled in behind (goodall-g6t.2) ------------------------------------------------
+
+
+def test_the_page_is_answered_at_once_while_beads_is_slow(tmp_path: Path) -> None:
+    workspace = FactoryWorkspace(tmp_path)
+    workspace.install_tmux()
+    workspace.add_issue("goodall-aaa", title="Fix the thing")
+    workspace.make_bd_slow(10)
+    process, port = start_serving(workspace)
+    try:
+        timings: list[float] = []
+        bodies: list[str] = []
+        for _request in range(2):
+            started = time.monotonic()
+            bodies.append(fetch(port))
+            timings.append(time.monotonic() - started)
+    finally:
+        process.terminate()
+        process.wait(timeout=10)
+
+    assert timings[1] < 0.2
+    assert factory_history.READING_BEADS in bodies[0]
+    assert "The factory is off." in bodies[0]
+
+
+def page_data(title: str) -> factory_history.PageData:
+    entries = [event("run_started", RUN), event("issue_taken", RUN, seat="capture", issue_id="goodall-aaa", attempt=1)]
+    details = {"goodall-aaa": factory_history.IssueDetails(title=title, pull_request_url="")}
+    return factory_history.PageData(entries=entries, details=details, ready=[], triage_labels=[], waiting=[])
+
+
+def test_a_page_from_the_last_read_says_how_old_it_is() -> None:
+    latest = factory_refresher.Latest(value=page_data("Fix the thing"), read_at=100.0)
+
+    page = factory_history.page_from_latest(latest, switch="", now=112.0)
+
+    assert "goodall-aaa (Fix the thing)" in page
+    assert "Read from Beads 12 seconds ago" in page
+
+
+def test_a_failed_read_keeps_the_last_good_page_and_says_the_read_failed() -> None:
+    latest = factory_refresher.Latest(
+        value=page_data("Fix the thing"), read_at=100.0, failure="Beads could not answer.", failed_at=130.0
+    )
+
+    page = factory_history.page_from_latest(latest, switch="", now=131.0)
+
+    assert "goodall-aaa (Fix the thing)" in page
+    assert "The last read of Beads failed" in page
+    assert "Beads could not answer." in page
+
+
+def test_before_the_first_read_ends_the_page_is_a_frame_that_reloads_itself() -> None:
+    page = factory_history.page_from_latest(factory_refresher.Latest(), switch="<p>the switch</p>", now=1.0)
+
+    assert factory_history.READING_BEADS in page
+    assert "<p>the switch</p>" in page
+    assert '<meta http-equiv="refresh" content="2;url=/">' in page
+    assert "has not logged any run" not in page
