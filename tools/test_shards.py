@@ -3,7 +3,8 @@
 Who calls it: `.github/workflows/quality-gates.yml`, once for each shard in
 its matrix, as `uv run pytest $(python3 tools/test_shards.py files <shard>)`.
 `tests/repository/test_test_shards.py` checks that the matrix and the
-shards named here agree.
+shards named here agree, and that every test pytest collects runs in
+exactly one shard.
 
 Why it exists (goodall-4yf7): the tests grew to 10 to 14 minutes run one
 after another, almost all of it the factory's tests in `tests/repository/`.
@@ -14,6 +15,13 @@ Design decisions a reader might otherwise reverse:
 - A shard names whole test files, and the shard `rest` is every test file
   no other shard names. A new test file therefore runs in `rest` without
   anyone remembering to place it, and no file can run twice or be skipped.
+- A file too slow for one job by itself is split: its test functions are
+  dealt in turn, in the order they are written, to the shards listed for it,
+  and those shards run them as pytest node ids (`file::test_name`, which
+  takes in every parametrized case). The functions are found by reading the
+  file with `ast`, not by importing it, so nothing installed is needed. A
+  split file may hold only top-level test functions: a test class would
+  not be dealt, so one is refused.
 - Only slow files are named. The split is by hand, from timings taken on
   2026-12-08, because a table of durations would go stale without anyone
   noticing; when one job grows slow, move a file to another shard here and
@@ -29,6 +37,7 @@ Exit codes follow goodall's: 0 success, 1 error, 2 usage error.
 
 from __future__ import annotations
 
+import ast
 import sys
 from pathlib import Path
 
@@ -39,9 +48,6 @@ REST = "rest"
 SHARDS: dict[str, list[str]] = {
     "factory-send-back": [
         "tests/repository/test_factory_send_back.py",
-    ],
-    "factory-runner": [
-        "tests/repository/test_factory_runner.py",
     ],
     "factory-review": [
         "tests/repository/test_factory_review.py",
@@ -58,6 +64,13 @@ SHARDS: dict[str, list[str]] = {
         "tests/repository/test_factory_router.py",
         "tests/repository/test_factory_calibration.py",
     ],
+}
+
+# Files split between shards: each file's test functions are dealt in turn
+# to the shards listed. The runner's tests took 254 seconds in one job on
+# 2026-12-08, too close to the five minutes a job may take.
+SPLIT_FILES: dict[str, list[str]] = {
+    "tests/repository/test_factory_runner.py": ["factory-runner-1", "factory-runner-2"],
 }
 
 USAGE = (
@@ -77,17 +90,53 @@ def every_test_file(root: Path) -> list[str]:
 
 
 def shard_names() -> list[str]:
-    return [*SHARDS, REST]
+    names = list(SHARDS)
+    for shards in SPLIT_FILES.values():
+        for shard in shards:
+            if shard not in names:
+                names.append(shard)
+    names.append(REST)
+    return names
+
+
+class ShardProblem(Exception):
+    """A shard cannot say what it runs; the message says what to change."""
+
+
+def test_functions_in(path: str, root: Path) -> list[str]:
+    """The names of a file's top-level test functions, in the order they are written."""
+    tree = ast.parse((root / path).read_text(), filename=path)
+    names = []
+    for node in tree.body:
+        if isinstance(node, ast.ClassDef) and node.name.startswith("Test"):
+            raise ShardProblem(
+                f"{path} is split between shards and holds the test class {node.name}, which would not run. "
+                "Make its tests top-level functions, or stop splitting the file in tools/test_shards.py."
+            )
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith("test"):
+            names.append(node.name)
+    return names
 
 
 def files_in(shard: str, root: Path) -> list[str]:
-    """The test files the shard runs. Raises FileNotFoundError for a named file that is gone."""
+    """What the shard runs: whole test files, and node ids of the tests dealt to it from split files."""
     if shard != REST:
-        for path in SHARDS[shard]:
+        entries = []
+        for path in SHARDS.get(shard, []):
             if not (root / path).is_file():
                 raise FileNotFoundError(path)
-        return SHARDS[shard]
-    named = set()
+            entries.append(path)
+        for path, shards in SPLIT_FILES.items():
+            if shard not in shards:
+                continue
+            if not (root / path).is_file():
+                raise FileNotFoundError(path)
+            functions = test_functions_in(path, root)
+            for position, function in enumerate(functions):
+                if shards[position % len(shards)] == shard:
+                    entries.append(f"{path}::{function}")
+        return entries
+    named = set(SPLIT_FILES)
     for paths in SHARDS.values():
         named.update(paths)
     rest = []
@@ -116,6 +165,9 @@ def main(arguments: list[str]) -> int:
                 "update its shard in tools/test_shards.py.",
                 file=sys.stderr,
             )
+            return 1
+        except ShardProblem as problem:
+            print(str(problem), file=sys.stderr)
             return 1
         print("\n".join(files))
         return 0

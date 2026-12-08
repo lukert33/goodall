@@ -1,8 +1,8 @@
 """Tests for `tools/test_shards.py`, which splits the test files into the
 shards the quality gates run as parallel jobs (goodall-4yf7).
 
-The promise that matters is that splitting loses nothing: every test file
-pytest would collect runs in exactly one shard, and the workflow runs every
+The promise that matters is that splitting loses nothing: every test
+pytest collects runs in exactly one shard, and the workflow runs every
 shard. The first tests call the tool the way the workflow does; the last
 read the workflow's text (goodall has no YAML package of its own to parse
 it with), so a shard added to the tool and forgotten in the
@@ -46,24 +46,66 @@ def files_in(shard: str) -> list[str]:
     return result.stdout.split()
 
 
-def every_test_file() -> list[str]:
-    """What pytest collects from `tests/`, by its default file patterns."""
-    found = []
-    for path in (REPOSITORY_ROOT / "tests").rglob("*.py"):
-        if path.name.startswith("test_") or path.name.endswith("_test.py"):
-            found.append(path.relative_to(REPOSITORY_ROOT).as_posix())
-    return sorted(found)
+def every_collected_test() -> list[str]:
+    """The node id of every test a plain `uv run pytest` runs, as pytest itself collects them."""
+    result = subprocess.run(
+        [sys.executable, "-m", "pytest", "--collect-only", "-q", "-p", "no:cacheprovider"],
+        capture_output=True,
+        text=True,
+        cwd=REPOSITORY_ROOT,
+        check=False,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    node_ids = []
+    for line in result.stdout.splitlines():
+        if line.startswith("tests/") and "::" in line:
+            node_ids.append(line)
+    return node_ids
 
 
-def test_every_test_file_runs_in_exactly_one_shard() -> None:
-    seen_in: dict[str, list[str]] = {}
+def covers(entry: str, node_id: str) -> bool:
+    """Whether a shard's entry, a whole file or one test function in it, runs this test."""
+    if "::" not in entry:
+        return node_id.startswith(entry + "::")
+    return node_id == entry or node_id.startswith(entry + "[")
+
+
+def test_every_test_runs_in_exactly_one_shard() -> None:
+    entries_by_shard = {}
     for shard in shard_names():
-        for path in files_in(shard):
-            seen_in.setdefault(path, []).append(shard)
+        entries_by_shard[shard] = files_in(shard)
 
-    assert sorted(seen_in) == every_test_file()
-    for path, shards in seen_in.items():
-        assert len(shards) == 1, f"{path} runs in {shards}"
+    node_ids = every_collected_test()
+    assert len(node_ids) > 2000
+    for node_id in node_ids:
+        runs_in = []
+        for shard, entries in entries_by_shard.items():
+            for entry in entries:
+                if covers(entry, node_id):
+                    runs_in.append(shard)
+        assert len(runs_in) == 1, f"{node_id} runs in {runs_in}"
+
+
+def test_a_split_file_deals_its_test_functions_between_its_shards_in_turn(tmp_path: Path) -> None:
+    runner_tests = tmp_path / "tests" / "repository" / "test_factory_runner.py"
+    runner_tests.parent.mkdir(parents=True)
+    runner_tests.write_text(
+        "import pytest\n\n\n"
+        "def test_first() -> None:\n    pass\n\n\n"
+        "@pytest.mark.parametrize('n', [1, 2])\n"
+        "def test_second(n: int) -> None:\n    pass\n\n\n"
+        "def helper() -> None:\n    pass\n\n\n"
+        "def test_third() -> None:\n    pass\n"
+    )
+
+    first = run_tool("files", "factory-runner-1", folder=tmp_path)
+    second = run_tool("files", "factory-runner-2", folder=tmp_path)
+    rest = run_tool("files", "rest", folder=tmp_path)
+
+    path = "tests/repository/test_factory_runner.py"
+    assert first.stdout.split() == [f"{path}::test_first", f"{path}::test_third"]
+    assert second.stdout.split() == [f"{path}::test_second"]
+    assert rest.stdout.split() == []
 
 
 def test_a_new_test_file_runs_in_the_rest_shard(tmp_path: Path) -> None:
@@ -117,3 +159,15 @@ def test_the_gates_job_installs_from_the_lockfile_with_the_scout_extra() -> None
 
 def test_the_gates_time_out_after_15_minutes_again() -> None:
     assert "\n    timeout-minutes: 15\n" in gates_job_text()
+
+
+def test_a_split_file_with_a_test_class_is_refused_rather_than_left_unrun(tmp_path: Path) -> None:
+    runner_tests = tmp_path / "tests" / "repository" / "test_factory_runner.py"
+    runner_tests.parent.mkdir(parents=True)
+    runner_tests.write_text("class TestSomething:\n    def test_inside(self) -> None:\n        pass\n")
+
+    result = run_tool("files", "factory-runner-1", folder=tmp_path)
+
+    assert result.returncode == 1
+    assert "TestSomething" in result.stderr
+    assert "tools/test_shards.py" in result.stderr
