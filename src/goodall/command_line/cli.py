@@ -13,7 +13,8 @@ exit code, so `main` returns a number instead of calling `sys.exit` itself.
 `goodall mistake` (goodall.capture.mistake_command, and goodall.surfaces.mistake_form for `mark --page`),
 `goodall sign-in` (goodall.setup.sign_in), `goodall timeline`
 (goodall.attribution.timeline_command), `goodall analyze` (goodall.analysis.analyze_command), `goodall export scout`
-(goodall.export.scout_export), `goodall teardown` (goodall.setup.teardown), and `goodall hook` (goodall.capture.hook)
+(goodall.export.scout_export), `goodall teardown` (goodall.setup.teardown), `goodall backfill --dry-run`
+(goodall.capture.backfill_command), and `goodall hook` (goodall.capture.hook)
 are built. The `goodall` command itself starts in goodall.command_line.entry_point, which sends `goodall hook`
 to goodall.capture.hook without loading this module, for speed; `main` routes it there too, so both agree.
 Every other subcommand is still a stub: it reports that it is not
@@ -47,6 +48,7 @@ from goodall.analysis.analyze_command import AnalyzeRequest, run_analyze
 from goodall.attribution.timeline_command import TimelineRequest, build_timeline_after_work_block, run_timeline
 from goodall.capture import records
 from goodall.capture.annotate_command import CORRECTING_THE_RECORD, NoteRequest, run_annotate
+from goodall.capture.backfill_command import BackfillRequest, run_backfill
 from goodall.capture.delete_command import run_delete
 from goodall.capture.fixblock import run_fixblock
 from goodall.capture.hook import run_hook_words
@@ -402,6 +404,35 @@ def build_parser() -> argparse.ArgumentParser:
     )
     export_scout.set_defaults(command_name="export scout")
 
+    # goodall backfill (goodall.capture.backfill_command): only --dry-run is built, and it needs no eval.
+    backfill = commands.add_parser(
+        "backfill",
+        help=(
+            "With --dry-run, list the agent history already on this Mac, by repository, copying nothing "
+            "and writing nothing. Copying it into an eval is not built yet."
+        ),
+    )
+    backfill.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="List what is here and change nothing. The only way to run this command today.",
+    )
+    add_history_selection_arguments(backfill)
+    backfill.add_argument(
+        "--include-unattributed",
+        action="store_true",
+        help=(
+            "Also list, as one group with no folder named, the sessions whose repository goodall could not name. "
+            "Without it they are only counted."
+        ),
+    )
+    backfill.add_argument(
+        "--json",
+        action="store_true",
+        help="Print the result as one JSON document on standard output, for agents and scripts.",
+    )
+    backfill.set_defaults(command_name="backfill")
+
     dry_run = commands.add_parser(
         "dry-run", help="Not built yet. Rehearse a whole work block without recording a real eval."
     )
@@ -456,6 +487,45 @@ def add_background_argument(parser: argparse.ArgumentParser, reasons: dict[str, 
             f"{', '.join(reason_names)}, so goodall shows a notification saying so. Leave it out when you run the "
             "command yourself."
         ),
+    )
+
+
+def add_history_selection_arguments(parser: argparse.ArgumentParser) -> None:
+    """Add the flags that choose which history on this Mac a command is about.
+
+    `goodall backfill --dry-run` takes them, and so does any command that
+    works on the same sessions; goodall.capture.backfill_command.selection_from_flags
+    turns what was typed into the sessions chosen, so they all choose alike.
+    """
+    parser.add_argument(
+        "--since",
+        metavar="<YYYY-MM-DD>",
+        help="Only sessions with a record on or after this day, in this Mac's local time.",
+    )
+    parser.add_argument(
+        "--until",
+        metavar="<YYYY-MM-DD>",
+        help="Only sessions with a record on or before this day, in this Mac's local time.",
+    )
+    parser.add_argument(
+        "--repo",
+        action="append",
+        default=[],
+        dest="repos",
+        metavar="<folder>",
+        help=(
+            "Only this repository, with every worktree of it and everything that worked inside its folder. May "
+            "be given more than once. A folder that is not a repository's main checkout stands for the sessions "
+            "that worked in it or inside it."
+        ),
+    )
+    parser.add_argument(
+        "--exclude",
+        action="append",
+        default=[],
+        dest="excludes",
+        metavar="<folder>",
+        help="Leave this repository or folder out, chosen as --repo chooses. May be given more than once.",
     )
 
 
@@ -600,6 +670,18 @@ def main(
 
     if command_name == "analyze":
         return run_analyze(terminal, clock, AnalyzeRequest(layer_name=arguments.layer_name, as_json=arguments.json))
+
+    if command_name == "backfill":
+        backfill_request = BackfillRequest(
+            dry_run=arguments.dry_run,
+            since=arguments.since,
+            until=arguments.until,
+            repos=tuple(arguments.repos),
+            excludes=tuple(arguments.excludes),
+            include_unattributed=arguments.include_unattributed,
+            as_json=arguments.json,
+        )
+        return run_backfill(terminal, runner, backfill_request)
 
     if command_name == "hook":
         return run_hook_words(arguments.event_words, terminal, clock)
