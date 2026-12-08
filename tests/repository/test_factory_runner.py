@@ -634,25 +634,109 @@ def test_two_failed_attempts_park_the_issue_for_the_owner(workspace: FactoryWork
     assert "parked" in result.stdout
 
 
-def test_a_session_that_left_no_handoff_note_has_its_seat_skipped_and_its_finished_issue_stands(
+def end_with_no_note(workspace: FactoryWorkspace, seat_key: str) -> str:
+    """What a session that dies leaves behind: the seat hook's no-handoff marker, and no tmux session.
+
+    Returns the session's id.
+    """
+    session = session_in_flight(workspace, seat_key)
+    marker = NO_HANDOFF_MARKER.format(session=session).replace(LONG_AGO, hours_ago(0))
+    workspace.add_seat_comment(seat_key, marker)
+    workspace.end_tmux_session(f"goodall-{seat_key}")
+    return session
+
+
+def test_a_session_that_left_no_handoff_note_is_started_again_and_its_finished_issue_stands(
     workspace: FactoryWorkspace,
 ) -> None:
     add_queued_issue(workspace, "goodall-aaa", "capture", priority=1)
     add_queued_issue(workspace, "goodall-bbb", "capture", priority=2)
     start_and_take(workspace, "capture", "goodall-aaa")
-    session = session_in_flight(workspace, "capture")
     workspace.update_issue("goodall-aaa", external_ref="https://github.com/example/pull/7")
-    workspace.add_seat_comment("capture", NO_HANDOFF_MARKER.format(session=session))
-    workspace.end_tmux_session("goodall-capture")
+    dead_session = end_with_no_note(workspace, "capture")
 
     result = workspace.factory("tick")
 
     assert "finished goodall-aaa" in result.stdout
     assert "failed" not in result.stdout
     assert workspace.metadata("goodall-aaa")["factory_attempts"] == "1"
-    assert workspace.tmux_sessions() == {}
     assert "no handoff note" in result.stdout
+    assert "once more" in result.stdout
+    assert session_in_flight(workspace, "capture") not in ["", dead_session]
+    assert "goodall-capture" in workspace.tmux_sessions()
+
+
+def test_a_session_started_again_is_told_where_the_dead_sessions_record_and_work_are(
+    workspace: FactoryWorkspace,
+) -> None:
+    add_queued_issue(workspace, "goodall-aaa", "capture")
+    start_and_take(workspace, "capture", "goodall-aaa")
+    dead_session = end_with_no_note(workspace, "capture")
+
+    workspace.factory("tick")
+
+    session = session_in_flight(workspace, "capture")
+    task = (factory_folder(workspace) / "sessions" / f"{session}.task.md").read_text()
+    assert f"{dead_session}, ended with no handoff note" in task
+    assert str(factory_folder(workspace) / "sessions" / f"{dead_session}.output.jsonl") in task
+    worktrees = workspace.working_directory / ".claude" / "worktrees"
+    assert str(worktrees / "factory-goodall-aaa") in task
+    assert str(worktrees / f"factory-session-capture-{dead_session[:8]}") in task
+    assert "goodall-aaa" in task
+
+
+def test_an_issue_the_dead_session_did_not_finish_is_a_failed_attempt_and_back_in_the_queue(
+    workspace: FactoryWorkspace,
+) -> None:
+    add_queued_issue(workspace, "goodall-aaa", "capture")
+    start_and_take(workspace, "capture", "goodall-aaa")
+    end_with_no_note(workspace, "capture")
+
+    result = workspace.factory("tick")
+    taken_again = take(workspace, "capture", "goodall-aaa")
+
+    assert "attempt 1 at goodall-aaa failed" in result.stdout
+    assert taken_again.returncode == 0, taken_again.stderr
+    assert workspace.metadata("goodall-aaa")["factory_attempts"] == "2"
+
+
+def test_a_seat_is_skipped_when_the_session_started_again_also_leaves_no_note(workspace: FactoryWorkspace) -> None:
+    add_queued_issue(workspace, "goodall-aaa", "capture", priority=1)
+    add_queued_issue(workspace, "goodall-bbb", "capture", priority=2)
+    start_and_take(workspace, "capture", "goodall-aaa")
+    end_with_no_note(workspace, "capture")
+    workspace.factory("tick")
+    take(workspace, "capture", "goodall-aaa")
+    end_with_no_note(workspace, "capture")
+
+    result = workspace.factory("tick")
+    later = workspace.factory("tick")
+
+    assert workspace.tmux_sessions() == {}
+    assert "second agent session in a row" in result.stdout
     assert "python3 tools/factory.py looked capture" in result.stdout
+    # Two failed attempts park the issue, as for any other failure.
+    assert "parked" in workspace.labels("goodall-aaa")
+    assert "skipped" in later.stdout
+    assert workspace.tmux_sessions() == {}
+
+
+def test_a_session_started_again_that_hands_off_lets_a_later_death_be_started_again(
+    workspace: FactoryWorkspace,
+) -> None:
+    add_queued_issue(workspace, "goodall-aaa", "capture", priority=1)
+    add_queued_issue(workspace, "goodall-bbb", "capture", priority=2)
+    workspace.factory("tick")
+    end_with_no_note(workspace, "capture")
+    workspace.factory("tick")
+    take(workspace, "capture", "goodall-aaa")
+    finish_session(workspace, "capture", "goodall-aaa", with_pull_request=True)
+    workspace.factory("tick")  # settles the session that handed off, and starts the next
+    third_session = end_with_no_note(workspace, "capture")
+
+    workspace.factory("tick")
+
+    assert session_in_flight(workspace, "capture") not in ["", third_session]
 
 
 def test_looked_lets_a_skipped_seat_be_started_again(workspace: FactoryWorkspace) -> None:
