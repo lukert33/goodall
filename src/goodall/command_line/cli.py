@@ -387,7 +387,21 @@ def build_parser() -> argparse.ArgumentParser:
         "--output",
         metavar="<folder>",
         type=Path,
-        help="Where to put the database. Defaults to exports/scout in the log directory.",
+        help=(
+            "Where to put the database. Defaults to exports/scout in the log directory, or exports/scout-redacted "
+            "with --redact."
+        ),
+    )
+    export_scout.add_argument(
+        "--redact",
+        action="store_true",
+        help=(
+            "Build a separate database in which text matching redaction policy version 0 is replaced by "
+            "placeholders: secrets, email addresses, phone numbers, card numbers, IP addresses, the path and "
+            "query of URLs, the user name in home folder paths, and the terms in redaction-terms.txt in the "
+            "record repo. It matches patterns only and misses names and context, so read the database before "
+            "sharing it."
+        ),
     )
     export_scout.add_argument(
         "--json",
@@ -575,7 +589,7 @@ def main(
         return run_annotate(terminal, runner, clock, note_request)
 
     if command_name == "export scout":
-        return run_export_scout(terminal, arguments.output, as_json=arguments.json)
+        return run_export_scout(terminal, arguments.output, as_json=arguments.json, redact=arguments.redact)
 
     if command_name == "timeline":
         timeline_request = TimelineRequest(

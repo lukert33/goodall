@@ -550,6 +550,7 @@ def test_export_json_has_a_stable_shape(pretend_eval: PretendEval, tmp_path: Pat
         "exported",
         "failures",
         "records",
+        "redaction",
         "rules_versions",
         "transcripts",
         "versions",
@@ -565,6 +566,7 @@ def test_export_json_has_a_stable_shape(pretend_eval: PretendEval, tmp_path: Pat
         "human_actions": HUMAN_ACTION_RULES_VERSION,
         "export": EXPORT_RULES_VERSION,
     }
+    assert document["redaction"] is None
     assert document["warnings"] == []
     assert document["failures"] == []
     assert sorted(read_transcripts(database)) == sorted(
