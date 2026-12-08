@@ -25,8 +25,10 @@ else in goodall is affected.
 ## Where it goes
 
 `<log directory>/exports/scout` unless `--output` names another folder.
-goodall replaces only a folder holding its own `goodall-export.json`, and never
-writes inside `transcripts/` or `superseded-transcripts/`. Open it with
+goodall replaces only a folder holding its own `goodall-export.json`. Inside
+the log directory it writes only in `exports/`: every other folder there
+(`transcripts/`, `claude-config/`, `codex/`, `activitywatch/` and the rest)
+holds records, and the log directory itself is refused too. Open it with
 `scout view -T <folder>`, or from Python with
 `inspect_scout.transcripts_from("<folder>")`.
 
