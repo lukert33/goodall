@@ -157,5 +157,10 @@ log: keep out anything private. A mark moves no issue.
 - It merges nothing. Merging a pull request waits for the owner
   (AGENTS.md, "Git").
 - It does not change the factory's rules. Those are in `tools/factory_*.py`
-  (the stops and the permission mode are named constants at the top of
-  `tools/factory_runner.py`), and a change to them waits for the owner.
+  (the stops are named constants at the top of `tools/factory_runner.py`).
+  A change to the factory's settings (`tools/factory_settings.py`: the
+  permission mode, each model, the router's confidence threshold and the
+  labels it may apply) or to the merge rule and its record
+  (`tools/factory_review.py`, `tools/factory_calibration.py`,
+  `tools/factory_log.py`) waits for the owner. Other changes to the factory
+  are reviewed by seats.

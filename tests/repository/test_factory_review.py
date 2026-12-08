@@ -159,15 +159,18 @@ def test_review_asks_only_once_for_one_pull_request(workspace: FactoryWorkspace)
         "GLOSSARY.md",
         "docs/adr/0035-a-new-decision.md",
         "docs/seats/capture.md",
+        "docs/strategy-briefs/anything.md",
         ".claude/hooks/seat_wake.py",
-        ".github/workflows/quality-gates.yml",
+        ".claude/settings.json",
         ".beads/hooks/commit-msg",
-        "tools/seat.py",
-        "tests/repository/test_layout.py",
+        ".github/scripts/human_maintained_commits.py",
+        "tools/factory_settings.py",
+        "tools/factory_review.py",
+        "tools/factory_calibration.py",
+        "tools/factory_log.py",
         "pyproject.toml",
         "uv.lock",
         "docs/DEPENDENCIES.md",
-        "docs/strategy-briefs/anything.md",
     ],
 )
 def test_a_pull_request_that_touches_what_waits_for_the_owner_is_not_reviewed(
@@ -185,6 +188,51 @@ def test_a_pull_request_that_touches_what_waits_for_the_owner_is_not_reviewed(
     (comment,) = workspace.pull_request_comments(7)
     assert path in comment
     assert "waits for the owner" in result.stdout
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "tests/repository/test_layout.py",
+        ".github/workflows/quality-gates.yml",
+        ".github/pull_request_template.md",
+        ".claude/skills/factory/SKILL.md",
+        ".claude/agents/partner.md",
+        ".beads/config.yaml",
+        "tools/factory.py",
+        "tools/factory_runner.py",
+        "tools/factory_router.py",
+        "tools/factory_agent.py",
+        "tools/seat.py",
+        "tools/seat_trailer.py",
+    ],
+)
+def test_a_pull_request_that_touches_what_the_owner_let_go_is_sent_to_seats_for_review(
+    workspace: FactoryWorkspace, path: str
+) -> None:
+    workspace.add_pull_request(7, files=["src/goodall/capture/hook.py", path])
+
+    result = workspace.factory("review", "7")
+
+    assert result.returncode == 0, result.stderr
+    assert len(review_issues(workspace)) == 2
+
+
+def test_the_factory_settings_live_in_one_file_the_other_modules_read() -> None:
+    tools = Path(__file__).resolve().parents[2] / "tools"
+    settings = (tools / "factory_settings.py").read_text()
+    for name in [
+        "PERMISSION_MODE",
+        "SEAT_MODEL_DEFAULT",
+        "SEAT_MODELS",
+        "JUDGING_MODEL",
+        "CONFIDENCE_NEEDED_FOR_READY_FOR_AGENT",
+        "LABELS_THE_ROUTER_MAY_APPLY",
+    ]:
+        assert f"\n{name}" in settings
+        for module in ["factory_runner.py", "factory_router.py", "factory_agent.py"]:
+            for line in (tools / module).read_text().splitlines():
+                assert not line.startswith(f"{name} =") and not line.startswith(f"{name}:")
 
 
 def test_review_refuses_a_pull_request_that_no_issue_is_linked_to(workspace: FactoryWorkspace) -> None:
