@@ -48,6 +48,11 @@ Design decisions a reader would otherwise have to reverse-engineer:
   fresh reviewers from every seat but the author's, earlier reviewers
   included, and wants a fresh verdict from the author too: an earlier yes
   was about code that has since changed. Earlier rounds stay in the log.
+- The owner can pause the peer reviews (`PEER_REVIEWS_PAUSED` in
+  `tools/factory_settings.py`). While they are paused, `review` and an
+  author's `verdict` ask no seat to review, and the pull request waits for
+  the owner's coordinating session to merge it on green CI. The author's
+  verdict is still posted and logged.
 - "High confidence" is one number, `HIGH_CONFIDENCE`. It is the owner's to
   tune from the calibration log.
 - Standard library only, under whichever `python3` is found (see
@@ -64,6 +69,7 @@ from pathlib import Path
 
 import factory_log
 import factory_runner
+import factory_settings
 import seat
 
 HIGH_CONFIDENCE = 0.8
@@ -508,6 +514,12 @@ def ask_for_reviews(pull_request: PullRequest, issue: dict[str, object], dry_run
     issue_id = str(issue.get("id"))
     author_seat = author_seat_of(issue, pull_request)
     prefix = "Dry run: nothing was changed. " if dry_run else ""
+
+    if factory_settings.PEER_REVIEWS_PAUSED:
+        return (
+            f"{prefix}Peer reviews are paused (PEER_REVIEWS_PAUSED in tools/factory_settings.py), so no seat is "
+            f"asked to review {pull_request.url}. It waits for the owner's coordinator to merge it on green CI."
+        )
 
     waiting = paths_that_wait_for_the_owner(pull_request.files)
     if waiting:

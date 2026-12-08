@@ -228,6 +228,7 @@ def test_the_factory_settings_live_in_one_file_the_other_modules_read() -> None:
         "JUDGING_MODEL",
         "CONFIDENCE_NEEDED_FOR_READY_FOR_AGENT",
         "LABELS_THE_ROUTER_MAY_APPLY",
+        "PEER_REVIEWS_PAUSED",
     ]:
         assert f"\n{name}" in settings
         for module in ["factory_runner.py", "factory_router.py", "factory_agent.py"]:
@@ -264,6 +265,43 @@ def test_review_dry_run_says_who_would_be_asked_and_changes_nothing(workspace: F
     assert workspace.pull_request_comments(7) == []
     assert "Dry run" in result.stdout
     assert "challenger" in result.stdout
+
+
+# --- While the owner has paused the peer reviews ------------------------------------
+
+
+def test_while_peer_reviews_are_paused_the_authors_verdict_is_posted_and_no_seat_is_asked(
+    workspace: FactoryWorkspace,
+) -> None:
+    workspace.setting_changes["PEER_REVIEWS_PAUSED"] = True
+
+    result = workspace.factory("verdict", "7", "--seat", "capture", "--file", write_verdict(workspace))
+
+    assert result.returncode == 0, result.stderr
+    assert review_issues(workspace) == []
+    (comment,) = workspace.pull_request_comments(7)
+    assert "the capture seat" in comment
+    (entry,) = [entry for entry in workspace.log_entries() if entry["kind"] == "verdict"]
+    assert entry["role"] == "author"
+    assert "Peer reviews are paused" in result.stdout
+    assert "coordinator" in result.stdout
+
+
+@pytest.mark.parametrize("dry_run", [[], ["--dry-run"]])
+def test_while_peer_reviews_are_paused_review_says_so_and_files_nothing(
+    workspace: FactoryWorkspace, dry_run: list[str]
+) -> None:
+    workspace.setting_changes["PEER_REVIEWS_PAUSED"] = True
+    issues_before = workspace.state()["issues"]
+
+    result = workspace.factory("review", "7", *dry_run)
+
+    assert result.returncode == 0, result.stderr
+    assert workspace.state()["issues"] == issues_before
+    assert workspace.log_entries() == []
+    assert workspace.pull_request_comments(7) == []
+    assert "Peer reviews are paused" in result.stdout
+    assert "coordinator" in result.stdout
 
 
 # --- Giving a verdict -----------------------------------------------------------
