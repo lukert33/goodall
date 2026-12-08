@@ -201,7 +201,7 @@ def test_nothing_waiting_on_the_owner_is_said_plainly(workspace: FactoryWorkspac
 def test_a_redraw_that_fails_says_so_and_the_view_goes_on(workspace: FactoryWorkspace) -> None:
     workspace.make_bd_fail()
 
-    result = workspace.factory("watch", "--redraws", "2", "--seconds-between-redraws", "0")
+    result = workspace.factory("watch", "--redraws", "2", "--seconds-between-redraws", "1")
 
     assert result.returncode == 0, result.stderr
     assert result.stdout.count("The last read failed") == 2

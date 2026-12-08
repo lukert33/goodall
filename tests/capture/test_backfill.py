@@ -24,7 +24,7 @@ import pytest
 
 from claude_code_history import SyntheticHistory, write_synthetic_history
 from goodall.capture import backfill_inventory
-from goodall.capture.backfill_inventory import Selection, find_history
+from goodall.capture.backfill_inventory import Inventory, Selection, find_history
 from goodall.command_line import cli
 from goodall.core import exit_codes
 from goodall.core.fake_runner import FakeRunner
@@ -471,6 +471,57 @@ def test_only_a_records_own_timestamp_counts(history: SyntheticHistory) -> None:
     assert library["active_days"] == ["2026-12-02"]
 
 
+def test_a_fork_is_in_range_by_its_own_records_not_the_ones_it_copied(history: SyntheticHistory) -> None:
+    # A fork's transcript begins with copies of its parent's lines, still
+    # naming the parent's session and at the parent's times.
+    main_transcript = history.sessions["main_checkout"].transcript
+    assert main_transcript is not None
+    copied_lines = main_transcript.read_text(encoding="utf-8").splitlines()[:4]
+    fork_id = "88888888-8888-4888-8888-888888888888"
+    own_line = json.loads(copied_lines[0])
+    own_line.update({"sessionId": fork_id, "uuid": "fork-0001", "timestamp": "2026-12-05T09:00:00.000Z"})
+    fork_transcript = main_transcript.parent / f"{fork_id}.jsonl"
+    fork_transcript.write_text("\n".join([*copied_lines, json.dumps(own_line)]) + "\n", encoding="utf-8")
+
+    first_day = backfill_json(["--since", "2026-11-30", "--until", "2026-11-30"])
+    fifth_day = backfill_json(["--since", "2026-12-05", "--until", "2026-12-05"])
+    whole = backfill_json([])
+
+    assert first_day["found"]["session_count"] == 3
+    assert fifth_day["found"]["session_count"] == 1
+    app = repositories_by_path(whole)[str(example_app(history))]
+    assert app["session_count"] == 5
+    assert "2026-12-05" in app["active_days"]
+
+
+def test_a_fork_whose_only_own_record_has_no_time_is_not_found_at_its_parents_times(
+    history: SyntheticHistory,
+) -> None:
+    main_transcript = history.sessions["main_checkout"].transcript
+    assert main_transcript is not None
+    copied_lines = main_transcript.read_text(encoding="utf-8").splitlines()[:4]
+    fork_id = "77777777-7777-4777-8777-777777777777"
+    own_line = json.dumps({"type": "custom-title", "sessionId": fork_id, "customTitle": "An example title"})
+    fork_transcript = main_transcript.parent / f"{fork_id}.jsonl"
+    fork_transcript.write_text("\n".join([*copied_lines, own_line]) + "\n", encoding="utf-8")
+
+    document = backfill_json([])
+
+    assert repositories_by_path(document)[str(example_app(history))]["session_count"] == 4
+
+
+def test_a_transcript_whose_records_all_name_another_session_is_read_as_its_own(history: SyntheticHistory) -> None:
+    # A renamed file: no record names the session the file is named for, so none is taken for a copy.
+    library_transcript = history.sessions["second_repository"].transcript
+    assert library_transcript is not None
+    renamed = library_transcript.parent / "99999999-9999-4999-8999-999999999999.jsonl"
+    renamed.write_bytes(library_transcript.read_bytes())
+
+    document = backfill_json([])
+
+    assert repositories_by_path(document)[str(example_library(history))]["session_count"] == 2
+
+
 def test_a_record_stamped_at_the_edge_of_time_does_not_stop_the_listing(history: SyntheticHistory) -> None:
     transcript = history.sessions["second_repository"].transcript
     assert transcript is not None
@@ -520,6 +571,30 @@ def test_find_history_names_each_listed_sessions_transcript(history: SyntheticHi
     )
 
     transcripts = []
-    for session in inventory.chosen_sessions(include_unattributed=False):
-        transcripts.append(session.transcript)
+    for listed_history in inventory.listed_histories(include_unattributed=False):
+        for session in listed_history.sessions:
+            transcripts.append(session.transcript)
     assert transcripts == [history.sessions["second_repository"].transcript]
+
+
+def test_listed_histories_add_the_unattributed_group_last_and_only_when_asked_for(
+    history: SyntheticHistory,
+) -> None:
+    inventory = find_history(
+        Selection(),
+        FakeRunner(),
+        history.projects_folder,
+        backfill_inventory.desktop_sessions_folder(),
+    )
+
+    without_unattributed = inventory.listed_histories(include_unattributed=False)
+    with_unattributed = inventory.listed_histories(include_unattributed=True)
+
+    assert without_unattributed == inventory.repositories
+    assert with_unattributed == [*inventory.repositories, inventory.unattributed]
+
+
+def test_listed_histories_leave_out_an_empty_unattributed_group_even_when_asked_for() -> None:
+    inventory = Inventory()
+
+    assert inventory.listed_histories(include_unattributed=True) == []

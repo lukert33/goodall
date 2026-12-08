@@ -406,3 +406,25 @@ def test_a_verdict_posted_by_the_factory_round_trips_through_the_send_back(works
 
     assert workspace.issue("goodall-aaa")["status"] == "in_progress"
     assert "needs-human-input" in workspace.labels("goodall-aaa")
+
+
+MOST_BD_PROCESSES_FOR_ONE_TICK = 40
+
+
+def test_one_tick_starts_few_bd_processes(workspace: FactoryWorkspace) -> None:
+    """A pass reads each seat's record and queue once, not ten times (goodall-fogy)."""
+    workspace.add_pull_request_comment(7, NO_VERDICT, LATER)
+    # A running factory finds every seat's issue already made.
+    for seat_key in ["analysis", "attribution-and-export", "capture", "foundations", "outreach", "setup-and-surfaces"]:
+        workspace.add_issue(f"goodall-seat-{seat_key}", title=f"The {seat_key} seat (not yet named)", status="deferred")
+    workspace.add_log_entry(
+        kind="event", event="issue_taken", run=SEEN, at=SEEN, seat="capture", issue_id="goodall-aaa", attempt=1
+    )
+    workspace.forget_bd_calls()
+
+    result = workspace.factory("tick")
+
+    assert result.returncode == 0, result.stderr
+    calls = workspace.bd_calls()
+    names = "\n".join(" ".join(call[:2]) for call in calls)
+    assert len(calls) < MOST_BD_PROCESSES_FOR_ONE_TICK, names

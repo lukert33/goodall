@@ -12,7 +12,8 @@ exit code, so `main` returns a number instead of calling `sys.exit` itself.
 `goodall fixblock` (goodall.capture.fixblock),
 `goodall mistake` (goodall.capture.mistake_command, and goodall.surfaces.mistake_form for `mark --page`),
 `goodall sign-in` (goodall.setup.sign_in), `goodall timeline`
-(goodall.attribution.timeline_command), `goodall analyze` (goodall.analysis.analyze_command), `goodall export scout`
+(goodall.attribution.timeline_command), `goodall analyze` (goodall.analysis.analyze_command),
+`goodall report` (goodall.analysis.report_command), `goodall export scout`
 (goodall.export.scout_export), `goodall export metadata` (goodall.export.metadata_export),
 `goodall teardown` (goodall.setup.teardown), `goodall backfill --dry-run`
 (goodall.capture.backfill_command), and `goodall hook` (goodall.capture.hook)
@@ -46,6 +47,7 @@ from pathlib import Path
 
 from goodall import __version__
 from goodall.analysis.analyze_command import AnalyzeRequest, run_analyze
+from goodall.analysis.report_command import ReportRequest, run_report
 from goodall.attribution.timeline_command import TimelineRequest, build_timeline_after_work_block, run_timeline
 from goodall.capture import records
 from goodall.capture.annotate_command import CORRECTING_THE_RECORD, NoteRequest, run_annotate
@@ -341,6 +343,25 @@ def build_parser() -> argparse.ArgumentParser:
     analyze.add_argument("layer_name", metavar="<layer>", help="The analysis layer's name, such as document_fidelity.")
     analyze.add_argument("--json", action="store_true", help="Print what was built as one JSON document.")
     analyze.set_defaults(command_name="analyze")
+
+    report = commands.add_parser(
+        "report",
+        help="Show a preview report of the Claude Code history on this Mac, read in place, copying nothing.",
+        description=(
+            "Show a preview report of the Claude Code history on this Mac: coverage, sessions and days by "
+            "repository, the person's actions by kind, and oversight moments with the file and line of each. "
+            "It reads Claude Code's own folders without changing them, copies no transcript, shows no prompt "
+            "or reply, and needs no eval (docs/analysis/preview-report.md)."
+        ),
+    )
+    add_history_selection_arguments(report)
+    report.add_argument(
+        "--include-unattributed",
+        action="store_true",
+        help="Also count sessions goodall could not place in a repository.",
+    )
+    report.add_argument("--json", action="store_true", help="Print the report as one JSON document.")
+    report.set_defaults(command_name="report")
 
     hook = commands.add_parser("hook", help="Handle a Claude Code hook event (called by Claude Code, not by people).")
     # Optional to argparse so a missing event name is reported by
@@ -719,6 +740,17 @@ def main(
 
     if command_name == "analyze":
         return run_analyze(terminal, clock, AnalyzeRequest(layer_name=arguments.layer_name, as_json=arguments.json))
+
+    if command_name == "report":
+        report_request = ReportRequest(
+            since=arguments.since,
+            until=arguments.until,
+            repos=tuple(arguments.repos),
+            excludes=tuple(arguments.excludes),
+            include_unattributed=arguments.include_unattributed,
+            as_json=arguments.json,
+        )
+        return run_report(terminal, runner, clock, report_request)
 
     if command_name == "backfill":
         backfill_request = BackfillRequest(

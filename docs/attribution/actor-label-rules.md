@@ -249,8 +249,13 @@ waiting for evidence" in [human-action-rules.md](human-action-rules.md).
   are counted nowhere. The rule cannot tell, since it reads one file.
 - **The same session in two project folders.** When Claude Code keeps one
   session's transcript under two project folders, both files are named for
-  that session, so rule 0 takes neither for a copy and each entry is
-  counted twice. Telling them apart needs more than one file at a time.
+  that session, so rule 0 takes neither for a copy, and each file's labels
+  label every entry it holds: labeling reads one file at a time. Where
+  goodall reads several transcripts together (the timeline, the backfill's
+  preview timeline, `human_actions_in_time_range`), each entry is counted
+  once, from the file first by path: human-action rule 0b
+  ([human-action-rules.md](human-action-rules.md)). That rule leaves one
+  file's labels as they were, so these rules stay at version 4.
 - **Who sent a relayed prompt** (rule 2a). `textNotTyped` says the words
   were not typed into this prompt box; the origin says the person. Neither
   says where the words came from, or whether the person wrote them or only

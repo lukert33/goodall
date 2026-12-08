@@ -1,4 +1,4 @@
-# The timeline: rules version 6, schema version 4
+# The timeline: rules version 7, schema version 4
 
 The timeline is a derived record, one for each eval, that lists in time order
 what happened: what the person did in each application, what they asked an
@@ -212,6 +212,14 @@ by the same rules.
    the raw list, including any goodall does not read, so it is the place
    Claude Code gave it. A human action read from one tool result holds that
    block's place too; one read from the line as a whole has none.
+6. New in version 7. A line whose entry (its `sessionId` and `uuid`) is also
+   in another transcript read with it gives no entry there: it is in the
+   timeline once, from the transcript first by path, compared folder by
+   folder. Claude Code sometimes keeps one session's transcript under two
+   project folders, and both are copied verbatim. A forked session's copies
+   of its parent's entries are not affected: they are counted in the
+   parent's transcript, as before (human-action rule 0b in
+   [human-action-rules.md](human-action-rules.md)).
 
 ### Codex family rollout files (`src/goodall/attribution/timeline_codex.py`)
 

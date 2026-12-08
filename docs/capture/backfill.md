@@ -93,6 +93,13 @@ Claude Code deletes transcripts by its own retention settings.
   work block. The file's own time decides nothing, with one saving: a file
   last changed before the range began is not opened. A file brought from
   another Mac by a tool that kept an old modification time would be missed.
+- A forked session's transcript begins with copies of its parent's
+  records, each still naming the parent's `sessionId`, at the parent's
+  times. They are passed over, so a fork is in range, and has days with
+  activity, by its own records only. When no record in a file names its own
+  session (a renamed file), none is taken for a copy. `goodall report`
+  leaves the same records out (actor label rule 0), so the two commands
+  list the same sessions.
 - Everything said about a session is about its records inside the range. A
   session that ran for three days, asked about for its last day, has one day
   with activity.
@@ -161,13 +168,15 @@ Claude Code deletes transcripts by its own retention settings.
 
 ## For a command that takes the same flags
 
-`goodall.capture.backfill_command.selection_from_flags` turns the flags into
-a `Selection`, and `goodall.capture.backfill_inventory.find_history` returns
-an `Inventory`, whose `chosen_sessions(include_unattributed)` are the
-sessions listed, each with its `transcript`. A command that works on the
-same sessions (the preview report) calls all three, so every command chooses
-alike. `add_history_selection_arguments` in `command_line/cli.py` adds the
-four flags to a parser.
+`add_history_selection_arguments` in `command_line/cli.py` adds the four
+flags to a parser, `goodall.capture.backfill_command.selection_from_flags`
+turns them into a `Selection`, and
+`goodall.capture.backfill_inventory.find_history` returns an `Inventory`.
+Its `listed_histories(include_unattributed)` are the groups listed: each
+repository, then the unattributed group when it was asked for and holds
+anything. Each listed session carries its `transcript`. `goodall report`
+(goodall.analysis.report_command and preview_report) uses all four, so it
+works on the same sessions, in the same groups, as the backfill.
 
 What such a command should know:
 
