@@ -37,7 +37,11 @@ jobs:
     # Goodall targets macOS, but the tests use only git, sh and Python, and
     # Linux runners are cheaper and quicker to start.
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    # The tests alone took 11 to 15 minutes on 2026-12-08, up from about 3.5
+    # on 2026-12-05, and a run that passed 15 minutes was cancelled as a
+    # failure. 25 leaves room while the slow tests are fixed; bring it back
+    # down once the gates run well under 15 again.
+    timeout-minutes: 25
     env:
       # Use the runner's own Python 3.12 rather than downloading one.
       UV_PYTHON_DOWNLOADS: never
