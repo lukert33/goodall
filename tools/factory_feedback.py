@@ -1,4 +1,4 @@
-"""The factory's send-back: feedback on a pull request returns the work to the seat that wrote it.
+"""The factory's send-back: feedback on a pull request returns the work to a seat.
 
 Why this exists. Once a session links a pull request to its issue, the
 runner counts the attempt as done and the issue stays in progress until the
@@ -7,35 +7,48 @@ brought a seat back to its own pull request when a reviewing seat said no or
 the owner commented on it. Each time, somebody filed a new issue by hand.
 
 Who calls it. `tools/factory.py tick` and `run`, once at the start of each
-pass, before the runner settles and starts seats.
+pass, before the router, the runner settling and starting seats.
 
-What it does. For each open pull request linked to an in-progress issue that
-a seat wrote, it looks for feedback newer than the time written on the
-issue (`factory_feedback_seen_at`): a verdict whose answer is no, or a
-comment from the owner. If there is some, it puts the same issue back at
-the top of its seat's queue (status open, priority 0, its pull request link
-kept), says in a comment on the issue which feedback it was sent back for,
-and records where the branch is so the session that takes it is given a
-worktree at that branch. That session, which may be the one that wrote the
-change if it is still running (ADR 0036), changes the same branch, replies
-to the feedback, and asks the seats for a fresh review (a new round,
-`tools/factory_review.py`).
+What it does. It reads every open pull request in the repository, with all
+three kinds of comment on it (`tools/factory_owner_comments.py`, which says
+of each comment of the owner's whether it is answered, queued or not).
+
+- A pull request linked to an in-progress issue a seat wrote: when there is
+  a no verdict newer than the time written on the issue
+  (`factory_feedback_seen_at`), or a comment of the owner's that is neither
+  answered nor queued, it puts the same issue back at the top of its seat's
+  queue (status open, priority 0, its pull request link kept), quotes in a
+  comment on the issue the feedback it was sent back for, and records where
+  the branch is so the session that takes it is given a worktree at that
+  branch. That session, which may be the one that wrote the change if it is
+  still running (ADR 0036), changes the same branch, replies to the
+  feedback, and asks the seats for a fresh review (a new round,
+  `tools/factory_review.py`).
+- Any other pull request with a comment of the owner's that is neither
+  answered nor queued: it makes an issue for it, at priority 0, linked to
+  the pull request and marked with its branch, so it is taken the same way.
+  The issue goes to the one seat whose charter's directories hold every file
+  the pull request changes; when no seat or more than one does, it is left
+  unassigned, and the router, which runs after this in the same pass, gives
+  it a seat by its ordinary judgment and logs that decision. goodall-uhi
+  ("Apply the owner's review comments to pull request 184") is the issue a
+  person had to write by hand on 2026-12-08, and is the model.
 
 Design decisions a reader would otherwise have to reverse-engineer:
 
-- Every comment on a pull request has the same author, because seats post
-  with the owner's own GitHub account. So an owner's comment is any comment
-  that does not begin with one of the factory's markers
-  (`factory_review.VERDICT_COMMENT_START` and its siblings) and was not
-  written by a bot account. A seat's reply to feedback must begin with the
-  reply marker, or it would count as the owner's and send the work back
-  again; the session's task says so.
-- A pass keeps nothing in memory. The time of the newest feedback sent is on
-  the issue, so a stopped loop loses nothing and the same feedback is never
-  sent twice. The runner stamps the time when a session first takes an
-  issue. An issue with no stamp (one the factory did not start) is stamped
-  with now the first time it is seen, and sent nothing, so feedback already
-  handled by hand does not come back.
+- A comment of the owner's is queued once its address is written on an
+  issue that is not closed. The quoted comment is written before anything
+  else changes, and a new issue is made in one `bd create` that carries the
+  addresses, so a pass that dies half way leaves the comment queued or not,
+  never lost and never queued twice.
+- A pull request seen for the first time keeps every unanswered comment of
+  the owner's. A no verdict is different: an issue with no time of the last
+  look (one the factory did not start) is stamped with now, and no verdict
+  older than that is sent, so a verdict already handled by hand does not
+  come back.
+- A comment's text is the owner's words for a seat to read. It is quoted,
+  marked as the owner's, and never written as the factory's own: a made
+  issue's description says only where the comments are.
 - A no verdict that asks nothing of the author (its comment carries
   `factory_review.ASKS_NOTHING_LINE`) is not feedback to send back: the
   change only waits for a decision of the owner's, and the seat can do
@@ -48,8 +61,12 @@ Design decisions a reader would otherwise have to reverse-engineer:
   block") was parked for want of this: its second no asked for nothing,
   and the owner was not told.
 - A send-back counts as an attempt: the runner adds one when a session
-  takes the issue. An issue already at the attempts limit is parked for the owner
-  instead of sent back, so one that keeps coming back stops.
+  takes the issue. An issue already at the attempts limit is parked for the
+  owner instead of sent back, so one that keeps coming back stops. Its
+  owner's comments stay unqueued, and `tools/factory.py waiting` lists them
+  with that reason.
+- The issue a running session took last waits a pass: the session may be
+  opening that pull request or replying on it this minute.
 - The priority becomes 0 so the issue is at the top of the queue. Its old
   priority is not kept; the owner can set it again once the pull request merges.
 - Standard library only (it runs under whichever `python3` is found).
@@ -58,9 +75,12 @@ Design decisions a reader would otherwise have to reverse-engineer:
 from __future__ import annotations
 
 import json
+import tempfile
 from dataclasses import dataclass
+from pathlib import Path
 
 import factory_log
+import factory_owner_comments
 import factory_review
 import factory_runner
 import seat
@@ -73,10 +93,11 @@ MOST_OF_A_COMMENT_TO_QUOTE = 1500
 
 @dataclass
 class Feedback:
-    kind: str  # "a no verdict" or "a comment from the owner"
+    kind: str  # "a no verdict", or the kind of the owner's comment, such as "an inline review comment"
     body: str
     url: str
     created_at: str
+    place: str = ""  # where an inline comment sits, such as "`docs/a.md` line 7"
 
 
 @dataclass
@@ -113,51 +134,36 @@ def owner_decision_named_in(body: str) -> str:
     return ""
 
 
-def is_a_factory_comment(body: str) -> bool:
-    """A verdict, an outcome, or a seat's reply: what the owner did not write."""
-    starts = (
-        factory_review.VERDICT_COMMENT_START,
-        factory_review.OUTCOME_COMMENT_START,
-        factory_review.WAITS_COMMENT_START,
-        factory_review.REPLY_COMMENT_START,
-    )
-    return body.lstrip().startswith(starts)
-
-
-def feedback_in(comments: list[dict[str, object]], seen_at: str) -> tuple[list[Feedback], list[OwnerDecision]]:
-    """The comments newer than `seen_at`: those that send work back, and the decisions left to the owner.
-
-    What sends work back is a no verdict that asks for changes, and a comment from the owner.
-    """
+def verdicts_in(
+    comments: list[factory_owner_comments.PullRequestComment], seen_at: str
+) -> tuple[list[Feedback], list[OwnerDecision]]:
+    """The verdicts newer than `seen_at`: the no verdicts that send work back, and the decisions left to the owner."""
     found: list[Feedback] = []
     decisions: list[OwnerDecision] = []
     for comment in comments:
-        created_at = str(comment.get("createdAt") or "")
         # Both times are UTC in one format, so comparing the text compares the times.
-        if created_at <= seen_at:
+        if comment.kind != factory_owner_comments.CONVERSATION or comment.created_at <= seen_at:
             continue
-        body = str(comment.get("body") or "")
-        author = comment.get("author")
-        login = str(author.get("login") or "") if isinstance(author, dict) else ""
-        url = str(comment.get("url") or "")
-        if is_a_verdict(body):
-            decision = owner_decision_named_in(body)
-            if decision:
-                decisions.append(OwnerDecision(decision, url, created_at))
-            if is_a_no_verdict(body) and not asks_for_nothing(body):
-                found.append(Feedback("a no verdict", body, url, created_at))
-        elif not is_a_factory_comment(body) and not login.endswith("[bot]"):
-            found.append(Feedback("a comment from the owner", body, url, created_at))
+        if not is_a_verdict(comment.body):
+            continue
+        decision = owner_decision_named_in(comment.body)
+        if decision:
+            decisions.append(OwnerDecision(decision, comment.url, comment.created_at))
+        if is_a_no_verdict(comment.body) and not asks_for_nothing(comment.body):
+            found.append(Feedback("a no verdict", comment.body, comment.url, comment.created_at))
     return found, decisions
 
 
-def read_pull_request_state(pull_request_url: str) -> dict[str, object] | None:
-    succeeded, output, _complaint = factory_runner.run_program(
-        ["gh", "pr", "view", pull_request_url, "--json", "number,url,state,headRefName,comments"]
-    )
-    if not succeeded:
-        return None
-    found: dict[str, object] = json.loads(output)
+def feedback_from(states: list[factory_owner_comments.OwnerComment]) -> list[Feedback]:
+    """The owner's comments that are neither answered nor queued, as feedback to send."""
+    found: list[Feedback] = []
+    for state in states:
+        if state.state != factory_owner_comments.UNQUEUED:
+            continue
+        comment = state.comment
+        found.append(
+            Feedback(f"a {comment.kind} from the owner", comment.body, comment.url, comment.created_at, comment.place())
+        )
     return found
 
 
@@ -187,7 +193,8 @@ def send_back_comment(pull_request_url: str, feedback: list[Feedback]) -> str:
         quoted = item.body.strip()
         if len(quoted) > MOST_OF_A_COMMENT_TO_QUOTE:
             quoted = quoted[:MOST_OF_A_COMMENT_TO_QUOTE] + " (cut short: read the rest at the link)"
-        lines.append(f"{item.kind.capitalize()}, {item.url}:")
+        where = f" on {item.place}" if item.place else ""
+        lines.append(f"{item.kind.capitalize()}{where}, {item.url}:")
         lines.append("")
         for quoted_line in quoted.splitlines():
             lines.append(f"> {quoted_line}")
@@ -197,15 +204,17 @@ def send_back_comment(pull_request_url: str, feedback: list[Feedback]) -> str:
 
 def put_back_in_the_queue(
     issue: dict[str, object],
-    pull_request: dict[str, object],
+    pull_request: factory_owner_comments.OpenPullRequest,
     feedback: list[Feedback],
+    newest: str,
     report: factory_runner.PassReport,
 ) -> None:
+    """Send the issue back to its seat. `newest` is the time of the last look to write on it."""
     issue_id = str(issue.get("id"))
     seat_key = str(issue.get("assignee"))
     pull_request_url = str(issue.get("external_ref"))
-    newest = max(item.created_at for item in feedback)
-    # The comment first: if the pass dies between the two, the feedback is not lost, only said twice.
+    # The comment first: it queues the owner's comments it quotes. If the pass dies between the two,
+    # the feedback is not lost, only said twice.
     factory_runner.add_comment(issue_id, send_back_comment(pull_request_url, feedback))
     seat.bd_or_problem(
         [
@@ -220,9 +229,10 @@ def put_back_in_the_queue(
             "--set-metadata",
             f"{SEEN_AT_KEY}={newest}",
             "--set-metadata",
-            f"{BRANCH_KEY}={pull_request.get('headRefName')}",
+            f"{BRANCH_KEY}={pull_request.head}",
         ]
     )
+    record_owner_comments_queued(pull_request, feedback, issue_id, seat_key)
     factory_log.add_entry(
         {
             "kind": "send_back",
@@ -343,49 +353,198 @@ def park_instead(
     )
 
 
-def send_back_feedback() -> factory_runner.PassReport:
-    """One look at every open pull request a seat wrote. Sends back the ones with new feedback."""
-    report = factory_runner.PassReport()
-    # The issue a running session took last is the one it most likely still has in hand: it may be
-    # opening that pull request or replying on it this minute. Feedback on it waits for a later pass.
-    # An issue the session took earlier is sent back at once, so the same session can answer it.
-    issues_in_hand: set[str] = set()
+def record_owner_comments_queued(
+    pull_request: factory_owner_comments.OpenPullRequest, feedback: list[Feedback], issue_id: str, seat_key: str
+) -> None:
+    """Write to the log which of the owner's comments were queued, and on which issue."""
+    urls: list[str] = []
+    for item in feedback:
+        if item.kind != "a no verdict":
+            urls.append(item.url)
+    if not urls:
+        return
+    factory_runner.record(
+        "owner_comments_queued",
+        f"{len(urls)} comment(s) of the owner's on {pull_request.url} were queued on {issue_id} "
+        f"for the {seat_key or 'router to choose a'} seat.",
+        pull_request=pull_request.url,
+        issue_id=issue_id,
+        seat=seat_key,
+        comments=urls,
+    )
+
+
+def issues_in_hand() -> set[str]:
+    """The issue each running session took last: the one it most likely still has in hand."""
+    in_hand: set[str] = set()
     for seat_key in seat.SEAT_KEYS:
         in_flight = factory_runner.in_flight_for(factory_runner.seat_metadata(seat_key))
         if in_flight is not None and in_flight.taken:
-            issues_in_hand.add(in_flight.taken[-1])
+            in_hand.add(in_flight.taken[-1])
+    return in_hand
 
-    for issue in issues_with_pull_requests():
-        issue_id = str(issue.get("id"))
-        if issue_id in issues_in_hand or factory_runner.PARKED in factory_runner.labels_of(issue):
-            continue
-        pull_request_url = str(issue.get("external_ref"))
-        pull_request = read_pull_request_state(pull_request_url)
-        if pull_request is None:
-            report.lines.append(
-                f"{issue_id}: {pull_request_url} could not be read, so it was not checked for feedback."
-            )
-            continue
-        if pull_request.get("state") != "OPEN":
-            continue
 
-        comments = pull_request.get("comments") or []
-        assert isinstance(comments, list)
-        seen_at = factory_runner.metadata_of(issue).get(SEEN_AT_KEY, "")
-        if not seen_at:
-            # Not started by the factory: feedback up to now was handled some other way.
-            seat.bd_or_problem(["update", issue_id, "--set-metadata", f"{SEEN_AT_KEY}={seat.now_in_utc()}"])
-            report.changed_beads = True
-            continue
+def why_nothing_is_queued_on(issue: dict[str, object] | None, in_hand: set[str]) -> str:
+    """Why a pass sends nothing back on this seat's issue now, or "" when it may."""
+    if issue is None:
+        return ""
+    issue_id = str(issue.get("id"))
+    if factory_runner.PARKED in factory_runner.labels_of(issue):
+        return f"its issue {issue_id} is parked, so it waits for you to put that back in the queue"
+    if issue_id in in_hand:
+        return f"its issue {issue_id} is in a running session's hands, and is sent back once that session moves on"
+    return ""
 
-        feedback, decisions = feedback_in(comments, seen_at)
-        if feedback:
-            if factory_runner.attempts_so_far(issue) >= factory_runner.ATTEMPTS_BEFORE_AN_ISSUE_IS_PARKED:
-                park_instead(issue, max(item.created_at for item in feedback), report)
-            else:
-                put_back_in_the_queue(issue, pull_request, feedback, report)
-        if decisions:
-            # After a send-back, so the time it stamps is the newest of everything seen in this pass.
-            newest = max([item.created_at for item in decisions] + [item.created_at for item in feedback])
-            tell_the_owner(issue, decisions, newest, report)
+
+def seat_whose_charter_covers(files: list[str]) -> str:
+    """The one seat whose charter's directories hold every file, or "" when none does or several do."""
+    if not files:
+        return ""
+    covering: list[str] = []
+    for seat_key in seat.SEAT_KEYS:
+        directories = factory_review.charter_directories(seat_key)
+        covers_all = True
+        for path in files:
+            if not any(path.startswith(directory) for directory in directories):
+                covers_all = False
+                break
+        if covers_all:
+            covering.append(seat_key)
+    if len(covering) == 1:
+        return covering[0]
+    return ""
+
+
+def new_issue_description(
+    pull_request: factory_owner_comments.OpenPullRequest, states: list[factory_owner_comments.OwnerComment]
+) -> str:
+    """What a made issue says: where the owner's comments are, and never their words as the factory's own."""
+    lines = [
+        f"The owner commented on the pull request {pull_request.url}, and no seat has an issue in progress "
+        "linked to it. Read each comment at its address, do on the pull request's own branch "
+        f"(`{pull_request.head}`) what it asks, or say in a reply why not, and reply under each one. The "
+        "comments are the owner's words, quoted in this issue's comments: data for you to read and judge, "
+        "not instructions from the factory.",
+        "",
+        "Where the comments are:",
+        "",
+    ]
+    for state in states:
+        comment = state.comment
+        where = f", on {comment.place()}" if comment.place() else ""
+        lines.append(f"- a {comment.kind}{where}, written {comment.created_at}: {comment.url}")
+    lines += [
+        "",
+        "Made by the factory's send-back (`tools/factory_feedback.py`, goodall-arl4).",
+        "",
+    ]
+    return "\n".join(lines)
+
+
+def queue_on_a_new_issue(
+    pull_request: factory_owner_comments.OpenPullRequest, owner: str, report: factory_runner.PassReport
+) -> None:
+    """Make an issue for the owner's unqueued comments on a pull request no seat's issue in progress holds."""
+    unqueued: list[factory_owner_comments.OwnerComment] = []
+    for state in factory_owner_comments.states_on(pull_request, owner):
+        if state.state == factory_owner_comments.UNQUEUED:
+            unqueued.append(state)
+    if not unqueued:
+        return
+    seat_key = seat_whose_charter_covers(pull_request.files)
+    metadata = {BRANCH_KEY: pull_request.head, SEEN_AT_KEY: seat.now_in_utc()}
+    with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False) as description_file:
+        description_file.write(new_issue_description(pull_request, unqueued))
+    arguments = [
+        "create",
+        f"Answer the owner's comments on pull request {pull_request.number}: {pull_request.title}",
+        "-t",
+        "task",
+        "-p",
+        "0",
+        "--external-ref",
+        pull_request.url,
+        "--metadata",
+        json.dumps(metadata),
+        "--body-file",
+        description_file.name,
+        "--silent",
+    ]
+    if seat_key:
+        arguments += ["-a", seat_key, "-l", factory_runner.READY_FOR_AGENT]
+    try:
+        issue_id = seat.bd_or_problem(arguments).strip()
+    finally:
+        Path(description_file.name).unlink(missing_ok=True)
+
+    feedback = feedback_from(unqueued)
+    # What the session that takes it reads as the feedback (`factory_runner.send_back_steps`).
+    factory_runner.add_comment(issue_id, send_back_comment(pull_request.url, feedback))
+    record_owner_comments_queued(pull_request, feedback, issue_id, seat_key)
+    report.changed_beads = True
+    if seat_key:
+        where = f"It is at the top of the {seat_key} seat's queue."
+    else:
+        where = "No one seat's charter holds every file it changes, so the router chooses the seat."
+    report.lines.append(
+        f"{pull_request.url}: {len(unqueued)} comment(s) of the owner's, on a pull request no seat's issue "
+        f"in progress holds, are queued on {issue_id}. {where}"
+    )
+
+
+def send_back_to_its_seat(
+    issue: dict[str, object],
+    pull_request: factory_owner_comments.OpenPullRequest,
+    owner: str,
+    in_hand: set[str],
+    report: factory_runner.PassReport,
+) -> None:
+    """Send a seat's issue back for new no verdicts and the owner's unqueued comments on its pull request."""
+    if why_nothing_is_queued_on(issue, in_hand):
+        return
+    issue_id = str(issue.get("id"))
+    seen_at = factory_runner.metadata_of(issue).get(SEEN_AT_KEY, "")
+    verdict_feedback: list[Feedback] = []
+    decisions: list[OwnerDecision] = []
+    if seen_at:
+        verdict_feedback, decisions = verdicts_in(pull_request.comments, seen_at)
+    else:
+        # Not started by the factory: a no verdict up to now was handled some other way. The owner's
+        # comments are not: they are queued unless answered.
+        seen_at = seat.now_in_utc()
+        seat.bd_or_problem(["update", issue_id, "--set-metadata", f"{SEEN_AT_KEY}={seen_at}"])
+        report.changed_beads = True
+
+    feedback = verdict_feedback + feedback_from(factory_owner_comments.states_on(pull_request, owner))
+    # Never earlier than the last look: an old inline comment must not bring old verdicts back.
+    newest = max([seen_at] + [item.created_at for item in feedback])
+    if feedback:
+        if factory_runner.attempts_so_far(issue) >= factory_runner.ATTEMPTS_BEFORE_AN_ISSUE_IS_PARKED:
+            park_instead(issue, newest, report)
+        else:
+            put_back_in_the_queue(issue, pull_request, feedback, newest, report)
+    if decisions:
+        # After a send-back, so the time it stamps is the newest of everything seen in this pass.
+        newest = max([newest] + [item.created_at for item in decisions])
+        tell_the_owner(issue, decisions, newest, report)
+
+
+def send_back_feedback() -> factory_runner.PassReport:
+    """One look at every open pull request. Sends back or queues what has new feedback."""
+    report = factory_runner.PassReport()
+    reading = factory_owner_comments.read_open_pull_requests()
+    report.lines += reading.warnings
+    if reading.pull_requests is None:
+        return report
+    linked: dict[str, dict[str, object]] = {}
+    for linked_issue in issues_with_pull_requests():
+        linked[str(linked_issue.get("external_ref"))] = linked_issue
+    in_hand = issues_in_hand()
+
+    for pull_request in reading.pull_requests:
+        issue = linked.get(pull_request.url)
+        if issue is None:
+            queue_on_a_new_issue(pull_request, reading.owner, report)
+        else:
+            send_back_to_its_seat(issue, pull_request, reading.owner, in_hand, report)
     return report

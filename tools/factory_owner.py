@@ -22,6 +22,15 @@ What waits on the owner:
   draft that another open pull request cites (in its description or a
   comment): other work stands on it, so the owner has to merge or settle it.
 
+What waits on a seat, listed apart:
+
+- an open pull request that cannot merge as it stands;
+- a comment of the owner's on an open pull request, more than half an hour
+  old, that is neither answered nor queued on an issue, with its age and
+  the reason (`tools/factory_owner_comments.py`, goodall-arl4). A pass
+  queues each one it can, so one listed here is one the factory failed to
+  queue, or held back: its issue is parked, or a running session has it.
+
 Design decisions a reader would otherwise have to reverse-engineer:
 
 - Each item has a `key` that stays the same while the item waits, such as
@@ -63,7 +72,9 @@ from __future__ import annotations
 import json
 from dataclasses import asdict, dataclass
 
+import factory_feedback
 import factory_log
+import factory_owner_comments
 import factory_review
 import factory_runner
 import factory_unmergeable
@@ -78,12 +89,14 @@ LIST_FILE_VERSION = 1
 # How old a saved list `watch` still shows: one pass of the factory's loop.
 MOST_SECONDS_WATCH_SHOWS_A_SAVED_LIST = factory_runner.SECONDS_BETWEEN_PASSES
 MOST_OPEN_PULL_REQUESTS_READ = 200
+# How long a comment of the owner's may go unqueued before it is listed: a pass runs once a minute.
+SECONDS_BEFORE_AN_UNQUEUED_COMMENT_IS_LISTED = 30 * 60
 
 
 @dataclass
 class WaitingItem:
     key: str  # the same while the item waits; see the module docstring
-    kind: str  # parked, skipped, asks, pull_request, stacked_on, cited_draft, waits_on_seat
+    kind: str  # parked, skipped, asks, pull_request, stacked_on, cited_draft, waits_on_seat, owner_comment
     what: str
     next_step: str
     waiting_on: str = "owner"  # "owner", or the key of the seat that has to fix the pull request
@@ -289,6 +302,52 @@ def pull_request_items(pull_requests: list[dict[str, object]]) -> list[WaitingIt
     return items
 
 
+def age_in_words(seconds: float) -> str:
+    minutes = int(seconds // 60)
+    if minutes < 120:
+        return f"{minutes} minutes"
+    hours = minutes // 60
+    if hours < 48:
+        return f"{hours} hours"
+    return f"{hours // 24} days"
+
+
+def owner_comment_items() -> tuple[list[WaitingItem], list[str]]:
+    """The owner's comments more than half an hour old that are neither answered nor queued, and any warnings."""
+    reading = factory_owner_comments.read_open_pull_requests()
+    if reading.pull_requests is None:
+        return [], reading.warnings
+    linked: dict[str, dict[str, object]] = {}
+    for linked_issue in factory_feedback.issues_with_pull_requests():
+        linked[str(linked_issue.get("external_ref"))] = linked_issue
+    in_hand = factory_feedback.issues_in_hand()
+    items: list[WaitingItem] = []
+    for pull_request in reading.pull_requests:
+        issue = linked.get(pull_request.url)
+        blocked_because = factory_feedback.why_nothing_is_queued_on(issue, in_hand)
+        if issue is not None:
+            waiting_on = str(issue.get("assignee"))
+        else:
+            waiting_on = factory_feedback.seat_whose_charter_covers(pull_request.files) or "the router"
+        for state in factory_owner_comments.states_on(pull_request, reading.owner, blocked_because):
+            if state.state != factory_owner_comments.UNQUEUED:
+                continue
+            age = factory_runner.seconds_since(state.comment.created_at)
+            if age < SECONDS_BEFORE_AN_UNQUEUED_COMMENT_IS_LISTED:
+                continue
+            items.append(
+                WaitingItem(
+                    f"owner comment {state.comment.url}",
+                    "owner_comment",
+                    f"Your {state.comment.kind} {state.comment.url}, {age_in_words(age)} old, is neither answered "
+                    f"nor queued: {state.reason}.",
+                    f"`{factory_runner.COMMAND} tick` queues it, or answer it on the pull request",
+                    waiting_on,
+                )
+            )
+    return items, reading.warnings
+
+
 def gather() -> WaitingList:
     """Everything that waits on the owner. Raises a problem when Beads cannot be read."""
     items = issue_items() + skipped_seat_items()
@@ -301,6 +360,9 @@ def gather() -> WaitingList:
         )
     else:
         items += pull_request_items(pull_requests)
+        comment_items, comment_warnings = owner_comment_items()
+        items += comment_items
+        warnings += comment_warnings
     return WaitingList(items, warnings, pull_requests is not None)
 
 
