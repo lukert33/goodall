@@ -6,7 +6,7 @@ When a person asks for it, goodall may have a remotely hosted model read parts o
 
 - Use of a remote model provider is a setting, off until the person turns it on and names the model. The control for a model-written summary is shown either way; asking while it is off offers to turn it on, on goodall's own page (ADR 0030), and it then stays on.
 - What goes to the remote model provider: the text of every agent session in the work block, whichever provider it came from, and the person's notes. Window activity goes only as counts and application names, never titles or page addresses. One provider therefore sees what the person asked the others; the setting says so.
-- The results of remote model analysis are kept in the eval's local records as a judgmental layer's run, labeled with the model that wrote it (ADRs 0026 and 0027). It is an aid to the person and never goodall's research output (ADR 0018).
+- The results of remote model analysis are kept in the eval's local records as a judgmental layer's run, labeled with the model that wrote them (ADRs 0026 and 0027). They are an aid to the person and never goodall's research output (ADR 0018).
 - A session goodall starts passes the prompt gate, is copied like any other, and is marked as started by goodall. It stays in the work record.
 - A work block summary works with use of a remote model provider off: it shows the factual part alone.
 - What goodall says about privacy changes in the same pull request that builds this: the setup page and the docs say what is sent and to whom, and the README's sentence that other programs use the network "only during setup" gains this case. Every claim stays exactly true today.
