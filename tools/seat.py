@@ -92,7 +92,10 @@ MARKER_PREFIX = "[seat]"
 ENDED = "ended"
 RELEASED = "released"
 MARKER_SESSION = re.compile(r"session=(\S+)")
-BEADS_TIMEOUT_SECONDS = 30
+# Beads keeps its database behind one lock, so with six seats, their tests and the factory's loop all
+# calling `bd`, a read can wait 20 seconds or more for its turn while using no time of its own
+# (2026-12-08). A limit of 30 failed most of the loop's passes; 120 lets a busy read finish.
+BEADS_TIMEOUT_SECONDS = 120
 GIT_TIMEOUT_SECONDS = 30
 # Written under a handoff note by `handoff`, above what git said was left uncommitted or unpushed.
 LOOSE_ENDS_HEADING = "Left as it was at this handoff, as git reported it:"
