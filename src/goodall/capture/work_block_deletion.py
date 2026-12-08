@@ -34,7 +34,9 @@ what belongs to the work block, and how goodall can tell:
   names another work block is left.
 - The Scout export in the log directory, which is derived from every
   transcript, so it is deleted whole (only when goodall made it), to be
-  rebuilt with `goodall export scout`.
+  rebuilt with `goodall export scout`. The redacted Scout export beside it
+  (`goodall export scout --redact`) holds the same transcripts with some
+  text replaced, so it goes the same way.
 - The timeline in the log directory (`timeline/`, goodall.core.derived_folders), which
   is derived from every transcript too: it holds the work block's row, its
   entries, and a pointer naming each transcript. It is deleted whole, to be
@@ -96,7 +98,12 @@ from goodall.capture.claude_family import earlier_shared_copies
 from goodall.capture.record_repo import RecordWriteOutcome, replace_with_deleted_work_block
 from goodall.capture.source_applications import AgentSession, AppFamily
 from goodall.capture.verbatim_copies import describe_error, held_lock
-from goodall.core.derived_folders import DEFAULT_EXPORT_FOLDER, EXPORT_MARKER_FILE_NAME, TIMELINE_FOLDER_NAME
+from goodall.core.derived_folders import (
+    DEFAULT_EXPORT_FOLDER,
+    DEFAULT_REDACTED_EXPORT_FOLDER,
+    EXPORT_MARKER_FILE_NAME,
+    TIMELINE_FOLDER_NAME,
+)
 from goodall.core.runner import Runner
 from goodall.core.terminal import Failure
 
@@ -107,6 +114,7 @@ TELEMETRY = "telemetry"
 HEARTBEATS = "heartbeats"
 BOOKKEEPING = "bookkeeping"
 SCOUT_EXPORT = "scout_export"
+REDACTED_SCOUT_EXPORT = "redacted_scout_export"
 TIMELINE = "timeline"
 WORK_BLOCK_FIXES = "work_block_fixes"
 KIND_LABELS = {
@@ -115,6 +123,7 @@ KIND_LABELS = {
     HEARTBEATS: "Heartbeats",
     BOOKKEEPING: "Bookkeeping",
     SCOUT_EXPORT: "Scout export",
+    REDACTED_SCOUT_EXPORT: "Redacted Scout export",
     TIMELINE: "Timeline",
     WORK_BLOCK_FIXES: "Work block fixes",
 }
@@ -123,6 +132,7 @@ KIND_LABELS = {
 # each with the command that builds it again from the raw records left.
 REBUILD_COMMANDS = {
     SCOUT_EXPORT: "goodall export scout",
+    REDACTED_SCOUT_EXPORT: "goodall export scout --redact",
     TIMELINE: "goodall timeline",
 }
 
@@ -282,6 +292,9 @@ def plan_deletion(record_repo: Path, log_directory: Path, work_block: WorkBlockT
     scout_export = log_directory / DEFAULT_EXPORT_FOLDER
     if (scout_export / EXPORT_MARKER_FILE_NAME).is_file():
         add_kind(plan, SCOUT_EXPORT, [scout_export])
+    redacted_scout_export = log_directory / DEFAULT_REDACTED_EXPORT_FOLDER
+    if (redacted_scout_export / EXPORT_MARKER_FILE_NAME).is_file():
+        add_kind(plan, REDACTED_SCOUT_EXPORT, [redacted_scout_export])
     # The folder is goodall's own, so it goes whole: the timeline file and
     # anything a build that was interrupted left beside it.
     add_kind(plan, TIMELINE, [log_directory / TIMELINE_FOLDER_NAME])
