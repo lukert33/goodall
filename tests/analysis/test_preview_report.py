@@ -18,16 +18,18 @@ What the history holds, as the report should see it:
 
 import io
 import json
+import os
 import time
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 import pytest
 
 from claude_code_history import SyntheticHistory, write_synthetic_history
 from goodall.analysis import preview_report
+from goodall.attribution.timeline_entries import IN_CLAUDE_PROJECTS, RawRecordPointer, TimelineEntry
 from goodall.command_line.cli import main
 from goodall.core import exit_codes
 from goodall.core.fake_runner import FakeRunner
@@ -293,3 +295,80 @@ def test_unusual_delivery_reads_only_whether_the_keys_are_there(tmp_path: Path) 
     count = preview_report.count_unusual_deliveries(tmp_path, {Path("project/session.jsonl"): [1, 2, 3, 4]})
 
     assert count == 2
+
+
+def test_a_fork_is_not_found_in_a_range_that_holds_only_the_lines_it_copied(history: SyntheticHistory) -> None:
+    main_transcript = history.sessions["main_checkout"].transcript
+    assert main_transcript is not None
+    copied_lines = main_transcript.read_text(encoding="utf-8").splitlines()[:4]
+    fork_id = "88888888-8888-4888-8888-888888888888"
+    own_line = json.loads(copied_lines[0])
+    own_line.update({"sessionId": fork_id, "uuid": "fork-0001", "timestamp": "2026-12-05T09:00:00.000Z"})
+    fork_transcript = main_transcript.parent / f"{fork_id}.jsonl"
+    fork_transcript.write_text("\n".join([*copied_lines, json.dumps(own_line)]) + "\n", encoding="utf-8")
+
+    first_day = report_document(["--since", "2026-11-30", "--until", "2026-11-30"])
+    fifth_day = report_document(["--since", "2026-12-05", "--until", "2026-12-05"])
+
+    assert first_day["coverage"]["sessions_found"] == 3
+    assert fifth_day["coverage"]["sessions_found"] == 1
+
+
+def test_repo_given_a_worktree_stands_for_its_repository(history: SyntheticHistory) -> None:
+    worktree = history.sessions["first_worktree"].cwd
+
+    document = report_document([*WHOLE_HISTORY, "--repo", str(worktree)])
+
+    app = repository_named(document, history.home / "work" / "example-app")
+    assert app["sessions"] == 4
+
+
+def test_the_text_table_has_a_column_for_every_kind_of_session(history: SyntheticHistory) -> None:
+    _, output, _ = run_report(WHOLE_HISTORY)
+
+    for heading in ("Terminal or app", "SDK", "Other"):
+        assert heading in output
+
+
+def test_a_transcript_last_changed_before_the_range_is_not_read(history: SyntheticHistory) -> None:
+    library_session = history.sessions["second_repository"]
+    assert library_session.transcript is not None
+
+    assert preview_report.may_hold_records_since(library_session.transcript, library_session.last_at)
+    assert not preview_report.may_hold_records_since(
+        library_session.transcript, library_session.last_at + timedelta(minutes=1)
+    )
+    main_session = history.sessions["main_checkout"]
+    assert main_session.transcript is not None
+    # A subagent written after its session's own transcript keeps the session in.
+    newest_subagent = main_session.subagent_transcripts[0]
+    later = main_session.last_at + timedelta(hours=1)
+    os.utime(newest_subagent, (later.timestamp(), later.timestamp()))
+    assert preview_report.may_hold_records_since(main_session.transcript, later)
+
+
+def test_records_of_one_interruption_written_together_count_as_one_moment() -> None:
+    pointer = RawRecordPointer(IN_CLAUDE_PROJECTS, PurePosixPath("project/session.jsonl"))
+    start = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
+
+    def interruption(at: datetime, line: int) -> TimelineEntry:
+        return TimelineEntry(
+            started_at=at,
+            duration_seconds=None,
+            source="claude",
+            kind="interruption",
+            actor="human",
+            raw_record=pointer,
+            position=line,
+            category="stopped_the_agent",
+        )
+
+    entries = [
+        interruption(start, 7),
+        interruption(start + timedelta(seconds=1), 8),
+        interruption(start + timedelta(minutes=1), 20),
+    ]
+
+    moments = preview_report.oversight_moments(Path("/projects"), entries)
+
+    assert [moment.line for moment in moments] == [7, 20]

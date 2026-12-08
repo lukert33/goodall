@@ -53,8 +53,10 @@ OVERSIGHT_NAMES = {
 
 # What each line of the steer section's prompts is called in the text.
 PROMPT_LINE_NAMES = {
-    preview_report.TYPED_BY_THE_PERSON: "Typed, in a session the person started",
-    preview_report.TYPED_IN_A_SESSION_ANOTHER_STARTED: "Marked as typed, in a session another agent or the app started",
+    preview_report.TYPED_BY_THE_PERSON: "Marked as the person's, in a session nothing marks as started by another",
+    preview_report.TYPED_IN_A_SESSION_ANOTHER_STARTED: (
+        "Marked as the person's, in a session another agent or the app started"
+    ),
     preview_report.SENT_BY_ANOTHER: "Sent by another agent or a program",
     preview_report.UNDECIDED: "Sender undecided",
 }
@@ -75,7 +77,10 @@ class ReportRequest:
 def run_report(terminal: Terminal, runner: Runner, clock: Clock, request: ReportRequest) -> int:
     """Build the preview report, show it, and return the exit code."""
     if request.since is not None and request.until is not None and request.since > request.until:
-        terminal.show_failure(range_backwards_failure())
+        if request.as_json:
+            terminal.write_json({"preview": True, "failures": [range_backwards_failure().as_json()], "problems": []})
+        else:
+            terminal.show_failure(range_backwards_failure())
         return exit_codes.USAGE_ERROR
     now = clock()
     started_at = None
@@ -140,7 +145,8 @@ def show_report(terminal: Terminal, report: PreviewReport, since: str | None, un
     if report.sessions_found == 0:
         terminal.show_paragraph(
             "No Claude Code session has a record in this range for the folders chosen. Try a wider range with "
-            "--since and --until, or leave out --repo."
+            "--since and --until, leave out --repo, or add --include-unattributed to count sessions goodall could "
+            "not place in a repository."
         )
         show_problems(terminal, report)
         return
@@ -161,7 +167,10 @@ def show_coverage(terminal: Terminal, report: PreviewReport, since: str | None, 
             ("Range asked", range_asked),
             ("Range found", range_found),
             ("Sessions found", str(report.sessions_found)),
-            ("Known to be gone", f"{report.sessions_known_to_be_gone} (the desktop app lists them; no transcript)"),
+            (
+                "Listed, no transcript",
+                f"{report.sessions_known_to_be_gone} (the desktop app lists them; no transcript of them is here)",
+            ),
             ("Not read", ", ".join(preview_report.SOURCES_NOT_READ.values())),
         ]
     )
@@ -182,17 +191,23 @@ def show_repositories(terminal: Terminal, report: PreviewReport) -> None:
                 str(summary.sessions),
                 str(summary.interactive_sessions),
                 str(summary.headless_sessions),
+                str(summary.other_sessions),
                 str(summary.active_days),
                 f"{summary.seconds_with_agent_activity / 3600:.1f}",
                 str(summary.sessions_known_to_be_gone),
             ]
         )
     terminal.show_rows(
-        ["Repository", "Sessions", "Interactive", "Headless", "Days", "Agent-active hours", "Gone"], rows
+        ["Repository", "Sessions", "Terminal or app", "SDK", "Other", "Days", "Agent-active hours", "No transcript"],
+        rows,
+    )
+    terminal.show_paragraph(
+        "Terminal or app counts sessions whose records name Claude Code in a terminal or the desktop app's Code "
+        "tab; SDK, those that name the SDK. A program can start Claude Code in a terminal too."
     )
     terminal.show_paragraph(
         "Agent-active hours join the times of records written no more than 15 minutes apart. They say when "
-        "agents were recording in a repository, not how long anyone spent on it."
+        "Claude Code was writing records for a repository, not how long anyone spent on it."
     )
 
 
@@ -211,8 +226,8 @@ def show_steer(terminal: Terminal, report: PreviewReport) -> None:
     terminal.show_facts(prompt_facts)
     terminal.show_paragraph(
         f"The desktop app's session file was found for {steer.sessions_with_desktop_metadata} of "
-        f"{report.sessions_found} sessions. A session with none, such as one started in a terminal, is counted "
-        "as started by the person."
+        f"{report.sessions_found} sessions. A session with none, such as one started in a terminal, has "
+        "nothing to mark it as started by another, so its prompts are on the first line."
     )
     if steer.prompts_marked_human_with_unusual_delivery:
         terminal.show_paragraph(

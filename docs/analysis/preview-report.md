@@ -38,7 +38,7 @@ The same as `goodall backfill --dry-run` (goodall-1wj.3):
 |---|---|
 | `--since <YYYY-MM-DD>` | the first day, in local time. Default: no limit |
 | `--until <YYYY-MM-DD>` | the last day, in local time, the whole day included. Default: now |
-| `--repo <folder>` | only the repository at this folder, or repositories inside it. Repeatable |
+| `--repo <folder>` | only the repository this folder is in (a worktree or a subfolder stands for its repository), or, for a folder in no repository, the repositories inside it. Repeatable |
 | `--exclude <folder>` | leave out sessions whose repository or folder is inside it. Repeatable |
 | `--include-unattributed` | also count sessions goodall could not place in a repository |
 | `--json` | one JSON document, in the shape below |
@@ -56,16 +56,26 @@ page in the same edit as a rule, and raise the version.
    folder is placed in a repository. It is chosen when `--exclude` does not
    cover it, it is in a repository (or `--include-unattributed` is given),
    and, when `--repo` is given, its repository is one of those folders or
-   inside one. A chosen session's subagents are read with it.
+   inside one. A chosen session's subagents are read with it. With
+   `--since`, a session whose transcript and subagents' transcripts were
+   all last changed before the range is not read: Claude Code appends as it
+   writes, so it can hold no record in range, and reading every session of
+   a long history takes a minute or more.
 2. **In range.** A session is found when any of its timeline entries is at
-   least partly in the range, by the preview timeline's own rule.
-3. **Known to be gone.** A desktop session file whose `cliSessionId` has no
+   least partly in the range, by the preview timeline's own rule. Lines a
+   fork copied from its parent (actor label rule
+   `entry_copied_from_another_session`) are left out of everything: they
+   carry the parent's times, and the parent's transcript counts them.
+3. **Listed, no transcript** (`sessions_known_to_be_gone`). A desktop session file whose `cliSessionId` has no
    transcript in the projects folder, whose `createdAt` to
    `lastActivityAt` overlaps the range, and whose `cwd` is chosen by rule 1.
    A file with no times or no folder is not counted.
 4. **Interactive or headless.** By the first source application a
    session's entries name: the terminal and the desktop app's Code tab are
-   interactive, the SDK is headless, anything else is counted as other.
+   counted as "terminal or app" (`interactive_sessions`), the SDK as "SDK"
+   (`headless_sessions`), anything else as other. A program can start
+   Claude Code in a terminal, so "terminal or app" does not mean a person
+   was there.
 5. **Days.** The local calendar days on which a repository's sessions have
    an entry.
 6. **Agent-active hours.** A repository's entry times in order, with every
@@ -75,14 +85,18 @@ page in the same edit as a rule, and raise the version.
 7. **Steer: actions by category.** Each timeline entry whose actor is
    `human` and that has a provisional category
    (`goodall.attribution.human_activity`), counted by category.
+   Interruptions are counted from the oversight moments (rule 9), so the
+   records of one act count once.
 8. **Steer: prompts, four lines.** Kept together in `count_steer`, because
    the authorship rules are still changing.
-   1. *Typed, in a session the person started*: an entry of kind
+   1. *Marked as the person's, in a session nothing marks as started by
+      another* (`typed_in_sessions_the_person_started`): an entry of kind
       `typed_prompt`, `relayed_prompt`, `wrapped_prompt`, `queued_prompt`
       or `blocked_prompt`, in a session no desktop file marks as started by
       another. A session with no desktop file (every terminal session)
       counts here, and the report says how many sessions had a file.
-   2. *Marked as typed, in a session another agent or the app started*: the
+   2. *Marked as the person's, in a session another agent or the app
+      started* (`marked_typed_in_sessions_another_agent_or_the_app_started`): the
       same kinds, in a session whose desktop file has a `spawnedFrom` or
       `remoteControlSpawn` object, or `steeredByRemoteClient` true. Trap:
       `spawnedFrom` is also written for a fork the person made; version 1
@@ -92,14 +106,18 @@ page in the same edit as a rule, and raise the version.
       `agent_started_side_session`. A main agent's instructions to its own
       subagent (`agent_instructed_subagent`) are not counted: they are the
       session talking to itself.
-   4. *Sender undecided*: a `user` line no actor label rule decided.
+   4. *Sender undecided*: a whole `user` line (an `entry` or
+      `unfamiliar_entry`, not a tool result) no actor label rule decided.
    A footnote counts the prompts on lines 1 and 2 whose transcript line has
    `sentAtMs`, `queueSkipSlashCommands` or `textNotTyped` at its top level.
    Only whether the key is there is read.
 9. **Oversight moments.** Each entry of kind `interruption`,
    `tool_call_rejection`, `question_answer`, `plan_approval` or
    `permission_mode_change`, oldest first, with its transcript's full path
-   and line number. The text shows five of each kind and says how many
+   and line number. Interruption records of one session no more than two
+   seconds apart are one moment, pointing at the first, as
+   `goodall.attribution.human_activity` merges them: one press of Escape
+   can write two. The text shows five of each kind and says how many
    more; `--json` lists all of them.
 
 There is no single share of the work for the person or the agents, and the
@@ -109,7 +127,8 @@ mistake.
 ## The JSON document
 
 Its keys are a contract: add keys, never rename or remove one without a
-new version.
+new version. The keys of the steer prompts keep the words of the owner's
+request (goodall-1wj.5); the text says only what the records mark.
 
 ```json
 {
@@ -154,7 +173,9 @@ preview could not be built, the document is `{"preview": true, "failures":
 ## What it cannot know
 
 - Sessions Claude Code has already removed, unless the desktop app still
-  lists them, and then only that they existed.
+  lists them, and then only that they existed. A session the desktop app
+  lists with no transcript here may also never have had one in this
+  projects folder (another `CLAUDE_CONFIG_DIR`, for example).
 - Who started a terminal session: it has no desktop file, so it counts as
   the person's.
 - Who wrote a prompt the transcript marks as the person's. The four lines

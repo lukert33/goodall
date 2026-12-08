@@ -53,6 +53,7 @@ from pathlib import Path
 
 from goodall.analysis.desktop_sessions import DesktopSession, read_desktop_sessions
 from goodall.attribution import timeline, timeline_preview
+from goodall.attribution.human_activity import INTERRUPTION_MERGE_WINDOW_SECONDS, category_of
 from goodall.attribution.timeline_entries import TimelineEntry
 from goodall.capture import claude_family
 from goodall.capture.session_repositories import RepositoryAnswer, RepositoryFinder, repositories_of_sessions
@@ -85,12 +86,20 @@ PROGRAM_PROMPT_KINDS = ("sdk_prompt",)
 # subagent's instructions from its own main agent are left out: they are
 # the session talking to itself, not a sender from outside it.
 AGENT_MESSAGE_RULES = ("another_agent_sent_message", "agent_started_side_session")
+# The kinds of entry that stand for a whole transcript line, not a tool result or a piece of one.
+WHOLE_LINE_KINDS = ("entry", "unfamiliar_entry")
 # The top-level keys that mark a prompt marked as the person's as having
 # come by an unusual path. Only whether a key is there is read.
 UNUSUAL_DELIVERY_KEYS = ("sentAtMs", "queueSkipSlashCommands", "textNotTyped")
 
+# The actor label rule of a line a fork copied from its parent (docs/attribution/actor-label-rules.md, rule 0).
+COPIED_ENTRY_RULE = "entry_copied_from_another_session"
+
 # The human action kinds shown as oversight moments, in the order the report lists them.
 OVERSIGHT_KINDS = ("interruption", "tool_call_rejection", "question_answer", "plan_approval", "permission_mode_change")
+
+# Interruption records in one session this close together are one act.
+INTERRUPTION_MERGE_WINDOW = timedelta(seconds=INTERRUPTION_MERGE_WINDOW_SECONDS)
 
 # The four lines of the steer section's prompts, by their key in --json.
 TYPED_BY_THE_PERSON = "typed_in_sessions_the_person_started"
@@ -199,14 +208,18 @@ def build_report(
     transcripts = session_transcripts(projects_folder, report.problems)
     desktop_sessions = read_desktop_sessions(desktop_folder, report.problems)
     finder = RepositoryFinder(runner, given_folders=list(selection.repositories))
+    selection = with_repositories_of_given_folders(finder, selection)
     answers = repositories_of_sessions(finder, transcripts)
 
     repository_of_session: dict[SessionKey, Path | None] = {}
     chosen_files = []
     for transcript, answer in answers.items():
-        if is_chosen(answer, selection):
-            repository_of_session[key_of_transcript(projects_folder, transcript)] = answer.repository
-            chosen_files.append(transcript)
+        if not is_chosen(answer, selection):
+            continue
+        if started_at is not None and not may_hold_records_since(transcript, started_at):
+            continue
+        repository_of_session[key_of_transcript(projects_folder, transcript)] = answer.repository
+        chosen_files.append(transcript)
 
     entries: list[TimelineEntry] = []
     range_start = started_at if started_at is not None else EARLIEST
@@ -224,6 +237,11 @@ def build_report(
 
     entries_by_session: dict[SessionKey, list[TimelineEntry]] = {}
     for entry in entries:
+        # A fork's transcript begins with copies of its parent's lines, at
+        # the parent's times; they would make the fork found in a range
+        # before it existed. The parent's own transcript counts them.
+        if entry.label_rule == COPIED_ENTRY_RULE:
+            continue
         entries_by_session.setdefault(key_of_entry(entry), []).append(entry)
 
     summaries: dict[Path | None, RepositorySummary] = {}
@@ -251,11 +269,23 @@ def build_report(
 
     report.repositories = sorted(summaries.values(), key=repository_order)
     report.sessions_found = len(entries_by_session)
-    if entries:
-        report.first_record_at = min(entry.started_at for entry in entries)
-        report.last_record_at = max(entry.started_at for entry in entries)
+    for session_entries in entries_by_session.values():
+        for entry in session_entries:
+            if report.first_record_at is None or entry.started_at < report.first_record_at:
+                report.first_record_at = entry.started_at
+            if report.last_record_at is None or entry.started_at > report.last_record_at:
+                report.last_record_at = entry.started_at
     report.steer = count_steer(projects_folder, entries_by_session, desktop_sessions)
-    report.oversight = oversight_moments(projects_folder, entries)
+    in_own_sessions = []
+    for session_entries in entries_by_session.values():
+        in_own_sessions.extend(session_entries)
+    report.oversight = oversight_moments(projects_folder, in_own_sessions)
+    interruptions = 0
+    for moment in report.oversight:
+        if moment.kind == "interruption":
+            interruptions += 1
+    if interruptions:
+        report.steer.actions_by_category[category_of("interruption")] = interruptions
     return report
 
 
@@ -278,6 +308,45 @@ def session_transcripts(projects_folder: Path, problems: list[str]) -> list[Path
             if transcript.is_file():
                 transcripts.append(transcript)
     return transcripts
+
+
+def with_repositories_of_given_folders(finder: RepositoryFinder, selection: Selection) -> Selection:
+    """The selection with each `--repo` folder that git places in a repository replaced by that repository.
+
+    So a worktree, or a folder inside a checkout, stands for its repository.
+    A folder git places in none, or that is gone, is kept as given: it may
+    hold several repositories, or stand for one by its path.
+    """
+    if not selection.repositories:
+        return selection
+    answers = finder.find(list(selection.repositories))
+    repositories = []
+    for given_folder in selection.repositories:
+        repository = answers[given_folder].repository
+        repositories.append(repository if repository is not None else given_folder)
+    return Selection(repositories, selection.excluded_folders, selection.include_unattributed)
+
+
+def may_hold_records_since(transcript: Path, started_at: datetime) -> bool:
+    """False when a session's transcript and its subagents' were all last changed before `started_at`.
+
+    Claude Code appends to a transcript as it writes, so a file last changed
+    before the range holds no record in it, and reading it would only cost
+    time: a person's whole history can take a minute to read. A file whose
+    time cannot be read is kept, to be read and reported by the timeline.
+    """
+    files = [transcript]
+    subagents_folder = transcript.with_suffix("") / "subagents"
+    if subagents_folder.is_dir():
+        files.extend(subagents_folder.rglob("*.jsonl"))
+    for record_file in files:
+        try:
+            changed_at = datetime.fromtimestamp(record_file.stat().st_mtime, tz=UTC)
+        except OSError:
+            return True
+        if changed_at >= started_at:
+            return True
+    return False
 
 
 def is_inside(path: Path, folder: Path) -> bool:
@@ -430,7 +499,9 @@ def count_steer(
         started_by_another = desktop_session is not None and desktop_session.started_by_another
         counted_lines = set()
         for entry in session_entries:
-            if entry.actor == "human" and entry.category is not None:
+            # Interruptions are counted from the oversight moments, where
+            # the records of one act are merged (build_report).
+            if entry.actor == "human" and entry.category is not None and entry.kind != "interruption":
                 steer.actions_by_category[entry.category] = steer.actions_by_category.get(entry.category, 0) + 1
             line = (entry.raw_record.path, entry.position)
             if entry.kind in PERSON_PROMPT_KINDS:
@@ -445,7 +516,12 @@ def count_steer(
             elif entry.label_rule in AGENT_MESSAGE_RULES and line not in counted_lines:
                 counted_lines.add(line)
                 steer.prompts[SENT_BY_ANOTHER] += 1
-            elif entry.line_type == "user" and entry.actor is None and line not in counted_lines:
+            elif (
+                entry.kind in WHOLE_LINE_KINDS
+                and entry.line_type == "user"
+                and entry.actor is None
+                and line not in counted_lines
+            ):
                 counted_lines.add(line)
                 steer.prompts[UNDECIDED] += 1
     steer.prompts_marked_human_with_unusual_delivery = count_unusual_deliveries(projects_folder, person_prompt_lines)
@@ -483,13 +559,28 @@ def count_unusual_deliveries(projects_folder: Path, lines_by_file: dict[Path, li
 
 
 def oversight_moments(projects_folder: Path, entries: Sequence[TimelineEntry]) -> list[OversightMoment]:
-    """Every oversight moment, oldest first, each pointing at its transcript file and line."""
-    moments = []
-    for entry in entries:
-        if entry.kind in OVERSIGHT_KINDS:
-            moments.append(
-                OversightMoment(entry.kind, entry.started_at, projects_folder / entry.raw_record.path, entry.position)
-            )
+    """Every oversight moment, oldest first, each pointing at its transcript file and line.
+
+    Interruption records of one session no more than
+    INTERRUPTION_MERGE_WINDOW apart are one moment, pointing at the first.
+    """
+    ordered = sorted(entries, key=lambda entry: entry.started_at)
+    moments: list[OversightMoment] = []
+    last_interruption_of_session: dict[SessionKey, datetime] = {}
+    for entry in ordered:
+        if entry.kind not in OVERSIGHT_KINDS:
+            continue
+        if entry.kind == "interruption":
+            # One press of Escape can write two records a moment apart; they
+            # are one act, as goodall.attribution.human_activity counts them.
+            session = key_of_entry(entry)
+            earlier = last_interruption_of_session.get(session)
+            last_interruption_of_session[session] = entry.started_at
+            if earlier is not None and entry.started_at - earlier <= INTERRUPTION_MERGE_WINDOW:
+                continue
+        moments.append(
+            OversightMoment(entry.kind, entry.started_at, projects_folder / entry.raw_record.path, entry.position)
+        )
     moments.sort(key=lambda moment: (moment.at, OVERSIGHT_KINDS.index(moment.kind)))
     return moments
 
