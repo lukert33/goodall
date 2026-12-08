@@ -53,6 +53,9 @@ contributor.
     (`.claude/skills/handoff/SKILL.md`); in another tool, read that file.
     It ends with `python3 tools/seat.py handoff <key> --session <id>
     --note-file <file>`, which keeps your handoff note and frees the seat.
+    It stops once when the seat has work that is not committed or not
+    pushed, and lists it: finish that work, or cover it in your note and
+    hand off again with `--loose-ends-noted`.
   - A session that ends with no handoff has its seat freed by a hook
     (`.claude/hooks/seat_session_end.py`), and the seat's record says no
     note was left. After a crash, the owner frees a seat with
@@ -360,12 +363,24 @@ facts are the provenance.
 - A list of pull requests that depend on one another gives them in the
   order they must merge, oldest base first, and says which of them can
   merge in any order.
-
-  ### Worktrees
-  Before editing or committing, run `git rev-parse --show-toplevel` and `git branch --show-current`. Confirm they match the worktree for the issue you are working on (factory/<issue-id>). Never edit files in another issue's worktree. If you are in the wrong one, stop and move to the correct one before writing any code.
-
-  ### Gates before push
-  Run all four gates (tests, ruff, mypy, and the remaining gate) locally and confirm they pass before any `git push` or PR update. Never push a branch with known failures expecting CI to catch them. Fix line-length and formatting issues before committing.
+- **Work in the worktree of the issue you are working on.** Before editing
+  or committing, run `git rev-parse --show-toplevel` and
+  `git branch --show-current`, and confirm they match that issue's worktree
+  and branch (`factory/<issue id>` for an issue taken from the factory).
+  Never edit files in another issue's worktree. If you are in the wrong
+  one, stop and move to the correct one before writing any code. For an
+  agent session the factory started, a Claude Code hook
+  (`.claude/hooks/factory_worktree.py`) refuses an edit or a commit
+  anywhere in the repository but the folder the session started in and the
+  worktrees of the issues it took.
+- **The gates pass before a push.** Run all four quality gates (see
+  "Testing") locally and confirm they pass before any `git push` or pull
+  request update. Never push a branch with known failures expecting CI to
+  catch them. Fix line-length and formatting issues before committing. A
+  Claude Code hook (`.claude/hooks/gates_before_push.py`) runs the three
+  quick gates (`ruff check`, `ruff format --check` and `mypy`) on every
+  `git push` and refuses it when one fails. It does not run `uv run pytest`,
+  which takes minutes: that one is yours to run.
 
 ## Beads sync
 
@@ -440,7 +455,12 @@ upstream is written in their style from the start.
 Pass non-interactive flags (`cp -f`, `mv -f`, `rm -f`, `ssh -o BatchMode=yes`)
 so a command never waits on a prompt.
 
-Do not use multi-line `sed` edits. Use the Edit tool, or Python for complex replacements. Never pipe a bare `cat` with no input into a command; use `--body-file` or a heredoc for `gh pr create`. For long waits, use the background or Monitor tools, not `sleep`.
+Do not use multi-line `sed` edits. Use the Edit tool, or Python for complex
+replacements. Never pipe a bare `cat` with no input into a command; use
+`--body-file` or a heredoc for `gh pr create`. A Claude Code hook
+(`.claude/hooks/shell_hygiene.py`) refuses both: an in-place `sed` whose
+script spans lines, and a `cat` with nothing to read. For long waits, use
+the background or Monitor tools, not `sleep`.
 
 ## The owner's ways of working across projects
 
