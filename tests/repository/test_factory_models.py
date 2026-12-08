@@ -33,12 +33,17 @@ def workspace(tmp_path: Path) -> FactoryWorkspace:
     return workspace
 
 
-def test_a_session_is_started_on_the_default_model(workspace: FactoryWorkspace) -> None:
+def test_a_session_is_started_on_its_seats_model(workspace: FactoryWorkspace) -> None:
+    # The fixture's seat is capture, which `SEAT_MODELS` may name (a sprint can move it to another model),
+    # so the expected model is read from the table rather than assumed to be the default.
     result = workspace.factory("tick")
 
     assert result.returncode == 0, result.stderr
     shell_command = workspace.tmux_sessions()["goodall-capture"]["shell_command"]
-    assert f"--model {factory_settings.SEAT_MODEL_DEFAULT} " in shell_command
+    assert f"--model {factory_runner.model_for('capture')} " in shell_command
+
+
+def test_the_default_model_is_opus() -> None:
     assert factory_settings.SEAT_MODEL_DEFAULT == "opus"
 
 
@@ -49,8 +54,11 @@ def test_a_seat_in_the_table_gets_its_own_model(monkeypatch: pytest.MonkeyPatch)
     assert factory_runner.model_for("analysis") == factory_settings.SEAT_MODEL_DEFAULT
 
 
-def test_the_table_starts_empty() -> None:
-    assert factory_settings.SEAT_MODELS == {}
+def test_the_table_names_only_seats_that_exist_and_models_claude_code_knows() -> None:
+    seats = {charter.stem for charter in (TOOLS.parent / "docs" / "seats").glob("*.md")}
+
+    assert set(factory_settings.SEAT_MODELS) <= seats
+    assert set(factory_settings.SEAT_MODELS.values()) <= {"opus", "sonnet", "haiku", "fable"}
 
 
 def test_the_task_names_the_partner_and_how_to_keep_it() -> None:
@@ -96,4 +104,4 @@ def test_the_session_started_event_records_the_model(workspace: FactoryWorkspace
     workspace.factory("tick")
 
     started = [entry for entry in workspace.log_entries() if entry.get("event") == "session_started"]
-    assert [entry["model"] for entry in started] == ["opus"]
+    assert [entry["model"] for entry in started] == [factory_runner.model_for("capture")]
