@@ -103,6 +103,11 @@ class KeyFormat:
 # No letter or digit straight before a key's prefix.
 KEY_START = r"(?<![A-Za-z0-9])"
 
+# Longest header and payload of a JSON Web Token that is still recognized.
+JWT_HEADER_LONGEST = 512
+JWT_PAYLOAD_LONGEST = 8192
+JWT_PART = r"[A-Za-z0-9_\-]"
+
 # The key formats goodall recognizes, checked in this order, so a more
 # specific prefix (sk-ant-) is tried before a general one (sk-). A format
 # belongs here only when its prefix is published or widely documented and
@@ -132,11 +137,19 @@ KEY_FORMATS = [
     # The first line of a PEM private key, of any type (RSA, EC, OPENSSH, ...).
     KeyFormat("a private key", "whoever issued it", re.compile(r"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----")),
     # JSON Web Tokens: three base64url parts joined by dots, the first a
-    # JSON object, so it starts eyJ.
+    # JSON object, so it starts eyJ. The header and payload parts are capped
+    # and possessive: in a long run of "eyJ_eyJ_..." every eyJ is a start the
+    # engine tries, and an uncapped part scans to the end of the run each
+    # time, so the time grew with the square of the run's length. A real
+    # header is tens of characters and a payload a few hundred; the caps
+    # leave room for a header carrying a certificate chain.
     KeyFormat(
         "a JSON Web Token",
         "whoever issued it",
-        re.compile(KEY_START + r"eyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}"),
+        re.compile(
+            KEY_START
+            + rf"eyJ{JWT_PART}{{10,{JWT_HEADER_LONGEST}}}+\.{JWT_PART}{{10,{JWT_PAYLOAD_LONGEST}}}+\.{JWT_PART}{{10,}}"
+        ),
     ),
 ]
 
