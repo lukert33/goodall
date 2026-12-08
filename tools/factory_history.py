@@ -595,9 +595,7 @@ def make_current_page(notice: tuple[str, bool] | None = None) -> str:
     except (seat.SeatProblem, factory_runner.RunnerProblem):
         # The history is still worth showing when what waits cannot be gathered.
         waiting = None
-    return page_in_html(
-        snapshot.log_entries, issue_details_for(snapshot.log_entries, snapshot.issues), switch, waiting
-    )
+    return page_in_html(snapshot.log_entries, issue_details_for(snapshot.log_entries, snapshot.issues), switch, waiting)
 
 
 def serve(port: int) -> str:
