@@ -617,7 +617,7 @@ def main(
 
 
 def add_mistake_commands(commands: argparse._SubParsersAction) -> None:  # type: ignore[type-arg]
-    """Add `goodall mistake` and its subcommands (goodall.capture.mistake_command, ADR 0037)."""
+    """Add `goodall mistake` and its subcommands (goodall.capture.mistake_command, ADR 0039)."""
     mistake = commands.add_parser(
         "mistake",
         help="Mark a mistake for the record, and change it later as you learn more.",

@@ -2,7 +2,7 @@
 
 Called by `cli.main`. A marked mistake is one file in the record repo,
 `mistakes/<id>.md`, that the person may change as they learn more about it
-(ADR 0037). Every save is a commit, so git keeps each version, and the
+(ADR 0039). Every save is a commit, so git keeps each version, and the
 first commit always holds the moment it was marked and the person's first
 words. Its subcommands:
 
