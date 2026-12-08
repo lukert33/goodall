@@ -13,6 +13,7 @@ import pytest
 from claude_code_history import SyntheticHistory, write_synthetic_history
 from goodall.capture.session_repositories import (
     HowFound,
+    RepositoryAnswer,
     RepositoryFinder,
     read_session_cwd,
     repositories_of_sessions,
@@ -79,15 +80,56 @@ def test_a_deleted_worktree_is_placed_even_when_it_is_asked_about_first(history:
     assert answer.how_found == HowFound.PATH_PREFIX
 
 
-def test_a_folder_that_is_gone_and_matches_no_repository_is_unattributed(history: SyntheticHistory) -> None:
+def test_a_removed_worktree_is_placed_when_no_other_session_worked_in_its_repository(
+    history: SyntheticHistory,
+) -> None:
+    """Every session of a repository may have run in a worktree since removed; git is asked about what held it."""
+    runner = FakeRunner()
     transcripts = [transcript_of(history, "deleted_worktree"), transcript_of(history, "second_repository")]
 
-    answers = repositories_of_sessions(RepositoryFinder(FakeRunner()), transcripts)
+    answers = repositories_of_sessions(RepositoryFinder(runner), transcripts)
 
+    example_app = history.home / "work" / "example-app"
     answer = answers[transcript_of(history, "deleted_worktree")]
     assert answer.cwd == history.sessions["deleted_worktree"].cwd
-    assert answer.repository is None
-    assert answer.how_found == HowFound.UNATTRIBUTED
+    assert answer.repository == example_app
+    assert answer.how_found == HowFound.PATH_PREFIX
+    assert example_app in git_questions(runner)
+
+
+def test_a_folder_that_is_gone_and_matches_no_repository_is_unattributed(history: SyntheticHistory) -> None:
+    gone_folder = history.home / "work" / "gone-app" / "source"
+    gone_worktree = history.home / "work" / "gone-app" / ".claude" / "worktrees" / "one"
+
+    answers = RepositoryFinder(FakeRunner()).find(
+        [history.sessions["second_repository"].cwd, gone_folder, gone_worktree]
+    )
+
+    assert answers[gone_folder] == RepositoryAnswer(gone_folder, None, HowFound.UNATTRIBUTED)
+    assert answers[gone_worktree] == RepositoryAnswer(gone_worktree, None, HowFound.UNATTRIBUTED)
+
+
+def test_a_removed_worktree_of_a_folder_that_is_no_repository_is_unattributed(history: SyntheticHistory) -> None:
+    gone_worktree = history.sessions["plain_folder"].cwd / ".claude" / "worktrees" / "one"
+
+    answers = RepositoryFinder(FakeRunner()).find([gone_worktree])
+
+    assert answers[gone_worktree].how_found == HowFound.UNATTRIBUTED
+
+
+def test_a_folder_this_account_may_not_look_at_is_unattributed_and_stops_nothing(history: SyntheticHistory) -> None:
+    closed_folder = history.home / "closed"
+    hidden_folder = closed_folder / "app"
+    hidden_folder.mkdir(parents=True)
+    closed_folder.chmod(0o000)
+    try:
+        finder = RepositoryFinder(FakeRunner(), given_folders=[hidden_folder])
+        answers = finder.find([hidden_folder, history.sessions["deleted_worktree"].cwd])
+    finally:
+        closed_folder.chmod(0o700)
+
+    assert answers[hidden_folder] == RepositoryAnswer(hidden_folder, None, HowFound.UNATTRIBUTED)
+    assert answers[history.sessions["deleted_worktree"].cwd].how_found == HowFound.PATH_PREFIX
 
 
 def test_a_folder_that_is_gone_is_placed_in_a_repository_given_by_the_person(history: SyntheticHistory) -> None:
@@ -171,7 +213,7 @@ def test_git_is_asked_once_for_each_folder(history: SyntheticHistory) -> None:
 def test_git_is_never_asked_about_a_folder_that_is_gone(history: SyntheticHistory) -> None:
     runner = FakeRunner()
 
-    RepositoryFinder(runner).find([history.sessions["deleted_worktree"].cwd])
+    RepositoryFinder(runner).find([history.home / "work" / "gone-app" / "source"])
 
     assert runner.calls == []
 
@@ -183,6 +225,15 @@ def test_git_runs_free_of_the_git_settings_goodall_inherited(history: SyntheticH
     RepositoryFinder(runner).find([history.sessions["plain_folder"].cwd])
 
     assert runner.calls[0].removed_environment_prefixes == ["GIT_"]
+
+
+def test_git_answers_in_english_so_its_refusal_can_be_read(history: SyntheticHistory) -> None:
+    """A folder in no repository is told from a failure by git's own words, which follow the person's language."""
+    runner = FakeRunner()
+
+    RepositoryFinder(runner).find([history.sessions["plain_folder"].cwd])
+
+    assert runner.calls[0].extra_environment == {"LC_ALL": "C"}
 
 
 def test_a_folder_git_could_not_be_asked_about_is_unattributed_not_called_a_plain_folder(tmp_path: Path) -> None:
@@ -234,6 +285,7 @@ def test_the_cwd_is_read_from_the_first_record_that_has_one(tmp_path: Path) -> N
         [
             {"type": "custom-title", "customTitle": "An example title"},
             {"type": "user", "cwd": "", "message": {"content": "An example prompt."}},
+            {"type": "user", "cwd": "relative/folder", "message": {"content": "An example prompt."}},
             {"type": "user", "cwd": "/example/first", "message": {"content": "An example prompt."}},
             {"type": "user", "cwd": "/example/second", "message": {"content": "An example prompt."}},
         ],
@@ -259,6 +311,14 @@ def test_a_cwd_inside_a_message_is_not_the_sessions_cwd(tmp_path: Path) -> None:
 def test_lines_that_are_not_json_are_passed_over(tmp_path: Path) -> None:
     transcript = tmp_path / "session.jsonl"
     transcript.write_bytes(b'not json "cwd"\n\xff\xfe "cwd"\n{"cwd": "/example/real"}\n')
+
+    assert read_session_cwd(transcript) == Path("/example/real")
+
+
+def test_a_line_nested_too_deeply_to_parse_is_passed_over(tmp_path: Path) -> None:
+    transcript = tmp_path / "session.jsonl"
+    too_deep = '{"cwd": ' + "[" * 200_000 + "]" * 200_000 + "}"
+    transcript.write_text(too_deep + '\n{"cwd": "/example/real"}\n', encoding="utf-8")
 
     assert read_session_cwd(transcript) == Path("/example/real")
 

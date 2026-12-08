@@ -25,8 +25,11 @@ How a session is placed:
 3. A folder that no longer exists (a worktree removed when its task was
    done, usually) cannot be asked of git. It is placed only when its path
    is inside a repository already known: one git named for another folder,
-   or one the person gave. Otherwise it is unattributed. Goodall never
-   guesses: a wrong repository in a report is worse than an honest gap.
+   or one the person gave. A path under `.claude/worktrees/` is also cut
+   there, and git is asked about the folder that held the worktrees when
+   it still exists, so a repository worked on only from worktrees since
+   removed is still found. Otherwise the session is unattributed: a wrong
+   repository in a report is worse than an honest gap.
 
 Decisions a reader would otherwise reverse-engineer:
 
@@ -39,22 +42,31 @@ Decisions a reader would otherwise reverse-engineer:
 - A folder that exists and that git says is in no repository is
   NOT_A_REPOSITORY, which is a fact. A folder git could not be asked about
   (git is missing, timed out, or refused, for example over the folder's
-  owner) is UNATTRIBUTED, because goodall does not know.
+  owner), or that this account may not look at, is UNATTRIBUTED, because
+  goodall does not know.
 - Paths are compared by whole folder names, so `/work/app-old` is not
   inside `/work/app`. When two known repositories both contain a folder
   that is gone, the innermost wins.
-- Trap: a folder that is gone and was a repository of its own inside
-  another (`/work/app/vendor/library`) is placed in the outer one unless
-  the person gives the inner one. The path is all that is left to go on.
+- Trap: placing a folder that is gone by its path is the one place
+  goodall infers rather than asks. A folder that was a repository of its
+  own inside another (`/work/app/vendor/library`) is placed in the outer
+  one unless the person gives the inner one. The path is all that is left
+  to go on, and `how_found` says PATH_PREFIX so a reader can tell.
 - A folder the person gave that is itself gone is cut at
   `/.claude/worktrees/`, so a removed worktree stands for its repository.
-  One that exists is asked of git like any other.
+  One that exists is asked of git like any other, and one that exists
+  and is in no repository is passed over. The caller gives absolute paths.
 - A bare repository has no folder holding a `.git`; its shared git folder
-  is the repository. A submodule is named by its own git folder for the
-  same reason. Neither is expected in a person's history with Claude Code.
-- Paths are compared as written. Claude Code and git both record a
-  folder's resolved path (`/private/var/...`, not `/var/...`), and a
-  folder that is gone cannot be resolved anyway.
+  is the repository. Trap: a submodule, and a repository made with
+  `git init --separate-git-dir`, are named by their git folder too
+  (`/work/app/.git/modules/library`), while a folder of a submodule that
+  is gone is placed in the outer repository. None of these is expected
+  often in a person's history with Claude Code.
+- Paths are compared as written, letter case included. Git prints a
+  folder's resolved path (`/private/var/...`, not `/var/...`), and the
+  transcripts seen so far record the folder the same way; a folder that
+  is gone cannot be resolved anyway. A `cwd` that is not an absolute path
+  is passed over, because it would be judged against goodall's own folder.
 """
 
 import json
@@ -117,12 +129,13 @@ def read_session_cwd(transcript: Path) -> Path | None:
                     continue
                 try:
                     record = json.loads(line)
-                except ValueError:
+                except (ValueError, RecursionError):
+                    # RecursionError: a line nested too deeply for the parser.
                     continue
                 if not isinstance(record, dict):
                     continue
                 cwd = record.get("cwd")
-                if isinstance(cwd, str) and cwd != "":
+                if isinstance(cwd, str) and Path(cwd).is_absolute():
                     return Path(cwd)
     except OSError:
         return None
@@ -135,6 +148,19 @@ def cut_at_worktrees_folder(folder: Path) -> Path:
     if mark == "":
         return folder
     return Path(before)
+
+
+def folder_exists(folder: Path) -> bool | None:
+    """True when `folder` is a folder, False when it is not there, None when this account may not look.
+
+    Trap: Path.is_dir raises, rather than answering False, for a folder
+    inside one this account cannot open (another person's home folder, or
+    one macOS protects), and one such folder must not stop a whole run.
+    """
+    try:
+        return folder.is_dir()
+    except OSError:
+        return None
 
 
 def innermost_repository_holding(folder: Path, repositories: Sequence[Path]) -> Path | None:
@@ -154,8 +180,8 @@ class RepositoryFinder:
     """Says which repository each folder belongs to, asking git once for each folder.
 
     - `runner` is the gateway git is run through.
-    - `given_folders` are repositories the person named, used to place
-      folders that are gone.
+    - `given_folders` are repositories the person named, as absolute
+      paths, used to place folders that are gone.
     - `answers_from_git` holds what git said for each folder already asked about.
     """
 
@@ -172,11 +198,20 @@ class RepositoryFinder:
         for folder in folders:
             if folder in answers or folder in gone_folders:
                 continue
-            if folder.is_dir():
+            exists = folder_exists(folder)
+            if exists is None:
+                answers[folder] = RepositoryAnswer(folder, None, HowFound.UNATTRIBUTED)
+            elif exists:
                 answers[folder] = self.ask_git(folder)
             else:
                 gone_folders.append(folder)
         if gone_folders:
+            # A removed worktree's repository may have been worked on from
+            # nowhere else, so git is asked about the folder that held it.
+            for folder in gone_folders:
+                held_the_worktrees = cut_at_worktrees_folder(folder)
+                if held_the_worktrees != folder and folder_exists(held_the_worktrees):
+                    self.ask_git(held_the_worktrees)
             known_repositories = self.known_repositories()
             for folder in gone_folders:
                 answers[folder] = place_gone_folder(folder, known_repositories)
@@ -214,7 +249,10 @@ class RepositoryFinder:
             if answer.repository is not None and answer.repository not in repositories:
                 repositories.append(answer.repository)
         for given_folder in self.given_folders:
-            if given_folder.is_dir():
+            exists = folder_exists(given_folder)
+            if exists is None:
+                continue
+            if exists:
                 repository = self.ask_git(given_folder).repository
             else:
                 repository = cut_at_worktrees_folder(given_folder)
