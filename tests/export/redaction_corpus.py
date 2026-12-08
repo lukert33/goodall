@@ -307,11 +307,6 @@ KNOWN_MISSES = [
     ("a hardware (MAC) address", "the router is 00:1a:2b:3c:4d:5e", "00:1a:2b:3c:4d:5e"),
     ("a password given to a command", "curl -u ada:made-up-basic-word intranet", "made-up-basic-word"),
     ("the rest of a home folder name with a space in it", 'cwd is "/Users/Ada Lovelace"', "Lovelace"),
-    (
-        "the start of an email address with more than 64 characters before its @",
-        "write to firstname.middlename.lastname.and.many.more.names.than.any.address.holds@example.com",
-        "firstnam",
-    ),
 ]
 
 

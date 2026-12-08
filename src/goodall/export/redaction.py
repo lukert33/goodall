@@ -167,14 +167,25 @@ PRIVATE_KEY_BLOCK_PATTERN = re.compile(
     r"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----.*?(?:-----END (?:[A-Z0-9]+ )*PRIVATE KEY-----|\Z)", re.DOTALL
 )
 
-# An email address. The same shape as goodall.capture.records.EMAIL_PATTERN,
-# which checks that no structured value in a record holds one, except that
-# the part before the @ is at most 64 characters, the most an address may
-# have (RFC 5321). Without that limit a long run of letters, digits and
-# . - _ with no @ in it is scanned from every character to its end, which
-# takes minutes (goodall-3d95). With it, a run of more than 64 such
-# characters before an @ loses only its last 64 and the address after.
-EMAIL_PATTERN = re.compile(r"[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
+# An email address: the shape of goodall.capture.records.EMAIL_PATTERN,
+# which checks that no structured value in a record holds one, written so
+# its time grows only in step with the text (goodall-3d95). The part before
+# the @ may hold letters, digits and . _ % + -, so a long run of those with
+# no @ in it was scanned from every character to its end: minutes for a few
+# hundred kilobytes. Here the part before the @ is either
+# - the whole run, read only from where the run starts; or
+# - at most 64 characters, the most an address may have (RFC 5321), from
+#   anywhere else.
+# The first is the match the records pattern finds, since its leftmost match
+# starts where the run does. The second is needed only when an earlier
+# address ends inside the run (`ada@example.com-grace@example.org`), and
+# then the part before the next @ loses only what lies more than 64
+# characters back.
+EMAIL_LOCAL_CHARACTERS = r"[A-Za-z0-9._%+-]"
+EMAIL_PATTERN = re.compile(
+    r"(?:(?<!" + EMAIL_LOCAL_CHARACTERS + r")" + EMAIL_LOCAL_CHARACTERS + r"+|" + EMAIL_LOCAL_CHARACTERS + r"{1,64})"
+    r"@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}"
+)
 
 # A value given to something named like a secret: `DB_PASSWORD=...`,
 # `"api_key": "..."`, `client_secret: '...'`. The value is what is inside

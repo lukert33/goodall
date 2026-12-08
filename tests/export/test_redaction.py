@@ -272,6 +272,15 @@ def test_an_email_address_that_follows_another_with_no_space_between_is_found_to
     assert redactor.redact_text("x" * 30 + ".long.name@example.com") == "[EMAIL_3]"
 
 
+def test_text_glued_to_the_front_of_an_email_address_goes_with_it_however_long() -> None:
+    # Percent-encoded addresses glued to the front of a real one are hidden
+    # with it, however far back they reach (goodall-3d95).
+    encoded_addresses = ["grace.hopper%40example.org", "alan.turing%40example.org", "edsger.dijkstra%40example.org"]
+    glued = "to=" + "%2C".join(encoded_addresses) + "%2Cada@example.com"
+
+    assert Redactor([]).redact_text(glued) == "to=[EMAIL_1]"
+
+
 # ---------------------------------------------------------------------------
 # Whole values: the dictionaries and lists a transcript is made of
 # ---------------------------------------------------------------------------
