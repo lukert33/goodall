@@ -20,8 +20,8 @@ Decisions a reader would otherwise reverse-engineer:
 - Dates are days in this Mac's local time, and times are shown in it. In
   JSON, times are in UTC and `active_days` are local days.
 - `selection_from_flags` is separate from `run_backfill` so that another
-  command that takes the same flags (the preview report) chooses exactly
-  the same sessions.
+  command that takes the same flags chooses exactly the same sessions:
+  `goodall report` calls it (goodall.analysis.report_command).
 """
 
 from collections.abc import Sequence

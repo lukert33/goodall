@@ -168,13 +168,17 @@ Claude Code deletes transcripts by its own retention settings.
 
 ## For a command that takes the same flags
 
-`goodall.capture.backfill_command.selection_from_flags` turns the flags into
-a `Selection`, and `goodall.capture.backfill_inventory.find_history` returns
-an `Inventory`, whose `chosen_sessions(include_unattributed)` are the
-sessions listed, each with its `transcript`. A command that works on the
-same sessions (the preview report) calls all three, so every command chooses
-alike. `add_history_selection_arguments` in `command_line/cli.py` adds the
-four flags to a parser.
+`add_history_selection_arguments` in `command_line/cli.py` adds the four
+flags to a parser, `goodall.capture.backfill_command.selection_from_flags`
+turns them into a `Selection`, and
+`goodall.capture.backfill_inventory.find_history` returns an `Inventory`.
+`goodall report` (goodall.analysis.report_command and preview_report) calls
+all three, so it chooses the same sessions as the backfill. It then walks
+the inventory's `repositories`, and its `unattributed` group when
+`--include-unattributed` is given, because it needs to know which group each
+session is in; each listed session carries its `transcript`. The inventory's
+`chosen_sessions(include_unattributed)` gives the same sessions as one flat
+list, without their groups; no command calls it today.
 
 What such a command should know:
 
