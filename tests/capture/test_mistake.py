@@ -1,7 +1,7 @@
 """Outside-in tests for `goodall mistake`, driven through `cli.main`.
 
 A marked mistake is one file in the record repo that the person may change,
-every save a commit, the first version always kept (ADR 0037). Each test
+every save a commit, the first version always kept (ADR 0039). Each test
 runs goodall as the person would, with the fake runner and real git, and
 checks only what they could observe: the exit code, what was printed, and
 the files and commits in the record repo.

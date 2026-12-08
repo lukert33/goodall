@@ -23,7 +23,7 @@ Design decisions a reader would otherwise have to reverse-engineer:
   captured (`goodall delete`, goodall.capture.work_block_deletion), its record is
   replaced by a deleted work block, which keeps only its id, who asked and
   when. Git history is left alone, so the deletion itself stays visible.
-- A marked mistake is the other exception (ADR 0037): it is the person's
+- A marked mistake is the other exception (ADR 0039): it is the person's
   account of a mistake, which they may change as they learn more, so its
   file is rewritten and each save committed (goodall.capture.mistake_command).
   Git keeps every version, and the first commit always holds the moment it
@@ -142,7 +142,7 @@ END_STATES = ("clean", "abnormal", "inferred")
 TELEMETRY_STATES = ("captured", "incomplete", "missing")
 
 # What a marked mistake says it was, each value as GLOSSARY.md defines it
-# (ADR 0037). Every one starts as UNKNOWN when the mistake is marked, and the
+# (ADR 0039). Every one starts as UNKNOWN when the mistake is marked, and the
 # person sets it later, at a retrospective. Impact is the person's judgment
 # of their own work, not an oversight score; where it was caught keeps its
 # two values (ADR 0018).
@@ -222,7 +222,7 @@ class MistakeOrigin:
 
 @dataclass(frozen=True)
 class Mistake:
-    """A mistake a person marked, which they may change later (ADR 0037).
+    """A mistake a person marked, which they may change later (ADR 0039).
 
     `marked_at` is when it was marked and `work_block_id` the work block
     active then, or None after one. `text` is the person's prose about it.
@@ -1761,7 +1761,7 @@ class _Checker:
         """Check a person's prose in a marked mistake: not empty, and no secret on any line. True if it passes.
 
         An email address is allowed, as in a note's prose (ADR 0031): a
-        marked mistake stays out of exports until redaction (ADR 0037).
+        marked mistake stays out of exports until redaction (ADR 0039).
         """
         if text.strip() == "":
             self.add(field, f"{name} is empty; write it, or leave it out.")
