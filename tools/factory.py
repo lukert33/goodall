@@ -269,7 +269,15 @@ def run_route(parsed: argparse.Namespace) -> int:
 
 
 def run_tick() -> int:
-    """One whole pass: route, then settle and start. Prints what happened."""
+    """One whole pass: route, then settle and start. Prints what happened.
+
+    Beads is read once per seat and queue in the pass, not ten times (`seat.reading_once`, goodall-fogy).
+    """
+    with seat.reading_once():
+        return run_tick_reading_once()
+
+
+def run_tick_reading_once() -> int:
     routing = factory_router.route(dry_run=False, limit=0)
     if routing.decisions or routing.not_routed:
         print(routing_report_as_text(routing, dry_run=False))
