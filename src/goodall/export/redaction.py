@@ -234,8 +234,14 @@ LONG_BASE64_PATTERN = re.compile(r"[A-Za-z0-9+/]{200,}={0,2}")
 # Code writes it in the name of a project's folder, with each / made a -.
 # The user name ends at the next separator, white space or quote, so a
 # name with a space in it is only half replaced.
+#
+# The Windows pattern starts only at the first of a run of backslashes.
+# Without that, a long run of them offered a start at each one, and each
+# start scanned the rest of the run for "Users" (goodall-g8tb). Nothing
+# found is lost: a match from inside a run is also one from the run's
+# start, and the leftmost match is the one taken.
 HOME_FOLDER_PATTERN = re.compile(r"(?<![A-Za-z0-9_.\-])(/Users/|/home/)([^/\s\"'\\`:<>|*?]+)")
-WINDOWS_HOME_FOLDER_PATTERN = re.compile(r"(\\+Users\\+)([^\\/\s\"'`:<>|*?]+)")
+WINDOWS_HOME_FOLDER_PATTERN = re.compile(r"(?<!\\)(\\+Users\\+)([^\\/\s\"'`:<>|*?]+)")
 PROJECT_FOLDER_NAME_PATTERN = re.compile(r"(?<![A-Za-z0-9])(-Users-|-home-)([^\-/\s\"'\\]+)")
 
 # Folders under /Users that belong to nobody.
