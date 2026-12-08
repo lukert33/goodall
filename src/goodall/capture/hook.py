@@ -24,9 +24,11 @@ Two jobs, by event:
   the prompt is refused the same way, with a message that says so (in
   dedicated account mode; in mixed account mode a pause refuses nothing).
   When a work block is active but what Claude Code sent cannot be read, the
-  prompt still goes through (see below). A session goodall started itself
-  (goodall.capture.goodall_started_sessions, ADR 0038) goes through whether or
-  not a work block is active, and leaves no heartbeat on any event.
+  prompt still goes through (see below). The one prompt of a run goodall
+  started itself (goodall.capture.goodall_started_sessions, ADR 0038) goes
+  through whether or not a work block is active, and that run leaves no
+  heartbeat on any event. A second prompt under the same session is not
+  goodall's, and is gated and recorded as any prompt is.
 - Every other event leaves a heartbeat when a work block is active, and
   always exits 0 with nothing printed. These events must never disrupt
   Claude Code: exit 2 from a Stop hook, for one, would stop Claude from
@@ -443,9 +445,9 @@ def decide_gate(
     one step.
 
     `is_goodall_started`, when given, is asked with the log directory
-    before any heartbeat: True means the prompt comes from a session goodall
-    started itself (goodall.capture.goodall_started_sessions, ADR 0038), which
-    goes through with no heartbeat, whether or not a work block is active.
+    before any heartbeat: True means the prompt is the one a run goodall
+    started itself sends (goodall.capture.goodall_started_sessions, ADR 0038),
+    which goes through with no heartbeat, whether or not a work block is active.
 
     In mixed account mode the last two never refuse: the prompt goes
     through silently, recorded only when a work block is active (ADR 0021).
@@ -539,7 +541,7 @@ def receiver_newly_down(log_directory: Path, work_block_id: str, now: datetime) 
 def record_activity(event_name: str, hook_input_text: str | None, now: datetime) -> None:
     """Leave a heartbeat if a work block is active, and remember which Claude config folder this Claude Code uses.
 
-    A session goodall started itself leaves no heartbeat
+    A run goodall started itself leaves no heartbeat while it is under way
     (goodall.capture.goodall_started_sessions). Unreadable input still leaves a heartbeat, without a Claude session: the
     moment is evidence even when the session is unknown.
 

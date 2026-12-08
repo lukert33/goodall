@@ -47,6 +47,15 @@ Design decisions a reader would otherwise have to reverse-engineer:
 - A handoff pushes the Beads database itself. The hook that pushes after an
   agent's `bd` commands does not see the `bd` calls this command makes, and
   a handoff note is the only copy of where the work stands.
+- A handoff looks at git before it frees the seat: the checkout the seat
+  woke in, and the worktree of each issue the seat has in progress. Work
+  that is not committed or not pushed stops the handoff once, and the
+  session hands off again with `--loose-ends-noted` when its note covers
+  it. Sessions have ended with a finished fix that was never committed and
+  a note that called it done; git's own account, kept under the note, is
+  what the next holder can trust. Only commits and changed files are
+  checked: whether CI passed, or a subagent reported back, is the note's
+  to say.
 - The seats are listed here and the charters are read from `docs/seats/`.
   A test (`tests/repository/test_seat_command.py`) keeps the two the same.
 - It runs under whichever `python3` the hook or the agent finds, which on
@@ -82,6 +91,9 @@ ENDED = "ended"
 RELEASED = "released"
 MARKER_SESSION = re.compile(r"session=(\S+)")
 BEADS_TIMEOUT_SECONDS = 30
+GIT_TIMEOUT_SECONDS = 30
+# Written under a handoff note by `handoff`, above what git said was left uncommitted or unpushed.
+LOOSE_ENDS_HEADING = "Left as it was at this handoff, as git reported it:"
 
 EXIT_ERROR = 1
 EXIT_USAGE_ERROR = 2
@@ -472,11 +484,97 @@ def free_seat(seat: Seat) -> None:
     )
 
 
-def handoff(seat_key: str, session: str, note_file: Path) -> tuple[str, str]:
+# --- What a handoff would leave behind ------------------------------------------------
+
+
+def run_git(arguments: list[str], folder: Path) -> tuple[bool, str]:
+    """Run `git` in a folder and return (succeeded, standard output). Never raises."""
+    try:
+        completed = subprocess.run(
+            ["git", *arguments], cwd=folder, capture_output=True, text=True, timeout=GIT_TIMEOUT_SECONDS, check=False
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False, ""
+    return completed.returncode == 0, completed.stdout
+
+
+def ids_of_issues_in_progress(seat_key: str) -> list[str]:
+    issues = json.loads(bd_or_problem(["list", "--assignee", seat_key, "--status", "in_progress", "--json"]))
+    return [str(issue.get("id")) for issue in issues]
+
+
+def folders_to_look_in(seat: Seat) -> list[Path]:
+    """The checkouts a seat's work is in: where it woke, and the worktree of each issue it has in progress.
+
+    The factory's runner makes a worktree named `factory-<issue id>` for each issue a session takes,
+    and `factory-<issue id>-2` for a second attempt (`tools/factory_runner.py`). They are found by
+    that name among the worktrees of the repository the seat woke in. A seat that woke outside any
+    git checkout has no folders to look in.
+    """
+    if not seat.held_worktree:
+        return []
+    woke_in = Path(seat.held_worktree)
+    listed, output = run_git(["worktree", "list", "--porcelain"], woke_in)
+    if not listed:
+        return []
+
+    folders = [woke_in]
+    issue_ids = ids_of_issues_in_progress(seat.key)
+    for line in output.splitlines():
+        if not line.startswith("worktree "):
+            continue
+        worktree = Path(line[len("worktree ") :])
+        for issue_id in issue_ids:
+            is_the_issues_own = re.fullmatch(re.escape(f"factory-{issue_id}") + r"(-\d+)?", worktree.name)
+            if is_the_issues_own and worktree not in folders:
+                folders.append(worktree)
+    return folders
+
+
+def counted(how_many: int, one: str, several: str) -> str:
+    return f"1 {one}" if how_many == 1 else f"{how_many} {several}"
+
+
+def loose_ends_in(folder: Path) -> list[str]:
+    """What git says is not committed, or not pushed, in one checkout. One line for each."""
+    lines: list[str] = []
+
+    listed, output = run_git(["status", "--porcelain"], folder)
+    changed_files = [line for line in output.splitlines() if line.strip()] if listed else []
+    if changed_files:
+        lines.append(f"{folder}: {counted(len(changed_files), 'file', 'files')} changed and not committed")
+
+    on_a_branch, output = run_git(["symbolic-ref", "--quiet", "--short", "HEAD"], folder)
+    if not on_a_branch:
+        # No branch: the folder a factory session starts in, which holds no commits of its own.
+        return lines
+    branch = output.strip()
+    # Commits that no branch on any remote has: this also covers a branch that was never pushed.
+    counted_them, output = run_git(["rev-list", "--count", "HEAD", "--not", "--remotes"], folder)
+    if counted_them and output.strip().isdigit() and int(output.strip()) > 0:
+        lines.append(f"{folder}: {counted(int(output.strip()), 'commit', 'commits')} on {branch} not pushed")
+    return lines
+
+
+def loose_ends_of(seat: Seat) -> list[str]:
+    lines: list[str] = []
+    for folder in folders_to_look_in(seat):
+        lines += loose_ends_in(folder)
+    return lines
+
+
+def handoff(seat_key: str, session: str, note_file: Path, loose_ends_noted: bool = False) -> tuple[str, str]:
     """Keep the holder's handoff note and free the seat.
 
     Returns (what to tell the agent, a warning or ""). The warning is for a
     push that failed: the handoff itself has happened by then.
+
+    Work that is not committed, or committed and not pushed, stops the
+    handoff once: sessions have ended with a finished fix in neither state,
+    and a note that called the work done. The session either finishes the
+    job or says in its note why it did not, and hands off again with
+    `--loose-ends-noted`. What git said is then kept under the note, so the
+    next holder reads both.
     """
     seat = read_seat(seat_key)
     if seat.held_session != session:
@@ -497,6 +595,18 @@ def handoff(seat_key: str, session: str, note_file: Path) -> tuple[str, str]:
             f"The handoff note in {note_file} is empty. Write where the work stands and what you would do next, "
             "so that someone with no memory of it could continue, and run this again."
         )
+
+    loose_ends = loose_ends_of(seat)
+    if loose_ends and not loose_ends_noted:
+        raise SeatProblem(
+            "Not handed off yet: this seat has work that is not committed, or not pushed.\n"
+            + "\n".join(f"- {line}" for line in loose_ends)
+            + "\nCommit and push what is finished (run the quality gates first), and hand off again. "
+            "For anything you are leaving as it is, say in your note what it is and why, then run this "
+            "again with --loose-ends-noted."
+        )
+    if loose_ends:
+        note = note.rstrip() + "\n\n" + LOOSE_ENDS_HEADING + "\n" + "\n".join(f"- {line}" for line in loose_ends) + "\n"
 
     add_comment(seat_key, note)
     free_seat(seat)
@@ -586,6 +696,11 @@ def parse_arguments(arguments: list[str]) -> argparse.Namespace:
     handoff_parser.add_argument("seat")
     handoff_parser.add_argument("--session", required=True, help="This agent session's id.")
     handoff_parser.add_argument("--note-file", required=True, type=Path, help="The file your note is in.")
+    handoff_parser.add_argument(
+        "--loose-ends-noted",
+        action="store_true",
+        help="Hand off with work uncommitted or unpushed, because your note says what it is and why.",
+    )
 
     release_parser = subcommands.add_parser("release", help="Free a seat whose agent session left no note.")
     release_parser.add_argument("seat")
@@ -617,7 +732,7 @@ def main(arguments: list[str]) -> int:
         elif parsed.subcommand == "name":
             print(name_seat(seat_key, parsed.name))
         elif parsed.subcommand == "handoff":
-            message, warning = handoff(seat_key, parsed.session, parsed.note_file)
+            message, warning = handoff(seat_key, parsed.session, parsed.note_file, parsed.loose_ends_noted)
             print(message)
             if warning:
                 print(warning, file=sys.stderr)

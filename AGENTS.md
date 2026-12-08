@@ -53,6 +53,9 @@ contributor.
     (`.claude/skills/handoff/SKILL.md`); in another tool, read that file.
     It ends with `python3 tools/seat.py handoff <key> --session <id>
     --note-file <file>`, which keeps your handoff note and frees the seat.
+    It stops once when the seat has work that is not committed or not
+    pushed, and lists it: finish that work, or cover it in your note and
+    hand off again with `--loose-ends-noted`.
   - A session that ends with no handoff has its seat freed by a hook
     (`.claude/hooks/seat_session_end.py`), and the seat's record says no
     note was left. After a crash, the owner frees a seat with
@@ -142,7 +145,9 @@ first.
 9. **One gateway each.** All subprocess calls go through one runner module
    with a fake for tests, and goodall makes no network calls of its own,
    except credential-free requests to a local server on the same Mac
-   (ADR 0011). All terminal output goes through one UI module. The terminal never asks a
+   (ADR 0011). What an eval recorded reaches a model only when the person
+   asked for it, through an agent program of their own that goodall starts
+   with the runner (ADR 0038). All terminal output goes through one UI module. The terminal never asks a
    question: goodall asks a person for answers only on its own pages
    (ADR 0030), and unattended setup reads an answers file. The menu bar icon
    takes commands and shows state; it asks nothing and holds no logic of its
@@ -290,11 +295,23 @@ facts are the provenance.
   then, a pull request that touches any of these always waits for the
   owner, and the owner expects this list to change:
   - `AGENTS.md`, the ADRs, the charters and the glossary;
-  - the checks and hooks themselves: `.claude/`, `.github/`, `.beads/`,
-    `tools/` and `tests/repository/`;
+  - the hooks, and what switches them on: `.claude/hooks/`,
+    `.claude/settings.json`, `.beads/hooks/`, and the pull request check
+    that protects the owner's strategy briefs
+    (`.github/scripts/human_maintained_commits.py`);
+  - the factory's settings (the permission mode, each model, the router's
+    confidence threshold and the labels it may apply), in
+    `tools/factory_settings.py`;
+  - the merge rule and the record it is judged by:
+    `tools/factory_review.py`, `tools/factory_calibration.py` and
+    `tools/factory_log.py`;
   - dependencies: `pyproject.toml`, `uv.lock` and `docs/DEPENDENCIES.md`;
   - anything upstream (see "Upstream contributions");
   - any change to what goodall copies, exports or promises about privacy.
+- **A seat keeps its open pull requests mergeable.** When one conflicts
+  with its base, the seat gives the fix to a subagent at once, ahead of new
+  work, including while the pull request waits for review: a conflict left
+  waiting blocks a whole feature.
 - **A merged branch is finished.** Once a branch's pull request is merged,
   further work starts on a new branch from `origin/main`. Claude Code hooks
   (`.claude/hooks/branch_merge_status.py`) report a merged branch when a Claude
@@ -348,6 +365,19 @@ facts are the provenance.
 - A list of pull requests that depend on one another gives them in the
   order they must merge, oldest base first, and says which of them can
   merge in any order.
+- **Work in the worktree of the issue you are working on,** and never edit
+  files in another issue's worktree. For an agent session the factory
+  started, a Claude Code hook (`.claude/hooks/factory_worktree.py`) refuses
+  an edit or a commit outside the folder the session started in and the
+  worktrees of the issues it took. In any other session or tool, check with
+  `git rev-parse --show-toplevel` and `git branch --show-current` before
+  you edit or commit.
+- **The gates pass before a push.** A Claude Code hook
+  (`.claude/hooks/gates_before_push.py`) runs `ruff check`,
+  `ruff format --check` and `mypy` on every `git push` and refuses it when
+  one fails. It does not run `uv run pytest`, which takes minutes: run that
+  yourself, and never push known failures for CI to catch. In other tools,
+  run all four gates (see "Testing") first.
 
 ## Beads sync
 
@@ -395,6 +425,9 @@ This section takes precedence over the Beads sections below.
   no longer changes by itself. Leave it out of ordinary commits; refresh it
   with `bd export -o .beads/issues.jsonl` only when the owner asks for a
   snapshot.
+  
+  ### 'File a bead' means file, not fix
+  When the user agrees with an idea in a consulting or Q&A session (e.g. 'Yes, add tolerance'), file a Beads issue with `bd` by default. Only change code if the user explicitly asks you to implement it. Also treat `status --json` keys and other CLI output schemas as public contracts: never rename them without asking.
 
 ## Upstream contributions
 
@@ -418,6 +451,11 @@ upstream is written in their style from the start.
 
 Pass non-interactive flags (`cp -f`, `mv -f`, `rm -f`, `ssh -o BatchMode=yes`)
 so a command never waits on a prompt.
+
+A Claude Code hook (`.claude/hooks/shell_hygiene.py`) refuses an in-place
+`sed` whose script spans lines and a `cat` with nothing to read, and says
+what to use instead; avoid both in other tools too. For long waits, use the
+background or Monitor tools, not `sleep`.
 
 ## The owner's ways of working across projects
 
