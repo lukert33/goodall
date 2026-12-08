@@ -69,7 +69,8 @@ import seat
 HIGH_CONFIDENCE = 0.8
 PULL_REQUESTS_IN_THE_SHADOW_PERIOD = 10
 
-# What always waits for the owner (AGENTS.md, "Git"), as paths. A name with
+# What always waits for the owner (AGENTS.md, "Git"), as paths. Everything else in `.claude/`, `.github/`,
+# `.beads/`, `tools/` and `tests/repository/` goes to seats for review. A name with
 # no slash matches a file of that name in any folder; a name that ends in a
 # slash matches everything under that folder; anything else is one file.
 WAITS_FOR_THE_OWNER = [
@@ -79,11 +80,14 @@ WAITS_FOR_THE_OWNER = [
     "docs/adr/",
     "docs/seats/",
     "docs/strategy-briefs/",
-    ".claude/",
-    ".github/",
-    ".beads/",
-    "tools/",
-    "tests/repository/",
+    ".claude/hooks/",
+    ".claude/settings.json",
+    ".beads/hooks/",
+    ".github/scripts/human_maintained_commits.py",
+    "tools/factory_settings.py",
+    "tools/factory_review.py",
+    "tools/factory_calibration.py",
+    "tools/factory_log.py",
     "pyproject.toml",
     "uv.lock",
     "docs/DEPENDENCIES.md",
