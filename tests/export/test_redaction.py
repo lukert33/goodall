@@ -237,6 +237,41 @@ def test_large_texts_are_redacted_in_seconds_not_minutes() -> None:
     assert time.monotonic() - started < 20
 
 
+@pytest.mark.parametrize(
+    "long_run",
+    [
+        # URL-safe base64 and dotted text with no white space: before the fix
+        # the named-secret and email patterns restarted after every -, _ and
+        # ., so each of these took minutes (goodall-3d95).
+        "aB3-_xY9" * 50000,
+        "ab." * 100000,
+        "my-very_long.name-" * 20000 + "token",
+        "token" * 60000 + "=",
+        "a.b-c_d%e+f" * 30000 + "@",
+    ],
+)
+def test_a_long_unbroken_run_of_letters_dashes_and_dots_is_redacted_in_seconds(long_run: str) -> None:
+    started = time.monotonic()
+    Redactor([]).redact_text(long_run)
+
+    assert time.monotonic() - started < 5
+
+
+def test_a_named_secret_is_found_at_the_start_of_its_name_wherever_it_sits() -> None:
+    redactor = Redactor([])
+
+    assert redactor.redact_text("my_db.api-token=hunter22hunter") == "my_db.api-token=[SECRET_1]"
+    assert redactor.redact_text('pwd="first-secret"TOKEN=second-secret') == 'pwd="[SECRET_2]"TOKEN=[SECRET_3]'
+    assert redactor.redact_text("token.name=not-a-secret-name") == "token.name=not-a-secret-name"
+
+
+def test_an_email_address_that_follows_another_with_no_space_between_is_found_too() -> None:
+    redactor = Redactor([])
+
+    assert redactor.redact_text("ada@example.com-grace@example.org") == "[EMAIL_1][EMAIL_2]"
+    assert redactor.redact_text("x" * 30 + ".long.name@example.com") == "[EMAIL_3]"
+
+
 # ---------------------------------------------------------------------------
 # Whole values: the dictionaries and lists a transcript is made of
 # ---------------------------------------------------------------------------

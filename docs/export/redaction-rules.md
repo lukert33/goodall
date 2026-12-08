@@ -20,7 +20,7 @@ to a public dataset that relied on pattern rules.
 | Secrets, in a known key format | The key formats in `src/goodall/core/quoting.py` (Anthropic, OpenAI, GitHub, AWS access key ids, Slack, Google, 1Password, JSON Web Tokens), and a PEM private key from its first line to its last | `[SECRET_n]` |
 | Secrets, named like a secret | The value given to a name holding `password`, `passwd`, `pwd`, `passphrase`, `secret`, `token`, `api_key`, `access_key`, `private_key` or `credential` (`DB_PASSWORD=...`, `"api_key": "..."`), when it is 6 characters or longer; what follows `Authorization: Bearer`, `Basic` or `Token`; and `Bearer` followed by 16 or more characters | `[SECRET_n]` |
 | Secrets, by shape alone | Any run of 20 or more letters, digits, `-`, `_` and `+` that holds both a letter and a digit | `[SECRET_n]` |
-| Email addresses | The email pattern in `src/goodall/capture/records.py` | `[EMAIL_n]` |
+| Email addresses | The email pattern in `src/goodall/capture/records.py`, with at most 64 characters before the `@`, the most an address may have | `[EMAIL_n]` |
 | Phone numbers | Three written forms: `+` and a country code (`+44 7700 900123`); North American (`202-555-0143`, `(202) 555-0143`, `202.555.0143`); and starting with `0` with spaces or hyphens (`020 7946 0958`) | `[PHONE_n]` |
 | Card numbers | 13 to 19 digits, alone or in groups parted by single spaces or hyphens, that pass the Luhn check | `[CARD_n]` |
 | IP addresses | IPv4 and IPv6 addresses, except this Mac's own (`127.0.0.1`, `::1`) and `0.0.0.0` | `[IP_n]` |
@@ -66,7 +66,8 @@ is still missed, so this list stays true.
   password given to a command (`curl -u name:password`); a key made only of
   letters, slashes and plus signs with no name beside it.
 - **Identifiers written differently**: an email address in words ("ada at
-  example dot com"); a phone number with no separators or in words; a web
+  example dot com"); the start of an address with more than 64 characters
+  before its `@`, which no real address has; a phone number with no separators or in words; a web
   address with no scheme (`example.com/customers/zebra`); a hardware (MAC)
   address.
 - **The user name outside a home folder path**: alone in a sentence, or in a
@@ -162,7 +163,7 @@ that are gone after redaction, with what must stay still there.
 Read these numbers for what they are. The corpus was written by the same
 hand as the rules, and holds only shapes version 0 was built to find, so
 finding all of them shows that the rules work as designed, and says nothing
-about how much they miss in real conversations. The 16 known misses are
+about how much they miss in real conversations. The 17 known misses are
 kept apart for that reason. `tests/export/test_export_scout_redact.py`
 exports the corpus with `--redact` and checks that no planted item is in
 the database Scout reads back.
