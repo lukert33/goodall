@@ -366,7 +366,7 @@ def run_triaged(parsed: argparse.Namespace, seat_key: str) -> int:
         print(SAY_WHICH_SEAT, file=sys.stderr)
         return EXIT_USAGE_ERROR
     print(factory_triage.triaged(parsed.issue, seat_key, parsed.file))
-    warning = push_beads()
+    warning = factory_log.push_beads()
     if warning:
         print(warning, file=sys.stderr)
     return 0
