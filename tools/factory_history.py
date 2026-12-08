@@ -52,6 +52,7 @@ Design decisions a reader would otherwise have to reverse-engineer:
 from __future__ import annotations
 
 import html
+import sys
 import threading
 import time
 import urllib.parse
@@ -401,17 +402,30 @@ def start_or_stop(fields: dict[str, str]) -> tuple[str, bool]:
     )
 
 
+# A fixed port, so the history page has an address known in advance and a
+# click on a factory notification can open it (goodall-vb3r). No other tool
+# on the owner's Mac is known to use it; `view --port` picks another.
+DEFAULT_PORT = 8744
+# The id of the "Waiting on you" heading, so a link can open the page there.
+WAITING_ON_YOU_ANCHOR = "waiting-on-you"
+
+
 def waiting_in_html(waiting: list[factory_owner.WaitingItem]) -> str:
     """What waits on the owner, at the top of the page (goodall-5t1), then what waits on a seat (goodall-3cf)."""
     for_the_owner = [item for item in waiting if item.waiting_on == "owner"]
     for_seats = [item for item in waiting if item.waiting_on != "owner"]
     if not for_the_owner:
-        page = "<h2>Waiting on you</h2><p>Nothing waits on you.</p>"
+        page = f'<h2 id="{WAITING_ON_YOU_ANCHOR}">Waiting on you</h2>' + "<p>Nothing waits on you.</p>"
     else:
         rows = ""
         for item in for_the_owner:
             rows += f"<tr><td>{html.escape(item.what)}</td><td><code>{html.escape(item.next_step)}</code></td></tr>"
-        page = "<h2>Waiting on you</h2><table><tr><th>What</th><th>Next step</th></tr>" + rows + "</table>"
+        page = (
+            f'<h2 id="{WAITING_ON_YOU_ANCHOR}">Waiting on you</h2>'
+            + "<table><tr><th>What</th><th>Next step</th></tr>"
+            + rows
+            + "</table>"
+        )
     if for_seats:
         page += "<h2>Waiting on a seat</h2><ul>"
         for item in for_seats:
@@ -627,7 +641,15 @@ def make_current_page(notice: tuple[str, bool] | None = None) -> str:
 
 def serve(port: int) -> str:
     """Serve the page until the owner stops this with Ctrl-C."""
-    server = make_factory_server(port)
+    try:
+        server = make_factory_server(port)
+    except OSError as problem:
+        print(
+            f"Could not serve the history page at http://127.0.0.1:{port}/ ({problem.strerror}). "
+            f"If it is already being served, open that address; otherwise pass --port 0 for any free port.",
+            file=sys.stderr,
+        )
+        raise SystemExit(1) from problem
     address = f"http://127.0.0.1:{server.server_address[1]}/"
     print(f"The factory's history is at {address} . Press Ctrl-C to stop serving it.", flush=True)
     try:

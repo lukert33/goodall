@@ -188,7 +188,12 @@ def parse_arguments(arguments: list[str]) -> argparse.Namespace:
     calibrate_parser.add_argument("--json", action="store_true", help="Print the report as JSON.")
 
     view_parser = subcommands.add_parser("view", help="Serve the factory's history page on this Mac until stopped.")
-    view_parser.add_argument("--port", type=int, default=0, help="The port on 127.0.0.1. Default: any free one.")
+    view_parser.add_argument(
+        "--port",
+        type=int,
+        default=factory_history.DEFAULT_PORT,
+        help=f"The port on 127.0.0.1; 0 picks any free one. Default: {factory_history.DEFAULT_PORT}.",
+    )
 
     subcommands.add_parser("tick", help="Make one whole pass by hand: route, settle and start.")
 

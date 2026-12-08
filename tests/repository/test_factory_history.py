@@ -9,6 +9,7 @@ starts and prints its address.
 from __future__ import annotations
 
 import http.client
+import socket
 import subprocess
 import sys
 import threading
@@ -178,7 +179,7 @@ def test_the_history_page_is_read_only_and_other_paths_are_not_found(server: obj
 def served_page(workspace: FactoryWorkspace) -> str:
     """Run `factory.py view` as the owner does, fetch the page once, and stop it."""
     process = subprocess.Popen(
-        [sys.executable, str(FACTORY_COMMAND), "view"],
+        [sys.executable, str(FACTORY_COMMAND), "view", "--port", "0"],
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
@@ -248,6 +249,36 @@ def test_the_page_lists_what_waits_on_the_owner_first_and_safely() -> None:
     assert page.index("Waiting on you") < page.index("Issues done")
     assert "goodall-ppp &lt;b&gt;is&lt;/b&gt; parked" in page
     assert "bd show goodall-ppp" in page
+
+
+def test_the_list_of_what_waits_on_the_owner_has_an_address_of_its_own() -> None:
+    page = factory_history.page_in_html(a_run(), {}, waiting=[])
+
+    assert f'<h2 id="{factory_history.WAITING_ON_YOU_ANCHOR}">Waiting on you</h2>' in page
+
+
+def test_view_serves_on_a_fixed_port_by_default(tmp_path: Path) -> None:
+    workspace = FactoryWorkspace(tmp_path)
+
+    result = workspace.factory("view", "--help")
+
+    assert result.returncode == 0, result.stderr
+    assert f"Default: {factory_history.DEFAULT_PORT}" in result.stdout
+
+
+def test_view_says_where_the_page_already_is_when_its_port_is_taken(tmp_path: Path) -> None:
+    workspace = FactoryWorkspace(tmp_path)
+    with socket.socket() as taken:
+        taken.bind(("127.0.0.1", 0))
+        taken.listen()
+        port = taken.getsockname()[1]
+
+        result = workspace.factory("view", "--port", str(port))
+
+    assert result.returncode == 1
+    assert f"http://127.0.0.1:{port}/" in result.stderr
+    assert "--port 0" in result.stderr
+    assert "Traceback" not in result.stderr
 
 
 def test_the_page_says_when_nothing_waits_on_the_owner() -> None:

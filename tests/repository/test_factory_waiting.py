@@ -13,10 +13,14 @@ separate process, against stand-ins for Beads, GitHub, tmux and `osascript`
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 
 import pytest
-from factory_workspace import FactoryWorkspace
+from factory_workspace import FACTORY_COMMAND, FactoryWorkspace
+
+sys.path.insert(0, str(FACTORY_COMMAND.parent))
+import factory_owner  # noqa: E402
 
 URL = "https://github.com/example/goodall/pull/"
 
@@ -168,8 +172,8 @@ def test_a_pass_tells_the_owner_of_a_new_item_once(workspace: FactoryWorkspace) 
 
     assert first.returncode == 0, first.stderr
     (notification,) = workspace.notifications()
-    assert any("capture" in argument for argument in notification)
-    assert "waits on you" in first.stdout
+    assert notification[-1] == "1 new skipped seat waits on you."
+    assert "capture" in first.stdout
 
 
 def test_a_pass_tells_the_owner_only_of_what_is_new(workspace: FactoryWorkspace) -> None:
@@ -180,8 +184,8 @@ def test_a_pass_tells_the_owner_only_of_what_is_new(workspace: FactoryWorkspace)
     workspace.factory("tick")
 
     first, second = workspace.notifications()
-    assert any("goodall-qqq" in argument for argument in second)
-    assert not any("capture" in argument for argument in second)
+    assert second[-1] == "1 new issue that asks for you waits on you."
+    assert "goodall-qqq" in workspace.factory("waiting").stdout
 
 
 def test_an_item_that_comes_back_is_told_again(workspace: FactoryWorkspace) -> None:
@@ -212,3 +216,48 @@ def test_a_notification_that_fails_is_reported_with_the_reason_osascript_gave(wo
     assert "Not authorized (-1743)" in result.stdout
     assert "no osascript here" not in result.stdout
     assert "waits on you" in result.stdout
+
+
+def item_of_kind(kind: str, number: int) -> factory_owner.WaitingItem:
+    return factory_owner.WaitingItem(f"{kind} {number}", kind, f"Item {number}.", "Look at it.")
+
+
+def test_the_banner_names_one_new_item_by_its_kind() -> None:
+    assert factory_owner.banner_text([item_of_kind("parked", 1)]) == "1 new parked issue waits on you."
+
+
+def test_the_banner_counts_two_new_items_of_one_kind() -> None:
+    items = [item_of_kind("parked", 1), item_of_kind("parked", 2)]
+
+    assert factory_owner.banner_text(items) == "2 new parked issues wait on you."
+
+
+def test_the_banner_counts_ten_new_items_of_mixed_kinds_by_the_commonest() -> None:
+    items: list[factory_owner.WaitingItem] = []
+    for number in range(4):
+        items.append(item_of_kind("asks", number))
+    for number in range(3):
+        items.append(item_of_kind("pull_request", number))
+    for number in range(3):
+        items.append(item_of_kind("stacked_on", number))
+
+    assert factory_owner.banner_text(items) == "10 new things wait on you, 4 of them issues that ask for you."
+
+
+def test_the_banner_does_not_count_one_of_a_kind_among_several_kinds() -> None:
+    items = [item_of_kind("parked", 1), item_of_kind("skipped", 2)]
+
+    assert factory_owner.banner_text(items) == "2 new things of different kinds wait on you."
+
+
+@pytest.mark.parametrize("kind", ["parked", "skipped", "asks", "pull_request", "stacked_on", "cited_draft"])
+def test_every_banner_fits_without_being_expanded_and_asks_for_no_command(kind: str) -> None:
+    for count in [1, 2, 10]:
+        items: list[factory_owner.WaitingItem] = []
+        for number in range(count):
+            items.append(item_of_kind(kind, number))
+        items.append(item_of_kind("pull_request" if kind != "pull_request" else "parked", 99))
+        for text in [factory_owner.banner_text(items[:count]), factory_owner.banner_text(items)]:
+            assert len(text) <= factory_owner.BANNER_MOST_CHARACTERS, text
+            assert "`" not in text
+            assert "python3" not in text
