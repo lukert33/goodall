@@ -60,7 +60,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from goodall.capture.records import EMAIL_PATTERN
 from goodall.core.quoting import KEY_FORMATS, TOKEN_CHARACTERS_RUN, looks_like_a_random_token
 
 # The version of the rules in this file, stamped on every redacted export.
@@ -168,15 +167,48 @@ PRIVATE_KEY_BLOCK_PATTERN = re.compile(
     r"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----.*?(?:-----END (?:[A-Z0-9]+ )*PRIVATE KEY-----|\Z)", re.DOTALL
 )
 
+# An email address: the shape of goodall.capture.records.EMAIL_PATTERN,
+# which checks that no structured value in a record holds one, written so
+# its time grows only in step with the text (goodall-3d95). The part before
+# the @ may hold letters, digits and . _ % + -, so a long run of those with
+# no @ in it was scanned from every character to its end: minutes for a few
+# hundred kilobytes. Here the part before the @ is either
+# - the whole run, read only from where the run starts; or
+# - at most 64 characters, the most an address may have (RFC 5321), from
+#   anywhere else.
+# The first is the match the records pattern finds, since its leftmost match
+# starts where the run does. The second is needed only when an earlier
+# address ends inside the run (`ada@example.com-grace@example.org`), and
+# then the part before the next @ loses only what lies more than 64
+# characters back.
+EMAIL_LOCAL_CHARACTERS = r"[A-Za-z0-9._%+-]"
+EMAIL_PATTERN = re.compile(
+    r"(?:(?<!" + EMAIL_LOCAL_CHARACTERS + r")" + EMAIL_LOCAL_CHARACTERS + r"+|" + EMAIL_LOCAL_CHARACTERS + r"{1,64})"
+    r"@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}"
+)
+
 # A value given to something named like a secret: `DB_PASSWORD=...`,
 # `"api_key": "..."`, `client_secret: '...'`. The value is what is inside
 # the quotes, or up to white space when there are none. A backslash may
 # stand before each quote, as in JSON text held inside a JSON string.
+#
+# The trap is speed (goodall-3d95). A name may hold letters, digits, -, _
+# and ., so a long run of those (URL-safe base64, minified code) offers a
+# start at every character, and each start scans the rest of the run: time
+# that grows with the square of its length. Two things keep it in step with
+# the length instead, and neither changes what is found:
+# - A name starts only where the run of name characters starts. A match
+#   found from inside a run is also found from its start, and the leftmost
+#   match is the one taken, so the old pattern began there too.
+# - The name is an atomic group `(?>...)`: once it has found its secret word
+#   it is not tried again with an earlier one. The name must end where the
+#   run ends, with no . after the word, so the word nearest the end is the
+#   only one that can lead to a match.
 SECRET_NAME_WORDS = (
     r"password|passwd|pwd|passphrase|secret|token|api[_\-]?key|apikey|access[_\-]?key|private[_\-]?key|credentials?"
 )
 NAMED_SECRET_PATTERN = re.compile(
-    r"(?<![A-Za-z0-9])(?P<name>[A-Za-z0-9_.\-]*(?:" + SECRET_NAME_WORDS + r")[A-Za-z0-9_\-]*)"
+    r"(?<![A-Za-z0-9_.\-])(?P<name>(?>[A-Za-z0-9_.\-]*(?:" + SECRET_NAME_WORDS + r")[A-Za-z0-9_\-]*))"
     r"\\?[\"']?\s*[:=]\s*"
     r"(?:\\?\"(?P<double_quoted>[^\"\n]+?)\\?\"|\\?'(?P<single_quoted>[^'\n]+?)\\?'|(?P<bare>[^\s\"',;\\]+))",
     re.IGNORECASE,
