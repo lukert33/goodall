@@ -21,6 +21,7 @@ MODEL_SESSIONS_DOC = REPOSITORY_ROOT / "docs" / "analysis" / "model-sessions.md"
 
 
 def runner_whose_claude_says(text: str) -> FakeRunner:
+    """A fake runner whose `claude` finishes at once, printing `text`, so a test sees the command it was given."""
     runner = FakeRunner()
 
     def respond(command: Command) -> ScriptedAnswer:
@@ -123,6 +124,7 @@ def test_what_the_model_wrote_comes_back_as_the_commands_output(tmp_path: Path) 
         ["--settings", '{"permissions": {"allow": ["Bash"]}}'],
         ["--agent", "builder"],
         ["--add-dir", "/"],
+        ["--ide"],
         ["-p"],
         ["a-stray-word"],
     ],
