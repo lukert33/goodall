@@ -42,7 +42,9 @@ tmux session; nobody types it. `review` asks two seats to review a pull
 request and `verdict` is how a seat gives its own; in the shadow period
 they record what the seats would decide and merge nothing. `calibrate`
 shows the owner the decisions the factory was least sure of, takes the
-owner's marks, and says how the shadow period stands.
+owner's marks, and says how the shadow period stands. `view` serves the
+factory's history page on this Mac, where the owner can also mark the
+router's decisions and start or stop the factory with one button.
 
 Design decisions a reader would otherwise have to reverse-engineer:
 

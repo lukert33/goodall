@@ -11,11 +11,25 @@ stopped. The functions that make the page are pure: they take the log's
 entries and a lookup of issue details and return text, so a test needs no
 server for the page's content. The same server serves the page where the
 owner marks the router's decisions, at /marks (`tools/factory_marking.py`).
+The history page also says whether the factory is on, with one button to
+start or stop it (goodall-gt7).
 
 Design decisions a reader would otherwise have to reverse-engineer:
 
 - The page is served and is not a file, because the owner acts from it:
-  marking the router's decisions now, turning the factory on and off later.
+  marking the router's decisions, and turning the factory on and off.
+- The button runs `factory_runner.start` and `factory_runner.stop`, the same
+  code as `factory.py start` and `factory.py stop`, and shows what the command
+  would have printed, a refusal included. It posts to / itself and is answered
+  with the page, not a redirect, so a reload sends the post again: the page
+  therefore offers a plain link to itself wherever it says to look again.
+  Two clicks at once are run one after the other, because the server answers
+  each request in a thread of its own and two starts at once would race.
+  A stale page can send start while a run is going; start then refuses, as
+  the command does, and the page says so. Start and stop are the only
+  actions the page takes besides marking: every other one stays a typed
+  command. The button is the owner's to click; ADR 0035's notes say an
+  agent's own permission checks refuse to turn the factory on.
 - The server listens on 127.0.0.1 only, and refuses a request whose Host or
   Origin header is not its own address. Without that, a web page open in
   the same browser could make requests to it (DNS rebinding, cross-site
@@ -35,14 +49,17 @@ from __future__ import annotations
 
 import html
 import json
+import threading
 import time
 import urllib.parse
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
 import factory_log
 import factory_marking
+import factory_runner
 import seat
 
 # The most a posted form may hold. A form of marks is a few kilobytes.
@@ -51,6 +68,12 @@ LARGEST_FORM_IN_BYTES = 1_000_000
 # A page takes the query string's values; a form takes the posted fields. Each returns the page to show.
 Page = Callable[[dict[str, str]], str]
 Form = Callable[[dict[str, str]], str]
+
+# The program that `start` puts in tmux. The page starts the loop exactly as the command does.
+FACTORY_COMMAND = Path(__file__).resolve().parent / "factory.py"
+
+# Held while start or stop runs, so two clicks at once cannot both pass start's "already running" check.
+SWITCH_LOCK = threading.Lock()
 
 # The entries that tell the story of a run, in the order a person reads them.
 EVENT_NAMES_SHOWN = (
@@ -231,16 +254,89 @@ def run_in_html(run: Run, details: dict[str, IssueDetails]) -> str:
     )
 
 
-def page_in_html(entries: list[dict[str, object]], details: dict[str, IssueDetails]) -> str:
+def switch_in_html(running: bool, started_at: str, stopping: bool, notice: tuple[str, bool] | None) -> str:
+    """Whether the factory is on, and the one button that turns it the other way.
+
+    `notice` is (what start or stop printed, whether it worked). A refusal is
+    shown in full, because it says what to do next.
+    """
+    parts = ['<section class="switch"><h2>The factory</h2>']
+    if notice is not None:
+        words, worked = notice
+        parts.append(f'<pre class="notice {"done" if worked else "refused"}">{html.escape(words)}</pre>')
+    if running and stopping:
+        parts.append(
+            "<p>The factory is stopping: its loop ends within a few seconds. "
+            '<a href="/">Look again</a> to start it once it has.</p>'
+        )
+    elif running:
+        since = f" This run started at {html.escape(started_at)}." if started_at else ""
+        parts.append(
+            f"<p>The factory is on.{since}</p>"
+            '<form method="post" action="/"><button name="action" value="stop">Stop the factory</button></form>'
+            "<p>No new agent session starts. Each agent session still running finishes the issue it has in hand, "
+            "takes no other, and hands off.</p>"
+        )
+    else:
+        parts.append(
+            "<p>The factory is off.</p>"
+            '<form method="post" action="/"><button name="action" value="start">Start the factory</button></form>'
+            "<p>Once a minute it routes ready issues to seats and starts each free seat whose queue is not empty.</p>"
+        )
+    parts.append(
+        f"<p>The same from a terminal: <code>{factory_runner.COMMAND} start</code> and "
+        f"<code>{factory_runner.COMMAND} stop</code>.</p></section>"
+    )
+    return "".join(parts)
+
+
+def current_switch(notice: tuple[str, bool] | None = None) -> str:
+    """The switch as the factory is now: on while its loop's tmux session exists."""
+    running = factory_runner.tmux_session_exists(factory_runner.LOOP_TMUX_SESSION)
+    try:
+        started_at = factory_runner.run_started_at()
+        stopping = factory_runner.stop_was_asked_for()
+    except factory_runner.RunnerProblem:
+        # Not inside goodall's repository: the factory cannot be on, and start will say why.
+        started_at, stopping = "", False
+    return switch_in_html(running, started_at, stopping, notice)
+
+
+def start_or_stop(fields: dict[str, str]) -> tuple[str, bool]:
+    """Run start or stop as the command does, and return (what it printed, whether it worked)."""
+    action = fields.get("action", "")
+    try:
+        with SWITCH_LOCK:
+            if action == "start":
+                return factory_runner.start(FACTORY_COMMAND), True
+            if action == "stop":
+                return factory_runner.stop(), True
+    except (factory_runner.RunnerProblem, seat.SeatProblem) as problem:
+        # The same refusals `factory.py` prints; a Beads failure says what to do about Beads.
+        return str(problem), False
+    return (
+        "This page starts and stops the factory, and nothing else. "
+        f"Every other action is a `{factory_runner.COMMAND}` command.",
+        False,
+    )
+
+
+def page_in_html(entries: list[dict[str, object]], details: dict[str, IssueDetails], switch: str = "") -> str:
     runs = group_into_runs(entries)
     body = "".join(run_in_html(run, details) for run in runs) or "<p>The factory has not logged any run yet.</p>"
     return (
         '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Factory history</title>'
         "<style>body{font-family:system-ui,sans-serif;margin:2rem auto;max-width:60rem;padding:0 1rem}"
         "table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #ccc;padding:.3rem;"
-        "text-align:left;vertical-align:top}td:first-child{white-space:nowrap}.totals{font-weight:600}</style></head><body>"
+        "text-align:left;vertical-align:top}td:first-child{white-space:nowrap}.totals{font-weight:600}"
+        ".switch{border:1px solid #ccc;padding:0 1rem;margin-bottom:1rem}"
+        ".notice{padding:.5rem;border:2px solid;white-space:pre-wrap;font-family:inherit}"
+        ".notice.done{border-color:#2a7a2a}.notice.refused{border-color:#b00020}</style></head><body>"
         "<h1>Factory history</h1>"
-        '<p>Runs, newest first. <a href="/marks">Mark the router\'s decisions</a>.</p>' + body + "</body></html>"
+        + switch
+        + '<p>Runs, newest first. <a href="/marks">Mark the router\'s decisions</a>.</p>'
+        + body
+        + "</body></html>"
     )
 
 
@@ -362,14 +458,25 @@ def make_factory_server(port: int) -> ThreadingHTTPServer:
     def history_page(query: dict[str, str]) -> str:
         return make_current_page()
 
+    def switch_and_show(fields: dict[str, str]) -> str:
+        return make_current_page(start_or_stop(fields))
+
     pages: dict[str, Page] = {"/": history_page, "/marks": factory_marking.current_page}
-    forms: dict[str, Form] = {"/marks": factory_marking.save_and_show}
+    forms: dict[str, Form] = {"/": switch_and_show, "/marks": factory_marking.save_and_show}
     return make_server(port, pages, forms)
 
 
-def make_current_page() -> str:
-    entries = factory_log.read_entries()
-    return page_in_html(entries, issue_details_for(entries))
+def make_current_page(notice: tuple[str, bool] | None = None) -> str:
+    """The history page as the log and the factory are now. `notice` is what a start or stop just did."""
+    switch = current_switch(notice)
+    try:
+        entries = factory_log.read_entries()
+    except seat.SeatProblem as problem:
+        # The switch still shows, so the owner can see what a start or stop did while Beads is failing.
+        return page_in_html(
+            [], {}, switch + f'<p class="notice refused">The log could not be read. {html.escape(str(problem))}</p>'
+        )
+    return page_in_html(entries, issue_details_for(entries), switch)
 
 
 def serve(port: int) -> str:
