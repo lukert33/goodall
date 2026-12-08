@@ -777,6 +777,13 @@ def session_task(seat_key: str, session: str) -> str:
         "the issue in hand, even a small thing, is a new issue: file it with `bd create` and leave it for "
         "the router."
     )
+    parts.append(
+        'Keep your open pull requests mergeable (AGENTS.md, "Git"). When one conflicts with its base, give '
+        "the fix to a subagent at once, ahead of new work, even while it waits for review: a conflict left "
+        "waiting holds up everything stacked on it. Yours are linked on your issues in progress "
+        f"(`bd list --assignee {seat_key} --status in_progress`); `gh pr view <number> --json mergeable` says "
+        "whether one conflicts."
+    )
     parts.append('Do not merge anything. Merging a pull request waits for the owner (AGENTS.md, "Git").')
     return "\n\n".join(parts) + "\n"
 
