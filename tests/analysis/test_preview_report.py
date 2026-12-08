@@ -18,7 +18,6 @@ What the history holds, as the report should see it:
 
 import io
 import json
-import os
 import time
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
@@ -259,8 +258,18 @@ def test_a_since_after_until_is_a_usage_error(history: SyntheticHistory) -> None
 
 def test_a_date_that_is_not_a_date_is_a_usage_error(history: SyntheticHistory) -> None:
     exit_code, _, _ = run_report(["--since", "last week"])
+    json_exit_code, output, _ = run_report(["--since", "last week", "--json"])
 
     assert exit_code == exit_codes.USAGE_ERROR
+    assert json_exit_code == exit_codes.USAGE_ERROR
+    assert json.loads(output)["failures"][0]["kind"] == "report_date_invalid"
+
+
+def test_a_since_after_until_keeps_the_reports_own_failure_kind(history: SyntheticHistory) -> None:
+    exit_code, output, _ = run_report(["--since", "2026-12-07", "--until", "2026-12-01", "--json"])
+
+    assert exit_code == exit_codes.USAGE_ERROR
+    assert json.loads(output)["failures"][0]["kind"] == "report_range_backwards"
 
 
 # Unit tests of the pieces.
@@ -314,13 +323,86 @@ def test_a_fork_is_not_found_in_a_range_that_holds_only_the_lines_it_copied(hist
     assert fifth_day["coverage"]["sessions_found"] == 1
 
 
-def test_repo_given_a_worktree_stands_for_its_repository(history: SyntheticHistory) -> None:
+def test_repo_given_a_worktree_keeps_only_the_sessions_that_worked_there(history: SyntheticHistory) -> None:
+    # The backfill's rule: only a repository's main checkout stands for all of it.
     worktree = history.sessions["first_worktree"].cwd
 
     document = report_document([*WHOLE_HISTORY, "--repo", str(worktree)])
 
     app = repository_named(document, history.home / "work" / "example-app")
-    assert app["sessions"] == 4
+    assert app["sessions"] == 1
+
+
+def backfill_document(arguments: list[str]) -> dict[str, Any]:
+    output = io.StringIO()
+    errors = io.StringIO()
+    terminal = Terminal(output, errors)
+    exit_code = main(["backfill", "--dry-run", "--json", *arguments], terminal=terminal, runner=FakeRunner())
+    assert exit_code == exit_codes.SUCCESS, errors.getvalue()
+    document: dict[str, Any] = json.loads(output.getvalue())
+    return document
+
+
+def sessions_by_repository_in_backfill(document: dict[str, Any]) -> dict[str | None, tuple[int, int, list[str]]]:
+    found: dict[str | None, tuple[int, int, list[str]]] = {}
+    groups = [*document["repositories"]]
+    if document["unattributed"] is not None and (
+        document["unattributed"]["session_count"] or document["unattributed"]["transcript_gone_session_count"]
+    ):
+        groups.append({**document["unattributed"], "repository": None})
+    for group in groups:
+        found[group["repository"]] = (
+            group["session_count"],
+            group["transcript_gone_session_count"],
+            group["active_days"],
+        )
+    return found
+
+
+def sessions_by_repository_in_report(document: dict[str, Any]) -> dict[str | None, tuple[int, int, int]]:
+    found: dict[str | None, tuple[int, int, int]] = {}
+    for repository in document["repositories"]:
+        found[repository["repository"]] = (
+            repository["sessions"],
+            repository["sessions_known_to_be_gone"],
+            repository["active_days"],
+        )
+    return found
+
+
+@pytest.mark.parametrize(
+    "flags",
+    [
+        [],
+        WHOLE_HISTORY,
+        ["--since", "2026-12-02", "--until", "2026-12-02"],
+        ["--since", "2026-12-01"],
+        ["--until", "2026-11-30"],
+        ["--include-unattributed"],
+        ["--repo", "{first_worktree}"],
+        ["--repo", "{work}"],
+        ["--exclude", "{library}"],
+    ],
+)
+def test_the_report_and_the_backfill_list_the_same_sessions_for_the_same_flags(
+    history: SyntheticHistory, flags: list[str]
+) -> None:
+    folders = {
+        "first_worktree": str(history.sessions["first_worktree"].cwd),
+        "work": str(history.home / "work"),
+        "library": str(history.home / "work" / "example-library"),
+    }
+    typed = []
+    for flag in flags:
+        typed.append(flag.format(**folders))
+
+    backfill = sessions_by_repository_in_backfill(backfill_document(typed))
+    report = sessions_by_repository_in_report(report_document(typed))
+
+    assert backfill, "the synthetic history should hold sessions for these flags"
+    assert sorted(backfill, key=str) == sorted(report, key=str)
+    for repository, (sessions, gone, days) in backfill.items():
+        assert report[repository] == (sessions, gone, len(days))
 
 
 def test_the_text_table_has_a_column_for_every_kind_of_session(history: SyntheticHistory) -> None:
@@ -328,23 +410,6 @@ def test_the_text_table_has_a_column_for_every_kind_of_session(history: Syntheti
 
     for heading in ("Terminal or app", "SDK", "Other"):
         assert heading in output
-
-
-def test_a_transcript_last_changed_before_the_range_is_not_read(history: SyntheticHistory) -> None:
-    library_session = history.sessions["second_repository"]
-    assert library_session.transcript is not None
-
-    assert preview_report.may_hold_records_since(library_session.transcript, library_session.last_at)
-    assert not preview_report.may_hold_records_since(
-        library_session.transcript, library_session.last_at + timedelta(minutes=1)
-    )
-    main_session = history.sessions["main_checkout"]
-    assert main_session.transcript is not None
-    # A subagent written after its session's own transcript keeps the session in.
-    newest_subagent = main_session.subagent_transcripts[0]
-    later = main_session.last_at + timedelta(hours=1)
-    os.utime(newest_subagent, (later.timestamp(), later.timestamp()))
-    assert preview_report.may_hold_records_since(main_session.transcript, later)
 
 
 def test_records_of_one_interruption_written_together_count_as_one_moment() -> None:

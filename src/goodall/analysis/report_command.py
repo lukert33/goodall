@@ -1,19 +1,21 @@
 """`goodall report`: a preview report of the Claude Code history on this Mac, read in place.
 
 Called by `cli.main`. The counting is goodall.analysis.preview_report; this
-module turns the flags into a range and a selection, and shows the report
-as text or, with `--json`, as one JSON document whose shape is given in
+module turns the flags into a selection and shows the report as text or,
+with `--json`, as one JSON document whose shape is given in
 docs/analysis/preview-report.md.
 
 It takes the same flags as `goodall backfill --dry-run` (Beads issue
-goodall-1wj.3): `--since` and `--until` (dates, in this Mac's local time,
-both days included), `--repo` and `--exclude` (folders, each repeatable),
-and `--include-unattributed`. It works without an eval set up, and writes
-nothing in Claude Code's folders.
+goodall-1wj.3), added by the same `add_history_selection_arguments` and
+read by the same `selection_from_flags`, so the two commands choose the
+same sessions (goodall-1wj.12): `--since` and `--until` (days, in this
+Mac's local time, both included), `--repo` and `--exclude` (folders, each
+repeatable), and `--include-unattributed`. It works without an eval set
+up, and writes nothing in Claude Code's folders.
 
 Exit codes: 0 when the report was shown, even when it found no session;
-2 for a `--since` after its `--until`; 1 when the preview timeline could not
-be built, with what to do next.
+2 for a day goodall cannot read or a `--since` after its `--until`; 1 when
+the preview timeline could not be built, with what to do next.
 
 Decisions a reader would otherwise reverse-engineer:
 
@@ -26,14 +28,14 @@ Decisions a reader would otherwise reverse-engineer:
   text, and says how many more there are; `--json` lists every one.
 """
 
+import dataclasses
 from dataclasses import dataclass
-from datetime import date, datetime, time, timedelta
-from pathlib import Path
+from datetime import datetime
 
 from goodall.analysis import preview_report
-from goodall.analysis.desktop_sessions import desktop_sessions_folder
-from goodall.analysis.preview_report import PreviewReport, Selection
-from goodall.capture import claude_family
+from goodall.analysis.preview_report import PreviewReport
+from goodall.capture import backfill_inventory, claude_family
+from goodall.capture.backfill_command import selection_from_flags
 from goodall.capture.work_block_commands import Clock
 from goodall.core import exit_codes
 from goodall.core.runner import Runner
@@ -64,38 +66,33 @@ PROMPT_LINE_NAMES = {
 
 @dataclass(frozen=True)
 class ReportRequest:
-    """What the person asked `goodall report` for. Folders are as typed; dates are local days, both included."""
+    """What the person asked `goodall report` for. The days and folders are as typed."""
 
-    since: date | None
-    until: date | None
-    repositories: list[Path]
-    excluded_folders: list[Path]
-    include_unattributed: bool
-    as_json: bool
+    since: str | None = None
+    until: str | None = None
+    repos: tuple[str, ...] = ()
+    excludes: tuple[str, ...] = ()
+    include_unattributed: bool = False
+    as_json: bool = False
 
 
 def run_report(terminal: Terminal, runner: Runner, clock: Clock, request: ReportRequest) -> int:
     """Build the preview report, show it, and return the exit code."""
-    if request.since is not None and request.until is not None and request.since > request.until:
+    selection = selection_from_flags(request.since, request.until, request.repos, request.excludes)
+    if isinstance(selection, Failure):
+        failure = report_failure_for(selection)
         if request.as_json:
-            terminal.write_json({"preview": True, "failures": [range_backwards_failure().as_json()], "problems": []})
+            terminal.write_json({"preview": True, "failures": [failure.as_json()], "problems": []})
         else:
-            terminal.show_failure(range_backwards_failure())
+            terminal.show_failure(failure)
         return exit_codes.USAGE_ERROR
-    now = clock()
-    started_at = None
-    if request.since is not None:
-        started_at = start_of_local_day(request.since)
-    ended_at = now
-    if request.until is not None:
-        ended_at = start_of_local_day(request.until + timedelta(days=1)) - timedelta(seconds=1)
-    selection = Selection(
-        repositories=resolved_folders(request.repositories),
-        excluded_folders=resolved_folders(request.excluded_folders),
-        include_unattributed=request.include_unattributed,
-    )
     report = preview_report.build_report(
-        claude_family.claude_projects_folder(), desktop_sessions_folder(), runner, selection, started_at, ended_at, now
+        selection,
+        request.include_unattributed,
+        runner,
+        claude_family.claude_projects_folder(),
+        backfill_inventory.desktop_sessions_folder(),
+        clock(),
     )
     if not report.built:
         failure = preview_not_built_failure(report)
@@ -105,26 +102,11 @@ def run_report(terminal: Terminal, runner: Runner, clock: Clock, request: Report
             terminal.show_failure(failure)
         return exit_codes.ERROR
 
-    since = request.since.isoformat() if request.since is not None else None
-    until = request.until.isoformat() if request.until is not None else None
     if request.as_json:
-        terminal.write_json(preview_report.report_as_json(report, since, until))
+        terminal.write_json(preview_report.report_as_json(report, request.since, request.until))
         return exit_codes.SUCCESS
-    show_report(terminal, report, since, until)
+    show_report(terminal, report, request.since, request.until)
     return exit_codes.SUCCESS
-
-
-def start_of_local_day(day: date) -> datetime:
-    """The first moment of a day in this Mac's local time, with its time zone."""
-    return datetime.combine(day, time()).astimezone()
-
-
-def resolved_folders(folders: list[Path]) -> list[Path]:
-    """Each folder as an absolute path with `~` expanded and links followed, as git names repositories."""
-    resolved = []
-    for folder in folders:
-        resolved.append(folder.expanduser().resolve())
-    return resolved
 
 
 def local_time(moment: datetime | None) -> str:
@@ -174,6 +156,20 @@ def show_coverage(terminal: Terminal, report: PreviewReport, since: str | None, 
             ("Not read", ", ".join(preview_report.SOURCES_NOT_READ.values())),
         ]
     )
+    if report.unmatched_folders:
+        folders = []
+        for folder in report.unmatched_folders:
+            folders.append(str(folder))
+        terminal.show_paragraph(
+            "No session in the range asked worked in: "
+            + ", ".join(folders)
+            + ". Goodall compares a folder's path as written, capital letters included."
+        )
+    if report.unattributed_sessions_left_out:
+        terminal.show_paragraph(
+            "Sessions not counted, because goodall could not name their repository: "
+            f"{report.unattributed_sessions_left_out}. Add --include-unattributed to count them as one group."
+        )
     terminal.show_paragraph(
         "Claude Code removes old transcripts by its own retention setting, so the range found can start later "
         "than the range asked."
@@ -265,6 +261,24 @@ def show_problems(terminal: Terminal, report: PreviewReport) -> None:
     terminal.show_paragraph("Not everything could be read")
     for problem in report.problems:
         terminal.show_paragraph(problem)
+
+
+def report_failure_for(selection_failure: Failure) -> Failure:
+    """The report's own words for a flag the shared selection refused, keeping the report's failure kinds.
+
+    `report_range_backwards` is what `--json` said before the report shared
+    the backfill's flags, and is kept; a day goodall cannot read was refused
+    by argparse then, and is `report_date_invalid` now.
+    """
+    if selection_failure.kind == "backfill_range_backward":
+        return range_backwards_failure()
+    return dataclasses.replace(
+        selection_failure,
+        kind="report_date_invalid",
+        what_happened=selection_failure.what_happened.replace("Nothing was listed.", "The report was not built."),
+        # The backfill's suggested commands; the advice in its words holds for the report too.
+        commands_to_try=(),
+    )
 
 
 def range_backwards_failure() -> Failure:

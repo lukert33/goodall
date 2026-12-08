@@ -93,6 +93,13 @@ Claude Code deletes transcripts by its own retention settings.
   work block. The file's own time decides nothing, with one saving: a file
   last changed before the range began is not opened. A file brought from
   another Mac by a tool that kept an old modification time would be missed.
+- A forked session's transcript begins with copies of its parent's
+  records, each still naming the parent's `sessionId`, at the parent's
+  times. They are passed over, so a fork is in range, and has days with
+  activity, by its own records only. When no record in a file names its own
+  session (a renamed file), none is taken for a copy. `goodall report`
+  leaves the same records out (actor label rule 0), so the two commands
+  list the same sessions.
 - Everything said about a session is about its records inside the range. A
   session that ran for three days, asked about for its last day, has one day
   with activity.

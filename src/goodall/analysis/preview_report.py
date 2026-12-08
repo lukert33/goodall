@@ -31,9 +31,14 @@ Decisions a reader would otherwise reverse-engineer:
   and line of each oversight moment. No text a person or a model wrote is
   read into it; the one look at a transcript beyond the timeline asks only
   whether three top-level keys are on a line (count_unusual_deliveries).
-- A session is chosen by the repository it worked in
-  (goodall.capture.session_repositories), and is in range when any of its
-  timeline entries is, by the preview timeline's own rule.
+- The sessions are chosen by goodall.capture.backfill_inventory, from the
+  same flags `goodall backfill --dry-run` takes, so the two commands list
+  the same sessions (Beads issue goodall-1wj.12). Sessions, their kinds,
+  days and first and last records, and the sessions whose transcript is
+  gone, are the inventory's counts; the preview timeline adds what only it
+  can say: hours with agent activity, steer and oversight. Its entries are
+  kept when they began inside the range, which is the inventory's rule for
+  a record.
 - Hours with agent activity are when records were written, joined across
   gaps of up to 15 minutes. They are not how long anyone worked, and the
   report never says they are.
@@ -51,16 +56,16 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from goodall.analysis.desktop_sessions import DesktopSession, read_desktop_sessions
+from goodall.analysis.desktop_session_markers import read_sessions_started_by_another
 from goodall.attribution import timeline, timeline_preview
 from goodall.attribution.human_activity import INTERRUPTION_MERGE_WINDOW_SECONDS, category_of
 from goodall.attribution.timeline_entries import TimelineEntry
-from goodall.capture import claude_family
-from goodall.capture.session_repositories import RepositoryAnswer, RepositoryFinder, repositories_of_sessions
+from goodall.capture import backfill_inventory
+from goodall.capture.backfill_inventory import Inventory, RepositoryHistory, Selection
 from goodall.core.runner import Runner
 
 # The version of the rules in this module and in docs/analysis/preview-report.md.
-REPORT_RULES_VERSION = "1"
+REPORT_RULES_VERSION = "2"
 
 # Records further apart than this are not joined into one stretch of agent activity.
 ACTIVITY_GAP = timedelta(minutes=15)
@@ -73,10 +78,6 @@ SOURCES_NOT_READ = {
     "codex": "Codex",
     "antigravity": "Antigravity",
 }
-
-# How a session is counted, by the source application its records name.
-INTERACTIVE_APPLICATIONS = ("claude_code_terminal", "claude_desktop_code_tab")
-HEADLESS_APPLICATIONS = ("claude_code_sdk",)
 
 # The human action kinds that are a prompt the transcript marks as the person's.
 PERSON_PROMPT_KINDS = ("typed_prompt", "relayed_prompt", "wrapped_prompt", "queued_prompt", "blocked_prompt")
@@ -106,21 +107,6 @@ TYPED_BY_THE_PERSON = "typed_in_sessions_the_person_started"
 TYPED_IN_A_SESSION_ANOTHER_STARTED = "marked_typed_in_sessions_another_agent_or_the_app_started"
 SENT_BY_ANOTHER = "sent_by_another_agent_or_a_program"
 UNDECIDED = "undecided"
-
-
-@dataclass(frozen=True)
-class Selection:
-    """Which sessions the person asked for, by the flags `goodall backfill --dry-run` also takes.
-
-    - `repositories`: only the repositories that are these folders or
-      inside them, when any are given, as resolved folders.
-    - `excluded_folders`: never a session whose repository or folder is inside one.
-    - `include_unattributed`: also the sessions goodall cannot place in a repository.
-    """
-
-    repositories: Sequence[Path] = ()
-    excluded_folders: Sequence[Path] = ()
-    include_unattributed: bool = False
 
 
 @dataclass(frozen=True)
@@ -177,6 +163,8 @@ class PreviewReport:
     last_record_at: datetime | None = None
     sessions_found: int = 0
     sessions_known_to_be_gone: int = 0
+    unattributed_sessions_left_out: int = 0
+    unmatched_folders: list[Path] = field(default_factory=list)
     repositories: list[RepositorySummary] = field(default_factory=list)
     steer: Steer = field(default_factory=Steer)
     oversight: list[OversightMoment] = field(default_factory=list)
@@ -187,95 +175,99 @@ class PreviewReport:
 
 # The earliest moment a report reads from when the person names no start.
 EARLIEST = datetime(1970, 1, 1, tzinfo=UTC)
+# The latest moment a report reads to when the person names no end.
+LATEST = datetime(9000, 1, 1, tzinfo=UTC)
 
 
 def build_report(
+    selection: Selection,
+    include_unattributed: bool,
+    runner: Runner,
     projects_folder: Path,
     desktop_folder: Path,
-    runner: Runner,
-    selection: Selection,
-    started_at: datetime | None,
-    ended_at: datetime,
     now: datetime,
 ) -> PreviewReport:
     """Choose the sessions, build their preview timeline in a temporary folder, and count it into a report.
 
-    `started_at` None reads from the first record there is. When the
-    preview timeline cannot be built, `built` is false and `problems` says
-    why. Git is asked only through `runner`.
+    `selection` comes from goodall.capture.backfill_command.selection_from_flags,
+    and `include_unattributed` adds the sessions goodall could not place in
+    a repository, as `--include-unattributed` does for the backfill. An open
+    end of the range reads to the first record there is, or to `now`. When
+    the preview timeline cannot be built, `built` is false and `problems`
+    says why. Git is asked only through `runner`.
     """
-    report = PreviewReport(started_at=started_at, ended_at=ended_at)
-    transcripts = session_transcripts(projects_folder, report.problems)
-    desktop_sessions = read_desktop_sessions(desktop_folder, report.problems)
-    finder = RepositoryFinder(runner, given_folders=list(selection.repositories))
-    selection = with_repositories_of_given_folders(finder, selection)
-    answers = repositories_of_sessions(finder, transcripts)
+    range_start = selection.started_at if selection.started_at is not None else EARLIEST
+    if selection.ended_before is None:
+        # The inventory has no upper end then, so neither does the timeline: a
+        # session still writing as the report runs is counted whole by both.
+        range_end = LATEST
+        report = PreviewReport(started_at=selection.started_at, ended_at=now)
+    else:
+        # The timeline counts the whole of its last second; the inventory's range ends just before `ended_before`.
+        range_end = selection.ended_before - timedelta(seconds=1)
+        report = PreviewReport(started_at=selection.started_at, ended_at=range_end)
+    inventory = backfill_inventory.find_history(selection, runner, projects_folder, desktop_folder)
+    report.problems.extend(inventory.problems)
+    report.unmatched_folders = list(inventory.unmatched_folders)
+    if not include_unattributed:
+        report.unattributed_sessions_left_out = len(inventory.unattributed.sessions)
 
+    histories = listed_histories(inventory, include_unattributed)
     repository_of_session: dict[SessionKey, Path | None] = {}
     chosen_files = []
-    for transcript, answer in answers.items():
-        if not is_chosen(answer, selection):
-            continue
-        if started_at is not None and not may_hold_records_since(transcript, started_at):
-            continue
-        repository_of_session[key_of_transcript(projects_folder, transcript)] = answer.repository
-        chosen_files.append(transcript)
+    for history in histories:
+        for found_session in history.sessions:
+            repository_of_session[key_of_transcript(projects_folder, found_session.transcript)] = history.repository
+            chosen_files.append(found_session.transcript)
 
     entries: list[TimelineEntry] = []
-    range_start = started_at if started_at is not None else EARLIEST
     if chosen_files:
         with tempfile.TemporaryDirectory(prefix="goodall-preview-") as temporary_folder:
             build = timeline_preview.build_preview_timeline(
-                projects_folder, chosen_files, range_start, ended_at, Path(temporary_folder), now
+                projects_folder, chosen_files, range_start, range_end, Path(temporary_folder), now
             )
             report.problems.extend(build.problems)
             if not build.built:
                 report.built = False
                 return report
-            entries = timeline.read_entries_overlapping(build.timeline_file, range_start, ended_at)
+            entries = timeline.read_entries_overlapping(build.timeline_file, range_start, range_end)
             report.timeline_rules_version = timeline.read_metadata(build.timeline_file).get("rules_version")
 
     entries_by_session: dict[SessionKey, list[TimelineEntry]] = {}
+    for session_key in repository_of_session:
+        entries_by_session[session_key] = []
     for entry in entries:
         # A fork's transcript begins with copies of its parent's lines, at
-        # the parent's times; they would make the fork found in a range
-        # before it existed. The parent's own transcript counts them.
+        # the parent's times. The parent's own transcript counts them, and
+        # the inventory passes them over by the same rule.
         if entry.label_rule == COPIED_ENTRY_RULE:
             continue
-        entries_by_session.setdefault(key_of_entry(entry), []).append(entry)
+        # An entry that began before the range and runs into it is not a record inside it.
+        if not selection.holds(entry.started_at):
+            continue
+        session_key = key_of_entry(entry)
+        if session_key in entries_by_session:
+            entries_by_session[session_key].append(entry)
 
-    summaries: dict[Path | None, RepositorySummary] = {}
-    for session, session_entries in entries_by_session.items():
-        repository = repository_of_session.get(session)
-        if repository not in summaries:
-            summaries[repository] = RepositorySummary(repository)
-        add_session(summaries[repository], session_entries)
-    for repository, summary in summaries.items():
+    for history in histories:
         repository_entries = []
-        for session, session_entries in entries_by_session.items():
-            if repository_of_session.get(session) == repository:
+        for session_key, session_entries in entries_by_session.items():
+            if repository_of_session[session_key] == history.repository:
                 repository_entries.extend(session_entries)
-        add_activity(summary, repository_entries)
+        summary = summary_of(history, repository_entries)
+        report.repositories.append(summary)
+        report.sessions_found += summary.sessions
+        report.sessions_known_to_be_gone += summary.sessions_known_to_be_gone
+        for record_at in (summary.first_record_at, summary.last_record_at):
+            if record_at is None:
+                continue
+            if report.first_record_at is None or record_at < report.first_record_at:
+                report.first_record_at = record_at
+            if report.last_record_at is None or record_at > report.last_record_at:
+                report.last_record_at = record_at
 
-    known_sessions = set()
-    for session in key_of_every_transcript(projects_folder, transcripts):
-        known_sessions.add(session.session_id)
-    gone_by_repository = count_gone_sessions(desktop_sessions, known_sessions, finder, selection, range_start, ended_at)
-    for repository, gone in gone_by_repository.items():
-        if repository not in summaries:
-            summaries[repository] = RepositorySummary(repository)
-        summaries[repository].sessions_known_to_be_gone = gone
-        report.sessions_known_to_be_gone += gone
-
-    report.repositories = sorted(summaries.values(), key=repository_order)
-    report.sessions_found = len(entries_by_session)
-    for session_entries in entries_by_session.values():
-        for entry in session_entries:
-            if report.first_record_at is None or entry.started_at < report.first_record_at:
-                report.first_record_at = entry.started_at
-            if report.last_record_at is None or entry.started_at > report.last_record_at:
-                report.last_record_at = entry.started_at
-    report.steer = count_steer(projects_folder, entries_by_session, desktop_sessions)
+    started_by_another = read_sessions_started_by_another(desktop_folder, report.problems)
+    report.steer = count_steer(projects_folder, entries_by_session, started_by_another)
     in_own_sessions = []
     for session_entries in entries_by_session.values():
         in_own_sessions.extend(session_entries)
@@ -289,86 +281,16 @@ def build_report(
     return report
 
 
-def session_transcripts(projects_folder: Path, problems: list[str]) -> list[Path]:
-    """Every Claude session's own transcript in the projects folder, `<project>/<session id>.jsonl`, sorted."""
-    transcripts: list[Path] = []
-    if not projects_folder.is_dir():
-        problems.append(f"Claude Code's projects folder {projects_folder} is not there, so no session was read.")
-        return transcripts
-    for project_folder in sorted(projects_folder.iterdir()):
-        if not project_folder.is_dir():
-            continue
-        try:
-            session_ids = claude_family.list_claude_sessions(project_folder)
-        except OSError:
-            problems.append(f"The project folder {project_folder} could not be read.")
-            continue
-        for session_id in session_ids:
-            transcript = project_folder / f"{session_id}.jsonl"
-            if transcript.is_file():
-                transcripts.append(transcript)
-    return transcripts
+def listed_histories(inventory: Inventory, include_unattributed: bool) -> list[RepositoryHistory]:
+    """The repositories with something to list, then the unattributed group when it was asked for and holds anything.
 
-
-def with_repositories_of_given_folders(finder: RepositoryFinder, selection: Selection) -> Selection:
-    """The selection with each `--repo` folder that git places in a repository replaced by that repository.
-
-    So a worktree, or a folder inside a checkout, stands for its repository.
-    A folder git places in none, or that is gone, is kept as given: it may
-    hold several repositories, or stand for one by its path.
+    The same groups `goodall backfill --dry-run` lists for the same flags.
     """
-    if not selection.repositories:
-        return selection
-    answers = finder.find(list(selection.repositories))
-    repositories = []
-    for given_folder in selection.repositories:
-        repository = answers[given_folder].repository
-        repositories.append(repository if repository is not None else given_folder)
-    return Selection(repositories, selection.excluded_folders, selection.include_unattributed)
-
-
-def may_hold_records_since(transcript: Path, started_at: datetime) -> bool:
-    """False when a session's transcript and its subagents' were all last changed before `started_at`.
-
-    Claude Code appends to a transcript as it writes, so a file last changed
-    before the range holds no record in it, and reading it would only cost
-    time: a person's whole history can take a minute to read. A file whose
-    time cannot be read is kept, to be read and reported by the timeline.
-    """
-    files = [transcript]
-    subagents_folder = transcript.with_suffix("") / "subagents"
-    if subagents_folder.is_dir():
-        files.extend(subagents_folder.rglob("*.jsonl"))
-    for record_file in files:
-        try:
-            changed_at = datetime.fromtimestamp(record_file.stat().st_mtime, tz=UTC)
-        except OSError:
-            return True
-        if changed_at >= started_at:
-            return True
-    return False
-
-
-def is_inside(path: Path, folder: Path) -> bool:
-    """True when `path` is `folder` or inside it, comparing whole folder names."""
-    return path == folder or folder in path.parents
-
-
-def is_chosen(answer: RepositoryAnswer, selection: Selection) -> bool:
-    """True when a session placed by `answer` is one the person asked for."""
-    for excluded_folder in selection.excluded_folders:
-        if answer.repository is not None and is_inside(answer.repository, excluded_folder):
-            return False
-        if answer.cwd is not None and is_inside(answer.cwd, excluded_folder):
-            return False
-    if answer.repository is None:
-        return selection.include_unattributed
-    if selection.repositories:
-        for given_folder in selection.repositories:
-            if is_inside(answer.repository, given_folder):
-                return True
-        return False
-    return True
+    histories = list(inventory.repositories)
+    unattributed = inventory.unattributed
+    if include_unattributed and (unattributed.sessions or unattributed.gone_sessions):
+        histories.append(unattributed)
+    return histories
 
 
 def key_of_transcript(projects_folder: Path, transcript: Path) -> SessionKey:
@@ -377,49 +299,29 @@ def key_of_transcript(projects_folder: Path, transcript: Path) -> SessionKey:
     return SessionKey(relative.parts[0], relative.parts[1].removesuffix(".jsonl"))
 
 
-def key_of_every_transcript(projects_folder: Path, transcripts: Sequence[Path]) -> list[SessionKey]:
-    keys = []
-    for transcript in transcripts:
-        keys.append(key_of_transcript(projects_folder, transcript))
-    return keys
-
-
 def key_of_entry(entry: TimelineEntry) -> SessionKey:
     """The session an entry's transcript belongs to: a subagent's is under `<project>/<session id>/subagents/`."""
     parts = entry.raw_record.path.parts
     return SessionKey(parts[0], parts[1].removesuffix(".jsonl"))
 
 
-def add_session(summary: RepositorySummary, session_entries: list[TimelineEntry]) -> None:
-    """Count one session in its repository's line, as interactive, headless or other by its records' application."""
-    summary.sessions += 1
-    application = None
-    for entry in session_entries:
-        if entry.source_application is not None:
-            application = entry.source_application
-            break
-    if application in INTERACTIVE_APPLICATIONS:
-        summary.interactive_sessions += 1
-    elif application in HEADLESS_APPLICATIONS:
-        summary.headless_sessions += 1
-    else:
-        summary.other_sessions += 1
-
-
-def add_activity(summary: RepositorySummary, repository_entries: list[TimelineEntry]) -> None:
-    """Fill in a repository's days with a record, hours with agent activity, and first and last record."""
+def summary_of(history: RepositoryHistory, repository_entries: list[TimelineEntry]) -> RepositorySummary:
+    """One repository's line: the inventory's counts, and the hours with agent activity its timeline entries give."""
     moments = []
-    days = set()
     for entry in repository_entries:
         moments.append(entry.started_at)
-        # A day is a day in this Mac's local time, as a person reads a calendar.
-        days.add(entry.started_at.astimezone().date())
-    if not moments:
-        return
-    summary.active_days = len(days)
-    summary.seconds_with_agent_activity = seconds_with_activity(moments)
-    summary.first_record_at = min(moments)
-    summary.last_record_at = max(moments)
+    return RepositorySummary(
+        repository=history.repository,
+        sessions=len(history.sessions),
+        interactive_sessions=history.interactive_session_count(),
+        headless_sessions=history.headless_session_count(),
+        other_sessions=history.other_session_count(),
+        active_days=len(history.active_days()),
+        seconds_with_agent_activity=seconds_with_activity(moments),
+        first_record_at=history.first_record_at(),
+        last_record_at=history.last_record_at(),
+        sessions_known_to_be_gone=len(history.gone_sessions),
+    )
 
 
 def seconds_with_activity(moments: Sequence[datetime]) -> float:
@@ -437,46 +339,10 @@ def seconds_with_activity(moments: Sequence[datetime]) -> float:
     return total
 
 
-def count_gone_sessions(
-    desktop_sessions: dict[str, DesktopSession],
-    known_sessions: set[str],
-    finder: RepositoryFinder,
-    selection: Selection,
-    started_at: datetime,
-    ended_at: datetime,
-) -> dict[Path | None, int]:
-    """How many sessions the desktop app knows of, in range and chosen, have no transcript, by repository.
-
-    A session is in range when its file's times overlap the range. One
-    whose file has no times, or no folder, is not counted: it cannot be
-    placed in the range or a repository.
-    """
-    gone: dict[Path | None, int] = {}
-    for session_id, desktop_session in desktop_sessions.items():
-        if session_id in known_sessions or desktop_session.cwd is None:
-            continue
-        first = desktop_session.created_at
-        last = desktop_session.last_activity_at or first
-        if first is None or last is None:
-            continue
-        if last < started_at or first > ended_at + timedelta(seconds=1):
-            continue
-        answer = finder.find([desktop_session.cwd])[desktop_session.cwd]
-        if not is_chosen(answer, selection):
-            continue
-        gone[answer.repository] = gone.get(answer.repository, 0) + 1
-    return gone
-
-
-def repository_order(summary: RepositorySummary) -> tuple[bool, str]:
-    """Repositories by folder, with the sessions goodall could not place last."""
-    return (summary.repository is None, str(summary.repository))
-
-
 def count_steer(
     projects_folder: Path,
     entries_by_session: dict[SessionKey, list[TimelineEntry]],
-    desktop_sessions: dict[str, DesktopSession],
+    started_by_another: dict[str, bool],
 ) -> Steer:
     """The steer section: the person's actions by category, and each prompt on one of four lines.
 
@@ -493,10 +359,9 @@ def count_steer(
     )
     person_prompt_lines: dict[Path, list[int]] = {}
     for session, session_entries in entries_by_session.items():
-        desktop_session = desktop_sessions.get(session.session_id)
-        if desktop_session is not None:
+        if session.session_id in started_by_another:
             steer.sessions_with_desktop_metadata += 1
-        started_by_another = desktop_session is not None and desktop_session.started_by_another
+        session_started_by_another = started_by_another.get(session.session_id, False)
         counted_lines = set()
         for entry in session_entries:
             # Interruptions are counted from the oversight moments, where
@@ -505,7 +370,7 @@ def count_steer(
                 steer.actions_by_category[entry.category] = steer.actions_by_category.get(entry.category, 0) + 1
             line = (entry.raw_record.path, entry.position)
             if entry.kind in PERSON_PROMPT_KINDS:
-                if started_by_another:
+                if session_started_by_another:
                     steer.prompts[TYPED_IN_A_SESSION_ANOTHER_STARTED] += 1
                 else:
                     steer.prompts[TYPED_BY_THE_PERSON] += 1
@@ -634,6 +499,8 @@ def report_as_json(report: PreviewReport, since: str | None, until: str | None) 
             },
             "sessions_found": report.sessions_found,
             "sessions_known_to_be_gone": report.sessions_known_to_be_gone,
+            "unattributed_sessions_left_out": report.unattributed_sessions_left_out,
+            "unmatched_folders": [str(folder) for folder in report.unmatched_folders],
             "sources_not_read": list(SOURCES_NOT_READ),
         },
         "repositories": repositories,

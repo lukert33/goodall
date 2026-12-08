@@ -41,7 +41,7 @@ Design decisions a reader might otherwise reverse-engineer:
 """
 
 import argparse
-from datetime import UTC, date, datetime
+from datetime import UTC, datetime
 from pathlib import Path
 
 from goodall import __version__
@@ -352,30 +352,7 @@ def build_parser() -> argparse.ArgumentParser:
             "or reply, and needs no eval (docs/analysis/preview-report.md)."
         ),
     )
-    report.add_argument(
-        "--since", type=local_date, help="The first day to include, as YYYY-MM-DD in local time. Default: no limit."
-    )
-    report.add_argument(
-        "--until", type=local_date, help="The last day to include, as YYYY-MM-DD in local time. Default: now."
-    )
-    report.add_argument(
-        "--repo",
-        dest="repositories",
-        type=Path,
-        action="append",
-        default=[],
-        metavar="<folder>",
-        help="Only the repository at this folder, or the repositories inside it. Give it once for each.",
-    )
-    report.add_argument(
-        "--exclude",
-        dest="excluded_folders",
-        type=Path,
-        action="append",
-        default=[],
-        metavar="<folder>",
-        help="Leave out sessions that worked in this folder or inside it. Give it once for each.",
-    )
+    add_history_selection_arguments(report)
     report.add_argument(
         "--include-unattributed",
         action="store_true",
@@ -607,14 +584,6 @@ def run_stub(command_name: str, terminal: Terminal) -> int:
     return exit_codes.ERROR
 
 
-def local_date(text: str) -> date:
-    """A day typed as YYYY-MM-DD, for argparse; anything else is a usage error that says the shape."""
-    try:
-        return date.fromisoformat(text)
-    except ValueError as error:
-        raise argparse.ArgumentTypeError(f"{text!r} is not a day written as YYYY-MM-DD") from error
-
-
 def main(
     argv: list[str] | None = None,
     terminal: Terminal | None = None,
@@ -727,8 +696,8 @@ def main(
         report_request = ReportRequest(
             since=arguments.since,
             until=arguments.until,
-            repositories=arguments.repositories,
-            excluded_folders=arguments.excluded_folders,
+            repos=tuple(arguments.repos),
+            excludes=tuple(arguments.excludes),
             include_unattributed=arguments.include_unattributed,
             as_json=arguments.json,
         )
