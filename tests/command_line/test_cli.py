@@ -51,6 +51,7 @@ PLANNED_COMMANDS = [
     "export scout",
     "export metadata",
     "dry-run",
+    "backfill",
     "teardown",
     "release",
 ]
@@ -181,6 +182,7 @@ BUILT_COMMANDS = [
     "sign-in",
     "export scout",
     "export metadata",
+    "backfill",
     "teardown",
 ]
 

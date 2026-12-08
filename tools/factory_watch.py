@@ -21,9 +21,14 @@ Design decisions a reader would otherwise have to reverse-engineer:
   issues as the history page's section is, so the two agree.
 - The seats and their queues come from `factory_runner.status()`, the data
   `status --json` prints, so the two never disagree.
-- A redraw that fails (Beads is busy, for example) draws a line that says so
-  and tries again next time. The view never exits on a failure: it is left
-  running in a pane for hours.
+- The first frame is drawn at once, from what costs nothing: whether the
+  factory's tmux session exists and its run file. The read of Beads runs in a
+  background thread (`factory_refresher`), and the screen fills in when it
+  ends, so the owner never looks at a blank terminal and Ctrl-C always
+  answers (goodall-g6t.2).
+- A read that fails (Beads is busy, for example) keeps the last good screen,
+  under a line that says the read failed and when it will be tried again.
+  The view never exits on a failure: it is left running in a pane for hours.
 - What waits on the owner is the list `factory.py waiting` prints, from
   `factory_owner`. Gathering it asks GitHub, so the view shows the list the
   factory saved in the last minute and gathers it only when that is older
@@ -42,6 +47,7 @@ import time
 import factory_backlog
 import factory_calibration
 import factory_owner
+import factory_refresher
 import factory_router
 import factory_runner
 import factory_snapshot
@@ -50,6 +56,10 @@ import seat
 SECONDS_BETWEEN_REDRAWS = 5
 CLOSE_TO_THE_LIMIT_SECONDS = 5 * 60 * 60
 CLEAR_THE_SCREEN = "\x1b[H\x1b[2J"
+# How often the wait for a read wakes, so the wait never holds up Ctrl-C.
+SECONDS_BETWEEN_CHECKS_ON_A_READ = 0.1
+
+READING_BEADS = "Reading Beads. The seats, their queues and what waits on you appear here when the read ends."
 
 # The events of this run that are failures, as `factory_runner` writes them to the log.
 FAILED_ATTEMPT = "issue_settled"
@@ -149,14 +159,7 @@ def draw(view: dict[str, object]) -> str:
     seats = current["seats"]
     assert isinstance(seats, list)
 
-    lines: list[str] = []
-    if current["running"]:
-        lines.append(f"The factory is running. This run started at {current['run_started_at']}.")
-    else:
-        lines.append(
-            f"The factory is not running. Turn it on from its history page, or with `{factory_runner.COMMAND} start`."
-        )
-
+    lines = [running_line(bool(current["running"]), str(current["run_started_at"]))]
     lines.append("")
     lines.append("Seats")
     for one_seat in seats:
@@ -193,25 +196,60 @@ def draw(view: dict[str, object]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def one_redraw(seconds_between_redraws: int) -> str:
-    """One screen, or a line that says the redraw failed and that it will be tried again."""
-    try:
-        return draw(gather())
-    except (seat.SeatProblem, factory_runner.RunnerProblem) as problem:
-        return f"Could not redraw: {problem}\nTrying again in {seconds_between_redraws} seconds.\n"
+def running_line(running: bool, run_started_at: str) -> str:
+    if running:
+        return f"The factory is running. This run started at {run_started_at}."
+    return f"The factory is not running. Turn it on from its history page, or with `{factory_runner.COMMAND} start`."
+
+
+def frame() -> str:
+    """The screen before the first read of Beads ends, from what costs nothing to learn."""
+    running = factory_runner.tmux_session_exists(factory_runner.LOOP_TMUX_SESSION)
+    return running_line(running, factory_runner.run_started_at()) + "\n\n" + READING_BEADS + "\n"
+
+
+def clock(seconds_since_the_epoch: float) -> str:
+    return time.strftime("%H:%M:%S", time.localtime(seconds_since_the_epoch))
+
+
+def screen_for(
+    latest: factory_refresher.Latest[dict[str, object]], first_frame: str, seconds_between_redraws: int
+) -> str:
+    """The screen after a read ends: what it read, or the last good screen under a line saying it failed."""
+    if not latest.failure and latest.value is not None:
+        return draw(latest.value)
+    failed_at = clock(latest.failed_at or time.time())
+    lines = [
+        f"The last read failed at {failed_at}: {latest.failure}",
+        f"Trying again in {seconds_between_redraws} seconds.",
+    ]
+    if latest.value is None or latest.read_at is None:
+        return "\n".join(lines) + "\n\n" + first_frame
+    lines.append(f"What follows was read at {clock(latest.read_at)}.")
+    return "\n".join(lines) + "\n\n" + draw(latest.value)
+
+
+def show(screen: str, interactive: bool) -> None:
+    if interactive:
+        screen = CLEAR_THE_SCREEN + screen
+    sys.stdout.write(screen)
+    sys.stdout.flush()
 
 
 def watch(redraws: int, seconds_between_redraws: int) -> int:
-    """Redraw `redraws` times, or until interrupted when it is 0."""
-    drawn = 0
+    """Draw the frame at once, then redraw after each read, `redraws` times, or until interrupted when it is 0."""
     interactive = sys.stdout.isatty()
+    refresher = factory_refresher.Refresher(gather, (seat.SeatProblem, factory_runner.RunnerProblem))
+    drawn = 0
     try:
+        first_frame = frame()
+        show(first_frame, interactive)
         while redraws == 0 or drawn < redraws:
-            screen = one_redraw(seconds_between_redraws)
-            if interactive:
-                screen = CLEAR_THE_SCREEN + screen
-            sys.stdout.write(screen)
-            sys.stdout.flush()
+            reads_before = refresher.latest().reads_finished
+            refresher.read_in_background()
+            while not refresher.wait_for_a_read_after(reads_before, SECONDS_BETWEEN_CHECKS_ON_A_READ):
+                pass
+            show(screen_for(refresher.latest(), first_frame, seconds_between_redraws), interactive)
             drawn += 1
             if redraws == 0 or drawn < redraws:
                 time.sleep(seconds_between_redraws)

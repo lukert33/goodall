@@ -1,0 +1,525 @@
+"""Outside-in tests for `goodall backfill --dry-run`, driven through `cli.main`.
+
+Each test runs goodall against the synthetic history
+(tests/claude_code_history.py), whose home folder is inside `tmp_path`:
+HOME and CLAUDE_CONFIG_DIR point there, so no test reads the real home
+folder. Its repositories are real, and the fake runner lets git run for
+real, so git answers as it would on a Mac. Every word in the history is
+made up, so a test may name one to check that goodall never prints it.
+
+This Mac's local time is set to UTC unless a test says otherwise, so a
+date given to --since or --until has a known meaning.
+"""
+
+import io
+import json
+import os
+import time
+from collections.abc import Iterator
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from claude_code_history import SyntheticHistory, write_synthetic_history
+from goodall.capture import backfill_inventory
+from goodall.capture.backfill_inventory import Selection, find_history
+from goodall.command_line import cli
+from goodall.core import exit_codes
+from goodall.core.fake_runner import FakeRunner
+from goodall.core.terminal import Terminal
+
+
+def set_local_time_zone(monkeypatch: pytest.MonkeyPatch, name: str) -> None:
+    monkeypatch.setenv("TZ", name)
+    time.tzset()
+
+
+@pytest.fixture
+def history(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[SyntheticHistory]:
+    """The synthetic history, with goodall pointed at it and local time set to UTC."""
+    synthetic_history = write_synthetic_history(tmp_path / "home")
+    monkeypatch.setenv("HOME", str(synthetic_history.home))
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(synthetic_history.claude_config_folder))
+    # No eval is set up: goodall's own settings folder is empty.
+    monkeypatch.setenv("GOODALL_CONFIG_DIR", str(tmp_path / "no-goodall-settings"))
+    set_local_time_zone(monkeypatch, "UTC")
+    yield synthetic_history
+    monkeypatch.undo()
+    time.tzset()
+
+
+def run_goodall(arguments: list[str]) -> tuple[int, str, str]:
+    """Run goodall with a captured terminal; returns the exit code, standard output and standard error."""
+    standard_output = io.StringIO()
+    standard_error = io.StringIO()
+    terminal = Terminal(standard_output=standard_output, standard_error=standard_error)
+    exit_code = cli.main(arguments, terminal=terminal, runner=FakeRunner())
+    return exit_code, standard_output.getvalue(), standard_error.getvalue()
+
+
+def backfill_json(arguments: list[str]) -> dict[str, Any]:
+    exit_code, output, _ = run_goodall(["backfill", "--dry-run", "--json", *arguments])
+    assert exit_code == exit_codes.SUCCESS
+    document = json.loads(output)
+    assert isinstance(document, dict)
+    return document
+
+
+def repositories_by_path(document: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    by_path = {}
+    for repository in document["repositories"]:
+        by_path[repository["repository"]] = repository
+    return by_path
+
+
+def example_app(history: SyntheticHistory) -> Path:
+    return history.home / "work" / "example-app"
+
+
+def example_library(history: SyntheticHistory) -> Path:
+    return history.home / "work" / "example-library"
+
+
+def everything_under(folder: Path) -> dict[str, tuple[int, int]]:
+    """Every file and folder inside `folder`, with its size and the time it was last changed."""
+    found = {}
+    for path in sorted(folder.rglob("*")):
+        status = path.lstat()
+        found[str(path)] = (status.st_size, status.st_mtime_ns)
+    return found
+
+
+# ---------------------------------------------------------------------------
+# What it lists
+# ---------------------------------------------------------------------------
+
+
+def test_dry_run_lists_each_repository_with_its_sessions(history: SyntheticHistory) -> None:
+    exit_code, output, standard_error = run_goodall(["backfill", "--dry-run"])
+
+    assert exit_code == exit_codes.SUCCESS
+    assert standard_error == ""
+    assert str(example_app(history)) in output
+    assert str(example_library(history)) in output
+    # The main checkout, two worktrees and a worktree since removed are one repository.
+    assert "4 (3 interactive, 1 headless)" in output
+    assert "3 (2026-11-30, 2026-12-01, 2026-12-02)" in output
+    assert "Nothing was copied" in output
+
+
+def test_dry_run_json_has_a_stable_shape(history: SyntheticHistory) -> None:
+    document = backfill_json([])
+
+    assert sorted(document) == [
+        "asked",
+        "dry_run",
+        "failures",
+        "found",
+        "problems",
+        "repositories",
+        "unattributed",
+        "unattributed_session_count",
+        "unmatched_folders",
+    ]
+    assert document["dry_run"] is True
+    assert document["asked"] == {
+        "since": None,
+        "until": None,
+        "repos": [],
+        "excludes": [],
+        "include_unattributed": False,
+    }
+    assert document["problems"] == []
+    assert document["failures"] == []
+    assert document["unmatched_folders"] == []
+    assert document["unattributed"] is None
+    assert document["unattributed_session_count"] == 1
+
+    main_checkout = history.sessions["main_checkout"]
+    second_repository = history.sessions["second_repository"]
+    assert document["found"] == {
+        "session_count": 5,
+        "first_record_at": main_checkout.first_at.isoformat(),
+        # The main checkout's session ran for three days, and ends after the second repository's.
+        "last_record_at": main_checkout.last_at.isoformat(),
+    }
+    assert document["repositories"] == [
+        {
+            "repository": str(example_app(history)),
+            "session_count": 4,
+            "interactive_session_count": 3,
+            "headless_session_count": 1,
+            "other_session_count": 0,
+            "first_record_at": main_checkout.first_at.isoformat(),
+            "last_record_at": main_checkout.last_at.isoformat(),
+            "active_days": ["2026-11-30", "2026-12-01", "2026-12-02"],
+            "transcript_gone_session_count": 1,
+        },
+        {
+            "repository": str(example_library(history)),
+            "session_count": 1,
+            "interactive_session_count": 1,
+            "headless_session_count": 0,
+            "other_session_count": 0,
+            "first_record_at": second_repository.first_at.isoformat(),
+            "last_record_at": second_repository.last_at.isoformat(),
+            "active_days": ["2026-12-02"],
+            "transcript_gone_session_count": 0,
+        },
+    ]
+
+
+def test_dry_run_says_the_range_asked_and_found_and_that_claude_code_deletes_transcripts(
+    history: SyntheticHistory,
+) -> None:
+    exit_code, output, _ = run_goodall(["backfill", "--dry-run", "--since", "2026-11-01", "--until", "2026-12-31"])
+
+    assert exit_code == exit_codes.SUCCESS
+    joined = " ".join(output.split())
+    assert "Asked for: 2026-11-01 to 2026-12-31." in joined
+    assert "Found: records from 2026-11-30 09:01 to 2026-12-02 09:04, in 5 sessions." in joined
+    assert "Claude Code deletes transcripts by its own retention settings" in joined
+
+
+def test_dry_run_says_a_session_the_desktop_app_knows_whose_transcript_is_gone(history: SyntheticHistory) -> None:
+    exit_code, output, _ = run_goodall(["backfill", "--dry-run"])
+
+    assert exit_code == exit_codes.SUCCESS
+    assert "Transcript gone" in output
+    assert "1 session" in output
+
+
+def test_a_desktop_session_whose_transcript_is_still_there_is_not_called_gone(history: SyntheticHistory) -> None:
+    desktop_session_file = history.sessions["transcript_missing"].desktop_session_file
+    assert desktop_session_file is not None
+    metadata = json.loads(desktop_session_file.read_text(encoding="utf-8"))
+    metadata["cliSessionId"] = history.sessions["first_worktree"].id
+    desktop_session_file.write_text(json.dumps(metadata), encoding="utf-8")
+
+    document = backfill_json([])
+
+    assert repositories_by_path(document)[str(example_app(history))]["transcript_gone_session_count"] == 0
+
+
+# ---------------------------------------------------------------------------
+# What it never does
+# ---------------------------------------------------------------------------
+
+
+def test_dry_run_writes_nothing(history: SyntheticHistory, tmp_path: Path) -> None:
+    before = everything_under(tmp_path)
+
+    run_goodall(["backfill", "--dry-run"])
+    run_goodall(["backfill", "--dry-run", "--json", "--include-unattributed"])
+
+    assert everything_under(tmp_path) == before
+
+
+def test_dry_run_never_prints_what_anyone_wrote_nor_a_folder_that_is_no_repository(history: SyntheticHistory) -> None:
+    printed = ""
+    for arguments in [[], ["--json"], ["--include-unattributed"], ["--json", "--include-unattributed"]]:
+        exit_code, output, standard_error = run_goodall(["backfill", "--dry-run", *arguments])
+        assert exit_code == exit_codes.SUCCESS
+        printed = printed + output + standard_error
+
+    for made_up_text in ["greeting", "essay", "example files", "An example session", "example-skill", "toolu_"]:
+        assert made_up_text not in printed
+    assert str(history.home / "work" / "notes") not in printed
+    for session in history.sessions.values():
+        assert session.id not in printed
+
+
+def test_backfill_without_dry_run_says_copying_is_not_built_and_exits_1(history: SyntheticHistory) -> None:
+    exit_code, output, standard_error = run_goodall(["backfill", "--since", "2026-11-30"])
+
+    assert exit_code == exit_codes.ERROR
+    assert output == ""
+    assert "not built yet" in standard_error
+    assert "goodall backfill --dry-run" in standard_error
+
+
+def test_dry_run_with_no_claude_code_history_says_so_and_succeeds(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    empty_home = tmp_path / "empty-home"
+    empty_home.mkdir()
+    monkeypatch.setenv("HOME", str(empty_home))
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(empty_home / ".claude"))
+
+    exit_code, output, _ = run_goodall(["backfill", "--dry-run"])
+
+    assert exit_code == exit_codes.SUCCESS
+    assert "No Claude Code sessions were found" in output
+    assert list(empty_home.iterdir()) == []
+
+
+# ---------------------------------------------------------------------------
+# --since and --until
+# ---------------------------------------------------------------------------
+
+
+def test_since_keeps_only_sessions_with_a_record_on_or_after_that_day(history: SyntheticHistory) -> None:
+    document = backfill_json(["--since", "2026-12-02"])
+
+    repositories = repositories_by_path(document)
+    # Only the main checkout's session, which ran for three days, has a record that late.
+    assert repositories[str(example_app(history))]["session_count"] == 1
+    assert repositories[str(example_app(history))]["active_days"] == ["2026-12-02"]
+    assert repositories[str(example_app(history))]["transcript_gone_session_count"] == 0
+    assert repositories[str(example_library(history))]["session_count"] == 1
+    assert document["asked"]["since"] == "2026-12-02"
+    assert document["unattributed_session_count"] == 0
+
+
+def test_until_includes_the_whole_of_that_day_and_nothing_after(history: SyntheticHistory) -> None:
+    document = backfill_json(["--until", "2026-11-30"])
+
+    repositories = repositories_by_path(document)
+    assert sorted(repositories) == [str(example_app(history))]
+    assert repositories[str(example_app(history))]["session_count"] == 3
+    assert repositories[str(example_app(history))]["active_days"] == ["2026-11-30"]
+    assert repositories[str(example_app(history))]["last_record_at"].startswith("2026-11-30T09:01")
+
+
+def test_a_session_is_in_range_by_its_records_times_not_its_files_time(history: SyntheticHistory) -> None:
+    transcript = history.sessions["second_repository"].transcript
+    assert transcript is not None
+    # As though the file had been touched long after its last record.
+    much_later = datetime(2027, 3, 1, tzinfo=UTC).timestamp()
+    os.utime(transcript, (much_later, much_later))
+
+    document = backfill_json(["--since", "2026-12-03"])
+
+    assert document["repositories"] == []
+    assert document["found"] == {"session_count": 0, "first_record_at": None, "last_record_at": None}
+
+
+def test_dates_are_days_in_this_macs_local_time(history: SyntheticHistory, monkeypatch: pytest.MonkeyPatch) -> None:
+    # 09:01 UTC on 30 November is 23:01 on 29 November in Honolulu.
+    set_local_time_zone(monkeypatch, "Pacific/Honolulu")
+
+    document = backfill_json(["--until", "2026-11-29"])
+
+    repository = repositories_by_path(document)[str(example_app(history))]
+    assert repository["session_count"] == 3
+    assert repository["active_days"] == ["2026-11-29"]
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        ["--since", "yesterday"],
+        ["--until", "2026-13-01"],
+        ["--since", "2026-12-02", "--until", "2026-12-01"],
+        ["--since", "0001-01-01"],
+        ["--until", "9999-12-31"],
+    ],
+)
+def test_a_date_goodall_cannot_use_is_a_usage_error_that_says_what_to_type(
+    history: SyntheticHistory, arguments: list[str]
+) -> None:
+    exit_code, output, standard_error = run_goodall(["backfill", "--dry-run", *arguments])
+
+    assert exit_code == exit_codes.USAGE_ERROR
+    assert output == ""
+    assert "2026-12-01" in standard_error or "YYYY-MM-DD" in standard_error
+
+
+# ---------------------------------------------------------------------------
+# --repo, --exclude and --include-unattributed
+# ---------------------------------------------------------------------------
+
+
+def test_repo_lists_only_the_repositories_named(history: SyntheticHistory) -> None:
+    document = backfill_json(["--repo", str(example_library(history))])
+
+    assert sorted(repositories_by_path(document)) == [str(example_library(history))]
+    assert document["asked"]["repos"] == [str(example_library(history))]
+    assert document["unattributed_session_count"] == 0
+
+
+def test_repo_may_be_given_twice(history: SyntheticHistory) -> None:
+    document = backfill_json(["--repo", str(example_library(history)), "--repo", str(example_app(history))])
+
+    assert sorted(repositories_by_path(document)) == [str(example_app(history)), str(example_library(history))]
+
+
+def test_repo_naming_one_worktree_lists_only_the_sessions_that_worked_there(history: SyntheticHistory) -> None:
+    document = backfill_json(["--repo", str(history.sessions["first_worktree"].cwd)])
+
+    repositories = repositories_by_path(document)
+    assert sorted(repositories) == [str(example_app(history))]
+    assert repositories[str(example_app(history))]["session_count"] == 1
+    assert repositories[str(example_app(history))]["transcript_gone_session_count"] == 0
+
+
+def test_exclude_leaves_a_repository_and_all_its_worktrees_out(history: SyntheticHistory) -> None:
+    exit_code, output, standard_error = run_goodall(["backfill", "--dry-run", "--exclude", str(example_app(history))])
+
+    assert exit_code == exit_codes.SUCCESS
+    assert str(example_app(history)) not in output + standard_error
+    assert str(example_library(history)) in output
+
+
+def test_exclude_wins_over_repo(history: SyntheticHistory) -> None:
+    document = backfill_json(["--repo", str(example_app(history)), "--exclude", str(example_app(history))])
+
+    assert document["repositories"] == []
+
+
+def test_a_repo_folder_may_be_given_relative_to_where_goodall_runs(
+    history: SyntheticHistory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(history.home / "work")
+
+    document = backfill_json(["--repo", "example-library"])
+
+    assert sorted(repositories_by_path(document)) == [str(example_library(history))]
+
+
+def test_a_folder_given_that_covers_no_session_is_named_so_an_empty_list_is_explained(
+    history: SyntheticHistory,
+) -> None:
+    # On a disk that ignores case this folder exists, yet no session's records spell it this way.
+    wrongly_cased = history.home / "work" / "Example-Library"
+
+    exit_code, output, _ = run_goodall(["backfill", "--dry-run", "--repo", str(wrongly_cased)])
+    document = backfill_json(["--repo", str(wrongly_cased)])
+
+    assert exit_code == exit_codes.SUCCESS
+    assert "No session in the range asked worked in" in output
+    assert str(wrongly_cased) in " ".join(output.split())
+    assert document["unmatched_folders"] == [str(wrongly_cased)]
+
+
+def test_a_folder_that_holds_several_repositories_stands_for_them_all(history: SyntheticHistory) -> None:
+    document = backfill_json(["--repo", str(history.home / "work")])
+
+    assert sorted(repositories_by_path(document)) == [str(example_app(history)), str(example_library(history))]
+    assert document["unattributed_session_count"] == 1
+    assert document["unmatched_folders"] == []
+
+
+def test_unattributed_sessions_are_counted_but_left_out_unless_asked_for(history: SyntheticHistory) -> None:
+    exit_code, output, _ = run_goodall(["backfill", "--dry-run"])
+
+    assert exit_code == exit_codes.SUCCESS
+    assert "--include-unattributed" in output
+    assert "Unattributed" not in output
+
+
+def test_include_unattributed_lists_them_as_one_group_without_their_folders(history: SyntheticHistory) -> None:
+    exit_code, output, _ = run_goodall(["backfill", "--dry-run", "--include-unattributed"])
+    document = backfill_json(["--include-unattributed"])
+
+    assert exit_code == exit_codes.SUCCESS
+    assert "Unattributed" in output
+    plain_folder = history.sessions["plain_folder"]
+    assert document["unattributed"] == {
+        "session_count": 1,
+        "interactive_session_count": 1,
+        "headless_session_count": 0,
+        "other_session_count": 0,
+        "first_record_at": plain_folder.first_at.isoformat(),
+        "last_record_at": plain_folder.last_at.isoformat(),
+        "active_days": ["2026-12-01"],
+        "transcript_gone_session_count": 0,
+    }
+    assert document["found"]["session_count"] == 6
+
+
+# ---------------------------------------------------------------------------
+# Records in shapes nobody expected
+# ---------------------------------------------------------------------------
+
+
+def test_a_transcript_that_cannot_be_read_is_a_warning_and_the_rest_is_listed(history: SyntheticHistory) -> None:
+    transcript = history.sessions["second_repository"].transcript
+    assert transcript is not None
+    transcript.chmod(0o000)
+    try:
+        exit_code, output, standard_error = run_goodall(["backfill", "--dry-run"])
+        document = backfill_json([])
+    finally:
+        transcript.chmod(0o600)
+
+    assert exit_code == exit_codes.SUCCESS
+    assert str(example_app(history)) in output
+    assert "WARN" in standard_error
+    assert str(transcript) in standard_error
+    assert len(document["problems"]) == 1
+
+
+def test_only_a_records_own_timestamp_counts(history: SyntheticHistory) -> None:
+    transcript = history.sessions["second_repository"].transcript
+    assert transcript is not None
+    lines = [
+        # A time inside what someone wrote, on a record with no time of its own.
+        json.dumps({"type": "summary", "message": {"timestamp": "2027-01-05T10:00:00.000Z"}}),
+        # A time with no zone, which goodall does not guess.
+        json.dumps({"type": "user", "timestamp": "2027-01-06T10:00:00"}),
+        'not json at all, though it says "timestamp"',
+    ]
+    with transcript.open("a", encoding="utf-8") as file:
+        file.write("\n".join(lines) + "\n")
+
+    document = backfill_json([])
+
+    library = repositories_by_path(document)[str(example_library(history))]
+    assert library["active_days"] == ["2026-12-02"]
+
+
+def test_a_record_stamped_at_the_edge_of_time_does_not_stop_the_listing(history: SyntheticHistory) -> None:
+    transcript = history.sessions["second_repository"].transcript
+    assert transcript is not None
+    lines = [
+        json.dumps({"type": "user", "timestamp": "0001-01-01T00:00:00+14:00"}),
+        json.dumps({"type": "user", "timestamp": "9999-12-31T23:59:59-12:00"}),
+    ]
+    with transcript.open("a", encoding="utf-8") as file:
+        file.write("\n".join(lines) + "\n")
+
+    exit_code, _, _ = run_goodall(["backfill", "--dry-run"])
+    document = backfill_json([])
+
+    assert exit_code == exit_codes.SUCCESS
+    assert repositories_by_path(document)[str(example_library(history))]["active_days"] == ["2026-12-02"]
+
+
+def test_an_entrypoint_goodall_does_not_know_is_counted_as_other(history: SyntheticHistory) -> None:
+    transcript = history.sessions["second_repository"].transcript
+    assert transcript is not None
+    text = transcript.read_text(encoding="utf-8")
+    transcript.write_text(text.replace('"entrypoint": "cli"', '"entrypoint": "made-up-application"'), encoding="utf-8")
+
+    exit_code, output, _ = run_goodall(["backfill", "--dry-run"])
+    document = backfill_json([])
+
+    library = repositories_by_path(document)[str(example_library(history))]
+    assert library["interactive_session_count"] == 0
+    assert library["other_session_count"] == 1
+    assert exit_code == exit_codes.SUCCESS
+    assert "1 (0 interactive, 0 headless, 1 other)" in output
+
+
+# ---------------------------------------------------------------------------
+# The inventory itself, for the commands that choose sessions with the same flags
+# ---------------------------------------------------------------------------
+
+
+def test_find_history_names_each_listed_sessions_transcript(history: SyntheticHistory) -> None:
+    selection = Selection(repos=(example_library(history),))
+
+    inventory = find_history(
+        selection,
+        FakeRunner(),
+        history.projects_folder,
+        backfill_inventory.desktop_sessions_folder(),
+    )
+
+    transcripts = []
+    for session in inventory.chosen_sessions(include_unattributed=False):
+        transcripts.append(session.transcript)
+    assert transcripts == [history.sessions["second_repository"].transcript]

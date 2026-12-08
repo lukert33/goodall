@@ -40,8 +40,15 @@ Design decisions a reader would otherwise have to reverse-engineer:
   posts). A form posted to it must carry its own Origin: every current
   browser sends one with a post, so a post without one is refused rather
   than trusted. It holds and needs no credentials.
-- Issue titles and pull request links come from Beads at the moment the page
-  is made, never from the log, so a retitled issue shows its title now.
+- Issue titles and pull request links come from Beads, never from the log,
+  so a retitled issue shows its title as of the last read.
+- A request never waits for Beads (goodall-g6t.2). The server starts reading
+  as it starts, keeps its last good read in memory (`factory_refresher`),
+  and answers from it, saying how old it is. A request answered from a read
+  over a few seconds old starts the next read behind it, so the page is
+  fresh on the reload after. Before the first read ends, the page is its
+  frame with the switch, and reloads itself. The switch is read live on
+  every request, because it costs nothing and a start or stop changes it.
 - "Waited to start" is an upper bound. The log does not record when a seat
   became free with work, so the page counts the time from the run's start,
   or from a session's end, to the seat's next session start. A seat with
@@ -63,6 +70,7 @@ from pathlib import Path
 import factory_backlog
 import factory_marking
 import factory_owner
+import factory_refresher
 import factory_runner
 import factory_settings_view
 import factory_snapshot
@@ -74,6 +82,12 @@ LARGEST_FORM_IN_BYTES = 1_000_000
 # A page takes the query string's values; a form takes the posted fields. Each returns the page to show.
 Page = Callable[[dict[str, str]], str]
 Form = Callable[[dict[str, str]], str]
+
+# What the page says before the first read of Beads ends. Tests look for it to know the page is filled in.
+READING_BEADS = "Reading Beads. The runs, the queues and what waits on you appear here when the read ends."
+
+# A request answered from a read older than this starts the next read behind it (goodall-g6t.2).
+SECONDS_BEFORE_THE_PAGE_READS_AGAIN = 5
 
 # The program that `start` puts in tmux. The page starts the loop exactly as the command does.
 FACTORY_COMMAND = Path(__file__).resolve().parent / "factory.py"
@@ -420,6 +434,28 @@ def waiting_in_html(waiting: list[factory_owner.WaitingItem]) -> str:
     return page
 
 
+def head_in_html(reload_itself: bool) -> str:
+    """The page's head and the start of its body. A page drawn before the first read ends reloads itself
+    with a plain request, never by posting a form again.
+    """
+    reload = '<meta http-equiv="refresh" content="2;url=/">' if reload_itself else ""
+    return (
+        '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Factory history</title>'
+        + reload
+        + "<style>body{font-family:system-ui,sans-serif;margin:2rem auto;max-width:80rem;padding:0 1rem}"
+        "table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #ccc;padding:.3rem;"
+        "text-align:left;vertical-align:top}td:first-child{white-space:nowrap}.totals{font-weight:600}"
+        ".side-by-side{display:flex;flex-wrap:wrap;gap:2rem}.wide{flex:3 1 36rem}.narrow{flex:1 1 18rem}"
+        ".counts td,.counts th{text-align:right}.counts th:first-child{text-align:left}"
+        ".counts td.total{font-weight:600}.counts details ul{text-align:left;font-weight:400;padding-left:1rem}"
+        ".narrow ul{list-style:none;padding-left:1rem}"
+        ".settings td:nth-child(2){white-space:nowrap}"
+        ".switch{border:1px solid #ccc;padding:0 1rem;margin-bottom:1rem}"
+        ".notice{padding:.5rem;border:2px solid;white-space:pre-wrap;font-family:inherit}"
+        ".notice.done{border-color:#2a7a2a}.notice.refused{border-color:#b00020}</style>" + "</head><body>"
+    )
+
+
 def page_in_html(
     entries: list[dict[str, object]],
     details: dict[str, IssueDetails],
@@ -443,19 +479,8 @@ def page_in_html(
     if ready_issues is not None:
         backlog = factory_backlog.section_in_html(ready_issues, entries, triage_labels or [])
     return (
-        '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Factory history</title>'
-        "<style>body{font-family:system-ui,sans-serif;margin:2rem auto;max-width:80rem;padding:0 1rem}"
-        "table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #ccc;padding:.3rem;"
-        "text-align:left;vertical-align:top}td:first-child{white-space:nowrap}.totals{font-weight:600}"
-        ".side-by-side{display:flex;flex-wrap:wrap;gap:2rem}.wide{flex:3 1 36rem}.narrow{flex:1 1 18rem}"
-        ".counts td,.counts th{text-align:right}.counts th:first-child{text-align:left}"
-        ".counts td.total{font-weight:600}.counts details ul{text-align:left;font-weight:400;padding-left:1rem}"
-        ".narrow ul{list-style:none;padding-left:1rem}"
-        ".settings td:nth-child(2){white-space:nowrap}"
-        ".switch{border:1px solid #ccc;padding:0 1rem;margin-bottom:1rem}"
-        ".notice{padding:.5rem;border:2px solid;white-space:pre-wrap;font-family:inherit}"
-        ".notice.done{border-color:#2a7a2a}.notice.refused{border-color:#b00020}</style></head><body>"
-        "<h1>Factory history</h1>"
+        head_in_html(reload_itself=False)
+        + "<h1>Factory history</h1>"
         + switch
         + waiting_section
         + settings_in_html()
@@ -579,28 +604,51 @@ def make_server(port: int, pages: dict[str, Page], forms: dict[str, Form]) -> Th
     return server
 
 
-def make_factory_server(port: int) -> ThreadingHTTPServer:
-    """The server `view` runs: the history page, and the page where the owner marks routing decisions."""
+@dataclass
+class PageData:
+    """What one read of Beads gives the history page. `waiting` is None when it could not be gathered."""
 
-    def history_page(query: dict[str, str]) -> str:
-        return make_current_page()
+    entries: list[dict[str, object]]
+    details: dict[str, IssueDetails]
+    ready: list[dict[str, object]]
+    triage_labels: list[factory_backlog.TriageLabel]
+    waiting: list[factory_owner.WaitingItem] | None
 
-    def switch_and_show(fields: dict[str, str]) -> str:
-        return make_current_page(start_or_stop(fields))
 
-    pages: dict[str, Page] = {"/": history_page, "/marks": factory_marking.current_page}
-    forms: dict[str, Form] = {"/": switch_and_show, "/marks": factory_marking.save_and_show}
-    return make_server(port, pages, forms)
+def read_page_data() -> PageData:
+    """Read what the page shows. Beads is read once, in one snapshot (goodall-g6t.1).
+
+    Raises a problem when Beads cannot be read. What waits on the owner also asks GitHub; when that
+    cannot be gathered the history is still worth showing, without it.
+    """
+    snapshot = factory_snapshot.take()
+    waiting: list[factory_owner.WaitingItem] | None
+    try:
+        waiting = factory_owner.gather_and_save(snapshot).items
+    except (seat.SeatProblem, factory_runner.RunnerProblem):
+        waiting = None
+    return PageData(
+        entries=snapshot.log_entries,
+        details=issue_details_for(snapshot.log_entries, snapshot.issues),
+        ready=snapshot.ready,
+        triage_labels=factory_backlog.current_triage_labels(),
+        waiting=waiting,
+    )
+
+
+def page_from_data(data: PageData, switch: str) -> str:
+    return page_in_html(data.entries, data.details, data.ready, data.triage_labels, switch, data.waiting)
 
 
 def make_current_page(notice: tuple[str, bool] | None = None) -> str:
-    """The history page as the log and the factory are now. `notice` is what a start or stop just did.
+    """The history page as the log and the factory are now, read while the caller waits.
 
-    Beads is read once, in one snapshot, for the log, the issues it names and what waits (goodall-g6t.1).
+    `notice` is what a start or stop just did. The server answers from its last read instead
+    (`page_from_latest`); this is for a caller that wants the page as it is this moment.
     """
     switch = current_switch(notice)
     try:
-        snapshot = factory_snapshot.take()
+        data = read_page_data()
     except seat.SeatProblem as problem:
         # The switch still shows, so the owner can see what a start or stop did while Beads is failing.
         return page_in_html(
@@ -609,20 +657,69 @@ def make_current_page(notice: tuple[str, bool] | None = None) -> str:
             switch=switch + f'<p class="notice refused">The log could not be read. {html.escape(str(problem))}</p>',
             waiting=None,
         )
-    waiting: list[factory_owner.WaitingItem] | None
-    try:
-        waiting = factory_owner.gather_and_save(snapshot).items
-    except (seat.SeatProblem, factory_runner.RunnerProblem):
-        # The history is still worth showing when what waits cannot be gathered.
-        waiting = None
-    return page_in_html(
-        snapshot.log_entries,
-        issue_details_for(snapshot.log_entries, snapshot.issues),
-        snapshot.ready,
-        factory_backlog.current_triage_labels(),
-        switch,
-        waiting,
+    return page_from_data(data, switch)
+
+
+def seconds_in_words(seconds: float) -> str:
+    whole_seconds = max(0, int(seconds))
+    if whole_seconds < 120:
+        return f"{whole_seconds} seconds"
+    return duration_in_words(whole_seconds)
+
+
+def page_from_latest(latest: factory_refresher.Latest[PageData], switch: str, now: float) -> str:
+    """The page from the server's last read of Beads, saying how old it is (goodall-g6t.2).
+
+    Before the first read ends, the page is its frame: the switch, which costs nothing to learn, and a
+    line saying Beads is being read, and it reloads itself. When the last read failed, the last good
+    page stays, under a line that says so.
+    """
+    if latest.value is None or latest.read_at is None:
+        status = f'<p class="reading">{READING_BEADS}</p><p><a href="/marks">Mark the router\'s decisions</a>.</p>'
+        if latest.failure:
+            status = (
+                '<p class="notice refused">The last read of Beads failed. '
+                f"{html.escape(latest.failure)} It is tried again on the next reload.</p>" + status
+            )
+        return head_in_html(reload_itself=True) + "<h1>Factory history</h1>" + switch + status + "</body></html>"
+    age = (
+        f'<p class="age">Read from Beads {seconds_in_words(now - latest.read_at)} ago. <a href="/">Look again</a>.</p>'
     )
+    if latest.failure:
+        age = (
+            '<p class="notice refused">The last read of Beads failed. '
+            f"{html.escape(latest.failure)} It is tried again on the next reload.</p>" + age
+        )
+    return page_from_data(latest.value, switch + age)
+
+
+def page_from_the_last_read(refresher: factory_refresher.Refresher[PageData], notice: tuple[str, bool] | None) -> str:
+    """Answer from the last read, and start the next one behind it when that read is old or failed."""
+    latest = refresher.latest()
+    now = time.time()
+    if latest.failure or latest.read_at is None or now - latest.read_at > SECONDS_BEFORE_THE_PAGE_READS_AGAIN:
+        refresher.read_in_background()
+    return page_from_latest(latest, current_switch(notice), now)
+
+
+def make_factory_server(port: int) -> ThreadingHTTPServer:
+    """The server `view` runs: the history page, and the page where the owner marks routing decisions.
+
+    It starts reading Beads as it starts, not on the first request, so the page is filled in by the
+    time the owner opens it (goodall-g6t.2).
+    """
+    refresher = factory_refresher.Refresher(read_page_data, (seat.SeatProblem, factory_runner.RunnerProblem))
+    refresher.read_in_background()
+
+    def history_page(query: dict[str, str]) -> str:
+        return page_from_the_last_read(refresher, None)
+
+    def switch_and_show(fields: dict[str, str]) -> str:
+        return page_from_the_last_read(refresher, start_or_stop(fields))
+
+    pages: dict[str, Page] = {"/": history_page, "/marks": factory_marking.current_page}
+    forms: dict[str, Form] = {"/": switch_and_show, "/marks": factory_marking.save_and_show}
+    return make_server(port, pages, forms)
 
 
 def serve(port: int) -> str:
