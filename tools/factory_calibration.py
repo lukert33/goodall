@@ -62,7 +62,7 @@ import seat
 
 DECISIONS_IN_A_BATCH = 20
 DECISIONS_SHOWN_FROM_A_BATCH = 5
-DECISION_KINDS = ["triage", "verdict"]
+DECISION_KINDS = ["triage", "verdict", "seat_triage"]
 AGREE = "agree"
 DISAGREE = "disagree"
 MARK_VERSION = 2
@@ -123,6 +123,12 @@ def confidence_of(entry: dict[str, object]) -> float:
 
 def summary_of(entry: dict[str, object]) -> str:
     """One line about a decision, for the owner to judge it by."""
+    if entry.get("kind") == "seat_triage":
+        return (
+            f"{entry.get('issue_id')}: the {entry.get('seat')} seat triaged it from {entry.get('label_before')} "
+            f"to {entry.get('label_after')} (confidence {float(str(entry.get('confidence') or 0)):.2f}). "
+            f"{entry.get('reasoning')}"
+        )
     if entry.get("kind") == "triage":
         if entry.get("label_applied"):
             label = f"labeled {entry.get('label')}"

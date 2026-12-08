@@ -51,6 +51,10 @@ KINDS_THAT_NAME_A_MODEL = ["triage", "verdict"]
 # 0.8, the only threshold the router had before version 3 (it never changed from the router's first commit).
 TRIAGE_ENTRY_VERSION = 3
 THRESHOLD_BEFORE_VERSION_3 = 0.8
+# Version 3 of verdict entries added `asks_for_changes` (whether a no asks the author to change something)
+# and `owner_decision` (what the owner has to decide, or ""). Before it, every no was sent back, so an older
+# no is read as asking for changes.
+VERDICT_ENTRY_VERSION = 3
 
 
 def make_sure_the_log_exists() -> None:
@@ -143,6 +147,10 @@ def upgrade_entry(entry: dict[str, object]) -> dict[str, object]:
         upgraded["labels_before"] = None
         upgraded["confidence_needed"] = THRESHOLD_BEFORE_VERSION_3
         upgraded["version"] = TRIAGE_ENTRY_VERSION
+    if upgraded.get("version") == MODEL_ENTRY_VERSION and upgraded.get("kind") == "verdict":
+        upgraded["asks_for_changes"] = upgraded.get("verdict") == "no"
+        upgraded["owner_decision"] = ""
+        upgraded["version"] = VERDICT_ENTRY_VERSION
     return upgraded
 
 

@@ -202,3 +202,17 @@ def test_view_prints_its_address_and_serves_the_log(tmp_path: Path) -> None:
         process.wait(timeout=10)
 
     assert "goodall-aaa (Fix the thing)" in body
+
+
+def test_the_page_shows_a_decision_that_waits_for_the_owner() -> None:
+    waiting = event(
+        "waits_for_owner",
+        "2026-12-07T10:40:00Z",
+        seat="capture",
+        issue_id="goodall-aaa",
+        reason="Whether the export may copy window titles.",
+    )
+
+    page = factory_history.page_in_html(a_run() + [waiting], {})
+
+    assert "waits for the owner to decide: Whether the export may copy window titles." in page
