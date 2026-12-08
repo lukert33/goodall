@@ -321,6 +321,20 @@ def has_new_commits(pull_request: PullRequest) -> bool:
     return bool(reviewed) and bool(pull_request.head) and reviewed != pull_request.head
 
 
+def close_review_request(request: dict[str, object], reason: str) -> None:
+    """Close a review request, as the seat it was asked of.
+
+    Beads closes an issue that has an assignee only for that assignee, and its actor is otherwise
+    git's user name, which is never a seat's key. Without `--actor` the close is refused after the
+    verdict is already posted and logged, and the request stays in the seat's queue (goodall-brl).
+    """
+    arguments = ["close", str(request.get("id")), "--reason", reason]
+    assignee = request.get("assignee")
+    if assignee:
+        arguments += ["--actor", str(assignee)]
+    seat.bd_or_problem(arguments)
+
+
 def start_new_round(pull_request: PullRequest, issue_id: str) -> None:
     """End the current round: log it, and close the review requests nobody answered.
 
@@ -345,14 +359,7 @@ def start_new_round(pull_request: PullRequest, issue_id: str) -> None:
     factory_log.add_entry(entry, sentence)
     for request in unanswered:
         if request.get("status") != "closed":
-            seat.bd_or_problem(
-                [
-                    "close",
-                    str(request.get("id")),
-                    "--reason",
-                    "The branch changed, so a new round of reviews replaces this.",
-                ]
-            )
+            close_review_request(request, "The branch changed, so a new round of reviews replaces this.")
 
 
 # --- What always waits for the owner ----------------------------------------------
@@ -748,9 +755,7 @@ def give_verdict(reference: str, seat_key: str, verdict_file: Path) -> str:
     if role == AUTHOR:
         lines.append(ask_for_reviews(pull_request, issue, dry_run=False))
     elif review_request is not None:
-        seat.bd_or_problem(
-            ["close", str(review_request.get("id")), "--reason", f"The verdict is on {pull_request.url}."]
-        )
+        close_review_request(review_request, f"The verdict is on {pull_request.url}.")
 
     all_verdicts = earlier + [verdict]
     roles_in = {given.role for given in all_verdicts}

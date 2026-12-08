@@ -90,6 +90,7 @@ select = ["E", "F", "I", "B", "UP", "TID251"]
 ".claude/hooks/branch_merge_status.py" = ["TID251"]
 ".claude/hooks/beads_push.py" = ["TID251"]
 ".claude/hooks/pull_request_status.py" = ["TID251"]
+".claude/hooks/gates_before_push.py" = ["TID251"]
 # The pull request check for the owner's strategy briefs: also repository
 # tooling, run by the workflow with nothing installed.
 ".github/scripts/human_maintained_commits.py" = ["TID251"]
