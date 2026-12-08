@@ -24,6 +24,9 @@ answers, the way `bd` does while another process holds its database lock (goodal
 `bd create` with an `--id` that exists fails the way the real one does, and
 so does `bd close` on an issue whose assignee is not the actor (goodall-brl).
 
+`bd where` prints the folder `beads` beside the state file, which holds a stand-in Dolt journal that is a
+link to the state file: the factory's views notice a write by the journal's size (goodall-g6t.3).
+
 Every call is also appended, as one JSON list of its arguments, to `bd-calls.jsonl` beside the state
 file, so a test can count how many times the factory asked Beads (goodall-g6t.1). `bd show` takes
 many ids, as the real one does: an id that does not exist is left out of the answer, and with
@@ -108,6 +111,13 @@ def main(arguments: list[str]) -> int:
     issues = state["issues"]
     comments = state["comments"]
     command = arguments[0]
+
+    if command == "where":
+        # The real `bd where` prints the Beads folder first. The workspace puts a stand-in database there
+        # whose journal is this state file, so its size changes when, and only when, something is written
+        # (goodall-g6t.3).
+        print(state_path.parent / "beads")
+        return 0
 
     if command == "show":
         fail_once = state_path.parent / "bd-show-fails-once"

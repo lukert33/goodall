@@ -65,6 +65,10 @@ class FactoryWorkspace:
         self.notifications_file = base_directory / "osascript-calls.jsonl"
         self.state_file = base_directory / "bd-state.json"
         self.state_file.write_text(json.dumps({"issues": {}, "comments": {}}))
+        # What `bd where` points the factory's views at: a Dolt journal whose size changes on every write.
+        journal_folder = base_directory / "beads" / "embeddeddolt" / "fake" / ".dolt" / "noms"
+        journal_folder.mkdir(parents=True)
+        (journal_folder / "journal").symlink_to(self.state_file)
         self.answers_file = base_directory / "claude-answers.json"
         self.answers_file.write_text("{}")
         self.calls_file = base_directory / "claude-calls.jsonl"
