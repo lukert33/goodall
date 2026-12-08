@@ -19,8 +19,11 @@ Rules this module keeps, and why:
   what makes a later edit to one of goodall's records visible.
 - One file per record, and a record is never edited or deleted by goodall
   once written: a file that already exists is refused, never overwritten.
-  The one exception is `replace_with_deleted_work_block`, for a work block
-  whose captured data a person deleted (ADR 0021).
+  The exceptions are `replace_with_deleted_work_block`, for a work block
+  whose captured data a person deleted (ADR 0021), and `replace_file_text`,
+  for a marked mistake, which the person may change (ADR 0037). Git history
+  is never rewritten, so every earlier version stays readable
+  (`file_versions`, `file_text_at_version`).
 - Only the file written is staged and committed. Anything else in the
   record repo, staged or not, belongs to the contributor and is left
   exactly as it was.
@@ -38,10 +41,14 @@ provisional, chosen while the project owner was away):
   `run_git`).
 """
 
+from collections.abc import Iterator
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, field
-from pathlib import Path
+from datetime import datetime, timedelta
+from pathlib import Path, PurePosixPath
 
 from goodall.capture import records
+from goodall.capture.verbatim_copies import held_lock_file
 from goodall.core.eval_config import EvalForThisAccount, read_eval_for_this_account
 from goodall.core.folders import describe_folder_problem, where_goodall_looked
 from goodall.core.local_settings import LocalSettings, read_local_settings
@@ -58,17 +65,41 @@ class RecordWriteOutcome:
     - `committed` is True when the file is in a local commit. From then on
       the record is safe, and `failures` is empty.
     - `failures` says what went wrong, if anything, each with a next step.
+    - `git_problem` is what git said when it would not stage or commit the
+      file, for a caller that words its own failure, such as a marked
+      mistake, which is taken away again rather than left to commit by hand.
     """
 
     path: Path
     written: bool
     committed: bool
     failures: list[Failure] = field(default_factory=list)
+    git_problem: str = ""
+
+
+@dataclass(frozen=True)
+class FileVersion:
+    """One commit that changed a file in the record repo: a saved version of it.
+
+    `version` is the commit's full id, `committed_at` when it was made, and
+    `description` its subject line, which says what the change was.
+    """
+
+    version: str
+    committed_at: datetime
+    description: str
 
 
 # How long a commit may take. Longer than a short command's limit, because
 # the contributor's own hooks and commit signing run inside it.
 COMMIT_TIMEOUT_SECONDS = 60.0
+
+# The lock goodall holds while it reads, changes and commits a file a person
+# may change (a marked mistake), kept in the record repo's own git folder.
+RECORD_REPO_LOCK_NAME = "goodall-record-repo.lock"
+
+# How long a command waits for another goodall command holding that lock.
+LOCK_WAIT = timedelta(seconds=10)
 
 # The git settings that say who makes a commit. Both must be set.
 IDENTITY_SETTINGS = ["user.name", "user.email"]
@@ -77,6 +108,7 @@ IDENTITY_SETTINGS = ["user.name", "user.email"]
 RECORD_TYPE_NAMES = {
     records.WorkBlockRecord: "work block record",
     records.Note: "note",
+    records.Mistake: "mistake",
     records.WorkBlockFix: "work block fix",
     records.DeletedWorkBlock: "deleted work block",
     records.Teardown: "teardown record",
@@ -193,7 +225,7 @@ def write_record(runner: Runner, record_repo: Path, record: records.Record) -> R
     # to any commit of theirs; goodall reports what they refuse.
     add_result = run_git(runner, record_repo, ["add", "--", str(relative_path)])
     if not add_result.succeeded:
-        return written_not_committed(path, record_commit_failed_failure(record_repo, path, add_result))
+        return written_not_committed(record_repo, path, add_result)
     commit_result = run_git(
         runner,
         record_repo,
@@ -201,7 +233,7 @@ def write_record(runner: Runner, record_repo: Path, record: records.Record) -> R
         timeout_seconds=COMMIT_TIMEOUT_SECONDS,
     )
     if not commit_result.succeeded:
-        return written_not_committed(path, record_commit_failed_failure(record_repo, path, commit_result))
+        return written_not_committed(record_repo, path, commit_result)
     return RecordWriteOutcome(path=path, written=True, committed=True)
 
 
@@ -250,11 +282,11 @@ def replace_with_deleted_work_block(
             continue
         remove_result = run_git(runner, record_repo, ["rm", "--quiet", "--", fix_relative_path])
         if not remove_result.succeeded:
-            return written_not_committed(path, record_commit_failed_failure(record_repo, path, remove_result))
+            return written_not_committed(record_repo, path, remove_result)
         paths_to_commit.append(fix_relative_path)
     add_result = run_git(runner, record_repo, ["add", "--", str(relative_path)])
     if not add_result.succeeded:
-        return written_not_committed(path, record_commit_failed_failure(record_repo, path, add_result))
+        return written_not_committed(record_repo, path, add_result)
     commit_result = run_git(
         runner,
         record_repo,
@@ -262,8 +294,156 @@ def replace_with_deleted_work_block(
         timeout_seconds=COMMIT_TIMEOUT_SECONDS,
     )
     if not commit_result.succeeded:
-        return written_not_committed(path, record_commit_failed_failure(record_repo, path, commit_result))
+        return written_not_committed(record_repo, path, commit_result)
     return RecordWriteOutcome(path=path, written=True, committed=True)
+
+
+def replace_file_text(
+    runner: Runner, record_repo: Path, relative_path: PurePosixPath, text: str, message: str
+) -> RecordWriteOutcome:
+    """Write `text` over the record file at `relative_path`, and commit it with `message`.
+
+    For a marked mistake, which the person may change or restore to an
+    earlier version (ADR 0037); the caller has checked the text. It goes to
+    a temporary file that is renamed over the old, so the folder never holds
+    half a record, and only this one file is staged and committed, as
+    `write_record` does.
+    """
+    path = record_repo / relative_path
+    readiness_failure = check_record_repo_ready(runner, record_repo)
+    if readiness_failure is not None:
+        return not_written(path, readiness_failure)
+    expected_folder = record_repo.resolve() / relative_path.parent
+    if path.parent.resolve() != expected_folder:
+        return not_written(path, record_path_outside_record_repo_failure(record_repo, path))
+    temporary_file = path.parent / f".{path.name}.goodall-tmp"
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temporary_file.write_text(text, encoding="utf-8")
+        temporary_file.replace(path)
+    except OSError as write_error:
+        temporary_file.unlink(missing_ok=True)
+        return not_written(path, record_not_written_failure(path, write_error))
+    return commit_one_file(runner, record_repo, relative_path, message)
+
+
+def commit_one_file(
+    runner: Runner, record_repo: Path, relative_path: PurePosixPath, message: str
+) -> RecordWriteOutcome:
+    """Stage and commit the one file at `relative_path` as it is now, leaving everything else as it was.
+
+    Used for a file already written, such as a marked mistake the person
+    edited by hand, so their edit is saved as a version of its own before
+    goodall changes the file again.
+    """
+    path = record_repo / relative_path
+    add_result = run_git(runner, record_repo, ["add", "--", str(relative_path)])
+    if not add_result.succeeded:
+        return written_not_committed(record_repo, path, add_result)
+    commit_result = run_git(
+        runner,
+        record_repo,
+        ["commit", "--quiet", "-m", message, "--", str(relative_path)],
+        timeout_seconds=COMMIT_TIMEOUT_SECONDS,
+    )
+    if not commit_result.succeeded:
+        return written_not_committed(record_repo, path, commit_result)
+    return RecordWriteOutcome(path=path, written=True, committed=True)
+
+
+class RecordRepoBusy(Exception):
+    """Raised by `held_record_repo_lock` when the lock cannot be had; its message says why."""
+
+
+@contextmanager
+def held_record_repo_lock(runner: Runner, record_repo: Path) -> Iterator[None]:
+    """Hold the record repo's lock while a file in it is read, changed and committed.
+
+    Without it, two goodall commands changing a marked mistake at once could
+    each read the same text, and one would put back, after a refused commit,
+    text the other had just committed. The lock file is in the repository's
+    git folder rather than the log directory, so a log directory on a drive
+    that is unplugged never stops a mistake being marked, and nothing in the
+    working tree changes. Raises RecordRepoBusy when git cannot say where
+    that folder is, the file cannot be opened, or another command keeps the
+    lock longer than LOCK_WAIT.
+    """
+    folder_result = run_git(runner, record_repo, ["rev-parse", "--path-format=absolute", "--git-common-dir"])
+    if not folder_result.succeeded:
+        raise RecordRepoBusy(f"git could not say where its folder is: {folder_result.problem}")
+    lock_file = Path(folder_result.standard_output.strip()) / RECORD_REPO_LOCK_NAME
+    # Only taking the lock is guarded: an error raised by the caller's own
+    # work inside the `with` passes through unchanged.
+    with ExitStack() as held:
+        try:
+            held.enter_context(held_lock_file(lock_file, "another goodall command changing the record repo", LOCK_WAIT))
+        except TimeoutError:
+            raise RecordRepoBusy(
+                "another goodall command was changing the record repo and did not finish within "
+                f"{int(LOCK_WAIT.total_seconds())} seconds"
+            ) from None
+        except OSError as open_error:
+            raise RecordRepoBusy(f"its lock file {lock_file} could not be opened: {open_error.strerror}") from None
+        yield
+
+
+def unstage_file(runner: Runner, record_repo: Path, relative_path: PurePosixPath) -> bool:
+    """Put the index entry for `relative_path` back as the last commit has it; True if git did.
+
+    After git refuses a commit, the file goodall staged would otherwise stay
+    staged, and the next command would take it for an edit by hand. A file
+    the last commit does not hold is taken out of the index altogether.
+    """
+    return run_git(runner, record_repo, ["reset", "--quiet", "--", str(relative_path)]).succeeded
+
+
+def has_uncommitted_change(runner: Runner, record_repo: Path, relative_path: PurePosixPath) -> bool:
+    """True when the file at `relative_path` differs from its last commit, or was never committed.
+
+    Also True when git cannot be asked, so goodall never says a file is
+    committed when it does not know.
+    """
+    status_result = run_git(runner, record_repo, ["status", "--porcelain", "--", str(relative_path)])
+    if not status_result.succeeded:
+        return True
+    return status_result.standard_output.strip() != ""
+
+
+# Fields of one line of `git log` for `file_versions`, kept apart by a
+# character no commit subject holds.
+LOG_FIELD_SEPARATOR = "\x1f"
+
+
+def file_versions(runner: Runner, record_repo: Path, relative_path: PurePosixPath) -> list[FileVersion]:
+    """Every commit that changed the file at `relative_path`, newest first: its saved versions.
+
+    Empty when git has no commit of it, or cannot be asked. Renames are not
+    followed: a record's file keeps its name for good.
+    """
+    log_result = run_git(
+        runner,
+        record_repo,
+        ["log", f"--format=%H{LOG_FIELD_SEPARATOR}%cI{LOG_FIELD_SEPARATOR}%s", "--", str(relative_path)],
+    )
+    if not log_result.succeeded:
+        return []
+    versions: list[FileVersion] = []
+    for line in log_result.standard_output.splitlines():
+        parts = line.split(LOG_FIELD_SEPARATOR)
+        if len(parts) != 3:
+            continue
+        versions.append(
+            FileVersion(version=parts[0], committed_at=datetime.fromisoformat(parts[1]), description=parts[2])
+        )
+    return versions
+
+
+def file_text_at_version(runner: Runner, record_repo: Path, version: str, relative_path: PurePosixPath) -> str | None:
+    """The text of the file at `relative_path` as commit `version` saved it, or None when it cannot be read."""
+    show_result = run_git(runner, record_repo, ["show", f"{version}:{relative_path}"])
+    if not show_result.succeeded:
+        return None
+    return show_result.standard_output
 
 
 def replacement_commit_message(deleted: records.DeletedWorkBlock) -> str:
@@ -343,9 +523,15 @@ def not_written(path: Path, failure: Failure) -> RecordWriteOutcome:
     return RecordWriteOutcome(path=path, written=False, committed=False, failures=[failure])
 
 
-def written_not_committed(path: Path, failure: Failure) -> RecordWriteOutcome:
-    """The outcome for a record whose file was written but could not be committed."""
-    return RecordWriteOutcome(path=path, written=True, committed=False, failures=[failure])
+def written_not_committed(record_repo: Path, path: Path, result: CommandResult) -> RecordWriteOutcome:
+    """The outcome for a record whose file was written but that git would not stage or commit, as `result` says."""
+    return RecordWriteOutcome(
+        path=path,
+        written=True,
+        committed=False,
+        failures=[record_commit_failed_failure(record_repo, path, result)],
+        git_problem=result.problem or "",
+    )
 
 
 def record_commit_failed_failure(record_repo: Path, path: Path, result: CommandResult) -> Failure:
@@ -415,7 +601,12 @@ def record_already_exists_failure(path: Path) -> Failure:
 
 
 def commit_message(record: records.Record) -> str:
-    """The message of the commit that adds `record`, naming its kind and id for someone browsing history."""
+    """The message of the commit that adds `record`, naming its kind and id for someone browsing history.
+
+    A mistake is marked rather than added, as the person would say it.
+    """
+    if isinstance(record, records.Mistake):
+        return f"Mark mistake {record.id}\n\nWritten by goodall for contributor {record.contributor_id}."
     record_type_name = RECORD_TYPE_NAMES[type(record)]
     return f"Add {record_type_name} {record.id}\n\nWritten by goodall for contributor {record.contributor_id}."
 

@@ -234,3 +234,57 @@ def test_a_transcript_that_cannot_be_read_is_a_problem_naming_the_file_and_the_o
         "Permission denied."
     ]
     assert gathered.entries != []
+
+
+def test_a_prompt_copied_into_a_forked_session_is_one_human_entry_in_the_timeline(log_directory: Path) -> None:
+    parent_session = "1a2b3c4d-0000-4000-8000-000000000001"
+
+    def prompt(entry_id: str, session_id: str, minute: int) -> dict[str, object]:
+        return {
+            "type": "user",
+            "uuid": entry_id,
+            "sessionId": session_id,
+            "timestamp": f"2026-03-11T09:{minute:02d}:00.000Z",
+            "origin": {"kind": "human"},
+            "message": {"role": "user", "content": f"Example prompt {entry_id}."},
+        }
+
+    folder = log_directory / "transcripts" / PROJECT_FOLDER_NAME
+    (folder / f"{parent_session}.jsonl").write_text(json.dumps(prompt("u-1", parent_session, 1)) + "\n")
+    # The fork's file begins with the parent's prompt, copied, then its own.
+    fork_lines = [prompt("u-1", parent_session, 1), prompt("u-2", CLAUDE_SESSION, 2)]
+    (folder / f"{CLAUDE_SESSION}.jsonl").write_text("".join(json.dumps(line) + "\n" for line in fork_lines))
+
+    gathered = timeline_claude.entries_from_transcripts(log_directory)
+
+    human_prompts = []
+    for entry in gathered.entries:
+        if entry.actor == "human":
+            human_prompts.append(entry.kind)
+    assert human_prompts == ["typed_prompt", "typed_prompt"]
+    assert gathered.problems == []
+
+
+def test_a_relayed_prompt_and_a_prompt_an_app_composed_are_the_persons_under_kinds_of_their_own(
+    log_directory: Path,
+) -> None:
+    copy_fixture(log_directory, "relayed_and_side_sessions.jsonl")
+
+    gathered = timeline_claude.entries_from_transcripts(log_directory)
+
+    human_kinds = []
+    for entry in sorted(gathered.entries, key=lambda entry: entry.position or 0):
+        if entry.actor == "human":
+            human_kinds.append(entry.kind)
+    assert human_kinds == [
+        "typed_prompt",
+        "relayed_prompt",
+        "relayed_prompt",
+        "wrapped_prompt",
+        "wrapped_prompt",
+        "wrapped_prompt",
+        "typed_prompt",
+    ]
+    for entry in gathered.entries:
+        if entry.kind in ("relayed_prompt", "wrapped_prompt"):
+            assert entry.category == "directed_the_agent"

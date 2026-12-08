@@ -26,6 +26,10 @@ Design decisions a reader would otherwise reverse-engineer:
   RULES_VERSION (ADR 0004).
 - Field values borrow Inspect's vocabulary (InterruptEvent, ApprovalEvent) so
   the same rules could later be offered to Inspect's transcript importer.
+- An entry is counted once, in the transcript of the Claude session that
+  wrote it. A forked or side session's file begins with copies of its
+  parent's entries, which still name the parent's session, so those copies
+  give no action (`is_copied_from_another_session`).
 - Anything the parser does not recognize is reported in `unfamiliar_entries`,
   never dropped silently: Claude Code's transcript format is internal and
   changes between versions, and a silent gap would undercount the person.
@@ -38,7 +42,7 @@ from typing import Any, Literal
 
 # Raise this whenever a detection rule changes, so derived records say which
 # rules produced them (ADR 0004).
-RULES_VERSION = "4"
+RULES_VERSION = "5"
 
 
 @dataclass(frozen=True)
@@ -114,6 +118,17 @@ class ClaudeCodeMarkers:
     known_content_block_types: tuple[str, ...]
     # Values of a "user" entry's `origin.kind`; only "human" is the person.
     known_origin_kinds: tuple[str, ...]
+    # Tags an app wraps around a prompt it composed or passed on for the
+    # person: a wake-up they set, the artifact they were looking at, text they
+    # pasted, a request to open a pull request. Matched as `<name` followed by
+    # a space or `>`, since some carry attributes.
+    prompt_wrapper_names: tuple[str, ...]
+    # The `turnOrigin` of a "user" entry Claude Code wrote for a side session
+    # (an agent's instructions to start one, or the harness reporting on one).
+    side_session_turn_origin: str
+    # The field, set to true, on a prompt from the person whose text was not
+    # typed into this prompt box but relayed from elsewhere.
+    relayed_text_field: str
 
 
 def claude_code_markers() -> ClaudeCodeMarkers:
@@ -153,6 +168,9 @@ def claude_code_markers() -> ClaudeCodeMarkers:
             "atis-latch",
             "artifact-autoreact-ledger",
             "artifact-comment-monitor",
+            "data-flow-records",
+            "derived-from",
+            "data-flow-incomplete",
         ),
         shell_command_opening_tag="<bash-input>",
         shell_command_closing_tag="</bash-input>",
@@ -187,7 +205,11 @@ def claude_code_markers() -> ClaudeCodeMarkers:
             "<bash-input>",
             "<bash-stdout>",
             "<bash-stderr>",
+            "<side-sessions-event>",
         ),
+        prompt_wrapper_names=("wake", "artifact-view-context", "pasted_content", "create-pr-command"),
+        side_session_turn_origin="host_synthetic",
+        relayed_text_field="textNotTyped",
     )
 
 
@@ -229,6 +251,53 @@ class TypedPrompt:
     source: str = field(default=SOURCE, init=False)
     kind: str = field(default="typed_prompt", init=False)
     rule: str = field(default="is_typed_prompt", init=False)
+    duration_seconds: float | None = field(default=None, init=False)
+
+
+@dataclass(frozen=True, kw_only=True)
+class RelayedPrompt:
+    """A prompt from the person whose text was not typed here, but relayed from elsewhere.
+
+    Claude Code marks it `textNotTyped`: the origin is still the person, but
+    the words reached the agent by another way, such as another app or a
+    wake-up the person set. `wrapper` names the tag the text opens with,
+    when it is one of the known prompt wrappers, and is None otherwise.
+    """
+
+    line_number: int
+    entry_id: str | None
+    session_id: str | None
+    timestamp: str | None
+    text: str
+    image_count: int
+    wrapper: str | None
+    transcript_path: Path | None = field(default=None, compare=False)
+    source: str = field(default=SOURCE, init=False)
+    kind: str = field(default="relayed_prompt", init=False)
+    rule: str = field(default="is_relayed_prompt", init=False)
+    duration_seconds: float | None = field(default=None, init=False)
+
+
+@dataclass(frozen=True, kw_only=True)
+class WrappedPrompt:
+    """A prompt from the person that an app composed: it opens with one of the known prompt wrappers.
+
+    The app wrote the wrapper and what is inside it (the artifact the person
+    was looking at, the text they pasted); the person chose to send it.
+    `wrapper` names the tag.
+    """
+
+    line_number: int
+    entry_id: str | None
+    session_id: str | None
+    timestamp: str | None
+    text: str
+    image_count: int
+    wrapper: str
+    transcript_path: Path | None = field(default=None, compare=False)
+    source: str = field(default=SOURCE, init=False)
+    kind: str = field(default="wrapped_prompt", init=False)
+    rule: str = field(default="is_wrapped_prompt", init=False)
     duration_seconds: float | None = field(default=None, init=False)
 
 
@@ -539,6 +608,8 @@ class PermissionModeChange:
 
 TranscriptAction = (
     TypedPrompt
+    | RelayedPrompt
+    | WrappedPrompt
     | PermissionModeChange
     | SdkPrompt
     | QueuedPrompt
@@ -608,6 +679,7 @@ def parse_human_actions(transcript_path: Path) -> ParseResult:
     markers = claude_code_markers()
     result = ParseResult(actions=[], unfamiliar_entries=[])
     memory = TranscriptMemory()
+    own_session_id = own_session_of(transcript_path)
     with transcript_path.open(encoding="utf-8", errors="replace") as transcript_file:
         for line_number, line in enumerate(transcript_file, start=1):
             if line.strip() == "":
@@ -630,11 +702,15 @@ def parse_human_actions(transcript_path: Path) -> ParseResult:
                 result.unfamiliar_entries.append(UnfamiliarEntry(line_number, entry_id, reason))
                 continue
             place = place_of_entry(entry, line_number, transcript_path)
+            # Tool calls and queued prompts are remembered from a copy too,
+            # since this session's own entries may answer them.
             if entry_type == "assistant":
                 remember_tool_calls(entry, memory)
                 continue
             if entry_type == "queue-operation":
                 remember_queued_prompt(entry, memory)
+                continue
+            if is_copied_from_another_session(entry, own_session_id):
                 continue
             if entry_type == "system":
                 blocked_prompt = blocked_prompt_from_hook_warning(entry, place, markers, memory)
@@ -666,6 +742,50 @@ def parse_human_actions(transcript_path: Path) -> ParseResult:
                     memory.shell_command_positions[action.entry_id] = len(result.actions)
                 result.actions.append(action)
     return result
+
+
+def own_session_of(transcript_path: Path) -> str | None:
+    """The Claude session a transcript belongs to, or None when the file does not say.
+
+    Claude Code names a transcript `<session id>.jsonl`, and keeps a
+    subagent's in `<session id>/subagents/`, whose entries name that session.
+    The trap: a file named otherwise (renamed, or made by hand) gives no way
+    to tell a copy from the original, so when no entry in it names the
+    session its name gives, None is returned and every entry is counted.
+    """
+    parts = transcript_path.parts
+    if "subagents" in parts[:-1]:
+        last_subagents = len(parts) - 1 - parts[::-1].index("subagents")
+        candidate = parts[last_subagents - 1] if last_subagents > 0 else ""
+    else:
+        candidate = transcript_path.stem
+    if candidate == "":
+        return None
+    with transcript_path.open(encoding="utf-8", errors="replace") as transcript_file:
+        for line in transcript_file:
+            # A cheap test first, so only lines that may name it are parsed.
+            if candidate not in line:
+                continue
+            try:
+                entry = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(entry, dict) and entry.get("sessionId") == candidate:
+                return candidate
+    return None
+
+
+def is_copied_from_another_session(entry: dict[str, Any], own_session_id: str | None) -> bool:
+    """Rule: an entry naming a session other than its transcript's own is a copy, counted where it was written.
+
+    A forked or side session's transcript begins with copies of its parent's
+    entries, uuid and all, each still naming the parent's session. Counting
+    them again would count the parent's prompts twice.
+    """
+    if own_session_id is None:
+        return False
+    session_id = entry.get("sessionId")
+    return isinstance(session_id, str) and session_id != own_session_id
 
 
 @dataclass
@@ -922,6 +1042,33 @@ def actions_from_user_entry(
     slash_command = slash_command_from_command_tags(entry, place, typed_text, markers)
     if slash_command is not None:
         return [slash_command]
+
+    if is_relayed_prompt(entry, typed_text, content.image_count, markers):
+        relayed = RelayedPrompt(
+            line_number=place.line_number,
+            entry_id=place.entry_id,
+            session_id=place.session_id,
+            timestamp=place.timestamp,
+            transcript_path=place.transcript_path,
+            text=typed_text,
+            image_count=content.image_count,
+            wrapper=prompt_wrapper_of(typed_text, markers),
+        )
+        return [relayed]
+
+    wrapper = prompt_wrapper_of(typed_text, markers)
+    if wrapper is not None and is_wrapped_prompt(entry, typed_text, content.image_count, markers):
+        wrapped = WrappedPrompt(
+            line_number=place.line_number,
+            entry_id=place.entry_id,
+            session_id=place.session_id,
+            timestamp=place.timestamp,
+            transcript_path=place.transcript_path,
+            text=typed_text,
+            image_count=content.image_count,
+            wrapper=wrapper,
+        )
+        return [wrapped]
 
     if is_typed_prompt(entry, typed_text, content.image_count, markers):
         prompt = TypedPrompt(
@@ -1470,3 +1617,41 @@ def is_typed_prompt(entry: dict[str, Any], typed_text: str, image_count: int, ma
     if not is_from_the_person(entry):
         return False
     return has_prompt_text(typed_text, image_count, markers)
+
+
+def is_relayed_prompt(entry: dict[str, Any], typed_text: str, image_count: int, markers: ClaudeCodeMarkers) -> bool:
+    """Rule: a prompt from the person that Claude Code marks `textNotTyped` was relayed, not typed here.
+
+    It is judged as a typed prompt is (from the person, holding prompt text),
+    and its origin must say "human" outright: the mark alone, on an entry
+    with no origin, says nothing about who sent it.
+    """
+    origin = entry.get("origin")
+    if not isinstance(origin, dict) or origin.get("kind") != "human":
+        return False
+    if entry.get(markers.relayed_text_field) is not True:
+        return False
+    return is_typed_prompt(entry, typed_text, image_count, markers)
+
+
+def is_wrapped_prompt(entry: dict[str, Any], typed_text: str, image_count: int, markers: ClaudeCodeMarkers) -> bool:
+    """Rule: a prompt from the person that opens with a known prompt wrapper is one an app composed.
+
+    It is judged as a typed prompt is; only the wrapper sets it apart.
+    """
+    if prompt_wrapper_of(typed_text, markers) is None:
+        return False
+    return is_typed_prompt(entry, typed_text, image_count, markers)
+
+
+def prompt_wrapper_of(typed_text: str, markers: ClaudeCodeMarkers) -> str | None:
+    """Rule: name the known prompt wrapper the text opens with, or None.
+
+    The tag must open the text and its name must end there (`<wake ` or
+    `<wake>`), so a tag that only begins the same way is not taken for it.
+    """
+    for name in markers.prompt_wrapper_names:
+        opening = "<" + name
+        if typed_text.startswith(opening) and typed_text[len(opening) : len(opening) + 1] in (" ", ">"):
+            return name
+    return None

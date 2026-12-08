@@ -125,6 +125,7 @@ from pathlib import Path
 
 import factory_log
 import factory_settings
+import factory_snapshot
 import seat
 
 # --- The stops, and the settings the owner may want to change --------------------
@@ -414,8 +415,8 @@ def is_in_the_queue_of(issue: dict[str, object], seat_key: str) -> bool:
     """Whether a ready issue is in a seat's queue: the one definition of a queue (ADR 0035).
 
     It is assigned to the seat, labeled ready-for-agent or needs-agent-triage (ADR 0037), not an epic and
-    not parked. `queue_of` asks Beads for the ready issues and keeps these; the history page counts the
-    ready issues with it (`tools/factory_backlog.py`), so the two cannot disagree.
+    not parked. `queue_from` keeps these when it cuts a queue from the ready issues, and the history page
+    counts the ready issues with it (`tools/factory_backlog.py`), so the two cannot disagree.
     """
     if issue.get("assignee") != seat_key:
         return False
@@ -434,11 +435,24 @@ def queue_of(seat_key: str) -> list[dict[str, object]]:
     Its ready issues labeled ready-for-agent (ADR 0035), then its ready issues labeled
     needs-agent-triage, which come below building and reviews whatever their priority (ADR 0037).
     """
-    queue: list[dict[str, object]] = []
+    ready: list[dict[str, object]] = []
     for label in [READY_FOR_AGENT, NEEDS_AGENT_TRIAGE]:
         output = seat.bd_or_problem(["ready", "--assignee", seat_key, "--label", label, "--json", "--limit", "0"])
-        for issue in json.loads(output):
-            if not is_in_the_queue_of(issue, seat_key):
+        ready += json.loads(output)
+    return queue_from(ready, seat_key)
+
+
+def queue_from(ready: list[dict[str, object]], seat_key: str) -> list[dict[str, object]]:
+    """A seat's queue, cut from a list of ready issues, as `queue_of` asks Beads for it.
+
+    It is the one place the cut is made, so the views' queues (one `bd ready` for every seat) and the
+    runner's own (one `bd ready` for each) cannot disagree. `ready` is in Beads' order, and a filter keeps it.
+    Which issues belong is `is_in_the_queue_of`; the order is ready-for-agent first, then needs-agent-triage.
+    """
+    queue: list[dict[str, object]] = []
+    for label in [READY_FOR_AGENT, NEEDS_AGENT_TRIAGE]:
+        for issue in ready:
+            if label not in labels_of(issue) or not is_in_the_queue_of(issue, seat_key):
                 continue
             if any(issue.get("id") == queued.get("id") for queued in queue):
                 continue
@@ -467,14 +481,15 @@ def add_comment(issue_id: str, text: str) -> None:
         Path(comment_file.name).unlink(missing_ok=True)
 
 
-def waits_for_the_owner_to_look(seat_key: str, metadata: dict[str, str]) -> bool:
+def waits_for_the_owner_to_look(seat_key: str, metadata: dict[str, str], comments: list[str] | None = None) -> bool:
     """Whether the seat's last agent session left no handoff note and the owner has not looked since.
 
     A seat waiting to be started again in place of a session that left no note does not wait for the owner.
     """
     if metadata.get("factory_restart_after"):
         return False
-    comments = seat.read_comments(seat_key)
+    if comments is None:
+        comments = seat.read_comments(seat_key)
     _note, ended_without_a_note = seat.latest_handoff_note(comments)
     if not ended_without_a_note:
         return False
@@ -1177,9 +1192,12 @@ def steps_for(
             "seat's latest handoff note before you start, and look for the earlier attempt's branch on origin."
         )
     and_then = f"When it is done, ask what is next: `{next_command(seat_key, session)}`."
+    # While the owner has paused the peer reviews, a seat gives no verdict and asks for no review, so
+    # each list of steps is one step shorter.
+    last_step = 4 if factory_settings.PEER_REVIEWS_PAUSED else 5
     cannot_finish = (
         f"If you cannot finish, say why in a comment on the issue (`bd comments add {issue_id} -f <file>`), "
-        "push what you have, and go on to step 5. A decision that is the owner's is not yours to make: "
+        f"push what you have, and go on to step {last_step}. A decision that is the owner's is not yours to make: "
         "write it on the issue as a numbered question with the answer you recommend."
     )
 
@@ -1199,13 +1217,19 @@ def steps_for(
         parts.append(cannot_finish)
         return "\n\n".join(parts) + "\n"
 
-    parts.append(
+    steps = (
         f"1. Read it in full with `bd show {issue_id}` and `bd comments {issue_id}`.\n"
         "2. Do the work as AGENTS.md says: test first, the four quality gates, small commits that end with "
         "your seat's trailer.\n"
         "3. Push the branch and open the pull request, as a draft if a gate fails. Link it: "
         f"`bd update {issue_id} --external-ref <the pull request's address>`.\n"
-        "4. Give your own verdict on the pull request, as its author's seat: does it move the project "
+    )
+    if factory_settings.PEER_REVIEWS_PAUSED:
+        parts.append(steps + f"4. {and_then}")
+        parts.append(cannot_finish)
+        return "\n\n".join(parts) + "\n"
+    parts.append(
+        steps + "4. Give your own verdict on the pull request, as its author's seat: does it move the project "
         "forward, and what assumptions does it rest on, each with your confidence? "
         f"`{COMMAND} verdict --help` gives the shape of the file to write. Then run "
         f"`{COMMAND} verdict <the pull request's number> --seat {seat_key} --file <file>`. That "
@@ -1226,7 +1250,7 @@ def send_back_steps(seat_key: str, issue: dict[str, object], branch_to_change: s
         if text.startswith(SEND_BACK_COMMENT_START):
             feedback = "The feedback, which the factory quoted on the issue:\n\n" + text
             break
-    return (
+    steps = (
         f"This issue was sent back: its pull request {pull_request_url} got feedback after it was opened. "
         f"{feedback}\n\n"
         f"1. Read `bd show {issue_id}` and `bd comments {issue_id}`, and read each linked comment on the "
@@ -1239,7 +1263,11 @@ def send_back_steps(seat_key: str, issue: dict[str, object], branch_to_change: s
         "every comment has the owner's login, and the factory tells the owner's comments from a seat's "
         "replies by that line. A reply without it is taken for the owner's feedback and sends the work back "
         "again.\n"
-        f"4. Ask the seats for a fresh review: `{COMMAND} review {number}`. Then give your own verdict on "
+    )
+    if factory_settings.PEER_REVIEWS_PAUSED:
+        return steps + f"4. {and_then}"
+    return (
+        steps + f"4. Ask the seats for a fresh review: `{COMMAND} review {number}`. Then give your own verdict on "
         f"the changed pull request: `{COMMAND} verdict {number} --seat {seat_key} --file <file>`.\n"
         f"5. {and_then}"
     )
@@ -1519,11 +1547,19 @@ def looked(seat_key: str) -> str:
 # --- Status --------------------------------------------------------------------
 
 
-def status() -> dict[str, object]:
-    """What the factory is doing, in the shape `status --json` prints."""
+def status(snapshot: factory_snapshot.Snapshot | None = None) -> dict[str, object]:
+    """What the factory is doing, in the shape `status --json` prints.
+
+    It reads Beads once, in a snapshot, whatever the number of seats and issues (goodall-g6t.1). A view that
+    has a snapshot already passes it in, so the screen draws from one moment.
+    """
+    if snapshot is None:
+        snapshot = factory_snapshot.take()
     seats: list[dict[str, object]] = []
     for seat_key in seat.SEAT_KEYS:
-        metadata = seat_metadata(seat_key)
+        metadata = metadata_of(snapshot.seat_issue(seat_key) or {})
+        queue_of_seat = queue_from(snapshot.ready, seat_key)
+        seat_record = seat.seat_from_issue(seat_key, snapshot.seat_issue(seat_key))
         in_flight = in_flight_for(metadata)
         name = tmux_session_name(seat_key)
 
@@ -1538,7 +1574,7 @@ def status() -> dict[str, object]:
             started_at = in_flight.started_at
             model = model_of_session(metadata, in_flight.session)
             for issue_id in in_flight.taken:
-                taken_issue = show_issue(issue_id)
+                taken_issue = snapshot.issue(issue_id) or {}
                 issues.append({"issue_id": issue_id, "issue_title": str(taken_issue.get("title") or "")})
                 # The attempts on the issue taken last: the one the session is most likely still on.
                 attempts = attempts_so_far(taken_issue)
@@ -1548,16 +1584,15 @@ def status() -> dict[str, object]:
                 tmux_session = name
             else:
                 state = TO_SETTLE
-        elif seat.read_seat(seat_key).is_held:
+        elif seat_record.is_held:
             state = HELD
-        elif waits_for_the_owner_to_look(seat_key, metadata):
+        elif waits_for_the_owner_to_look(seat_key, metadata, snapshot.comments_on_seat(seat_key)):
             state = SKIPPED
-        elif nothing_changed_since_its_session_took_nothing(metadata, queue_of(seat_key)):
+        elif nothing_changed_since_its_session_took_nothing(metadata, queue_of_seat):
             state = WAITING
 
-        record = seat.read_seat(seat_key)
         queue: list[dict[str, str]] = []
-        for queued_issue in queue_of(seat_key):
+        for queued_issue in queue_of_seat:
             queue.append({"issue_id": str(queued_issue.get("id")), "issue_title": str(queued_issue.get("title") or "")})
 
         seats.append(
@@ -1573,9 +1608,9 @@ def status() -> dict[str, object]:
                 "tmux_session": tmux_session,
                 "queue_length": len(queue),
                 "queue": queue,
-                "held_since": record.held_since,
-                "held_worktree": record.held_worktree,
-                "held_session": record.held_session,
+                "held_since": seat_record.held_since,
+                "held_worktree": seat_record.held_worktree,
+                "held_session": seat_record.held_session,
                 "started_by_factory": in_flight is not None,
                 "started_at": started_at,
                 "attempts": attempts,

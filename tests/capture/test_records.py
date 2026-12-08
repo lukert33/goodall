@@ -919,6 +919,7 @@ def test_the_schema_document_has_one_example_of_each_record_type() -> None:
         "deleted_work_block",
         "intervention",
         "journal_entry",
+        "mistake",
         "note",
         "teardown",
         "work_block",
@@ -1275,3 +1276,86 @@ def test_an_antigravity_conversation_id_that_is_not_a_uuid_makes_the_record_inva
     problems = records.validate_record(record)
 
     assert [problem.field for problem in problems] == ["antigravity_conversation_ids"]
+
+
+# ---------------------------------------------------------------------------
+# Marked mistakes (ADR 0037)
+# ---------------------------------------------------------------------------
+
+
+def good_mistake(**changes: object) -> records.Mistake:
+    """A valid marked mistake, marked at MORNING, with any fields replaced by `changes`."""
+    mistake = records.build_mistake(
+        contributor_id=ADA,
+        marked_at=MORNING,
+        text="The agent pushed straight to main.",
+        work_block_id=WORK_BLOCK_ID,
+        suffix="2d3e4f5a",
+    )
+    return dataclasses.replace(mistake, **changes)  # type: ignore[arg-type]
+
+
+def test_a_new_mistake_starts_with_every_judgment_unknown_and_no_origin() -> None:
+    mistake = good_mistake()
+
+    assert mistake.id == "20261116T093000Z-ada-lovelace-2d3e4f5a"
+    assert (mistake.impact, mistake.made_by, mistake.caught) == ("unknown", "unknown", "unknown")
+    assert mistake.mistake_origin == ()
+    assert mistake.postmortem_summary is None
+    assert str(records.relative_path_for(mistake)) == "mistakes/20261116T093000Z-ada-lovelace-2d3e4f5a.md"
+
+
+def test_a_traced_mistake_with_a_postmortem_survives_render_and_parse() -> None:
+    mistake = good_mistake(
+        impact="harm_beyond_the_project",
+        made_by="hybrid",
+        caught="downstream",
+        mistake_origin=(
+            records.MistakeOrigin("log_directory", "transcripts/a/b.jsonl", 41, 0, "tool_call"),
+            records.MistakeOrigin("log_directory", "activitywatch/aw-watcher-window.json"),
+        ),
+        postmortem_summary="Why? An old instruction.\n\nWhy? Nothing carried it over.",
+    )
+
+    parsed = records.parse_mistake(records.render_record(mistake))
+
+    assert parsed.problems == []
+    assert parsed.record == mistake
+
+
+def test_mistake_values_outside_their_lists_are_refused() -> None:
+    mistake = good_mistake(impact="severe", made_by="robot", caught="later")
+
+    fields = [problem.field for problem in records.validate_record(mistake, contributor_ids=ROSTER)]
+
+    assert fields == ["impact", "made_by", "caught"]
+
+
+def test_mistake_prose_may_hold_an_email_address_but_never_a_secret() -> None:
+    with_email = good_mistake(text="I forwarded it to grace@example.org by mistake.")
+    with_secret = good_mistake(postmortem_summary="The key sk-" + "b" * 30 + " was in the prompt.")
+
+    assert records.validate_record(with_email, contributor_ids=ROSTER) == []
+    problems = records.validate_record(with_secret, contributor_ids=ROSTER)
+    assert [problem.field for problem in problems] == ["postmortem_summary"]
+    assert "sk-" not in problems[0].message
+
+
+def test_mistake_file_with_a_misspelled_origin_key_reports_it() -> None:
+    text = records.render_record(
+        good_mistake(mistake_origin=(records.MistakeOrigin("log_directory", "transcripts/a/b.jsonl", 3),))
+    ).replace("position = 3", "postion = 3")
+
+    parsed = records.parse_mistake(text)
+
+    assert [problem.field for problem in parsed.problems] == ["mistake_origin[0].postion"]
+
+
+def test_the_documented_mistake_example_parses_validates_and_is_what_goodall_would_write() -> None:
+    example = examples_in_schema_document()["mistake"]
+    parsed = records.parse_mistake(example)
+
+    assert parsed.problems == []
+    assert parsed.record is not None
+    assert records.validate_record(parsed.record, contributor_ids=ROSTER) == []
+    assert records.render_record(parsed.record) == example

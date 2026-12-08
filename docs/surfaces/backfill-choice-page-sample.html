@@ -1,0 +1,139 @@
+<!doctype html>
+<!--
+The stub page for choosing which projects a backfill leaves out
+(goodall-1wj.7). goodall.surfaces.backfill_choice_page fills in its marked
+places: the look goodall's pages share (page_style.css and
+page_masthead.html, through goodall.surfaces.pages) and one row for each
+group the backfill found.
+
+It is a stub for the 14 December backfill demo: the tick boxes are wired to
+nothing, and the page says so first. It has no script, no form and no
+button, and its Content-Security-Policy lets it load nothing.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'">
+<title>goodall: leave out projects from a backfill</title>
+<style>
+/*
+The look goodall's own pages share (ADR 0030): the setup page and the note
+form. goodall.surfaces.pages writes this into each page's <style> element in place of
+its GOODALL_PAGE_STYLE mark, so a page carries it whole and loads nothing.
+What only one page uses stays in that page's own template.
+*/
+  :root {
+    /* Khaki paper, forest ink, red-earth for trouble. */
+    --paper: #efe8d6; --paper-deep: #e4dac2; --card: #fbf8ef; --ink: #2a251c; --muted: #6b6455;
+    --line: #cfc5aa; --forest: #2f4a39; --forest-ink: #f6f2e4; --canopy: #dde6d2;
+    --earth: #9a4a22; --earth-soft: #f3dfd0; --ochre: #8a6412; --ochre-soft: #f4e8c4;
+    --code-bg: #e9e1cb; --radius: 10px;
+    --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      /* The same forest at night. */
+      --paper: #171b16; --paper-deep: #111410; --card: #20261f; --ink: #ece6d3; --muted: #a8a28e;
+      --line: #3a4236; --forest: #9ccaa9; --forest-ink: #13201a; --canopy: #263326;
+      --earth: #e8a27e; --earth-soft: #3b261c; --ochre: #e2c877; --ochre-soft: #36301a;
+      --code-bg: #2a3027;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.55 var(--sans); padding-bottom: 64px; }
+  h1, h2, h3, .title { font-family: var(--serif); }
+  h1 { font-size: 1.9rem; line-height: 1.2; margin: 0 0 .35rem; font-weight: 600; }
+  h3 { font-size: 1.05rem; margin: 0 0 .5rem; }
+  p { margin: 0 0 .75rem; }
+  .muted { color: var(--muted); }
+  .small { font-size: .875rem; }
+  code, pre, .mono { font-family: var(--mono); font-size: .85rem; }
+  code { background: var(--code-bg); padding: .1em .35em; border-radius: 4px; }
+
+  /* Masthead: a strip of far hills, and the binoculars. */
+  .masthead { background: var(--paper-deep); border-bottom: 1px solid var(--line); position: relative; overflow: hidden; }
+  .masthead svg.hills { position: absolute; left: 0; right: 0; bottom: 0; width: 100%; height: 100%; opacity: .55; }
+  .masthead .inner { position: relative; max-width: 780px; margin: 0 auto; padding: 22px 20px 20px; display: flex; gap: 14px; align-items: center; }
+  .masthead .mark { color: var(--forest); flex: none; }
+  .masthead .wordmark { font-family: var(--serif); font-size: 1.35rem; font-weight: 600; letter-spacing: .01em; }
+  .masthead .tagline { color: var(--muted); font-size: .875rem; }
+
+  .wrap { max-width: 780px; margin: 30px auto; padding: 0 16px; }
+
+  label.field, div.field { display: block; margin: 0 0 16px; }
+  .name { display: block; font-weight: 600; margin-bottom: 2px; }
+  .help { display: block; color: var(--muted); font-size: .875rem; margin-bottom: 6px; }
+  /* A link in help text: goodall's green, underlined, so it reads as a link in light and dark. */
+  .help a { color: var(--forest); text-decoration: underline; }
+  input[type=text], textarea, select { width: 100%; font: inherit; color: var(--ink); background: var(--paper); border: 1px solid var(--line); border-radius: 8px; padding: 9px 11px; }
+  input[type=text]::placeholder, textarea::placeholder { color: var(--muted); opacity: .75; }
+  textarea { min-height: 120px; resize: vertical; }
+  input:focus, textarea:focus, select:focus, button:focus-visible { outline: 2px solid var(--forest); outline-offset: 1px; }
+  .problem { color: var(--earth); font-size: .875rem; margin-top: 4px; }
+  .problem:empty { display: none; }
+  button.plain { font: inherit; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--ink); padding: 8px 14px; cursor: pointer; }
+  .note { background: var(--canopy); border-radius: 8px; padding: 10px 12px; font-size: .875rem; margin-bottom: 14px; }
+  .note.caution { background: var(--ochre-soft); color: var(--ochre); }
+  .note.trouble { background: var(--earth-soft); color: var(--earth); }
+  ul.plain { margin: .35rem 0 0; padding-left: 1.1rem; }
+
+  button.finish-button { font: inherit; font-weight: 600; font-size: 1.05rem; border: none; border-radius: 9px; background: var(--forest); color: var(--forest-ink); padding: 12px 22px; cursor: pointer; }
+  /* The setup page blocks Finish with aria-disabled, not disabled, so a click
+     still reaches the page and shows the problems; it must look disabled too. */
+  button.finish-button:disabled, button.finish-button[aria-disabled="true"] { opacity: .45; cursor: not-allowed; }
+  .handed { margin-top: 16px; border-left: 3px solid var(--forest); padding: 4px 0 4px 14px; }
+  .noscript { margin: 30px auto; max-width: 780px; padding: 0 16px; }
+
+  /* What only this page uses. */
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 20px; margin-bottom: 16px; }
+  .choices { list-style: none; margin: 0; padding: 0; }
+  .choices li { border-bottom: 1px solid var(--line); }
+  .choices li:last-child { border-bottom: none; }
+  .choices label { display: flex; gap: 12px; align-items: baseline; padding: 12px 0; cursor: pointer; }
+  .choices input { flex: none; }
+  .choices .folder { font-family: var(--mono); font-size: .9rem; overflow-wrap: anywhere; }
+  .choices .found { display: block; color: var(--muted); font-size: .875rem; }
+</style>
+</head>
+<body>
+<!-- The masthead goodall's own pages share: far hills, the binoculars and the wordmark. goodall.surfaces.pages writes it in place of each page's GOODALL_MASTHEAD mark. -->
+<header class="masthead">
+  <svg class="hills" viewBox="0 0 800 90" preserveAspectRatio="none" aria-hidden="true">
+    <path d="M0 70 C 90 40, 150 52, 230 44 S 380 20, 470 38 S 640 62, 800 30 L800 90 L0 90 Z" fill="var(--line)" opacity=".55"/>
+    <path d="M0 82 C 120 58, 210 74, 320 62 S 520 50, 620 66 S 740 74, 800 60 L800 90 L0 90 Z" fill="var(--forest)" opacity=".22"/>
+  </svg>
+  <div class="inner">
+    <svg class="mark" width="46" height="34" viewBox="0 0 46 34" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <!-- a pair of binoculars, seen from behind -->
+      <circle cx="11" cy="23" r="9"/><circle cx="35" cy="23" r="9"/>
+      <path d="M8 14.5 L11 4 h6 l2 9"/><path d="M38 14.5 L35 4 h-6 l-2 9"/>
+      <path d="M19 13 h8"/><path d="M20 21 h6"/>
+    </svg>
+    <div>
+      <div class="wordmark">goodall</div>
+      <div class="tagline">For observing interactions between apes and their tools.</div>
+    </div>
+  </div>
+</header>
+
+
+<main class="wrap">
+  <p class="note caution" role="note"><strong>Not built yet:</strong> ticking does nothing. Use <code>goodall backfill --dry-run --exclude &lt;folder&gt;</code> today.</p>
+
+  <h1>Leave out projects</h1>
+  <p class="muted">Where you worked with Claude Code on this Mac, from the history Claude Code still keeps. A ticked project would be included in a backfill; untick one to leave it out.</p>
+
+  <div class="card">
+    <ul class="choices">
+      <li><label for="group-1"><input type="checkbox" id="group-1" checked><span><span class="folder">/Users/example/code/garden-planner</span> <span class="found">12 sessions, 23 Nov 2026 to 7 Dec 2026</span></span></label></li>
+      <li><label for="group-2"><input type="checkbox" id="group-2" checked><span><span class="folder">/Users/example/code/tide-tables</span> <span class="found">4 sessions, 1 Dec 2026 to 4 Dec 2026</span></span></label></li>
+      <li><label for="group-3"><input type="checkbox" id="group-3" checked><span><span class="folder">/Users/example/notes/reading-list</span> <span class="found">1 session, 6 Dec 2026</span></span></label></li>
+      <li><label for="group-4"><input type="checkbox" id="group-4"><span><span class="group">Sessions goodall could not place in a repository</span> <span class="found">3 sessions, 30 Nov 2026 to 2 Dec 2026</span></span></label></li>
+    </ul>
+  </div>
+</main>
+</body>
+</html>

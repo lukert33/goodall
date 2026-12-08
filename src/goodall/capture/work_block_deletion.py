@@ -474,6 +474,19 @@ def notes_naming(record_repo: Path, work_block_id: str) -> int:
     return count
 
 
+def mistakes_naming(record_repo: Path, work_block_id: str) -> int:
+    """How many marked mistakes in the record repo name this work block."""
+    count = 0
+    for mistake_file in sorted((record_repo / records.MISTAKES_FOLDER).glob("*.md")):
+        try:
+            mistake = records.parse_mistake(mistake_file.read_text(encoding="utf-8")).record
+        except (OSError, UnicodeDecodeError):
+            continue
+        if mistake is not None and mistake.work_block_id == work_block_id:
+            count += 1
+    return count
+
+
 # ---------------------------------------------------------------------------
 # What is left in place, said so with a next step
 
@@ -503,6 +516,9 @@ def what_is_left_in_place(plan: DeletionPlan, record_repo: Path, log_directory: 
     note_count = notes_naming(record_repo, plan.work_block.id)
     if note_count > 0:
         left.append(notes_left_failure(note_count))
+    mistake_count = mistakes_naming(record_repo, plan.work_block.id)
+    if mistake_count > 0:
+        left.append(mistakes_left_failure(mistake_count))
     if plan.agent_sessions:
         left.append(exports_elsewhere_failure())
     return left
@@ -578,6 +594,22 @@ def notes_left_failure(note_count: int) -> Failure:
         what_to_do_next=(
             "A note is never edited: to correct the record, add a new note with goodall annotate. If you want a "
             "note gone, delete its file from the record repo yourself and commit."
+        ),
+    )
+
+
+def mistakes_left_failure(mistake_count: int) -> Failure:
+    """Said when marked mistakes name the work block: they are the person's own account, and stay."""
+    return Failure(
+        kind="mistakes_left",
+        what_happened=f"{mistake_count} marked mistake(s) in the record repo name this work block.",
+        why=(
+            "They are your own account of what went wrong, not what goodall captured, so goodall leaves them as "
+            "they are."
+        ),
+        what_to_do_next=(
+            "Change one with goodall mistake change, which keeps every version. If you want one gone, delete its "
+            "file from the record repo yourself and commit."
         ),
     )
 

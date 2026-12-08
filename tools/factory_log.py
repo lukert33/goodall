@@ -125,9 +125,20 @@ def read_entries() -> list[dict[str, object]]:
     if not exists and "not found" in complaint:
         return []  # nothing has been written to the log yet
     output = seat.bd_or_problem(["comments", LOG_ISSUE_ID, "--json"])
-    entries: list[dict[str, object]] = []
+    texts: list[str] = []
     for comment in json.loads(output):
-        text = str(comment.get("text") or "")
+        texts.append(str(comment.get("text") or ""))
+    return entries_from(texts)
+
+
+def entries_from(comment_texts: list[str]) -> list[dict[str, object]]:
+    """The entries in the log's comments, oldest first. A comment that is not an entry is skipped.
+
+    Split from `read_entries` so a view that has read the log's comments with other issues' (see
+    `factory_snapshot`) does not read them again.
+    """
+    entries: list[dict[str, object]] = []
+    for text in comment_texts:
         first_line = text.splitlines()[0] if text else ""
         if not first_line.startswith(ENTRY_PREFIX):
             continue

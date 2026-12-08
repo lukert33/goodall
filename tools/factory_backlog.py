@@ -9,9 +9,10 @@ answer from what Beads and the calibration log already hold.
 
 Who calls it. `tools/factory_history.py` puts `section_in_html` on the
 history page, and `tools/factory_watch.py` puts `one_line` on the terminal
-view. Everything here but `ready_issues` and `current_triage_labels` is pure:
-it takes a list of issues in the shape `bd ready --json` gives and the log's
-entries, so a test needs no Beads.
+view. Everything here but `current_triage_labels` is pure: it takes a list of
+issues in the shape `bd ready --json` gives and the log's entries, which both
+callers take from their one snapshot of Beads (`tools/factory_snapshot.py`),
+so this module never asks Beads itself and a test needs no Beads.
 
 Design decisions a reader would otherwise have to reverse-engineer:
 
@@ -50,7 +51,6 @@ Design decisions a reader would otherwise have to reverse-engineer:
 from __future__ import annotations
 
 import html
-import json
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -90,7 +90,7 @@ class TriageLabel:
         return self.who_acts_next.startswith(OWNER_ACTS_NEXT)
 
 
-# --- Reading Beads and the document ----------------------------------------------------
+# --- Reading the document ----------------------------------------------------
 
 
 def triage_labels_in(document_text: str) -> list[TriageLabel]:
@@ -119,13 +119,6 @@ def triage_labels_in(document_text: str) -> list[TriageLabel]:
 
 def current_triage_labels() -> list[TriageLabel]:
     return triage_labels_in(TRIAGE_LABELS_DOCUMENT.read_text())
-
-
-def ready_issues() -> list[dict[str, object]]:
-    """Every ready issue, epics included, most urgent first."""
-    output = seat.bd_or_problem(["ready", "--json", "--limit", "0"])
-    issues: list[dict[str, object]] = json.loads(output)
-    return issues
 
 
 # --- One issue -----------------------------------------------------------------------------
