@@ -605,6 +605,24 @@ class Terminal:
         """
         self.standard_output.write(json.dumps(document, indent=2) + "\n")
 
+    def write_bytes(self, content: bytes) -> None:
+        """Write `content` to standard output exactly as it is, byte for byte, with nothing added.
+
+        For `goodall logs --raw`, which prints one raw record verbatim, and a
+        raw record need not be valid text. Anything already written as text is
+        flushed first, so the two stay in order. Trap: a stream with no bytes
+        underneath (`io.StringIO`, as some tests use) cannot hold bytes, so
+        there each byte that is not UTF-8 becomes an escaped character
+        (Python's "surrogateescape"), which encodes back to the same bytes.
+        """
+        byte_stream = getattr(self.standard_output, "buffer", None)
+        if byte_stream is None:
+            self.standard_output.write(content.decode("utf-8", errors="surrogateescape"))
+            return
+        self.standard_output.flush()
+        byte_stream.write(content)
+        byte_stream.flush()
+
     def labeled_paragraph(self, label: str, text: str, label_color: str) -> str:
         """Wrap `text` with `label` in the left column and the rest indented under it.
 

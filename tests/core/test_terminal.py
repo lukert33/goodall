@@ -400,3 +400,24 @@ def test_rows_line_up_under_their_column_names_and_are_never_wrapped() -> None:
         "09:35:20  ai     tool_call WebSearch\n"
     )
     assert len(a_long_value) > FIXED_WIDTH - 40
+
+
+def test_write_bytes_puts_bytes_on_standard_output_exactly_even_when_they_are_not_text() -> None:
+    output_bytes = io.BytesIO()
+    standard_output = io.TextIOWrapper(output_bytes, encoding="utf-8")
+    terminal = Terminal(standard_output=standard_output, standard_error=io.StringIO())
+
+    terminal.show_paragraph("Before.")
+    terminal.write_bytes(b"\xff\xfe raw\r\n")
+    standard_output.flush()
+
+    assert output_bytes.getvalue() == b"Before.\n\xff\xfe raw\r\n"
+
+
+def test_write_bytes_to_a_stream_without_bytes_keeps_every_byte_as_an_escaped_character() -> None:
+    standard_output = io.StringIO()
+    terminal = Terminal(standard_output=standard_output, standard_error=io.StringIO())
+
+    terminal.write_bytes(b"ok \xff\n")
+
+    assert standard_output.getvalue().encode("utf-8", errors="surrogateescape") == b"ok \xff\n"
