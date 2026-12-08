@@ -45,6 +45,12 @@ ENTRY_VERSION = 1  # an entry kind whose shape changed names its own newer versi
 # when it is not known. Version 1 entries are never rewritten; `upgrade_entry` reads them as version 2.
 MODEL_ENTRY_VERSION = 2
 KINDS_THAT_NAME_A_MODEL = ["triage", "verdict"]
+# Version 3 of routing entries added `labels_before`, the labels the issue had when the router read it, and
+# `confidence_needed`, the router's threshold for ready-for-agent at the time. An older entry is read with
+# `labels_before` None, which means not recorded and is not the same as no labels, and with `confidence_needed`
+# 0.8, the only threshold the router had before version 3 (it never changed from the router's first commit).
+TRIAGE_ENTRY_VERSION = 3
+THRESHOLD_BEFORE_VERSION_3 = 0.8
 # Version 3 of verdict entries added `asks_for_changes` (whether a no asks the author to change something)
 # and `owner_decision` (what the owner has to decide, or ""). Before it, every no was sent back, so an older
 # no is read as asking for changes.
@@ -137,8 +143,24 @@ def upgrade_entry(entry: dict[str, object]) -> dict[str, object]:
     if upgraded.get("version") == 1 and upgraded.get("kind") in KINDS_THAT_NAME_A_MODEL:
         upgraded["model"] = ""
         upgraded["version"] = MODEL_ENTRY_VERSION
+    if upgraded.get("version") == MODEL_ENTRY_VERSION and upgraded.get("kind") == "triage":
+        upgraded["labels_before"] = None
+        upgraded["confidence_needed"] = THRESHOLD_BEFORE_VERSION_3
+        upgraded["version"] = TRIAGE_ENTRY_VERSION
     if upgraded.get("version") == MODEL_ENTRY_VERSION and upgraded.get("kind") == "verdict":
         upgraded["asks_for_changes"] = upgraded.get("verdict") == "no"
         upgraded["owner_decision"] = ""
         upgraded["version"] = VERDICT_ENTRY_VERSION
     return upgraded
+
+
+def push_beads() -> str:
+    """Back up the Beads database after something was written to it. Returns a warning, or "" when it worked."""
+    pushed, _output, complaint = seat.run_bd(["dolt", "push"])
+    if pushed:
+        return ""
+    reason = complaint or "no reason given"
+    return (
+        f"Warning: what was asked is done, but the Beads database could not be pushed ({reason}). "
+        "It is not backed up yet: run `bd dolt push`."
+    )

@@ -74,6 +74,7 @@ class RoutingDecision:
     label: str  # the label the router gives the issue
     label_the_agent_chose: str  # differs from `label` when the agent was not sure enough of ready-for-agent
     label_applied: bool  # False when a person's label was kept instead
+    labels_before: list[str]  # the issue's labels when the router read it
     confidence: float
     reason: str
 
@@ -204,6 +205,7 @@ def decision_from_answer(issue: dict[str, object], answer: str) -> tuple[Routing
         label=label_the_router_gives,
         label_the_agent_chose=str(label),
         label_applied=True,
+        labels_before=labels_of(issue),
         confidence=float(confidence),
         reason=reason.strip(),
     )
@@ -228,13 +230,15 @@ def apply_decision(issue: dict[str, object], decision: RoutingDecision) -> None:
 
 def log_decision(decision: RoutingDecision, model: str) -> None:
     entry: dict[str, object] = {
-        "version": factory_log.MODEL_ENTRY_VERSION,
+        "version": factory_log.TRIAGE_ENTRY_VERSION,
         "kind": "triage",
         "issue_id": decision.issue_id,
         "seat": decision.seat,
         "label": decision.label,
         "label_the_agent_chose": decision.label_the_agent_chose,
         "label_applied": decision.label_applied,
+        "labels_before": decision.labels_before,
+        "confidence_needed": CONFIDENCE_NEEDED_FOR_READY_FOR_AGENT,
         "confidence": decision.confidence,
         "reason": decision.reason,
         "model": model,
