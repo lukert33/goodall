@@ -19,7 +19,7 @@ a session worked in is decided by `src/goodall/capture/session_repositories.py`.
 | `--dry-run` | List what is here and change nothing. |
 | `--since <YYYY-MM-DD>` | Only sessions with a record on or after this day. |
 | `--until <YYYY-MM-DD>` | Only sessions with a record on or before this day. The whole day counts. |
-| `--repo <folder>` | Only this repository, with every worktree of it. May be given more than once. |
+| `--repo <folder>` | Only this repository, with every worktree of it and everything that worked inside its folder. May be given more than once. |
 | `--exclude <folder>` | Leave this repository or folder out. May be given more than once, and wins over `--repo`. |
 | `--include-unattributed` | Also list, as one group, the sessions whose repository goodall could not name. |
 | `--json` | Print one JSON document, described below. |
@@ -28,9 +28,15 @@ A day is a day in this Mac's local time.
 
 A folder given to `--repo` or `--exclude` that is a repository's main
 checkout stands for the whole repository: every session of it matches, from
-whichever worktree it worked. Any other folder (one worktree, a folder
-inside a repository, a folder that is no repository) matches the sessions
-that worked in it or inside it.
+whichever worktree it worked. Every folder, that one included, also matches
+the sessions that worked in it or inside it. So one worktree stands for its
+own sessions, a folder that holds several repositories stands for them all,
+and a repository nested inside another is chosen with the outer one.
+
+A folder's path is compared as written, capital letters included. When a
+folder given covers no session in the range, goodall says so, because a
+folder typed in the wrong case would otherwise show an empty list
+unexplained.
 
 ## What it reads
 
@@ -66,12 +72,16 @@ For each repository:
 - **Transcript gone**: sessions the desktop app's files name whose id is
   nowhere in the projects folder, and whose time between `createdAt` and
   `lastActivityAt` touches the range. They are counted beside the
-  repository's sessions, never among them.
+  repository's sessions, never among them. Not checked: whether the desktop
+  app ever keeps such a file for a session that never had a transcript, and
+  whether Claude Code's own clean-up can leave a session's folder behind
+  with no transcript in it, which goodall would not count here.
 
 Then the sessions whose repository goodall could not name: a count, or with
 `--include-unattributed` one group with the same facts and no folder. A
 session is unattributed when its folder is in no git repository, is gone and
-inside no repository goodall knows, or could not be asked about.
+inside no repository goodall knows, or could not be asked about, or when its
+records name no folder.
 
 Last, the coverage line: the range asked against the range found, and that
 Claude Code deletes transcripts by its own retention settings.
@@ -124,6 +134,7 @@ Claude Code deletes transcripts by its own retention settings.
   ],
   "unattributed": null,
   "unattributed_session_count": 1,
+  "unmatched_folders": [],
   "problems": [],
   "failures": []
 }
@@ -139,9 +150,12 @@ Claude Code deletes transcripts by its own retention settings.
 - `unattributed` is null unless `--include-unattributed` was given; then it
   has the keys of a repository except `repository`.
   `unattributed_session_count` is always the number of such sessions.
+- `unmatched_folders` are the folders given to `--repo` or `--exclude` that
+  covered no session in the range.
 - `problems` is a sentence for each file or folder that could not be read.
   It names the file, never what is in it. The exit code is still 0.
-- When the command stops (a date it cannot read, or no `--dry-run`), the
+- When the command stops (a date it cannot read, `--since` after `--until`,
+  or no `--dry-run`), the
   document is `{"dry_run": <bool>, "failures": [...]}`, each failure in the
   shape every goodall command uses, and the exit code is 2 or 1.
 
@@ -149,7 +163,19 @@ Claude Code deletes transcripts by its own retention settings.
 
 `goodall.capture.backfill_command.selection_from_flags` turns the flags into
 a `Selection`, and `goodall.capture.backfill_inventory.find_history` returns
-the sessions it chooses, each with its `transcript`. A command that works on
-the same sessions (the preview report) calls both, so every command chooses
+an `Inventory`, whose `chosen_sessions(include_unattributed)` are the
+sessions listed, each with its `transcript`. A command that works on the
+same sessions (the preview report) calls all three, so every command chooses
 alike. `add_history_selection_arguments` in `command_line/cli.py` adds the
 four flags to a parser.
+
+What such a command should know:
+
+- A `Selection`'s range may be open at either end (`started_at` or
+  `ended_before` is None), and `ended_before` is the first moment after the
+  range, not the last one in it.
+- A session's `transcript` may not exist: a session with only subagents'
+  transcripts is listed, and its `transcript` is where its own would be.
+- A session is listed when any record with a time is in range. Not every
+  such record becomes a timeline entry, so a listed session may give a
+  timeline nothing.

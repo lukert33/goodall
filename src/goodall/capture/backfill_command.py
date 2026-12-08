@@ -116,16 +116,14 @@ def selection_from_flags(
     started_at = None
     ended_before = None
     if since is not None:
-        first_day = day_typed(since)
-        if first_day is None:
+        started_at = local_moment(day_typed(since), timedelta(0))
+        if started_at is None:
             return date_failure("--since", since)
-        started_at = first_day.astimezone()
     if until is not None:
-        last_day = day_typed(until)
-        if last_day is None:
-            return date_failure("--until", until)
         # The whole of the last day is inside the range.
-        ended_before = (last_day + timedelta(days=1)).astimezone()
+        ended_before = local_moment(day_typed(until), timedelta(days=1))
+        if ended_before is None:
+            return date_failure("--until", until)
     if started_at is not None and ended_before is not None and started_at >= ended_before:
         return Failure(
             kind="backfill_range_backward",
@@ -146,6 +144,20 @@ def day_typed(text: str) -> datetime | None:
     try:
         return datetime.strptime(text, DATE_FORMAT)
     except ValueError:
+        return None
+
+
+def local_moment(day: datetime | None, later_by: timedelta) -> datetime | None:
+    """Midnight of `day`, moved on by `later_by`, in this Mac's local time; None when there is no such moment.
+
+    None, too, for a day at the very edge of what Python can hold (year 1
+    or 9999), which cannot be moved on or given a time zone.
+    """
+    if day is None:
+        return None
+    try:
+        return (day + later_by).astimezone()
+    except (OverflowError, ValueError, OSError):
         return None
 
 
@@ -188,11 +200,18 @@ def show_inventory(terminal: Terminal, request: BackfillRequest, inventory: Inve
         terminal.show_facts(facts_about(history))
     if not listed:
         terminal.show_paragraph("No Claude Code sessions were found for what was asked.")
+    if inventory.unmatched_folders:
+        terminal.show_paragraph(
+            "No session in the range asked worked in: "
+            + ", ".join(paths_as_text(inventory.unmatched_folders))
+            + ". Goodall compares a folder's path as written, capital letters included."
+        )
     unattributed_count = len(inventory.unattributed.sessions)
     if unattributed_count > 0 and not request.include_unattributed:
         terminal.show_paragraph(
             f"Not listed: {count_of(unattributed_count, 'session')} whose repository goodall could not name, "
-            "because its folder is in no git repository, is gone, or could not be asked about. "
+            "because its folder is in no git repository, is gone, or could not be asked about, or because its "
+            "records name no folder. "
             "Add --include-unattributed to list such sessions as one group."
         )
     terminal.show_paragraph(coverage_paragraph(request, listed))
@@ -231,7 +250,7 @@ def facts_about(history: RepositoryHistory) -> list[tuple[str, str]]:
             (
                 "Transcript gone",
                 f"{count_of(len(history.gone_sessions), 'session')} the Claude desktop app lists, "
-                "with no transcript left on this Mac",
+                "with no transcript in Claude Code's projects folder",
             )
         )
     return facts
@@ -240,11 +259,11 @@ def facts_about(history: RepositoryHistory) -> list[tuple[str, str]]:
 def coverage_paragraph(request: BackfillRequest, listed: list[RepositoryHistory]) -> str:
     """The range asked against the range found, and why older sessions may be missing."""
     if request.since is None and request.until is None:
-        asked = "everything on this Mac (no --since or --until)"
+        asked = "any day (no --since or --until)"
     elif request.until is None:
         asked = f"{request.since} onward"
     elif request.since is None:
-        asked = f"everything up to {request.until}"
+        asked = f"any day up to {request.until}"
     else:
         asked = f"{request.since} to {request.until}"
 
@@ -332,6 +351,7 @@ def document(request: BackfillRequest, selection: Selection, inventory: Inventor
         "repositories": repositories,
         "unattributed": unattributed,
         "unattributed_session_count": len(inventory.unattributed.sessions),
+        "unmatched_folders": paths_as_text(inventory.unmatched_folders),
         "problems": list(inventory.problems),
         "failures": [],
     }

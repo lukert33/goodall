@@ -514,8 +514,9 @@ def add_history_selection_arguments(parser: argparse.ArgumentParser) -> None:
         dest="repos",
         metavar="<folder>",
         help=(
-            "Only this repository, with every worktree of it. May be given more than once. A folder that is not "
-            "a repository's main checkout stands for the sessions that worked in it or inside it."
+            "Only this repository, with every worktree of it and everything that worked inside its folder. May "
+            "be given more than once. A folder that is not a repository's main checkout stands for the sessions "
+            "that worked in it or inside it."
         ),
     )
     parser.add_argument(

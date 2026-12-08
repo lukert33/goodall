@@ -121,6 +121,7 @@ def test_dry_run_json_has_a_stable_shape(history: SyntheticHistory) -> None:
         "repositories",
         "unattributed",
         "unattributed_session_count",
+        "unmatched_folders",
     ]
     assert document["dry_run"] is True
     assert document["asked"] == {
@@ -132,6 +133,7 @@ def test_dry_run_json_has_a_stable_shape(history: SyntheticHistory) -> None:
     }
     assert document["problems"] == []
     assert document["failures"] == []
+    assert document["unmatched_folders"] == []
     assert document["unattributed"] is None
     assert document["unattributed_session_count"] == 1
 
@@ -311,6 +313,8 @@ def test_dates_are_days_in_this_macs_local_time(history: SyntheticHistory, monke
         ["--since", "yesterday"],
         ["--until", "2026-13-01"],
         ["--since", "2026-12-02", "--until", "2026-12-01"],
+        ["--since", "0001-01-01"],
+        ["--until", "9999-12-31"],
     ],
 )
 def test_a_date_goodall_cannot_use_is_a_usage_error_that_says_what_to_type(
@@ -373,6 +377,29 @@ def test_a_repo_folder_may_be_given_relative_to_where_goodall_runs(
     document = backfill_json(["--repo", "example-library"])
 
     assert sorted(repositories_by_path(document)) == [str(example_library(history))]
+
+
+def test_a_folder_given_that_covers_no_session_is_named_so_an_empty_list_is_explained(
+    history: SyntheticHistory,
+) -> None:
+    # On a disk that ignores case this folder exists, yet no session's records spell it this way.
+    wrongly_cased = history.home / "work" / "Example-Library"
+
+    exit_code, output, _ = run_goodall(["backfill", "--dry-run", "--repo", str(wrongly_cased)])
+    document = backfill_json(["--repo", str(wrongly_cased)])
+
+    assert exit_code == exit_codes.SUCCESS
+    assert "No session in the range asked worked in" in output
+    assert str(wrongly_cased) in " ".join(output.split())
+    assert document["unmatched_folders"] == [str(wrongly_cased)]
+
+
+def test_a_folder_that_holds_several_repositories_stands_for_them_all(history: SyntheticHistory) -> None:
+    document = backfill_json(["--repo", str(history.home / "work")])
+
+    assert sorted(repositories_by_path(document)) == [str(example_app(history)), str(example_library(history))]
+    assert document["unattributed_session_count"] == 1
+    assert document["unmatched_folders"] == []
 
 
 def test_unattributed_sessions_are_counted_but_left_out_unless_asked_for(history: SyntheticHistory) -> None:
@@ -444,6 +471,23 @@ def test_only_a_records_own_timestamp_counts(history: SyntheticHistory) -> None:
     assert library["active_days"] == ["2026-12-02"]
 
 
+def test_a_record_stamped_at_the_edge_of_time_does_not_stop_the_listing(history: SyntheticHistory) -> None:
+    transcript = history.sessions["second_repository"].transcript
+    assert transcript is not None
+    lines = [
+        json.dumps({"type": "user", "timestamp": "0001-01-01T00:00:00+14:00"}),
+        json.dumps({"type": "user", "timestamp": "9999-12-31T23:59:59-12:00"}),
+    ]
+    with transcript.open("a", encoding="utf-8") as file:
+        file.write("\n".join(lines) + "\n")
+
+    exit_code, _, _ = run_goodall(["backfill", "--dry-run"])
+    document = backfill_json([])
+
+    assert exit_code == exit_codes.SUCCESS
+    assert repositories_by_path(document)[str(example_library(history))]["active_days"] == ["2026-12-02"]
+
+
 def test_an_entrypoint_goodall_does_not_know_is_counted_as_other(history: SyntheticHistory) -> None:
     transcript = history.sessions["second_repository"].transcript
     assert transcript is not None
@@ -476,7 +520,6 @@ def test_find_history_names_each_listed_sessions_transcript(history: SyntheticHi
     )
 
     transcripts = []
-    for repository in inventory.repositories:
-        for session in repository.sessions:
-            transcripts.append(session.transcript)
+    for session in inventory.chosen_sessions(include_unattributed=False):
+        transcripts.append(session.transcript)
     assert transcripts == [history.sessions["second_repository"].transcript]

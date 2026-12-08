@@ -45,9 +45,14 @@ Decisions a reader would otherwise reverse-engineer:
   nothing of it is left to read.
 - A folder given with --repo or --exclude stands for a repository when it
   is that repository's main checkout: then every session of the
-  repository matches, from whichever worktree it worked. Any other folder
-  matches the sessions that worked in it or inside it. --exclude wins over
-  --repo.
+  repository matches, from whichever worktree it worked. Every folder,
+  that one included, also matches the sessions that worked in it or
+  inside it, so a folder that holds several repositories stands for them
+  all, and a repository nested in another is chosen with the outer one.
+  --exclude wins over --repo. Paths are compared as written, capital
+  letters included, so a folder given in the wrong case matches nothing;
+  `unmatched_folders` names each given folder that covered no session, so
+  the caller can say so rather than show an empty list unexplained.
 - A session whose repository goodall could not name (its folder is in no
   repository, is gone and inside no known one, or could not be asked
   about) goes in one group with no folder to its name, `unattributed`.
@@ -201,11 +206,23 @@ class Inventory:
       could not name; it is always filled, and the caller decides whether
       to show it.
     - `problems` is a sentence for each file or folder that could not be read.
+    - `unmatched_folders` are the folders the person gave that covered no
+      session in the range.
     """
 
     repositories: list[RepositoryHistory] = field(default_factory=list)
     unattributed: RepositoryHistory = field(default_factory=lambda: RepositoryHistory(None))
     problems: list[str] = field(default_factory=list)
+    unmatched_folders: list[Path] = field(default_factory=list)
+
+    def chosen_sessions(self, include_unattributed: bool) -> list[FoundSession]:
+        """The sessions a command given the same flags works on: each repository's, then the unattributed if asked."""
+        sessions: list[FoundSession] = []
+        for history in self.repositories:
+            sessions.extend(history.sessions)
+        if include_unattributed:
+            sessions.extend(self.unattributed.sessions)
+        return sessions
 
 
 def find_history(selection: Selection, runner: Runner, projects_folder: Path, desktop_sessions: Path) -> Inventory:
@@ -246,7 +263,23 @@ def find_history(selection: Selection, runner: Runner, projects_folder: Path, de
 
     for repository in sorted(histories):
         inventory.repositories.append(histories[repository])
+    for given_folder in [*selection.repos, *selection.excludes]:
+        if given_folder in inventory.unmatched_folders:
+            continue
+        if not covers_any(given_folder, sessions, gone_sessions):
+            inventory.unmatched_folders.append(given_folder)
     return inventory
+
+
+def covers_any(given_folder: Path, sessions: Sequence[FoundSession], gone_sessions: Sequence[GoneSession]) -> bool:
+    """True when a folder the person gave covers at least one session in the range."""
+    for session in sessions:
+        if folder_stands_for(given_folder, session.cwd, session.repository):
+            return True
+    for gone_session in gone_sessions:
+        if folder_stands_for(given_folder, gone_session.cwd, gone_session.repository):
+            return True
+    return False
 
 
 def history_of(
@@ -392,11 +425,16 @@ def read_record_times(record_file: Path, selection: Selection, times: RecordTime
             moment = zoned_time(record, "timestamp")
             if moment is None or not selection.holds(moment):
                 continue
+            try:
+                local_day = moment.astimezone().date()
+            except (OverflowError, ValueError, OSError):
+                # A time at the very edge of what Python can hold has no local day; it is no record of real work.
+                continue
             if times.first_record_at is None or moment < times.first_record_at:
                 times.first_record_at = moment
             if times.last_record_at is None or moment > times.last_record_at:
                 times.last_record_at = moment
-            times.active_days.add(moment.astimezone().date())
+            times.active_days.add(local_day)
             entrypoint = record.get("entrypoint")
             if times.entrypoint is None and isinstance(entrypoint, str) and entrypoint != "":
                 times.entrypoint = entrypoint
