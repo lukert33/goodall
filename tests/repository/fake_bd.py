@@ -20,6 +20,12 @@ makes only `bd dolt push` fail, the way it does with no network. A file named
 `bd-show-fails-once` makes the next `bd show` fail with "not found" even though the issue
 exists, then removes itself: the transient failure seen on 2026-12-04 (goodall-yjt.14).
 `bd create` with an `--id` that exists fails the way the real one does.
+
+Every call is also appended, as one JSON list of its arguments, to `bd-calls.jsonl` beside the state
+file, so a test can count how many times the factory asked Beads (goodall-g6t.1). `bd show` takes
+many ids, as the real one does: an id that does not exist is left out of the answer, and with
+`--include-comments` each issue carries its comments under `comments` (checked by hand against bd
+on 2026-12-08).
 """
 
 from __future__ import annotations
@@ -80,6 +86,8 @@ def ready_issues(issues: dict[str, object], arguments: list[str]) -> list[dict[s
 
 def main(arguments: list[str]) -> int:
     state_path = Path(os.environ["FAKE_BD_STATE"])
+    with (state_path.parent / "bd-calls.jsonl").open("a") as call_log:
+        call_log.write(json.dumps(arguments) + "\n")
     if (state_path.parent / "bd-fails").exists():
         print("Error: failed to open database", file=sys.stderr)
         return 1
@@ -97,6 +105,26 @@ def main(arguments: list[str]) -> int:
             fail_once.unlink()
             print(f"Issue {arguments[1]} not found", file=sys.stderr)
             return 1
+        ids = [argument for argument in arguments[1:] if not argument.startswith("--")]
+        if len(ids) > 1 or "--include-comments" in arguments:
+            shown: list[dict[str, object]] = []
+            for issue_id in ids:
+                found = issues.get(issue_id)
+                if found is None:
+                    continue
+                assert isinstance(found, dict)
+                one = dict(found)
+                if "--include-comments" in arguments:
+                    one["comments"] = comments.get(issue_id, [])
+                shown.append(one)
+            for issue_id in ids:
+                if issue_id not in issues:
+                    print(f"Issue {issue_id} not found", file=sys.stderr)
+            if not shown:
+                print(json.dumps({"error": "no issues found matching the provided IDs"}))
+                return 1
+            print(json.dumps(shown))
+            return 0
         issue = issues.get(arguments[1])
         if issue is None:
             print(f"Issue {arguments[1]} not found", file=sys.stderr)
@@ -215,7 +243,10 @@ def main(arguments: list[str]) -> int:
                 continue
             if external_reference and issue.get("external_ref") != external_reference:
                 continue
-            matching.append(issue)
+            # The real `bd list` says how many comments an issue has, without the comments.
+            comments_on_it = comments.get(str(issue.get("id")), [])
+            assert isinstance(comments_on_it, list)
+            matching.append({**issue, "comment_count": len(comments_on_it)})
         print(json.dumps(matching))
         return 0
 

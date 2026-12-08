@@ -99,11 +99,19 @@ class RoutingReport:
 # --- What to route -------------------------------------------------------------
 
 
-def unassigned_ready_issues() -> list[dict[str, object]]:
-    """Every ready issue with no assignee, most urgent first, without the epics."""
-    output = seat.bd_or_problem(["ready", "--unassigned", "--json", "--limit", "0"])
+def unassigned_ready_issues(ready: list[dict[str, object]] | None = None) -> list[dict[str, object]]:
+    """Every ready issue with no assignee, most urgent first, without the epics.
+
+    `ready` is a list of ready issues a view has read already (`factory_snapshot`); with none given this
+    asks Beads for the unassigned ones.
+    """
+    if ready is None:
+        ready = json.loads(seat.bd_or_problem(["ready", "--unassigned", "--json", "--limit", "0"]))
+    assert ready is not None
     issues: list[dict[str, object]] = []
-    for issue in json.loads(output):
+    for issue in ready:
+        if issue.get("assignee"):
+            continue
         if issue.get("issue_type") != "epic":
             issues.append(issue)
     return issues

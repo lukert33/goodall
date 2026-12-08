@@ -158,8 +158,19 @@ def read_seat(seat_key: str) -> Seat:
         create_seat_issue(seat_key)
         output = bd_or_problem(show_arguments)
 
-    issue = json.loads(output)[0]
+    return seat_from_issue(seat_key, json.loads(output)[0])
+
+
+def seat_from_issue(seat_key: str, issue: dict[str, object] | None) -> Seat:
+    """A seat from its Beads issue. No issue yet reads as a free seat with no name.
+
+    Split from `read_seat` so a view that has already read every issue (`factory_snapshot`) does not
+    ask Beads again, and does not make the issue as a side effect of being looked at.
+    """
+    if issue is None:
+        return Seat(key=seat_key, name="", held_session="", held_since="", held_worktree="")
     metadata = issue.get("metadata") or {}
+    assert isinstance(metadata, dict)
     title = str(issue.get("title") or "")
     name = "" if title == title_before_a_name_is_chosen(seat_key) else title
     return Seat(

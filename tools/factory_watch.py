@@ -14,6 +14,8 @@ Design decisions a reader would otherwise have to reverse-engineer:
 - `gather` reads everything and `draw` is a pure function over what it
   returned, so a test can check a screen without a terminal and without
   Beads.
+- One redraw reads Beads three times, in one snapshot (`factory_snapshot`, goodall-g6t.1), and the
+  log once: the screen is from one moment, and a redraw does not slow the factory's own loop.
 - The seats and their queues come from `factory_runner.status()`, the data
   `status --json` prints, so the two never disagree.
 - A redraw that fails (Beads is busy, for example) draws a line that says so
@@ -35,10 +37,10 @@ import sys
 import time
 
 import factory_calibration
-import factory_log
 import factory_owner
 import factory_router
 import factory_runner
+import factory_snapshot
 import seat
 
 SECONDS_BETWEEN_REDRAWS = 5
@@ -50,12 +52,12 @@ FAILED_ATTEMPT = "issue_settled"
 STOPPED_AT_THE_LIMIT = "session_stopped"
 
 
-def failures_in_this_run(run_started_at: str) -> list[str]:
+def failures_in_this_run(run_started_at: str, entries: list[dict[str, object]]) -> list[str]:
     """One sentence for each failed attempt and each session stopped at the limit in the run going now."""
     sentences: list[str] = []
     if not run_started_at:
         return sentences
-    for entry in factory_log.read_entries():
+    for entry in entries:
         if entry.get("kind") != "event" or entry.get("run") != run_started_at:
             continue
         if entry.get("event") == FAILED_ATTEMPT and entry.get("outcome") == "failed":
@@ -70,14 +72,15 @@ def failures_in_this_run(run_started_at: str) -> list[str]:
 
 def gather() -> dict[str, object]:
     """Everything one screen shows. Raises a problem when Beads cannot be read."""
-    current = factory_runner.status()
+    snapshot = factory_snapshot.take()
+    current = factory_runner.status(snapshot)
     run_started_at = factory_runner.run_started_at()
     return {
         "status": current,
-        "unrouted": len(factory_router.unassigned_ready_issues()),
-        "failures": failures_in_this_run(run_started_at),
-        "waiting": factory_owner.list_shown_by_watch(),
-        "calibration_due": factory_calibration.is_due(),
+        "unrouted": len(factory_router.unassigned_ready_issues(snapshot.ready)),
+        "failures": failures_in_this_run(run_started_at, snapshot.log_entries),
+        "waiting": factory_owner.list_shown_by_watch(snapshot),
+        "calibration_due": factory_calibration.is_due(snapshot.log_entries),
     }
 
 

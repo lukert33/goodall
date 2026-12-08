@@ -125,6 +125,7 @@ from pathlib import Path
 
 import factory_log
 import factory_settings
+import factory_snapshot
 import seat
 
 # --- The stops, and the settings the owner may want to change --------------------
@@ -416,10 +417,24 @@ def queue_of(seat_key: str) -> list[dict[str, object]]:
     Its ready issues labeled ready-for-agent (ADR 0035), then its ready issues labeled
     needs-agent-triage, which come below building and reviews whatever their priority (ADR 0037).
     """
-    queue: list[dict[str, object]] = []
+    ready: list[dict[str, object]] = []
     for label in [READY_FOR_AGENT, NEEDS_AGENT_TRIAGE]:
         output = seat.bd_or_problem(["ready", "--assignee", seat_key, "--label", label, "--json", "--limit", "0"])
-        for issue in json.loads(output):
+        ready += json.loads(output)
+    return queue_from(ready, seat_key)
+
+
+def queue_from(ready: list[dict[str, object]], seat_key: str) -> list[dict[str, object]]:
+    """A seat's queue, cut from a list of ready issues, as `queue_of` asks Beads for it.
+
+    It is the one place the cut is made, so the views' queues (one `bd ready` for every seat) and the
+    runner's own (one `bd ready` for each) cannot disagree. `ready` is in Beads' order, and a filter keeps it.
+    """
+    queue: list[dict[str, object]] = []
+    for label in [READY_FOR_AGENT, NEEDS_AGENT_TRIAGE]:
+        for issue in ready:
+            if issue.get("assignee") != seat_key or label not in labels_of(issue):
+                continue
             if issue.get("issue_type") == "epic" or PARKED in labels_of(issue):
                 continue
             if any(issue.get("id") == queued.get("id") for queued in queue):
@@ -449,14 +464,15 @@ def add_comment(issue_id: str, text: str) -> None:
         Path(comment_file.name).unlink(missing_ok=True)
 
 
-def waits_for_the_owner_to_look(seat_key: str, metadata: dict[str, str]) -> bool:
+def waits_for_the_owner_to_look(seat_key: str, metadata: dict[str, str], comments: list[str] | None = None) -> bool:
     """Whether the seat's last agent session left no handoff note and the owner has not looked since.
 
     A seat waiting to be started again in place of a session that left no note does not wait for the owner.
     """
     if metadata.get("factory_restart_after"):
         return False
-    comments = seat.read_comments(seat_key)
+    if comments is None:
+        comments = seat.read_comments(seat_key)
     _note, ended_without_a_note = seat.latest_handoff_note(comments)
     if not ended_without_a_note:
         return False
@@ -1489,11 +1505,19 @@ def looked(seat_key: str) -> str:
 # --- Status --------------------------------------------------------------------
 
 
-def status() -> dict[str, object]:
-    """What the factory is doing, in the shape `status --json` prints."""
+def status(snapshot: factory_snapshot.Snapshot | None = None) -> dict[str, object]:
+    """What the factory is doing, in the shape `status --json` prints.
+
+    It reads Beads once, in a snapshot, whatever the number of seats and issues (goodall-g6t.1). A view that
+    has a snapshot already passes it in, so the screen draws from one moment.
+    """
+    if snapshot is None:
+        snapshot = factory_snapshot.take()
     seats: list[dict[str, object]] = []
     for seat_key in seat.SEAT_KEYS:
-        metadata = seat_metadata(seat_key)
+        metadata = metadata_of(snapshot.seat_issue(seat_key) or {})
+        queue_of_seat = queue_from(snapshot.ready, seat_key)
+        seat_record = seat.seat_from_issue(seat_key, snapshot.seat_issue(seat_key))
         in_flight = in_flight_for(metadata)
         name = tmux_session_name(seat_key)
 
@@ -1508,7 +1532,7 @@ def status() -> dict[str, object]:
             started_at = in_flight.started_at
             model = model_of_session(metadata, in_flight.session)
             for issue_id in in_flight.taken:
-                taken_issue = show_issue(issue_id)
+                taken_issue = snapshot.issue(issue_id) or {}
                 issues.append({"issue_id": issue_id, "issue_title": str(taken_issue.get("title") or "")})
                 # The attempts on the issue taken last: the one the session is most likely still on.
                 attempts = attempts_so_far(taken_issue)
@@ -1518,16 +1542,15 @@ def status() -> dict[str, object]:
                 tmux_session = name
             else:
                 state = TO_SETTLE
-        elif seat.read_seat(seat_key).is_held:
+        elif seat_record.is_held:
             state = HELD
-        elif waits_for_the_owner_to_look(seat_key, metadata):
+        elif waits_for_the_owner_to_look(seat_key, metadata, snapshot.comments_on_seat(seat_key)):
             state = SKIPPED
-        elif nothing_changed_since_its_session_took_nothing(metadata, queue_of(seat_key)):
+        elif nothing_changed_since_its_session_took_nothing(metadata, queue_of_seat):
             state = WAITING
 
-        record = seat.read_seat(seat_key)
         queue: list[dict[str, str]] = []
-        for queued_issue in queue_of(seat_key):
+        for queued_issue in queue_of_seat:
             queue.append({"issue_id": str(queued_issue.get("id")), "issue_title": str(queued_issue.get("title") or "")})
 
         seats.append(
@@ -1543,9 +1566,9 @@ def status() -> dict[str, object]:
                 "tmux_session": tmux_session,
                 "queue_length": len(queue),
                 "queue": queue,
-                "held_since": record.held_since,
-                "held_worktree": record.held_worktree,
-                "held_session": record.held_session,
+                "held_since": seat_record.held_since,
+                "held_worktree": seat_record.held_worktree,
+                "held_session": seat_record.held_session,
                 "started_by_factory": in_flight is not None,
                 "started_at": started_at,
                 "attempts": attempts,

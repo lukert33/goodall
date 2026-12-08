@@ -164,9 +164,13 @@ def upgrade_mark(entry: dict[str, object]) -> Mark:
     )
 
 
-def read_decisions() -> list[Decision]:
-    """Every decision in the log, numbered, with the owner's latest mark where there is one."""
-    entries = factory_log.read_entries()
+def read_decisions(entries: list[dict[str, object]] | None = None) -> list[Decision]:
+    """Every decision in the log, numbered, with the owner's latest mark where there is one.
+
+    `entries` is the log a view has read already; with none given the log is read here.
+    """
+    if entries is None:
+        entries = factory_log.read_entries()
     marks: dict[int, list[Mark]] = {}
     for entry in entries:
         if entry.get("kind") == "mark":
@@ -219,8 +223,8 @@ def decisions_to_mark(decisions: list[Decision]) -> list[Decision]:
     return []
 
 
-def is_due() -> bool:
-    return bool(decisions_to_mark(read_decisions()))
+def is_due(entries: list[dict[str, object]] | None = None) -> bool:
+    return bool(decisions_to_mark(read_decisions(entries)))
 
 
 # --- The owner's marks --------------------------------------------------------------
