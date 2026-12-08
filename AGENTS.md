@@ -363,24 +363,19 @@ facts are the provenance.
 - A list of pull requests that depend on one another gives them in the
   order they must merge, oldest base first, and says which of them can
   merge in any order.
-- **Work in the worktree of the issue you are working on.** Before editing
-  or committing, run `git rev-parse --show-toplevel` and
-  `git branch --show-current`, and confirm they match that issue's worktree
-  and branch (`factory/<issue id>` for an issue taken from the factory).
-  Never edit files in another issue's worktree. If you are in the wrong
-  one, stop and move to the correct one before writing any code. For an
-  agent session the factory started, a Claude Code hook
-  (`.claude/hooks/factory_worktree.py`) refuses an edit or a commit
-  anywhere in the repository but the folder the session started in and the
-  worktrees of the issues it took.
-- **The gates pass before a push.** Run all four quality gates (see
-  "Testing") locally and confirm they pass before any `git push` or pull
-  request update. Never push a branch with known failures expecting CI to
-  catch them. Fix line-length and formatting issues before committing. A
-  Claude Code hook (`.claude/hooks/gates_before_push.py`) runs the three
-  quick gates (`ruff check`, `ruff format --check` and `mypy`) on every
-  `git push` and refuses it when one fails. It does not run `uv run pytest`,
-  which takes minutes: that one is yours to run.
+- **Work in the worktree of the issue you are working on,** and never edit
+  files in another issue's worktree. For an agent session the factory
+  started, a Claude Code hook (`.claude/hooks/factory_worktree.py`) refuses
+  an edit or a commit outside the folder the session started in and the
+  worktrees of the issues it took. In any other session or tool, check with
+  `git rev-parse --show-toplevel` and `git branch --show-current` before
+  you edit or commit.
+- **The gates pass before a push.** A Claude Code hook
+  (`.claude/hooks/gates_before_push.py`) runs `ruff check`,
+  `ruff format --check` and `mypy` on every `git push` and refuses it when
+  one fails. It does not run `uv run pytest`, which takes minutes: run that
+  yourself, and never push known failures for CI to catch. In other tools,
+  run all four gates (see "Testing") first.
 
 ## Beads sync
 
@@ -455,12 +450,10 @@ upstream is written in their style from the start.
 Pass non-interactive flags (`cp -f`, `mv -f`, `rm -f`, `ssh -o BatchMode=yes`)
 so a command never waits on a prompt.
 
-Do not use multi-line `sed` edits. Use the Edit tool, or Python for complex
-replacements. Never pipe a bare `cat` with no input into a command; use
-`--body-file` or a heredoc for `gh pr create`. A Claude Code hook
-(`.claude/hooks/shell_hygiene.py`) refuses both: an in-place `sed` whose
-script spans lines, and a `cat` with nothing to read. For long waits, use
-the background or Monitor tools, not `sleep`.
+A Claude Code hook (`.claude/hooks/shell_hygiene.py`) refuses an in-place
+`sed` whose script spans lines and a `cat` with nothing to read, and says
+what to use instead; avoid both in other tools too. For long waits, use the
+background or Monitor tools, not `sleep`.
 
 ## The owner's ways of working across projects
 
