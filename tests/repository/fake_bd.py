@@ -19,6 +19,8 @@ A file named `bd-fails` beside the state file makes every call fail, the way
 makes only `bd dolt push` fail, the way it does with no network. A file named
 `bd-show-fails-once` makes the next `bd show` fail with "not found" even though the issue
 exists, then removes itself: the transient failure seen on 2026-12-04 (goodall-yjt.14).
+A file named `bd-slow` holding a number of seconds makes every call wait that long before it
+answers, the way `bd` does while another process holds its database lock (goodall-g6t.2).
 `bd create` with an `--id` that exists fails the way the real one does, and
 so does `bd close` on an issue whose assignee is not the actor (goodall-brl).
 
@@ -34,6 +36,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+import time
 from pathlib import Path
 
 # Who the real bd takes a command to come from when it is given no --actor: git's user name.
@@ -92,6 +95,9 @@ def main(arguments: list[str]) -> int:
     state_path = Path(os.environ["FAKE_BD_STATE"])
     with (state_path.parent / "bd-calls.jsonl").open("a") as call_log:
         call_log.write(json.dumps(arguments) + "\n")
+    slow_file = state_path.parent / "bd-slow"
+    if slow_file.exists():
+        time.sleep(float(slow_file.read_text()))
     if (state_path.parent / "bd-fails").exists():
         print("Error: failed to open database", file=sys.stderr)
         return 1
