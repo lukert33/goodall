@@ -113,6 +113,14 @@ OUTCOME_COMMENT_START = "**All three verdicts are in"
 WAITS_COMMENT_START = "This pull request always waits for the owner"
 REPLY_COMMENT_START = "**Reply from"
 
+# Two lines a verdict's comment may carry, which `tools/factory_feedback.py` reads back. A no
+# verdict with the first line asks nothing of the author, so it is not sent back: the second
+# line names what the owner has to decide. A no verdict with neither line (from before these
+# lines existed) is read as one that asks for changes.
+ASKS_NOTHING_LINE = "Asked of the author: nothing. The change waits for the owner."
+ASKS_FOR_CHANGES_LINE = "Asked of the author: the changes the reason names."
+OWNER_DECISION_START = "Waits for the owner to decide: "
+
 SHADOW_SENTENCE = (
     "The merge rule is in its shadow period (ADR 0035), so nothing merges on this. The owner merges as before."
 )
@@ -124,7 +132,12 @@ VERDICT_HELP = (
     'moves the project forward>, "reason": "<two or three sentences>", "assumptions": [{"assumption": '
     '"<something the change rests on>", "confidence": <0 to 1>}]}. Name every assumption the change rests '
     "on, including the ones you are sure of. The verdict is posted on the pull request and written to the "
-    "calibration log. In the shadow period nothing merges on it."
+    "calibration log. In the shadow period nothing merges on it. A no verdict also says "
+    '"asks_for_changes": true when it asks the author to change something, or false when it asks nothing '
+    "of the author and the change only waits for the owner (it touches what always waits for the owner, or "
+    'stands on a decision not yet made). Any verdict may name "owner_decision": "<the decision the owner '
+    'must make>", and one that asks for no changes must. A no that asks for changes is sent back to the '
+    "author; the owner's decision is listed on the issue, which is labeled needs-human-input."
 )
 
 
@@ -158,6 +171,8 @@ class Verdict:
     confidence: float  # that the change moves the project forward
     reason: str
     assumptions: list[Assumption]
+    asks_for_changes: bool = False  # true only for a no that asks the author to change something
+    owner_decision: str = ""  # the decision the owner has to make, on one line; empty when there is none
 
 
 # --- GitHub and Beads ------------------------------------------------------------
@@ -424,8 +439,13 @@ def review_request_text(pull_request: PullRequest, issue_id: str, seat_key: str,
         '    {"verdict": "yes" or "no",\n'
         '     "confidence": <a number from 0 to 1: how sure you are that it moves the project forward>,\n'
         '     "reason": "<two or three sentences>",\n'
-        '     "assumptions": [{"assumption": "<something the change rests on>", "confidence": <0 to 1>}]}\n\n'
-        "Name every assumption the change rests on, including the ones you are sure of. Then run:\n\n"
+        '     "assumptions": [{"assumption": "<something the change rests on>", "confidence": <0 to 1>}],\n'
+        '     "asks_for_changes": true or false (on a no),\n'
+        '     "owner_decision": "<the decision the owner must make>" (when there is one)}\n\n'
+        "Name every assumption the change rests on, including the ones you are sure of. A no says whether it "
+        "asks the author for changes. When it asks for nothing, because the change only waits for the owner, set "
+        '"asks_for_changes": false and name the owner\'s decision: the factory then tells the owner and does not '
+        "send the work back to a seat that can do nothing about it. Then run:\n\n"
         f"    python3 tools/factory.py verdict {pull_request.number} --seat {seat_key} --file <file>\n\n"
         "That posts your verdict on the pull request, writes it to the calibration log and closes this issue."
     )
@@ -534,7 +554,9 @@ def read_verdict_file(verdict_file: Path, seat_key: str, role: str) -> Verdict:
     """Read and check a seat's verdict. Every field is checked before anything is posted."""
     shape = (
         'It must be JSON in this shape: {"verdict": "yes" or "no", "confidence": <0 to 1>, "reason": "<text>", '
-        '"assumptions": [{"assumption": "<text>", "confidence": <0 to 1>}]}. Correct the file and run this again.'
+        '"assumptions": [{"assumption": "<text>", "confidence": <0 to 1>}], "asks_for_changes": true or false '
+        '(on a no), "owner_decision": "<text>" (needed when a no asks for no changes)}. Correct the file and run '
+        "this again."
     )
     try:
         found = json.loads(verdict_file.read_text())
@@ -564,16 +586,33 @@ def read_verdict_file(verdict_file: Path, seat_key: str, role: str) -> Verdict:
                 problem = f"one of its assumptions has no text, or no confidence from 0 to 1 ({item!r})"
                 break
             assumptions.append(Assumption(item["assumption"].strip(), float(item["confidence"])))
+
+    # The decision is posted on one line, so the send-back can read it back from the comment.
+    owner_decision = " ".join(str(found.get("owner_decision") or "").split())
+    says_yes = found.get("verdict") == "yes"
+    if problem:
+        pass
+    elif "owner_decision" in found and not isinstance(found["owner_decision"], str):
+        problem = 'its "owner_decision" is not text'
+    elif not says_yes and not isinstance(found.get("asks_for_changes"), bool):
+        problem = (
+            'it is a no and does not say "asks_for_changes": true when it asks the author to change something, '
+            "false when it asks nothing of the author and the change only waits for the owner"
+        )
+    elif not says_yes and found["asks_for_changes"] is False and not owner_decision:
+        problem = 'it is a no that asks for no changes, so its "owner_decision" must name what the owner decides'
     if problem:
         raise ReviewProblem(f"The verdict in {verdict_file} cannot be used: {problem}.\n{shape}")
 
     return Verdict(
         seat=seat_key,
         role=role,
-        says_yes=found["verdict"] == "yes",
+        says_yes=says_yes,
         confidence=float(found["confidence"]),
         reason=found["reason"].strip(),
         assumptions=assumptions,
+        asks_for_changes=not says_yes and found["asks_for_changes"] is True,
+        owner_decision=owner_decision,
     )
 
 
@@ -591,6 +630,12 @@ def verdict_comment(verdict: Verdict) -> str:
     who = f"the {verdict.seat} seat" + (f" ({name})" if name else "")
     answer = "yes" if verdict.says_yes else "no"
     lines = [f"{VERDICT_COMMENT_START} {who}, {role_in_words(verdict.role)}: {answer}**", "", verdict.reason, ""]
+    if not verdict.says_yes:
+        lines.append(ASKS_FOR_CHANGES_LINE if verdict.asks_for_changes else ASKS_NOTHING_LINE)
+    if verdict.owner_decision:
+        lines.append(OWNER_DECISION_START + verdict.owner_decision)
+    if not verdict.says_yes or verdict.owner_decision:
+        lines.append("")
     lines.append(f"That it moves the project forward: confidence {verdict.confidence:.2f}.")
     lines.append("")
     if verdict.assumptions:
@@ -623,6 +668,8 @@ def verdicts_given(pull_request: PullRequest) -> list[Verdict]:
                 confidence=float(str(entry.get("confidence"))),
                 reason=str(entry.get("reason")),
                 assumptions=assumptions,
+                asks_for_changes=entry.get("asks_for_changes") is True,
+                owner_decision=str(entry.get("owner_decision") or ""),
             )
         )
     return verdicts
@@ -634,7 +681,7 @@ def record_verdict(pull_request: PullRequest, issue_id: str, verdict: Verdict) -
         assumptions.append({"assumption": assumption.assumption, "confidence": assumption.confidence})
     answer = "yes" if verdict.says_yes else "no"
     entry: dict[str, object] = {
-        "version": factory_log.MODEL_ENTRY_VERSION,
+        "version": factory_log.VERDICT_ENTRY_VERSION,
         "kind": "verdict",
         "pull_request": pull_request.url,
         "issue_id": issue_id,
@@ -644,6 +691,8 @@ def record_verdict(pull_request: PullRequest, issue_id: str, verdict: Verdict) -
         "confidence": verdict.confidence,
         "reason": verdict.reason,
         "assumptions": assumptions,
+        "asks_for_changes": verdict.asks_for_changes,
+        "owner_decision": verdict.owner_decision,
         # The model of the seat's session, when the factory started it; "" when it cannot be known.
         "model": factory_runner.model_of_seat(verdict.seat),
         "head": pull_request.head,
@@ -753,6 +802,8 @@ def reasons_it_goes_to_the_owner(
         for verdict in verdicts:
             if verdict.role != role:
                 continue
+            if verdict.owner_decision:
+                reasons.append(f"The {verdict.seat} seat says the owner has to decide: {verdict.owner_decision}")
             if not verdict.says_yes:
                 reasons.append(f"The {verdict.seat} seat said no: {verdict.reason}")
                 continue

@@ -7,7 +7,7 @@ maps the five roles onto them. A label says who acts next on an issue.
 | Label                          | Who acts next                                                                                                                   |
 | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
 | `ready-for-agent`              | An agent builds it as written. The issue is fully specified.                                                                    |
-| `needs-agent-triage`           | A seat's session works the issue out with subagents and relabels it (goodall-6sx). Until that is built, nothing picks it up.    |
+| `needs-agent-triage`           | A seat's session works the issue out with subagents and relabels it with `factory.py triaged` (ADR 0037).               |
 | `needs-human-hands`            | The owner runs through something an agent cannot do with the right fidelity.                                                    |
 | `needs-human-input`            | The owner gives specific input that unblocks one unit of work: a decision, details, a design or copy review, a pull request.    |
 | `needs-human-factory-judgment` | The owner gives judgment on the factory as a whole: routing calibration, new seats, rule changes. It is assigned to no seat.    |
@@ -36,8 +36,9 @@ Who may apply what:
   options in a comment, or from the factory when it parks an issue.
 - **`needs-human-factory-judgment` and `wontfix` are the owner's**, or a seat's
   proposal for the owner.
-- **Triage sits below building and reviews** in a seat's queue, once a seat's
-  session works it (goodall-6sx).
+- **Triage sits below building and reviews** in a seat's queue, and a seat's
+  session works it with subagents (ADR 0037). Its outcome is logged and
+  marked in calibration.
 
 The two category roles map to Beads issue types, not labels: `bug` is type
 `bug`, and `enhancement` is type `feature`.

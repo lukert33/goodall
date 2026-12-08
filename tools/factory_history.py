@@ -51,6 +51,7 @@ EVENT_NAMES_SHOWN = (
     "issue_taken",
     "issue_settled",
     "issue_parked",
+    "waits_for_owner",
     "session_ended",
     "session_stopped",
     "seat_skipped",
@@ -176,6 +177,7 @@ def sentence_for(entry: dict[str, object]) -> str:
         "issue_taken": f"The {seat_key} seat took an issue (attempt {entry.get('attempt')})",
         "issue_settled": f"The {seat_key} seat's attempt {entry.get('attempt')} {entry.get('outcome')}",
         "issue_parked": f"Parked for the owner after failed attempts by the {seat_key} seat",
+        "waits_for_owner": f"A pull request by the {seat_key} seat waits for the owner to decide",
         "session_ended": f"The {seat_key} seat's session ended"
         + (" (stopped)" if entry.get("was_stopped") else "")
         + (", handoff note left" if entry.get("left_a_handoff_note") else ", no handoff note"),

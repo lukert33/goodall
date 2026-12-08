@@ -29,6 +29,7 @@ And a seat's agent session that the factory started (ADR 0036):
 
     python3 tools/factory.py next --seat <key> --session <id>
     python3 tools/factory.py take <issue> --seat <key> --session <id>
+    python3 tools/factory.py triaged <issue> --seat <key> --file <file>
 
 `start` begins a run and `stop` ends it. `status` says what each seat is
 doing. `looked` tells the factory the owner has looked at a seat it was
@@ -80,6 +81,7 @@ import factory_owner
 import factory_review
 import factory_router
 import factory_runner
+import factory_triage
 import factory_watch
 import seat
 
@@ -133,6 +135,14 @@ def parse_arguments(arguments: list[str]) -> argparse.Namespace:
     take_parser.add_argument("issue", help="The issue's id.")
     take_parser.add_argument("--seat", default=seat_from_the_environment, help="Your seat's key.")
     take_parser.add_argument("--session", required=True, help="This agent session's id.")
+
+    triaged_parser = subcommands.add_parser(
+        "triaged", help="For a seat's agent session: say what you decided about an issue you took for triage."
+    )
+    triaged_parser.add_argument("issue", help="The issue's id.")
+    triaged_parser.add_argument("--seat", default=seat_from_the_environment, help="Your seat's key.")
+    triaged_parser.add_argument("--session", default="", help="This agent session's id.")
+    triaged_parser.add_argument("--file", required=True, type=Path, help="The JSON file your triage is in.")
 
     review_parser = subcommands.add_parser("review", help="Ask two seats to review a pull request.")
     review_parser.add_argument("pull_request", help="The pull request's number or address.")
@@ -369,6 +379,17 @@ def run_take(parsed: argparse.Namespace, seat_key: str) -> int:
     return 0
 
 
+def run_triaged(parsed: argparse.Namespace, seat_key: str) -> int:
+    if not seat_key:
+        print(SAY_WHICH_SEAT, file=sys.stderr)
+        return EXIT_USAGE_ERROR
+    print(factory_triage.triaged(parsed.issue, seat_key, parsed.file))
+    warning = push_beads()
+    if warning:
+        print(warning, file=sys.stderr)
+    return 0
+
+
 def run_review(parsed: argparse.Namespace) -> int:
     pull_request = factory_review.read_pull_request(parsed.pull_request)
     issue = factory_review.issue_for(pull_request)
@@ -457,6 +478,8 @@ def main(arguments: list[str]) -> int:
             return run_next(parsed, seat_key)
         elif parsed.subcommand == "take":
             return run_take(parsed, seat_key)
+        elif parsed.subcommand == "triaged":
+            return run_triaged(parsed, seat_key)
         elif parsed.subcommand == "review":
             return run_review(parsed)
         elif parsed.subcommand == "verdict":

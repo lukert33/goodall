@@ -295,6 +295,10 @@ facts are the provenance.
   - dependencies: `pyproject.toml`, `uv.lock` and `docs/DEPENDENCIES.md`;
   - anything upstream (see "Upstream contributions");
   - any change to what goodall copies, exports or promises about privacy.
+- **A seat keeps its open pull requests mergeable.** When one conflicts
+  with its base, the seat gives the fix to a subagent at once, ahead of new
+  work, including while the pull request waits for review: a conflict left
+  waiting blocks a whole feature.
 - **A merged branch is finished.** Once a branch's pull request is merged,
   further work starts on a new branch from `origin/main`. Claude Code hooks
   (`.claude/hooks/branch_merge_status.py`) report a merged branch when a Claude
