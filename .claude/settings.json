@@ -1,5 +1,8 @@
 {
   "permissions": {
+    "allow": [
+      "Bash(bd:*)"
+    ],
     "deny": [
       "Edit(/docs/strategy-briefs/human-maintained/**)"
     ]
