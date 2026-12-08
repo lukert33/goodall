@@ -1,0 +1,184 @@
+"""Tests of the preview timeline: a timeline built straight from Claude Code's projects folder, read in place.
+
+The preview report (Beads issue goodall-1wj.5) calls
+goodall.attribution.timeline_preview.build_preview_timeline the way these tests
+do: with the projects folder, the session files the backfill chose, a range
+of time and a folder to write in. The history read is the synthetic one in
+tests/claude_code_history.py, written inside `tmp_path`, with HOME and
+CLAUDE_CONFIG_DIR pointed there so the real home folder is never in reach.
+Every word in it is made up.
+"""
+
+import hashlib
+import os
+import sqlite3
+import stat
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import pytest
+
+from claude_code_history import HISTORY_STARTS_AT, SyntheticHistory, write_synthetic_history
+from goodall.attribution import timeline, timeline_preview
+from goodall.attribution.timeline_entries import IN_CLAUDE_PROJECTS
+
+NOW = datetime(2026, 12, 8, 12, 0, tzinfo=UTC)
+WHOLE_HISTORY = (HISTORY_STARTS_AT - timedelta(days=1), HISTORY_STARTS_AT + timedelta(days=7))
+
+# Made-up texts the synthetic history holds in prompts, replies, tool inputs and tool output.
+TEXTS_IN_THE_HISTORY = (
+    "Please add a greeting function to the example module.",
+    "I added the greeting function.",
+    "Write a long example essay.",
+    "config.yml",
+    "Survey the example folder.",
+    "./example.txt",
+    "An example message from another session.",
+)
+
+
+@pytest.fixture
+def history(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SyntheticHistory:
+    written = write_synthetic_history(tmp_path / "home")
+    monkeypatch.setenv("HOME", str(written.home))
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(written.claude_config_folder))
+    return written
+
+
+@pytest.fixture
+def output_folder(tmp_path: Path) -> Path:
+    folder = tmp_path / "report"
+    folder.mkdir()
+    return folder
+
+
+def fingerprint(folder: Path) -> dict[str, tuple[int, int, int, str]]:
+    """Every file and folder under `folder`: its mode, size, modification time and, for a file, its bytes' hash."""
+    found = {}
+    for path in sorted(folder.rglob("*")):
+        status = path.lstat()
+        digest = ""
+        if path.is_file():
+            digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        found[str(path.relative_to(folder))] = (status.st_mode, status.st_size, status.st_mtime_ns, digest)
+    return found
+
+
+def pointed_at(timeline_file: Path) -> list[tuple[str, str]]:
+    """Every raw record the timeline points into, as (kept_in, path), sorted."""
+    connection = sqlite3.connect(timeline_file)
+    try:
+        return sorted(connection.execute("SELECT kept_in, path FROM raw_records"))
+    finally:
+        connection.close()
+
+
+def test_a_preview_reads_every_session_in_place_and_points_into_the_projects_folder(
+    history: SyntheticHistory, output_folder: Path
+) -> None:
+    result = timeline_preview.build_preview_timeline(history.projects_folder, None, *WHOLE_HISTORY, output_folder, NOW)
+
+    assert result.built, result.problems
+    assert result.problems == []
+    assert result.timeline_file == output_folder / "preview" / "timeline.sqlite3"
+    expected = []
+    for session in history.sessions.values():
+        for transcript in [session.transcript, *session.subagent_transcripts]:
+            if transcript is not None:
+                expected.append((IN_CLAUDE_PROJECTS, transcript.relative_to(history.projects_folder).as_posix()))
+    assert pointed_at(result.timeline_file) == sorted(expected)
+    entries = timeline.read_entries_overlapping(result.timeline_file, *WHOLE_HISTORY)
+    assert len(entries) == result.entry_count > 0
+    kinds = {entry.kind for entry in entries}
+    assert {"typed_prompt", "tool_call", "tool_result", "message_text", "tool_call_rejection"} <= kinds
+    assert any(entry.in_subagent for entry in entries)
+
+
+def test_a_preview_reads_only_the_session_files_it_is_given_with_their_subagents(
+    history: SyntheticHistory, output_folder: Path
+) -> None:
+    main_checkout = history.sessions["main_checkout"]
+    plain_folder = history.sessions["plain_folder"]
+    assert main_checkout.transcript is not None and plain_folder.transcript is not None
+
+    result = timeline_preview.build_preview_timeline(
+        history.projects_folder,
+        [main_checkout.transcript, plain_folder.transcript],
+        *WHOLE_HISTORY,
+        output_folder,
+        NOW,
+    )
+
+    assert result.built, result.problems
+    expected = []
+    for transcript in [main_checkout.transcript, *main_checkout.subagent_transcripts, plain_folder.transcript]:
+        expected.append((IN_CLAUDE_PROJECTS, transcript.relative_to(history.projects_folder).as_posix()))
+    assert pointed_at(result.timeline_file) == sorted(expected)
+
+
+def test_a_preview_keeps_only_the_entries_inside_its_range(history: SyntheticHistory, output_folder: Path) -> None:
+    main_checkout = history.sessions["main_checkout"]
+    assert main_checkout.transcript is not None
+    first_day = (HISTORY_STARTS_AT, HISTORY_STARTS_AT + timedelta(hours=12))
+
+    result = timeline_preview.build_preview_timeline(
+        history.projects_folder, [main_checkout.transcript], *first_day, output_folder, NOW
+    )
+
+    assert result.built, result.problems
+    everything = timeline.read_entries_overlapping(result.timeline_file, *WHOLE_HISTORY)
+    assert everything != []
+    for entry in everything:
+        assert first_day[0] <= entry.started_at <= first_day[1]
+    # The second day's interruption is in the transcript but outside the range.
+    assert "interruption" not in {entry.kind for entry in everything}
+
+
+def test_building_a_preview_changes_nothing_in_the_projects_folder(
+    history: SyntheticHistory, output_folder: Path
+) -> None:
+    before = fingerprint(history.claude_config_folder)
+
+    result = timeline_preview.build_preview_timeline(history.projects_folder, None, *WHOLE_HISTORY, output_folder, NOW)
+
+    assert result.built, result.problems
+    assert fingerprint(history.claude_config_folder) == before
+
+
+def test_a_preview_never_writes_over_the_evals_timeline(history: SyntheticHistory, tmp_path: Path) -> None:
+    log_directory = tmp_path / "logs"
+    log_directory.mkdir()
+    timeline.write_timeline(log_directory, dict(timeline.VERSIONS), [], [])
+    eval_timeline = timeline.timeline_file_in(log_directory)
+    eval_timeline_bytes = eval_timeline.read_bytes()
+
+    result = timeline_preview.build_preview_timeline(history.projects_folder, None, *WHOLE_HISTORY, log_directory, NOW)
+
+    assert result.built, result.problems
+    assert result.timeline_file != eval_timeline
+    assert eval_timeline.read_bytes() == eval_timeline_bytes
+
+
+def test_a_preview_holds_no_text_anyone_wrote_and_only_its_owner_can_read_it(
+    history: SyntheticHistory, output_folder: Path
+) -> None:
+    result = timeline_preview.build_preview_timeline(history.projects_folder, None, *WHOLE_HISTORY, output_folder, NOW)
+
+    assert result.built, result.problems
+    contents = result.timeline_file.read_bytes()
+    for text in TEXTS_IN_THE_HISTORY:
+        assert text.encode("utf-8") not in contents
+    assert stat.S_IMODE(os.stat(result.timeline_file).st_mode) == 0o600
+
+
+def test_a_preview_is_never_written_inside_the_projects_folder(history: SyntheticHistory) -> None:
+    before = fingerprint(history.claude_config_folder)
+
+    result = timeline_preview.build_preview_timeline(
+        history.projects_folder, None, *WHOLE_HISTORY, history.projects_folder, NOW
+    )
+
+    assert not result.built
+    assert len(result.problems) == 1
+    assert "inside the folder it reads" in result.problems[0]
+    assert fingerprint(history.claude_config_folder) == before

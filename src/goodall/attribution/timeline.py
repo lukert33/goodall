@@ -29,7 +29,8 @@ every column's allowed values):
   (invariant 3), goodall's version, when it was built, and how many
   records are in no entry because they carry no time.
 - `raw_records`: one row for each raw record an entry points into: where
-  it is kept (`log_directory` or `record_repo`) and its path inside. This
+  it is kept (`log_directory`, `record_repo`, or `claude_projects` for a
+  preview, goodall.attribution.timeline_preview) and its path inside. This
   is the only text in the file that is not from a fixed list.
 - `work_blocks`: one row for each ended work block: when it started and
   ended, how it ended, and the pointer to its record.
@@ -274,10 +275,28 @@ def gather_and_write(result: BuildResult, log_directory: Path, record_repo: Path
     result.problems.extend(gathered.problems)
     work_blocks = timeline_records.ended_work_blocks(record_repo, log_directory, result.problems)
 
+    entries = checked_entries(gathered.entries, result)
+    if entries is None:
+        return
+    try:
+        write_timeline(log_directory, built_metadata(gathered, now), work_blocks, entries)
+    except (OSError, sqlite3.Error) as error:
+        result.problems.append(f"The timeline could not be written: {describe_database_error(error)}.")
+        return
+    result.built = True
+    result.entry_count = len(entries)
+
+
+def checked_entries(gathered_entries: list[TimelineEntry], result: BuildResult) -> list[TimelineEntry] | None:
+    """The entries that pass the column rule, in time order; None when two would have one event address.
+
+    Each refusal and a clash become problems in `result`, and a clash sets
+    `event_addresses_clash`, so that the caller writes nothing.
+    """
     entries = []
     columns_off_their_lists: set[str] = set()
     refused_count = 0
-    for entry in sorted(gathered.entries, key=time_order):
+    for entry in sorted(gathered_entries, key=time_order):
         problems = entry_problems(entry)
         if problems:
             refused_count += 1
@@ -295,19 +314,17 @@ def gather_and_write(result: BuildResult, log_directory: Path, record_repo: Path
     if clashes:
         result.problems.append(clashes)
         result.event_addresses_clash = True
-        return
+        return None
+    return entries
 
+
+def built_metadata(gathered: SourceEntries, now: datetime) -> dict[str, str]:
+    """The `metadata` rows of a new file: every version, goodall's own, when, and the records with no time."""
     metadata = dict(VERSIONS)
     metadata["goodall_version"] = goodall.__version__
     metadata["built_at"] = format_time(now)
     metadata["records_without_a_time"] = str(gathered.without_a_time)
-    try:
-        write_timeline(log_directory, metadata, work_blocks, entries)
-    except (OSError, sqlite3.Error) as error:
-        result.problems.append(f"The timeline could not be written: {describe_database_error(error)}.")
-        return
-    result.built = True
-    result.entry_count = len(entries)
+    return metadata
 
 
 def time_order(entry: TimelineEntry) -> tuple[datetime, int, str, int]:
@@ -367,13 +384,23 @@ def describe_database_error(error: OSError | sqlite3.Error) -> str:
 def write_timeline(
     log_directory: Path, metadata: dict[str, str], work_blocks: list[TimelineWorkBlock], entries: list[TimelineEntry]
 ) -> None:
-    """Write a whole new timeline file, then rename it over the old one.
+    """Write a whole new eval timeline in the log directory, then rename it over the old one.
+
+    Raises OSError or sqlite3.Error, leaving the old file as it was.
+    """
+    folder = make_folders(log_directory, [TIMELINE_FOLDER_NAME])
+    write_timeline_file(folder, metadata, work_blocks, entries)
+
+
+def write_timeline_file(
+    folder: Path, metadata: dict[str, str], work_blocks: list[TimelineWorkBlock], entries: list[TimelineEntry]
+) -> None:
+    """Write a whole new timeline file in `folder`, which must exist, then rename it over the old one.
 
     The new file is made owner-only before SQLite opens it, because SQLite
     would otherwise create it readable by other accounts. Raises OSError or
     sqlite3.Error, leaving the old file as it was.
     """
-    folder = make_folders(log_directory, [TIMELINE_FOLDER_NAME])
     temporary_file = folder / f".{TIMELINE_FILE_NAME}.{secrets.token_hex(4)}{TEMPORARY_SUFFIX}"
     try:
         os.close(os.open(temporary_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, FILE_PERMISSIONS))
