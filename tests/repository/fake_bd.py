@@ -213,9 +213,12 @@ def main(arguments: list[str]) -> int:
         metadata_key = first_option_value(arguments, ["--has-metadata-key"])
         external_reference = first_option_value(arguments, ["--external-ref"])
         label = first_option_value(arguments, ["--label"])
+        wanted_ids = first_option_value(arguments, ["--id"])
         matching = []
         for issue in issues.values():
             assert isinstance(issue, dict)
+            if wanted_ids and issue.get("id") not in wanted_ids.split(","):
+                continue
             issue_labels = issue.get("labels") or []
             assert isinstance(issue_labels, list)
             if label and label not in issue_labels:

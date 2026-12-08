@@ -115,7 +115,7 @@ def test_route_writes_each_decision_to_the_calibration_log(workspace: FactoryWor
     workspace.factory("route")
 
     first, second = workspace.log_entries()
-    assert first["version"] == 2
+    assert first["version"] == 3
     assert first["kind"] == "triage"
     assert first["issue_id"] == "goodall-aaa"
     assert first["seat"] == "capture"
@@ -128,6 +128,20 @@ def test_route_writes_each_decision_to_the_calibration_log(workspace: FactoryWor
     assert second["label"] == "needs-human-hands"
     # The line under the JSON is for a person reading the log in Beads.
     assert "goodall-aaa" in workspace.comment_texts("goodall-factory")[0].splitlines()[1]
+
+
+def test_route_records_the_labels_an_issue_had_before_it_was_routed(workspace: FactoryWorkspace) -> None:
+    """The owner judges a routing decision better knowing what the issue was labeled before (goodall-cat)."""
+    workspace.add_issue("goodall-aaa", labels=["needs-agent-triage", "onboarding"])
+    workspace.add_issue("goodall-bbb")
+    workspace.answer("goodall-aaa", routing_answer("capture"))
+    workspace.answer("goodall-bbb", routing_answer("capture"))
+
+    workspace.factory("route")
+
+    first, second = workspace.log_entries()
+    assert first["labels_before"] == ["needs-agent-triage", "onboarding"]
+    assert second["labels_before"] == []
 
 
 def test_the_calibration_log_is_an_issue_that_never_shows_as_ready_work(workspace: FactoryWorkspace) -> None:

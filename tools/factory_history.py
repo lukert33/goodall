@@ -9,17 +9,33 @@ HTML page and serves it.
 Who calls it. `python3 tools/factory.py view` serves the page until it is
 stopped. The functions that make the page are pure: they take the log's
 entries and a lookup of issue details and return text, so a test needs no
-server for the page's content.
+server for the page's content. The same server serves the page where the
+owner marks the router's decisions, at /marks (`tools/factory_marking.py`).
+The history page also says whether the factory is on, with one button to
+start or stop it (goodall-gt7).
 
 Design decisions a reader would otherwise have to reverse-engineer:
 
-- The page is served and is not a file, because the owner will act from it
-  (marking decisions, turning the factory on and off are later issues built
-  on this one). This issue only reads.
+- The page is served and is not a file, because the owner acts from it:
+  marking the router's decisions, and turning the factory on and off.
+- The button runs `factory_runner.start` and `factory_runner.stop`, the same
+  code as `factory.py start` and `factory.py stop`, and shows what the command
+  would have printed, a refusal included. It posts to / itself and is answered
+  with the page, not a redirect, so a reload sends the post again: the page
+  therefore offers a plain link to itself wherever it says to look again.
+  Two clicks at once are run one after the other, because the server answers
+  each request in a thread of its own and two starts at once would race.
+  A stale page can send start while a run is going; start then refuses, as
+  the command does, and the page says so. Start and stop are the only
+  actions the page takes besides marking: every other one stays a typed
+  command. The button is the owner's to click; ADR 0035's notes say an
+  agent's own permission checks refuse to turn the factory on.
 - The server listens on 127.0.0.1 only, and refuses a request whose Host or
   Origin header is not its own address. Without that, a web page open in
   the same browser could make requests to it (DNS rebinding, cross-site
-  posts). It holds and needs no credentials.
+  posts). A form posted to it must carry its own Origin: every current
+  browser sends one with a post, so a post without one is refused rather
+  than trusted. It holds and needs no credentials.
 - Issue titles and pull request links come from Beads at the moment the page
   is made, never from the log, so a retitled issue shows its title now.
 - "Waited to start" is an upper bound. The log does not record when a seat
@@ -33,15 +49,32 @@ from __future__ import annotations
 
 import html
 import json
+import threading
 import time
+import urllib.parse
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
 import factory_log
+import factory_marking
 import factory_owner
 import factory_runner
 import seat
+
+# The most a posted form may hold. A form of marks is a few kilobytes.
+LARGEST_FORM_IN_BYTES = 1_000_000
+
+# A page takes the query string's values; a form takes the posted fields. Each returns the page to show.
+Page = Callable[[dict[str, str]], str]
+Form = Callable[[dict[str, str]], str]
+
+# The program that `start` puts in tmux. The page starts the loop exactly as the command does.
+FACTORY_COMMAND = Path(__file__).resolve().parent / "factory.py"
+
+# Held while start or stop runs, so two clicks at once cannot both pass start's "already running" check.
+SWITCH_LOCK = threading.Lock()
 
 # The entries that tell the story of a run, in the order a person reads them.
 EVENT_NAMES_SHOWN = (
@@ -224,6 +257,73 @@ def run_in_html(run: Run, details: dict[str, IssueDetails]) -> str:
     )
 
 
+def switch_in_html(running: bool, started_at: str, stopping: bool, notice: tuple[str, bool] | None) -> str:
+    """Whether the factory is on, and the one button that turns it the other way.
+
+    `notice` is (what start or stop printed, whether it worked). A refusal is
+    shown in full, because it says what to do next.
+    """
+    parts = ['<section class="switch"><h2>The factory</h2>']
+    if notice is not None:
+        words, worked = notice
+        parts.append(f'<pre class="notice {"done" if worked else "refused"}">{html.escape(words)}</pre>')
+    if running and stopping:
+        parts.append(
+            "<p>The factory is stopping: its loop ends within a few seconds. "
+            '<a href="/">Look again</a> to start it once it has.</p>'
+        )
+    elif running:
+        since = f" This run started at {html.escape(started_at)}." if started_at else ""
+        parts.append(
+            f"<p>The factory is on.{since}</p>"
+            '<form method="post" action="/"><button name="action" value="stop">Stop the factory</button></form>'
+            "<p>No new agent session starts. Each agent session still running finishes the issue it has in hand, "
+            "takes no other, and hands off.</p>"
+        )
+    else:
+        parts.append(
+            "<p>The factory is off.</p>"
+            '<form method="post" action="/"><button name="action" value="start">Start the factory</button></form>'
+            "<p>Once a minute it routes ready issues to seats and starts each free seat whose queue is not empty.</p>"
+        )
+    parts.append(
+        f"<p>The same from a terminal: <code>{factory_runner.COMMAND} start</code> and "
+        f"<code>{factory_runner.COMMAND} stop</code>.</p></section>"
+    )
+    return "".join(parts)
+
+
+def current_switch(notice: tuple[str, bool] | None = None) -> str:
+    """The switch as the factory is now: on while its loop's tmux session exists."""
+    running = factory_runner.tmux_session_exists(factory_runner.LOOP_TMUX_SESSION)
+    try:
+        started_at = factory_runner.run_started_at()
+        stopping = factory_runner.stop_was_asked_for()
+    except factory_runner.RunnerProblem:
+        # Not inside goodall's repository: the factory cannot be on, and start will say why.
+        started_at, stopping = "", False
+    return switch_in_html(running, started_at, stopping, notice)
+
+
+def start_or_stop(fields: dict[str, str]) -> tuple[str, bool]:
+    """Run start or stop as the command does, and return (what it printed, whether it worked)."""
+    action = fields.get("action", "")
+    try:
+        with SWITCH_LOCK:
+            if action == "start":
+                return factory_runner.start(FACTORY_COMMAND), True
+            if action == "stop":
+                return factory_runner.stop(), True
+    except (factory_runner.RunnerProblem, seat.SeatProblem) as problem:
+        # The same refusals `factory.py` prints; a Beads failure says what to do about Beads.
+        return str(problem), False
+    return (
+        "This page starts and stops the factory, and nothing else. "
+        f"Every other action is a `{factory_runner.COMMAND}` command.",
+        False,
+    )
+
+
 def waiting_in_html(waiting: list[factory_owner.WaitingItem]) -> str:
     """What waits on the owner, at the top of the page (goodall-5t1), then what waits on a seat (goodall-3cf)."""
     for_the_owner = [item for item in waiting if item.waiting_on == "owner"]
@@ -246,9 +346,11 @@ def waiting_in_html(waiting: list[factory_owner.WaitingItem]) -> str:
 def page_in_html(
     entries: list[dict[str, object]],
     details: dict[str, IssueDetails],
+    switch: str = "",
     waiting: list[factory_owner.WaitingItem] | None = None,
 ) -> str:
-    """The whole page. `waiting` is None when it could not be gathered, and the section is left out."""
+    """The whole page. `switch` is the start/stop box; `waiting` is None when it could not be
+    gathered, and then its section is left out."""
     runs = group_into_runs(entries)
     body = "".join(run_in_html(run, details) for run in runs) or "<p>The factory has not logged any run yet.</p>"
     if waiting is not None:
@@ -257,8 +359,15 @@ def page_in_html(
         '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Factory history</title>'
         "<style>body{font-family:system-ui,sans-serif;margin:2rem auto;max-width:60rem;padding:0 1rem}"
         "table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #ccc;padding:.3rem;"
-        "text-align:left;vertical-align:top}td:first-child{white-space:nowrap}.totals{font-weight:600}</style></head><body>"
-        "<h1>Factory history</h1><p>Runs, newest first. Read only.</p>" + body + "</body></html>"
+        "text-align:left;vertical-align:top}td:first-child{white-space:nowrap}.totals{font-weight:600}"
+        ".switch{border:1px solid #ccc;padding:0 1rem;margin-bottom:1rem}"
+        ".notice{padding:.5rem;border:2px solid;white-space:pre-wrap;font-family:inherit}"
+        ".notice.done{border-color:#2a7a2a}.notice.refused{border-color:#b00020}</style></head><body>"
+        "<h1>Factory history</h1>"
+        + switch
+        + '<p>Runs, newest first. <a href="/marks">Mark the router\'s decisions</a>.</p>'
+        + body
+        + "</body></html>"
     )
 
 
@@ -282,7 +391,17 @@ def issue_details_for(entries: list[dict[str, object]]) -> dict[str, IssueDetail
     return details
 
 
-def make_handler(own_addresses: Callable[[], set[str]], make_page: Callable[[], str]) -> type[BaseHTTPRequestHandler]:
+def values_of(encoded: str) -> dict[str, str]:
+    """A query string or a posted form, as one value for each name. A name given twice keeps its last value."""
+    values: dict[str, str] = {}
+    for name, value in urllib.parse.parse_qsl(encoded, keep_blank_values=True):
+        values[name] = value
+    return values
+
+
+def make_handler(
+    own_addresses: Callable[[], set[str]], pages: dict[str, Page], forms: dict[str, Form]
+) -> type[BaseHTTPRequestHandler]:
     """The request handler. `own_addresses` is the set of Host values this server answers to."""
 
     class Handler(BaseHTTPRequestHandler):
@@ -294,26 +413,55 @@ def make_handler(own_addresses: Callable[[], set[str]], make_page: Callable[[], 
             self.end_headers()
             self.wfile.write(body)
 
-        def do_GET(self) -> None:
-            if self.headers.get("Host", "") not in own_addresses():
-                self.refuse(403, "Refused: this page answers only to its own address.")
-                return
-            origin = self.headers.get("Origin")
-            if origin is not None and origin.replace("http://", "", 1) not in own_addresses():
-                self.refuse(403, "Refused: this request came from another page.")
-                return
-            if self.path.split("?")[0] != "/":
-                self.refuse(404, "There is only the history page, at /.")
-                return
-            body = make_page().encode()
+        def show(self, page: str) -> None:
+            body = page.encode()
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
+            # Another page may not show this one inside itself, where a click could save a mark unseen.
+            self.send_header("X-Frame-Options", "DENY")
+            self.send_header("Content-Security-Policy", "frame-ancestors 'none'")
             self.end_headers()
             self.wfile.write(body)
 
+        def from_another_page(self, origin_required: bool) -> bool:
+            """Refuse a request for another host or from another page, and say whether it was refused."""
+            if self.headers.get("Host", "") not in own_addresses():
+                self.refuse(403, "Refused: this page answers only to its own address.")
+                return True
+            origin = self.headers.get("Origin")
+            if origin is None and not origin_required:
+                return False
+            if origin is None or origin.replace("http://", "", 1) not in own_addresses():
+                self.refuse(403, "Refused: this request came from another page.")
+                return True
+            return False
+
+        def do_GET(self) -> None:
+            if self.from_another_page(origin_required=False):
+                return
+            path, _separator, query = self.path.partition("?")
+            page = pages.get(path)
+            if page is None:
+                self.refuse(404, "There is the history page, at /, and the marks page, at /marks.")
+                return
+            self.show(page(values_of(query)))
+
         def do_POST(self) -> None:
-            self.refuse(405, "This page is read only.")
+            if self.from_another_page(origin_required=True):
+                return
+            form = forms.get(self.path.partition("?")[0])
+            if form is None:
+                self.refuse(405, "This page is read only.")
+                return
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                length = -1
+            if not 0 <= length <= LARGEST_FORM_IN_BYTES:
+                self.refuse(400, "Refused: the form is missing its length or is too large.")
+                return
+            self.show(form(values_of(self.rfile.read(length).decode("utf-8", errors="replace"))))
 
         def log_message(self, format: str, *arguments: object) -> None:
             # The page holds nothing secret, but the owner's terminal is not a request log.
@@ -322,7 +470,7 @@ def make_handler(own_addresses: Callable[[], set[str]], make_page: Callable[[], 
     return Handler
 
 
-def make_server(port: int, make_page: Callable[[], str]) -> ThreadingHTTPServer:
+def make_server(port: int, pages: dict[str, Page], forms: dict[str, Form]) -> ThreadingHTTPServer:
     """A server on 127.0.0.1 only. Port 0 picks a free one."""
     holder: list[ThreadingHTTPServer] = []
 
@@ -330,25 +478,50 @@ def make_server(port: int, make_page: Callable[[], str]) -> ThreadingHTTPServer:
         actual_port = holder[0].server_address[1]
         return {f"127.0.0.1:{actual_port}", f"localhost:{actual_port}"}
 
-    server = ThreadingHTTPServer(("127.0.0.1", port), make_handler(own_addresses, make_page))
+    server = ThreadingHTTPServer(("127.0.0.1", port), make_handler(own_addresses, pages, forms))
     holder.append(server)
     return server
 
 
-def make_current_page() -> str:
-    entries = factory_log.read_entries()
+def make_factory_server(port: int) -> ThreadingHTTPServer:
+    """The server `view` runs: the history page, and the page where the owner marks routing decisions."""
+
+    def history_page(query: dict[str, str]) -> str:
+        return make_current_page()
+
+    def switch_and_show(fields: dict[str, str]) -> str:
+        return make_current_page(start_or_stop(fields))
+
+    pages: dict[str, Page] = {"/": history_page, "/marks": factory_marking.current_page}
+    forms: dict[str, Form] = {"/": switch_and_show, "/marks": factory_marking.save_and_show}
+    return make_server(port, pages, forms)
+
+
+def make_current_page(notice: tuple[str, bool] | None = None) -> str:
+    """The history page as the log and the factory are now. `notice` is what a start or stop just did."""
+    switch = current_switch(notice)
     waiting: list[factory_owner.WaitingItem] | None
     try:
         waiting = factory_owner.gather_and_save().items
     except (seat.SeatProblem, factory_runner.RunnerProblem):
         # The history is still worth showing when what waits cannot be gathered.
         waiting = None
-    return page_in_html(entries, issue_details_for(entries), waiting)
+    try:
+        entries = factory_log.read_entries()
+    except seat.SeatProblem as problem:
+        # The switch still shows, so the owner can see what a start or stop did while Beads is failing.
+        return page_in_html(
+            [],
+            {},
+            switch + f'<p class="notice refused">The log could not be read. {html.escape(str(problem))}</p>',
+            waiting,
+        )
+    return page_in_html(entries, issue_details_for(entries), switch, waiting)
 
 
 def serve(port: int) -> str:
     """Serve the page until the owner stops this with Ctrl-C."""
-    server = make_server(port, make_current_page)
+    server = make_factory_server(port)
     address = f"http://127.0.0.1:{server.server_address[1]}/"
     print(f"The factory's history is at {address} . Press Ctrl-C to stop serving it.", flush=True)
     try:

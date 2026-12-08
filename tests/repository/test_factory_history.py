@@ -120,7 +120,7 @@ def test_the_page_with_no_log_says_so() -> None:
 
 @pytest.fixture
 def server() -> object:
-    running = factory_history.make_server(0, lambda: "<p>the page</p>")
+    running = factory_history.make_server(0, {"/": lambda query: "<p>the page</p>"}, {})
     thread = threading.Thread(target=running.serve_forever, daemon=True)
     thread.start()
     yield running
@@ -155,6 +155,11 @@ def test_the_server_refuses_a_request_from_another_origin(server: object) -> Non
     assert status == 403
 
 
+def test_the_server_refuses_a_post_that_does_not_say_where_it_came_from(server: object) -> None:
+    """Every current browser sends Origin with a post, so a post without one is not trusted."""
+    assert request(server, "POST")[0] == 403
+
+
 def test_the_server_accepts_a_request_from_its_own_origin(server: object) -> None:
     port = server.server_address[1]  # type: ignore[attr-defined]
 
@@ -163,8 +168,10 @@ def test_the_server_accepts_a_request_from_its_own_origin(server: object) -> Non
     assert status == 200
 
 
-def test_the_server_is_read_only_and_has_one_page(server: object) -> None:
-    assert request(server, "POST")[0] == 405
+def test_the_history_page_is_read_only_and_other_paths_are_not_found(server: object) -> None:
+    port = server.server_address[1]  # type: ignore[attr-defined]
+
+    assert request(server, "POST", {"Origin": f"http://127.0.0.1:{port}"})[0] == 405
     assert request(server, "GET", path="/elsewhere")[0] == 404
 
 
@@ -203,7 +210,7 @@ def test_the_page_lists_what_waits_on_the_owner_first_and_safely() -> None:
         factory_owner.WaitingItem("parked goodall-ppp", "parked", "goodall-ppp <b>is</b> parked", "bd show goodall-ppp")
     ]
 
-    page = factory_history.page_in_html(a_run(), {}, waiting)
+    page = factory_history.page_in_html(a_run(), {}, waiting=waiting)
 
     assert page.index("Waiting on you") < page.index("Issues done")
     assert "goodall-ppp &lt;b&gt;is&lt;/b&gt; parked" in page
@@ -211,7 +218,7 @@ def test_the_page_lists_what_waits_on_the_owner_first_and_safely() -> None:
 
 
 def test_the_page_says_when_nothing_waits_on_the_owner() -> None:
-    assert "Nothing waits on you." in factory_history.page_in_html(a_run(), {}, [])
+    assert "Nothing waits on you." in factory_history.page_in_html(a_run(), {}, waiting=[])
 
 
 def test_the_page_shows_a_decision_that_waits_for_the_owner() -> None:

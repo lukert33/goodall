@@ -87,6 +87,7 @@ class Mark:
     right_label: str = ""
     reason: str = ""
     charter_issue: str = ""
+    marked_at: str = ""
 
 
 @dataclass
@@ -103,6 +104,8 @@ class Decision:
     label: str = ""
     latest_mark: Mark | None = None
     earlier_marks: list[str] = field(default_factory=list)  # what earlier marks said, oldest first
+    marks: list[Mark] = field(default_factory=list)  # every mark on it, oldest first
+    entry: dict[str, object] = field(default_factory=dict)  # the decision as the log holds it
 
 
 # --- Reading the log -------------------------------------------------------------
@@ -150,9 +153,10 @@ def upgrade_mark(entry: dict[str, object]) -> Mark:
     """Read a mark of either version as the current shape."""
     outcome = str(entry.get("mark"))
     if "seat_judgment" not in entry:  # version 1: only agree or disagree
+        marked_at = str(entry.get("marked_at") or "")
         if outcome == AGREE:
-            return Mark(outcome=AGREE, seat_judgment=RIGHT, label_judgment=RIGHT)
-        return Mark(outcome=outcome, seat_judgment="", label_judgment="")
+            return Mark(outcome=AGREE, seat_judgment=RIGHT, label_judgment=RIGHT, marked_at=marked_at)
+        return Mark(outcome=outcome, seat_judgment="", label_judgment="", marked_at=marked_at)
     return Mark(
         outcome=outcome,
         seat_judgment=str(entry.get("seat_judgment") or ""),
@@ -161,12 +165,17 @@ def upgrade_mark(entry: dict[str, object]) -> Mark:
         right_label=str(entry.get("right_label") or ""),
         reason=str(entry.get("reason") or ""),
         charter_issue=str(entry.get("charter_issue") or ""),
+        marked_at=str(entry.get("marked_at") or ""),
     )
 
 
 def read_decisions() -> list[Decision]:
     """Every decision in the log, numbered, with the owner's latest mark where there is one."""
-    entries = factory_log.read_entries()
+    return decisions_from(factory_log.read_entries())
+
+
+def decisions_from(entries: list[dict[str, object]]) -> list[Decision]:
+    """The decisions in log entries already read, numbered, with their marks."""
     marks: dict[int, list[Mark]] = {}
     for entry in entries:
         if entry.get("kind") == "mark":
@@ -184,11 +193,13 @@ def read_decisions() -> list[Decision]:
             confidence=confidence_of(entry),
             summary=summary_of(entry),
             mark="",
+            entry=entry,
         )
         if entry.get("kind") == "triage":
             decision.issue_id = str(entry.get("issue_id"))
             decision.seat = str(entry.get("seat"))
             decision.label = str(entry.get("label"))
+        decision.marks = marks_on_it
         if marks_on_it:
             decision.latest_mark = marks_on_it[-1]
             decision.mark = marks_on_it[-1].outcome
