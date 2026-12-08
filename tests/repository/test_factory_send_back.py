@@ -247,6 +247,23 @@ def test_the_session_is_told_to_change_the_same_branch_and_reply_to_each_comment
     assert workspace.git("rev-parse", "HEAD", folder=worktree) == workspace.git("rev-parse", "origin/main")
 
 
+def test_while_peer_reviews_are_paused_a_sent_back_seat_is_not_told_to_ask_for_reviews(
+    workspace: FactoryWorkspace,
+) -> None:
+    workspace.setting_changes["PEER_REVIEWS_PAUSED"] = True
+    workspace.add_pull_request_comment(7, NO_VERDICT, LATER)
+    workspace.factory("tick")
+
+    steps = take_it(workspace).stdout
+
+    assert "git push origin HEAD:factory/goodall-aaa" in steps
+    assert "**Reply from the capture seat:**" in steps
+    assert "python3 tools/factory.py review" not in steps
+    assert "python3 tools/factory.py verdict" not in steps
+    assert "4. When it is done, ask what is next" in steps
+    assert "go on to step 4" in steps
+
+
 def test_a_session_still_running_can_take_back_its_own_issue_when_feedback_arrives(
     workspace: FactoryWorkspace,
 ) -> None:

@@ -280,6 +280,21 @@ def test_take_makes_the_issue_the_seats_and_gives_it_a_worktree_cut_from_origin_
     assert "python3 tools/factory.py next --seat capture" in result.stdout
 
 
+def test_while_peer_reviews_are_paused_a_seat_opens_its_pull_request_and_moves_on(
+    workspace: FactoryWorkspace,
+) -> None:
+    workspace.setting_changes["PEER_REVIEWS_PAUSED"] = True
+    add_queued_issue(workspace, "goodall-aaa", "capture")
+
+    result = start_and_take(workspace, "capture", "goodall-aaa")
+
+    assert "bd update goodall-aaa --external-ref" in result.stdout
+    assert "tools/factory.py verdict" not in result.stdout
+    assert "tools/factory.py review" not in result.stdout
+    assert "4. When it is done, ask what is next: `python3 tools/factory.py next --seat capture" in result.stdout
+    assert "go on to step 4" in result.stdout
+
+
 def test_a_session_may_take_a_second_issue(workspace: FactoryWorkspace) -> None:
     add_queued_issue(workspace, "goodall-aaa", "capture", priority=1)
     add_queued_issue(workspace, "goodall-bbb", "capture", priority=2)

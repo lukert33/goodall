@@ -1159,9 +1159,12 @@ def steps_for(
             "seat's latest handoff note before you start, and look for the earlier attempt's branch on origin."
         )
     and_then = f"When it is done, ask what is next: `{next_command(seat_key, session)}`."
+    # While the owner has paused the peer reviews, a seat gives no verdict and asks for no review, so
+    # each list of steps is one step shorter.
+    last_step = 4 if factory_settings.PEER_REVIEWS_PAUSED else 5
     cannot_finish = (
         f"If you cannot finish, say why in a comment on the issue (`bd comments add {issue_id} -f <file>`), "
-        "push what you have, and go on to step 5. A decision that is the owner's is not yours to make: "
+        f"push what you have, and go on to step {last_step}. A decision that is the owner's is not yours to make: "
         "write it on the issue as a numbered question with the answer you recommend."
     )
 
@@ -1181,13 +1184,19 @@ def steps_for(
         parts.append(cannot_finish)
         return "\n\n".join(parts) + "\n"
 
-    parts.append(
+    steps = (
         f"1. Read it in full with `bd show {issue_id}` and `bd comments {issue_id}`.\n"
         "2. Do the work as AGENTS.md says: test first, the four quality gates, small commits that end with "
         "your seat's trailer.\n"
         "3. Push the branch and open the pull request, as a draft if a gate fails. Link it: "
         f"`bd update {issue_id} --external-ref <the pull request's address>`.\n"
-        "4. Give your own verdict on the pull request, as its author's seat: does it move the project "
+    )
+    if factory_settings.PEER_REVIEWS_PAUSED:
+        parts.append(steps + f"4. {and_then}")
+        parts.append(cannot_finish)
+        return "\n\n".join(parts) + "\n"
+    parts.append(
+        steps + "4. Give your own verdict on the pull request, as its author's seat: does it move the project "
         "forward, and what assumptions does it rest on, each with your confidence? "
         f"`{COMMAND} verdict --help` gives the shape of the file to write. Then run "
         f"`{COMMAND} verdict <the pull request's number> --seat {seat_key} --file <file>`. That "
@@ -1208,7 +1217,7 @@ def send_back_steps(seat_key: str, issue: dict[str, object], branch_to_change: s
         if text.startswith(SEND_BACK_COMMENT_START):
             feedback = "The feedback, which the factory quoted on the issue:\n\n" + text
             break
-    return (
+    steps = (
         f"This issue was sent back: its pull request {pull_request_url} got feedback after it was opened. "
         f"{feedback}\n\n"
         f"1. Read `bd show {issue_id}` and `bd comments {issue_id}`, and read each linked comment on the "
@@ -1221,7 +1230,11 @@ def send_back_steps(seat_key: str, issue: dict[str, object], branch_to_change: s
         "every comment has the owner's login, and the factory tells the owner's comments from a seat's "
         "replies by that line. A reply without it is taken for the owner's feedback and sends the work back "
         "again.\n"
-        f"4. Ask the seats for a fresh review: `{COMMAND} review {number}`. Then give your own verdict on "
+    )
+    if factory_settings.PEER_REVIEWS_PAUSED:
+        return steps + f"4. {and_then}"
+    return (
+        steps + f"4. Ask the seats for a fresh review: `{COMMAND} review {number}`. Then give your own verdict on "
         f"the changed pull request: `{COMMAND} verdict {number} --seat {seat_key} --file <file>`.\n"
         f"5. {and_then}"
     )
