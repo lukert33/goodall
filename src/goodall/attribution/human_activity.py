@@ -65,6 +65,8 @@ class HumanAction(Protocol):
 PROVISIONAL_CATEGORIES: dict[str, str] = {
     # Claude Code transcripts.
     "typed_prompt": "directed_the_agent",
+    "relayed_prompt": "directed_the_agent",
+    "wrapped_prompt": "directed_the_agent",
     "queued_prompt": "directed_the_agent",
     "blocked_prompt": "directed_the_agent",
     "question_answer": "directed_the_agent",

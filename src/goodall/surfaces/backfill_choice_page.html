@@ -1,0 +1,48 @@
+<!doctype html>
+<!--
+The stub page for choosing which projects a backfill leaves out
+(goodall-1wj.7). goodall.surfaces.backfill_choice_page fills in its marked
+places: the look goodall's pages share (page_style.css and
+page_masthead.html, through goodall.surfaces.pages) and one row for each
+group the backfill found.
+
+It is a stub for the 14 December backfill demo: the tick boxes are wired to
+nothing, and the page says so first. It has no script, no form and no
+button, and its Content-Security-Policy lets it load nothing.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'">
+<title>goodall: leave out projects from a backfill</title>
+<style>
+/*GOODALL_PAGE_STYLE*/
+  /* What only this page uses. */
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 20px; margin-bottom: 16px; }
+  .choices { list-style: none; margin: 0; padding: 0; }
+  .choices li { border-bottom: 1px solid var(--line); }
+  .choices li:last-child { border-bottom: none; }
+  .choices label { display: flex; gap: 12px; align-items: baseline; padding: 12px 0; cursor: pointer; }
+  .choices input { flex: none; }
+  .choices .folder { font-family: var(--mono); font-size: .9rem; overflow-wrap: anywhere; }
+  .choices .found { display: block; color: var(--muted); font-size: .875rem; }
+</style>
+</head>
+<body>
+<!--GOODALL_MASTHEAD-->
+
+<main class="wrap">
+  <p class="note caution" role="note"><strong>Not built yet:</strong> ticking does nothing. Use <code>goodall backfill --dry-run --exclude &lt;folder&gt;</code> today.</p>
+
+  <h1>Leave out projects</h1>
+  <p class="muted">Where you worked with Claude Code on this Mac, from the history Claude Code still keeps. A ticked project would be included in a backfill; untick one to leave it out.</p>
+
+  <div class="card">
+    <ul class="choices">
+<!--GOODALL_BACKFILL_ROWS-->
+    </ul>
+  </div>
+</main>
+</body>
+</html>

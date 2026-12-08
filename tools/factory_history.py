@@ -7,13 +7,16 @@ JSON comments in Beads is slow. This module turns the entries into one
 HTML page and serves it.
 
 Who calls it. `python3 tools/factory.py view` serves the page until it is
-stopped. The functions that make the page are pure: they take the log's
-entries and a lookup of issue details and return text, so a test needs no
-server for the page's content. The same server serves the page where the
-owner marks the router's decisions, at /marks (`tools/factory_marking.py`).
-The history page also says whether the factory is on, with one button to
-start or stop it (goodall-gt7), and shows the factory's settings now and
-those each run started with (goodall-xko, `tools/factory_settings_view.py`).
+stopped. Above the runs, the page counts the ready issues and says why so
+few are in a queue; that section is made by `tools/factory_backlog.py`.
+The functions that make the page are pure: they take the log's entries, a
+lookup of issue details and the ready issues, and return text, so a test
+needs no server for the page's content. The same server serves the page
+where the owner marks the router's decisions, at /marks
+(`tools/factory_marking.py`). The history page also says whether the
+factory is on, with one button to start or stop it (goodall-gt7), and shows
+the factory's settings now and those each run started with (goodall-xko,
+`tools/factory_settings_view.py`).
 
 Design decisions a reader would otherwise have to reverse-engineer:
 
@@ -49,7 +52,6 @@ Design decisions a reader would otherwise have to reverse-engineer:
 from __future__ import annotations
 
 import html
-import json
 import threading
 import time
 import urllib.parse
@@ -58,11 +60,12 @@ from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-import factory_log
+import factory_backlog
 import factory_marking
 import factory_owner
 import factory_runner
 import factory_settings_view
+import factory_snapshot
 import seat
 
 # The most a posted form may hold. A form of marks is a few kilobytes.
@@ -420,46 +423,63 @@ def waiting_in_html(waiting: list[factory_owner.WaitingItem]) -> str:
 def page_in_html(
     entries: list[dict[str, object]],
     details: dict[str, IssueDetails],
+    ready_issues: list[dict[str, object]] | None = None,
+    triage_labels: list[factory_backlog.TriageLabel] | None = None,
     switch: str = "",
     waiting: list[factory_owner.WaitingItem] | None = None,
 ) -> str:
-    """The whole page. `switch` is the start/stop box; `waiting` is None when it could not be
-    gathered, and then its section is left out."""
+    """The whole page: what waits on the owner, the switch, the ready issues and the queues (goodall-l28),
+    then each run.
+
+    `switch` is the start/stop box. `ready_issues` and `waiting` are None when they could not be
+    gathered, and then their sections are left out.
+    """
     runs = group_into_runs(entries)
     body = "".join(run_in_html(run, details) for run in runs) or "<p>The factory has not logged any run yet.</p>"
+    waiting_section = ""
     if waiting is not None:
-        body = waiting_in_html(waiting) + body
+        waiting_section = waiting_in_html(waiting)
+    backlog = ""
+    if ready_issues is not None:
+        backlog = factory_backlog.section_in_html(ready_issues, entries, triage_labels or [])
     return (
         '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Factory history</title>'
-        "<style>body{font-family:system-ui,sans-serif;margin:2rem auto;max-width:60rem;padding:0 1rem}"
+        "<style>body{font-family:system-ui,sans-serif;margin:2rem auto;max-width:80rem;padding:0 1rem}"
         "table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #ccc;padding:.3rem;"
         "text-align:left;vertical-align:top}td:first-child{white-space:nowrap}.totals{font-weight:600}"
+        ".side-by-side{display:flex;flex-wrap:wrap;gap:2rem}.wide{flex:3 1 36rem}.narrow{flex:1 1 18rem}"
+        ".counts td,.counts th{text-align:right}.counts th:first-child{text-align:left}"
+        ".counts td.total{font-weight:600}.counts details ul{text-align:left;font-weight:400;padding-left:1rem}"
+        ".narrow ul{list-style:none;padding-left:1rem}"
         ".settings td:nth-child(2){white-space:nowrap}"
         ".switch{border:1px solid #ccc;padding:0 1rem;margin-bottom:1rem}"
         ".notice{padding:.5rem;border:2px solid;white-space:pre-wrap;font-family:inherit}"
         ".notice.done{border-color:#2a7a2a}.notice.refused{border-color:#b00020}</style></head><body>"
         "<h1>Factory history</h1>"
         + switch
+        + waiting_section
         + settings_in_html()
-        + '<p>Runs, newest first. <a href="/marks">Mark the router\'s decisions</a>.</p>'
+        + backlog
+        + '<h2>Runs, newest first</h2><p><a href="/marks">Mark the router\'s decisions</a>.</p>'
         + body
         + "</body></html>"
     )
 
 
-def issue_details_for(entries: list[dict[str, object]]) -> dict[str, IssueDetails]:
-    """Look up each issue the entries name. An issue Beads cannot show is left out, and shows as its id."""
+def issue_details_for(
+    entries: list[dict[str, object]], issues: dict[str, dict[str, object]]
+) -> dict[str, IssueDetails]:
+    """Look up each issue the entries name in `issues`, every issue Beads holds (`factory_snapshot`).
+
+    An issue Beads does not hold is left out, and shows as its id.
+    """
     details: dict[str, IssueDetails] = {}
     for entry in entries:
         issue_id = str(entry.get("issue_id") or "")
         if not issue_id or issue_id in details:
             continue
-        succeeded, output, _complaint = seat.run_bd(["show", issue_id, "--json"])
-        if not succeeded:
-            continue
-        try:
-            issue = json.loads(output)[0]
-        except (json.JSONDecodeError, IndexError, KeyError, TypeError):
+        issue = issues.get(issue_id)
+        if issue is None:
             continue
         details[issue_id] = IssueDetails(
             title=str(issue.get("title") or ""), pull_request_url=str(issue.get("external_ref") or "")
@@ -574,25 +594,35 @@ def make_factory_server(port: int) -> ThreadingHTTPServer:
 
 
 def make_current_page(notice: tuple[str, bool] | None = None) -> str:
-    """The history page as the log and the factory are now. `notice` is what a start or stop just did."""
+    """The history page as the log and the factory are now. `notice` is what a start or stop just did.
+
+    Beads is read once, in one snapshot, for the log, the issues it names and what waits (goodall-g6t.1).
+    """
     switch = current_switch(notice)
-    waiting: list[factory_owner.WaitingItem] | None
     try:
-        waiting = factory_owner.gather_and_save().items
-    except (seat.SeatProblem, factory_runner.RunnerProblem):
-        # The history is still worth showing when what waits cannot be gathered.
-        waiting = None
-    try:
-        entries = factory_log.read_entries()
+        snapshot = factory_snapshot.take()
     except seat.SeatProblem as problem:
         # The switch still shows, so the owner can see what a start or stop did while Beads is failing.
         return page_in_html(
             [],
             {},
-            switch + f'<p class="notice refused">The log could not be read. {html.escape(str(problem))}</p>',
-            waiting,
+            switch=switch + f'<p class="notice refused">The log could not be read. {html.escape(str(problem))}</p>',
+            waiting=None,
         )
-    return page_in_html(entries, issue_details_for(entries), switch, waiting)
+    waiting: list[factory_owner.WaitingItem] | None
+    try:
+        waiting = factory_owner.gather_and_save(snapshot).items
+    except (seat.SeatProblem, factory_runner.RunnerProblem):
+        # The history is still worth showing when what waits cannot be gathered.
+        waiting = None
+    return page_in_html(
+        snapshot.log_entries,
+        issue_details_for(snapshot.log_entries, snapshot.issues),
+        snapshot.ready,
+        factory_backlog.current_triage_labels(),
+        switch,
+        waiting,
+    )
 
 
 def serve(port: int) -> str:

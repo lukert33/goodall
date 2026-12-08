@@ -24,6 +24,10 @@ Design decisions a reader would otherwise reverse-engineer:
   typed prompt with a reminder in front, a refusal the harness wrote up around
   the person's decision), it is labeled by its primary producer and marked
   `mixed`. The rule decides both, so a mixed entry is never a surprise.
+- An entry is counted once. A forked or side session's transcript begins
+  with copies of its parent's entries; each copy is labeled as one, and
+  whoever wrote the original is labeled where the original is
+  (`goodall.attribution.human_actions.is_copied_from_another_session`).
 - Nothing is guessed. An entry no rule matches, and a line that cannot be read,
   goes into `unmatched` with a reason that names no content, and labeling
   carries on with the next line.
@@ -40,7 +44,10 @@ from goodall.attribution.human_actions import (
 )
 from goodall.attribution.human_actions import (
     claude_code_markers,
+    is_copied_from_another_session,
+    own_session_of,
     parse_human_actions,
+    prompt_wrapper_of,
     read_user_content,
     strip_prepended_context,
 )
@@ -48,7 +55,7 @@ from goodall.attribution.human_actions import (
 # Raise this whenever a rule below changes, or when the human-action rules it
 # relies on change, so labels made by different rules can be told apart and
 # regenerated (ADR 0004).
-ACTOR_LABEL_RULES_VERSION = "3"
+ACTOR_LABEL_RULES_VERSION = "4"
 
 ActorLabel = Literal["human", "ai", "harness"]
 Initiator = Literal["human", "ai", "harness"] | None
@@ -77,6 +84,8 @@ class EntryFacts:
     has_prepended_context: bool
     # The entry's text with any leading reminder blocks removed.
     text_after_context: str
+    # The known prompt wrapper that text opens with, such as "wake"; None when none.
+    prompt_wrapper: str | None
     image_count: int
     has_tool_results: bool
     has_message_content: bool
@@ -86,6 +95,11 @@ class EntryFacts:
     is_api_error_message: bool
     # `origin.kind`, present on newer "user" entries; None when absent.
     origin_kind: str | None
+    # `turnOrigin`, written beside or instead of `origin`; None when absent.
+    turn_origin: str | None
+    # The entry names a Claude session other than its transcript's own: it
+    # is a copy of an entry in the session this one was forked from.
+    is_copy: bool
     # The model named on an assistant message; None when absent.
     model: str | None
     # The entry's `agentId`, written on a subagent's entries; None when absent.
@@ -148,6 +162,17 @@ def is_harness_injected_user_entry(entry: EntryFacts) -> bool:
     return entry.has_message_content and entry.text_after_context == "" and entry.image_count == 0
 
 
+# How a side session's report to this one begins.
+SIDE_SESSION_EVENT_TAG = "<side-sessions-event>"
+
+
+def is_side_session_entry(entry: EntryFacts) -> bool:
+    """True for a "user" entry Claude Code wrote for a side session: no origin, and a turnOrigin saying so."""
+    if entry.entry_type != "user" or entry.has_tool_results or entry.origin_kind is not None:
+        return False
+    return entry.turn_origin == claude_code_markers().side_session_turn_origin
+
+
 def is_subagent_instructions(entry: EntryFacts) -> bool:
     """True for text the main agent wrote to start a subagent.
 
@@ -165,6 +190,15 @@ def is_subagent_instructions(entry: EntryFacts) -> bool:
 # Read docs/attribution/actor-label-rules.md alongside this list; change both together and
 # raise ACTOR_LABEL_RULES_VERSION.
 ACTOR_LABEL_RULES: tuple[Rule, ...] = (
+    # First, so a copy is never counted as whatever its original was.
+    Rule(
+        name="entry_copied_from_another_session",
+        description="Claude Code copied this entry from the session this one was forked from, where it is labeled.",
+        label="harness",
+        mixed=False,
+        initiated_by=None,
+        test=lambda entry: entry.is_copy,
+    ),
     Rule(
         name="person_typed_prompt",
         description="The person typed this prompt, and the harness added nothing to it.",
@@ -180,6 +214,34 @@ ACTOR_LABEL_RULES: tuple[Rule, ...] = (
         mixed=True,
         initiated_by="human",
         test=lambda entry: "typed_prompt" in entry.human_action_kinds and entry.has_prepended_context,
+    ),
+    Rule(
+        name="person_prompt_relayed",
+        description="The person sent this prompt from somewhere else, and the harness added nothing to it.",
+        label="human",
+        mixed=False,
+        initiated_by="human",
+        test=lambda entry: (
+            "relayed_prompt" in entry.human_action_kinds
+            and not entry.has_prepended_context
+            and entry.prompt_wrapper is None
+        ),
+    ),
+    Rule(
+        name="person_prompt_relayed_inside_app_text",
+        description="The person sent this prompt from somewhere else, inside an app's wrapper or behind reminders.",
+        label="human",
+        mixed=True,
+        initiated_by="human",
+        test=lambda entry: "relayed_prompt" in entry.human_action_kinds,
+    ),
+    Rule(
+        name="person_sent_prompt_an_app_composed",
+        description="The person sent a prompt an app composed in a wrapper, such as text they pasted.",
+        label="human",
+        mixed=True,
+        initiated_by="human",
+        test=lambda entry: "wrapped_prompt" in entry.human_action_kinds,
     ),
     Rule(
         name="person_rejected_tool_call",
@@ -268,6 +330,29 @@ ACTOR_LABEL_RULES: tuple[Rule, ...] = (
         mixed=False,
         initiated_by="ai",
         test=lambda entry: entry.entry_type == "user" and entry.origin_kind in OTHER_AGENT_ORIGIN_KINDS,
+    ),
+    # A side session's entries carry no origin and a turnOrigin of
+    # "host_synthetic". Only the opening tag is tested: the event's text is
+    # never stored.
+    Rule(
+        name="harness_reported_side_session_event",
+        description="Claude Code reported an event in a side session to this one.",
+        label="harness",
+        mixed=False,
+        initiated_by="harness",
+        test=lambda entry: is_side_session_entry(entry) and entry.text_after_context.startswith(SIDE_SESSION_EVENT_TAG),
+    ),
+    Rule(
+        name="agent_started_side_session",
+        description="An agent wrote these instructions to start a side session.",
+        label="ai",
+        mixed=False,
+        initiated_by="ai",
+        test=lambda entry: (
+            is_side_session_entry(entry)
+            and entry.text_after_context != ""
+            and not starts_with_harness_wrapper(entry.text_after_context)
+        ),
     ),
     # Chosen direction, open to revision: the label says who chose the words,
     # so titles and compaction summaries are the model's, and `initiated_by`
@@ -433,6 +518,7 @@ def label_transcript(transcript_path: Path) -> LabeledTranscript:
         human_action_kinds_by_line.setdefault(action.line_number, set()).add(action.kind)
 
     known_entry_types = claude_code_markers().known_entry_types
+    own_session_id = own_session_of(transcript_path)
     result = LabeledTranscript(labels=[], unmatched=[])
     # What started the last compaction, until the summary after it is read.
     compaction_trigger: str | None = None
@@ -465,7 +551,8 @@ def label_transcript(transcript_path: Path) -> LabeledTranscript:
                 reason = "prompt sent through the SDK: whether that is the person is undecided"
                 result.unmatched.append(UnmatchedEntry(line_number, entry_id, entry_type, reason))
                 continue
-            facts = facts_from_entry(entry, entry_type, human_action_kinds, compaction_trigger)
+            is_copy = is_copied_from_another_session(entry, own_session_id)
+            facts = facts_from_entry(entry, entry_type, human_action_kinds, compaction_trigger, is_copy)
             # A compaction boundary's trigger belongs to the summary written
             # straight after it, and to nothing later.
             if facts.is_compact_summary:
@@ -546,7 +633,11 @@ def first_matching_rule(facts: EntryFacts) -> Rule | None:
 
 
 def facts_from_entry(
-    entry: dict[str, Any], entry_type: str, human_action_kinds: frozenset[str], compaction_trigger: str | None
+    entry: dict[str, Any],
+    entry_type: str,
+    human_action_kinds: frozenset[str],
+    compaction_trigger: str | None,
+    is_copy: bool = False,
 ) -> EntryFacts:
     """Read the facts the rules use out of one entry.
 
@@ -581,11 +672,13 @@ def facts_from_entry(
                 origin_sender_name = origin[sender_field]
     model = message.get("model") if isinstance(message, dict) else None
     agent_id = entry.get("agentId")
+    turn_origin = entry.get("turnOrigin")
     return EntryFacts(
         entry_type=entry_type,
         human_action_kinds=human_action_kinds,
         has_prepended_context=text_after_context != text,
         text_after_context=text_after_context,
+        prompt_wrapper=prompt_wrapper_of(text_after_context, markers),
         image_count=image_count,
         has_tool_results=has_tool_results,
         has_message_content=has_message_content,
@@ -594,6 +687,8 @@ def facts_from_entry(
         is_compact_summary=entry.get("isCompactSummary") is True,
         is_api_error_message=entry.get("isApiErrorMessage") is True,
         origin_kind=origin_kind if isinstance(origin_kind, str) else None,
+        turn_origin=turn_origin if isinstance(turn_origin, str) else None,
+        is_copy=is_copy,
         model=model if isinstance(model, str) else None,
         agent_id=agent_id if isinstance(agent_id, str) else None,
         origin_sender_name=origin_sender_name,
