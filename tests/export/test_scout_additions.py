@@ -273,7 +273,7 @@ def test_records_an_older_goodall_wrote_are_exported_under_todays_names_and_left
     assert session_metadata["goodall_work_block_ids"] == [work_block_id]
     assert session_metadata["goodall_contributor_id"] == "ada-lovelace"
     assert session_metadata["goodall_contributor_ids"] == ["ada-lovelace"]
-    assert session_metadata["goodall_export_rules_version"] == "4"
+    assert session_metadata["goodall_export_rules_version"] == "5"
     assert session_metadata["goodall_workstream"] == "engineering"
     [transcript] = additions.work_block_transcripts
     assert transcript.metadata["goodall_claude_session_ids"] == [SESSION]
@@ -306,3 +306,69 @@ def test_a_notes_event_keeps_its_moment_and_work_block_but_not_its_prose() -> No
     assert event.fields["data"]["work_block_id"] == work_block_id
     assert event.fields["data"]["id"] == note.id
     assert event.metadata["goodall_note_prose"] == NOTE_PROSE_LEFT_OUT
+
+
+def write_lines(transcript: Path, lines: list[str]) -> None:
+    transcript.parent.mkdir(parents=True, exist_ok=True)
+    transcript.write_text("".join(lines))
+
+
+def test_a_session_kept_whole_in_two_project_folders_gives_its_actions_once_from_the_first_by_path(
+    tmp_path: Path,
+) -> None:
+    # Claude Code sometimes keeps one session under two project folders.
+    # Each entry is counted once, in the file first by path (human-action
+    # rule 0b), and the other file gives the export nothing.
+    log_directory = tmp_path / "logs"
+    lines = (FIXTURES / "permission_decisions.jsonl").read_text().splitlines(keepends=True)
+    first = log_directory / "transcripts" / "-work-a" / f"{SESSION}.jsonl"
+    second = log_directory / "transcripts" / "-work-b" / f"{SESSION}.jsonl"
+    write_lines(first, lines)
+    write_lines(second, lines)
+
+    additions = gather_additions(tmp_path / "records", log_directory, "goodall-pilot")
+
+    assert list(additions.claude_sessions) == [SESSION]
+    session = additions.claude_sessions[SESSION]
+    places = set()
+    for event in session.human_action_events:
+        places.add(event.metadata["goodall_transcript_file"])
+    assert places == {f"transcripts/-work-a/{SESSION}.jsonl"}
+    single_copy = tmp_path / "single"
+    write_lines(single_copy / "transcripts" / "-work-a" / f"{SESSION}.jsonl", lines)
+    expected = gather_additions(tmp_path / "records", single_copy, "goodall-pilot").claude_sessions[SESSION]
+    assert len(session.human_action_events) == len(expected.human_action_events)
+    for key in ["goodall_human_entries", "goodall_ai_entries", "goodall_harness_entries", "goodall_human_actions"]:
+        assert session.metadata[key] == expected.metadata[key]
+    assert list(additions.kept_elsewhere) == [second]
+    assert additions.kept_elsewhere[second].whole_file is True
+
+
+def test_a_partial_copy_gives_only_the_actions_of_the_entries_the_first_file_lacks(tmp_path: Path) -> None:
+    log_directory = tmp_path / "logs"
+    lines = (FIXTURES / "permission_decisions.jsonl").read_text().splitlines(keepends=True)
+    first = log_directory / "transcripts" / "-work-a" / f"{SESSION}.jsonl"
+    second = log_directory / "transcripts" / "-work-b" / f"{SESSION}.jsonl"
+    write_lines(first, lines[:4])
+    write_lines(second, lines)
+    single_copy = tmp_path / "single"
+    write_lines(single_copy / "transcripts" / "-work-a" / f"{SESSION}.jsonl", lines)
+    expected = gather_additions(tmp_path / "records", single_copy, "goodall-pilot").claude_sessions[SESSION]
+
+    additions = gather_additions(tmp_path / "records", log_directory, "goodall-pilot")
+
+    session = additions.claude_sessions[SESSION]
+    places = []
+    for event in session.human_action_events:
+        places.append((event.metadata["goodall_transcript_file"].split("/")[1], event.metadata["goodall_line_number"]))
+    expected_lines = []
+    for event in expected.human_action_events:
+        line_number = event.metadata["goodall_line_number"]
+        expected_lines.append(("-work-a" if line_number <= 4 else "-work-b", line_number))
+    assert sorted(places) == sorted(expected_lines)
+    assert session.metadata["goodall_ai_entries"] == expected.metadata["goodall_ai_entries"]
+    assert session.metadata["goodall_human_actions"] == expected.metadata["goodall_human_actions"]
+    kept_elsewhere = additions.kept_elsewhere[second]
+    assert kept_elsewhere.whole_file is False
+    assert kept_elsewhere.line_numbers == frozenset({1, 2, 3, 4})
+    assert first not in additions.kept_elsewhere
