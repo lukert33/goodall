@@ -45,6 +45,10 @@ ENTRY_VERSION = 1  # an entry kind whose shape changed names its own newer versi
 # when it is not known. Version 1 entries are never rewritten; `upgrade_entry` reads them as version 2.
 MODEL_ENTRY_VERSION = 2
 KINDS_THAT_NAME_A_MODEL = ["triage", "verdict"]
+# Version 3 of verdict entries added `asks_for_changes` (whether a no asks the author to change something)
+# and `owner_decision` (what the owner has to decide, or ""). Before it, every no was sent back, so an older
+# no is read as asking for changes.
+VERDICT_ENTRY_VERSION = 3
 
 
 def make_sure_the_log_exists() -> None:
@@ -133,4 +137,8 @@ def upgrade_entry(entry: dict[str, object]) -> dict[str, object]:
     if upgraded.get("version") == 1 and upgraded.get("kind") in KINDS_THAT_NAME_A_MODEL:
         upgraded["model"] = ""
         upgraded["version"] = MODEL_ENTRY_VERSION
+    if upgraded.get("version") == MODEL_ENTRY_VERSION and upgraded.get("kind") == "verdict":
+        upgraded["asks_for_changes"] = upgraded.get("verdict") == "no"
+        upgraded["owner_decision"] = ""
+        upgraded["version"] = VERDICT_ENTRY_VERSION
     return upgraded
