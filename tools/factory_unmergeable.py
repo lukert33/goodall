@@ -45,6 +45,7 @@ import json
 
 import factory_feedback
 import factory_log
+import factory_review
 import factory_runner
 import seat
 
@@ -178,6 +179,7 @@ def send_back(
             f"{factory_feedback.BRANCH_KEY}={pull_request.get('headRefName')}",
         ]
     )
+    ended_round = factory_review.round_before_a_send_back(pull_request_url)
     factory_log.add_entry(
         {
             "kind": "send_back",
@@ -190,6 +192,7 @@ def send_back(
         },
         f"{pull_request_url}: sent back to the {seat_key} seat because {problem}.",
     )
+    factory_review.close_requests_of_ended_round(pull_request_url, ended_round)
     report.changed_beads = True
     report.lines.append(f"{seat_key}: {issue_id} sent back because {pull_request_url} cannot merge: {problem}.")
 
