@@ -329,15 +329,21 @@ def age_in_words(seconds: float) -> str:
     return f"{hours // 24} days"
 
 
-def owner_comment_items() -> tuple[list[WaitingItem], list[str]]:
-    """The owner's comments more than half an hour old that are neither answered nor queued, and any warnings."""
+def owner_comment_items(snapshot: factory_snapshot.Snapshot) -> tuple[list[WaitingItem], list[str]]:
+    """The owner's comments more than half an hour old that are neither answered nor queued, and any warnings.
+
+    Beads is read only through `snapshot`, so this adds no calls to a view's budget (goodall-g6t.1).
+    """
     reading = factory_owner_comments.read_open_pull_requests()
     if reading.pull_requests is None:
         return [], reading.warnings
     linked: dict[str, dict[str, object]] = {}
-    for linked_issue in factory_feedback.issues_with_pull_requests():
+    for linked_issue in factory_feedback.issues_with_pull_requests(list(snapshot.issues.values())):
         linked[str(linked_issue.get("external_ref"))] = linked_issue
-    in_hand = factory_feedback.issues_in_hand()
+    seat_issues: dict[str, dict[str, object] | None] = {}
+    for seat_key in seat.SEAT_KEYS:
+        seat_issues[seat_key] = snapshot.seat_issue(seat_key)
+    in_hand = factory_feedback.issues_in_hand(seat_issues)
     items: list[WaitingItem] = []
     for pull_request in reading.pull_requests:
         issue = linked.get(pull_request.url)
@@ -382,7 +388,7 @@ def gather(snapshot: factory_snapshot.Snapshot | None = None) -> WaitingList:
         )
     else:
         items += pull_request_items(pull_requests, snapshot.log_entries, list(snapshot.issues.values()))
-        comment_items, comment_warnings = owner_comment_items()
+        comment_items, comment_warnings = owner_comment_items(snapshot)
         items += comment_items
         warnings += comment_warnings
     return WaitingList(items, warnings, pull_requests is not None)

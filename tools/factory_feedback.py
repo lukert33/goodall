@@ -167,11 +167,18 @@ def feedback_from(states: list[factory_owner_comments.OwnerComment]) -> list[Fee
     return found
 
 
-def issues_with_pull_requests() -> list[dict[str, object]]:
-    """In-progress issues a seat wrote that are linked to a pull request, other than review requests."""
-    output = seat.bd_or_problem(["list", "--status", "in_progress", "--json", "--limit", "0"])
+def issues_with_pull_requests(issues: list[dict[str, object]] | None = None) -> list[dict[str, object]]:
+    """In-progress issues a seat wrote that are linked to a pull request, other than review requests.
+
+    A view that has already read every issue (a `factory_snapshot.Snapshot`) passes them in, so Beads
+    is not asked again; with none, the in-progress issues are read here.
+    """
+    if issues is None:
+        issues = json.loads(seat.bd_or_problem(["list", "--status", "in_progress", "--json", "--limit", "0"]))
     found: list[dict[str, object]] = []
-    for issue in json.loads(output):
+    for issue in issues:
+        if issue.get("status") != "in_progress":
+            continue
         reference = str(issue.get("external_ref") or "")
         if "/pull/" not in reference or issue.get("assignee") not in seat.SEAT_KEYS:
             continue
@@ -374,11 +381,19 @@ def record_owner_comments_queued(
     )
 
 
-def issues_in_hand() -> set[str]:
-    """The issue each running session took last: the one it most likely still has in hand."""
+def issues_in_hand(seat_issues: dict[str, dict[str, object] | None] | None = None) -> set[str]:
+    """The issue each running session took last: the one it most likely still has in hand.
+
+    A view that has already read each seat's issue passes them in, keyed by seat, so Beads is not asked
+    again; with none, each seat's metadata is read here.
+    """
     in_hand: set[str] = set()
     for seat_key in seat.SEAT_KEYS:
-        in_flight = factory_runner.in_flight_for(factory_runner.seat_metadata(seat_key))
+        if seat_issues is None:
+            metadata = factory_runner.seat_metadata(seat_key)
+        else:
+            metadata = factory_runner.metadata_of(seat_issues.get(seat_key) or {})
+        in_flight = factory_runner.in_flight_for(metadata)
         if in_flight is not None and in_flight.taken:
             in_hand.add(in_flight.taken[-1])
     return in_hand
