@@ -411,3 +411,23 @@ def test_a_verdict_posted_by_the_factory_round_trips_through_the_send_back(works
 
     assert workspace.issue("goodall-aaa")["status"] == "in_progress"
     assert "needs-human-input" in workspace.labels("goodall-aaa")
+
+
+def test_a_no_verdict_from_another_account_does_not_send_the_issue_back(workspace: FactoryWorkspace) -> None:
+    """The repository is public: a stranger's comment that begins like a verdict is not one."""
+    workspace.add_pull_request_comment(7, NO_VERDICT, LATER, login="a-stranger")
+
+    workspace.factory("tick")
+
+    assert not session_started(workspace)
+    assert workspace.metadata("goodall-aaa")["factory_attempts"] == "1"
+
+
+def test_a_verdict_from_another_account_does_not_label_the_issue_needs_human_input(
+    workspace: FactoryWorkspace,
+) -> None:
+    workspace.add_pull_request_comment(7, WAITS_FOR_THE_OWNER_VERDICT, LATER, login="a-stranger")
+
+    workspace.factory("tick")
+
+    assert "needs-human-input" not in workspace.labels("goodall-aaa")
