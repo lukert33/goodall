@@ -837,7 +837,9 @@ def handing_off(seat_key: str, session: str) -> str:
         "Write a handoff note that someone with no memory of this work could continue from. Say where "
         "each issue you took in this session stands. The next holder is shown only the latest note, so "
         "carry forward whatever in the note you were given still holds. Then run "
-        f"`python3 tools/seat.py handoff {seat_key} --session {session} --note-file <file>`, and stop."
+        f"`python3 tools/seat.py handoff {seat_key} --session {session} --note-file <file>`, and stop. "
+        "If it answers that work is not committed or not pushed, the seat is still yours: finish that work, "
+        "or say in your note what you are leaving and why, and run it again with `--loose-ends-noted`."
     )
 
 
@@ -894,7 +896,9 @@ def session_task(seat_key: str, session: str, restart_after: str = "", restart_t
         "way the owner and the factory can reach you. Run the factory's commands from the folder this "
         "session started in: an issue's worktree may be cut from a branch that does not have them yet.\n"
         f"2. Take an issue: `{take_command}`. That makes the issue yours, makes a worktree and a branch for "
-        "it (none for a triage), and prints the steps for that kind of issue. Take from the top of the queue "
+        "it (none for a triage), and prints the steps for that kind of issue. A hook refuses an edit or a "
+        "commit in a worktree of this repository that is not the folder you started in or one `take` made "
+        "for you, so do each issue's work in its own worktree. Take from the top of the queue "
         "unless you have a reason to do otherwise, and give the reason in your handoff note. A review request "
         "and an issue "
         "sent back with feedback are at the top because another seat or the owner is waiting on them; "
@@ -1432,7 +1436,15 @@ def start(factory_command: Path) -> str:
             f"tmux could not start the factory's loop ({complaint or 'no reason given'}).\n"
             f"Check that `tmux new-session` works in a terminal, then run `{COMMAND} start` again."
         )
-    record("run_started", "A run of the factory started.")
+    # Imported here, not at the top: factory_settings_view imports this module (see its docstring).
+    import factory_settings_view
+
+    record(
+        "run_started",
+        "A run of the factory started.",
+        version=factory_log.RUN_STARTED_ENTRY_VERSION,
+        settings=factory_settings_view.settings_now(),
+    )
     return (
         f"The factory is on. This run started at {started_at}.\n"
         "Once a minute it routes ready issues to seats and starts each free seat whose queue is not empty. "

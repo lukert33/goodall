@@ -41,10 +41,20 @@ Design decisions a reader would otherwise have to reverse-engineer:
   apart (goodall-23i). The file is rebuilt at every gathering, so it keeps
   no shape of its own worth upgrading: one it cannot read is gathered again.
 - The owner is told with a macOS notification through `osascript`, the text
-  passed as an argument so no quoting can change it. Where there is no
-  `osascript` the pass says so in its report and goes on. The
-  setup-and-surfaces seat owns goodall's notifications; this one belongs to
-  the repository's tooling, not to goodall.
+  passed as an argument so no quoting can change it. When `osascript`
+  fails, the pass reports that with the reason it gave and goes on. The
+  trap: `osascript` exits 0 even when macOS's notification settings for
+  Script Editor, under whose name it posts, keep the notification off the
+  screen. A notification that never appears with no report line means
+  those settings.
+- Not goodall's own notifications (goodall-kxq, decided by the
+  setup-and-surfaces seat, which owns them). Goodall posts its
+  notifications through the menu bar icon's helper in
+  `/Applications/goodall.app` (`src/goodall/surfaces/notifications.py`,
+  ADR 0024). The factory runs in a development account that need not have
+  goodall installed, and that bundle's notification permission belongs to
+  whoever records an eval, so the owner's development messages neither
+  depend on it nor appear under goodall's name.
 - Standard library only (it runs under whichever `python3` is found).
 """
 
@@ -411,9 +421,13 @@ def keys_told_before() -> set[str]:
     return set(found.get("keys") or [])
 
 
-def notify(text: str) -> bool:
-    """Put a macOS notification on the screen. Returns whether it was shown."""
-    succeeded, _output, _complaint = factory_runner.run_program(
+def notify(text: str) -> str:
+    """Hand a macOS notification to `osascript`. Returns why it failed, or "" when it did not.
+
+    "" means `osascript` accepted it, not that it reached the screen: see the
+    module docstring for the settings that can still keep it off.
+    """
+    succeeded, _output, complaint = factory_runner.run_program(
         [
             "osascript",
             "-e",
@@ -425,7 +439,9 @@ def notify(text: str) -> bool:
             text,
         ]
     )
-    return succeeded
+    if succeeded:
+        return ""
+    return complaint or "osascript failed and gave no reason"
 
 
 def tell_the_owner_of_what_is_new() -> factory_runner.PassReport:
@@ -452,8 +468,9 @@ def tell_the_owner_of_what_is_new() -> factory_runner.PassReport:
         else:
             text = f"{len(new_items)} new things wait on you. The first: {new_items[0].what}"
         text += f" See `{factory_runner.COMMAND} waiting`."
-        if not notify(text):
-            report.lines.append("The owner could not be notified (no osascript here). The new items follow.")
+        failure = notify(text)
+        if failure:
+            report.lines.append(f"The owner could not be notified ({failure}). The new items follow.")
         for item in new_items:
             report.lines.append(f"New, waits on you: {item.what} Next: {item.next_step}")
         factory_runner.record(
