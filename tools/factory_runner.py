@@ -1432,7 +1432,15 @@ def start(factory_command: Path) -> str:
             f"tmux could not start the factory's loop ({complaint or 'no reason given'}).\n"
             f"Check that `tmux new-session` works in a terminal, then run `{COMMAND} start` again."
         )
-    record("run_started", "A run of the factory started.")
+    # Imported here, not at the top: factory_settings_view imports this module (see its docstring).
+    import factory_settings_view
+
+    record(
+        "run_started",
+        "A run of the factory started.",
+        version=factory_log.RUN_STARTED_ENTRY_VERSION,
+        settings=factory_settings_view.settings_now(),
+    )
     return (
         f"The factory is on. This run started at {started_at}.\n"
         "Once a minute it routes ready issues to seats and starts each free seat whose queue is not empty. "
