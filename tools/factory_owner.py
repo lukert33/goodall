@@ -66,6 +66,7 @@ from dataclasses import asdict, dataclass
 import factory_log
 import factory_review
 import factory_runner
+import factory_snapshot
 import factory_unmergeable
 import seat
 
@@ -103,20 +104,22 @@ def issue_in_words(issue: dict[str, object]) -> str:
     return f'{issue.get("id")} ("{issue.get("title") or ""}")'
 
 
-def issues_with_label(label: str) -> list[dict[str, object]]:
-    output = seat.bd_or_problem(["list", "--label", label, "--json", "--limit", "0"])
+def issues_with_label(label: str, snapshot: factory_snapshot.Snapshot) -> list[dict[str, object]]:
+    """The issues not closed that carry a label, in the snapshot's order."""
     found: list[dict[str, object]] = []
-    for issue in json.loads(output):
-        if issue.get("status") != "closed":
+    for issue in snapshot.issues.values():
+        labels = issue.get("labels") or []
+        assert isinstance(labels, list)
+        if label in labels and issue.get("status") != "closed":
             found.append(issue)
     return found
 
 
-def issue_items() -> list[WaitingItem]:
+def issue_items(snapshot: factory_snapshot.Snapshot) -> list[WaitingItem]:
     """Parked issues, then issues that ask for the owner. An issue is listed once."""
     items: list[WaitingItem] = []
     listed: set[str] = set()
-    for issue in issues_with_label(factory_runner.PARKED):
+    for issue in issues_with_label(factory_runner.PARKED, snapshot):
         issue_id = str(issue.get("id"))
         listed.add(issue_id)
         items.append(
@@ -128,7 +131,7 @@ def issue_items() -> list[WaitingItem]:
             )
         )
     for label in LABELS_THAT_ASK_FOR_THE_OWNER:
-        for issue in issues_with_label(label):
+        for issue in issues_with_label(label, snapshot):
             issue_id = str(issue.get("id"))
             if issue_id in listed:
                 continue
@@ -144,17 +147,18 @@ def issue_items() -> list[WaitingItem]:
     return items
 
 
-def skipped_seat_items() -> list[WaitingItem]:
+def skipped_seat_items(snapshot: factory_snapshot.Snapshot) -> list[WaitingItem]:
     """The seats skipped until the owner looks, by the same test `factory_runner.status` uses.
 
     It does not call `status`, which reads every seat's queue too: this runs on every pass.
     """
     items: list[WaitingItem] = []
     for seat_key in seat.SEAT_KEYS:
-        metadata = factory_runner.seat_metadata(seat_key)
-        if factory_runner.in_flight_for(metadata) is not None or seat.read_seat(seat_key).is_held:
+        metadata = factory_runner.metadata_of(snapshot.seat_issue(seat_key) or {})
+        seat_record = seat.seat_from_issue(seat_key, snapshot.seat_issue(seat_key))
+        if factory_runner.in_flight_for(metadata) is not None or seat_record.is_held:
             continue
-        if not factory_runner.waits_for_the_owner_to_look(seat_key, metadata):
+        if not factory_runner.waits_for_the_owner_to_look(seat_key, metadata, snapshot.comments_on_seat(seat_key)):
             continue
         items.append(
             WaitingItem(
@@ -167,10 +171,10 @@ def skipped_seat_items() -> list[WaitingItem]:
     return items
 
 
-def latest_outcomes() -> dict[str, dict[str, object]]:
+def latest_outcomes(entries: list[dict[str, object]]) -> dict[str, dict[str, object]]:
     """Each pull request's latest merge outcome in its current review round, by its address."""
     latest: dict[str, dict[str, object]] = {}
-    for entry in factory_log.read_entries():
+    for entry in entries:
         url = str(entry.get("pull_request") or "")
         if not url:
             continue
@@ -222,10 +226,23 @@ def mentions(text: str, url: str) -> bool:
     return False
 
 
-def pull_request_items(pull_requests: list[dict[str, object]]) -> list[WaitingItem]:
+def pull_request_items(
+    pull_requests: list[dict[str, object]],
+    entries: list[dict[str, object]] | None = None,
+    issues: list[dict[str, object]] | None = None,
+) -> list[WaitingItem]:
+    """What the open pull requests ask of the owner.
+
+    `entries` is the log and `issues` every issue Beads holds, when a view has read them already.
+    """
     items: list[WaitingItem] = []
-    outcomes = latest_outcomes()
-    seats = factory_unmergeable.seats_by_pull_request()
+    if entries is None:
+        entries = factory_log.read_entries()
+    outcomes = latest_outcomes(entries)
+    if issues is None:
+        seats = factory_unmergeable.seats_by_pull_request()
+    else:
+        seats = factory_unmergeable.seats_by_pull_request_from(issues)
     for pull_request in pull_requests:
         url = str(pull_request.get("url"))
         number = pull_request.get("number")
@@ -289,9 +306,14 @@ def pull_request_items(pull_requests: list[dict[str, object]]) -> list[WaitingIt
     return items
 
 
-def gather() -> WaitingList:
-    """Everything that waits on the owner. Raises a problem when Beads cannot be read."""
-    items = issue_items() + skipped_seat_items()
+def gather(snapshot: factory_snapshot.Snapshot | None = None) -> WaitingList:
+    """Everything that waits on the owner. Raises a problem when Beads cannot be read.
+
+    Beads is read once, in `snapshot`, which a view that has one already passes in (goodall-g6t.1).
+    """
+    if snapshot is None:
+        snapshot = factory_snapshot.take()
+    items = issue_items(snapshot) + skipped_seat_items(snapshot)
     warnings: list[str] = []
     pull_requests = open_pull_requests()
     if pull_requests is None:
@@ -300,7 +322,7 @@ def gather() -> WaitingList:
             "then run this again."
         )
     else:
-        items += pull_request_items(pull_requests)
+        items += pull_request_items(pull_requests, snapshot.log_entries, list(snapshot.issues.values()))
     return WaitingList(items, warnings, pull_requests is not None)
 
 
@@ -319,9 +341,9 @@ def save(waiting: WaitingList) -> None:
     factory_runner.factory_folder().joinpath(LIST_FILE_NAME).write_text(json.dumps(saved, indent=2) + "\n")
 
 
-def gather_and_save() -> WaitingList:
+def gather_and_save(snapshot: factory_snapshot.Snapshot | None = None) -> WaitingList:
     """Gather the list, as `gather` does, and keep it for `watch`."""
-    waiting = gather()
+    waiting = gather(snapshot)
     save(waiting)
     return waiting
 
@@ -355,12 +377,12 @@ def saved_list_if_recent() -> WaitingList | None:
     return WaitingList(items, warnings, github_was_read)
 
 
-def list_shown_by_watch() -> WaitingList:
+def list_shown_by_watch(snapshot: factory_snapshot.Snapshot | None = None) -> WaitingList:
     """The saved list while it is under a minute old, or a new one, gathered and saved."""
     recent = saved_list_if_recent()
     if recent is not None:
         return recent
-    return gather_and_save()
+    return gather_and_save(snapshot)
 
 
 # --- Showing -------------------------------------------------------------------

@@ -152,6 +152,16 @@ class FactoryWorkspace:
     def pushes(self) -> int:
         return len(self.state().get("pushes", {}))
 
+    def bd_calls(self) -> list[list[str]]:
+        """Every call made to the stand-in `bd`, as its arguments, oldest first."""
+        calls_file = self.base_directory / "bd-calls.jsonl"
+        if not calls_file.exists():
+            return []
+        return [json.loads(line) for line in calls_file.read_text().splitlines()]
+
+    def forget_bd_calls(self) -> None:
+        (self.base_directory / "bd-calls.jsonl").unlink(missing_ok=True)
+
     def make_bd_fail(self) -> None:
         (self.base_directory / "bd-fails").write_text("")
 
