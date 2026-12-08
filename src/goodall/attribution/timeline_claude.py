@@ -41,6 +41,11 @@ How a transcript line becomes entries:
    a lasting event address (ADR 0026), and two refusals on one line are
    two addresses. A whole line, and a human action read from the line as a
    whole (a prompt, a marker, a permission decision), have none.
+6. A line whose entry is also kept in another transcript read with it, first
+   by path, gives no entry: Claude Code sometimes keeps one session's
+   transcript under two project folders, and each entry is counted once,
+   from the first folder by path (the human-action rule
+   `is_counted_in_another_transcript`).
 
 What is read from a line and what is kept: the time, the type, the
 `entrypoint`, the types of its content blocks, a tool's name (kept only
@@ -56,7 +61,13 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 from goodall.attribution.actor_labels import EntryLabel, label_transcript
-from goodall.attribution.human_actions import parse_human_actions
+from goodall.attribution.human_actions import (
+    EntryIdentity,
+    ParseResult,
+    first_transcript_of_each_entry,
+    is_counted_in_another_transcript,
+    parse_human_actions,
+)
 from goodall.attribution.human_activity import HumanAction, category_of
 from goodall.attribution.timeline_entries import (
     IN_LOG_DIRECTORY,
@@ -138,15 +149,30 @@ def entries_from_projects_folder(
         else:
             gathered.problems.append(f"Claude Code's projects folder: {describe_error(error)}.")
         return gathered
+    # Every transcript's human actions are read first, so that an entry kept
+    # in two of them can be given to one before any entries are made (rule 6).
+    parsed: list[tuple[Path, RawRecordPointer, bool, ParseResult]] = []
     for project_folder_name in project_folder_names:
         for relative_path, in_subagent in transcript_files(projects_folder, project_folder_name, copied, gathered):
             if chosen_files is not None and session_file_of(projects_folder, relative_path) not in chosen_files:
                 continue
             raw_record = RawRecordPointer(kept_in, path_inside / relative_path.as_posix())
+            transcript = projects_folder / relative_path
             try:
-                gathered.add(entries_from_transcript(projects_folder / relative_path, raw_record, in_subagent))
+                parsed.append((transcript, raw_record, in_subagent, parse_human_actions(transcript)))
             except OSError as error:
                 gathered.problems.append(f"The {copied}transcript {raw_record.path}: {describe_error(error)}.")
+    counted_entries = []
+    for transcript, _, _, parse_result in parsed:
+        counted_entries.append((transcript, parse_result.counted_entries_by_line.values()))
+    first_transcript_by_entry = first_transcript_of_each_entry(counted_entries)
+    for transcript, raw_record, in_subagent, parse_result in parsed:
+        try:
+            gathered.add(
+                entries_from_transcript(transcript, raw_record, in_subagent, parse_result, first_transcript_by_entry)
+            )
+        except OSError as error:
+            gathered.problems.append(f"The {copied}transcript {raw_record.path}: {describe_error(error)}.")
     return gathered
 
 
@@ -191,17 +217,26 @@ def transcript_files(
     return found
 
 
-def entries_from_transcript(transcript: Path, raw_record: RawRecordPointer, in_subagent: bool) -> SourceEntries:
+def entries_from_transcript(
+    transcript: Path,
+    raw_record: RawRecordPointer,
+    in_subagent: bool,
+    parse_result: ParseResult,
+    first_transcript_by_entry: dict[EntryIdentity, Path],
+) -> SourceEntries:
     """The entries from one transcript, each pointing at `raw_record`. Raises OSError when it cannot be read.
 
-    The file is read as goodall.attribution.actor_labels reads it, so that the line
-    numbers here, in the labels and in the human actions agree.
+    `parse_result` is the transcript's human actions, and
+    `first_transcript_by_entry` says which transcript keeps an entry found
+    in more than one of those read together (rule 6). The file is read as
+    goodall.attribution.actor_labels reads it, so that the line numbers
+    here, in the labels and in the human actions agree.
     """
     labels_by_line: dict[int, EntryLabel] = {}
     for label in label_transcript(transcript).labels:
         labels_by_line[label.line_number] = label
     actions_by_line: dict[int, list[HumanAction]] = {}
-    for action in parse_human_actions(transcript).actions:
+    for action in parse_result.actions:
         actions_by_line.setdefault(action.line_number, []).append(action)
 
     gathered = SourceEntries()
@@ -221,7 +256,12 @@ def entries_from_transcript(transcript: Path, raw_record: RawRecordPointer, in_s
                 gathered.without_a_time += 1
                 continue
             content_blocks = numbered_content_blocks(record)
+            # A tool call's name is remembered even from a line counted
+            # elsewhere, because a later line here may hold its result.
             remember_tool_calls(content_blocks, tool_names_by_call_id)
+            entry_identity = parse_result.counted_entries_by_line.get(line_number)
+            if is_counted_in_another_transcript(entry_identity, transcript, first_transcript_by_entry):
+                continue
             gathered.entries.extend(
                 entries_from_line(
                     record,

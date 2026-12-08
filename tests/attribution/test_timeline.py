@@ -17,6 +17,7 @@ them may reach the timeline, in any column, or the terminal.
 import io
 import json
 import os
+import shutil
 import sqlite3
 import stat
 import subprocess
@@ -302,12 +303,22 @@ def write_older_intervention(
     )
 
 
-def run_a_work_block(eval_account: EvalAccount) -> GoodallRun:
-    """Start a work block, leave behind what an hour of choosing a domain name would, and stop it."""
+def run_a_work_block(eval_account: EvalAccount, also_kept_in: str | None = None) -> GoodallRun:
+    """Start a work block, leave behind what an hour of choosing a domain name would, and stop it.
+
+    `also_kept_in`, when given, is a second project folder that Claude Code
+    keeps the same session's transcript in, as it sometimes does.
+    """
     start = run_goodall(["start"], BLOCK_START)
     assert start.exit_code == 0, start.standard_error
     # 09:35:00 to 09:36:10: the Claude session.
     write_claude_session(eval_account, BLOCK_START + timedelta(minutes=5))
+    if also_kept_in is not None:
+        second_transcript = (
+            eval_account.claude_config_directory / "projects" / also_kept_in / eval_account.transcript.name
+        )
+        second_transcript.parent.mkdir(parents=True)
+        shutil.copy2(eval_account.transcript, second_transcript)
     # The person was at the keyboard throughout, in the agent's application
     # until 09:40, then in a browser and in an application goodall has no name for.
     write_activitywatch_copy(
@@ -391,6 +402,37 @@ def test_goodall_timeline_shows_the_work_block_just_stopped_in_time_order_with_n
         timeline.standard_output.split()
     )
     assert_nothing_private_in(timeline.everything_printed)
+
+
+def test_a_claude_session_kept_in_two_project_folders_is_in_the_timeline_once_from_the_first_by_path(
+    eval_account: EvalAccount,
+) -> None:
+    # Claude Code sometimes keeps one session's transcript under two project
+    # folders. Both are copied, verbatim, and each entry is counted once.
+    run_a_work_block(eval_account, also_kept_in=f"{PROJECT_FOLDER_NAME}-moved")
+
+    timeline_run = run_goodall(["timeline"], BLOCK_END + timedelta(minutes=1))
+
+    assert timeline_run.exit_code == 0, timeline_run.standard_error
+    claude_rows = [row for row in rows_shown(timeline_run) if row.endswith("claude_desktop_code_tab")]
+    assert claude_rows == [
+        "human typed_prompt claude_desktop_code_tab",
+        "ai thinking claude_desktop_code_tab",
+        "ai tool_call WebSearch claude_desktop_code_tab",
+        "harness tool_result WebSearch ok claude_desktop_code_tab",
+        "ai tool_call mcp_tool claude_desktop_code_tab",
+        "harness tool_result mcp_tool error claude_desktop_code_tab",
+        "ai message_text claude_desktop_code_tab",
+    ]
+    # The copy kept is the one first by path, compared folder by folder.
+    connection = sqlite3.connect(eval_account.timeline_file)
+    try:
+        transcript_paths = sorted(
+            path for (path,) in connection.execute("SELECT path FROM raw_records WHERE path LIKE 'transcripts/%'")
+        )
+    finally:
+        connection.close()
+    assert transcript_paths == [f"transcripts/{PROJECT_FOLDER_NAME}/{CLAUDE_SESSION}.jsonl"]
 
 
 def test_goodall_stop_builds_the_timeline_as_one_file_only_this_macos_user_account_can_read(

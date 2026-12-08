@@ -11,6 +11,7 @@ Every word in it is made up.
 
 import hashlib
 import os
+import shutil
 import sqlite3
 import stat
 from datetime import UTC, datetime, timedelta
@@ -182,3 +183,35 @@ def test_a_preview_is_never_written_inside_the_projects_folder(history: Syntheti
     assert len(result.problems) == 1
     assert "inside the folder it reads" in result.problems[0]
     assert fingerprint(history.claude_config_folder) == before
+
+
+def test_a_session_kept_in_two_project_folders_is_in_the_preview_once_from_the_first_by_path(
+    history: SyntheticHistory, output_folder: Path
+) -> None:
+    # Claude Code sometimes keeps one session's transcript under two project
+    # folders, both named for the session.
+    main_checkout = history.sessions["main_checkout"]
+    assert main_checkout.transcript is not None
+    first_copy = main_checkout.transcript
+    second_copy = history.projects_folder / f"{first_copy.parent.name}-moved" / first_copy.name
+    second_copy.parent.mkdir()
+    shutil.copy2(first_copy, second_copy)
+    once = timeline_preview.build_preview_timeline(
+        history.projects_folder, [first_copy], *WHOLE_HISTORY, output_folder, NOW
+    )
+    assert once.built, once.problems
+    entries_from_one_copy = timeline.read_entries_overlapping(once.timeline_file, *WHOLE_HISTORY)
+
+    both = timeline_preview.build_preview_timeline(
+        history.projects_folder, [second_copy, first_copy], *WHOLE_HISTORY, output_folder, NOW
+    )
+
+    assert both.built, both.problems
+    entries = timeline.read_entries_overlapping(both.timeline_file, *WHOLE_HISTORY)
+    assert len(entries) == len(entries_from_one_copy)
+    typed_prompts = [entry for entry in entries if entry.kind == "typed_prompt"]
+    assert len(typed_prompts) == 3
+    first_path = first_copy.relative_to(history.projects_folder).as_posix()
+    for entry in entries:
+        if not entry.in_subagent:
+            assert str(entry.raw_record.path) == first_path
