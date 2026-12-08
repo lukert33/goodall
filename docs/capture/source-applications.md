@@ -263,7 +263,19 @@ never edited, so what remains is still verbatim. Per kind:
   inside another work block is deleted all the same, and that work block is
   named in the output and in the deleted work block record. Each one is
   listed in `transcript-sync/deleted-agent-sessions.json` and never copied
-  again, even when used in a later work block.
+  again, even when used in a later work block. A session goodall started
+  itself is never one of them, even when it ran inside the work block.
+- **Sessions goodall started about the work block** (such as a summary of
+  it; `docs/capture/claude-code-hooks.md`), found by the `work_block_id` in
+  each record in `goodall-started-sessions/`. One about no work block or
+  another one is left, whenever it ran. Each loses all its copies in
+  `goodall-started-session-copies/`, earlier copies kept aside included,
+  and its note that it is still to be copied, and is listed as never to be
+  copied again, so a session still running cannot copy itself back. Its
+  record stays, so that a session still running is still known as
+  goodall's, and copying a work block still leaves it out. In `--json` they
+  are listed in `goodall_started_sessions`, and their kind is
+  `goodall_started_session_copies`.
 - **Telemetry**, **heartbeats** and goodall's bookkeeping about the work
   block, all named after its id, and the pause (`goodall pause`) when it
   names this work block, so the next `goodall start` continues nothing.
@@ -305,4 +317,5 @@ Left in place, and said so in the output with a next step:
   note with `goodall annotate`.
 
 It refuses the active work block (stop it first), and deletes nothing when
-it cannot read everything it needs to tell what belongs to the work block.
+it cannot read everything it needs to tell what belongs to the work block,
+a record of a session goodall started included.

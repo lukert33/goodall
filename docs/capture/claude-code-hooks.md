@@ -206,6 +206,11 @@ session that wrote nothing goodall can find (the program never ran) is
 warned about for a day and then no longer looked for. The record stays, so
 the timeline and every analysis can tell the session was goodall's.
 
+Deleting the work block a session is about (`goodall delete`) deletes the
+session's copies and its note, and lists it as never to be copied again;
+its record stays (docs/capture/source-applications.md, "Deleting what one
+work block captured").
+
 This holds in mixed account mode too: the session is goodall's own work,
 done because you asked for it, so it is recorded and copied even outside a
 work block.

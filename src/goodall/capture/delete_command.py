@@ -163,6 +163,7 @@ class Report:
         """The `--json` document. Its keys never change; a value that does not apply is empty or null."""
         kinds: list[dict[str, object]] = []
         agent_sessions: list[dict[str, str]] = []
+        goodall_started: list[dict[str, str]] = []
         other_work_block_ids: list[str] = []
         left_in_place: list[dict[str, object]] = []
         if plan is not None:
@@ -176,6 +177,8 @@ class Report:
                 )
             for agent_session in plan.agent_sessions:
                 agent_sessions.append({"app_family": agent_session.app_family.name, "id": agent_session.id})
+            for agent_session in plan.goodall_started_sessions:
+                goodall_started.append({"app_family": agent_session.app_family.name, "id": agent_session.id})
             other_work_block_ids = plan.other_work_block_ids_that_lost_transcripts
             for failure in plan.left_in_place:
                 left_in_place.append(failure.as_json())
@@ -192,6 +195,7 @@ class Report:
             "confirm_command": confirm,
             "kinds": kinds,
             "agent_sessions": agent_sessions,
+            "goodall_started_sessions": goodall_started,
             "other_work_block_ids_that_lost_transcripts": other_work_block_ids,
             "record": record,
             "left_in_place": left_in_place,
@@ -285,6 +289,8 @@ def describe_kind(plan: DeletionPlan, kind: work_block_deletion.KindToDelete) ->
         files = "1 file"
     if kind.kind == work_block_deletion.AGENT_SESSION_COPIES:
         return f"{len(plan.agent_sessions)} ({files})"
+    if kind.kind == work_block_deletion.GOODALL_STARTED_SESSION_COPIES:
+        return f"{len(plan.goodall_started_sessions)} ({files})"
     rebuild_command = work_block_deletion.REBUILD_COMMANDS.get(kind.kind)
     if rebuild_command is not None:
         return f"{files}; build it again with {rebuild_command}"
