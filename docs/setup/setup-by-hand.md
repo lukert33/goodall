@@ -474,6 +474,14 @@ no new file in the record repo's `notes/` folder.
       tab once it is recorded. A form closed
       without saving keeps **Add note…** gray until its wait runs out, up
       to an hour; until then, write notes with `goodall annotate`.
+- [ ] Inside a work block started from the menu, choose **Mark mistake…**.
+      The mistake form opens with the text box ready for typing and, under
+      it, the moment you chose the item. Wait a minute, type `Rehearsal: a
+      made-up mistake from the form.` and press **Save mistake**. Within a
+      few seconds `goodall-mistake.toml` should be gone from `~/Downloads`,
+      and `goodall mistake list` should show the mistake, marked at the
+      moment you chose the item (not when you saved), naming the work block,
+      with its impact, who made it and where it was caught unknown.
 - [ ] Inside a work block started from the menu, also try `goodall annotate`
       twice in Terminal: once about now, and once about a moment a few
       minutes earlier, with `--at`:
