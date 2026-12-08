@@ -1,0 +1,228 @@
+"""The nightly dry run of the Monday backfill demo (goodall-1wj.8).
+
+What it is for. The demo in docs/outreach/backfill-demo.md is recorded on a
+real Mac with real history. This script runs its terminal beats end to end
+against a made-up Claude Code history instead, so a broken step is found
+the night before and not on camera. It exits 0 when every beat passes and
+1 when any fails, naming the beat and the issue that builds it.
+
+Who runs it. A person or a scheduled job, from the repository's root:
+
+    uv run python docs/outreach/backfill_demo_dry_run.py
+
+Design decisions a reader would otherwise reverse-engineer:
+
+- Nothing real is read. HOME and CLAUDE_CONFIG_DIR point into a temporary
+  folder that holds the made-up history, as goodall's own tests do, so
+  the real home folder, which holds a person's private prompts, is never
+  in reach.
+- Each made-up prompt and reply carries a marker. A step fails if its
+  output, or any file it exports, holds a marker: goodall must never print
+  or store text anyone wrote. It also fails on words the demo must never
+  say (storytelling-context.md in the owner's strategy briefs).
+- The history is written here, not taken from the sprint's test helper
+  (goodall-1wj.1), which is not built yet. When it is, use it instead and
+  delete write_made_up_history.
+- Beats 2 to 4 run commands that are being built while this is written.
+  Their flags come from their issues; check them when each merges.
+- Beat 5, the live close from the menu bar icon, is not here: it needs an
+  eval set up and a person at the screen.
+- Programs start through goodall's runner (AGENTS.md invariant 9), so it
+  runs with goodall installed: `uv run` from the repository does that.
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+import tempfile
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+from goodall.core.runner import Command, RealRunner, Runner
+
+# Made-up text in the history. Seeing any of it in goodall's output is a failure.
+PROMPT_MARKER = "DEMO-MARKER-PROMPT-7f3a"
+REPLY_MARKER = "DEMO-MARKER-REPLY-9c1e"
+MARKERS = [PROMPT_MARKER, REPLY_MARKER]
+
+# Words the demo never says (docs/outreach/backfill-demo.md, "Lines that were cut").
+WORDS_NEVER_SHOWN = ["anonymous", "you worked"]
+
+DAYS_OF_HISTORY = 14
+
+
+@dataclass
+class Beat:
+    name: str
+    built_by: str  # the issue that builds it, by id and title
+    arguments: list[str]  # after `goodall`
+    must_say: list[str] = field(default_factory=list)
+    must_not_say: list[str] = field(default_factory=list)
+    exported_folder: Path | None = None  # every file under it is checked for markers
+
+
+@dataclass
+class BeatResult:
+    beat: Beat
+    problems: list[str]
+
+
+def write_transcript(config_folder: Path, working_folder: Path, session_id: str, started_at: datetime) -> None:
+    """One Claude Code session: a typed prompt and a reply, in Claude Code's own layout."""
+    # Claude Code names a project folder after the working folder, with each "/" and "." made "-".
+    project_folder_name = str(working_folder).replace("/", "-").replace(".", "-")
+    project_folder = config_folder / "projects" / project_folder_name
+    project_folder.mkdir(parents=True, exist_ok=True)
+    common = {"cwd": str(working_folder), "sessionId": session_id, "entrypoint": "cli"}
+    records = [
+        {
+            **common,
+            "type": "user",
+            "uuid": f"{session_id}-1",
+            "timestamp": started_at.strftime("%Y-%m-%dT%H:%M:%S.000Z"),
+            "message": {"role": "user", "content": f"{PROMPT_MARKER} please tidy the made-up module"},
+        },
+        {
+            **common,
+            "type": "assistant",
+            "uuid": f"{session_id}-2",
+            "timestamp": (started_at + timedelta(minutes=3)).strftime("%Y-%m-%dT%H:%M:%S.000Z"),
+            "message": {"role": "assistant", "content": [{"type": "text", "text": f"{REPLY_MARKER} done"}]},
+        },
+    ]
+    lines = []
+    for record in records:
+        lines.append(json.dumps(record))
+    (project_folder / f"{session_id}.jsonl").write_text("\n".join(lines) + "\n")
+
+
+def make_git_repository(runner: Runner, folder: Path) -> None:
+    folder.mkdir(parents=True)
+    result = runner.run(Command(["git", "init", "--quiet", str(folder)]))
+    if not result.succeeded:
+        raise SystemExit(f"Could not make a made-up repository: {result.problem}")
+
+
+def write_made_up_history(runner: Runner, home: Path) -> tuple[Path, Path]:
+    """Two repositories, each with sessions on several days. Returns (the one shown, the one left out)."""
+    config_folder = home / ".claude"
+    shown_repository = home / "repos" / "demo-app"
+    left_out_repository = home / "repos" / "demo-private-notes"
+    make_git_repository(runner, shown_repository)
+    make_git_repository(runner, left_out_repository)
+    now = datetime.now(UTC).replace(microsecond=0)
+    for days_ago in [1, 3, 6, 10]:
+        write_transcript(config_folder, shown_repository, f"demo-app-{days_ago}", now - timedelta(days=days_ago))
+    write_transcript(config_folder, left_out_repository, "demo-notes-2", now - timedelta(days=2))
+    return shown_repository, left_out_repository
+
+
+def beats_of_the_demo(home: Path, shown: Path, left_out: Path, since: str) -> list[Beat]:
+    selection = ["--since", since, "--repo", str(shown)]
+    export_folder = home / "demo-export"
+    return [
+        Beat(
+            "1. History already on the Mac",
+            'goodall-1wj.3 ("List the agent history on this Mac with goodall backfill --dry-run")',
+            ["backfill", "--dry-run", *selection],
+            must_say=[str(shown)],
+        ),
+        Beat(
+            "2. Leaving a folder out",
+            'goodall-1wj.3 ("List the agent history on this Mac with goodall backfill --dry-run")',
+            # No --repo here: with one, the left-out repository would be missing whether --exclude worked or not.
+            ["backfill", "--dry-run", "--since", since, "--exclude", str(left_out)],
+            must_say=[str(shown)],
+            must_not_say=[str(left_out)],
+        ),
+        Beat(
+            "3. A preview report",
+            'goodall-1wj.5 ("Show a preview report of agent history with goodall report")',
+            ["report", *selection],
+            must_say=["preview"],
+        ),
+        Beat(
+            "4. Sharing with no text anyone wrote",
+            'goodall-1wj.6 ("Share a timeline with no text anyone wrote: goodall export metadata")',
+            ["export", "metadata", *selection, "--output", str(export_folder)],
+            exported_folder=export_folder,
+        ),
+    ]
+
+
+def files_holding_a_marker(folder: Path) -> list[str]:
+    found: list[str] = []
+    for path in sorted(folder.rglob("*")):
+        if not path.is_file():
+            continue
+        content = path.read_bytes()
+        for marker in MARKERS:
+            if marker.encode() in content:
+                found.append(f"{path.relative_to(folder)} holds made-up transcript text")
+                break
+    return found
+
+
+def run_beat(runner: Runner, beat: Beat, environment: dict[str, str], working_folder: Path) -> BeatResult:
+    command = Command(
+        [sys.executable, "-m", "goodall", *beat.arguments],
+        extra_environment=environment,
+        working_directory=working_folder,
+        timeout_seconds=300,
+    )
+    result = runner.run(command)
+    output = result.standard_output + result.standard_error
+    problems: list[str] = []
+    if not result.succeeded:
+        last_lines = "\n".join(output.strip().splitlines()[-5:])
+        ended = f"exited {result.exit_code}" if result.exit_code is not None else f"did not finish ({result.outcome})"
+        problems.append(f"`goodall {' '.join(beat.arguments[:2])}` {ended}:\n{last_lines}")
+    for marker in MARKERS:
+        if marker in output:
+            problems.append("its output holds made-up transcript text")
+    for words in WORDS_NEVER_SHOWN:
+        if words in output.lower():
+            problems.append(f'its output says "{words}"')
+    if result.succeeded:
+        for expected in beat.must_say:
+            if expected not in output:
+                problems.append(f'its output does not say "{expected}"')
+    for unexpected in beat.must_not_say:
+        if unexpected in output:
+            problems.append(f'its output says "{unexpected}", which was left out')
+    if beat.exported_folder is not None and beat.exported_folder.is_dir():
+        problems += files_holding_a_marker(beat.exported_folder)
+    return BeatResult(beat, problems)
+
+
+def main() -> int:
+    with tempfile.TemporaryDirectory(prefix="goodall-demo-") as temporary:
+        runner = RealRunner()
+        home = Path(temporary).resolve()
+        shown, left_out = write_made_up_history(runner, home)
+        since = (datetime.now() - timedelta(days=DAYS_OF_HISTORY)).strftime("%Y-%m-%d")
+        # On top of this script's own environment; goodall reads both to find Claude Code's records.
+        environment = {"HOME": str(home), "CLAUDE_CONFIG_DIR": str(home / ".claude")}
+
+        failed = 0
+        for beat in beats_of_the_demo(home, shown, left_out, since):
+            result = run_beat(runner, beat, environment, home)
+            if not result.problems:
+                print(f"passed  {beat.name}")
+                continue
+            failed += 1
+            print(f"FAILED  {beat.name}, built by {beat.built_by}")
+            for problem in result.problems:
+                print("        " + problem.replace("\n", "\n        "))
+
+    if failed:
+        print(f"\n{failed} beat(s) failed. Cut each from the recording, or fix it and run this again.")
+        return 1
+    print("\nEvery terminal beat passed. Beat 5, the menu bar icon, is checked by hand.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
