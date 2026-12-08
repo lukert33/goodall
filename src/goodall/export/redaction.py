@@ -154,9 +154,29 @@ URL_HOST_PATTERN = re.compile(r"(?:[A-Za-z0-9_\-]+(?:\.[A-Za-z0-9_\-]+)*|\[[0-9A
 # The short form of a git remote, `git@host:owner/repository.git`. The path
 # must hold a slash or end in .git, so "ada@example.com: thanks" is left to
 # the email rule.
+#
+# The trap is speed (goodall-g8tb). Whether a path holds a slash is known
+# only at the end of the run of characters with no white space or quote in
+# it, and such a run may hold thousands of `name@host:` ("a@b.c:d@e.f:...").
+# Looking from each of them to the end of the run takes time that grows
+# with the square of its length. So the pattern reads a run once, from its
+# start:
+# - It starts only where the run starts, and `before` is what the run holds
+#   ahead of the remote. That part is not replaced: `replace_git_remote`
+#   starts where `before` ends.
+# - `before` and the `name@host:` after it are an atomic group `(?>...)`,
+#   so only the first `name@host:` of the run is tried. When no slash or
+#   .git follows the first, none follows a later one either, because what
+#   follows a later one is the end of what follows the first. When one does
+#   follow, the remote runs to the end of the run and takes the later ones
+#   with it.
+# What is found is the same as looking from each `name@host:` in turn.
+CHARACTER_OF_A_RUN = r"[^\s\"'<>\\`]"
 GIT_REMOTE_PATTERN = re.compile(
-    r"(?<![A-Za-z0-9._%+/\-])[A-Za-z0-9._\-]+@([A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)+):"
-    r"(?=[^\s\"'<>\\`]*(?:/|\.git))[^\s\"'<>\\`]+"
+    r"(?<!" + CHARACTER_OF_A_RUN + r")"
+    r"(?>(?P<before>" + CHARACTER_OF_A_RUN + r"*?)"
+    r"(?<![A-Za-z0-9._%+/\-])[A-Za-z0-9._\-]+@(?P<host>[A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)+):)"
+    r"(?=" + CHARACTER_OF_A_RUN + r"*(?:/|\.git))" + CHARACTER_OF_A_RUN + r"+"
 )
 
 # A private key in PEM form, from its first line to its last. With no last
@@ -512,8 +532,10 @@ class Redactor:
     def replace_git_remote(self, match: re.Match[str]) -> Replacement | None:
         """Keep the host of a short git remote; replace the owner and repository, and drop the user."""
         self.replacements[URLS] += 1
-        pieces = [plain(match.group(1) + ":"), placeholder(PATH_PLACEHOLDER)]
-        return Replacement(match.start(), match.end(), pieces)
+        pieces = [plain(match.group("host") + ":"), placeholder(PATH_PLACEHOLDER)]
+        # The match starts where its run of text does; the remote starts
+        # after `before` (see GIT_REMOTE_PATTERN).
+        return Replacement(match.end("before"), match.end(), pieces)
 
     def replace_known_format_secret(self, match: re.Match[str]) -> Replacement | None:
         return Replacement(match.start(), match.end(), [self.secret(match.group(0), KNOWN_FORMAT)])

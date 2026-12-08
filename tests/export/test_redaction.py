@@ -251,6 +251,11 @@ def test_large_texts_are_redacted_in_seconds_not_minutes() -> None:
         # A run of backslashes: the Windows home folder pattern started at
         # each one and scanned the rest (goodall-g8tb).
         "\\" * 200000,
+        # Addresses followed by a colon, with no slash after any of them: the
+        # git remote pattern looked for one from each address to the end of
+        # the run (goodall-g8tb).
+        "a@b.c:" * 30000,
+        "ada@example.com:22," * 15000,
     ],
 )
 def test_a_long_run_with_no_white_space_is_redacted_in_seconds(long_run: str) -> None:
