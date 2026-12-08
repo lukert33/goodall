@@ -1150,6 +1150,28 @@ def test_deleting_a_work_block_deletes_the_copies_of_the_sessions_goodall_starte
     assert (eval_account.log_directory / "goodall-started-sessions" / f"{about_it}.json").is_file()
 
 
+def test_an_unreadable_folder_of_the_sessions_goodall_started_is_named_once_and_nothing_is_deleted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    eval_account = make_eval_account(tmp_path)
+    work_block_id = record_a_morning_work_block(eval_account, monkeypatch)
+    start_summary_session(eval_account, monkeypatch, work_block_id, MORNING_END + timedelta(minutes=10))
+    folder = eval_account.log_directory / "goodall-started-sessions"
+    log_files_before = files_under(eval_account.log_directory)
+    folder.chmod(0)
+    try:
+        delete = run_goodall(
+            eval_account, monkeypatch, ["delete", work_block_id, "--delete-captured-data"], AFTERNOON_START
+        )
+    finally:
+        folder.chmod(0o700)
+
+    assert delete.exit_code == 1
+    assert "Nothing was deleted" in delete.everything_printed
+    assert delete.everything_printed.count("The records of the sessions goodall started") == 1
+    assert files_under(eval_account.log_directory) == log_files_before
+
+
 def test_the_preview_names_the_sessions_goodall_started_about_the_work_block(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

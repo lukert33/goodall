@@ -82,7 +82,7 @@ What is left in place, and said so with a next step, because goodall
 cannot tell which part of it is this work block's without cutting a raw
 record: copies of Claude Code's prompt history and of project memory that
 goodall made before 2026-12-04, when it stopped copying what several agent
-sessions share (ADR 0015), and ActivityWatch's copies, each of which
+sessions share (ADR 0034), and ActivityWatch's copies, each of which
 covers the stretch between two copies whatever work blocks fell in it.
 
 Decisions a reader would otherwise reverse-engineer:
@@ -346,9 +346,12 @@ def plan_agent_sessions(
     try:
         for session in goodall_started_sessions.read_goodall_started_sessions(log_directory):
             goodall_started.add(session.agent_session_id)
-    except OSError as error:
-        # plan_goodall_started_sessions names the folder as a problem too.
-        plan.problems.append(f"The records of the sessions goodall started: {describe_error(error)}.")
+    except OSError:
+        # Not named here: plan_goodall_started_sessions lists the same folder
+        # and names it as a problem, so the person reads it once. Nothing is
+        # deleted while that problem stands, so a session of goodall's that
+        # this set misses is never deleted as the person's.
+        pass
     found_by_family: dict[str, dict[str, AgentSession | None]] = {}
     for app_family in agent_session_copies.APP_FAMILIES:
         found: dict[str, AgentSession | None] = {}
@@ -642,7 +645,7 @@ def application_keeps_its_own_failure(app_family: AppFamily, session_count: int)
 
 
 def earlier_shared_copies_left_failure(copy_count: int) -> Failure:
-    """Said when the log directory still holds the shared copies goodall made before 2026-12-04 (ADR 0015)."""
+    """Said when the log directory still holds the shared copies goodall made before 2026-12-04 (ADR 0034)."""
     return Failure(
         kind="earlier_shared_copies_left",
         what_happened=(
