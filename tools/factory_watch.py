@@ -46,6 +46,7 @@ import time
 
 import factory_backlog
 import factory_calibration
+import factory_changes
 import factory_owner
 import factory_refresher
 import factory_router
@@ -54,6 +55,8 @@ import factory_snapshot
 import seat
 
 SECONDS_BETWEEN_REDRAWS = 5
+# How often the screen is made again from the last read, so a clock on it (how long a session has run) moves.
+SECONDS_BETWEEN_CLOCK_REDRAWS = 1.0
 CLOSE_TO_THE_LIMIT_SECONDS = 5 * 60 * 60
 CLEAR_THE_SCREEN = "\x1b[H\x1b[2J"
 # How often the wait for a read wakes, so the wait never holds up Ctrl-C.
@@ -237,22 +240,44 @@ def show(screen: str, interactive: bool) -> None:
 
 
 def watch(redraws: int, seconds_between_redraws: int) -> int:
-    """Draw the frame at once, then redraw after each read, `redraws` times, or until interrupted when it is 0."""
+    """Draw the frame at once, then draw again whenever the screen's text differs, `redraws` times, or
+    until interrupted when it is 0.
+
+    A `ChangeWatcher` asks for a read when Beads or the factory's files change, and on a heartbeat
+    (goodall-g6t.3). Once a second the screen is made again from the last read, which costs no `bd` call, and
+    it is written only when its text differs from what is shown: a still factory does not flicker, and a
+    clock that moves (how long a session has run) still shows. A failed read is tried again after
+    `seconds_between_redraws`.
+    """
     interactive = sys.stdout.isatty()
     refresher = factory_refresher.Refresher(gather, (seat.SeatProblem, factory_runner.RunnerProblem))
+    changes = factory_changes.ChangeWatcher(
+        refresher, factory_changes.signature_of_the_factory(), seconds_before_a_retry=seconds_between_redraws
+    )
     drawn = 0
     try:
         first_frame = frame()
         show(first_frame, interactive)
+        shown = first_frame
+        changes.start()
+        reads_seen = 0
+        last_made = float("-inf")
         while redraws == 0 or drawn < redraws:
-            reads_before = refresher.latest().reads_finished
-            refresher.read_in_background()
-            while not refresher.wait_for_a_read_after(reads_before, SECONDS_BETWEEN_CHECKS_ON_A_READ):
-                pass
-            show(screen_for(refresher.latest(), first_frame, seconds_between_redraws), interactive)
-            drawn += 1
-            if redraws == 0 or drawn < redraws:
-                time.sleep(seconds_between_redraws)
+            refresher.wait_for_a_read_after(reads_seen, SECONDS_BETWEEN_CHECKS_ON_A_READ)
+            latest = refresher.latest()
+            if latest.reads_finished == 0:
+                continue
+            if latest.reads_finished == reads_seen and time.monotonic() - last_made < SECONDS_BETWEEN_CLOCK_REDRAWS:
+                continue
+            reads_seen = latest.reads_finished
+            last_made = time.monotonic()
+            screen = screen_for(latest, first_frame, seconds_between_redraws)
+            if screen != shown:
+                show(screen, interactive)
+                shown = screen
+                drawn += 1
     except KeyboardInterrupt:
         pass
+    finally:
+        changes.stop()
     return 0
