@@ -1,13 +1,18 @@
-"""Timeline entries from the Claude family's transcripts, as copied into the log directory.
+"""Timeline entries from the Claude family's transcripts, in a folder laid out like Claude Code's projects folder.
 
-Reads `<log directory>/transcripts/`, the copies goodall.capture.claude_family
-makes: each Claude session's transcript and its subagents' transcripts.
-Nothing else there is read, so earlier copies kept in
-`superseded-transcripts/` never count twice.
+For an eval it reads `<log directory>/transcripts/`, the copies
+goodall.capture.claude_family makes: each Claude session's transcript and
+its subagents' transcripts. Nothing else there is read, so earlier copies
+kept in `superseded-transcripts/` never count twice. For a preview it reads
+Claude Code's own projects folder in place, which has the same layout, and
+may be given the session files to read (entries_from_projects_folder).
+Either way it only reads: nothing in the folder is written or changed.
 
-Who calls it: goodall.attribution.timeline, when it builds the timeline. The rules
-below are numbered in docs/attribution/timeline.md; change both together and raise
-TIMELINE_RULES_VERSION (goodall.attribution.timeline_entries).
+Who calls it: goodall.attribution.timeline, when it builds the eval's
+timeline, and goodall.attribution.timeline_preview, when it builds a
+preview. The rules below are numbered in docs/attribution/timeline.md;
+change both together and raise TIMELINE_RULES_VERSION
+(goodall.attribution.timeline_entries).
 
 How a transcript line becomes entries:
 
@@ -45,6 +50,7 @@ problem.
 """
 
 import json
+from collections.abc import Collection
 from datetime import datetime
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -86,26 +92,81 @@ def entries_from_transcripts(log_directory: Path) -> SourceEntries:
     Never raises for anything on the disk: a transcript that cannot be read
     becomes a problem naming the file, and the rest are still read.
     """
+    return entries_from_projects_folder(
+        log_directory / claude_family.TRANSCRIPTS_FOLDER_NAME,
+        IN_LOG_DIRECTORY,
+        PurePosixPath(claude_family.TRANSCRIPTS_FOLDER_NAME),
+    )
+
+
+def entries_from_projects_folder(
+    projects_folder: Path,
+    kept_in: str,
+    path_inside: PurePosixPath,
+    session_files: Collection[Path] | None = None,
+) -> SourceEntries:
+    """Every entry from the Claude sessions in a folder laid out like Claude Code's projects folder.
+
+    - `projects_folder` holds one folder for each project, and in each a
+      Claude session's `<session id>.jsonl` and its `<session id>/subagents/`.
+    - `kept_in` and `path_inside` make each entry's pointer: the folder the
+      raw record is kept in, and where `projects_folder` is inside it. A
+      pointer's path is `path_inside` followed by the transcript's path
+      inside `projects_folder`.
+    - `session_files`, when given, are the Claude sessions' own transcripts
+      to read, by their path; every other session is passed over. A chosen
+      session's subagents' transcripts are read with it, because they are
+      part of the same session. None reads every session.
+
+    Never raises for anything on the disk: a transcript that cannot be read
+    becomes a problem naming the file, and the rest are still read.
+    """
     gathered = SourceEntries()
-    transcripts_folder = log_directory / claude_family.TRANSCRIPTS_FOLDER_NAME
+    # Problems say "copied" for the log directory's copies, so a person knows
+    # which of the two folders, with the same layout, a problem is about.
+    copied = "copied " if kept_in == IN_LOG_DIRECTORY else ""
+    chosen_files = None
+    if session_files is not None:
+        chosen_files = set()
+        for session_file in session_files:
+            chosen_files.add(session_file.resolve())
     try:
-        project_folder_names = list_folders(transcripts_folder)
+        project_folder_names = list_folders(projects_folder)
     except OSError as error:
-        gathered.problems.append(f"The copied transcripts in the log directory: {describe_error(error)}.")
+        if copied:
+            gathered.problems.append(f"The copied transcripts in the log directory: {describe_error(error)}.")
+        else:
+            gathered.problems.append(f"Claude Code's projects folder: {describe_error(error)}.")
         return gathered
     for project_folder_name in project_folder_names:
-        for relative_path, in_subagent in transcript_files(transcripts_folder, project_folder_name, gathered):
+        for relative_path, in_subagent in transcript_files(projects_folder, project_folder_name, copied, gathered):
+            if chosen_files is not None and session_file_of(projects_folder, relative_path) not in chosen_files:
+                continue
+            raw_record = RawRecordPointer(kept_in, path_inside / relative_path.as_posix())
             try:
-                gathered.add(entries_from_transcript(log_directory, relative_path, in_subagent))
+                gathered.add(entries_from_transcript(projects_folder / relative_path, raw_record, in_subagent))
             except OSError as error:
-                gathered.problems.append(f"The copied transcript {relative_path}: {describe_error(error)}.")
+                gathered.problems.append(f"The {copied}transcript {raw_record.path}: {describe_error(error)}.")
     return gathered
 
 
+def session_file_of(projects_folder: Path, relative_path: Path) -> Path:
+    """The Claude session's own transcript a transcript belongs to: itself, or for a subagent's, its session's.
+
+    A subagent's transcript is under `<project>/<session id>/subagents/`, so
+    its session's transcript is `<project>/<session id>.jsonl`.
+    """
+    project_folder_name = relative_path.parts[0]
+    session_part = relative_path.parts[1]
+    if len(relative_path.parts) > 2:
+        session_part += ".jsonl"
+    return (projects_folder / project_folder_name / session_part).resolve()
+
+
 def transcript_files(
-    transcripts_folder: Path, project_folder_name: str, gathered: SourceEntries
+    projects_folder: Path, project_folder_name: str, copied: str, gathered: SourceEntries
 ) -> list[tuple[Path, bool]]:
-    """The transcripts in one copied project folder, by path inside the log directory, each with whether a subagent's.
+    """The transcripts in one project folder, by path inside `projects_folder`, each with whether a subagent's.
 
     A Claude session's own transcript is `<session id>.jsonl`; its
     subagents' are the `.jsonl` files under `<session id>/subagents/`, at
@@ -113,32 +174,29 @@ def transcript_files(
     transcripts.
     """
     found: list[tuple[Path, bool]] = []
-    copies_folder_name = Path(claude_family.TRANSCRIPTS_FOLDER_NAME)
     try:
-        claude_sessions = claude_family.list_claude_sessions(transcripts_folder / project_folder_name)
+        claude_sessions = claude_family.list_claude_sessions(projects_folder / project_folder_name)
     except OSError as error:
-        gathered.problems.append(f"The copied project folder {project_folder_name}: {describe_error(error)}.")
+        gathered.problems.append(f"The {copied}project folder {project_folder_name}: {describe_error(error)}.")
         return found
     for claude_session in claude_sessions:
         transcript = Path(project_folder_name) / f"{claude_session}.jsonl"
-        if (transcripts_folder / transcript).is_file():
-            found.append((copies_folder_name / transcript, False))
+        if (projects_folder / transcript).is_file():
+            found.append((transcript, False))
         subagents_folder = Path(project_folder_name) / claude_session / SUBAGENTS_FOLDER_NAME
-        subagent_files, _ = list_files_at(transcripts_folder, subagents_folder)
+        subagent_files, _ = list_files_at(projects_folder, subagents_folder)
         for subagent_file in subagent_files:
             if subagent_file.suffix == ".jsonl":
-                found.append((copies_folder_name / subagent_file, True))
+                found.append((subagent_file, True))
     return found
 
 
-def entries_from_transcript(log_directory: Path, relative_path: Path, in_subagent: bool) -> SourceEntries:
-    """The entries from one copied transcript. Raises OSError when it cannot be read.
+def entries_from_transcript(transcript: Path, raw_record: RawRecordPointer, in_subagent: bool) -> SourceEntries:
+    """The entries from one transcript, each pointing at `raw_record`. Raises OSError when it cannot be read.
 
     The file is read as goodall.attribution.actor_labels reads it, so that the line
     numbers here, in the labels and in the human actions agree.
     """
-    transcript = log_directory / relative_path
-    raw_record = RawRecordPointer(IN_LOG_DIRECTORY, PurePosixPath(relative_path.as_posix()))
     labels_by_line: dict[int, EntryLabel] = {}
     for label in label_transcript(transcript).labels:
         labels_by_line[label.line_number] = label

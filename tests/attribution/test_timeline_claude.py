@@ -5,12 +5,12 @@ with, placed where goodall.capture.claude_family copies a Claude session to.
 """
 
 import json
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import pytest
 
 from goodall.attribution import timeline_claude
-from goodall.attribution.timeline_entries import TimelineEntry
+from goodall.attribution.timeline_entries import IN_CLAUDE_PROJECTS, TimelineEntry
 
 FIXTURES = Path(__file__).parent.parent / "fixtures" / "claude_code_transcripts"
 PROJECT_FOLDER_NAME = "-Users-ada-work"
@@ -288,3 +288,30 @@ def test_a_relayed_prompt_and_a_prompt_an_app_composed_are_the_persons_under_kin
     for entry in gathered.entries:
         if entry.kind in ("relayed_prompt", "wrapped_prompt"):
             assert entry.category == "directed_the_agent"
+
+
+def test_a_projects_folder_read_in_place_is_pointed_at_as_claude_projects_and_only_chosen_sessions_are_read(
+    tmp_path: Path,
+) -> None:
+    projects_folder = tmp_path / "home" / ".claude" / "projects"
+    chosen = projects_folder / PROJECT_FOLDER_NAME / f"{CLAUDE_SESSION}.jsonl"
+    chosen.parent.mkdir(parents=True)
+    chosen.write_bytes((FIXTURES / "session-u.jsonl").read_bytes())
+    subagent = chosen.with_suffix("") / "subagents" / "agent-example.jsonl"
+    subagent.parent.mkdir(parents=True)
+    subagent.write_bytes((FIXTURES / "session-u" / "subagents" / "agent-example.jsonl").read_bytes())
+    other_session = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"
+    (projects_folder / PROJECT_FOLDER_NAME / f"{other_session}.jsonl").write_bytes(
+        (FIXTURES / "typed_prompts.jsonl").read_bytes()
+    )
+
+    gathered = timeline_claude.entries_from_projects_folder(
+        projects_folder, IN_CLAUDE_PROJECTS, PurePosixPath(), session_files=[chosen]
+    )
+
+    assert gathered.problems == []
+    pointers = {(entry.raw_record.kept_in, str(entry.raw_record.path)) for entry in gathered.entries}
+    assert pointers == {
+        (IN_CLAUDE_PROJECTS, f"{PROJECT_FOLDER_NAME}/{CLAUDE_SESSION}.jsonl"),
+        (IN_CLAUDE_PROJECTS, f"{PROJECT_FOLDER_NAME}/{CLAUDE_SESSION}/subagents/agent-example.jsonl"),
+    }

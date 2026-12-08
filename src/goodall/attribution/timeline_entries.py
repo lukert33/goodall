@@ -48,14 +48,17 @@ from goodall.attribution.human_actions import claude_code_markers
 from goodall.attribution.human_activity import PROVISIONAL_CATEGORIES, UNCATEGORIZED
 
 # The version of the rules that decide what a timeline entry holds.
-TIMELINE_RULES_VERSION = "5"
+TIMELINE_RULES_VERSION = "6"
 
 # Where a raw record is kept: the log directory (copies of each source
-# application's files, and of ActivityWatch's data) or the record repo
-# (what a person wrote on purpose).
+# application's files, and of ActivityWatch's data), the record repo (what
+# a person wrote on purpose), or Claude Code's own projects folder, read in
+# place by a preview (goodall.attribution.timeline_preview), where nothing
+# has been copied.
 IN_LOG_DIRECTORY = "log_directory"
 IN_RECORD_REPO = "record_repo"
-KEPT_IN = (IN_LOG_DIRECTORY, IN_RECORD_REPO)
+IN_CLAUDE_PROJECTS = "claude_projects"
+KEPT_IN = (IN_LOG_DIRECTORY, IN_RECORD_REPO, IN_CLAUDE_PROJECTS)
 
 # Which kind of raw record an entry came from.
 SOURCE_CLAUDE = "claude"
@@ -243,7 +246,7 @@ OUTCOMES = (OUTCOME_OK, OUTCOME_ERROR)
 
 @dataclass(frozen=True)
 class RawRecordPointer:
-    """Where a raw record is: the log directory or the record repo, and its path inside, with forward slashes.
+    """Where a raw record is: the folder it is kept in (KEPT_IN), and its path inside, with forward slashes.
 
     The path is the one value in the timeline that is not from a list (see
     the module docstring).
