@@ -18,8 +18,9 @@ Design decisions a reader would otherwise reverse-engineer:
   in reach.
 - Each made-up prompt and reply carries a marker. A step fails if its
   output, or any file it exports, holds a marker: goodall must never print
-  or store text anyone wrote. It also fails on words the demo must never
-  say (storytelling-context.md in the owner's strategy briefs).
+  or store text anyone wrote. It also fails when its output or an exported
+  file holds words the demo must never say (storytelling-context.md in the
+  owner's strategy briefs). Words are matched in any mix of capitals.
 - The history is written here, not taken from the sprint's test helper
   (goodall-1wj.1), which is not built yet. When it is, use it instead and
   delete write_made_up_history.
@@ -146,22 +147,28 @@ def beats_of_the_demo(home: Path, shown: Path, left_out: Path, since: str) -> li
         Beat(
             "4. Sharing with no text anyone wrote",
             'goodall-1wj.6 ("Share a timeline with no text anyone wrote: goodall export metadata")',
+            # goodall-1wj.6 names no flags: --output is a guess, to check when it merges.
             ["export", "metadata", *selection, "--output", str(export_folder)],
             exported_folder=export_folder,
         ),
     ]
 
 
-def files_holding_a_marker(folder: Path) -> list[str]:
+def problems_in_exported_files(folder: Path) -> list[str]:
+    """Each exported file that holds made-up transcript text or a word the demo never says."""
     found: list[str] = []
     for path in sorted(folder.rglob("*")):
         if not path.is_file():
             continue
-        content = path.read_bytes()
+        # Exports may hold binary files, such as a database; undecodable bytes cannot hide a marker.
+        content = path.read_bytes().decode("utf-8", errors="replace")
         for marker in MARKERS:
-            if marker.encode() in content:
+            if marker in content:
                 found.append(f"{path.relative_to(folder)} holds made-up transcript text")
                 break
+        for words in WORDS_NEVER_SHOWN:
+            if words in content.lower():
+                found.append(f'{path.relative_to(folder)} says "{words}"')
     return found
 
 
@@ -187,13 +194,13 @@ def run_beat(runner: Runner, beat: Beat, environment: dict[str, str], working_fo
             problems.append(f'its output says "{words}"')
     if result.succeeded:
         for expected in beat.must_say:
-            if expected not in output:
+            if expected.lower() not in output.lower():
                 problems.append(f'its output does not say "{expected}"')
     for unexpected in beat.must_not_say:
         if unexpected in output:
             problems.append(f'its output says "{unexpected}", which was left out')
     if beat.exported_folder is not None and beat.exported_folder.is_dir():
-        problems += files_holding_a_marker(beat.exported_folder)
+        problems += problems_in_exported_files(beat.exported_folder)
     return BeatResult(beat, problems)
 
 

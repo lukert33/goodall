@@ -66,8 +66,11 @@ Built by goodall-1wj.3 (`--exclude`) and goodall-1wj.7 ("Stub page for
 choosing which projects a backfill leaves out").
 
 ```
-goodall backfill --dry-run --since <same date> --repo ~/repos/goodall --exclude <a folder to leave out>
+goodall backfill --dry-run --since <same date> --exclude <a folder to leave out>
 ```
+
+No `--repo` here: with it, the left-out folder would be missing from the
+list whether or not `--exclude` worked, and the beat would show nothing.
 
 Then show the tick-box page, with its label in view:
 "Not built yet: ticking does nothing. Use `goodall backfill --exclude
@@ -75,9 +78,12 @@ Then show the tick-box page, with its label in view:
 
 Voice-over:
 
-> A folder you leave out is left out of the list, and of the report and
-> the export that follow. Today you leave it out with --exclude. The page you see is a sketch of where this is going, and it
-> says so.
+> A folder you leave out is left out of the list. Today you leave it
+> out with --exclude. The page you see is a sketch of where this is
+> going, and it says so.
+
+Do not say the report or the export leave it out too: neither takes
+`--exclude` in its issue today.
 
 ### 3. A preview report (0:50 to 1:20)
 
@@ -113,9 +119,12 @@ goodall export metadata"). The second command is built by goodall-1wj.9
 it has merged, and it needs an eval's record.
 
 ```
-goodall export metadata ...
+goodall export metadata --since <same date> --repo ~/repos/goodall --output <a folder>
 goodall export scout --redact
 ```
+
+goodall-1wj.6 names no flags yet, so `--output` is a guess; check it when
+that issue merges.
 
 Show the export's README, with the line about timing patterns in view.
 
@@ -171,7 +180,8 @@ uv run python docs/outreach/backfill_demo_dry_run.py
 
 Beyond each step's exit code, it fails a step whose output, or any file
 it exports, holds the made-up prompt or reply text, says "anonymous", or
-says "you worked". The report must say "preview".
+says "you worked", in any mix of capitals. The report must say "preview",
+also in any mix of capitals.
 
 Until the sprint's pieces merge it fails at the first beat that is not
 built; that is expected. The commands for beats 2 to 4 are written from
