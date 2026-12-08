@@ -122,7 +122,7 @@ def test_a_routing_entry_names_the_model_that_made_it(workspace: FactoryWorkspac
     workspace.factory("route")
 
     (entry,) = [entry for entry in workspace.log_entries() if entry["kind"] == "triage"]
-    assert entry["version"] == 2
+    assert entry["version"] == 3  # version 3 added the labels the issue had before it was routed
     # The fake `claude` reports this one, whatever was asked for.
     assert entry["model"] == "claude-fake-judge-1"
 
@@ -171,8 +171,10 @@ def test_an_older_entry_is_upgraded_in_memory_with_no_model() -> None:
         check=True,
     )
     upgraded = json.loads(completed.stdout)
-    assert upgraded["version"] == 2
+    assert upgraded["version"] == 3
     assert upgraded["model"] == ""
+    assert upgraded["labels_before"] is None  # not recorded, which is not the same as none
+    assert upgraded["confidence_needed"] == 0.8
     assert upgraded["issue_id"] == "goodall-aaa"
 
 

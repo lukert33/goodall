@@ -1,0 +1,215 @@
+"""The factory's second send-back: a pull request that cannot merge as it stands returns to its seat (goodall-3cf).
+
+Why this exists. A session the factory starts does one issue, opens its pull
+request and hands off. Afterwards nobody answers for the pull request, and
+`factory_feedback` only reacts to comments. On 2026-12-08 two pull requests
+sat in the owner's list while each conflicted with main and had no quality
+gate on its head: the owner could not merge either, and the list said they
+waited on the owner when they waited on a seat.
+
+Who calls it. `tools/factory.py tick` and `run`, once a pass, right after
+`factory_feedback.send_back_feedback`. `tools/factory_owner.py` calls
+`problem_with` and `seats_by_pull_request` to list such a pull request under
+its seat.
+
+What it does. For each open pull request linked to an in-progress issue a
+seat wrote, it reads from GitHub whether the pull request conflicts with its
+own base, and what its gates say on the head commit. When it conflicts, or
+the gates failed, or no gate has reported on an old head, it puts the issue
+back at the top of the seat's queue with a comment saying what is wrong, and
+logs a `send_back` entry. The session that takes it is told the same things
+as for feedback (`factory_runner.send_back_steps`).
+
+Design decisions a reader would otherwise have to reverse-engineer:
+
+- GitHub says `UNKNOWN` for a while after a push. That is "ask again next
+  pass", never a conflict. Gates still running are likewise not a problem
+  yet, and neither is a head commit under ten minutes old with no gate
+  reported: the checks have not started.
+- "Conflicts" is judged against the pull request's own base, which for a
+  stacked pull request is another branch, not main. GitHub's `mergeable`
+  already does that.
+- One send-back for each head commit: the head's id is kept on the issue
+  (`factory_unmergeable_sent_for`). A seat that fixes the problem changes the
+  head, so a head that is still broken is a new send-back; the same head is
+  never asked about twice.
+- The comment says to merge the base in and never to rebase, because
+  another branch may be stacked on this one.
+- An issue at its attempts limit is parked, as `factory_feedback` does.
+- Standard library only (it runs under whichever `python3` is found).
+"""
+
+from __future__ import annotations
+
+import json
+
+import factory_feedback
+import factory_log
+import factory_runner
+import seat
+
+SENT_FOR_KEY = "factory_unmergeable_sent_for"
+CONFLICTING = "CONFLICTING"
+FAILED_CONCLUSIONS = ["FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE"]
+FAILED_STATES = ["FAILURE", "ERROR"]
+MOST_SECONDS_BEFORE_NO_GATE_IS_ABSENT = 600
+FIELDS = "number,url,state,isDraft,headRefName,baseRefName,headRefOid,mergeable,statusCheckRollup,commits"
+
+
+def gate_state(rollup: list[dict[str, object]], head_committed_at: str) -> str:
+    """What the gates on the head say: "failed", "absent", "running" or "passing"."""
+    if not rollup:
+        if (
+            head_committed_at
+            and factory_runner.seconds_since(head_committed_at) < MOST_SECONDS_BEFORE_NO_GATE_IS_ABSENT
+        ):
+            return "running"
+        return "absent"
+    running = False
+    for check in rollup:
+        if check.get("__typename") == "StatusContext":
+            if check.get("state") in FAILED_STATES:
+                return "failed"
+            if check.get("state") != "SUCCESS":
+                running = True
+        elif check.get("status") != "COMPLETED":
+            running = True
+        elif check.get("conclusion") in FAILED_CONCLUSIONS:
+            return "failed"
+    return "running" if running else "passing"
+
+
+def head_committed_at(pull_request: dict[str, object]) -> str:
+    commits = pull_request.get("commits")
+    if isinstance(commits, list) and commits and isinstance(commits[-1], dict):
+        return str(commits[-1].get("committedDate") or "")
+    return ""
+
+
+def problem_with(pull_request: dict[str, object]) -> str:
+    """What stops this pull request merging as it stands, or "" when nothing does or GitHub has not decided."""
+    reasons: list[str] = []
+    if pull_request.get("mergeable") == CONFLICTING:
+        reasons.append(f"it conflicts with {pull_request.get('baseRefName')}")
+    rollup = pull_request.get("statusCheckRollup")
+    # No list at all means the gates were not read, which says nothing; an empty list means none reported.
+    if isinstance(rollup, list):
+        checks = [check for check in rollup if isinstance(check, dict)]
+        gates = gate_state(checks, head_committed_at(pull_request))
+        if gates == "failed":
+            reasons.append("its quality gates failed on the head commit")
+        elif gates == "absent":
+            reasons.append("no quality gate has reported on the head commit")
+    return " and ".join(reasons)
+
+
+def seats_by_pull_request() -> dict[str, str]:
+    """The seat that wrote each pull request, by its address. Open issues count: a sent-back one is open."""
+    return seats_by_pull_request_from(json.loads(seat.bd_or_problem(["list", "--json", "--limit", "0"])))
+
+
+def seats_by_pull_request_from(issues: list[dict[str, object]]) -> dict[str, str]:
+    """The same, from issues a view has read already, so a redraw asks Beads no more (goodall-g6t.1)."""
+    found: dict[str, str] = {}
+    for issue in issues:
+        reference = str(issue.get("external_ref") or "")
+        if "/pull/" in reference and issue.get("assignee") in seat.SEAT_KEYS and issue.get("status") != "closed":
+            found[reference] = str(issue["assignee"])
+    return found
+
+
+def read_pull_request(pull_request_url: str) -> dict[str, object] | None:
+    succeeded, output, _complaint = factory_runner.run_program(["gh", "pr", "view", pull_request_url, "--json", FIELDS])
+    if not succeeded:
+        return None
+    found: dict[str, object] = json.loads(output)
+    return found
+
+
+def send_back_comment(pull_request_url: str, base: str, problem: str) -> str:
+    return "\n".join(
+        [
+            f"{factory_feedback.SEND_BACK_COMMENT_START} because {pull_request_url} cannot merge as it stands.",
+            "",
+            f"The factory found that {problem}.",
+            "",
+            "The factory put this issue back at the top of its seat's queue. Change the same branch: merge "
+            f"`{base}` into it and fix what the merge needs, and never rebase a branch, because another may be "
+            "stacked on it. Push, and check that the quality gates pass on the new head. If other work was "
+            "merged into this branch after your verdict, say in the description which issues it now holds, "
+            "and ask the seats for a fresh review.",
+            "",
+        ]
+    )
+
+
+def send_back(
+    issue: dict[str, object], pull_request: dict[str, object], problem: str, report: factory_runner.PassReport
+) -> None:
+    issue_id = str(issue.get("id"))
+    seat_key = str(issue.get("assignee"))
+    pull_request_url = str(issue.get("external_ref"))
+    head = str(pull_request.get("headRefOid"))
+    # The comment first: if the pass dies between the two, the problem is not lost, only said twice.
+    factory_runner.add_comment(
+        issue_id, send_back_comment(pull_request_url, str(pull_request.get("baseRefName")), problem)
+    )
+    seat.bd_or_problem(
+        [
+            "update",
+            issue_id,
+            "--status",
+            "open",
+            "--priority",
+            "0",
+            "--add-label",
+            factory_runner.READY_FOR_AGENT,
+            "--set-metadata",
+            f"{SENT_FOR_KEY}={head}",
+            "--set-metadata",
+            f"{factory_feedback.BRANCH_KEY}={pull_request.get('headRefName')}",
+        ]
+    )
+    factory_log.add_entry(
+        {
+            "kind": "send_back",
+            "pull_request": pull_request_url,
+            "issue_id": issue_id,
+            "seat": seat_key,
+            "feedback": [f"cannot merge: {problem}"],
+            "decided_at": seat.now_in_utc(),
+            "run": factory_runner.run_started_at(),
+        },
+        f"{pull_request_url}: sent back to the {seat_key} seat because {problem}.",
+    )
+    report.changed_beads = True
+    report.lines.append(f"{seat_key}: {issue_id} sent back because {pull_request_url} cannot merge: {problem}.")
+
+
+def send_back_unmergeable() -> factory_runner.PassReport:
+    """One look at every open pull request a seat wrote. Sends back each that cannot merge."""
+    report = factory_runner.PassReport()
+    issues_in_hand: set[str] = set()
+    for seat_key in seat.SEAT_KEYS:
+        in_flight = factory_runner.in_flight_for(factory_runner.seat_metadata(seat_key))
+        if in_flight is not None and in_flight.taken:
+            issues_in_hand.add(in_flight.taken[-1])
+
+    for issue in factory_feedback.issues_with_pull_requests():
+        issue_id = str(issue.get("id"))
+        if issue_id in issues_in_hand or factory_runner.PARKED in factory_runner.labels_of(issue):
+            continue
+        pull_request = read_pull_request(str(issue.get("external_ref")))
+        if pull_request is None or pull_request.get("state") != "OPEN":
+            continue
+        problem = problem_with(pull_request)
+        head = str(pull_request.get("headRefOid") or "")
+        if not problem or not head or factory_runner.metadata_of(issue).get(SENT_FOR_KEY) == head:
+            continue
+        if factory_runner.attempts_so_far(issue) >= factory_runner.ATTEMPTS_BEFORE_AN_ISSUE_IS_PARKED:
+            seen_at = factory_runner.metadata_of(issue).get(factory_feedback.SEEN_AT_KEY, seat.now_in_utc())
+            factory_feedback.park_instead(issue, seen_at, report, f"its pull request cannot merge: {problem}")
+            seat.bd_or_problem(["update", issue_id, "--set-metadata", f"{SENT_FOR_KEY}={head}"])
+        else:
+            send_back(issue, pull_request, problem, report)
+    return report

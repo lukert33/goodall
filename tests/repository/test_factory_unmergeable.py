@@ -1,0 +1,172 @@
+"""Tests for sending a pull request that cannot merge back to its seat (goodall-3cf).
+
+On 2026-12-08 two pull requests sat in the owner's list while each conflicted
+with main and had no quality gate on its head. These tests hold that a tick
+sends such a pull request back to the seat that wrote it, once for each head
+commit, logs it, and lists it under the seat, not the owner, in `waiting`.
+They also hold the two cases that must not send anything back: GitHub still
+working out whether it merges, and gates still running.
+
+These are outside-in tests: each one runs `python3 tools/factory.py` as a
+separate process, against stand-ins for Beads, GitHub and tmux.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+from factory_workspace import FactoryWorkspace
+
+PULL_REQUEST = "https://github.com/example/goodall/pull/7"
+SEEN = "2026-12-04T10:00:00Z"
+OLD = "2020-01-01T00:00:00Z"
+PASSING = [{"__typename": "CheckRun", "name": "gates", "status": "COMPLETED", "conclusion": "SUCCESS"}]
+FAILING = [{"__typename": "CheckRun", "name": "gates", "status": "COMPLETED", "conclusion": "FAILURE"}]
+RUNNING = [{"__typename": "CheckRun", "name": "gates", "status": "IN_PROGRESS", "conclusion": ""}]
+OLD_COMMIT = [{"committedDate": OLD}]
+
+
+@pytest.fixture
+def workspace(tmp_path: Path) -> FactoryWorkspace:
+    workspace = FactoryWorkspace(tmp_path)
+    workspace.install_tmux()
+    workspace.install_gh()
+    workspace.make_repository()
+    workspace.git("push", "origin", "main:refs/heads/factory/goodall-aaa")
+    workspace.add_issue(
+        "goodall-aaa",
+        assignee="capture",
+        status="in_progress",
+        external_ref=PULL_REQUEST,
+        labels=["ready-for-agent"],
+        priority=2,
+        metadata={"factory_attempts": "1", "factory_feedback_seen_at": SEEN},
+    )
+    return workspace
+
+
+def add_pull_request(workspace: FactoryWorkspace, **fields: object) -> None:
+    details: dict[str, object] = {
+        "headRefName": "factory/goodall-aaa",
+        "baseRefName": "main",
+        "headRefOid": "abc123",
+        "mergeable": "MERGEABLE",
+        "statusCheckRollup": PASSING,
+        "commits": OLD_COMMIT,
+    }
+    details.update(fields)
+    workspace.add_pull_request(7, files=["src/goodall/capture/hook.py"], **details)
+
+
+def waiting(workspace: FactoryWorkspace) -> list[dict[str, str]]:
+    result = workspace.factory("waiting", "--json")
+    assert result.returncode == 0, result.stderr
+    found: list[dict[str, str]] = json.loads(result.stdout)["waiting"]
+    return found
+
+
+def send_backs(workspace: FactoryWorkspace) -> list[dict[str, object]]:
+    return [entry for entry in workspace.log_entries() if entry.get("kind") == "send_back"]
+
+
+def a_pull_request_the_seats_sent_to_the_owner(workspace: FactoryWorkspace) -> None:
+    workspace.add_log_entry(
+        kind="merge_outcome", pull_request=PULL_REQUEST, issue_id="goodall-aaa", outcome="to_owner",
+        reasons=["It changes what goodall copies."], decided_at="2026-12-07T10:00:00Z",
+    )  # fmt: skip
+
+
+def test_a_conflicting_pull_request_is_sent_back_once_and_listed_under_its_seat(workspace: FactoryWorkspace) -> None:
+    add_pull_request(workspace, mergeable="CONFLICTING")
+    a_pull_request_the_seats_sent_to_the_owner(workspace)
+
+    first = workspace.factory("tick")
+    second = workspace.factory("tick")
+
+    assert first.returncode == 0, first.stderr
+    assert second.returncode == 0, second.stderr
+    issue = workspace.issue("goodall-aaa")
+    assert issue["priority"] == 0
+    assert issue["external_ref"] == PULL_REQUEST
+    assert workspace.metadata("goodall-aaa")["factory_send_back_branch"] == "factory/goodall-aaa"
+    comments = workspace.comment_texts("goodall-aaa")
+    assert len(comments) == 1
+    assert comments[0].startswith("[factory] Sent back")
+    assert "conflicts with main" in comments[0]
+    assert "never rebase" in comments[0]
+    assert len(send_backs(workspace)) == 1
+    items = waiting(workspace)
+    assert len(items) == 1
+    assert items[0]["waiting_on"] == "capture"
+    assert "conflicts with main" in items[0]["what"]
+
+
+def test_gates_that_are_absent_on_an_old_head_send_it_back(workspace: FactoryWorkspace) -> None:
+    add_pull_request(workspace, statusCheckRollup=[])
+
+    workspace.factory("tick")
+
+    assert len(send_backs(workspace)) == 1
+    assert "no quality gate" in workspace.comment_texts("goodall-aaa")[0]
+
+
+def test_gates_that_failed_send_it_back(workspace: FactoryWorkspace) -> None:
+    add_pull_request(workspace, statusCheckRollup=FAILING)
+
+    workspace.factory("tick")
+
+    assert len(send_backs(workspace)) == 1
+    assert "failed" in workspace.comment_texts("goodall-aaa")[0]
+
+
+def test_a_new_head_commit_that_is_still_broken_is_sent_back_again(workspace: FactoryWorkspace) -> None:
+    add_pull_request(workspace, mergeable="CONFLICTING")
+    workspace.factory("tick")
+    workspace.update_issue("goodall-aaa", status="in_progress")
+    add_pull_request(workspace, mergeable="CONFLICTING", headRefOid="def456")
+
+    workspace.factory("tick")
+
+    assert len(send_backs(workspace)) == 2
+
+
+def test_a_mergeable_state_github_has_not_worked_out_is_not_a_conflict(workspace: FactoryWorkspace) -> None:
+    add_pull_request(workspace, mergeable="UNKNOWN")
+
+    workspace.factory("tick")
+
+    assert send_backs(workspace) == []
+    assert workspace.issue("goodall-aaa")["status"] == "in_progress"
+
+
+def test_gates_that_are_still_running_or_not_yet_reported_on_a_new_head_wait(workspace: FactoryWorkspace) -> None:
+    add_pull_request(workspace, statusCheckRollup=RUNNING)
+    workspace.factory("tick")
+    add_pull_request(workspace, statusCheckRollup=[], commits=[{"committedDate": "2999-01-01T00:00:00Z"}])
+
+    workspace.factory("tick")
+
+    assert send_backs(workspace) == []
+
+
+def test_a_pull_request_that_can_merge_with_passing_gates_still_waits_on_the_owner(workspace: FactoryWorkspace) -> None:
+    add_pull_request(workspace)
+    a_pull_request_the_seats_sent_to_the_owner(workspace)
+
+    workspace.factory("tick")
+    items = waiting(workspace)
+
+    assert send_backs(workspace) == []
+    assert len(items) == 1
+    assert items[0]["waiting_on"] == "owner"
+
+
+def test_the_owner_is_not_told_of_a_pull_request_that_waits_on_its_seat(workspace: FactoryWorkspace) -> None:
+    add_pull_request(workspace, mergeable="CONFLICTING")
+    a_pull_request_the_seats_sent_to_the_owner(workspace)
+
+    workspace.factory("tick")
+
+    assert workspace.notifications() == []

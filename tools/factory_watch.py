@@ -129,7 +129,7 @@ def waits_on_the_owner(view: dict[str, object]) -> list[str]:
     waiting = view["waiting"]
     assert isinstance(waiting, factory_owner.WaitingList)
     lines: list[str] = []
-    for item in waiting.items:
+    for item in factory_owner.owner_items(waiting):
         lines.append(f"{item.what} Next: {item.next_step}")
     if view["calibration_due"]:
         lines.append(f"A calibration is due: {factory_runner.COMMAND} calibrate")
@@ -178,6 +178,12 @@ def draw(view: dict[str, object]) -> str:
             lines.append("  " + sentence)
     else:
         lines.append("Waiting on you: nothing")
+    on_seats = factory_owner.seat_items(view["waiting"])  # type: ignore[arg-type]
+    if on_seats:
+        lines.append("")
+        lines.append("Waiting on a seat")
+        for item in on_seats:
+            lines.append("  " + item.what)
     return "\n".join(lines) + "\n"
 
 

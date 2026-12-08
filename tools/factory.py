@@ -43,7 +43,9 @@ tmux session; nobody types it. `review` asks two seats to review a pull
 request and `verdict` is how a seat gives its own; in the shadow period
 they record what the seats would decide and merge nothing. `calibrate`
 shows the owner the decisions the factory was least sure of, takes the
-owner's marks, and says how the shadow period stands.
+owner's marks, and says how the shadow period stands. `view` serves the
+factory's history page on this Mac, where the owner can also mark the
+router's decisions and start or stop the factory with one button.
 
 Design decisions a reader would otherwise have to reverse-engineer:
 
@@ -77,11 +79,13 @@ from pathlib import Path
 import factory_calibration
 import factory_feedback
 import factory_history
+import factory_log
 import factory_owner
 import factory_review
 import factory_router
 import factory_runner
 import factory_triage
+import factory_unmergeable
 import factory_watch
 import seat
 
@@ -199,18 +203,6 @@ def parse_arguments(arguments: list[str]) -> argparse.Namespace:
     return parser.parse_args(arguments)
 
 
-def push_beads() -> str:
-    """Back up the Beads database. Returns a warning, or "" when the push worked."""
-    pushed, _output, complaint = seat.run_bd(["dolt", "push"])
-    if pushed:
-        return ""
-    reason = complaint or "no reason given"
-    return (
-        f"Warning: what was asked is done, but the Beads database could not be pushed ({reason}). "
-        "It is not backed up yet: run `bd dolt push`."
-    )
-
-
 def routing_report_as_json(report: factory_router.RoutingReport, dry_run: bool, warning: str) -> str:
     decisions: list[dict[str, object]] = []
     for decision in report.decisions:
@@ -265,7 +257,7 @@ def run_route(parsed: argparse.Namespace) -> int:
     warning = ""
     changed_beads = not parsed.dry_run and (report.decisions or report.not_routed)
     if changed_beads:
-        warning = push_beads()
+        warning = factory_log.push_beads()
 
     if parsed.json:
         print(routing_report_as_json(report, parsed.dry_run, warning))
@@ -283,10 +275,11 @@ def run_tick() -> int:
         print(routing_report_as_text(routing, dry_run=False))
 
     sent_back = factory_feedback.send_back_feedback()
-    for line in sent_back.lines:
+    sent_back_unmergeable = factory_unmergeable.send_back_unmergeable()
+    for line in sent_back.lines + sent_back_unmergeable.lines:
         print(line)
     passed = factory_runner.one_pass()
-    passed.changed_beads = passed.changed_beads or sent_back.changed_beads
+    passed.changed_beads = passed.changed_beads or sent_back.changed_beads or sent_back_unmergeable.changed_beads
     for line in passed.lines:
         print(line)
     # After the pass, so what it parked or skipped is told in the same minute.
@@ -296,7 +289,7 @@ def run_tick() -> int:
         print(f"A calibration is due: run `{factory_runner.COMMAND} calibrate` and mark the decisions it shows.")
 
     if routing.decisions or routing.not_routed or passed.changed_beads:
-        warning = push_beads()
+        warning = factory_log.push_beads()
         if warning:
             print(warning, file=sys.stderr)
     return 0
@@ -345,7 +338,7 @@ def run_status(parsed: argparse.Namespace) -> int:
 
 def run_looked(seat_key: str) -> int:
     print(factory_runner.looked(seat_key))
-    warning = push_beads()
+    warning = factory_log.push_beads()
     if warning:
         print(warning, file=sys.stderr)
     return 0
@@ -353,7 +346,7 @@ def run_looked(seat_key: str) -> int:
 
 def run_ask_handoff(seat_key: str) -> int:
     print(factory_runner.ask_for_handoff(seat_key))
-    warning = push_beads()
+    warning = factory_log.push_beads()
     if warning:
         print(warning, file=sys.stderr)
     return 0
@@ -373,7 +366,7 @@ def run_take(parsed: argparse.Namespace, seat_key: str) -> int:
         print(SAY_WHICH_SEAT, file=sys.stderr)
         return EXIT_USAGE_ERROR
     print(factory_runner.take(seat_key, parsed.session, parsed.issue))
-    warning = push_beads()
+    warning = factory_log.push_beads()
     if warning:
         print(warning, file=sys.stderr)
     return 0
@@ -384,7 +377,7 @@ def run_triaged(parsed: argparse.Namespace, seat_key: str) -> int:
         print(SAY_WHICH_SEAT, file=sys.stderr)
         return EXIT_USAGE_ERROR
     print(factory_triage.triaged(parsed.issue, seat_key, parsed.file))
-    warning = push_beads()
+    warning = factory_log.push_beads()
     if warning:
         print(warning, file=sys.stderr)
     return 0
@@ -395,7 +388,7 @@ def run_review(parsed: argparse.Namespace) -> int:
     issue = factory_review.issue_for(pull_request)
     print(factory_review.ask_for_reviews(pull_request, issue, dry_run=parsed.dry_run))
     if not parsed.dry_run:
-        warning = push_beads()
+        warning = factory_log.push_beads()
         if warning:
             print(warning, file=sys.stderr)
     return 0
@@ -410,7 +403,7 @@ def run_verdict(parsed: argparse.Namespace, seat_key: str) -> int:
         )
         return EXIT_USAGE_ERROR
     print(factory_review.give_verdict(parsed.pull_request, seat_key, parsed.file))
-    warning = push_beads()
+    warning = factory_log.push_beads()
     if warning:
         print(warning, file=sys.stderr)
     return 0
@@ -436,7 +429,7 @@ def run_calibrate(parsed: argparse.Namespace) -> int:
                 charter_issue=parsed.charter_issue,
             )
         )
-        warning = push_beads()
+        warning = factory_log.push_beads()
         if warning:
             print(warning, file=sys.stderr)
         return 0
