@@ -1,4 +1,4 @@
-# The timeline: rules version 7, schema version 4
+# The timeline: rules version 8, schema version 5
 
 The timeline is a derived record, one for each eval, that lists in time order
 what happened: what the person did in each application, what they asked an
@@ -65,6 +65,18 @@ the whole eval's entries by who did them and what they were:
 ```
 sqlite3 timeline/timeline.sqlite3 "SELECT actor, kind, count(*) FROM entries GROUP BY actor, kind"
 ```
+
+Or to count how often an agent read, wrote and edited its agent memory, one
+row for each tool call (its result is marked too):
+
+```
+sqlite3 timeline/timeline.sqlite3 "SELECT memory_access, count(*) FROM entries WHERE kind = 'tool_call' AND memory_access IS NOT NULL GROUP BY memory_access"
+```
+
+In `goodall timeline`'s rows the same mark shows as `memory_read`,
+`memory_write` or `memory_edit` after the tool, for example
+`ai tool_call Read memory_read claude_code_terminal`; `--json` gives it as
+each entry's `memory_access`.
 
 ## When it is built
 
@@ -170,6 +182,7 @@ fails, names the address, and leaves the last good timeline in place.
 | `application` | An application goodall lists, or `other_application` |
 | `category` | A human action's provisional category (`docs/attribution/human-action-categories.md`) |
 | `outcome` | `ok` or `error` for a tool result |
+| `memory_access` | New in schema version 5. `read`, `write` or `edit` for a `tool_call` that read or changed the agent's memory, and for its `tool_result` (Claude family rule 7); empty for everything else. Never which file |
 | `in_subagent` | 1 for a line of a subagent's transcript, otherwise 0 |
 | `raw_record_id`, `position` | The pointer: the raw record, and the place in it. A transcript line's number, counting from 1; an event's place in its file's list, counting from 0; empty for a record that is one file |
 | `content_block` | For an entry made from one content block of a transcript line (a `tool_call`, `tool_result`, `message_text` or `thinking`, or a human action a rule read from one tool result, such as a `tool_call_rejection`), the block's place in the line's `message.content` list, counting from 0 as Claude Code numbered it. Empty for anything else: a human action read from the line as a whole (a prompt, a marker, a permission decision), a whole line, a line whose content is text, an ActivityWatch event, a record in the record repo |
@@ -220,6 +233,42 @@ by the same rules.
    of its parent's entries are not affected: they are counted in the
    parent's transcript, as before (human-action rule 0b in
    [human-action-rules.md](human-action-rules.md)).
+7. New in version 8. A tool call that reads or changes one of the agent's
+   memory files (agent memory, `GLOSSARY.md`) is marked in `memory_access`,
+   and so is its `tool_result`, found by the tool call's id: `read` for
+   `Read`, `write` for `Write`, and `edit` for `Edit`, `MultiEdit` and
+   `NotebookEdit`. The file is the tool input's `file_path`, or
+   `notebook_path`. It is a memory file when its path has the folders
+   `projects/<one folder>/memory/` followed by a file, at any depth, or ends
+   `projects/<one folder>/MEMORY.md`. The folders above `projects/` are not
+   checked, because the timeline does not know which config folder the
+   session used (`~/.claude`, `$CLAUDE_CONFIG_DIR`, or another account's
+   home), so a folder of the person's own laid out the same way is counted
+   too. The path is read to decide and is never kept, as the column rule
+   requires. The mark is a column and not a kind of its own, because the
+   kind is part of the event address: every entry keeps the address it had
+   in version 7. What the memory held at each access is not in the
+   timeline: the pointer leads to it (the `Read`'s result, the `Write`'s
+   input, or Claude Code's backup of the file edited). The shape was
+   checked against the names of the memory folders in the development
+   account on 2026-12-09 (names only): both `projects/<folder>/memory/` and,
+   in one older project, `projects/<folder>/MEMORY.md` were there.
+
+   What rule 7 cannot see:
+
+   - A shell command on a memory file (`cat`, `echo >>`, `sed` through
+     `Bash`), and a search over the memory folder (`Grep`, `Glob`): only a
+     tool that names one file in its input is read.
+   - A memory folder Claude Code has been set to keep somewhere else, whose
+     path no longer has this shape.
+   - The memory index Claude Code loads by itself at the start of a
+     conversation, which leaves no tool call. Copying it when a Claude
+     session starts is Beads issue `goodall-fs9.48` ("Copy the memory index
+     when a Claude session starts").
+   - When a tool call was made. A Claude session that goes on into a work
+     block is copied whole (ADR 0034), so accesses from before the work
+     block are marked too; `goodall timeline` shows only the entries inside
+     the work block it shows.
 
 ### Codex family rollout files (`src/goodall/attribution/timeline_codex.py`)
 

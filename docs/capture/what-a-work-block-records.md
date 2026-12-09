@@ -64,7 +64,7 @@ only once the step that copies the memory index is built.
 | Claude Code's prompt history (`history.jsonl`) is not copied | Yes, since 2026-12-04 |
 | A project's `MEMORY.md` and `memory/` are not copied when a work block ends | Yes, since 2026-12-04 |
 | The memory index is copied when a conversation starts or continues in a work block | No (goodall-fs9.48). It waits for a test by hand of what Claude Code loads, and of where it keeps a project's memory |
-| The timeline has an entry for each time memory was accessed | No (goodall-7cs). This is the attribution and export seat's |
+| The timeline marks each time memory was accessed | Partly, since timeline rules version 8: each `Read`, `Write` and `Edit` of a memory file is marked on its tool call and result (`docs/attribution/timeline.md`, Claude family rule 7, which lists what it cannot see). Showing what the memory held is goodall-7cs.2 ("Decide where the text an agent's memory held may be shown") |
 
 The Antigravity and Codex families copy only files that belong to one
 conversation already, and goodall has no hook in either that could copy

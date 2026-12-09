@@ -46,16 +46,29 @@ How a transcript line becomes entries:
    transcript under two project folders, and each entry is counted once,
    from the first folder by path (the human-action rule
    `is_counted_in_another_transcript`).
+7. A tool call that reads or changes one file of the agent's memory
+   (GLOSSARY.md, "Agent memory") is marked with how, in `memory_access`,
+   and so is its result, found by the tool call's id: `read` for Read,
+   `write` for Write, `edit` for Edit, MultiEdit and NotebookEdit. Its
+   input's `file_path` or `notebook_path` is a memory path when it has the
+   folders `projects/<one folder>/memory/` followed by a file, or ends
+   `projects/<one folder>/MEMORY.md` (is_memory_path). The folder above
+   `projects/` is not checked, because the timeline cannot know which
+   config folder a session used. The mark is a new column and not a new
+   kind, because the kind is part of the event address (ADR 0026): an
+   entry marked here keeps the address it had before rule 7.
 
 What is read from a line and what is kept: the time, the type, the
 `entrypoint`, the types of its content blocks, a tool's name (kept only
-when goodall lists it), and whether a result was an error. No text of a
-prompt, a reply, a tool's input or its output is kept, or shown in a
-problem.
+when goodall lists it), whether a result was an error, and whether a tool
+call's file is a memory file. The file's path is read to decide that and
+is never kept. No text of a prompt, a reply, a tool's input or its output
+is kept, or shown in a problem.
 """
 
 import json
 from collections.abc import Collection
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -78,6 +91,9 @@ from goodall.attribution.timeline_entries import (
     KIND_TOOL_RESULT,
     KIND_UNFAMILIAR_ENTRY,
     LINE_TYPES,
+    MEMORY_EDIT,
+    MEMORY_READ,
+    MEMORY_WRITE,
     OUTCOME_ERROR,
     OUTCOME_OK,
     SOURCE_CLAUDE,
@@ -95,6 +111,31 @@ UNDECIDED_ACTION_KIND = "sdk_prompt"
 
 # The folder, inside a Claude session's own folder, that holds its subagents' transcripts.
 SUBAGENTS_FOLDER_NAME = "subagents"
+
+# Rule 7: the tools that read or change one file, with how each touches it.
+MEMORY_ACCESS_BY_TOOL = {
+    "Read": MEMORY_READ,
+    "Write": MEMORY_WRITE,
+    "Edit": MEMORY_EDIT,
+    "MultiEdit": MEMORY_EDIT,
+    "NotebookEdit": MEMORY_EDIT,
+}
+# The fields of those tools' input that hold the file's path.
+TOOL_INPUT_PATH_FIELDS = ("file_path", "notebook_path")
+# The folders of a memory path, inside Claude Code's config folder:
+# `projects/<project folder>/memory/<file>`, or the older index
+# `projects/<project folder>/MEMORY.md`.
+PROJECTS_FOLDER_NAME = "projects"
+MEMORY_FOLDER_NAME = "memory"
+MEMORY_INDEX_NAME = "MEMORY.md"
+
+
+@dataclass(frozen=True)
+class RememberedToolCall:
+    """What a later line's tool result is given from the tool call it answers: the tool's name, and rule 7's mark."""
+
+    tool_name: str
+    memory_access: str | None
 
 
 def entries_from_transcripts(log_directory: Path) -> SourceEntries:
@@ -240,8 +281,8 @@ def entries_from_transcript(
         actions_by_line.setdefault(action.line_number, []).append(action)
 
     gathered = SourceEntries()
-    # The name of each tool the model asked for, by the id its result names.
-    tool_names_by_call_id: dict[str, str] = {}
+    # Each tool call the model made, by the id its result names.
+    tool_calls_by_id: dict[str, RememberedToolCall] = {}
     with transcript.open(encoding="utf-8", errors="replace") as lines:
         for line_number, line in enumerate(lines, start=1):
             if line.strip() == "":
@@ -258,7 +299,7 @@ def entries_from_transcript(
             content_blocks = numbered_content_blocks(record)
             # A tool call's name is remembered even from a line counted
             # elsewhere, because a later line here may hold its result.
-            remember_tool_calls(content_blocks, tool_names_by_call_id)
+            remember_tool_calls(content_blocks, tool_calls_by_id)
             entry_identity = parse_result.counted_entries_by_line.get(line_number)
             if is_counted_in_another_transcript(entry_identity, transcript, first_transcript_by_entry):
                 continue
@@ -269,7 +310,7 @@ def entries_from_transcript(
                     started_at,
                     labels_by_line.get(line_number),
                     actions_by_line.get(line_number, []),
-                    tool_names_by_call_id,
+                    tool_calls_by_id,
                     raw_record,
                     line_number,
                     in_subagent,
@@ -299,14 +340,56 @@ def numbered_content_blocks(record: dict[str, Any]) -> list[tuple[int, dict[str,
 
 
 def remember_tool_calls(
-    content_blocks: list[tuple[int, dict[str, Any]]], tool_names_by_call_id: dict[str, str]
+    content_blocks: list[tuple[int, dict[str, Any]]], tool_calls_by_id: dict[str, RememberedToolCall]
 ) -> None:
-    """Note the name of each tool a line asks for, so the line holding its result can be given the tool."""
+    """Note each tool call a line makes, so the line holding its result can be given its tool and rule 7's mark."""
     for _, block in content_blocks:
         tool_call_id = block.get("id")
         tool_name = block.get("name")
         if block.get("type") == "tool_use" and isinstance(tool_call_id, str) and isinstance(tool_name, str):
-            tool_names_by_call_id[tool_call_id] = tool_name
+            memory_access = memory_access_of(tool_name, block.get("input"))
+            tool_calls_by_id[tool_call_id] = RememberedToolCall(tool_name, memory_access)
+
+
+def memory_access_of(tool_name: object, tool_input: object) -> str | None:
+    """How a tool call touches the agent's memory (rule 7): `read`, `write` or `edit`, or None when it does not.
+
+    Only a tool that reads or changes one named file can be told apart by
+    its input. A shell command or a search over the memory folder is not
+    looked at: docs/attribution/timeline.md lists what this misses.
+    """
+    if not isinstance(tool_name, str):
+        return None
+    access = MEMORY_ACCESS_BY_TOOL.get(tool_name)
+    if access is None or not isinstance(tool_input, dict):
+        return None
+    for path_field in TOOL_INPUT_PATH_FIELDS:
+        path = tool_input.get(path_field)
+        if isinstance(path, str) and is_memory_path(path):
+            return access
+    return None
+
+
+def is_memory_path(path: str) -> bool:
+    """True when a path is one of the agent's memory files, by rule 7's shape, under any folder.
+
+    The shape is `projects/<one folder>/memory/` followed by a file (at any
+    depth), or `projects/<one folder>/MEMORY.md` at the end. Every
+    `projects` folder in the path is tried, since the folders above it are
+    not checked: a folder of the person's own that happens to be laid out
+    the same way is counted too, which docs/attribution/timeline.md says.
+    """
+    parts = PurePosixPath(path).parts
+    for place, part in enumerate(parts):
+        if part != PROJECTS_FOLDER_NAME:
+            continue
+        # after[0] is the project folder's name.
+        after = parts[place + 1 :]
+        if len(after) >= 3 and after[1] == MEMORY_FOLDER_NAME:
+            return True
+        if len(after) == 2 and after[1] == MEMORY_INDEX_NAME:
+            return True
+    return False
 
 
 def entries_from_line(
@@ -315,12 +398,12 @@ def entries_from_line(
     started_at: datetime,
     label: EntryLabel | None,
     actions: list[HumanAction],
-    tool_names_by_call_id: dict[str, str],
+    tool_calls_by_id: dict[str, RememberedToolCall],
     raw_record: RawRecordPointer,
     line_number: int,
     in_subagent: bool,
 ) -> list[TimelineEntry]:
-    """The entries one timed transcript line gives, by rules 2 to 5 in the module docstring."""
+    """The entries one timed transcript line gives, by rules 2 to 5 and 7 in the module docstring."""
     record_type = record.get("type")
     line_type = record_type if record_type in LINE_TYPES else None
     actor = None
@@ -336,6 +419,7 @@ def entries_from_line(
         tool: str | None = None,
         category: str | None = None,
         outcome: str | None = None,
+        memory_access: str | None = None,
     ) -> TimelineEntry:
         """One entry for this line: everything but its kind and what the kind adds is the same for each."""
         return TimelineEntry(
@@ -353,6 +437,7 @@ def entries_from_line(
             tool=tool,
             category=category,
             outcome=outcome,
+            memory_access=memory_access,
             in_subagent=in_subagent,
         )
 
@@ -386,13 +471,28 @@ def entries_from_line(
         if block_type == "tool_use":
             tool_name = block.get("name")
             listed = listed_tool(tool_name if isinstance(tool_name, str) else "")
-            line_entries.append(entry(KIND_TOOL_CALL, actor, content_block=place, tool=listed))
+            memory_access = memory_access_of(tool_name, block.get("input"))
+            line_entries.append(
+                entry(KIND_TOOL_CALL, actor, content_block=place, tool=listed, memory_access=memory_access)
+            )
         elif block_type == "tool_result":
             tool_call_id = block.get("tool_use_id")
-            tool_name = tool_names_by_call_id.get(tool_call_id) if isinstance(tool_call_id, str) else None
+            tool_call = tool_calls_by_id.get(tool_call_id) if isinstance(tool_call_id, str) else None
+            tool_name = None
+            memory_access = None
+            if tool_call is not None:
+                tool_name = tool_call.tool_name
+                memory_access = tool_call.memory_access
             outcome = OUTCOME_ERROR if block.get("is_error") is True else OUTCOME_OK
             line_entries.append(
-                entry(KIND_TOOL_RESULT, actor, content_block=place, tool=listed_tool(tool_name), outcome=outcome)
+                entry(
+                    KIND_TOOL_RESULT,
+                    actor,
+                    content_block=place,
+                    tool=listed_tool(tool_name),
+                    outcome=outcome,
+                    memory_access=memory_access,
+                )
             )
         elif block_type == "text" and record_type == "assistant":
             line_entries.append(entry(KIND_MESSAGE_TEXT, actor, content_block=place))
