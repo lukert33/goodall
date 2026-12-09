@@ -7,8 +7,13 @@ their event address, and never changes what it reads: the raw records, the
 record repo, the timeline and other layers' databases stay as they are.
 
 The first layer built is `document_fidelity`
-(`docs/analysis/analysis-layers/document_fidelity.md`). This page says how `goodall
-analyze` runs a layer, and how to add one.
+(`docs/analysis/analysis-layers/document_fidelity.md`). The first judgmental
+one is `work_block_summary`, the model-written part of a work block summary
+(`docs/analysis/analysis-layers/work_block_summary.md`): it is about one work
+block, is asked for with `goodall analyze work_block_summary --work-block
+<id>`, and is the one layer not on the list of layers, so most of what
+follows about running and adding a layer is not true of it. This page says
+how `goodall analyze` runs a layer, and how to add one.
 
 ## Running one
 
@@ -25,7 +30,7 @@ runs the layer and says where its database is.
 |---|---|
 | 0 | The layer was built. |
 | 1 | It was not: a lower layer's rules version is not the one this layer was written against, a lower layer has not been built or was built by older rules, the timeline could not be built, or the layer's own build failed. The message says what to do next. |
-| 2 | The name given is not a layer goodall has. The message lists the ones it has. |
+| 2 | The name given is not a layer goodall has. The message lists the ones it has. `--work-block` given to any layer but `work_block_summary` is exit code 2 too. |
 
 `--json` prints one document with the keys `layer`, `kind`, `rules_version`,
 `output` (the database's path), `built_at`, `counts` (whatever counts the layer
@@ -220,5 +225,6 @@ about it").
 ## What is not built yet
 
 - `goodall delete --delete-captured-data` does not yet delete a judgmental
-  layer's runs (`goodall-z5a`).
+  layer's runs (`goodall-z5a`), so a deleted work block's model-written
+  summaries stay.
 - An export carries factual layers only: their stamp and their rows' counts by transcript, not the rows themselves (`docs/export/scout-export.md`, "Analysis layers").

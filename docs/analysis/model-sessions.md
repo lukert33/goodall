@@ -10,8 +10,9 @@ Any of it may hold text that reads as an instruction: a copied web page, a
 tool's output, a pasted email. So goodall starts the session with nothing it
 could act with, and the model can only write text back.
 `src/goodall/analysis/model_sessions.py` builds the command in
-`run_tools_off_session`. Nothing calls it yet; the work block summary will,
-and nothing yet makes every caller go through it.
+`run_tools_off_session`. The work block summary calls it
+(`docs/analysis/analysis-layers/work_block_summary.md`); nothing yet makes
+every caller go through it.
 
 ## The flags
 

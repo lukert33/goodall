@@ -76,6 +76,16 @@ mode it has no effect: nothing starts there unless the person starts it.
 It lives here, not in the eval config, because it is about one account on
 one Mac (ADR 0009).
 
+One more is optional: `remote_model`, the model goodall may ask to read
+parts of this account's record when the person asks for it, such as
+`remote_model = "sonnet"` (ADR 0038, "use of a remote model provider" in
+GLOSSARY.md). Left out, use of a remote model provider is off, and goodall
+starts no agent program to have a model read anything. The value is passed
+to the person's own Claude Code as its `--model`, so it must look like a
+model's name or alias: letters, digits, dots, dashes, underscores and
+square brackets, starting with a letter or digit. It lives here because
+the person turns it on for themselves, on one account (ADR 0009).
+
 The file's shape is provisional by the owner's instruction (goodall-xes.8);
 `schema_version` is there so it can change.
 """
@@ -130,7 +140,13 @@ KNOWN_SETTING_NAMES = [
     *ACTIVITYWATCH_SETTING_NAMES,
     "account_mode",
     "start_at_sign_in",
+    "remote_model",
 ]
+
+# What a model's name or alias in `remote_model` may look like, such as
+# `sonnet` or `claude-sonnet-5-5[1m]`. It never starts with a dash, which
+# Claude Code would read as a flag of its own.
+REMOTE_MODEL_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._\[\]-]{0,99}")
 
 # ActivityWatch's own default port, which the eval account's copy must not
 # use; see the module docstring.
@@ -209,7 +225,9 @@ class LocalSettings:
     does not have them; whether the eval needs them is for goodall.core.eval_config
     to say. The device_id is always lowercase. `account_mode` is one of
     ACCOUNT_MODES, and is DEDICATED_ACCOUNT_MODE when the file does not say.
-    `start_at_sign_in` is True when the file does not say.
+    `start_at_sign_in` is True when the file does not say. `remote_model`
+    is None when the file does not say, which means use of a remote model
+    provider is off.
     """
 
     settings_file: Path
@@ -223,6 +241,7 @@ class LocalSettings:
     activitywatch_device_id: str | None = None
     account_mode: str = DEDICATED_ACCOUNT_MODE
     start_at_sign_in: bool = True
+    remote_model: str | None = None
 
 
 class RelativeConfigDirectoryError(ValueError):
@@ -395,6 +414,7 @@ def check_settings_table(settings_file: Path, settings_table: dict[str, object])
     activitywatch_device_id = read_activitywatch_device_id(settings_file, settings_table, problems)
     account_mode = read_account_mode(settings_file, settings_table, problems)
     start_at_sign_in = read_start_at_sign_in(settings_file, settings_table, problems)
+    remote_model = read_remote_model(settings_file, settings_table, problems)
 
     if problems:
         return problems
@@ -412,6 +432,7 @@ def check_settings_table(settings_file: Path, settings_table: dict[str, object])
         activitywatch_device_id=activitywatch_device_id,
         account_mode=account_mode,
         start_at_sign_in=start_at_sign_in,
+        remote_model=remote_model,
     )
 
 
@@ -503,6 +524,25 @@ def read_start_at_sign_in(settings_file: Path, settings_table: dict[str, object]
             )
         )
         return True
+    return value
+
+
+def read_remote_model(settings_file: Path, settings_table: dict[str, object], problems: list[Failure]) -> str | None:
+    """The model named for use of a remote model provider; None when the file names none, or on a problem."""
+    if "remote_model" not in settings_table:
+        return None
+    value = settings_table["remote_model"]
+    if not isinstance(value, str) or not REMOTE_MODEL_PATTERN.fullmatch(value):
+        problems.append(
+            value_invalid_failure(
+                settings_file,
+                "remote_model",
+                "must be a model's name or alias in double quotes, such as sonnet, made of letters, digits, dots, "
+                "dashes and underscores. Leave the line out to keep use of a remote model provider off",
+                'remote_model = "sonnet"',
+            )
+        )
+        return None
     return value
 
 
