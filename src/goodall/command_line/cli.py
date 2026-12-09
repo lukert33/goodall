@@ -43,6 +43,7 @@ Design decisions a reader might otherwise reverse-engineer:
 import argparse
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import NoReturn
 
 from goodall import __version__
 from goodall.analysis.analyze_command import AnalyzeRequest, run_analyze
@@ -72,6 +73,37 @@ from goodall.surfaces.note_form import run_note_form
 from goodall.surfaces.settings_command import run_settings
 from goodall.surfaces.setup_page import run_setup_page_onboarding
 
+UNRECOGNIZED_ARGUMENTS_PREFIX = "unrecognized arguments: "
+
+
+class UsageProblem(Exception):
+    """Raised by `GoodallArgumentParser.error` in place of argparse's print-and-exit.
+
+    `message` is already safe to show: it never holds a value the person typed.
+    """
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message)
+        self.message = message
+
+
+class GoodallArgumentParser(argparse.ArgumentParser):
+    """An argparse parser that reports a usage error through `main`, not straight to standard error.
+
+    argparse writes its usage errors to standard error itself, which skips the one terminal module
+    (invariant 9) and repeats the words the person typed. `goodall logs` promises never to repeat a typed
+    path, and a path with a space in it arrives as several unrecognized arguments. Subcommand parsers
+    are built from the same class, so this covers every command.
+    Trap: other argparse messages (an invalid choice, a missing argument) still name what was typed;
+    only the unrecognized-arguments message is counted instead, because that is where a path leaks.
+    """
+
+    def error(self, message: str) -> NoReturn:
+        if message.startswith(UNRECOGNIZED_ARGUMENTS_PREFIX):
+            typed_words = message[len(UNRECOGNIZED_ARGUMENTS_PREFIX) :].split()
+            message = f"{len(typed_words)} arguments were not recognized"
+        raise UsageProblem(message)
+
 
 def build_parser() -> argparse.ArgumentParser:
     """Build the parser for every planned goodall command.
@@ -82,7 +114,7 @@ def build_parser() -> argparse.ArgumentParser:
     `group_parser`, so `goodall export` on its own can print that group's
     help.
     """
-    parser = argparse.ArgumentParser(
+    parser = GoodallArgumentParser(
         prog="goodall",
         description="Record what a human and their AI agents each did during an open-world eval.",
     )
@@ -616,6 +648,17 @@ def main(
         if parser_exit.code is None:
             return exit_codes.SUCCESS
         return int(parser_exit.code)
+    except UsageProblem as usage_problem:
+        terminal.show_failure(
+            Failure(
+                kind="usage_error",
+                what_happened=usage_problem.message,
+                why="The command line did not match what goodall expects.",
+                what_to_do_next="Check what you typed against the help. Quote any path that contains blanks.",
+                commands_to_try=("goodall --help",),
+            )
+        )
+        return exit_codes.USAGE_ERROR
 
     command_name = getattr(arguments, "command_name", None)
     if command_name is None:

@@ -270,6 +270,22 @@ def test_unknown_command_is_usage_error() -> None:
     assert "invalid choice" in output
 
 
+def test_unrecognized_arguments_are_counted_and_never_repeated_back() -> None:
+    # `goodall logs --raw path with space` splits the path at its spaces. argparse's own message would
+    # repeat the pieces on standard error, though goodall logs promises never to repeat a typed path.
+    standard_error = io.StringIO()
+    terminal = Terminal(standard_output=io.StringIO(), standard_error=standard_error, standard_input=io.StringIO())
+
+    exit_code = cli.main(["logs", "--raw", "/private/secret", "with", "space"], terminal=terminal, runner=FakeRunner())
+
+    printed = standard_error.getvalue()
+    assert exit_code == exit_codes.USAGE_ERROR
+    assert "secret" not in printed
+    assert "space" not in printed
+    assert "4 arguments" in printed
+    assert "goodall --help" in printed
+
+
 def test_goodall_version_prints_the_version_and_exits_0() -> None:
     # goodall doctor runs `goodall --version` to see that the goodall a
     # Claude Code hook names starts, so it must start nothing and need no setup.
