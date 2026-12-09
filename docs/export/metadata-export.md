@@ -5,7 +5,7 @@ share: it holds no text they or their agents wrote. It applies ADR 0017's
 release steps to the timeline (docs/attribution/timeline.md). The code is
 `src/goodall/export/metadata_export.py`.
 
-Rules version: **2** (`METADATA_EXPORT_RULES_VERSION`). Change this file
+Rules version: **3** (`METADATA_EXPORT_RULES_VERSION`). Change this file
 and the version in the same edit as the rules.
 
 ## What it reads
@@ -36,7 +36,12 @@ and the version in the same edit as the rules.
 - **This eval's timeline** otherwise, built again first when it is missing
   or was built by other rules. The default folder is `exports/metadata` in
   the log directory; inside the log directory an export may go only in
-  `exports/`.
+  `exports/`. New in rules version 3: the timeline's entry for a session
+  goodall started itself (source `goodall`, kind `goodall_started_session`;
+  `docs/attribution/timeline.md`, record repo rule 3) is left out. ADR 0038
+  keeps such a session out of every export, and the entry would still say
+  when goodall fed a model part of the record. The session's own entries
+  are not in the timeline at all.
 
 An export is never written inside Claude Code's own folder
 (`$CLAUDE_CONFIG_DIR`, or `~/.claude`), in either mode, and, when this

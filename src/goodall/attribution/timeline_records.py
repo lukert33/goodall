@@ -1,9 +1,10 @@
-"""Timeline entries from what a person wrote on purpose, and the work blocks the timeline is read by.
+"""Timeline entries from what a person wrote on purpose and what goodall did itself, and the timeline's work blocks.
 
 Reads the record repo: notes and work block records
 (docs/capture/record-schemas.md). It also reads the ended work blocks' records
 still waiting in the log directory, so a work block whose record has not
-reached the record repo yet is in the timeline all the same.
+reached the record repo yet is in the timeline all the same, and goodall's
+records of the agent sessions it started itself (ADR 0038).
 
 Who calls it: goodall.attribution.timeline, when it builds the timeline. The rules
 below are numbered in docs/attribution/timeline.md; change both together and raise
@@ -22,6 +23,17 @@ TIMELINE_RULES_VERSION (goodall.attribution.timeline_entries).
    for the entries of one work block. A work block still running is not
    in the timeline, and neither is a deleted work block (`goodall delete`,
    ADR 0021), whose record no longer says when it ran.
+3. An agent session goodall started itself is one entry, of kind
+   `goodall_started_session`, source `goodall`, actor `harness`, at the
+   moment its record says it started, with what for (`purpose`, from a
+   fixed list) and the work block it is about when that work block is in
+   the timeline. It is read from the record alone
+   (goodall.capture.goodall_started_sessions), never from the session's
+   copy, whose opening prompt may hold a note's prose (ADR 0031). A record
+   capture noted as not matching its session's transcript
+   (`goodall-started-sessions-not-matching/`) is no entry: that session
+   was copied as the person's and is in the timeline as theirs, and a
+   record written by hand must not vouch for itself here.
 
 What is kept is never the words: no body, no workstream's name. The
 pointer leads to the record's file.
@@ -33,14 +45,17 @@ from pathlib import Path, PurePosixPath
 from goodall.attribution.timeline_entries import (
     IN_LOG_DIRECTORY,
     IN_RECORD_REPO,
+    KIND_GOODALL_STARTED_SESSION,
     KIND_NOTE,
+    SOURCE_GOODALL,
     SOURCE_RECORD_REPO,
     RawRecordPointer,
     SourceEntries,
     TimelineEntry,
     TimelineWorkBlock,
+    listed_purpose,
 )
-from goodall.capture import records, work_blocks
+from goodall.capture import goodall_started_sessions, records, work_blocks
 
 
 def read_record_files[RecordType](
@@ -130,3 +145,49 @@ def ended_work_blocks(record_repo: Path, log_directory: Path, problems: list[str
         end_state = record.end_state if record.end_state in records.END_STATES else None
         found.append(TimelineWorkBlock(record.started_at, record.ended_at, end_state, raw_record))
     return sorted(found, key=lambda work_block: (work_block.started_at, str(work_block.raw_record.path)))
+
+
+def entries_from_goodall_started_sessions(
+    log_directory: Path, work_blocks_in_timeline: list[TimelineWorkBlock]
+) -> SourceEntries:
+    """An entry for every agent session goodall started itself whose record its transcript did not contradict (rule 3).
+
+    `work_blocks_in_timeline` are the ended work blocks (ended_work_blocks),
+    so that an entry can point at the one its session is about. A work
+    block's id is the name of its record's file.
+    """
+    gathered = SourceEntries()
+    try:
+        sessions = goodall_started_sessions.read_goodall_started_sessions(log_directory)
+    except OSError:
+        gathered.problems.append(
+            f"The folder {goodall_started_sessions.FOLDER_NAME} in the log directory could not be read."
+        )
+        return gathered
+    not_matching_ids = set()
+    for not_matching in goodall_started_sessions.read_not_matching(log_directory):
+        not_matching_ids.add(not_matching.agent_session_id)
+    work_block_records_by_id = {}
+    for work_block in work_blocks_in_timeline:
+        work_block_records_by_id[work_block.raw_record.path.stem] = work_block.raw_record
+    for session in sessions:
+        if session.agent_session_id in not_matching_ids:
+            continue
+        about_work_block = None
+        if session.work_block_id is not None:
+            about_work_block = work_block_records_by_id.get(session.work_block_id)
+        relative_path = PurePosixPath(goodall_started_sessions.FOLDER_NAME, f"{session.agent_session_id}.json")
+        gathered.entries.append(
+            TimelineEntry(
+                started_at=session.started_at,
+                duration_seconds=None,
+                source=SOURCE_GOODALL,
+                kind=KIND_GOODALL_STARTED_SESSION,
+                actor="harness",
+                raw_record=RawRecordPointer(IN_LOG_DIRECTORY, relative_path),
+                position=None,
+                purpose=listed_purpose(session.purpose),
+                work_block=about_work_block,
+            )
+        )
+    return gathered

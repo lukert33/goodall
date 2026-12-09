@@ -1,4 +1,4 @@
-# The timeline: rules version 12, schema version 5
+# The timeline: rules version 13, schema version 6
 
 The timeline is a derived record, one for each eval, that lists in time order
 what happened: what the person did in each application, what they asked an
@@ -212,10 +212,10 @@ fails, names the address, and leaves the last good timeline in place.
 | `started_at` | A time |
 | `ended_at` | `started_at` plus the duration; the same time for a moment |
 | `duration_seconds` | A number, or empty for something that happened at a moment |
-| `source` | `claude`, `codex`, `activitywatch` or `record_repo` |
+| `source` | `claude`, `codex`, `activitywatch`, `record_repo`, or (from version 13) `goodall` for goodall's own record of something it did itself |
 | `source_application` | `claude_desktop_code_tab`, `claude_code_terminal`, `claude_code_sdk`, `codex_exec`, `codex_tui`, `codex_desktop` or `other_source_application`; empty when the record does not say |
 | `actor` | `human`, `ai` or `harness`; empty when no rule could say |
-| `kind` | A human action's kind (`docs/attribution/human-action-categories.md`), or `tool_call`, `tool_result`, `message_text`, `thinking`, `entry`, `unfamiliar_entry`, `note` (a Codex prompt is `typed_prompt`, or `sdk_prompt` when the sender is undecided) |
+| `kind` | A human action's kind (`docs/attribution/human-action-categories.md`), or `tool_call`, `tool_result`, `message_text`, `thinking`, `entry`, `unfamiliar_entry`, `note`, `goodall_started_session` (from version 13) (a Codex prompt is `typed_prompt`, or `sdk_prompt` when the sender is undecided) |
 | `line_type` | For a Claude transcript line, its type as Claude Code writes it (`user`, `assistant`, `system` and so on) |
 | `label_rule` | For a transcript line, the name of the rule that gave its actor label (`docs/attribution/actor-label-rules.md`) |
 | `tool` | A tool goodall lists (the Codex tools listed are `exec`, `spawn_agent` and `wait_agent`), `mcp_tool` or `other_tool` |
@@ -223,6 +223,8 @@ fails, names the address, and leaves the last good timeline in place.
 | `category` | A human action's provisional category (`docs/attribution/human-action-categories.md`) |
 | `outcome` | `ok` or `error` for a tool result |
 | `memory_access` | New in schema version 5. `read`, `write` or `edit` for a `tool_call` that read or changed the agent's memory, and for its `tool_result` (Claude family rule 7); empty for everything else. Never which file |
+| `purpose` | New in schema version 6. For a `goodall_started_session`, what goodall started it for: `work_block_summary`, or `other_purpose` for a purpose goodall does not list; empty for everything else |
+| `work_block_id` | New in schema version 6. For a `goodall_started_session`, the `work_blocks` row of the work block it is about, when that work block is in the timeline; empty for everything else. `goodall timeline --json` gives it as the work block's id |
 | `in_subagent` | 1 for a line of a Claude subagent's transcript, or of a Codex rollout whose own `session_meta` says an agent started it (Codex rule 8); otherwise 0 |
 | `raw_record_id`, `position` | The pointer: the raw record, and the place in it. A transcript line's number, counting from 1; an event's place in its file's list, counting from 0; empty for a record that is one file |
 | `content_block` | For an entry made from one content block of a transcript line (a `tool_call`, `tool_result`, `message_text` or `thinking`, or a human action a rule read from one tool result, such as a `tool_call_rejection`), the block's place in the line's `message.content` list, counting from 0 as Claude Code numbered it. Empty for anything else: a human action read from the line as a whole (a prompt, a marker, a permission decision), a whole line, a line whose content is text, an ActivityWatch event, a record in the record repo |
@@ -230,7 +232,11 @@ fails, names the address, and leaves the last good timeline in place.
 Which work block an entry belongs to is not stored. An entry with a duration
 can lie across two work blocks, so belonging is a question of overlap:
 `goodall timeline` shows every entry any part of which is inside the work
-block, and the whole of the work block's last second counts.
+block, and the whole of the work block's last second counts. An entry's
+`work_block_id` says something else: which work block a session goodall
+started is about. A summary is written after its work block ends, so
+`goodall timeline` shows that entry under the work block it ran in, if any,
+not under the one it is about.
 
 ## Rules
 
@@ -413,7 +419,7 @@ Read from `activitywatch/` in the log directory (`docs/attribution/activitywatch
    of an unknown type, one with no time, and one whose duration cannot be
    added to its start (not a number, or thousands of years long).
 
-### The record repo (`src/goodall/attribution/timeline_records.py`)
+### The record repo, and goodall's own records (`src/goodall/attribution/timeline_records.py`)
 
 Notes are read from `notes/`, and from `journal/` and `interventions/`,
 which hold journal entries and interventions written before notes replaced
@@ -431,6 +437,26 @@ them (ADR 0029). Goodall reads each of those as a note and never rewrites it
    shows it from a timeline of its own; see "A work block still running"). Neither is a deleted work
    block (`goodall delete`): its record no longer says when it ran, so it is
    passed over, and that is not a problem to report.
+3. New in version 13. An agent session goodall started itself (ADR 0038),
+   such as a headless Claude Code asked to summarize a work block, is one
+   entry, read from its record in `goodall-started-sessions/` in the log
+   directory: kind `goodall_started_session`, source `goodall`, actor
+   `harness`, at the moment the record says it started, with no duration.
+   It holds what for (`purpose`) and the work block it is about
+   (`work_block_id`), and points at the record. The session's copy, in
+   `goodall-started-session-copies/`, is not read: what goodall gave the
+   model may hold a note's prose (ADR 0031), and none of the session's own
+   lines are entries. A record that capture noted as not matching its
+   session's transcript (`transcript-sync/goodall-started-sessions-not-matching/`,
+   `docs/capture/claude-code-hooks.md`) is no entry: that session was copied
+   into `transcripts/` as the person's, and is in the timeline as theirs by
+   the Claude family rules, and a record written by hand must not vouch for
+   itself here. What it cannot know: how long the session ran, whether it
+   succeeded, and whether a person went on working in it afterwards (that
+   later work is in its copy, which is not read). A record written by hand
+   for a session that never ran still makes an entry: capture has no
+   transcript to check it against. The metadata export leaves this entry out
+   (`docs/export/metadata-export.md`).
 
 ## A preview timeline
 

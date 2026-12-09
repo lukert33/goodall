@@ -22,7 +22,10 @@ It works on two kinds of timeline:
   that record out.
 - this account's eval's timeline otherwise, built again first when it is
   missing or was built by other rules, as `goodall timeline` does. The
-  default folder is `exports/metadata` in the log directory.
+  default folder is `exports/metadata` in the log directory. An entry from
+  goodall's own records (source `goodall`: today, that goodall started an
+  agent session, ADR 0038) is left out, since ADR 0038 keeps those
+  sessions out of every export.
 
 What it does to each entry (the release steps):
 
@@ -81,6 +84,7 @@ from goodall.attribution.timeline_entries import (
     SOURCE_APPLICATIONS,
     SOURCE_CLAUDE,
     SOURCE_CODEX,
+    SOURCE_GOODALL,
     SOURCES,
     TOOLS,
     TimelineEntry,
@@ -99,7 +103,7 @@ from goodall.core.terminal import Failure, Terminal
 
 # The version of the rules in docs/export/metadata-export.md: what an entry
 # keeps, how ids are given and how times are cut.
-METADATA_EXPORT_RULES_VERSION = "2"
+METADATA_EXPORT_RULES_VERSION = "3"
 
 # The files an export folder holds.
 TIMELINE_FILE_NAME = "timeline.json"
@@ -499,6 +503,8 @@ def released_timeline(reading: TimelineRead, now: datetime) -> ReleasedTimeline:
     projects: list[dict[str, object]] = []
     entries: list[dict[str, object]] = []
     for entry in reading.entries:
+        if entry.source == SOURCE_GOODALL:
+            continue
         session_id = None
         project_id = None
         session_key = session_key_of(entry)
