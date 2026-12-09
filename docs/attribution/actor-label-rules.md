@@ -85,8 +85,10 @@ synthetic and trimmed to the keys the rule looks at.
    is named for (`<session id>.jsonl`), or, for a subagent's transcript,
    the folder above `subagents/`. When no entry in the file names that
    session (a renamed file), no entry is taken for a copy. Every entry
-   type, not only prompts, is matched here, first, so a copy is never
-   counted as what its original was. Decided by
+   type, not only prompts, is matched here, so a copy is never counted as
+   what its original was. An entry of a type no rule knows, and a prompt
+   sent through the SDK, are set aside just before this rule; a copied SDK
+   prompt still counts once, because human actions skip copies. Decided by
    `goodall.attribution.human_actions` (`is_copied_from_another_session`).
 
    `{"type":"user","sessionId":"<the parent session's id>","uuid":"<the original's uuid>",...}` in `<fork session id>.jsonl`
@@ -247,8 +249,13 @@ waiting for evidence" in [human-action-rules.md](human-action-rules.md).
   are counted nowhere. The rule cannot tell, since it reads one file.
 - **The same session in two project folders.** When Claude Code keeps one
   session's transcript under two project folders, both files are named for
-  that session, so rule 0 takes neither for a copy and each entry is
-  counted twice. Telling them apart needs more than one file at a time.
+  that session, so rule 0 takes neither for a copy, and each file's labels
+  label every entry it holds: labeling reads one file at a time. Where
+  goodall reads several transcripts together (the timeline, the backfill's
+  preview timeline, `human_actions_in_time_range`), each entry is counted
+  once, from the file first by path: human-action rule 0b
+  ([human-action-rules.md](human-action-rules.md)). That rule leaves one
+  file's labels as they were, so these rules stay at version 4.
 - **Who sent a relayed prompt** (rule 2a). `textNotTyped` says the words
   were not typed into this prompt box; the origin says the person. Neither
   says where the words came from, or whether the person wrote them or only
@@ -270,7 +277,7 @@ waiting for evidence" in [human-action-rules.md](human-action-rules.md).
   not say who typed. It is the person at this eval account, with no claim
   that it is the contributor who usually uses it.
 
-## The Codex family (rules version 2)
+## The Codex family (rules version 3)
 
 Codex's rollout files get actor labels from their own short list of rules,
 `CODEX_ACTOR_LABEL_RULES` in `src/goodall/attribution/actor_labels_codex.py`,
@@ -279,12 +286,21 @@ version `CODEX_ACTOR_LABEL_RULES_VERSION` (the timeline's
 commit, and raise that version. They label each `response_item` record; the
 first rule that fits decides.
 
+A thread's own `session_meta` is the first one in its rollout file. A
+subagent's rollout holds its own `session_meta` first and then its
+parent's, whose `thread_source` is `user`; version 2 read the last one, so a
+subagent's prompts after the parent's record could be labeled `human`.
+Version 3 reads only the first, and also counts a `source` that names a
+subagent.
+
 1. `codex_developer_message`: role `developer`, or `additional_tools`. `harness`.
 2. `codex_injected_context`: a user message whose every text begins with
    `# AGENTS.md instructions` or `<environment_context>`. `harness`.
-3. `codex_typed_prompt`: any other user message, in a thread whose
-   `session_meta.originator` is `codex-tui` or `Codex Desktop` and whose `thread_source` is not
-   `subagent`. `human`.
+3. `codex_typed_prompt`: any other user message, in a thread whose own
+   `session_meta` has the `originator` `codex-tui` or `Codex Desktop` and
+   says no agent started it: its `thread_source` is not `subagent`, and its
+   `source` does not name a subagent (an object with a `subagent` key, or a
+   string beginning `subagent`). `human`.
 4. `codex_scripted_prompt`: any other user message (`codex_exec`, a subagent,
    or an originator goodall has not met). No actor: whether a person wrote
    it is undecided, as for a Claude SDK prompt.

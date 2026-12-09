@@ -1,4 +1,4 @@
-# Human-action rules, version 5
+# Human-action rules, version 6
 
 These are the rules `goodall.attribution.human_actions` uses to find what the person did in
 one Claude Code transcript. Each rule is a function in
@@ -12,8 +12,11 @@ version.
 
 ## What comes back
 
-`parse_human_actions(path)` returns `actions`, in transcript order, and
-`unfamiliar_entries`. Every action has these common fields:
+`parse_human_actions(path)` returns `actions`, in transcript order,
+`unfamiliar_entries`, and `counted_entries_by_line`: the `sessionId` and
+`uuid` of every entry the file counts, by line number, which is every entry
+with both except a copy (rule 0). Readers of several transcripts use it for
+rule 0b. Every action has these common fields:
 
 - `source`: always `claude_code_transcript`.
 - `kind`: one of the kinds below.
@@ -84,6 +87,26 @@ function that applied it.
    copy. Tool calls and queued prompts are still remembered from a copy,
    since the session's own entries may answer them. On one Mac's
    transcripts in December 2026 this removed about 40% of typed prompts.
+
+0b. **An entry kept in another transcript too**
+   (`is_counted_in_another_transcript`). New in version 6. Claude Code
+   sometimes keeps one session's transcript under two project folders,
+   `<folder A>/<session id>.jsonl` and `<folder B>/<session id>.jsonl`,
+   probably when the session's working folder moves. Both files are named
+   for the session, so rule 0 takes neither for a copy. Where goodall reads
+   several transcripts at once (`human_actions_in_time_range` in
+   `goodall.attribution.human_activity`, the timeline, the backfill's
+   preview timeline, and the Scout export), an entry whose `sessionId` and
+   `uuid` are counted in more than one of them is counted once: in the
+   transcript first
+   by path, compared folder by folder (`first_transcript_of_each_entry`),
+   whatever order the files were given in. The choice goes entry by entry,
+   so a copy that holds only part of the session gives the entries the
+   other file lacks. An entry with no `sessionId` or no `uuid` is never
+   matched with another. One file's own parse cannot see the other file and
+   still counts every entry it holds. On one Mac's transcripts in December
+   2026, about 8,800 `uuid`s matched their own session in more than one
+   file, about 220 of them the person's prompts (counts only).
 
 ### In a `user` entry carrying a tool result
 
@@ -270,14 +293,15 @@ the subagent's. Each file's parse keeps its own record; the merged list in
 - **Editing or rewinding the conversation.** No prompt in the scan shared a
   parent with another user entry, so no rewind was seen; not detected.
 
-## Not detected in version 5
+## Not detected in version 6
 
 - **A copy whose original is not in the record.** Rule 0 reads one file, so
   a forked session's copied prompts are counted nowhere when the session it
   was forked from is missing.
-- **One session kept in two project folders.** Both files are named for the
-  session, so rule 0 takes neither for a copy, and its prompts are counted
-  twice. Telling them apart needs more than one file at a time.
+- **One session kept in two project folders, read one file at a time.**
+  Rule 0b counts each entry once wherever several transcripts are read
+  together, the Scout export included. `parse_human_actions` on one of the
+  two files still counts every entry that file holds.
 
 - **Permission approvals before Claude Code 2.1.289**, which wrote no
   `permissionDecision`.

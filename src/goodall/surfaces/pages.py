@@ -2,9 +2,10 @@
 
 Goodall asks a person for answers only on a page it writes and opens in
 their browser, with nothing listening behind it (ADR 0012, ADR 0030). There
-are two such pages: the setup page (goodall.surfaces.setup_page, for `goodall
-onboard` and `goodall settings`) and the note form (goodall.surfaces.note_form, for
-`goodall annotate --page`). This module holds what they share, so each of
+are three such pages: the setup page (goodall.surfaces.setup_page, for `goodall
+onboard` and `goodall settings`), the note form (goodall.surfaces.note_form, for
+`goodall annotate --page`) and the mistake form (goodall.surfaces.mistake_form,
+for `goodall mistake mark --page`). This module holds what they share, so each of
 those modules only says what its page asks and what goodall does with the
 file it saves:
 
@@ -13,7 +14,7 @@ file it saves:
 - the private folder the page is written into, removed when the command
   ends however it ends, Control-C included;
 - the page itself, filled in from a template shipped inside goodall, with
-  the look both pages share (page_style.css, page_masthead.html) and the
+  the look the pages share (page_style.css, page_masthead.html) and the
   page's own places;
 - the wait on the Downloads folder, with the names a browser may give the
   saved file.

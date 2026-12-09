@@ -53,7 +53,11 @@ def test_a_new_person_reads_what_goodall_does_and_never_does_before_any_question
     assert "prompt history" not in promises
     assert "not cut to the work block" not in promises
     # What an export holds today, so that sharing is a well-informed choice (goodall.export.scout_export).
-    assert "Goodall redacts nothing yet" in promises
+    # Redaction is by pattern and misses names and context (docs/export/redaction-rules.md).
+    assert "An export holds your Claude Code conversations in full" in promises
+    assert "replaces text that matches known patterns" in promises
+    assert "misses names and anything only context reveals" in promises
+    assert "look through an export before you share it" in promises
     assert "only" not in promises.split("It records during a work block")[1].split("</li>")[0]
     # What is kept is the whole list: conversations, telemetry, notes, and ActivityWatch's titles and addresses.
     assert "The telemetry Claude Code sends" in promises

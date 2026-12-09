@@ -411,6 +411,24 @@ def remember_model(seat_key: str, session: str) -> str:
     return model
 
 
+def is_in_the_queue_of(issue: dict[str, object], seat_key: str) -> bool:
+    """Whether a ready issue is in a seat's queue: the one definition of a queue (ADR 0035).
+
+    It is assigned to the seat, labeled ready-for-agent or needs-agent-triage (ADR 0037), not an epic and
+    not parked. `queue_from` keeps these when it cuts a queue from the ready issues, and the history page
+    counts the ready issues with it (`tools/factory_backlog.py`), so the two cannot disagree.
+    """
+    if issue.get("assignee") != seat_key:
+        return False
+    if READY_FOR_AGENT not in labels_of(issue) and NEEDS_AGENT_TRIAGE not in labels_of(issue):
+        return False
+    if issue.get("issue_type") == "epic":
+        return False
+    if PARKED in labels_of(issue):
+        return False
+    return True
+
+
 def queue_of(seat_key: str) -> list[dict[str, object]]:
     """A seat's queue, most urgent first.
 
@@ -429,13 +447,12 @@ def queue_from(ready: list[dict[str, object]], seat_key: str) -> list[dict[str, 
 
     It is the one place the cut is made, so the views' queues (one `bd ready` for every seat) and the
     runner's own (one `bd ready` for each) cannot disagree. `ready` is in Beads' order, and a filter keeps it.
+    Which issues belong is `is_in_the_queue_of`; the order is ready-for-agent first, then needs-agent-triage.
     """
     queue: list[dict[str, object]] = []
     for label in [READY_FOR_AGENT, NEEDS_AGENT_TRIAGE]:
         for issue in ready:
-            if issue.get("assignee") != seat_key or label not in labels_of(issue):
-                continue
-            if issue.get("issue_type") == "epic" or PARKED in labels_of(issue):
+            if label not in labels_of(issue) or not is_in_the_queue_of(issue, seat_key):
                 continue
             if any(issue.get("id") == queued.get("id") for queued in queue):
                 continue
@@ -1175,6 +1192,7 @@ def steps_for(
             "seat's latest handoff note before you start, and look for the earlier attempt's branch on origin."
         )
     and_then = f"When it is done, ask what is next: `{next_command(seat_key, session)}`."
+    parts.append(comment_marker_note(seat_key))
     # While the owner has paused the peer reviews, a seat gives no verdict and asks for no review, so
     # each list of steps is one step shorter.
     last_step = 4 if factory_settings.PEER_REVIEWS_PAUSED else 5
@@ -1223,6 +1241,17 @@ def steps_for(
     return "\n\n".join(parts) + "\n"
 
 
+def comment_marker_note(seat_key: str) -> str:
+    """What every session is told about any comment it posts on a pull request (goodall-cgly)."""
+    return (
+        "Every comment on a pull request has the owner's login, so the factory reads a comment as the owner's "
+        "unless it is marked as an agent's. Any comment you post there, a review summary or a note included, "
+        f"begins with the line `**Reply from the {seat_key} seat:**` or ends with the line "
+        f"`Seat: <your name> ({seat_key})` on its own. One without either sends the pull request back to its "
+        "author."
+    )
+
+
 def send_back_steps(seat_key: str, issue: dict[str, object], branch_to_change: str, and_then: str) -> str:
     """The steps for an issue sent back for feedback on its pull request (`tools/factory_feedback.py`)."""
     issue_id = str(issue.get("id"))
@@ -1241,18 +1270,28 @@ def send_back_steps(seat_key: str, issue: dict[str, object], branch_to_change: s
         "2. Change the same branch. Open no new pull request. Make the changes test first, pass the four "
         "quality gates, commit with your seat's trailer, then push with "
         f"`git push origin HEAD:{branch_to_change}`.\n"
-        "3. Reply to each piece of feedback on the pull request with `gh pr comment "
-        f"{number} --body-file <file>`. Begin every reply with the line `**Reply from the {seat_key} seat:**`: "
+        "3. Reply to each piece of feedback on the pull request: under an inline review comment, in its "
+        "thread (`gh api repos/{owner}/{repo}/pulls/"
+        f"{number}/comments/<the comment's number>/replies -F body=@<file>`); to any other, with `gh pr comment "
+        f"{number} --body-file <file>`, naming the address of the comment it answers. Begin every reply with "
+        f"the line `**Reply from the {seat_key} seat:**`: "
         "every comment has the owner's login, and the factory tells the owner's comments from a seat's "
         "replies by that line. A reply without it is taken for the owner's feedback and sends the work back "
         "again.\n"
     )
+    hold_note = (
+        "\nIf the feedback only asks that the pull request be left alone for now (a hold note: do not review it, "
+        "do not list it for merge, until the owner says otherwise), do not follow the steps above; do only "
+        f"this one: `{COMMAND} hold {issue_id} --reason <the owner's words>`. Reply to the comment with the "
+        f"`**Reply from the {seat_key} seat:**` line saying the pull request is on hold. The factory then stops "
+        "sending it back, asking for reviews of it and listing it.\n"
+    )
     if factory_settings.PEER_REVIEWS_PAUSED:
-        return steps + f"4. {and_then}"
+        return steps + f"4. {and_then}" + hold_note
     return (
         steps + f"4. Ask the seats for a fresh review: `{COMMAND} review {number}`. Then give your own verdict on "
         f"the changed pull request: `{COMMAND} verdict {number} --seat {seat_key} --file <file>`.\n"
-        f"5. {and_then}"
+        f"5. {and_then}" + hold_note
     )
 
 
@@ -1340,16 +1379,10 @@ def start_session(seat_key: str, queue: list[dict[str, object]], report: PassRep
         f"--output-format stream-json --verbose < {shlex.quote(str(task_file))} 2>&1 "
         f"| tee {shlex.quote(str(output_file))}"
     )
-    name = tmux_session_name(seat_key)
-    started, _output, complaint = run_program(
-        ["tmux", "new-session", "-d", "-s", name, "-c", str(worktree), shell_command]
-    )
-    if not started:
-        report.lines.append(
-            f"{seat_key}: not started: tmux could not start a session ({complaint or 'no reason given'})."
-        )
-        return
-
+    # The session's record is written BEFORE tmux starts it. The session's own SessionStart hook wakes the
+    # seat within seconds, and a Beads write that fails afterward (the database lock, goodall-30q) would
+    # leave a running session the factory does not know: `next` and `take` refuse it, and `status` shows
+    # the seat held by a session the factory did not start.
     in_flight_values = {
         "factory_session": session,
         "factory_started_at": seat.now_in_utc(),
@@ -1357,7 +1390,29 @@ def start_session(seat_key: str, queue: list[dict[str, object]], report: PassRep
     }
     if restart_after:
         in_flight_values["factory_restart_of"] = restart_after
-    set_seat_metadata(seat_key, in_flight_values)
+    try:
+        set_seat_metadata(seat_key, in_flight_values)
+    except seat.SeatProblem as problem:
+        report.lines.append(f"{seat_key}: not started: Beads would not take the session's record ({problem}).")
+        return
+
+    name = tmux_session_name(seat_key)
+    started, _output, complaint = run_program(
+        ["tmux", "new-session", "-d", "-s", name, "-c", str(worktree), shell_command]
+    )
+    if not started:
+        forget_arguments = ["update", seat.issue_id_for(seat_key)]
+        for key in IN_FLIGHT_KEYS:
+            forget_arguments += ["--unset-metadata", key]
+        try:
+            seat.bd_or_problem(forget_arguments)
+        except seat.SeatProblem:
+            pass  # The next pass settles a record whose tmux session is not there.
+        report.lines.append(
+            f"{seat_key}: not started: tmux could not start a session ({complaint or 'no reason given'})."
+        )
+        return
+
     if restart_after:
         arguments = ["update", seat.issue_id_for(seat_key)]
         for key in RESTART_KEYS:
@@ -1553,8 +1608,10 @@ def status(snapshot: factory_snapshot.Snapshot | None = None) -> dict[str, objec
         started_at = ""
         attempts = 0
         model = ""
+        session = ""
         if in_flight is not None:
             started_at = in_flight.started_at
+            session = in_flight.session
             model = model_of_session(metadata, in_flight.session)
             for issue_id in in_flight.taken:
                 taken_issue = snapshot.issue(issue_id) or {}
@@ -1600,6 +1657,8 @@ def status(snapshot: factory_snapshot.Snapshot | None = None) -> dict[str, objec
                 # What the session reports it runs. "" is not known: nothing reported yet, or the factory did
                 # not start the session.
                 "model": model,
+                # The factory's session id, which names the file its output goes to (goodall-g6t.5).
+                "session": session,
             }
         )
     running = tmux_session_exists(LOOP_TMUX_SESSION)

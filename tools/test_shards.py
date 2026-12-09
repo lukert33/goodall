@@ -49,6 +49,9 @@ SHARDS: dict[str, list[str]] = {
     "factory-send-back": [
         "tests/repository/test_factory_send_back.py",
     ],
+    "factory-owner-comments": [
+        "tests/repository/test_factory_owner_comments.py",
+    ],
     "factory-review": [
         "tests/repository/test_factory_review.py",
         "tests/repository/test_factory_triage.py",

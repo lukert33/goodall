@@ -67,6 +67,7 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
+import factory_hold
 import factory_log
 import factory_runner
 import factory_settings
@@ -341,6 +342,28 @@ def close_review_request(request: dict[str, object], reason: str) -> None:
     seat.bd_or_problem(arguments)
 
 
+def round_before_a_send_back(pull_request_url: str) -> int:
+    """The round a send-back is about to end. Read it before the `send_back` entry is logged."""
+    return review_round(PullRequest(0, pull_request_url, "", False, []))
+
+
+def close_requests_of_ended_round(pull_request_url: str, ended_round: int) -> list[str]:
+    """Close the review requests still open in a round a send-back ended (goodall-jep).
+
+    Once the entry is logged, `review_requests_for` looks only at the next round, so `verdict`
+    refuses a request of the old one as "not asked". Left open, such a request still sits in a
+    seat's queue and costs a whole review that can never be given. Call this after logging the
+    entry, with the round `round_before_a_send_back` returned.
+    """
+    pull_request = PullRequest(0, pull_request_url, "", False, [])
+    closed: list[str] = []
+    for request in review_requests_for(pull_request, in_round=ended_round):
+        if request.get("status") != "closed":
+            close_review_request(request, "The pull request was sent back to its author, which ended this round.")
+            closed.append(str(request.get("id")))
+    return closed
+
+
 def start_new_round(pull_request: PullRequest, issue_id: str) -> None:
     """End the current round: log it, and close the review requests nobody answered.
 
@@ -519,6 +542,12 @@ def ask_for_reviews(pull_request: PullRequest, issue: dict[str, object], dry_run
         return (
             f"{prefix}Peer reviews are paused (PEER_REVIEWS_PAUSED in tools/factory_settings.py), so no seat is "
             f"asked to review {pull_request.url}. It waits for the owner's coordinator to merge it on green CI."
+        )
+
+    if pull_request.url in factory_hold.held_pull_request_addresses_in_beads():
+        return (
+            f"{prefix}{pull_request.url} is on hold ({factory_hold.HOLD_LABEL} on its issue), so no seat is asked "
+            f"to review it and no round starts. `{factory_runner.COMMAND} unhold {issue_id}` lifts the hold."
         )
 
     waiting = paths_that_wait_for_the_owner(pull_request.files)

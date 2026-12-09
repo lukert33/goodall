@@ -104,6 +104,7 @@ from goodall.setup.secrets_checks import ENV_FILE_NAME
 from goodall.setup.secrets_manager import is_well_formed_secret_reference
 from goodall.surfaces import pages
 from goodall.surfaces.pages import as_written_for_people, downloads_folder
+from goodall.surfaces.settings_activitywatch import apply_activitywatch_choice
 
 # The name the page asks the browser to save the answers file under.
 ANSWERS_FILE_NAME = "goodall-answers.toml"
@@ -183,16 +184,19 @@ def starting_answers_from_this_account() -> StartingAnswers:
 
     known_workstreams: list[str] = []
     eval_name = ""
+    includes_activitywatch = False
     eval_config = read_eval_config(settings.record_repo.path, settings.settings_file)
     if not isinstance(eval_config, list):
         known_workstreams = list(eval_config.workstreams)
         eval_name = eval_config.name
+        includes_activitywatch = eval_config.activitywatch
 
     return StartingAnswers(
         account_mode=settings.account_mode,
         eval_choice="existing",
         eval_name=eval_name,
         workstreams=list(known_workstreams),
+        activitywatch=includes_activitywatch,
         contributor_id=settings.contributor,
         main_workstream=settings.main_workstream,
         record_repo=settings.record_repo.as_written,
@@ -309,6 +313,9 @@ class Waiting:
     changes_started: bool = False
     # The answers file goodall is making changes from, once it has begun, so Control-C can name it.
     answers_file: Path | None = None
+    # The ActivityWatch choice in the answers file goodall used, for a settings run to apply afterwards
+    # (goodall.surfaces.settings_activitywatch); None when the file does not say.
+    existing_activitywatch: bool | None = None
 
     @property
     def downloads(self) -> Path:
@@ -399,7 +406,13 @@ def wait_for_answers(terminal: Terminal, runner: Runner, clock: Callable[[], dat
             show_keep_waiting(terminal)
             return None
         show_answers_file_left(terminal, candidate, report.outcome, waiting.command_name)
-        return report_exit_code(report)
+        exit_code = report_exit_code(report)
+        if waiting.command_name == "settings" and report.outcome != "stopped":
+            activitywatch_exit_code = apply_activitywatch_choice(
+                terminal, runner, clock, waiting.existing_activitywatch, waiting.plan_only
+            )
+            exit_code = max(exit_code, activitywatch_exit_code)
+        return exit_code
 
     def reminder(minutes_left: int) -> str:
         return (
@@ -434,6 +447,7 @@ def try_answers_file(
         return report
     waiting.changes_started = True
     waiting.answers_file = candidate
+    waiting.existing_activitywatch = reading.existing_activitywatch
     if administrator_install.applies_to(reading):
         install_report = administrator_install.administrator_install_report(
             terminal, runner, reading, plan_only=waiting.plan_only, as_json=False

@@ -9,10 +9,14 @@ exit code, so `main` returns a number instead of calling `sys.exit` itself.
 `goodall doctor` (goodall.setup.doctor),
 `goodall annotate` (goodall.capture.annotate_command, and goodall.surfaces.note_form for `--page`),
 `goodall start`, `goodall pause` and `goodall stop` (goodall.capture.work_block_commands),
-`goodall fixblock` (goodall.capture.fixblock), `goodall mistake` (goodall.capture.mistake_command),
+`goodall fixblock` (goodall.capture.fixblock),
+`goodall mistake` (goodall.capture.mistake_command, and goodall.surfaces.mistake_form for `mark --page`),
 `goodall sign-in` (goodall.setup.sign_in), `goodall timeline`
-(goodall.attribution.timeline_command), `goodall analyze` (goodall.analysis.analyze_command), `goodall export scout`
-(goodall.export.scout_export), `goodall teardown` (goodall.setup.teardown), and `goodall hook` (goodall.capture.hook)
+(goodall.attribution.timeline_command), `goodall analyze` (goodall.analysis.analyze_command),
+`goodall report` (goodall.analysis.report_command), `goodall export scout`
+(goodall.export.scout_export), `goodall export metadata` (goodall.export.metadata_export),
+`goodall teardown` (goodall.setup.teardown), `goodall backfill --dry-run`
+(goodall.capture.backfill_command), and `goodall hook` (goodall.capture.hook)
 are built. The `goodall` command itself starts in goodall.command_line.entry_point, which sends `goodall hook`
 to goodall.capture.hook without loading this module, for speed; `main` routes it there too, so both agree.
 Every other subcommand is still a stub: it reports that it is not
@@ -38,33 +42,74 @@ Design decisions a reader might otherwise reverse-engineer:
 """
 
 import argparse
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
+from typing import NoReturn
 
 from goodall import __version__
 from goodall.analysis.analyze_command import AnalyzeRequest, run_analyze
+from goodall.analysis.report_command import ReportRequest, run_report
 from goodall.attribution.timeline_command import TimelineRequest, build_timeline_after_work_block, run_timeline
 from goodall.capture import records
 from goodall.capture.annotate_command import CORRECTING_THE_RECORD, NoteRequest, run_annotate
+from goodall.capture.backfill_command import BackfillRequest, run_backfill
 from goodall.capture.delete_command import run_delete
 from goodall.capture.fixblock import run_fixblock
 from goodall.capture.hook import run_hook_words
+from goodall.capture.logs_command import LogsRequest, run_logs
 from goodall.capture.mistake_command import MistakeRequest, run_mistake
 from goodall.capture.status import run_status
 from goodall.capture.work_block_commands import Clock, run_pause, run_start, run_stop
 from goodall.core import exit_codes
 from goodall.core.runner import RealRunner, Runner
 from goodall.core.terminal import Failure, Terminal
+from goodall.export.metadata_export import MetadataExportRequest, run_export_metadata
 from goodall.export.scout_export import run_export_scout
+from goodall.setup.activitywatch_command import run_activitywatch_add, run_activitywatch_remove
 from goodall.setup.doctor import run_doctor
 from goodall.setup.onboard import run_onboard
 from goodall.setup.sign_in import run_sign_in
 from goodall.setup.teardown import run_teardown
 from goodall.surfaces import notifications
 from goodall.surfaces.icon_state import run_icon_state
+from goodall.surfaces.mistake_form import run_mistake_form
 from goodall.surfaces.note_form import run_note_form
 from goodall.surfaces.settings_command import run_settings
 from goodall.surfaces.setup_page import run_setup_page_onboarding
+
+UNRECOGNIZED_ARGUMENTS_PREFIX = "unrecognized arguments: "
+
+
+class UsageProblem(Exception):
+    """Raised by `GoodallArgumentParser.error` in place of argparse's print-and-exit.
+
+    `message` is already safe to show: it never holds a value the person typed.
+    """
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message)
+        self.message = message
+
+
+class GoodallArgumentParser(argparse.ArgumentParser):
+    """An argparse parser that reports a usage error through `main`, not straight to standard error.
+
+    argparse writes its usage errors to standard error itself, which skips the one terminal module
+    (invariant 9) and repeats the words the person typed. `goodall logs` promises never to repeat a typed
+    path, and a path with a space in it arrives as several unrecognized arguments. Subcommand parsers
+    are built from the same class, so this covers every command.
+    Trap: other argparse messages (an invalid choice, a missing argument) still name what was typed;
+    only the unrecognized-arguments message is counted instead, because that is where a path leaks.
+    """
+
+    def error(self, message: str) -> NoReturn:
+        if message.startswith(UNRECOGNIZED_ARGUMENTS_PREFIX):
+            typed_words = message[len(UNRECOGNIZED_ARGUMENTS_PREFIX) :].split()
+            if len(typed_words) == 1:
+                message = "1 argument was not recognized"
+            else:
+                message = f"{len(typed_words)} arguments were not recognized"
+        raise UsageProblem(message)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -76,7 +121,7 @@ def build_parser() -> argparse.ArgumentParser:
     `group_parser`, so `goodall export` on its own can print that group's
     help.
     """
-    parser = argparse.ArgumentParser(
+    parser = GoodallArgumentParser(
         prog="goodall",
         description="Record what a human and their AI agents each did during an open-world eval.",
     )
@@ -208,6 +253,30 @@ def build_parser() -> argparse.ArgumentParser:
     delete.add_argument("--json", action="store_true", help="Print the result as one JSON document on standard output.")
     delete.set_defaults(command_name="delete")
 
+    # goodall activitywatch (goodall.setup.activitywatch_command): add ActivityWatch to this eval account, or remove it.
+    activitywatch = commands.add_parser(
+        "activitywatch",
+        help="Add ActivityWatch to this eval account after setup, or take it out again.",
+        description=(
+            "Change whether this eval includes ActivityWatch once it is set up. Both subcommands can be run "
+            "again safely; remove keeps everything ActivityWatch recorded."
+        ),
+    )
+    activitywatch.set_defaults(group_parser=activitywatch)
+    activitywatch_commands = activitywatch.add_subparsers(
+        title="activitywatch commands", metavar="<activitywatch command>"
+    )
+    activitywatch_add = activitywatch_commands.add_parser(
+        "add", help="Include ActivityWatch: install it if missing, give it its port, start it, record the choice."
+    )
+    activitywatch_add.add_argument("--json", action="store_true", help="Print the result as one JSON document.")
+    activitywatch_add.set_defaults(command_name="activitywatch add")
+    activitywatch_remove = activitywatch_commands.add_parser(
+        "remove", help="Leave ActivityWatch out: stop it, stop it starting at sign-in, record the choice."
+    )
+    activitywatch_remove.add_argument("--json", action="store_true", help="Print the result as one JSON document.")
+    activitywatch_remove.set_defaults(command_name="activitywatch remove")
+
     status = commands.add_parser("status", help="Show whether a work block is active.")
     status.add_argument(
         "--json",
@@ -336,6 +405,25 @@ def build_parser() -> argparse.ArgumentParser:
     analyze.add_argument("--json", action="store_true", help="Print what was built as one JSON document.")
     analyze.set_defaults(command_name="analyze")
 
+    report = commands.add_parser(
+        "report",
+        help="Show a preview report of the Claude Code history on this Mac, read in place, copying nothing.",
+        description=(
+            "Show a preview report of the Claude Code history on this Mac: coverage, sessions and days by "
+            "repository, the person's actions by kind, and oversight moments with the file and line of each. "
+            "It reads Claude Code's own folders without changing them, copies no transcript, shows no prompt "
+            "or reply, and needs no eval (docs/analysis/preview-report.md)."
+        ),
+    )
+    add_history_selection_arguments(report)
+    report.add_argument(
+        "--include-unattributed",
+        action="store_true",
+        help="Also count sessions goodall could not place in a repository.",
+    )
+    report.add_argument("--json", action="store_true", help="Print the report as one JSON document.")
+    report.set_defaults(command_name="report")
+
     hook = commands.add_parser("hook", help="Handle a Claude Code hook event (called by Claude Code, not by people).")
     # Optional to argparse so a missing event name is reported by
     # goodall.capture.hook, which exits 1 rather than argparse's 2: Claude Code reads
@@ -370,7 +458,29 @@ def build_parser() -> argparse.ArgumentParser:
     )
     sync.set_defaults(command_name="sync")
 
-    logs = commands.add_parser("logs", help="Not built yet. Show where this eval's raw logs are and what they contain.")
+    # goodall logs (goodall.capture.logs_command): reads only, so it is never handed the runner.
+    logs = commands.add_parser(
+        "logs",
+        help="List this eval's work blocks and what each recorded, show one, or print one raw record. Changes nothing.",
+        description=(
+            "With no id, list this eval's work blocks, newest first, with how many raw records each has. With a "
+            "work block's id, show its record, fixes, notes and mistakes, and the path and line count of each of its "
+            "raw records, never their contents. With --raw, print one file in the log directory byte for byte."
+        ),
+    )
+    # Optional, so goodall reports a malformed id itself, without repeating it.
+    logs.add_argument("work_block_id", nargs="?", metavar="<work block id>", help="The id of one work block to show.")
+    logs.add_argument(
+        "--raw",
+        metavar="<path>",
+        dest="raw_path",
+        help="Print this one file in the log directory, byte for byte: its path relative to the log directory.",
+    )
+    logs.add_argument(
+        "--json",
+        action="store_true",
+        help="Print the list, or the one work block, as one JSON document on standard output.",
+    )
     logs.set_defaults(command_name="logs")
 
     export = commands.add_parser("export", help="Export the record for analysis.")
@@ -391,7 +501,21 @@ def build_parser() -> argparse.ArgumentParser:
         "--output",
         metavar="<folder>",
         type=Path,
-        help="Where to put the database. Defaults to exports/scout in the log directory.",
+        help=(
+            "Where to put the database. Defaults to exports/scout in the log directory, or exports/scout-redacted "
+            "with --redact."
+        ),
+    )
+    export_scout.add_argument(
+        "--redact",
+        action="store_true",
+        help=(
+            "Build a separate database in which text matching redaction policy version 0 is replaced by "
+            "placeholders: secrets, email addresses, phone numbers, card numbers, IP addresses, the path and "
+            "query of URLs, the user name in home folder paths, and the terms in redaction-terms.txt in the "
+            "record repo. It matches patterns only and misses names and context, so read the database before "
+            "sharing it."
+        ),
     )
     export_scout.add_argument(
         "--json",
@@ -399,6 +523,77 @@ def build_parser() -> argparse.ArgumentParser:
         help="Print the result as one JSON document on standard output, for agents and scripts.",
     )
     export_scout.set_defaults(command_name="export scout")
+
+    # goodall export metadata (goodall.export.metadata_export).
+    export_metadata = export_commands.add_parser(
+        "metadata",
+        help="Write a copy of a timeline to share, holding no text you or your agents wrote.",
+        description=(
+            "Write a copy of a timeline that holds only times, durations and words from goodall's fixed lists: "
+            "no prompt, reply, tool output, note, title, address or path. With --since or --repo it is a preview "
+            "of Claude Code's history on this Mac, read in place; otherwise it is this eval's timeline. The "
+            "folder's README.md says what is in it and what it can still reveal."
+        ),
+    )
+    export_metadata.add_argument(
+        "--since",
+        metavar="<YYYY-MM-DD>",
+        type=date_argument,
+        help="Preview Claude Code's history from the start of this day, in this Mac's time zone.",
+    )
+    export_metadata.add_argument(
+        "--repo",
+        metavar="<folder>",
+        type=Path,
+        action="append",
+        default=[],
+        dest="repositories",
+        help="Preview only the sessions that worked in this git repository. Give it more than once for more.",
+    )
+    export_metadata.add_argument(
+        "--output",
+        metavar="<folder>",
+        type=Path,
+        help=(
+            "Where to write the export: a new or empty folder, or one an earlier export made. Required for a "
+            "preview; for an eval it defaults to exports/metadata in the log directory."
+        ),
+    )
+    export_metadata.add_argument(
+        "--json",
+        action="store_true",
+        help="Print the result as one JSON document on standard output, for agents and scripts.",
+    )
+    export_metadata.set_defaults(command_name="export metadata")
+
+    # goodall backfill (goodall.capture.backfill_command): only --dry-run is built, and it needs no eval.
+    backfill = commands.add_parser(
+        "backfill",
+        help=(
+            "With --dry-run, list the agent history already on this Mac, by repository, copying nothing "
+            "and writing nothing. Copying it into an eval is not built yet."
+        ),
+    )
+    backfill.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="List what is here and change nothing. The only way to run this command today.",
+    )
+    add_history_selection_arguments(backfill)
+    backfill.add_argument(
+        "--include-unattributed",
+        action="store_true",
+        help=(
+            "Also list, as one group with no folder named, the sessions whose repository goodall could not name. "
+            "Without it they are only counted."
+        ),
+    )
+    backfill.add_argument(
+        "--json",
+        action="store_true",
+        help="Print the result as one JSON document on standard output, for agents and scripts.",
+    )
+    backfill.set_defaults(command_name="backfill")
 
     dry_run = commands.add_parser(
         "dry-run", help="Not built yet. Rehearse a whole work block without recording a real eval."
@@ -454,6 +649,45 @@ def add_background_argument(parser: argparse.ArgumentParser, reasons: dict[str, 
             f"{', '.join(reason_names)}, so goodall shows a notification saying so. Leave it out when you run the "
             "command yourself."
         ),
+    )
+
+
+def add_history_selection_arguments(parser: argparse.ArgumentParser) -> None:
+    """Add the flags that choose which history on this Mac a command is about.
+
+    `goodall backfill --dry-run` takes them, and so does any command that
+    works on the same sessions; goodall.capture.backfill_command.selection_from_flags
+    turns what was typed into the sessions chosen, so they all choose alike.
+    """
+    parser.add_argument(
+        "--since",
+        metavar="<YYYY-MM-DD>",
+        help="Only sessions with a record on or after this day, in this Mac's local time.",
+    )
+    parser.add_argument(
+        "--until",
+        metavar="<YYYY-MM-DD>",
+        help="Only sessions with a record on or before this day, in this Mac's local time.",
+    )
+    parser.add_argument(
+        "--repo",
+        action="append",
+        default=[],
+        dest="repos",
+        metavar="<folder>",
+        help=(
+            "Only this repository, with every worktree of it and everything that worked inside its folder. May "
+            "be given more than once. A folder that is not a repository's main checkout stands for the sessions "
+            "that worked in it or inside it."
+        ),
+    )
+    parser.add_argument(
+        "--exclude",
+        action="append",
+        default=[],
+        dest="excludes",
+        metavar="<folder>",
+        help="Leave this repository or folder out, chosen as --repo chooses. May be given more than once.",
     )
 
 
@@ -523,6 +757,17 @@ def main(
         if parser_exit.code is None:
             return exit_codes.SUCCESS
         return int(parser_exit.code)
+    except UsageProblem as usage_problem:
+        terminal.show_failure(
+            Failure(
+                kind="usage_error",
+                what_happened=usage_problem.message,
+                why="The command line did not match what goodall expects.",
+                what_to_do_next="Check what you typed against the help. Quote any path that contains blanks.",
+                commands_to_try=("goodall --help",),
+            )
+        )
+        return exit_codes.USAGE_ERROR
 
     command_name = getattr(arguments, "command_name", None)
     if command_name is None:
@@ -568,6 +813,12 @@ def main(
         return run_delete(
             terminal, runner, clock, arguments.work_block_id, arguments.delete_captured_data, arguments.json
         )
+    if command_name == "logs":
+        return run_logs(terminal, clock, LogsRequest(arguments.work_block_id, arguments.raw_path, arguments.json))
+    if command_name == "activitywatch add":
+        return run_activitywatch_add(terminal, runner, clock, arguments.json)
+    if command_name == "activitywatch remove":
+        return run_activitywatch_remove(terminal, runner, clock, arguments.json)
     if command_name == "doctor":
         return run_doctor(terminal, runner, clock, as_json=arguments.json)
     if command_name == "annotate":
@@ -578,11 +829,18 @@ def main(
             return run_note_form(terminal, runner, clock, note_request)
         return run_annotate(terminal, runner, clock, note_request)
 
+    if command_name == "mistake mark" and arguments.page:
+        return run_mistake_form(terminal, runner, clock, mistake_request(command_name, arguments))
     if command_name is not None and command_name.startswith("mistake "):
         return run_mistake(terminal, runner, clock, mistake_request(command_name, arguments))
 
     if command_name == "export scout":
-        return run_export_scout(terminal, arguments.output, as_json=arguments.json)
+        return run_export_scout(terminal, arguments.output, as_json=arguments.json, redact=arguments.redact)
+    if command_name == "export metadata":
+        metadata_request = MetadataExportRequest(
+            since=arguments.since, repositories=arguments.repositories, output=arguments.output, as_json=arguments.json
+        )
+        return run_export_metadata(terminal, runner, clock, metadata_request)
 
     if command_name == "timeline":
         timeline_request = TimelineRequest(
@@ -596,6 +854,29 @@ def main(
 
     if command_name == "analyze":
         return run_analyze(terminal, clock, AnalyzeRequest(layer_name=arguments.layer_name, as_json=arguments.json))
+
+    if command_name == "report":
+        report_request = ReportRequest(
+            since=arguments.since,
+            until=arguments.until,
+            repos=tuple(arguments.repos),
+            excludes=tuple(arguments.excludes),
+            include_unattributed=arguments.include_unattributed,
+            as_json=arguments.json,
+        )
+        return run_report(terminal, runner, clock, report_request)
+
+    if command_name == "backfill":
+        backfill_request = BackfillRequest(
+            dry_run=arguments.dry_run,
+            since=arguments.since,
+            until=arguments.until,
+            repos=tuple(arguments.repos),
+            excludes=tuple(arguments.excludes),
+            include_unattributed=arguments.include_unattributed,
+            as_json=arguments.json,
+        )
+        return run_backfill(terminal, runner, backfill_request)
 
     if command_name == "hook":
         return run_hook_words(arguments.event_words, terminal, clock)
@@ -637,12 +918,22 @@ def add_mistake_commands(commands: argparse._SubParsersAction) -> None:  # type:
         epilog=(
             "examples:\n"
             '  goodall mistake mark "The agent pushed to main without asking."\n'
-            "  pbpaste | goodall mistake mark"
+            "  pbpaste | goodall mistake mark\n"
+            "  goodall mistake mark --page             (a mistake form in your browser, as Mark mistake… opens)"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     mark.add_argument("text", nargs="?", help="What went wrong, in your words. Leave it out to pipe the text in.")
     add_json_argument(mark)
+    mark.add_argument(
+        "--page",
+        action="store_true",
+        help=(
+            "Say what went wrong on a mistake form in your browser instead, as the menu bar icon's Mark mistake… "
+            "does: the mistake is marked at the moment you ran this, once the form's Save mistake is pressed "
+            "(docs/surfaces/mistake-form.md). Takes no text."
+        ),
+    )
     mark.set_defaults(command_name="mistake mark")
 
     change = mistake_commands.add_parser(
@@ -729,6 +1020,14 @@ def mistake_request(command_name: str, arguments: argparse.Namespace) -> Mistake
         origins=tuple(getattr(arguments, "origin", [])),
         untraced=getattr(arguments, "untraced", False),
     )
+
+
+def date_argument(text: str) -> date:
+    """A day given as YYYY-MM-DD, for argparse: anything else is a usage error that says the shape wanted."""
+    try:
+        return date.fromisoformat(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError("give a day as YYYY-MM-DD, such as 2026-12-01") from None
 
 
 def real_clock() -> datetime:

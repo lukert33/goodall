@@ -35,6 +35,10 @@ contributor.
     another tool, run `python3 tools/seat.py roster`, then
     `python3 tools/seat.py wake <key> --session <id>` with any text that
     stays the same for the length of your agent session.
+    Take a seat when you are about to change the repository (edit, commit,
+    take an issue), not to run `factory.py` or `seat.py` for the owner or
+    to answer a question: a session used only as an interface to those
+    commands holds no seat, and hands one off if it took one by mistake.
   - Take an issue with `bd update <id> -a <seat's key> -s in_progress`, in
     place of the `--claim` shown in the Beads sections below, so the seat
     is its assignee.

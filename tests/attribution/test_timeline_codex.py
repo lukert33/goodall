@@ -132,6 +132,72 @@ def test_a_prompt_in_a_subagents_thread_has_no_actor(log_directory: Path) -> Non
     assert (prompt.actor, prompt.kind) == (None, "sdk_prompt")
 
 
+def test_every_entry_of_a_subagents_rollout_is_in_a_subagent(log_directory: Path) -> None:
+    place(log_directory, "subagent_thread.jsonl")
+
+    gathered = timeline_codex.entries_from_rollouts(log_directory)
+
+    assert len(gathered.entries) == 8
+    assert {entry.in_subagent for entry in gathered.entries} == {True}
+
+
+def test_no_user_message_after_the_parents_session_meta_in_a_subagents_rollout_is_the_persons(
+    log_directory: Path,
+) -> None:
+    place(log_directory, "subagent_thread.jsonl")
+
+    gathered = timeline_codex.entries_from_rollouts(log_directory)
+
+    prompts = [entry for entry in gathered.entries if entry.position in (7, 13)]
+    assert [(entry.position, entry.actor, entry.kind, entry.label_rule) for entry in prompts] == [
+        (7, None, "sdk_prompt", "codex_scripted_prompt"),
+        (13, None, "sdk_prompt", "codex_scripted_prompt"),
+    ]
+    assert "human" not in {entry.actor for entry in gathered.entries}
+
+
+def test_a_rollout_whose_own_source_names_a_subagent_is_in_a_subagent_without_a_thread_source(
+    log_directory: Path,
+) -> None:
+    rollout = place(log_directory, "subagent_thread.jsonl")
+    rollout.write_text(rollout.read_text().replace(', "thread_source": "subagent"', ""))
+
+    gathered = timeline_codex.entries_from_rollouts(log_directory)
+
+    assert {entry.in_subagent for entry in gathered.entries} == {True}
+    assert "human" not in {entry.actor for entry in gathered.entries}
+
+
+def test_a_rollout_whose_own_source_is_a_subagent_string_is_in_a_subagent(log_directory: Path) -> None:
+    rollout = place(log_directory, "subagent_thread.jsonl")
+    lines = rollout.read_text().splitlines()
+    own_meta = json.loads(lines[0])
+    own_meta["payload"]["source"] = "subagent_thread_spawn"
+    del own_meta["payload"]["thread_source"]
+    rollout.write_text("\n".join([json.dumps(own_meta), *lines[1:]]) + "\n")
+
+    gathered = timeline_codex.entries_from_rollouts(log_directory)
+
+    assert {entry.in_subagent for entry in gathered.entries} == {True}
+
+
+def test_a_main_threads_entries_are_not_in_a_subagent_even_after_a_later_subagent_session_meta(
+    log_directory: Path,
+) -> None:
+    rollout = place(log_directory, "tui_thread.jsonl")
+    lines = rollout.read_text().splitlines()
+    later_meta = json.loads(lines[0])
+    later_meta["payload"]["thread_source"] = "subagent"
+    later_meta["payload"]["source"] = {"subagent": {"thread_spawn": {"depth": 1}}}
+    rollout.write_text("\n".join([lines[0], json.dumps(later_meta), *lines[1:]]) + "\n")
+
+    gathered = timeline_codex.entries_from_rollouts(log_directory)
+
+    assert {entry.in_subagent for entry in gathered.entries} == {False}
+    prompt = [entry for entry in gathered.entries if entry.position == 8][0]
+    assert (prompt.actor, prompt.kind) == ("human", "typed_prompt")
+
+
 def test_every_entry_passes_the_column_rule_and_points_into_its_copy(log_directory: Path) -> None:
     place(log_directory, "exec_thread.jsonl")
 

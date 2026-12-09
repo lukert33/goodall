@@ -14,13 +14,36 @@ Design decisions a reader would otherwise reverse-engineer:
   calling the importer directly hands goodall each transcript on its way to
   the database. It also starts no program, so the runner gateway (ADR 0011)
   has nothing to run. goodall does not convert transcripts itself.
-- The importer is always given `<log directory>/transcripts`. Given no path
-  it would read the person's own Claude Code folder in their home folder.
-  `superseded-transcripts/` sits beside it and is never read (ADR 0015).
+- The importer is always given `<log directory>/transcripts`, or a folder
+  made from it (goodall.export.scout_import_folder) when one session's
+  transcript is kept under two project folders: then the lines whose entry
+  the transcript first by path keeps are left out of the other (human-action
+  rule 0b). That folder holds transcript text, so it is made in the
+  account's own temporary folder (mode 700 on macOS), never in or beside
+  the export: a process killed before deleting it leaves the text where only
+  this account can read it, not beside an export the person may share, and
+  beside a redacted export as unredacted text. Given no path the importer
+  would read the person's own Claude Code folder
+  in their home folder. `superseded-transcripts/` sits beside it and is
+  never read (ADR 0015).
+- Each Scout transcript's `source_uri` names the raw copy it was made from,
+  even when the importer read a folder made from them, and transcripts are
+  taken in path order. A copy that still holds entries of its own becomes a
+  transcript of its own, but Scout names a transcript for its session
+  alone, so its id gets `-in-<project folder>`: the database keeps only the
+  first transcript of any one id.
 - Every Scout transcript is held in memory until all are read, because a
   human action is placed in the part of its Claude session it happened in,
   and a session split by /clear arrives as several transcripts. An eval's
   sessions are expected to fit; a very large eval would need this to stream.
+- A redacted database (`goodall export scout --redact`) is the same
+  transcripts passed through a `Redactor` (goodall.export.redaction) as the
+  very last step before they are written, after goodall's own events and
+  metadata are in. Everything that is written has then been through the
+  rules, whichever part of this module made it. A transcript is turned
+  into plain dictionaries and lists for that, and read back by Inspect's
+  own validation, so a redaction that broke a transcript's shape fails the
+  export and writes nothing.
 - Added events go where they happened: an approval just before the tool
   event it decided, in the same span; anything else before the first event
   that happened later. Each takes `working_start` from its neighbor,
@@ -29,6 +52,8 @@ Design decisions a reader would otherwise reverse-engineer:
 """
 
 import asyncio
+import functools
+import tempfile
 from collections.abc import AsyncIterator, Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -42,6 +67,7 @@ from inspect_ai.tool import ToolCall
 from inspect_scout import Transcript, transcripts_db
 from inspect_scout.sources import claude_code
 
+from goodall.export.redaction import REDACTION_POLICY_VERSION, RedactionBrokeATranscript, Redactor
 from goodall.export.scout_additions import (
     WORK_BLOCK_TRANSCRIPT_PREFIX,
     AddedEvent,
@@ -50,9 +76,19 @@ from goodall.export.scout_additions import (
     ScoutAdditions,
     in_time_order,
 )
+from goodall.export.scout_import_folder import write_import_folder
 
 # The source type of goodall's own transcripts, beside Scout's "claude_code".
 GOODALL_SOURCE_TYPE = "goodall"
+
+# The metadata key that says which redaction policy a transcript went
+# through. A transcript without it is unredacted.
+REDACTION_POLICY_VERSION_KEY = "goodall_redaction_policy_version"
+
+# The folder Scout's importer reads when lines have to be left out. It is
+# made in the account's own temporary folder, never beside the export, and
+# deleted before the database is written.
+IMPORT_FOLDER_NAME = "goodall-import-transcripts"
 
 # The time given to an event when neither it nor its transcript has one.
 NO_TIME = datetime.fromtimestamp(0, UTC)
@@ -73,24 +109,33 @@ def package_versions() -> dict[str, str]:
     return {"inspect_ai": inspect_ai.__version__, "inspect_scout": inspect_scout.__version__}
 
 
-def build_database(transcripts_folder: Path, database_folder: Path, additions: ScoutAdditions) -> DatabaseSummary:
+def build_database(
+    transcripts_folder: Path, database_folder: Path, additions: ScoutAdditions, redactor: Redactor | None = None
+) -> DatabaseSummary:
     """Write a new Scout database in `database_folder` and return what went into it.
 
     `database_folder` should be new and empty: Scout keeps any transcript a
-    folder already holds, so writing twice would keep stale copies.
+    folder already holds, so writing twice would keep stale copies. With a
+    `redactor`, every transcript goes through it before it is written.
     """
-    return asyncio.run(build_database_async(transcripts_folder, database_folder, additions))
+    return asyncio.run(build_database_async(transcripts_folder, database_folder, additions, redactor))
 
 
 async def build_database_async(
-    transcripts_folder: Path, database_folder: Path, additions: ScoutAdditions
+    transcripts_folder: Path, database_folder: Path, additions: ScoutAdditions, redactor: Redactor | None = None
 ) -> DatabaseSummary:
     """The asynchronous body of `build_database`; Scout's importer and database are asynchronous."""
     summary = DatabaseSummary()
-    scout_transcripts = []
+    imported = []
     if transcripts_folder.is_dir():
-        async for transcript in claude_code(path=str(transcripts_folder)):
-            scout_transcripts.append(transcript)
+        with tempfile.TemporaryDirectory(prefix="goodall-scout-import-") as staging_parent:
+            staging_folder = Path(staging_parent).resolve() / IMPORT_FOLDER_NAME
+            import_folder = write_import_folder(transcripts_folder, additions.kept_elsewhere, staging_folder)
+            async for transcript in claude_code(path=str(import_folder)):
+                imported.append(transcript)
+        scout_transcripts = as_made_from_raw_copies(imported, import_folder, transcripts_folder)
+    else:
+        scout_transcripts = []
 
     placed_events = place_session_events(scout_transcripts, additions.claude_sessions.values())
     finished: list[Transcript] = []
@@ -109,10 +154,134 @@ async def build_database_async(
         finished.append(goodall_transcript(outside, unplaced_outside, summary))
         summary.outside_work_blocks_transcripts += 1
 
+    if redactor is not None:
+        redacted = []
+        for transcript in finished:
+            redacted.append(redacted_transcript(transcript, redactor))
+        finished = redacted
+
     database_folder.mkdir(parents=True, exist_ok=True)
     async with transcripts_db(str(database_folder)) as database:
         await database.insert(as_async(finished))
     return summary
+
+
+def redacted_transcript(transcript: Transcript, redactor: Redactor) -> Transcript:
+    """A copy of `transcript` with every text in it redacted, stamped with the redaction policy's version.
+
+    The transcript is the unit that is written, so redacting it whole
+    covers its messages, its events and its metadata alike, whether Scout's
+    importer or goodall put them there. The format's fixed words are kept
+    (see `fixed_words_of_the_format`). Raises RedactionBrokeATranscript,
+    with no text of the transcript in it, if Inspect refuses the result.
+    """
+    as_plain_values = redactor.redact_value(transcript.model_dump(), fixed_words=fixed_words_of_the_format())
+    as_plain_values["metadata"][REDACTION_POLICY_VERSION_KEY] = REDACTION_POLICY_VERSION
+    try:
+        return Transcript.model_validate(as_plain_values)
+    except ValueError:
+        # Inspect's validation error is a ValueError. Its own message
+        # quotes the values it refused, so it is not passed on.
+        raise RedactionBrokeATranscript() from None
+
+
+@functools.cache
+def fixed_words_of_the_format() -> dict[str, set[str]]:
+    """For each field of Inspect's transcript format that may hold a fixed word, the words it allows.
+
+    A message's role, an event's kind and a content part's type are each
+    one of a few words, and Inspect refuses a transcript with any other
+    word there, so redaction must not change them (goodall.export.redaction
+    explains why it could). The words are read from Inspect's own schema
+    of a transcript, where each is a `const` or an `enum`, so a word a new
+    version of Inspect adds is kept without a change here. The same key
+    may be free text in another part of the format; the redactor keeps a
+    value only when it is exactly one of these words.
+    """
+    words_by_key: dict[str, set[str]] = {}
+    schema_parts: list[Any] = [Transcript.model_json_schema()]
+    while schema_parts:
+        part = schema_parts.pop()
+        if isinstance(part, list):
+            schema_parts.extend(part)
+            continue
+        if not isinstance(part, dict):
+            continue
+        properties = part.get("properties")
+        if isinstance(properties, dict):
+            for key, property_schema in properties.items():
+                words = fixed_words_in(property_schema)
+                if words:
+                    words_by_key.setdefault(key, set()).update(words)
+        schema_parts.extend(part.values())
+    return words_by_key
+
+
+def fixed_words_in(property_schema: Any) -> set[str]:
+    """The fixed words one property's schema allows: its `const` and `enum` texts, and those of its alternatives."""
+    words: set[str] = set()
+    if not isinstance(property_schema, dict):
+        return words
+    constant = property_schema.get("const")
+    if isinstance(constant, str):
+        words.add(constant)
+    for allowed in property_schema.get("enum", []):
+        if isinstance(allowed, str):
+            words.add(allowed)
+    for combinator in ("anyOf", "oneOf", "allOf"):
+        for alternative in property_schema.get(combinator, []):
+            words.update(fixed_words_in(alternative))
+    if property_schema.get("type") == "array":
+        words.update(fixed_words_in(property_schema.get("items")))
+    return words
+
+
+def as_made_from_raw_copies(
+    imported: list[Transcript], import_folder: Path, transcripts_folder: Path
+) -> list[Transcript]:
+    """Point each imported transcript at the raw copy it came from, in path order, each with an id of its own.
+
+    Scout's `source_uri` is `file://<file it read>#<transcript id>`. When
+    the importer read a folder made from the raw copies, the file is
+    renamed to the raw copy's path. A transcript whose id an earlier one by
+    path already has is from a copy of the same session under another
+    project folder, holding only entries the earlier one lacks; it gets
+    `-in-<project folder>` on its id.
+    """
+    by_file: list[tuple[tuple[str, ...], Transcript]] = []
+    for transcript in imported:
+        raw_file = raw_file_of(transcript, import_folder, transcripts_folder)
+        update: dict[str, Any] = {}
+        if raw_file is not None and transcript.source_uri is not None:
+            fragment = transcript.source_uri.partition("#")[2]
+            update["source_uri"] = f"file://{raw_file}" + (f"#{fragment}" if fragment else "")
+        sort_key: tuple[str, ...] = ()
+        if raw_file is not None:
+            sort_key = raw_file.parts
+        by_file.append((sort_key, transcript.model_copy(update=update)))
+    by_file.sort(key=lambda key_and_transcript: key_and_transcript[0])
+
+    named: list[Transcript] = []
+    taken_ids: set[str] = set()
+    for sort_key, transcript in by_file:
+        if transcript.transcript_id in taken_ids and len(sort_key) >= 2:
+            copy_id = f"{transcript.transcript_id}-in-{sort_key[-2]}"
+            transcript = transcript.model_copy(update={"transcript_id": copy_id})
+        taken_ids.add(transcript.transcript_id)
+        named.append(transcript)
+    return named
+
+
+def raw_file_of(transcript: Transcript, import_folder: Path, transcripts_folder: Path) -> Path | None:
+    """The raw copy in `transcripts_folder` a transcript was made from, or None when its `source_uri` does not say."""
+    source_uri = transcript.source_uri
+    if not isinstance(source_uri, str) or not source_uri.startswith("file://"):
+        return None
+    read_file = Path(source_uri.removeprefix("file://").partition("#")[0])
+    try:
+        return transcripts_folder / read_file.relative_to(import_folder)
+    except ValueError:
+        return None
 
 
 async def as_async(transcripts: Iterable[Transcript]) -> AsyncIterator[Transcript]:

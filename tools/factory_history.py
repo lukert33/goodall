@@ -7,13 +7,16 @@ JSON comments in Beads is slow. This module turns the entries into one
 HTML page and serves it.
 
 Who calls it. `python3 tools/factory.py view` serves the page until it is
-stopped. The functions that make the page are pure: they take the log's
-entries and a lookup of issue details and return text, so a test needs no
-server for the page's content. The same server serves the page where the
-owner marks the router's decisions, at /marks (`tools/factory_marking.py`).
-The history page also says whether the factory is on, with one button to
-start or stop it (goodall-gt7), and shows the factory's settings now and
-those each run started with (goodall-xko, `tools/factory_settings_view.py`).
+stopped. Above the runs, the page counts the ready issues and says why so
+few are in a queue; that section is made by `tools/factory_backlog.py`.
+The functions that make the page are pure: they take the log's entries, a
+lookup of issue details and the ready issues, and return text, so a test
+needs no server for the page's content. The same server serves the page
+where the owner marks the router's decisions, at /marks
+(`tools/factory_marking.py`). The history page also says whether the
+factory is on, with one button to start or stop it (goodall-gt7), and shows
+the factory's settings now and those each run started with (goodall-xko,
+`tools/factory_settings_view.py`).
 
 Design decisions a reader would otherwise have to reverse-engineer:
 
@@ -37,8 +40,21 @@ Design decisions a reader would otherwise have to reverse-engineer:
   posts). A form posted to it must carry its own Origin: every current
   browser sends one with a post, so a post without one is refused rather
   than trusted. It holds and needs no credentials.
-- Issue titles and pull request links come from Beads at the moment the page
-  is made, never from the log, so a retitled issue shows its title now.
+- Issue titles and pull request links come from Beads, never from the log,
+  so a retitled issue shows its title as of the last read.
+- A request never waits for Beads (goodall-g6t.2). The server starts reading
+  as it starts, keeps its last good read in memory (`factory_refresher`),
+  and answers from it, saying how old it is. Before the first read ends, the
+  page is its frame with the switch, and reloads itself. The switch is read
+  live on every request, because it costs nothing and a start or stop changes it.
+- The page is pushed to, not reloaded (goodall-g6t.3). One `ChangeWatcher`
+  (`factory_changes`) asks for a read when Beads or the factory's files change,
+  and every 30 seconds, however many tabs are open. Each tab opens one server-sent
+  event stream at /events, which sends the whole `live` box of the page after each
+  read, and the page script swaps it in unless the owner is part way through a
+  form. A request no longer starts a read. The stream obeys the same Host and Origin
+  checks as the page and is a request to this Mac's own loopback address, which ADR 0011
+  allows. A browser that reconnects is sent the current page at once.
 - "Waited to start" is an upper bound. The log does not record when a seat
   became free with work, so the page counts the time from the run's start,
   or from a session's end, to the seat's next session start. A seat with
@@ -48,17 +64,24 @@ Design decisions a reader would otherwise have to reverse-engineer:
 
 from __future__ import annotations
 
+import calendar
 import html
+import json
+import sys
 import threading
 import time
 import urllib.parse
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+import factory_activity
+import factory_backlog
+import factory_changes
 import factory_marking
 import factory_owner
+import factory_refresher
 import factory_runner
 import factory_settings_view
 import factory_snapshot
@@ -70,6 +93,16 @@ LARGEST_FORM_IN_BYTES = 1_000_000
 # A page takes the query string's values; a form takes the posted fields. Each returns the page to show.
 Page = Callable[[dict[str, str]], str]
 Form = Callable[[dict[str, str]], str]
+# A stream gives the text of a server-sent event stream, a piece at a time, and waits between pieces.
+Stream = Callable[[], Iterator[str]]
+
+# What the page says before the first read of Beads ends. Tests look for it to know the page is filled in.
+READING_BEADS = "Reading Beads. The runs, the queues and what waits on you appear here when the read ends."
+
+# The most the stream stays silent: a comment line this often keeps the connection from being closed as idle.
+SECONDS_BETWEEN_KEEP_ALIVE_LINES = 15
+# How often the stream looks at the working sessions' output files, which is what bounds how soon a step shows.
+SECONDS_BETWEEN_ACTIVITY_READS = 1.0
 
 # The program that `start` puts in tmux. The page starts the loop exactly as the command does.
 FACTORY_COMMAND = Path(__file__).resolve().parent / "factory.py"
@@ -124,11 +157,26 @@ class Run:
 def seconds_between(earlier: str, later: str) -> int:
     """Seconds from one UTC time like 2026-12-07T09:00:00Z to another, never below zero."""
     try:
-        start = time.mktime(time.strptime(earlier, "%Y-%m-%dT%H:%M:%SZ"))
-        end = time.mktime(time.strptime(later, "%Y-%m-%dT%H:%M:%SZ"))
+        # timegm reads the struct as UTC. mktime would read it as local time, which is an hour off
+        # across a daylight saving change.
+        start = calendar.timegm(time.strptime(earlier, "%Y-%m-%dT%H:%M:%SZ"))
+        end = calendar.timegm(time.strptime(later, "%Y-%m-%dT%H:%M:%SZ"))
     except ValueError:
         return 0
     return max(0, int(end - start))
+
+
+def local_time_of(utc_time: str) -> str:
+    """A UTC stamp like 2026-12-07T09:00:00Z in the owner's local time: the time alone when it is today,
+    the date and time otherwise. A stamp that cannot be read is returned as it is."""
+    try:
+        seconds = calendar.timegm(time.strptime(utc_time, "%Y-%m-%dT%H:%M:%SZ"))
+    except ValueError:
+        return utc_time
+    shown = time.localtime(seconds)
+    if time.strftime("%Y-%m-%d", shown) == time.strftime("%Y-%m-%d"):
+        return time.strftime("%H:%M:%S", shown)
+    return time.strftime("%Y-%m-%d %H:%M:%S", shown)
 
 
 def duration_in_words(seconds: int) -> str:
@@ -295,8 +343,8 @@ def sentence_for(entry: dict[str, object]) -> str:
 
 def run_in_html(run: Run, details: dict[str, IssueDetails]) -> str:
     totals = run.totals
-    title = f"Run started {run.started_at}" if run.started_at else "Passes made by hand (no run)"
-    stopped = f"stopped {run.stopped_at}" if run.stopped_at else "no stop recorded"
+    title = f"Run started {local_time_of(run.started_at)}" if run.started_at else "Passes made by hand (no run)"
+    stopped = f"stopped {local_time_of(run.stopped_at)}" if run.stopped_at else "no stop recorded"
     average = ""
     if totals.session_seconds:
         average = f", each session took {', '.join(duration_in_words(s) for s in totals.session_seconds)}"
@@ -311,7 +359,7 @@ def run_in_html(run: Run, details: dict[str, IssueDetails]) -> str:
         issue_id = str(entry.get("issue_id") or "")
         rows.append(
             "<tr><td>{at}</td><td>{seat}</td><td>{what}</td><td>{issue}</td></tr>".format(
-                at=html.escape(at),
+                at=html.escape(local_time_of(at)),
                 seat=html.escape(str(entry.get("seat") or "")),
                 what=html.escape(sentence_for(entry)),
                 issue=link_to_issue(issue_id, details),
@@ -397,17 +445,30 @@ def start_or_stop(fields: dict[str, str]) -> tuple[str, bool]:
     )
 
 
+# A fixed port, so the history page has an address known in advance and a
+# click on a factory notification can open it (goodall-vb3r). No other tool
+# on the owner's Mac is known to use it; `view --port` picks another.
+DEFAULT_PORT = 8744
+# The id of the "Waiting on you" heading, so a link can open the page there.
+WAITING_ON_YOU_ANCHOR = "waiting-on-you"
+
+
 def waiting_in_html(waiting: list[factory_owner.WaitingItem]) -> str:
     """What waits on the owner, at the top of the page (goodall-5t1), then what waits on a seat (goodall-3cf)."""
     for_the_owner = [item for item in waiting if item.waiting_on == "owner"]
     for_seats = [item for item in waiting if item.waiting_on != "owner"]
     if not for_the_owner:
-        page = "<h2>Waiting on you</h2><p>Nothing waits on you.</p>"
+        page = f'<h2 id="{WAITING_ON_YOU_ANCHOR}">Waiting on you</h2>' + "<p>Nothing waits on you.</p>"
     else:
         rows = ""
         for item in for_the_owner:
             rows += f"<tr><td>{html.escape(item.what)}</td><td><code>{html.escape(item.next_step)}</code></td></tr>"
-        page = "<h2>Waiting on you</h2><table><tr><th>What</th><th>Next step</th></tr>" + rows + "</table>"
+        page = (
+            f'<h2 id="{WAITING_ON_YOU_ANCHOR}">Waiting on you</h2>'
+            + "<table><tr><th>What</th><th>Next step</th></tr>"
+            + rows
+            + "</table>"
+        )
     if for_seats:
         page += "<h2>Waiting on a seat</h2><ul>"
         for item in for_seats:
@@ -416,32 +477,92 @@ def waiting_in_html(waiting: list[factory_owner.WaitingItem]) -> str:
     return page
 
 
-def page_in_html(
-    entries: list[dict[str, object]],
-    details: dict[str, IssueDetails],
-    switch: str = "",
-    waiting: list[factory_owner.WaitingItem] | None = None,
-) -> str:
-    """The whole page. `switch` is the start/stop box; `waiting` is None when it could not be
-    gathered, and then its section is left out."""
-    runs = group_into_runs(entries)
-    body = "".join(run_in_html(run, details) for run in runs) or "<p>The factory has not logged any run yet.</p>"
-    if waiting is not None:
-        body = waiting_in_html(waiting) + body
+def head_in_html(reload_itself: bool) -> str:
+    """The page's head and the start of its body. A page drawn before the first read ends reloads itself
+    with a plain request, never by posting a form again.
+    """
+    reload = '<meta http-equiv="refresh" content="2;url=/">' if reload_itself else ""
     return (
         '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Factory history</title>'
-        "<style>body{font-family:system-ui,sans-serif;margin:2rem auto;max-width:60rem;padding:0 1rem}"
+        + reload
+        + "<style>body{font-family:system-ui,sans-serif;margin:2rem auto;max-width:80rem;padding:0 1rem}"
         "table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #ccc;padding:.3rem;"
         "text-align:left;vertical-align:top}td:first-child{white-space:nowrap}.totals{font-weight:600}"
+        ".side-by-side{display:flex;flex-wrap:wrap;gap:2rem}.wide{flex:3 1 36rem}.narrow{flex:1 1 18rem}"
+        ".counts td,.counts th{text-align:right}.counts th:first-child{text-align:left}"
+        ".counts td.total{font-weight:600}.counts details ul{text-align:left;font-weight:400;padding-left:1rem}"
+        ".narrow ul{list-style:none;padding-left:1rem}"
         ".settings td:nth-child(2){white-space:nowrap}"
         ".switch{border:1px solid #ccc;padding:0 1rem;margin-bottom:1rem}"
         ".notice{padding:.5rem;border:2px solid;white-space:pre-wrap;font-family:inherit}"
-        ".notice.done{border-color:#2a7a2a}.notice.refused{border-color:#b00020}</style></head><body>"
-        "<h1>Factory history</h1>"
-        + switch
+        ".age.stale{color:#b00020;font-weight:600}.connection.down{color:#b00020;font-weight:600}"
+        ".quiet{color:#b00020;font-weight:600}#activity ol{margin:.3em 0 .8em;font-size:.9em}"
+        ".notice.done{border-color:#2a7a2a}.notice.refused{border-color:#b00020}</style>" + "</head><body>"
+    )
+
+
+def fragment_in_html(
+    entries: list[dict[str, object]],
+    details: dict[str, IssueDetails],
+    ready_issues: list[dict[str, object]] | None = None,
+    triage_labels: list[factory_backlog.TriageLabel] | None = None,
+    switch: str = "",
+    waiting: list[factory_owner.WaitingItem] | None = None,
+) -> str:
+    """What the stream replaces: the switch, what waits on the owner, the settings, the ready issues and
+    the queues (goodall-l28), then each run. Nothing in it depends on the time it is made, so two
+    fragments made from one read are equal and the stream sends the page only when it changed.
+
+    `switch` is the start/stop box. `ready_issues` and `waiting` are None when they could not be
+    gathered, and then their sections are left out.
+    """
+    runs = group_into_runs(entries)
+    body = "".join(run_in_html(run, details) for run in runs) or "<p>The factory has not logged any run yet.</p>"
+    waiting_section = ""
+    if waiting is not None:
+        waiting_section = waiting_in_html(waiting)
+    backlog = ""
+    if ready_issues is not None:
+        backlog = factory_backlog.section_in_html(ready_issues, entries, triage_labels or [])
+    return (
+        switch
+        + waiting_section
         + settings_in_html()
-        + '<p>Runs, newest first. <a href="/marks">Mark the router\'s decisions</a>.</p>'
+        + backlog
+        + '<h2>Runs, newest first</h2><p><a href="/marks">Mark the router\'s decisions</a>.</p>'
         + body
+    )
+
+
+def page_in_html(
+    entries: list[dict[str, object]],
+    details: dict[str, IssueDetails],
+    ready_issues: list[dict[str, object]] | None = None,
+    triage_labels: list[factory_backlog.TriageLabel] | None = None,
+    switch: str = "",
+    waiting: list[factory_owner.WaitingItem] | None = None,
+    age: str = "",
+    script: str = "",
+    activity: str = "",
+) -> str:
+    """The whole page: the fragment inside the `live` box that the stream replaces, under the page's title.
+
+    `age` says how old the read is, and sits outside the box so that the stream's replacement of the box
+    never needs to rewrite it. `script` is what opens the stream; a page made for a test or a caller that
+    wants the page as it is this moment has none.
+    """
+    fragment = fragment_in_html(entries, details, ready_issues, triage_labels, switch, waiting)
+    return (
+        head_in_html(reload_itself=False)
+        + "<h1>Factory history</h1>"
+        + age
+        + '<div id="activity">'
+        + activity
+        + "</div>"
+        + '<div id="live">'
+        + fragment
+        + "</div>"
+        + script
         + "</body></html>"
     )
 
@@ -476,7 +597,10 @@ def values_of(encoded: str) -> dict[str, str]:
 
 
 def make_handler(
-    own_addresses: Callable[[], set[str]], pages: dict[str, Page], forms: dict[str, Form]
+    own_addresses: Callable[[], set[str]],
+    pages: dict[str, Page],
+    forms: dict[str, Form],
+    streams: dict[str, Stream] | None = None,
 ) -> type[BaseHTTPRequestHandler]:
     """The request handler. `own_addresses` is the set of Host values this server answers to."""
 
@@ -500,6 +624,25 @@ def make_handler(
             self.end_headers()
             self.wfile.write(body)
 
+        def send_stream(self, stream: Stream) -> None:
+            """Answer with server-sent events until the browser goes away. The Host and Origin checks have
+            already passed. The thread is this request's own, so waiting here holds up nothing else.
+            """
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+            self.send_header("Cache-Control", "no-cache")
+            self.send_header("X-Frame-Options", "DENY")
+            self.send_header("Content-Security-Policy", "frame-ancestors 'none'")
+            self.send_header("Connection", "close")
+            self.end_headers()
+            self.close_connection = True
+            try:
+                for piece in stream():
+                    self.wfile.write(piece.encode())
+                    self.wfile.flush()
+            except OSError:
+                return  # the tab was closed, or the laptop slept: the browser reconnects by itself
+
         def from_another_page(self, origin_required: bool) -> bool:
             """Refuse a request for another host or from another page, and say whether it was refused."""
             if self.headers.get("Host", "") not in own_addresses():
@@ -517,9 +660,15 @@ def make_handler(
             if self.from_another_page(origin_required=False):
                 return
             path, _separator, query = self.path.partition("?")
+            stream = (streams or {}).get(path)
+            if stream is not None:
+                self.send_stream(stream)
+                return
             page = pages.get(path)
             if page is None:
-                self.refuse(404, "There is the history page, at /, and the marks page, at /marks.")
+                self.refuse(
+                    404, "There is the history page, at /, its event stream, at /events, and the marks page, at /marks."
+                )
                 return
             self.show(page(values_of(query)))
 
@@ -546,7 +695,9 @@ def make_handler(
     return Handler
 
 
-def make_server(port: int, pages: dict[str, Page], forms: dict[str, Form]) -> ThreadingHTTPServer:
+def make_server(
+    port: int, pages: dict[str, Page], forms: dict[str, Form], streams: dict[str, Stream] | None = None
+) -> ThreadingHTTPServer:
     """A server on 127.0.0.1 only. Port 0 picks a free one."""
     holder: list[ThreadingHTTPServer] = []
 
@@ -554,53 +705,366 @@ def make_server(port: int, pages: dict[str, Page], forms: dict[str, Form]) -> Th
         actual_port = holder[0].server_address[1]
         return {f"127.0.0.1:{actual_port}", f"localhost:{actual_port}"}
 
-    server = ThreadingHTTPServer(("127.0.0.1", port), make_handler(own_addresses, pages, forms))
+    server = ThreadingHTTPServer(("127.0.0.1", port), make_handler(own_addresses, pages, forms, streams))
     holder.append(server)
     return server
 
 
-def make_factory_server(port: int) -> ThreadingHTTPServer:
-    """The server `view` runs: the history page, and the page where the owner marks routing decisions."""
+@dataclass
+class PageData:
+    """What one read of Beads gives the history page. `waiting` is None when it could not be gathered."""
 
-    def history_page(query: dict[str, str]) -> str:
-        return make_current_page()
+    entries: list[dict[str, object]]
+    details: dict[str, IssueDetails]
+    ready: list[dict[str, object]]
+    triage_labels: list[factory_backlog.TriageLabel]
+    waiting: list[factory_owner.WaitingItem] | None
+    # The seats as `factory_runner.status` gives them, and where their sessions' output files are: what the
+    # working seats' activity is read from, once a second, with no `bd` call (goodall-g6t.5).
+    seats: list[dict[str, object]] = field(default_factory=list)
+    sessions_folder: Path | None = None
 
-    def switch_and_show(fields: dict[str, str]) -> str:
-        return make_current_page(start_or_stop(fields))
 
-    pages: dict[str, Page] = {"/": history_page, "/marks": factory_marking.current_page}
-    forms: dict[str, Form] = {"/": switch_and_show, "/marks": factory_marking.save_and_show}
-    return make_server(port, pages, forms)
+def activity_in_html(data: PageData | None, now: float) -> str:
+    """The working seats, each with its last step and how long ago, opening to its last steps.
+
+    It is not part of the fragment the stream replaces on each read of Beads: it is made again every second
+    from the sessions' output files, and sent as its own event only when its text changed, which is about
+    once a minute for a still session because `factory_activity.ago` has minutes for its smallest unit.
+    """
+    if data is None or data.sessions_folder is None:
+        return ""
+    working: list[dict[str, object]] = []
+    sessions: dict[str, str] = {}
+    for one_seat in data.seats:
+        if one_seat.get("state") == factory_runner.WORKING:
+            working.append(one_seat)
+            sessions[str(one_seat["seat"])] = str(one_seat.get("session") or "")
+    if not working:
+        return ""
+    activities = factory_activity.read_activities(data.sessions_folder, sessions)
+    page = "<h2>Working seats</h2>"
+    for one_seat in working:
+        key = str(one_seat["seat"])
+        activity = activities.get(key, factory_activity.Activity())
+        try:
+            started = float(calendar.timegm(time.strptime(str(one_seat["started_at"]), "%Y-%m-%dT%H:%M:%SZ")))
+        except ValueError:
+            started = None
+        quiet = factory_activity.is_quiet(activity, started, now)
+        taken = factory_runner.issues_in_words(one_seat["issues"])  # type: ignore[arg-type]
+        last = factory_activity.last_step_in_words(activity, now)
+        flag = ' <span class="quiet">QUIET</span>' if quiet else ""
+        steps = "".join(f"<li>{html.escape(step.summary)}</li>" for step in reversed(activity.steps))
+        page += (
+            f"<details><summary><strong>{html.escape(key)}</strong>{flag} on {html.escape(taken)}: "
+            f"{html.escape(last)}</summary><ol>{steps or '<li>No output yet.</li>'}</ol></details>"
+        )
+    return page
+
+
+def read_page_data() -> PageData:
+    """Read what the page shows. Beads is read once, in one snapshot (goodall-g6t.1).
+
+    Raises a problem when Beads cannot be read. What waits on the owner also asks GitHub; when that
+    cannot be gathered the history is still worth showing, without it.
+    """
+    snapshot = factory_snapshot.take()
+    waiting: list[factory_owner.WaitingItem] | None
+    try:
+        waiting = factory_owner.gather_and_save(snapshot).items
+    except (seat.SeatProblem, factory_runner.RunnerProblem):
+        waiting = None
+    # Outside a repository the page still works, without what the sessions did last.
+    sessions_folder: Path | None = None
+    seats: list[dict[str, object]] = []
+    try:
+        sessions_folder = factory_runner.factory_folder() / "sessions"
+        seats = factory_runner.status(snapshot)["seats"]  # type: ignore[assignment]
+    except factory_runner.RunnerProblem:
+        pass
+    return PageData(
+        entries=snapshot.log_entries,
+        details=issue_details_for(snapshot.log_entries, snapshot.issues),
+        ready=snapshot.ready,
+        triage_labels=factory_backlog.current_triage_labels(),
+        waiting=waiting,
+        seats=seats,
+        sessions_folder=sessions_folder,
+    )
+
+
+def page_from_data(data: PageData, switch: str, age: str = "", script: str = "") -> str:
+    return page_in_html(
+        data.entries,
+        data.details,
+        data.ready,
+        data.triage_labels,
+        switch,
+        data.waiting,
+        age,
+        script,
+        activity_in_html(data, time.time()),
+    )
+
+
+def fragment_from_data(data: PageData, switch: str) -> str:
+    return fragment_in_html(data.entries, data.details, data.ready, data.triage_labels, switch, data.waiting)
 
 
 def make_current_page(notice: tuple[str, bool] | None = None) -> str:
-    """The history page as the log and the factory are now. `notice` is what a start or stop just did.
+    """The history page as the log and the factory are now, read while the caller waits.
 
-    Beads is read once, in one snapshot, for the log, the issues it names and what waits (goodall-g6t.1).
+    `notice` is what a start or stop just did. The server answers from its last read instead
+    (`page_from_latest`); this is for a caller that wants the page as it is this moment.
     """
     switch = current_switch(notice)
     try:
-        snapshot = factory_snapshot.take()
+        data = read_page_data()
     except seat.SeatProblem as problem:
         # The switch still shows, so the owner can see what a start or stop did while Beads is failing.
         return page_in_html(
             [],
             {},
-            switch + f'<p class="notice refused">The log could not be read. {html.escape(str(problem))}</p>',
-            None,
+            switch=switch + f'<p class="notice refused">The log could not be read. {html.escape(str(problem))}</p>',
+            waiting=None,
         )
-    waiting: list[factory_owner.WaitingItem] | None
-    try:
-        waiting = factory_owner.gather_and_save(snapshot).items
-    except (seat.SeatProblem, factory_runner.RunnerProblem):
-        # The history is still worth showing when what waits cannot be gathered.
-        waiting = None
-    return page_in_html(snapshot.log_entries, issue_details_for(snapshot.log_entries, snapshot.issues), switch, waiting)
+    return page_from_data(data, switch)
+
+
+def seconds_in_words(seconds: float) -> str:
+    whole_seconds = max(0, int(seconds))
+    if whole_seconds < 120:
+        return f"{whole_seconds} seconds"
+    return duration_in_words(whole_seconds)
+
+
+def failure_notice(latest: factory_refresher.Latest[PageData]) -> str:
+    if not latest.failure:
+        return ""
+    return (
+        '<p class="notice refused">The last read of Beads failed. '
+        f"{html.escape(latest.failure)} It is tried again within a few seconds.</p>"
+    )
+
+
+# Data older than this is shown as stale: a quiet factory and a stuck view must look different.
+STALE_AFTER_SECONDS = 15
+
+
+# What opens the stream and applies what it sends. Three things it must not do: reset the scroll position,
+# close a section the owner opened, or replace a form the owner has begun to fill in (the update waits until
+# the form is sent or the field is put back). It also keeps the age line's clock ticking between reads.
+LIVE_SCRIPT = """<script>
+(function () {
+  var STALE_AFTER_SECONDS = __STALE_AFTER_SECONDS__;
+  var live = document.getElementById("live");
+  var age = document.getElementById("age");
+  if (!live || !window.EventSource) { return; }
+  var shown = live.innerHTML;
+  var waiting = null;
+  var readAt = age ? Number(age.dataset.readAt) : 0;
+  function edited(field) {
+    if (field.tagName === "SELECT") {
+      for (var option of field.options) { if (option.selected !== option.defaultSelected) { return true; } }
+      return false;
+    }
+    if (field.type === "checkbox" || field.type === "radio") { return field.checked !== field.defaultChecked; }
+    if (field.type === "submit" || field.type === "button" || field.type === "hidden") { return false; }
+    return field.value !== field.defaultValue;
+  }
+  function beingFilledIn() {
+    var fields = live.querySelectorAll("input, textarea, select");
+    for (var field of fields) { if (edited(field)) { return true; } }
+    return false;
+  }
+  function apply(html) {
+    if (html === shown) { waiting = null; return; }
+    if (beingFilledIn()) { waiting = html; return; }
+    var open = [];
+    live.querySelectorAll("details").forEach(function (one, index) { if (one.open) { open.push(index); } });
+    var scrolled = [window.scrollX, window.scrollY];
+    live.innerHTML = html;
+    live.querySelectorAll("details").forEach(function (one, index) { one.open = open.indexOf(index) >= 0; });
+    window.scrollTo(scrolled[0], scrolled[1]);
+    shown = html;
+    waiting = null;
+  }
+  function words(seconds) {
+    seconds = Math.max(0, Math.floor(seconds));
+    return seconds < 120 ? seconds + " seconds" : Math.floor(seconds / 60) + " minutes";
+  }
+  function pad(number) { return (number < 10 ? "0" : "") + number; }
+  function local(seconds) {
+    var date = new Date(seconds * 1000);
+    var text = pad(date.getHours()) + ":" + pad(date.getMinutes()) + ":" + pad(date.getSeconds());
+    return date.toDateString() === new Date().toDateString() ? text : date.toLocaleDateString() + " " + text;
+  }
+  function tick() {
+    if (age && readAt) {
+      var seconds = Date.now() / 1000 - readAt;
+      age.className = seconds > STALE_AFTER_SECONDS ? "age stale" : "age";
+      age.innerHTML = "Read from Beads at " + local(readAt) + ", " + words(seconds)
+        + ' ago. <a href="/">Look again</a>.';
+    }
+  }
+  var connection = document.getElementById("connection");
+  function connected(isUp) {
+    if (!connection) { return; }
+    connection.className = isUp ? "connection" : "connection down";
+    connection.textContent = isUp
+      ? "Connected: this page updates as the factory changes."
+      : "Reconnecting to the factory\u2026 what is shown may be out of date.";
+  }
+  var source = new EventSource("/events");
+  source.onopen = function () { connected(true); };
+  source.onerror = function () { connected(false); };
+  source.addEventListener("page", function (message) {
+    var page = JSON.parse(message.data);
+    readAt = page.read_at;
+    tick();
+    apply(page.html);
+  });
+  var activity = document.getElementById("activity");
+  source.addEventListener("activity", function (message) {
+    if (!activity) { return; }
+    var open = [];
+    activity.querySelectorAll("details").forEach(function (one, index) { if (one.open) { open.push(index); } });
+    activity.innerHTML = JSON.parse(message.data).html;
+    activity.querySelectorAll("details").forEach(function (one, index) { one.open = open.indexOf(index) >= 0; });
+  });
+  live.addEventListener("input", function () { if (waiting !== null && !beingFilledIn()) { apply(waiting); } });
+  live.addEventListener("submit", function () { source.close(); });
+  setInterval(tick, 1000);
+})();
+</script>""".replace("__STALE_AFTER_SECONDS__", str(STALE_AFTER_SECONDS))
+
+
+def age_in_html(read_at: float, now: float) -> str:
+    """The line that says when the data was read, in the viewer's local time, and how long ago.
+
+    The server writes it in its own local time, which is the owner's (the server runs on their Mac). The
+    page's script rewrites it every second from `data-read-at`, using the browser's clock and zone.
+    """
+    stale = " stale" if now - read_at > STALE_AFTER_SECONDS else ""
+    when = time.strftime("%H:%M:%S", time.localtime(read_at))
+    return (
+        f'<p class="age{stale}" id="age" data-read-at="{read_at}">'
+        f'Read from Beads at {when}, {seconds_in_words(now - read_at)} ago. <a href="/">Look again</a>.</p>'
+        '<p class="connection" id="connection">Reconnecting to the factory&hellip;</p>'
+    )
+
+
+def page_from_latest(latest: factory_refresher.Latest[PageData], switch: str, now: float) -> str:
+    """The page from the server's last read of Beads, saying how old it is (goodall-g6t.2).
+
+    Before the first read ends, the page is its frame: the switch, which costs nothing to learn, and a
+    line saying Beads is being read, and it reloads itself. After it, the page opens the event stream and
+    is changed by it (goodall-g6t.3). When the last read failed, the last good page stays, under a line
+    that says so.
+    """
+    if latest.value is None or latest.read_at is None:
+        status = f'<p class="reading">{READING_BEADS}</p><p><a href="/marks">Mark the router\'s decisions</a>.</p>'
+        if latest.failure:
+            status = (
+                '<p class="notice refused">The last read of Beads failed. '
+                f"{html.escape(latest.failure)} It is tried again on the next reload.</p>" + status
+            )
+        return head_in_html(reload_itself=True) + "<h1>Factory history</h1>" + switch + status + "</body></html>"
+    return page_from_data(latest.value, switch + failure_notice(latest), age_in_html(latest.read_at, now), LIVE_SCRIPT)
+
+
+def page_from_the_last_read(refresher: factory_refresher.Refresher[PageData], notice: tuple[str, bool] | None) -> str:
+    """Answer from the last read. The change watcher decides when the next read is due, not the request."""
+    return page_from_latest(refresher.latest(), current_switch(notice), time.time())
+
+
+def events_from(refresher: factory_refresher.Refresher[PageData]) -> Iterator[str]:
+    """The server-sent events for one open page: the current page at once, then each read's page.
+
+    Why the current page at once: a browser that reconnects after the laptop slept, or after `view` was
+    stopped and started, cannot know what it missed, so it is sent the whole page rather than a
+    replay (list, then watch). Its `Last-Event-ID` is therefore not read. The id of an event is the
+    number of reads finished, for the browser's own bookkeeping.
+
+    A comment line every `SECONDS_BETWEEN_KEEP_ALIVE_LINES` keeps the connection from being closed as
+    idle, and makes a closed tab show up as a failed write.
+    """
+    yield "retry: 2000\n\n"
+    seen = -1
+    activity_shown: str | None = None
+    quiet_waits = 0.0
+    while True:
+        latest = refresher.latest()
+        # What the working sessions did last is read from their files every second, not from Beads, and sent
+        # only when its text changed (goodall-g6t.5).
+        activity = activity_in_html(latest.value, time.time())
+        if activity != activity_shown:
+            activity_shown = activity
+            yield f"event: activity\ndata: {json.dumps({'html': activity})}\n\n"
+            quiet_waits = 0.0
+        if latest.reads_finished != seen and latest.value is not None and latest.read_at is not None:
+            seen = latest.reads_finished
+            payload = json.dumps(
+                {
+                    "html": fragment_from_data(latest.value, current_switch(None) + failure_notice(latest)),
+                    "read_at": latest.read_at,
+                }
+            )
+            yield f"id: {seen}\nevent: page\ndata: {payload}\n\n"
+            continue
+        if not refresher.wait_for_a_read_after(max(seen, latest.reads_finished), SECONDS_BETWEEN_ACTIVITY_READS):
+            quiet_waits += SECONDS_BETWEEN_ACTIVITY_READS
+            if quiet_waits >= SECONDS_BETWEEN_KEEP_ALIVE_LINES:
+                quiet_waits = 0.0
+                yield ": keep-alive\n\n"
+
+
+def make_factory_server(port: int) -> ThreadingHTTPServer:
+    """The server `view` runs: the history page, and the page where the owner marks routing decisions.
+
+    It starts reading Beads as it starts, not on the first request, so the page is filled in by the
+    time the owner opens it (goodall-g6t.2). One `ChangeWatcher` decides when to read again, for every
+    page open against this server (goodall-g6t.3).
+    """
+    refresher = factory_refresher.Refresher(read_page_data, (seat.SeatProblem, factory_runner.RunnerProblem))
+    changes = factory_changes.ChangeWatcher(refresher, factory_changes.signature_of_the_factory())
+    changes.start()
+
+    def history_page(query: dict[str, str]) -> str:
+        return page_from_the_last_read(refresher, None)
+
+    def switch_and_show(fields: dict[str, str]) -> str:
+        return page_from_the_last_read(refresher, start_or_stop(fields))
+
+    pages: dict[str, Page] = {"/": history_page, "/marks": factory_marking.current_page}
+    forms: dict[str, Form] = {"/": switch_and_show, "/marks": factory_marking.save_and_show}
+    streams: dict[str, Stream] = {"/events": lambda: events_from(refresher)}
+    server = make_server(port, pages, forms, streams)
+    close_the_socket = server.server_close
+
+    def close_and_stop_watching() -> None:
+        """Closing the server also ends the watcher: left running, its heartbeat keeps starting `bd` in
+        whatever environment the process has by then, which in a test run was another test's home
+        folder (goodall-1z00)."""
+        changes.stop()
+        close_the_socket()
+
+    server.server_close = close_and_stop_watching  # type: ignore[method-assign]
+    return server
 
 
 def serve(port: int) -> str:
     """Serve the page until the owner stops this with Ctrl-C."""
-    server = make_factory_server(port)
+    try:
+        server = make_factory_server(port)
+    except OSError as problem:
+        print(
+            f"Could not serve the history page at http://127.0.0.1:{port}/ ({problem.strerror}). "
+            f"If it is already being served, open that address; otherwise pass --port 0 for any free port.",
+            file=sys.stderr,
+        )
+        raise SystemExit(1) from problem
     address = f"http://127.0.0.1:{server.server_address[1]}/"
     print(f"The factory's history is at {address} . Press Ctrl-C to stop serving it.", flush=True)
     try:

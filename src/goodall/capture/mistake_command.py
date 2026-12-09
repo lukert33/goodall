@@ -227,11 +227,24 @@ def mark_from_request(terminal: Terminal, runner: Runner, clock: Clock, request:
             text = None
     if text is None:
         return stopped(exit_codes.USAGE_ERROR, [text_missing_failure()])
+    checked = check_mistake_text(text)
+    if isinstance(checked, Failure):
+        return stopped(exit_codes.USAGE_ERROR, [checked])
+    return mark_mistake(runner, checked, clock())
+
+
+def check_mistake_text(text: str) -> str | Failure:
+    """`text` when a newly marked mistake may hold it, or why not: it is empty, or too long.
+
+    `mark_mistake` checks the rest (a secret, the record's shape). The
+    mistake form (goodall.surfaces.mistake_form) calls this too, so a
+    mistake from the form meets exactly the checks of one typed.
+    """
     if text.strip() == "":
-        return stopped(exit_codes.USAGE_ERROR, [text_empty_failure(f'{MISTAKE_COMMAND} mark "{EXAMPLE_TEXT}"')])
+        return text_empty_failure(f'{MISTAKE_COMMAND} mark "{EXAMPLE_TEXT}"')
     if len(text) > MAXIMUM_TEXT_CHARACTERS:
-        return stopped(exit_codes.USAGE_ERROR, [text_too_long_failure()])
-    return mark_mistake(runner, text, clock())
+        return text_too_long_failure()
+    return text
 
 
 def change_from_request(runner: Runner, request: MistakeRequest) -> MistakeResult:

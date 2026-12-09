@@ -22,6 +22,15 @@ What waits on the owner:
   draft that another open pull request cites (in its description or a
   comment): other work stands on it, so the owner has to merge or settle it.
 
+What waits on a seat, listed apart:
+
+- an open pull request that cannot merge as it stands;
+- a comment of the owner's on an open pull request, more than half an hour
+  old, that is neither answered nor queued on an issue, with its age and
+  the reason (`tools/factory_owner_comments.py`, goodall-arl4). A pass
+  queues each one it can, so one listed here is one the factory failed to
+  queue, or held back: its issue is parked, or a running session has it.
+
 Design decisions a reader would otherwise have to reverse-engineer:
 
 - Each item has a `key` that stays the same while the item waits, such as
@@ -63,7 +72,10 @@ from __future__ import annotations
 import json
 from dataclasses import asdict, dataclass
 
+import factory_feedback
+import factory_hold
 import factory_log
+import factory_owner_comments
 import factory_review
 import factory_runner
 import factory_snapshot
@@ -74,17 +86,31 @@ LABELS_THAT_ASK_FOR_THE_OWNER = [factory_runner.NEEDS_HUMAN_INPUT, "needs-human-
 OUTCOMES_THAT_WAIT_FOR_THE_OWNER = [factory_review.TO_OWNER, factory_review.WAITS_FOR_OWNER]
 PULL_REQUEST_KEY_START = "pull request "
 NOTIFICATION_TITLE = "goodall factory"
+# A macOS banner shows its title and about two lines of text before it is cut
+# off, so the text is kept to what two lines hold (goodall-vb3r).
+BANNER_MOST_CHARACTERS = 70
+# Each kind of item in a banner: its name for one, and for more than one.
+KIND_IN_WORDS = {
+    "parked": ("parked issue", "parked issues"),
+    "skipped": ("skipped seat", "skipped seats"),
+    "asks": ("issue that asks for you", "issues that ask for you"),
+    "pull_request": ("pull request to decide", "pull requests to decide"),
+    "stacked_on": ("pull request others stand on", "pull requests others stand on"),
+    "cited_draft": ("draft others cite", "drafts others cite"),
+}
 LIST_FILE_NAME = "owner-waiting.json"
 LIST_FILE_VERSION = 1
 # How old a saved list `watch` still shows: one pass of the factory's loop.
 MOST_SECONDS_WATCH_SHOWS_A_SAVED_LIST = factory_runner.SECONDS_BETWEEN_PASSES
 MOST_OPEN_PULL_REQUESTS_READ = 200
+# How long a comment of the owner's may go unqueued before it is listed: a pass runs once a minute.
+SECONDS_BEFORE_AN_UNQUEUED_COMMENT_IS_LISTED = 30 * 60
 
 
 @dataclass
 class WaitingItem:
     key: str  # the same while the item waits; see the module docstring
-    kind: str  # parked, skipped, asks, pull_request, stacked_on, cited_draft, waits_on_seat
+    kind: str  # parked, skipped, asks, pull_request, stacked_on, cited_draft, waits_on_seat, owner_comment
     what: str
     next_step: str
     waiting_on: str = "owner"  # "owner", or the key of the seat that has to fix the pull request
@@ -243,8 +269,14 @@ def pull_request_items(
         seats = factory_unmergeable.seats_by_pull_request()
     else:
         seats = factory_unmergeable.seats_by_pull_request_from(issues)
+    if issues is None:
+        held = factory_hold.held_pull_request_addresses_in_beads()
+    else:
+        held = factory_hold.held_pull_request_addresses(issues)
     for pull_request in pull_requests:
         url = str(pull_request.get("url"))
+        if url in held:
+            continue
         number = pull_request.get("number")
         look = f"gh pr view {number} --web"
 
@@ -306,6 +338,61 @@ def pull_request_items(
     return items
 
 
+def age_in_words(seconds: float) -> str:
+    minutes = int(seconds // 60)
+    if minutes < 120:
+        return f"{minutes} minutes"
+    hours = minutes // 60
+    if hours < 48:
+        return f"{hours} hours"
+    return f"{hours // 24} days"
+
+
+def owner_comment_items(snapshot: factory_snapshot.Snapshot) -> tuple[list[WaitingItem], list[str]]:
+    """The owner's comments more than half an hour old that are neither answered nor queued, and any warnings.
+
+    Beads is read only through `snapshot`, so this adds no calls to a view's budget (goodall-g6t.1).
+    """
+    reading = factory_owner_comments.read_open_pull_requests()
+    if reading.pull_requests is None:
+        return [], reading.warnings
+    linked: dict[str, dict[str, object]] = {}
+    for linked_issue in factory_feedback.issues_with_pull_requests(list(snapshot.issues.values())):
+        linked[str(linked_issue.get("external_ref"))] = linked_issue
+    seat_issues: dict[str, dict[str, object] | None] = {}
+    for seat_key in seat.SEAT_KEYS:
+        seat_issues[seat_key] = snapshot.seat_issue(seat_key)
+    in_hand = factory_feedback.issues_in_hand(seat_issues)
+    items: list[WaitingItem] = []
+    held = factory_hold.held_pull_request_addresses(list(snapshot.issues.values()))
+    for pull_request in reading.pull_requests:
+        if pull_request.url in held:
+            continue
+        issue = linked.get(pull_request.url)
+        blocked_because = factory_feedback.why_nothing_is_queued_on(issue, in_hand)
+        if issue is not None:
+            waiting_on = str(issue.get("assignee"))
+        else:
+            waiting_on = factory_feedback.seat_whose_charter_covers(pull_request.files) or "the router"
+        for state in factory_owner_comments.states_on(pull_request, reading.owner, blocked_because):
+            if state.state != factory_owner_comments.UNQUEUED:
+                continue
+            age = factory_runner.seconds_since(state.comment.created_at)
+            if age < SECONDS_BEFORE_AN_UNQUEUED_COMMENT_IS_LISTED:
+                continue
+            items.append(
+                WaitingItem(
+                    f"owner comment {state.comment.url}",
+                    "owner_comment",
+                    f"Your {state.comment.kind} {state.comment.url}, {age_in_words(age)} old, is neither answered "
+                    f"nor queued: {state.reason}.",
+                    f"`{factory_runner.COMMAND} tick` queues it, or answer it on the pull request",
+                    waiting_on,
+                )
+            )
+    return items, reading.warnings
+
+
 def gather(snapshot: factory_snapshot.Snapshot | None = None) -> WaitingList:
     """Everything that waits on the owner. Raises a problem when Beads cannot be read.
 
@@ -323,6 +410,9 @@ def gather(snapshot: factory_snapshot.Snapshot | None = None) -> WaitingList:
         )
     else:
         items += pull_request_items(pull_requests, snapshot.log_entries, list(snapshot.issues.values()))
+        comment_items, comment_warnings = owner_comment_items(snapshot)
+        items += comment_items
+        warnings += comment_warnings
     return WaitingList(items, warnings, pull_requests is not None)
 
 
@@ -466,6 +556,44 @@ def notify(text: str) -> str:
     return complaint or "osascript failed and gave no reason"
 
 
+def kind_in_words(kind: str, count: int) -> str:
+    one, more_than_one = KIND_IN_WORDS.get(kind, ("thing", "things"))
+    if count == 1:
+        return one
+    return more_than_one
+
+
+def banner_text(new_items: list[WaitingItem]) -> str:
+    """What the notification says: how many new items, and of what kind.
+
+    Only the count and the kind fit in a banner (goodall-vb3r). An earlier
+    text began a sentence about the first item and ended with a command to
+    type, and the banner cut it off before either could be read. The items
+    themselves, each with its next step, are in the pass's report and in
+    `factory.py waiting`.
+    """
+    count_of_each_kind: dict[str, int] = {}
+    for item in new_items:
+        count_of_each_kind[item.kind] = count_of_each_kind.get(item.kind, 0) + 1
+    total = len(new_items)
+    verb = "waits" if total == 1 else "wait"
+    if len(count_of_each_kind) == 1:
+        (kind,) = count_of_each_kind
+        return f"{total} new {kind_in_words(kind, total)} {verb} on you."
+    commonest_kind = ""
+    commonest_count = 0
+    # Ties go to the kind seen first, which is the order the list is gathered in.
+    for kind, count in count_of_each_kind.items():
+        if count > commonest_count:
+            commonest_kind = kind
+            commonest_count = count
+    if commonest_count == 1:
+        return f"{total} new things of different kinds wait on you."
+    return (
+        f"{total} new things wait on you, {commonest_count} of them {kind_in_words(commonest_kind, commonest_count)}."
+    )
+
+
 def tell_the_owner_of_what_is_new() -> factory_runner.PassReport:
     """Once a pass: tell the owner of each item that was not waiting at the last pass."""
     report = factory_runner.PassReport()
@@ -485,12 +613,7 @@ def tell_the_owner_of_what_is_new() -> factory_runner.PassReport:
             new_items.append(item)
 
     if new_items:
-        if len(new_items) == 1:
-            text = f"New, waiting on you: {new_items[0].what}"
-        else:
-            text = f"{len(new_items)} new things wait on you. The first: {new_items[0].what}"
-        text += f" See `{factory_runner.COMMAND} waiting`."
-        failure = notify(text)
+        failure = notify(banner_text(new_items))
         if failure:
             report.lines.append(f"The owner could not be notified ({failure}). The new items follow.")
         for item in new_items:

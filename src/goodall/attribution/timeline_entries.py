@@ -48,14 +48,17 @@ from goodall.attribution.human_actions import claude_code_markers
 from goodall.attribution.human_activity import PROVISIONAL_CATEGORIES, UNCATEGORIZED
 
 # The version of the rules that decide what a timeline entry holds.
-TIMELINE_RULES_VERSION = "5"
+TIMELINE_RULES_VERSION = "9"
 
 # Where a raw record is kept: the log directory (copies of each source
-# application's files, and of ActivityWatch's data) or the record repo
-# (what a person wrote on purpose).
+# application's files, and of ActivityWatch's data), the record repo (what
+# a person wrote on purpose), or Claude Code's own projects folder, read in
+# place by a preview (goodall.attribution.timeline_preview), where nothing
+# has been copied.
 IN_LOG_DIRECTORY = "log_directory"
 IN_RECORD_REPO = "record_repo"
-KEPT_IN = (IN_LOG_DIRECTORY, IN_RECORD_REPO)
+IN_CLAUDE_PROJECTS = "claude_projects"
+KEPT_IN = (IN_LOG_DIRECTORY, IN_RECORD_REPO, IN_CLAUDE_PROJECTS)
 
 # Which kind of raw record an entry came from.
 SOURCE_CLAUDE = "claude"
@@ -240,10 +243,19 @@ OUTCOME_OK = "ok"
 OUTCOME_ERROR = "error"
 OUTCOMES = (OUTCOME_OK, OUTCOME_ERROR)
 
+# How a tool call touched the agent's memory (GLOSSARY.md, "Agent memory"):
+# it read a memory file, wrote one whole, or edited one in place. Set on
+# the tool call and on its result; which file it was stays in the raw
+# record (goodall.attribution.timeline_claude, rule 7).
+MEMORY_READ = "read"
+MEMORY_WRITE = "write"
+MEMORY_EDIT = "edit"
+MEMORY_ACCESSES = (MEMORY_READ, MEMORY_WRITE, MEMORY_EDIT)
+
 
 @dataclass(frozen=True)
 class RawRecordPointer:
-    """Where a raw record is: the log directory or the record repo, and its path inside, with forward slashes.
+    """Where a raw record is: the folder it is kept in (KEPT_IN), and its path inside, with forward slashes.
 
     The path is the one value in the timeline that is not from a list (see
     the module docstring).
@@ -278,7 +290,10 @@ class TimelineEntry:
     - The rest say more where the kind has more to say, and are None
       otherwise: the source application, the type of transcript line, the
       rule that gave the actor label, the tool, the application in front,
-      the human action's category, and the outcome. `in_subagent` is true for a line of a subagent's transcript.
+      the human action's category, the outcome, and how a tool call and
+      its result touched the agent's memory (`memory_access`).
+      `in_subagent` is true for a line of a subagent's transcript or of a
+      Codex rollout an agent started.
     """
 
     started_at: datetime
@@ -296,6 +311,7 @@ class TimelineEntry:
     application: str | None = None
     category: str | None = None
     outcome: str | None = None
+    memory_access: str | None = None
     in_subagent: bool = False
 
 
@@ -374,6 +390,7 @@ def entry_problems(entry: TimelineEntry) -> list[str]:
         ("application", entry.application, APPLICATIONS, False),
         ("category", entry.category, CATEGORIES, False),
         ("outcome", entry.outcome, OUTCOMES, False),
+        ("memory_access", entry.memory_access, MEMORY_ACCESSES, False),
     ]
     for column, value, allowed_values, required in listed_values:
         if value is None:
