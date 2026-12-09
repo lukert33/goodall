@@ -1352,10 +1352,7 @@ def plan_claude_code_hooks(planning: Planning) -> None:
         replaced_variables = [name for name in changed_variables if name in env]
         env.update(telemetry_environment())
         settings["env"] = env
-        details.append(
-            "adds the environment settings that make Claude Code send its telemetry to goodall's receiver, "
-            f"on port {FIXED_TELEMETRY_PORT}"
-        )
+        details.append(f"adds telemetry settings, port {FIXED_TELEMETRY_PORT}")
         if replaced_variables:
             details.append(f"replaces your own {', '.join(replaced_variables)}")
 
