@@ -94,6 +94,7 @@ import secrets
 import stat
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 from goodall.capture import records
 from goodall.capture.source_applications import (
@@ -412,6 +413,28 @@ def time_in_record(record: object) -> datetime | None:
     is listed at are read by one rule.
     """
     return zoned_time(record, "timestamp")
+
+
+def is_copied_from_another_session(record: dict[str, Any], own_session_id: str | None) -> bool:
+    """Rule: a record naming a session other than its transcript's own is a copy, counted where it was written.
+
+    A forked or side session's transcript begins with copies of its parent's
+    records, uuid and all, each still naming the parent's session. Counting
+    them again would count the parent's prompts twice. `own_session_id` is
+    None when no record in the file names the session the file is named for
+    (a renamed or hand-made file): then nothing is taken for a copy.
+
+    Shared by the human actions and actor labels (goodall.attribution) and
+    the backfill's inventory (goodall.capture.backfill_inventory), so that
+    the copies the timeline leaves out and the copies the backfill passes
+    over are the same records (human-action rule 0). Which session is a
+    file's own is still found by each caller: human_actions.own_session_of
+    reads the file as text, and the backfill notes it while reading bytes.
+    """
+    if own_session_id is None:
+        return False
+    named_session = record.get("sessionId")
+    return isinstance(named_session, str) and named_session != own_session_id
 
 
 def copy_agent_session(agent_session: AgentSession, log_directory: Path, now: datetime) -> Copying:
