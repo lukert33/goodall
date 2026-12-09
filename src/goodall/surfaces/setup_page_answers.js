@@ -54,6 +54,10 @@ var KEY_STARTS = [
 // be a reference, so goodall refuses it in the env file.
 // What goodall.core.local_settings.REMOTE_MODEL_PATTERN accepts: it starts with a letter or digit, so
 // Claude Code never reads it as a flag.
+// What goodall.core.local_settings accepts as a time limit: 0 for none, else from 15 minutes to a day.
+var SHORTEST_TIME_LIMIT_MINUTES = 15;
+var LONGEST_TIME_LIMIT_MINUTES = 1440;
+var WHOLE_NUMBER_PATTERN = /^[0-9]+$/;
 var REMOTE_MODEL_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._\[\]-]{0,99}$/;
 
 var SERVICE_ACCOUNT_TOKEN_VARIABLE = "OP_SERVICE_ACCOUNT_TOKEN";
@@ -93,6 +97,9 @@ function startingState(starting) {
     goodall_program: answers.goodall_program,
     // Use of a remote model provider (ADR 0038): off until the person turns it on and names the model.
     remote_model: { use: answers.remote_model.use === true, model: answers.remote_model.model || "" },
+    // The work block time limit's length in minutes, as typed: "" leaves it out of the answers file,
+    // which leaves local settings as they are (120 in mixed account mode, off in dedicated), and 0 turns it off.
+    work_block: { time_limit_minutes: (answers.work_block && answers.work_block.time_limit_minutes) || "" },
     // Whether goodall creates the eval account: "" until the person
     // answers, then CREATE_EVAL_ACCOUNT or EVAL_ACCOUNT_ALREADY_MADE.
     eval_account: { choice: startingEvalAccountChoice(starting.account_kind), name: "" },
@@ -264,6 +271,15 @@ function problemsIn(state) {
       problems["remote_model.model"] = "Name the model Claude Code should use, such as sonnet.";
     } else if (!REMOTE_MODEL_PATTERN.test(model)) {
       problems["remote_model.model"] = "A model's name uses letters, digits, dots, dashes and underscores, such as sonnet, with no spaces.";
+    }
+  }
+  var timeLimit = state.work_block.time_limit_minutes.trim();
+  if (timeLimit) {
+    var timeLimitMinutes = parseInt(timeLimit, 10);
+    var timeLimitAllowed = WHOLE_NUMBER_PATTERN.test(timeLimit) &&
+      (timeLimitMinutes === 0 || (timeLimitMinutes >= SHORTEST_TIME_LIMIT_MINUTES && timeLimitMinutes <= LONGEST_TIME_LIMIT_MINUTES));
+    if (!timeLimitAllowed) {
+      problems["work_block.time_limit_minutes"] = "Enter a whole number of minutes from " + SHORTEST_TIME_LIMIT_MINUTES + " to " + LONGEST_TIME_LIMIT_MINUTES + " (a day), 0 for no time limit, or leave it empty.";
     }
   }
   var workstreams = isNewEval ? state.new_eval.workstreams : state.known_workstreams;
@@ -477,6 +493,14 @@ function answersFileText(state, oneTimeCode) {
     lines.push("model = " + tomlString(state.remote_model.model.trim()));
   } else {
     lines.push("use = false");
+  }
+
+  // Said only when the person typed a length, so leaving it empty changes nothing.
+  var timeLimitText = state.work_block.time_limit_minutes.trim();
+  if (timeLimitText) {
+    lines.push("");
+    lines.push("[work_block]");
+    lines.push("time_limit_minutes = " + parseInt(timeLimitText, 10));
   }
 
   if (createsEvalAccount(state)) {

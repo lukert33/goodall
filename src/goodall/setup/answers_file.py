@@ -805,7 +805,7 @@ class AnswersReader:
         return RemoteModelAnswer(use=True, model=model)
 
     def read_work_block_time_limit(self) -> int | None:
-        """The `[work_block]` section's `time_limit_minutes`, by the rules local settings applies; None when left out."""
+        """The `[work_block]` `time_limit_minutes`, by local settings' own rules; None when left out."""
         table = self.read_section("work_block", required=False)
         if table is None:
             return None
