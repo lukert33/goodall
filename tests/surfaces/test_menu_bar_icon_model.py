@@ -395,9 +395,12 @@ def test_an_unreadable_answer_says_goodall_did_not_answer_and_offers_only_settin
 def test_a_helper_not_told_where_goodall_is_offers_only_quit(driver: Path) -> None:
     [rendering] = run_driver(driver, [menu_opened()], goodall_is_known=False)
 
-    assert row_titles(rendering)[:2] == [
+    # The first next step works in a dedicated account, which has no shell profile
+    # and where the person is not meant to need Terminal; Terminal comes second.
+    assert row_titles(rendering)[:3] == [
         "This icon was not told where goodall is.",
-        "Choose Quit goodall, then run goodall start in Terminal.",
+        "Choose Quit goodall, then sign out and in again.",
+        "If that does not help, run goodall start in Terminal.",
     ]
     assert enabled_titles(rendering) == ["Quit goodall"]
 

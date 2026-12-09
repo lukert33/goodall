@@ -338,7 +338,10 @@ struct MenuModel {
         var grayLines: [String] = []
         if !goodallIsKnown {
             grayLines.append("This icon was not told where goodall is.")
-            grayLines.append("Choose Quit goodall, then run goodall start in Terminal.")
+            // Sign-in starts the icon from the LaunchAgent, which does say where goodall is.
+            // A dedicated account has no shell profile, so Terminal comes second.
+            grayLines.append("Choose Quit goodall, then sign out and in again.")
+            grayLines.append("If that does not help, run goodall start in Terminal.")
         } else if let runningCommand = runningCommand {
             grayLines.append(runningCommand.busyLine)
         } else if let iconState = iconState {
