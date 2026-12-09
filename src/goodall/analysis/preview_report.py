@@ -42,6 +42,12 @@ Decisions a reader would otherwise reverse-engineer:
   can say: hours with agent activity, steer and oversight. Its entries are
   kept when they began inside the range, which is the inventory's rule for
   a record.
+- A Claude session is known by its id alone (SessionKey), never by its
+  project folder too: Claude Code sometimes keeps one session's
+  transcript under two project folders, and the report counts it once.
+  Every copy goes to the preview timeline, which keeps a line found in
+  two copies once, by its session and uuid; a line with neither is
+  counted from each copy, a limit docs/analysis/preview-report.md states.
 - Hours with agent activity are when records were written, joined across
   gaps of up to 15 minutes. They are not how long anyone worked, and the
   report never says they are.
@@ -77,7 +83,7 @@ from goodall.capture.backfill_inventory import RepositoryHistory, Selection, Thr
 from goodall.core.runner import Runner
 
 # The version of the rules in this module and in docs/analysis/preview-report.md.
-REPORT_RULES_VERSION = "5"
+REPORT_RULES_VERSION = "6"
 
 # Records further apart than this are not joined into one stretch of agent activity.
 ACTIVITY_GAP = timedelta(minutes=15)
@@ -126,9 +132,13 @@ UNDECIDED = "undecided"
 
 @dataclass(frozen=True)
 class SessionKey:
-    """A Claude session, by its project folder's name and its id, as its transcript's path names them."""
+    """A Claude session, by its id, as its transcript's path names it.
 
-    project: str
+    The project folder is left out on purpose: Claude Code sometimes keeps
+    one session's transcript under two project folders, and both copies
+    are one session (Beads issue goodall-li7z).
+    """
+
     session_id: str
 
 
@@ -404,7 +414,7 @@ def repositories_in_order(repositories: Sequence[Path | None]) -> list[Path | No
 def key_of_transcript(projects_folder: Path, transcript: Path) -> SessionKey:
     """The session a session's own transcript, `<project>/<session id>.jsonl`, belongs to."""
     relative = transcript.relative_to(projects_folder)
-    return SessionKey(relative.parts[0], relative.parts[1].removesuffix(".jsonl"))
+    return SessionKey(relative.parts[1].removesuffix(".jsonl"))
 
 
 def key_of_entry(entry: TimelineEntry) -> SessionKey | ThreadKey | None:
@@ -419,7 +429,7 @@ def key_of_entry(entry: TimelineEntry) -> SessionKey | ThreadKey | None:
             return None
         return ThreadKey(thread_id)
     parts = entry.raw_record.path.parts
-    return SessionKey(parts[0], parts[1].removesuffix(".jsonl"))
+    return SessionKey(parts[1].removesuffix(".jsonl"))
 
 
 def summary_of(
