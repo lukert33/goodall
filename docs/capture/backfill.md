@@ -184,8 +184,7 @@ app family and id.
   passed over, as it is when goodall copies a work block's sessions.
 - Claude Code sometimes keeps one session's transcript under two project
   folders, both files named for the session. A session id is listed and
-  counted once however many project folders hold it (Beads issue
-  `goodall-638z`). Only the copies with a record inside the range are
+  counted once however many project folders hold it. Only the copies with a record inside the range are
   joined; a copy with none adds nothing. Its first and last record and
   its days with activity are of every copy. Its entrypoint, folder and
   repository are of the copy in the first project folder by path,

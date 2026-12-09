@@ -325,14 +325,15 @@ def sessions_in_more_than_one_project_folder_count(listed: list[RepositoryHistor
 
 def more_than_one_project_folder_paragraph(count: int) -> str:
     """Says that sessions kept in several project folders are counted once, and where each is placed."""
+    # Where such a session is placed is in docs/capture/backfill.md; the
+    # line says only that it is counted once.
     if count == 1:
         return (
-            "1 listed session has its transcript in more than one of Claude Code's project folders. It is "
-            "counted once, where its copy in the first of those folders by path places it."
+            "1 listed session has its transcript in more than one of Claude Code's project folders. It is counted once."
         )
     return (
         f"{count} listed sessions each have their transcript in more than one of Claude Code's project "
-        "folders. Each is counted once, where its copy in the first of those folders by path places it."
+        "folders. Each is counted once."
     )
 
 
