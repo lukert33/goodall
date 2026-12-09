@@ -636,6 +636,116 @@ def test_marked_mistakes_naming_the_work_block_stay_and_are_counted_apart_from_n
     assert "goodall mistake" in mistakes_left["what_to_do_next"]
 
 
+OTHER_WORK_BLOCK_ID = "20261115T090000Z-ada-lovelace-9e8d7c6b"
+
+
+def write_agent_briefing(eval_account: EvalAccount, suffix: str, work_block_ids: list[str]) -> Path:
+    """Commit an agent briefing record quoting mistakes from `work_block_ids`, as `goodall briefing write` would."""
+    written_at = MORNING_END + timedelta(minutes=10)
+    briefing = records.build_agent_briefing(
+        briefing_id=records.make_record_id(written_at, "ada-lovelace", suffix=suffix),
+        contributor_id="ada-lovelace",
+        written_at=written_at,
+        written_to=f"/Users/ada/Documents/briefing-{suffix}.md",
+        work_block_ids=work_block_ids,
+        quoted_mistakes=[records.QuotedMistake("20261116T093000Z-ada-lovelace-2d3e4f5a", "0" * 40)],
+        text="# Mistakes to avoid\n\nPushed to main.\n",
+    )
+    briefing_file = eval_account.record_repo / records.relative_path_for(briefing)
+    briefing_file.parent.mkdir(exist_ok=True)
+    briefing_file.write_text(records.render_record(briefing))
+    git(eval_account.record_repo, "add", ".")
+    git(eval_account.record_repo, "commit", "--quiet", "-m", f"Add agent briefing {briefing.id}")
+    return briefing_file
+
+
+def left_in_place_of_kind(document: dict[str, object], kind: str) -> list[dict[str, object]]:
+    """The left-in-place warnings of one kind in a `goodall delete --json` document."""
+    found = []
+    left_in_place = document["left_in_place"]
+    assert isinstance(left_in_place, list)
+    for left in left_in_place:
+        if left["kind"] == kind:
+            found.append(left)
+    return found
+
+
+def test_agent_briefings_quoting_the_work_block_stay_and_are_named_in_the_preview_and_the_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    eval_account = make_eval_account(tmp_path)
+    work_block_id = record_a_morning_work_block(eval_account, monkeypatch)
+    quoting_this_one = write_agent_briefing(eval_account, "6b7c8d9e", [OTHER_WORK_BLOCK_ID, work_block_id])
+    quoting_another_only = write_agent_briefing(eval_account, "1a2b3c4d", [OTHER_WORK_BLOCK_ID])
+
+    preview = run_goodall(eval_account, monkeypatch, ["delete", work_block_id], AFTERNOON_START)
+    preview_json = run_goodall(eval_account, monkeypatch, ["delete", work_block_id, "--json"], AFTERNOON_START)
+    delete = run_goodall(
+        eval_account, monkeypatch, ["delete", work_block_id, "--delete-captured-data", "--json"], AFTERNOON_START
+    )
+
+    assert preview.exit_code == 0, preview.everything_printed
+    assert "1 agent briefing record(s)" in preview.everything_printed
+    for document_text in (preview_json.standard_output, delete.standard_output):
+        [briefings_left] = left_in_place_of_kind(json.loads(document_text), "agent_briefings_left")
+        assert isinstance(briefings_left["what_happened"], str)
+        assert briefings_left["what_happened"].startswith("1 agent briefing record(s)")
+        assert "written_to" in str(briefings_left["why"])
+        assert "git history" in str(briefings_left["what_to_do_next"])
+    assert delete.exit_code == 0, delete.everything_printed
+    assert quoting_this_one.exists()
+    assert quoting_another_only.exists()
+    assert git(eval_account.record_repo, "status", "--porcelain") == ""
+
+
+def test_the_run_names_the_agent_briefings_it_left_in_its_text(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    eval_account = make_eval_account(tmp_path)
+    work_block_id = record_a_morning_work_block(eval_account, monkeypatch)
+    write_agent_briefing(eval_account, "6b7c8d9e", [work_block_id])
+    write_agent_briefing(eval_account, "5e6f7a8b", [work_block_id])
+
+    delete = run_goodall(
+        eval_account, monkeypatch, ["delete", work_block_id, "--delete-captured-data"], AFTERNOON_START
+    )
+
+    assert delete.exit_code == 0, delete.everything_printed
+    assert "2 agent briefing record(s)" in delete.everything_printed
+
+
+def test_no_agent_briefing_quoting_the_work_block_means_no_briefing_warning(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    eval_account = make_eval_account(tmp_path)
+    work_block_id = record_a_morning_work_block(eval_account, monkeypatch)
+    write_agent_briefing(eval_account, "1a2b3c4d", [OTHER_WORK_BLOCK_ID])
+
+    preview = run_goodall(eval_account, monkeypatch, ["delete", work_block_id, "--json"], AFTERNOON_START)
+
+    assert preview.exit_code == 0, preview.everything_printed
+    assert left_in_place_of_kind(json.loads(preview.standard_output), "agent_briefings_left") == []
+
+
+def test_an_agent_briefing_record_goodall_cannot_read_is_passed_over_and_the_deletion_goes_ahead(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    eval_account = make_eval_account(tmp_path)
+    work_block_id = record_a_morning_work_block(eval_account, monkeypatch)
+    write_agent_briefing(eval_account, "6b7c8d9e", [work_block_id])
+    briefings_folder = eval_account.record_repo / records.AGENT_BRIEFINGS_FOLDER
+    (briefings_folder / "20261116T104000Z-ada-lovelace-badbadba.md").write_text("not a record\n")
+    (briefings_folder / "20261116T104100Z-ada-lovelace-0dd0dd0d.md").write_bytes(b"\xff\xfe not text\n")
+    git(eval_account.record_repo, "add", ".")
+    git(eval_account.record_repo, "commit", "--quiet", "-m", "Add two broken briefing records")
+
+    delete = run_goodall(
+        eval_account, monkeypatch, ["delete", work_block_id, "--delete-captured-data", "--json"], AFTERNOON_START
+    )
+
+    assert delete.exit_code == 0, delete.everything_printed
+    [briefings_left] = left_in_place_of_kind(json.loads(delete.standard_output), "agent_briefings_left")
+    assert str(briefings_left["what_happened"]).startswith("1 agent briefing record(s)")
+
+
 def test_a_copy_goodall_cannot_read_stops_the_deletion_before_anything_is_deleted(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
