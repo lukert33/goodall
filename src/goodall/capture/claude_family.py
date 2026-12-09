@@ -3,7 +3,8 @@
 The Claude family is two source applications that write the same files:
 the Claude desktop app's Code tab and Claude Code in a terminal. Each
 record's `entrypoint` field says which one wrote it; goodall copies both
-alike and reads that field nowhere. It is the first app family behind the
+alike. It reads that field only to tell a session goodall started itself,
+which Claude Code ran headless (opens_as_goodall_run). It is the first app family behind the
 baseline (goodall.capture.agent_session_copies, ADR 0019), which calls the three
 functions gathered in APP_FAMILY at the bottom of this file. What the
 record is known to lack is in docs/capture/source-applications.md.
@@ -50,7 +51,9 @@ Decisions a reader would otherwise reverse-engineer:
   UTC (`2026-11-16T09:35:00.123Z`). Records without one (titles, modes,
   file-history snapshots and other bookkeeping lines) say nothing about
   when the agent session was used and are passed over, as is a line that
-  is not JSON. Nothing else is read from a record, and nothing read from a
+  is not JSON. Nothing else is read from a record, except by
+  opens_as_goodall_run, which reads the opening records' `type`,
+  `entrypoint` and the kinds of their content blocks. Nothing read from a
   record is ever printed or stored.
 - The records that count are those in the transcript and in its subagents'
   transcripts (`<session id>/subagents/`, at any depth). Other `.jsonl`
@@ -433,6 +436,97 @@ def copy_agent_session(agent_session: AgentSession, log_directory: Path, now: da
     copying = copy_places(transcripts_mirror(projects_folder), log_directory, places_in_projects, now)
     copying.add(copy_places(claude_config_mirror(config_folder), log_directory, places_in_config_folder, now))
     return copying
+
+
+# ---------------------------------------------------------------------------
+# Whether a session opens as goodall's own run does (goodall.capture.goodall_started_sessions)
+
+# What Claude Code writes in a record's `entrypoint` when it runs headless,
+# as `claude -p` does. A terminal session writes "cli", and the desktop
+# app's Code tab "claude-desktop".
+HEADLESS_ENTRYPOINT = "sdk-cli"
+
+
+def opens_as_goodall_run(agent_session: AgentSession) -> bool:
+    """True when the Claude session's transcript opens as a run goodall starts: one headless prompt, tools off.
+
+    A record in `goodall-started-sessions/` says goodall started a session,
+    but anything that can write the log directory could write one naming
+    a person's own session. Copying asks this before taking a session for
+    goodall's, so such a record cannot move the person's work out of
+    `transcripts/` (goodall.capture.agent_session_copies).
+
+    Read in order, among the records whose `type` is "user" or "assistant"
+    (a user record marked `isMeta` is Claude Code's own and passed over),
+    the first must be a user record written headless (`entrypoint` is
+    HEADLESS_ENTRYPOINT) carrying a prompt, and no assistant record before
+    the next prompt may hold a `tool_use` block. Only that opening is read,
+    on purpose: a person may resume goodall's session and work in it with
+    tools, and it still opens with what goodall gave the model.
+
+    The trap: a person's own headless one-prompt run with tools off opens
+    the same way. Never raises: a transcript that is missing or cannot be
+    read is False, and a line that is not a JSON object is passed over.
+    """
+    transcript = agent_session.folder / f"{agent_session.id}.jsonl"
+    seen_the_prompt = False
+    try:
+        with transcript.open("rb") as lines:
+            for line in lines:
+                try:
+                    record = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(record, dict) or record.get("type") not in ("user", "assistant"):
+                    continue
+                if record.get("type") == "user" and record.get("isMeta") is True:
+                    continue
+                if not seen_the_prompt:
+                    if record.get("type") != "user" or record.get("entrypoint") != HEADLESS_ENTRYPOINT:
+                        return False
+                    if not carries_a_prompt(record):
+                        return False
+                    seen_the_prompt = True
+                elif record.get("type") == "user" and carries_a_prompt(record):
+                    # The next prompt: the opening is over.
+                    return True
+                elif record.get("type") == "assistant" and holds_a_tool_use(record):
+                    return False
+    except OSError:
+        return False
+    return seen_the_prompt
+
+
+def message_content(record: dict[str, object]) -> object:
+    """The `content` of a record's `message`; None when there is none."""
+    message = record.get("message")
+    if not isinstance(message, dict):
+        return None
+    return message.get("content")
+
+
+def carries_a_prompt(record: dict[str, object]) -> bool:
+    """True when a user record is a prompt: text, not the result of a tool sent back to the model."""
+    content = message_content(record)
+    if isinstance(content, str):
+        return True
+    if not isinstance(content, list):
+        return False
+    for block in content:
+        if isinstance(block, dict) and block.get("type") == "tool_result":
+            return False
+    return True
+
+
+def holds_a_tool_use(record: dict[str, object]) -> bool:
+    """True when an assistant record asks for a tool to be used."""
+    content = message_content(record)
+    if not isinstance(content, list):
+        return False
+    for block in content:
+        if isinstance(block, dict) and block.get("type") == "tool_use":
+            return True
+    return False
 
 
 # ---------------------------------------------------------------------------
