@@ -173,3 +173,69 @@ def test_a_codex_threads_prompt_and_replies_are_read_from_its_rollout_file(accou
         ("reply", "Fixture answer, part two."),
     ]
     assert "Fixture harness instructions." not in json.dumps(work_block_summary.as_json(summary))
+
+
+FORK_SESSION_ID = "5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b"
+FORK_REPLY_TEXT = "The fork's own answer."
+
+
+def test_a_forks_copies_of_its_parents_lines_add_no_row_and_no_count_and_are_counted_as_left_out(
+    account: Account,
+) -> None:
+    write_work_block(account, STARTED_AT)
+    without_fork = summaries_of(account)[0]
+    parent = account.log_directory / "transcripts" / PROJECT_FOLDER / f"{SESSION_ID}.jsonl"
+    # A fork's transcript begins with its parent's lines, verbatim, then goes on as itself.
+    copied_lines = parent.read_text().splitlines()
+    own_line = json.loads(copied_lines[-1])
+    own_line.update({"sessionId": FORK_SESSION_ID, "uuid": "fork-a-1"})
+    own_line["message"] = {
+        "role": "assistant",
+        "model": "example-model",
+        "content": [{"type": "text", "text": FORK_REPLY_TEXT}],
+    }
+    own_line["timestamp"] = "2026-12-07T09:40:00.000Z"
+    fork = parent.with_name(f"{FORK_SESSION_ID}.jsonl")
+    fork.write_text("\n".join([*copied_lines, json.dumps(own_line)]) + "\n")
+
+    [summary] = summaries_of(account)
+
+    rows = []
+    for row in summary.rows:
+        rows.append((row.actor, row.kind, row.text))
+    assert rows == [
+        ("human", "prompt", PROMPT_TEXT),
+        ("ai", "tool_run", None),
+        ("ai", "reply", REPLY_TEXT),
+        ("ai", "reply", FORK_REPLY_TEXT),
+    ]
+    assert summary.counts["replies"] == without_fork.counts["replies"] + 1
+    assert summary.counts["tool_calls"] == without_fork.counts["tool_calls"]
+    assert summary.left_out["reasoning"] == without_fork.left_out["reasoning"]
+    assert summary.left_out["bookkeeping"] == without_fork.left_out["bookkeeping"]
+    assert summary.left_out[work_block_summary.COPIES_LEFT_OUT] == len(copied_lines)
+
+
+def test_history_replayed_into_a_codex_subagent_adds_no_row_and_no_count(account: Account) -> None:
+    rollout_name = "rollout-2026-11-16T09-35-00-019ae5b2-7c41-7d83-9f0a-3b1c2d4e5f60.jsonl"
+    fixture = (
+        Path(__file__).parent.parent / "fixtures" / "codex_rollouts" / "subagent_thread_with_replayed_history.jsonl"
+    )
+    rollout = account.log_directory / "codex" / "sessions" / "2026" / "11" / "16" / rollout_name
+    rollout.parent.mkdir(parents=True)
+    rollout.write_bytes(fixture.read_bytes())
+    write_work_block(account, datetime(2026, 11, 16, 9, 30, 0, tzinfo=UTC), session_id=LATER_SESSION_ID)
+
+    [summary] = summaries_of(account)
+
+    tool_runs = []
+    replayed_text_shown = []
+    for row in summary.rows:
+        if row.kind == "tool_run" and row.in_subagent:
+            tool_runs.append((row.actor, row.what))
+        if row.actor == "harness" and row.kind in ("reply", "tool_run"):
+            replayed_text_shown.append(row)
+    assert replayed_text_shown == []
+    assert "spawn_agent" not in [what for _, what in tool_runs]
+    # One replayed reply, one replayed spawn_agent call and three replayed bookkeeping lines.
+    assert summary.left_out[work_block_summary.COPIES_LEFT_OUT] == 5

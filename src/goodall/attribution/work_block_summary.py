@@ -51,6 +51,15 @@ Decisions a reader would otherwise reverse-engineer:
 - A raw record that cannot be read (deleted, moved, not valid JSON, no text
   at the place) never stops the summary: the row stays, without words, with
   a `problem` saying so. Words are never guessed.
+- A copy of another session's records is passed over and counted in
+  `left_out` under COPIES_LEFT_OUT: the lines a Claude fork's transcript
+  copies from its parent (actor-label rule `entry_copied_from_another_session`)
+  and the history replayed at the start of a Codex subagent's rollout
+  (`codex_replayed_from_parent`). Without it a copied reply is shown twice,
+  by `harness`, and counted twice, and a run of tool calls that begins with
+  a copy takes the copy's actor. The original is shown where it was
+  recorded. The cost: when the parent session was never copied, its words
+  are not on this page, only counted; they stay in the raw record.
 - A marked mistake belongs to a work block when it names it or when it was
   marked between its start and its end, as a note does by its moment. It is
   read from the record repo, not from the timeline, which does not hold it.
@@ -90,6 +99,11 @@ MAXIMUM_ROWS = 1000
 MAXIMUM_WORK_BLOCKS = 30
 
 CUT_MARK = "…"
+
+# The actor-label rules that mark a copy of another session's records, and
+# what the page calls them in its "Not shown" sentence.
+COPY_LABEL_RULES = ("entry_copied_from_another_session", "codex_replayed_from_parent")
+COPIES_LEFT_OUT = "records copied from another session"
 UNKNOWN_ACTOR = "unknown"
 
 # The kinds of row.
@@ -215,7 +229,7 @@ def summarize(
         started_at=work_block.started_at,
         ended_at=work_block.ended_at,
         end_state=work_block.end_state,
-        left_out={"reasoning": 0, "bookkeeping": 0, "keyboard presence": 0},
+        left_out={"reasoning": 0, "bookkeeping": 0, "keyboard presence": 0, COPIES_LEFT_OUT: 0},
     )
     counts = {"prompts": 0, "replies": 0, "tool_calls": 0, "notes": 0, "mistakes": 0}
     rows: list[SummaryRow] = []
@@ -227,6 +241,9 @@ def summarize(
             tool_run.clear()
 
     for entry in entries:
+        if entry.label_rule in COPY_LABEL_RULES:
+            summary.left_out[COPIES_LEFT_OUT] += 1
+            continue
         if entry.kind in (KIND_TOOL_CALL, KIND_TOOL_RESULT):
             if tool_run and tool_run[-1].in_subagent != entry.in_subagent:
                 end_tool_run()
