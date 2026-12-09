@@ -52,6 +52,15 @@ and the version in the same edit as the rules.
   `tests/export/test_export_metadata.py` fails if its text, its path or
   any id it names reaches the export.
 
+Telemetry's account details are never exported. Claude Code puts the
+person's email address (`user.email`), account id (`user.account_uuid`)
+and organization id (`organization.id`) on every telemetry record. The
+timeline does not read telemetry today, and whatever later carries it into
+the timeline or an export drops those attributes at that point.
+`test_telemetrys_account_details_appear_nowhere_in_an_eval_export` in
+`tests/export/test_export_metadata.py` fails if any of them reaches the
+export.
+
 An export is never written inside Claude Code's own folder
 (`$CLAUDE_CONFIG_DIR`, or `~/.claude`), in either mode, and, when this
 account has an eval, never in its log directory outside `exports/`. A

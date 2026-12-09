@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from telemetry_account_details import ACCOUNT_DETAILS, write_telemetry_with_account_details
 
 from goodall.attribution.actor_labels import ACTOR_LABEL_RULES_VERSION
 from goodall.attribution.human_actions import RULES_VERSION as HUMAN_ACTION_RULES_VERSION
@@ -724,6 +725,37 @@ def test_a_notes_prose_appears_nowhere_in_the_export(pretend_eval: PretendEval) 
     assert event.data["occurred_at"] == "2026-11-16T10:10:00Z"
     assert event.data["written_at"] == "2026-11-16T10:12:00Z"
     assert event.metadata["goodall_note_prose"] == "left_out"
+
+
+@needs_scout
+def test_telemetrys_account_details_appear_nowhere_in_the_export(pretend_eval: PretendEval) -> None:
+    # goodall-wa0b: Claude Code's telemetry carries the person's email
+    # address and account and organization ids on every record. The raw
+    # files keep them (invariant 2); no export may carry them.
+    telemetry_directory = write_telemetry_with_account_details(
+        pretend_eval.log_directory, pretend_eval.research_block, WORKING_SESSION
+    )
+    telemetry_before = everything_in(telemetry_directory)
+
+    run = run_goodall(["export", "scout"])
+
+    assert run.exit_code == exit_codes.SUCCESS, run.standard_error
+    everything = everything_in(pretend_eval.default_database)
+    for transcript in read_transcripts(pretend_eval.default_database).values():
+        everything += transcript.model_dump_json()
+    for value in ACCOUNT_DETAILS:
+        assert value not in everything
+        assert value not in run.standard_output + run.standard_error
+    assert everything_in(telemetry_directory) == telemetry_before
+
+
+def everything_in(folder: Path) -> str:
+    """Every file under `folder`, as one text."""
+    texts = []
+    for path in sorted(folder.rglob("*")):
+        if path.is_file():
+            texts.append(path.read_bytes().decode("utf-8", errors="replace"))
+    return "\n".join(texts)
 
 
 # A second project folder Claude Code kept the working session under too,

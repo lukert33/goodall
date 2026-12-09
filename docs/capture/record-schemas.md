@@ -106,6 +106,15 @@ goodall writes, so it is JSON. Folder: `work-blocks/`.
 The machine facts are observed, never configured (ADR 0009). There is no
 billing field: goodall does not track billing.
 
+There is no ActivityWatch field either (decided on goodall-fs9.33). A work
+block's record is written once, when it ends, but ActivityWatch's copy can
+be taken later: a copy that fails at `goodall stop` is taken by the next
+`goodall start` or `goodall status`. A field written at the end would say
+"not copied" about data copied a minute afterwards. Whether a work block's
+ActivityWatch data was copied is worked out from the log directory instead
+([activitywatch-rules.md](../attribution/activitywatch-rules.md), "Copies
+in the log directory").
+
 `telemetry`, `account_mode`, `continues_work_block_id`,
 `antigravity_conversation_ids`, `time_limit_minutes` and
 `time_limit_extended_at` were added after records were already being
