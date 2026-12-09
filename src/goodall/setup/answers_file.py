@@ -74,6 +74,7 @@ from goodall.core.local_settings import (
     DEVICE_ID_PATTERN,
     HIGHEST_PORT,
     MIXED_ACCOUNT_MODE,
+    REMOTE_MODEL_PATTERN,
     SUPPORTED_SECRETS_MANAGERS,
     FolderSetting,
     expand_home_folder,
@@ -116,6 +117,7 @@ KNOWN_KEYS = {
         "secrets",
         "activitywatch",
         "claude_code",
+        "remote_model",
         "eval_account",
     ],
     "new_eval": [
@@ -133,6 +135,7 @@ KNOWN_KEYS = {
     "secrets": ["manager", "references"],
     "activitywatch": ["port", "device_id"],
     "claude_code": ["goodall_program"],
+    "remote_model": ["use", "model"],
     "eval_account": ["create", "name"],
 }
 
@@ -165,6 +168,9 @@ EXAMPLE_LINES = {
     "secrets.references": 'ANTHROPIC_API_KEY_RESEARCH = "op://goodall-eval/anthropic-research/credential"',
     "activitywatch.port": "port = 5610",
     "activitywatch.device_id": 'device_id = "8d3f2c1e-4b5a-4c6d-9e7f-0a1b2c3d4e5f"',
+    "remote_model": '[remote_model] with use = true and model = "sonnet"',
+    "remote_model.use": "use = true",
+    "remote_model.model": 'model = "sonnet"',
     "claude_code.goodall_program": 'goodall_program = "/Users/ada/.local/bin/goodall"',
     "eval_account.create": "create = true",
     "eval_account.name": 'name = "goodall-eval"',
@@ -200,6 +206,14 @@ class NewEval:
     activitywatch: bool
     scope: list[ScopeEntry]
     construct: str | None
+
+
+@dataclass(frozen=True)
+class RemoteModelAnswer:
+    """The answer about use of a remote model provider: on with the model named, or off (`model` is None)."""
+
+    use: bool
+    model: str | None
 
 
 @dataclass(frozen=True)
@@ -240,6 +254,9 @@ class Answers:
       None means the file does not say, and nothing is changed. Only the
       settings page's waiting command acts on it, by running `goodall
       activitywatch add` or `remove` (goodall.surfaces.settings_command).
+    - `remote_model` is the `[remote_model]` answer about use of a remote
+      model provider (ADR 0038), or None when the file has no such table,
+      which leaves the local setting as it is.
     - `eval_account` is the `[eval_account]` answer, or None when the file
       has no such table, which creates no account.
     """
@@ -261,6 +278,7 @@ class Answers:
     goodall_program: str | None = None
     existing_workstreams: list[str] | None = None
     existing_activitywatch: bool | None = None
+    remote_model: RemoteModelAnswer | None = None
     eval_account: EvalAccountAnswer | None = None
 
 
@@ -386,6 +404,7 @@ class AnswersReader:
         secrets_manager, secret_references = self.read_secrets()
         activitywatch_port, activitywatch_device_id = self.read_activitywatch()
         goodall_program = self.read_goodall_program()
+        remote_model = self.read_remote_model()
         eval_account = self.read_eval_account(account_mode, eval_choice)
         if eval_account is not None and eval_account.create:
             for key, folder in [("record_repo", record_repo), ("log_directory", log_directory)]:
@@ -416,6 +435,7 @@ class AnswersReader:
             goodall_program=goodall_program,
             existing_workstreams=existing_workstreams,
             existing_activitywatch=existing_activitywatch,
+            remote_model=remote_model,
             eval_account=eval_account,
         )
 
@@ -740,6 +760,34 @@ class AnswersReader:
             )
             return None
         return program
+
+    def read_remote_model(self) -> RemoteModelAnswer | None:
+        """The `[remote_model]` table: whether goodall may ask a model to read the record, and which model."""
+        table = self.read_section("remote_model", required=False)
+        if table is None:
+            return None
+        if "use" not in table:
+            self.problems.append(self.key_missing("use", "remote_model"))
+            return None
+        use = table["use"]
+        if not isinstance(use, bool):
+            self.invalid("use", "remote_model", "must be true or false, without quotes")
+            return None
+        if not use:
+            return RemoteModelAnswer(use=False, model=None)
+        if "model" not in table:
+            self.problems.append(self.key_missing("model", "remote_model"))
+            return None
+        model = table["model"]
+        if not isinstance(model, str) or REMOTE_MODEL_PATTERN.fullmatch(model) is None:
+            self.invalid(
+                "model",
+                "remote_model",
+                "must be a model's name or alias in double quotes, made of letters, digits, dots, dashes, "
+                "underscores and square brackets, starting with a letter or digit",
+            )
+            return None
+        return RemoteModelAnswer(use=True, model=model)
 
     def read_eval_account(self, account_mode: str | None, eval_choice: str | None) -> EvalAccountAnswer | None:
         """The `[eval_account]` table, or None when the file has none."""

@@ -166,6 +166,20 @@ def replace_top_level_line(existing_text: str, key: str, new_line: str) -> str |
     return "".join(lines)
 
 
+def remove_top_level_line(existing_text: str, key: str) -> str | None:
+    """`existing_text` without the one line setting top-level `key`, or None as `replace_top_level_line`.
+
+    Only that line goes: a comment above it stays, since it may be the
+    person's own.
+    """
+    lines = existing_text.splitlines(keepends=True)
+    position = position_of_top_level_line(lines, key)
+    if position is None:
+        return None
+    del lines[position]
+    return "".join(lines)
+
+
 def replace_top_level_value(existing_text: str, key: str, value: TomlValue) -> str | None:
     """`existing_text` with the value of top-level `key` replaced by `value`, or None as `replace_top_level_line`.
 

@@ -159,6 +159,7 @@ from goodall.setup.toml_writer import (
     TomlDocument,
     TomlValue,
     append_marked_block,
+    remove_top_level_line,
     render_toml,
     replace_top_level_line,
     replace_top_level_value,
@@ -1104,9 +1105,14 @@ def plan_local_settings(planning: Planning, location: LocalSettingsLocation) -> 
         planning.failures.append(local_settings_unusable_failure(settings_file))
         return None
 
-    edit = edit_local_settings(existing_text, existing_table, wanted, planning.now)
+    edit = edit_local_settings(
+        existing_text, existing_table, wanted, planning.now, unwanted_local_settings(planning.answers)
+    )
     for key in edit.keys_not_replaceable:
-        planning.failures.append(local_setting_not_replaceable_failure(settings_file, key, wanted[key]))
+        if key in wanted:
+            planning.failures.append(local_setting_not_replaceable_failure(settings_file, key, wanted[key]))
+        else:
+            planning.failures.append(local_setting_not_removable_failure(settings_file, key))
     text = edit.text
     details = edit.details
 
@@ -1140,7 +1146,11 @@ class LocalSettingsEdit:
 
 
 def edit_local_settings(
-    existing_text: str, existing_table: dict[str, object], wanted: dict[str, TomlValue], now: datetime
+    existing_text: str,
+    existing_table: dict[str, object],
+    wanted: dict[str, TomlValue],
+    now: datetime,
+    unwanted: list[str],
 ) -> LocalSettingsEdit:
     """`existing_text` with each setting in `wanted` set, as the module docstring says goodall changes a file.
 
@@ -1148,7 +1158,9 @@ def edit_local_settings(
     appended in a block marked as added by goodall onboard on `now`'s date;
     every other line stays as it was. A setting whose line cannot be
     replaced on its own is left as it was and named in
-    `keys_not_replaceable`, for the caller to say so.
+    `keys_not_replaceable`, for the caller to say so. A setting in
+    `unwanted` has its one line removed when the file has it, which is how
+    a person's turning off use of a remote model provider is written.
     """
     text = existing_text
     details = []
@@ -1167,6 +1179,15 @@ def edit_local_settings(
             continue
         text = replaced
         details.append(f"{key} changes to {shown_value(value)}")
+    for key in unwanted:
+        if key not in existing_table:
+            continue
+        removed = remove_top_level_line(text, key)
+        if removed is None:
+            keys_not_replaceable.append(key)
+            continue
+        text = removed
+        details.append(f"{key} is removed")
     if lines_to_append:
         text = append_marked_block(text, added_marker(now), lines_to_append)
     return LocalSettingsEdit(text=text, details=details, keys_not_replaceable=keys_not_replaceable)
@@ -1194,7 +1215,16 @@ def wanted_local_settings(answers: Answers) -> dict[str, TomlValue]:
         wanted["activitywatch_port"] = answers.activitywatch_port
     if answers.activitywatch_device_id is not None:
         wanted["activitywatch_device_id"] = answers.activitywatch_device_id
+    if answers.remote_model is not None and answers.remote_model.use and answers.remote_model.model is not None:
+        wanted["remote_model"] = answers.remote_model.model
     return wanted
+
+
+def unwanted_local_settings(answers: Answers) -> list[str]:
+    """The local settings the answers call for removing: `remote_model` when they turn that use off."""
+    if answers.remote_model is not None and not answers.remote_model.use:
+        return ["remote_model"]
+    return []
 
 
 def same_setting(key: str, existing_value: object, wanted_value: TomlValue) -> bool:
@@ -1748,7 +1778,7 @@ def record_activitywatch_identifier(step: RecordActivityWatchIdentifier, runner:
     try:
         existing_text = step.settings_file.read_text(encoding="utf-8")
         existing_table = tomllib.loads(existing_text)
-        edit = edit_local_settings(existing_text, existing_table, wanted, step.now)
+        edit = edit_local_settings(existing_text, existing_table, wanted, step.now, [])
         if edit.keys_not_replaceable:
             key = edit.keys_not_replaceable[0]
             return local_setting_not_replaceable_failure(step.settings_file, key, wanted[key])
@@ -2008,6 +2038,19 @@ def local_settings_unusable_failure(settings_file: Path) -> Failure:
         ),
         why="Goodall changes only settings it can read, so it never loses one you wrote.",
         what_to_do_next="Run goodall status, which says where the mistake is, fix it, then run goodall onboard again.",
+    )
+
+
+def local_setting_not_removable_failure(settings_file: Path, key: str) -> Failure:
+    """The failure for a setting goodall was asked to remove but cannot take out on its one line."""
+    return Failure(
+        kind="local_setting_not_removable",
+        what_happened=(
+            f"Local settings at {settings_file} set {key} in a way goodall cannot remove on one line, so goodall did "
+            "not change the file. Nothing was changed."
+        ),
+        why="Goodall changes a setting only by its one line, so the rest of the file stays as you wrote it.",
+        what_to_do_next=f"Delete the {key} line from that file by hand, then run goodall onboard again.",
     )
 
 
