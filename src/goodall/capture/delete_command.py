@@ -56,6 +56,7 @@ from pathlib import Path
 
 from goodall.capture import records, telemetry_capture, work_block_deletion
 from goodall.capture.record_repo import check_record_repo_ready
+from goodall.capture.source_applications import reading_each_record_file_once
 from goodall.capture.work_block_commands import Clock, describe_moment, find_eval_for_work_blocks
 from goodall.capture.work_block_deletion import DeletionPlan
 from goodall.core import exit_codes
@@ -101,7 +102,10 @@ def run_delete(
     if telemetry_capture.receiver_is_listening(log_directory, work_block_id):
         return report.failures([receiver_running_failure(work_block_id)], exit_codes.ERROR)
 
-    plan = work_block_deletion.plan_deletion(record_repo, log_directory, found.work_block, now)
+    # Planning checks every copied agent session against this work block and each other one, so each
+    # record file is read once for the whole plan.
+    with reading_each_record_file_once():
+        plan = work_block_deletion.plan_deletion(record_repo, log_directory, found.work_block, now)
     if plan.problems:
         return report.failures([plan_problems_failure(plan.problems)], exit_codes.ERROR)
     if not confirmed:

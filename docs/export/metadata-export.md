@@ -1,0 +1,99 @@
+# The metadata export
+
+`goodall export metadata` writes a copy of a timeline that a person can
+share: it holds no text they or their agents wrote. It applies ADR 0017's
+release steps to the timeline (docs/attribution/timeline.md). The code is
+`src/goodall/export/metadata_export.py`.
+
+Rules version: **1** (`METADATA_EXPORT_RULES_VERSION`). Change this file
+and the version in the same edit as the rules.
+
+## What it reads
+
+- **A preview**, when `--since <YYYY-MM-DD>` or `--repo <folder>` is
+  given. Goodall builds a preview timeline straight from Claude Code's
+  projects folder (`$CLAUDE_CONFIG_DIR/projects`, or `~/.claude/projects`),
+  read in place, in a temporary folder it deletes afterwards. With `--repo`
+  (which may be given more than once) only the sessions that worked in
+  those git repositories are read; without it, every session is. Only what
+  happened from the start of the `--since` day, in this Mac's time zone,
+  is kept. `--output <folder>` is required.
+- **This eval's timeline** otherwise, built again first when it is missing
+  or was built by other rules. The default folder is `exports/metadata` in
+  the log directory; inside the log directory an export may go only in
+  `exports/`.
+
+An export is never written inside Claude Code's own folder
+(`$CLAUDE_CONFIG_DIR`, or `~/.claude`), in either mode, and, when this
+account has an eval, never in its log directory outside `exports/`. A
+destination that already holds files is refused unless an earlier
+`goodall export metadata` made it, which goodall knows by the
+`goodall-export.json` file it leaves there with `built_by` set to
+`goodall export metadata` (a Scout export's folder has the same file, and
+is refused). That folder is replaced whole: the earlier export is moved
+aside, the new one moved in, and only then is the earlier one deleted.
+
+A `--repo` folder may be the repository's main checkout, a worktree of it,
+or a folder inside it: each is asked of git, and stands for the repository
+git names.
+
+When some records cannot be read, the export holds everything else, and
+the command says how many problems it met, never which files: their names
+hold project folder names and session ids. `goodall timeline --rebuild`
+shows them, for an eval.
+
+## What it writes
+
+- `timeline.json`: facts about the export (`format`, `made_by`, `made_at`,
+  `made_from`, `goodall_version`, `rule_versions`), then `work_blocks`,
+  `projects`, `sessions` and `entries`.
+- `README.md`: what is in the export, what is not, what it can still
+  reveal, and every rule version.
+- `goodall-export.json`: what made the folder, so a later export may
+  replace it.
+
+## The rules
+
+1. **Pointers are dropped.** No entry keeps its raw record's path, its line
+   or its content block.
+2. **Ids mean something only inside the export.** Work blocks are
+   `work-block-1`, `work-block-2`, ... in the order they started. Sessions
+   are `session-1`, ... and repositories `project-1`, ... in the order of
+   their first entry. A session is a Claude session's transcript together
+   with its subagents' transcripts, or a Codex rollout file; ActivityWatch's
+   events and notes belong to no session. A subagent's transcript is
+   anywhere under `<session id>/subagents/`, at any depth. An entry belongs
+   to the work block it started in, if any.
+3. **A project is a git repository.** A session's repository is found by
+   the rules in `src/goodall/capture/session_repositories.py`: git is asked
+   about the folder the session worked in, and a folder since removed is
+   placed only by its path inside a repository already known. A session in
+   a folder that is in no repository, one goodall cannot place, and every
+   Codex session are in no project (`null`).
+4. **Times are cut to the minute, in UTC** (`2026-11-16T09:35Z`), for
+   entries and work blocks alike. A duration is rounded to the second.
+5. **An entry keeps only these**: `started_at`, `duration_seconds`,
+   `actor`, `kind`, `category`, `tool`, `application`, `outcome`,
+   `in_subagent`, `source`, `source_application`, and its `session`,
+   `project` and `work_block`. A work block keeps `started_at`, `ended_at`
+   and `end_state`.
+6. **Every value is checked again before anything is written.** Each
+   listed column must hold a value from its list in
+   `src/goodall/attribution/timeline_entries.py`, each id must be one the
+   export gave, and `end_state` must be on its list. One value off its list
+   refuses the whole export, and the failure names the column, never the
+   value.
+
+## What it cannot promise
+
+- It is not a promise that nobody can tell who made it. The times and
+  lengths of activity remain, and they show when and how long someone was
+  at work, and with which tools and applications. Someone who knows other
+  facts about a person may recognize them from those patterns. The README
+  says so, and never calls the export "anonymous".
+- A tool or an application goodall does not list appears as `other_tool`
+  or `other_application`, and every MCP tool as `mcp_tool`, so the export
+  cannot say which one it was.
+- A session placed in the wrong repository is possible only for a folder
+  that no longer exists and was a repository of its own inside another
+  (see the traps in `session_repositories.py`).

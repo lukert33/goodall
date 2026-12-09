@@ -10,10 +10,20 @@ environment variable, and answers only the commands the review uses:
     gh pr view <number or address> --json <fields>
     gh pr comment <number> --body-file <file>
     gh pr list --state open --json <fields> --limit <n>
+    gh api user --jq .login
+    gh api repos/<owner>/<repo>/pulls/<number>/comments --paginate --jq '.[]'
+    gh api repos/<owner>/<repo>/pulls/<number>/reviews --paginate --jq '.[]'
 
 `gh pr view` prints the fields a test stored for the pull request, in the
 shape the real `gh` gives (checked by hand against gh on 2026-12-04). A
 comment is kept in the file, so a test can read what was posted.
+
+`gh api` answers for the signed-in account (`login` in the state, "owner"
+when none is stored) and for a pull request's inline review comments and
+reviews, kept under `review_comments` and `reviews` in GitHub's REST shape
+and printed one object to a line, as `--jq '.[]'` prints them (checked by
+hand against gh 2.104.0 on 2026-12-08). A file named `gh-api-fails` beside
+the state makes every `gh api` call fail.
 """
 
 from __future__ import annotations
@@ -39,6 +49,9 @@ def main(arguments: list[str]) -> int:
         print(json.dumps(listed))
         return 0
 
+    if arguments[:1] == ["api"]:
+        return answer_api(state, state_path, arguments[1])
+
     if arguments[:2] not in (["pr", "view"], ["pr", "comment"]):
         print(f"fake gh: no such command {' '.join(arguments[:2])}", file=sys.stderr)
         return 1
@@ -60,6 +73,28 @@ def main(arguments: list[str]) -> int:
     assert isinstance(posted, list)
     posted.append(body)
     state_path.write_text(json.dumps(state))
+    return 0
+
+
+def answer_api(state: dict[str, dict[str, object]], state_path: Path, path: str) -> int:
+    if (state_path.parent / "gh-api-fails").exists():
+        print("HTTP 502: Bad Gateway", file=sys.stderr)
+        return 1
+    if path == "user":
+        print(state.get("login") or "owner")
+        return 0
+    pieces = path.split("/")
+    if len(pieces) != 6 or pieces[0] != "repos" or pieces[3] != "pulls" or pieces[5] not in ("comments", "reviews"):
+        print(f"fake gh: no such api path {path}", file=sys.stderr)
+        return 1
+    pull_request = state["pull_requests"].get(pieces[4])
+    if pull_request is None:
+        print("HTTP 404: Not Found", file=sys.stderr)
+        return 1
+    assert isinstance(pull_request, dict)
+    field = "review_comments" if pieces[5] == "comments" else "reviews"
+    for item in pull_request.get(field) or []:
+        print(json.dumps(item))
     return 0
 
 

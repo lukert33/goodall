@@ -14,7 +14,8 @@ exit code, so `main` returns a number instead of calling `sys.exit` itself.
 `goodall sign-in` (goodall.setup.sign_in), `goodall timeline`
 (goodall.attribution.timeline_command), `goodall analyze` (goodall.analysis.analyze_command),
 `goodall report` (goodall.analysis.report_command), `goodall export scout`
-(goodall.export.scout_export), `goodall teardown` (goodall.setup.teardown), `goodall backfill --dry-run`
+(goodall.export.scout_export), `goodall export metadata` (goodall.export.metadata_export),
+`goodall teardown` (goodall.setup.teardown), `goodall backfill --dry-run`
 (goodall.capture.backfill_command), and `goodall hook` (goodall.capture.hook)
 are built. The `goodall` command itself starts in goodall.command_line.entry_point, which sends `goodall hook`
 to goodall.capture.hook without loading this module, for speed; `main` routes it there too, so both agree.
@@ -41,7 +42,7 @@ Design decisions a reader might otherwise reverse-engineer:
 """
 
 import argparse
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import NoReturn
 
@@ -55,12 +56,14 @@ from goodall.capture.backfill_command import BackfillRequest, run_backfill
 from goodall.capture.delete_command import run_delete
 from goodall.capture.fixblock import run_fixblock
 from goodall.capture.hook import run_hook_words
+from goodall.capture.logs_command import LogsRequest, run_logs
 from goodall.capture.mistake_command import MistakeRequest, run_mistake
 from goodall.capture.status import run_status
 from goodall.capture.work_block_commands import Clock, run_pause, run_start, run_stop
 from goodall.core import exit_codes
 from goodall.core.runner import RealRunner, Runner
 from goodall.core.terminal import Failure, Terminal
+from goodall.export.metadata_export import MetadataExportRequest, run_export_metadata
 from goodall.export.scout_export import run_export_scout
 from goodall.setup.activitywatch_command import run_activitywatch_add, run_activitywatch_remove
 from goodall.setup.doctor import run_doctor
@@ -102,7 +105,10 @@ class GoodallArgumentParser(argparse.ArgumentParser):
     def error(self, message: str) -> NoReturn:
         if message.startswith(UNRECOGNIZED_ARGUMENTS_PREFIX):
             typed_words = message[len(UNRECOGNIZED_ARGUMENTS_PREFIX) :].split()
-            message = f"{len(typed_words)} arguments were not recognized"
+            if len(typed_words) == 1:
+                message = "1 argument was not recognized"
+            else:
+                message = f"{len(typed_words)} arguments were not recognized"
         raise UsageProblem(message)
 
 
@@ -452,7 +458,29 @@ def build_parser() -> argparse.ArgumentParser:
     )
     sync.set_defaults(command_name="sync")
 
-    logs = commands.add_parser("logs", help="Not built yet. Show where this eval's raw logs are and what they contain.")
+    # goodall logs (goodall.capture.logs_command): reads only, so it is never handed the runner.
+    logs = commands.add_parser(
+        "logs",
+        help="List this eval's work blocks and what each recorded, show one, or print one raw record. Changes nothing.",
+        description=(
+            "With no id, list this eval's work blocks, newest first, with how many raw records each has. With a "
+            "work block's id, show its record, fixes, notes and mistakes, and the path and line count of each of its "
+            "raw records, never their contents. With --raw, print one file in the log directory byte for byte."
+        ),
+    )
+    # Optional, so goodall reports a malformed id itself, without repeating it.
+    logs.add_argument("work_block_id", nargs="?", metavar="<work block id>", help="The id of one work block to show.")
+    logs.add_argument(
+        "--raw",
+        metavar="<path>",
+        dest="raw_path",
+        help="Print this one file in the log directory, byte for byte: its path relative to the log directory.",
+    )
+    logs.add_argument(
+        "--json",
+        action="store_true",
+        help="Print the list, or the one work block, as one JSON document on standard output.",
+    )
     logs.set_defaults(command_name="logs")
 
     export = commands.add_parser("export", help="Export the record for analysis.")
@@ -481,6 +509,48 @@ def build_parser() -> argparse.ArgumentParser:
         help="Print the result as one JSON document on standard output, for agents and scripts.",
     )
     export_scout.set_defaults(command_name="export scout")
+
+    # goodall export metadata (goodall.export.metadata_export).
+    export_metadata = export_commands.add_parser(
+        "metadata",
+        help="Write a copy of a timeline to share, holding no text you or your agents wrote.",
+        description=(
+            "Write a copy of a timeline that holds only times, durations and words from goodall's fixed lists: "
+            "no prompt, reply, tool output, note, title, address or path. With --since or --repo it is a preview "
+            "of Claude Code's history on this Mac, read in place; otherwise it is this eval's timeline. The "
+            "folder's README.md says what is in it and what it can still reveal."
+        ),
+    )
+    export_metadata.add_argument(
+        "--since",
+        metavar="<YYYY-MM-DD>",
+        type=date_argument,
+        help="Preview Claude Code's history from the start of this day, in this Mac's time zone.",
+    )
+    export_metadata.add_argument(
+        "--repo",
+        metavar="<folder>",
+        type=Path,
+        action="append",
+        default=[],
+        dest="repositories",
+        help="Preview only the sessions that worked in this git repository. Give it more than once for more.",
+    )
+    export_metadata.add_argument(
+        "--output",
+        metavar="<folder>",
+        type=Path,
+        help=(
+            "Where to write the export: a new or empty folder, or one an earlier export made. Required for a "
+            "preview; for an eval it defaults to exports/metadata in the log directory."
+        ),
+    )
+    export_metadata.add_argument(
+        "--json",
+        action="store_true",
+        help="Print the result as one JSON document on standard output, for agents and scripts.",
+    )
+    export_metadata.set_defaults(command_name="export metadata")
 
     # goodall backfill (goodall.capture.backfill_command): only --dry-run is built, and it needs no eval.
     backfill = commands.add_parser(
@@ -729,6 +799,8 @@ def main(
         return run_delete(
             terminal, runner, clock, arguments.work_block_id, arguments.delete_captured_data, arguments.json
         )
+    if command_name == "logs":
+        return run_logs(terminal, clock, LogsRequest(arguments.work_block_id, arguments.raw_path, arguments.json))
     if command_name == "activitywatch add":
         return run_activitywatch_add(terminal, runner, clock, arguments.json)
     if command_name == "activitywatch remove":
@@ -750,6 +822,11 @@ def main(
 
     if command_name == "export scout":
         return run_export_scout(terminal, arguments.output, as_json=arguments.json)
+    if command_name == "export metadata":
+        metadata_request = MetadataExportRequest(
+            since=arguments.since, repositories=arguments.repositories, output=arguments.output, as_json=arguments.json
+        )
+        return run_export_metadata(terminal, runner, clock, metadata_request)
 
     if command_name == "timeline":
         timeline_request = TimelineRequest(
@@ -929,6 +1006,14 @@ def mistake_request(command_name: str, arguments: argparse.Namespace) -> Mistake
         origins=tuple(getattr(arguments, "origin", [])),
         untraced=getattr(arguments, "untraced", False),
     )
+
+
+def date_argument(text: str) -> date:
+    """A day given as YYYY-MM-DD, for argparse: anything else is a usage error that says the shape wanted."""
+    try:
+        return date.fromisoformat(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError("give a day as YYYY-MM-DD, such as 2026-12-01") from None
 
 
 def real_clock() -> datetime:

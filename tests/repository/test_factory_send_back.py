@@ -2,7 +2,9 @@
 
 A no verdict from a reviewing seat, or a comment from the owner, on an open
 pull request a seat wrote puts the issue back at the top of that seat's
-queue, so the seat changes the same branch. These tests hold the rules a
+queue, so the seat changes the same branch. The owner's comments on any
+pull request, and the three kinds of comment, are tested in
+`test_factory_owner_comments.py`. These tests hold the rules a
 reader would otherwise have to reverse-engineer: what counts as feedback
 (every comment has the owner's login, so the body tells them apart), that
 the same feedback is sent once, and that an issue that keeps coming back is
@@ -157,8 +159,9 @@ def test_a_comment_from_a_bot_is_not_an_owner_comment(workspace: FactoryWorkspac
     assert not session_started(workspace)
 
 
-def test_feedback_from_before_the_factory_last_looked_is_not_sent_again(workspace: FactoryWorkspace) -> None:
-    workspace.add_pull_request_comment(7, "An old comment.", "2026-12-04T09:00:00Z")
+def test_a_no_verdict_from_before_the_factory_last_looked_is_not_sent_again(workspace: FactoryWorkspace) -> None:
+    """The owner's comments go by whether an issue names them instead (`test_factory_owner_comments.py`)."""
+    workspace.add_pull_request_comment(7, NO_VERDICT, "2026-12-04T09:00:00Z")
 
     workspace.factory("tick")
 
@@ -211,7 +214,9 @@ def test_an_issue_that_keeps_coming_back_is_parked(workspace: FactoryWorkspace) 
     assert "parked" in result.stdout
 
 
-def test_the_first_look_at_a_pull_request_sends_nothing_and_remembers_the_time(workspace: FactoryWorkspace) -> None:
+def test_the_first_look_at_a_pull_request_sends_no_old_verdict_and_remembers_the_time(
+    workspace: FactoryWorkspace,
+) -> None:
     workspace.update_issue("goodall-aaa", metadata={"factory_attempts": "1"})
     workspace.add_pull_request_comment(7, NO_VERDICT, "2020-01-01T00:00:00Z")
 
@@ -423,6 +428,26 @@ def test_a_verdict_posted_by_the_factory_round_trips_through_the_send_back(works
 
     assert workspace.issue("goodall-aaa")["status"] == "in_progress"
     assert "needs-human-input" in workspace.labels("goodall-aaa")
+
+
+def test_a_no_verdict_from_another_account_does_not_send_the_issue_back(workspace: FactoryWorkspace) -> None:
+    """The repository is public: a stranger's comment that begins like a verdict is not one."""
+    workspace.add_pull_request_comment(7, NO_VERDICT, LATER, login="a-stranger")
+
+    workspace.factory("tick")
+
+    assert not session_started(workspace)
+    assert workspace.metadata("goodall-aaa")["factory_attempts"] == "1"
+
+
+def test_a_verdict_from_another_account_does_not_label_the_issue_needs_human_input(
+    workspace: FactoryWorkspace,
+) -> None:
+    workspace.add_pull_request_comment(7, WAITS_FOR_THE_OWNER_VERDICT, LATER, login="a-stranger")
+
+    workspace.factory("tick")
+
+    assert "needs-human-input" not in workspace.labels("goodall-aaa")
 
 
 MOST_BD_PROCESSES_FOR_ONE_TICK = 40

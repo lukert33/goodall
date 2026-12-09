@@ -52,6 +52,7 @@ PLANNED_COMMANDS = [
     "sync",
     "logs",
     "export scout",
+    "export metadata",
     "dry-run",
     "backfill",
     "teardown",
@@ -162,6 +163,7 @@ def test_group_without_subcommand_is_usage_error() -> None:
 # Commands that do something real, so they no longer report "not built yet".
 BUILT_COMMANDS = [
     "onboard",
+    "logs",
     "status",
     "icon-state",
     "settings",
@@ -186,6 +188,7 @@ BUILT_COMMANDS = [
     "hook",
     "sign-in",
     "export scout",
+    "export metadata",
     "backfill",
     "teardown",
 ]
@@ -286,8 +289,21 @@ def test_unrecognized_arguments_are_counted_and_never_repeated_back() -> None:
     assert exit_code == exit_codes.USAGE_ERROR
     assert "secret" not in printed
     assert "space" not in printed
-    assert "4 arguments" in printed
+    # `logs` takes an optional work block id, which takes "with"; "space" is the one word left over.
+    assert "1 argument was not recognized" in printed
     assert "goodall --help" in printed
+
+
+def test_several_unrecognized_arguments_are_counted_in_the_plural() -> None:
+    standard_error = io.StringIO()
+    terminal = Terminal(standard_output=io.StringIO(), standard_error=standard_error, standard_input=io.StringIO())
+
+    exit_code = cli.main(["status", "/private/secret", "with", "space"], terminal=terminal, runner=FakeRunner())
+
+    printed = standard_error.getvalue()
+    assert exit_code == exit_codes.USAGE_ERROR
+    assert "secret" not in printed
+    assert "3 arguments were not recognized" in printed
 
 
 def test_goodall_version_prints_the_version_and_exits_0() -> None:
