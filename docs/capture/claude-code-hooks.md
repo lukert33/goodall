@@ -177,7 +177,8 @@ Goodall removes it as soon as the program exits.
 
 A hook belongs to the run goodall started when the variable names its
 session, the record is there, the run's note is there, the goodall process
-the note names is still alive, and the run started less than an hour ago.
+the note names is still alive and runs as this account, and the run
+started less than an hour ago.
 For such a hook goodall:
 
 - lets one prompt through, with or without a work block, and prints
@@ -207,6 +208,29 @@ does. This marks goodall's sessions honestly; it is not a lock, because
 anything in the eval account that can write the log directory could write
 the record and the run's note.
 
+The same goes for the record alone, and there it matters more: a record
+written by hand that names one of your own sessions would have goodall
+copy that session apart from `transcripts/`, so your work would drop out
+of the timeline and the Scout export while the record seemed to explain
+why. So goodall does not take the record's word when it copies. A session
+counts as goodall's only when its transcript begins as one goodall starts
+does: its first prompt was written by Claude Code running headless (an
+`entrypoint` of `sdk-cli`, which `claude -p` writes; a terminal session
+writes `cli`, and the desktop app `claude-desktop`), and the model used
+no tool before the next prompt, since goodall runs it with tools off.
+Only the beginning is read, so a session goodall started that you resumed
+afterwards still counts as goodall's.
+
+A session that a record names but that does not begin this way is copied
+as yours: into `transcripts/` with the work block it was used in, and
+nowhere if it was used in none. Goodall also leaves a note,
+`transcript-sync/goodall-started-sessions-not-matching/<session id>.json`,
+and `goodall start`, `goodall stop` and `goodall status` warn, naming the
+record, until someone deletes the note. One case still passes the check: a
+headless run of your own, of one prompt with tools off, begins exactly as
+goodall's does, so a record naming it would still keep it apart, with
+anything done in it after resuming it.
+
 If you resume goodall's session during a work block, your work in it
 leaves heartbeats like any other, and the session is copied again when
 the work block ends. That copy still goes in
@@ -221,7 +245,8 @@ starting, so it is copied like any other of yours.
 Goodall still needs to be set up and its log directory reachable: without
 them the prompt is refused as usual.
 
-The session is copied whole and byte for byte, like any other, but into a
+The session is copied whole and byte for byte, like any other, but, once
+its transcript bears out its record (above), into a
 folder of its own, `goodall-started-session-copies/`, laid out inside as
 the log directory is (`transcripts/`, `claude-config/`). It is never put in
 `transcripts/`, because what goodall gives the model may hold a note's

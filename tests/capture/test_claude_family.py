@@ -478,3 +478,101 @@ def test_a_claude_config_folder_that_is_a_loop_of_symbolic_links_is_reported_and
     assert found.agent_sessions == [AgentSession(id=CLAUDE_SESSION, folder=folders.project_folder)]
     [problem] = found.problems
     assert str(tmp_path / "one") in problem
+
+
+# ---------------------------------------------------------------------------
+# Whether a Claude session opens as goodall's own run does
+
+
+def prompt(entrypoint: str, content: object = "Summarize this synthetic work block.", **other_fields: object) -> bytes:
+    """A user record carrying a prompt, as the Claude family writes it."""
+    return record(STARTED_AT, entrypoint=entrypoint, message={"role": "user", "content": content}, **other_fields)
+
+
+def reply(*blocks: dict[str, object]) -> bytes:
+    """An assistant record holding `blocks`, as a headless run writes it."""
+    return record(STARTED_AT, type="assistant", entrypoint="sdk-cli", message={"role": "assistant", "content": blocks})
+
+
+TEXT_BLOCK: dict[str, object] = {"type": "text", "text": "A synthetic summary."}
+TOOL_USE_BLOCK: dict[str, object] = {"type": "tool_use", "id": "toolu_synthetic", "name": "Bash", "input": {}}
+
+# The opening of a real headless one-prompt run, by record type, as seen in
+# the development account on 2026-12-09 (keys only; values synthetic).
+HEADLESS_RUN = (
+    record(STARTED_AT, type="session-owner")
+    + record(STARTED_AT, type="queue-operation")
+    + record(STARTED_AT, type="queue-operation")
+    + record(STARTED_AT, type="attachment", entrypoint="sdk-cli")
+    + prompt("sdk-cli")
+    + record(STARTED_AT, type="attachment", entrypoint="sdk-cli")
+    + record(None, type="last-prompt")
+    + reply(TEXT_BLOCK)
+    + record(STARTED_AT, type="attachment", entrypoint="sdk-cli")
+    + record(STARTED_AT, type="system", entrypoint="sdk-cli")
+    + record(None, type="cost-state")
+)
+
+
+def test_a_headless_one_prompt_run_with_tools_off_opens_as_goodalls_run(folders: Folders) -> None:
+    folders.transcript.write_bytes(HEADLESS_RUN)
+
+    assert claude_family.opens_as_goodall_run(folders.agent_session)
+
+
+def test_a_prompt_given_as_a_list_of_text_blocks_still_counts_as_a_prompt(folders: Folders) -> None:
+    folders.transcript.write_bytes(prompt("sdk-cli", [{"type": "text", "text": "Summarize."}]) + reply(TEXT_BLOCK))
+
+    assert claude_family.opens_as_goodall_run(folders.agent_session)
+
+
+@pytest.mark.parametrize("entrypoint", ["cli", "claude-desktop"])
+def test_a_session_begun_in_a_terminal_or_the_desktop_app_does_not_open_as_goodalls_run(
+    folders: Folders, entrypoint: str
+) -> None:
+    folders.transcript.write_bytes(prompt(entrypoint) + reply(TEXT_BLOCK))
+
+    assert not claude_family.opens_as_goodall_run(folders.agent_session)
+
+
+def test_a_headless_run_that_used_a_tool_before_its_next_prompt_does_not_open_as_goodalls_run(
+    folders: Folders,
+) -> None:
+    # Goodall runs its sessions with tools off.
+    tool_result = prompt("sdk-cli", [{"type": "tool_result", "tool_use_id": "toolu_synthetic", "content": "ok"}])
+    folders.transcript.write_bytes(prompt("sdk-cli") + reply(TOOL_USE_BLOCK) + tool_result + reply(TEXT_BLOCK))
+
+    assert not claude_family.opens_as_goodall_run(folders.agent_session)
+
+
+def test_tools_used_after_a_person_resumed_goodalls_run_do_not_change_how_it_opens(folders: Folders) -> None:
+    # Only the opening is read: a person may resume goodall's session and
+    # work in it, and it still opens with what goodall gave the model.
+    later = prompt("cli", "Now fix the bug.") + reply(TOOL_USE_BLOCK)
+    folders.transcript.write_bytes(HEADLESS_RUN + later)
+
+    assert claude_family.opens_as_goodall_run(folders.agent_session)
+
+
+def test_a_session_that_opens_with_a_tool_result_or_an_assistant_record_does_not_open_as_goodalls_run(
+    folders: Folders,
+) -> None:
+    folders.transcript.write_bytes(reply(TEXT_BLOCK) + prompt("sdk-cli"))
+    assert not claude_family.opens_as_goodall_run(folders.agent_session)
+
+    tool_result = prompt("sdk-cli", [{"type": "tool_result", "tool_use_id": "toolu_synthetic", "content": "ok"}])
+    folders.transcript.write_bytes(tool_result + reply(TEXT_BLOCK))
+    assert not claude_family.opens_as_goodall_run(folders.agent_session)
+
+
+def test_lines_that_are_not_json_objects_are_passed_over(folders: Folders) -> None:
+    folders.transcript.write_bytes(b"not json\n[1, 2]\n\xff\xfe\n" + prompt("sdk-cli") + reply(TEXT_BLOCK))
+
+    assert claude_family.opens_as_goodall_run(folders.agent_session)
+
+
+def test_a_session_with_no_transcript_or_an_empty_one_does_not_open_as_goodalls_run(folders: Folders) -> None:
+    assert not claude_family.opens_as_goodall_run(folders.agent_session)
+
+    folders.transcript.write_bytes(b"")
+    assert not claude_family.opens_as_goodall_run(folders.agent_session)
