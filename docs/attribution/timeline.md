@@ -38,16 +38,18 @@ list is left out and the build says so. Three things follow from it:
 
 ## Reading it
 
-`goodall timeline` shows the last ended work block: one line for each entry,
-at its time of day, with who did it, what it was and where it came from.
+`goodall timeline` shows the work block running now, or else the last one
+that ended: one line for each entry, at its time of day, with who did it,
+what it was and where it came from. A work block still running is shown as
+it stood when the command started (see "A work block still running" below).
 
 | Option | What it does |
 |---|---|
-| `<work block id>` | Given first, by itself, as for `goodall fixblock`: shows that work block instead of the last. The id is the one `goodall stop` shows. For a deleted work block (`goodall delete`) it says that what the work block captured was deleted, and exits 1. |
+| `<work block id>` | Given first, by itself, as for `goodall fixblock`: shows that work block instead. The id is the one `goodall stop` and `goodall timeline` show; the running work block's id shows it as it stands. A work block nobody stopped, which has had no activity for longer than three hours and is not closed yet, is not shown: it says to run `goodall status`, which closes it, and exits 1, with or without its id. For a deleted work block (`goodall delete`) it says that what the work block captured was deleted, and exits 1. |
 | `--pointers` | Adds where each entry is in a raw record: the folder, the path inside it, the line or the event, and the content block. |
 | `--all` | Shows the bookkeeping lines of a transcript too (kind `entry`). |
-| `--rebuild` | Builds the timeline again from the raw records first. |
-| `--json` | Prints one JSON document with the keys `work_block`, `entries`, `entries_not_shown`, `rule_versions`, `warnings` and `failures`. |
+| `--rebuild` | Builds the timeline again from the raw records first. A running work block's is always built afresh. |
+| `--json` | Prints one JSON document with the keys `work_block`, `entries`, `entries_not_shown`, `rule_versions`, `warnings` and `failures`. `work_block` has `id`, `active`, `started_at`, `ended_at` and `end_state` (both null while it runs), `shown_until_at` (when it ended, or, while it runs, when the command started) and `raw_record`. |
 
 What it prints is only what the timeline holds, so no private text is printed.
 To read the text of an entry, open the file its pointer names: for a
@@ -77,6 +79,44 @@ In `goodall timeline`'s rows the same mark shows as `memory_read`,
 `memory_write` or `memory_edit` after the tool, for example
 `ai tool_call Read memory_read claude_code_terminal`; `--json` gives it as
 each entry's `memory_access`.
+
+## A work block still running
+
+The eval's timeline holds only ended work blocks, because it is built from
+the copies made when one ends. To show the work block still running,
+`goodall timeline` builds a second timeline, for that moment only
+(`src/goodall/attribution/timeline_active.py`), in a scratch folder,
+`timeline/active-work-block/` in the log directory, and deletes it again:
+
+1. Every agent session with a record between the work block's start and the
+   moment asked is copied into the scratch folder, in the log directory's
+   layout. One a person deleted is not.
+2. For an eval that includes ActivityWatch, its events since its last copy
+   taken before the work block began are fetched into the scratch folder.
+3. A timeline is built there from those copies and the record repo, by the
+   rules below, and the entries that overlap the work block up to the
+   moment asked are shown. The moment is exact: an entry that began even a
+   fraction of a second after it is left out, unlike an ended work block,
+   which includes the whole of its last second.
+4. The scratch folder is deleted. When it cannot be, a warning names it,
+   because it holds copies of agent sessions; the next `goodall timeline`,
+   or `goodall delete`, removes it.
+
+What this cannot know, or changes:
+
+- Nothing about the work block changes, and nor do the log directory's
+  copies, the eval's timeline, or what goodall keeps about copies still to
+  be made. Asking does not make a copy that `goodall stop` would not.
+- An agent session's entries have the event addresses they will have once
+  the work block ends, because a transcript only grows. An ActivityWatch
+  entry's address names the copy it came from, which is thrown away, so it
+  changes when the work block ends. An analysis layer keeps no address read
+  from a running work block.
+- What an agent or ActivityWatch has not yet written to disk is not shown.
+- When ActivityWatch does not answer, or an agent session cannot be read,
+  the rest is shown with a warning.
+- With no ActivityWatch copy taken before the work block, the fetch holds
+  all ActivityWatch has, as a first copy does, which can take a while.
 
 ## When it is built
 
@@ -374,7 +414,8 @@ them (ADR 0029). Goodall reads each of those as a note and never rewrites it
    intervention's category or decision, which stay in its file.
 2. A work block is not an entry. Each ended one is a row of `work_blocks`,
    including one whose record is still waiting in the log directory. A work
-   block still running is not in the timeline. Neither is a deleted work
+   block still running is not in the eval's timeline (`goodall timeline`
+   shows it from a timeline of its own; see "A work block still running"). Neither is a deleted work
    block (`goodall delete`): its record no longer says when it ran, so it is
    passed over, and that is not a problem to report.
 
