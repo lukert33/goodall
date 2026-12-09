@@ -154,7 +154,10 @@ class StartingAnswers:
     activitywatch: bool = False
     contributor_id: str = ""
     display_name: str = ""
-    main_workstream: str = ""
+    # The first default workstream is preselected, so a new eval does not open
+    # with "Your main workstream" unanswered and counted as a problem
+    # (goodall-ayy.28). An existing eval's own main workstream replaces it.
+    main_workstream: str = DEFAULT_WORKSTREAMS[0]
     record_repo: str = ""
     log_directory: str = ""
     secret_references: dict[str, str] = field(default_factory=dict)

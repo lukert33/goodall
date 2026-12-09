@@ -14,6 +14,7 @@ address, a domain name, a file path, a workstream's name, a note. None of
 them may reach the timeline, in any column, or the terminal.
 """
 
+import dataclasses
 import io
 import json
 import os
@@ -37,6 +38,7 @@ from goodall.attribution import (
     timeline_active,
     timeline_activitywatch,
     timeline_claude,
+    timeline_command,
     timeline_entries,
 )
 from goodall.attribution.human_actions import Interruption, ParseResult
@@ -1195,6 +1197,34 @@ def test_a_transcript_goodall_cannot_read_is_a_warning_at_stop_and_the_rest_is_s
     assert len(rows_shown(run_goodall(["timeline"], BLOCK_END + timedelta(minutes=1)))) == 8
 
 
+def test_a_transcript_line_nested_too_deep_to_read_is_counted_as_unreadable_and_the_rest_is_still_in_the_timeline(
+    eval_account: EvalAccount,
+) -> None:
+    assert run_goodall(["start"], BLOCK_START).exit_code == 0
+    write_claude_session(eval_account, BLOCK_START + timedelta(minutes=5))
+    last_written_at = eval_account.transcript.stat().st_mtime
+    # Python's JSON reader raises RecursionError, not a JSONDecodeError, on a line nested this deep.
+    with eval_account.transcript.open("a") as transcript:
+        transcript.write("[" * 200_000 + "]" * 200_000 + "\n")
+    os.utime(eval_account.transcript, (last_written_at, last_written_at))
+
+    stop = run_goodall(["stop"], BLOCK_END)
+    timeline = run_goodall(["timeline"], BLOCK_END + timedelta(minutes=1))
+
+    assert stop.exit_code == 0
+    assert "The timeline could not be built." not in " ".join(stop.everything_printed.split())
+    assert timeline.exit_code == 0, timeline.standard_error
+    assert rows_shown(timeline) == [
+        "human typed_prompt claude_desktop_code_tab",
+        "ai thinking claude_desktop_code_tab",
+        "ai tool_call WebSearch claude_desktop_code_tab",
+        "harness tool_result WebSearch ok claude_desktop_code_tab",
+        "ai tool_call mcp_tool claude_desktop_code_tab",
+        "harness tool_result mcp_tool error claude_desktop_code_tab",
+        "ai message_text claude_desktop_code_tab",
+    ]
+
+
 def make_the_build_meet_an_error_nobody_expected(monkeypatch: pytest.MonkeyPatch) -> None:
     """Make reading ActivityWatch's copies raise an error no rule handles, whose message holds private text.
 
@@ -1925,3 +1955,26 @@ def test_marking_agent_memory_moves_no_entrys_event_address_and_changes_nothing_
             marked_count += 1
         assert {**entry, "memory_access": None} == without_the_rule[address]
     assert marked_count == 6
+
+
+def test_a_work_block_left_idle_before_its_deadline_is_not_said_to_have_reached_its_time_limit() -> None:
+    # Two-hour limit, last heartbeat at 09:40, asked at 13:00: the next settling closes it at 09:40 as
+    # inferred, so the failure must not say it reached its time limit (goodall-fs9.30).
+    started_at = datetime(2026, 11, 16, 9, 30, tzinfo=UTC)
+    running_record = records.build_work_block_record(
+        contributor_id="ada-lovelace",
+        workstream="research",
+        started_at=started_at,
+        machine=records.MachineFacts("ada-mac", "26.1", "0.1.0", None),
+        time_limit_minutes=120,
+    )
+    forgotten = work_blocks.RunningWorkBlock(running_record, last_heartbeat_at=started_at + timedelta(minutes=10))
+
+    idle = timeline_command.work_block_not_closed_failure(forgotten, started_at + timedelta(hours=3, minutes=30))
+    timed_out = timeline_command.work_block_not_closed_failure(
+        dataclasses.replace(forgotten, last_heartbeat_at=started_at + timedelta(minutes=115)),
+        started_at + timedelta(hours=2, minutes=30),
+    )
+
+    assert "was left running" in idle.what_happened
+    assert "reached its time limit" in timed_out.what_happened

@@ -239,7 +239,7 @@ def refusal_for_a_work_block_not_ended(
         return work_block_still_running_failure()
     forgotten = timeline_command.work_block_not_closed(log_directory, now)
     if forgotten is not None and forgotten.id == work_block_id:
-        return timeline_command.work_block_not_closed_failure(forgotten)
+        return timeline_command.work_block_not_closed_failure(forgotten, now)
     deleted = read_deleted_work_block(eval_reading.local_settings.record_repo.path, work_block_id)
     if deleted is not None:
         return work_block_deleted_failure(deleted)

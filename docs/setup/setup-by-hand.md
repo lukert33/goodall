@@ -39,6 +39,21 @@ Two rules while you work:
   page address", not the address.
 - **Every example value below is made up.** Use your own.
 
+## Installing a tool in the eval account later
+
+The eval account is standard on purpose, so `sudo` there is refused and
+Homebrew will not run under `sudo`. From the eval account's Terminal, ask the
+administrator account to run it, with your own account name and tool:
+
+```
+su - <administrator account name> -c "/opt/homebrew/bin/brew install <tool>"
+```
+
+This asks for the administrator's password. Run a Homebrew-installed tool
+by its full path, such as `/opt/homebrew/bin/gh`, if the eval account's
+`PATH` lacks `/opt/homebrew/bin`. **Not yet confirmed** on a Mac with a
+fresh eval account.
+
 ## Before you start: removing an earlier install
 
 Skip this on a Mac that has never had goodall or ActivityWatch. `goodall
@@ -114,6 +129,17 @@ Antigravity or Codex sign-ins.
       Then, by hand: move `/Applications/ActivityWatch.app` to the Trash,
       and in System Settings, Privacy & Security, Accessibility, select
       ActivityWatch and remove it with the minus button.
+
+- [ ] **The steps that are yours** (a final export, revoking the tokens and
+      API keys the eval used, closing paid accounts) are not done by
+      goodall. `goodall teardown --remove-setup --account-steps` removes
+      what goodall installed, then opens a page where you choose, for each
+      step, "I did this" or "Skip this", and writes your choices into the
+      teardown record in the record repo. The final export is not built
+      yet, and the page says so: copy the record repo and the log directory
+      somewhere safe by hand. If you skip the flag, or no choices arrive,
+      the same steps are printed for you to do by hand, and the record has
+      no account steps.
 
 - [ ] **An old eval account** can be deleted in System Settings, Users &
       Groups, which also deletes its home folder. A fresh account is

@@ -70,7 +70,7 @@ under the 255-byte limit.
 
 | Field | Required | Value |
 | --- | --- | --- |
-| `schema_version` | yes | `2` |
+| `schema_version` | yes | `3` |
 | `record_type` | yes | `work_block`, `note`, `mistake`, `agent_briefing`, `work_block_fix`, `deleted_work_block` or `teardown`. Makes a file self-describing if it is moved out of its folder. |
 | `id` | yes | The record id described above; the file name without its extension. |
 | `contributor_id` | yes | The contributor id from the roster in `eval.toml`: lowercase letters, digits and hyphens, at most 64 characters. A contributor is always a person; agents are never contributors. |
@@ -89,7 +89,7 @@ goodall writes, so it is JSON. Folder: `work-blocks/`.
 | `workstream` | yes | One of the `workstreams` in `eval.toml`, or `unknown` when goodall could not tell which (only on a work block that ended `abnormal`; see [Work block fix](#work-block-fix-json)). No eval may name a real workstream `unknown`. |
 | `started_at` | yes | When the work block started. |
 | `ended_at` | no | When it ended; `null` while it is still running. |
-| `end_state` | no | How it ended: `clean` (closed by `goodall stop`), `abnormal` (ended by something going wrong), or `inferred` (nobody closed it, so its end was taken from its last heartbeat). `null` while running. Set together with `ended_at`: both or neither. |
+| `end_state` | no | How it ended: `clean` (closed by `goodall stop`), `abnormal` (ended by something going wrong), `inferred` (nobody closed it, so its end was taken from its last heartbeat), or `timed_out` (goodall ended it at its time limit, so its end is its deadline; only with `time_limit_minutes`). `null` while running. Set together with `ended_at`: both or neither. |
 | `machine.hostname` | yes | The machine's name, as observed. |
 | `machine.macos_version` | no | As observed, for example `26.1`; `null` on a system that is not macOS. |
 | `machine.goodall_version` | yes | The goodall that wrote the record. |
@@ -100,20 +100,33 @@ goodall writes, so it is JSON. Folder: `work-blocks/`.
 | `account_mode` | no | The account mode the work block was recorded in, as local settings said when it started: `dedicated` (an eval account, with the prompt gate on) or `mixed` (a macOS user account the person also uses for other things, with the prompt gate off and ActivityWatch left out; ADR 0021). Left out only in records written before goodall recorded it, all of which were made in dedicated account mode, the only one there was. |
 | `continues_work_block_id` | no | The `id` of the work block this one continues: the one that was paused, with `goodall pause`, when this one started (ADR 0021). The two may be on different workstreams. Left out when the work block continues none. The work block it names may since have been deleted (see "Deleted work block" below); the id then names that record. PROVISIONAL. |
 
+| `time_limit_minutes` | no | The time limit the work block started with, in minutes, from local settings' `work_block_time_limit_minutes` (ADR 0021). Left out when it had none. A later change to the setting does not change it. PROVISIONAL. |
+| `time_limit_extended_at` | no | When the person chose to keep recording, each time adding the limit again, so the deadline is `started_at` plus `time_limit_minutes` times one more than the number of extensions. Left out when there were none. PROVISIONAL. |
+
 The machine facts are observed, never configured (ADR 0009). There is no
 billing field: goodall does not track billing.
 
-`telemetry`, `account_mode`, `continues_work_block_id` and
-`antigravity_conversation_ids` were added after records were already being
-written. Each is optional and left out when it
-has nothing to say, so files already written still read without a new
-`schema_version`. A work block started after a pause carries both
+There is no ActivityWatch field either (decided on goodall-fs9.33). A work
+block's record is written once, when it ends, but ActivityWatch's copy can
+be taken later: a copy that fails at `goodall stop` is taken by the next
+`goodall start` or `goodall status`. A field written at the end would say
+"not copied" about data copied a minute afterwards. Whether a work block's
+ActivityWatch data was copied is worked out from the log directory instead
+([activitywatch-rules.md](../attribution/activitywatch-rules.md), "Copies
+in the log directory").
+
+`telemetry`, `account_mode`, `continues_work_block_id`,
+`antigravity_conversation_ids`, `time_limit_minutes` and
+`time_limit_extended_at` were added after records were already being
+written. Each is optional and left out when it has nothing to say, so files
+already written still read. The first four needed no new `schema_version`;
+the end state `timed_out` raised it to 3 (see "Older versions"). A work block started after a pause carries both
 `account_mode` and `continues_work_block_id`.
 
 <!-- example: work_block -->
 ```json
 {
-  "schema_version": 2,
+  "schema_version": 3,
   "record_type": "work_block",
   "id": "20261116T090000Z-ada-lovelace-0a1b2c3d",
   "contributor_id": "ada-lovelace",
@@ -164,7 +177,7 @@ workstream a work block counts towards asks `effective_workstreams` in
 <!-- example: work_block_fix -->
 ```json
 {
-  "schema_version": 2,
+  "schema_version": 3,
   "record_type": "work_block_fix",
   "id": "20261116T140210Z-ada-lovelace-5e6f7a8b",
   "contributor_id": "ada-lovelace",
@@ -204,7 +217,7 @@ block was deleted.
 <!-- example: deleted_work_block -->
 ```json
 {
-  "schema_version": 2,
+  "schema_version": 3,
   "record_type": "deleted_work_block",
   "id": "20261116T090000Z-ada-lovelace-0a1b2c3d",
   "contributor_id": "ada-lovelace",
@@ -229,6 +242,13 @@ the record repo as its last step. A run that removes nothing writes none.
 | `removed_at` | yes | When teardown ran. |
 | `removed` | yes | What this run removed, in the order it removed them: names from the list below. |
 | `left_in_place` | yes | What it found and did not remove, `[]` if nothing: the administrator install's files when teardown ran in an account that is not an administrator, and `installed_goodall` and `menu_bar_icon_application` unless the administrator asked for them. |
+| `account_steps` | no | How each step of winding an eval down that is the person's own ended, when `goodall teardown --remove-setup --account-steps` took them through the steps, `[]` when it did not. Each is `{"step": ..., "outcome": ...}`. A file without the key is read as `[]`. |
+
+The account steps are `final_export`, `revoke_secrets`, `close_paid_accounts`
+and `delete_eval_account`. An outcome is `confirmed` (the person said they
+did it), `skipped` (they chose not to, or not yet) or `not_built` (goodall
+has nothing to offer for it yet: today, the final export). Goodall cannot
+check that a person did what they confirmed.
 
 The names are `activitywatch_agent`, `claude_code_hooks`, `antigravity_hooks`,
 `first_sign_in_marker`, `env_file`, `local_settings`, `first_run_agent`,
@@ -240,7 +260,7 @@ teardown holds no path, because a path names the macOS user account.
 <!-- example: teardown -->
 ```json
 {
-  "schema_version": 2,
+  "schema_version": 3,
   "record_type": "teardown",
   "id": "20261130T170000Z-ada-lovelace-3c4d5e6f",
   "contributor_id": "ada-lovelace",
@@ -259,6 +279,24 @@ teardown holds no path, because a path names the macOS user account.
     "staged_answers",
     "first_run_script",
     "staging_folder"
+  ],
+  "account_steps": [
+    {
+      "step": "final_export",
+      "outcome": "not_built"
+    },
+    {
+      "step": "revoke_secrets",
+      "outcome": "confirmed"
+    },
+    {
+      "step": "close_paid_accounts",
+      "outcome": "skipped"
+    },
+    {
+      "step": "delete_eval_account",
+      "outcome": "skipped"
+    }
   ]
 }
 ```
@@ -292,7 +330,7 @@ export until goodall's redaction policy decides how it may be shared.
 <!-- example: note -->
 ````markdown
 +++
-schema_version = 2
+schema_version = 3
 record_type = "note"
 id = "20261116T112013Z-ada-lovelace-1c2d3e4f"
 contributor_id = "ada-lovelace"
@@ -341,7 +379,7 @@ out of every export until redaction exists (ADR 0039).
 <!-- example: mistake -->
 ````markdown
 +++
-schema_version = 2
+schema_version = 3
 record_type = "mistake"
 id = "20261116T114205Z-ada-lovelace-2d3e4f5a"
 contributor_id = "ada-lovelace"
@@ -390,7 +428,7 @@ Goodall never changes it once written.
 <!-- example: agent_briefing -->
 ````markdown
 +++
-schema_version = 2
+schema_version = 3
 record_type = "agent_briefing"
 id = "20261120T163000Z-ada-lovelace-6b7c8d9e"
 contributor_id = "ada-lovelace"
@@ -510,7 +548,7 @@ change, for example:
 - `contributor_id is missing; add it.`
 - `occurred_at is later than written_at, but a note is about a moment that has already happened; correct whichever time is wrong.`
 - `contributer is not a field of this record; remove it or correct its spelling.`
-- `schema_version is 3, so this record was written by a newer goodall (this one understands 2); upgrade goodall.`
+- `schema_version is 4, so this record was written by a newer goodall (this one understands 3); upgrade goodall.`
 
 ## Older versions
 
@@ -534,6 +572,14 @@ them, and changed nothing else:
 
 A version 2 file that uses a version 1 name has that key reported, as any unknown key
 is.
+
+Version 3 renamed nothing. It added the work block end state `timed_out`
+and the time limit's two fields (see [Work block record](#work-block-record-json)),
+and the number was raised so that a goodall that understands only version 2
+says "upgrade goodall" about such a record, rather than calling it invalid.
+One number covers every kind of record, so every record goodall writes now
+says 3. A version 2 file is read as version 3 with nothing else changed,
+and a version 1 file passes through version 2 on the way.
 
 ## Older shapes: journal entries and interventions
 
@@ -564,7 +610,7 @@ else changes.
 <!-- example: journal_entry -->
 ````markdown
 +++
-schema_version = 2
+schema_version = 3
 record_type = "journal_entry"
 id = "20261116T100500Z-ada-lovelace-7f3a9c2e"
 contributor_id = "ada-lovelace"
@@ -617,7 +663,7 @@ person working beside an agent):
 <!-- example: intervention -->
 ````markdown
 +++
-schema_version = 2
+schema_version = 3
 record_type = "intervention"
 id = "20261116T112013Z-ada-lovelace-1c2d3e4f"
 contributor_id = "ada-lovelace"

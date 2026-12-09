@@ -486,3 +486,17 @@ def test_icon_state_without_json_prints_the_reason_when_setup_is_not_usable(acco
     assert run.exit_code == exit_codes.ERROR
     assert "Not recording" in run.standard_output
     assert "goodall is not set up in this macOS user account yet." in " ".join(run.standard_output.split())
+
+
+def test_a_work_block_past_its_time_limit_is_shown_as_not_recording(account: Account) -> None:
+    # As for an idle one: the prompt gate no longer treats it as active, and
+    # the next start, stop or status ends it at its deadline (goodall-fs9.30).
+    settings_file = account.config_directory / "local-settings.toml"
+    settings_file.write_text(settings_file.read_text() + "work_block_time_limit_minutes = 60\n")
+    run_work_block_command(account, ["start"])
+    account.now = MONDAY_MORNING + timedelta(minutes=61)
+
+    document = run_icon_state(account).document
+
+    assert document["state"] == "not_recording"
+    assert document["work_block"] is None

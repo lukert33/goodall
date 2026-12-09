@@ -225,7 +225,9 @@ def build_parser() -> argparse.ArgumentParser:
             "Record which workstream one work block was for, in a work block fix kept beside its record. The "
             "record itself is never changed. Use it for a work block recorded with the workstream unknown (goodall "
             "status lists each one with the command to run), or one recorded on the wrong workstream. Fixing a "
-            "work block again is allowed: the latest fix counts, and every fix is kept."
+            "work block again is allowed: the latest fix counts, and every fix is kept. Run it yourself in the "
+            "Terminal app: it refuses to run from inside Claude Code, because which workstream your work was for "
+            "is your own account."
         ),
         epilog=(
             "example:\n"
@@ -692,6 +694,15 @@ def build_parser() -> argparse.ArgumentParser:
             "icon from /Applications, which every account on this Mac uses."
         ),
     )
+    teardown.add_argument(
+        "--account-steps",
+        action="store_true",
+        help=(
+            "With --remove-setup, once everything is removed, open a page where you confirm or skip each step that "
+            "is yours (revoking tokens and API keys, closing paid accounts, deleting the eval account), and record "
+            "what you chose. The final export is not built yet and says so."
+        ),
+    )
     teardown.add_argument("--json", action="store_true", help="Print the result as one JSON document.")
     teardown.set_defaults(command_name="teardown")
 
@@ -982,6 +993,7 @@ def main(
             remove=arguments.remove_setup,
             include_installed_goodall=arguments.include_installed_goodall,
             as_json=arguments.json,
+            account_steps=arguments.account_steps,
         )
 
     return run_stub(command_name, terminal)

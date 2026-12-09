@@ -73,15 +73,19 @@ from pathlib import PurePosixPath
 from typing import Any
 
 from goodall.core.eval_config import UNKNOWN_WORKSTREAM as UNKNOWN_WORKSTREAM
-from goodall.core.local_settings import ACCOUNT_MODES
+from goodall.core.local_settings import ACCOUNT_MODES, LONGEST_TIME_LIMIT_MINUTES
 from goodall.core.quoting import key_format_in
 
 # The version of the schemas in this file, which goodall writes. A file with
 # a higher number was written by a newer goodall and is refused; one with
 # version 1 is read and upgraded in memory (`upgrade_to_current_schema`),
 # never rewritten. Version 2 renamed every reference to another record to
-# end in `_id` or `_ids`.
-SCHEMA_VERSION = 2
+# end in `_id` or `_ids`. Version 3 added the work block end state
+# `timed_out` and the time limit's fields (goodall-fs9.30): every other
+# shape is as in version 2, but a version 2 goodall would refuse such a work
+# block record as invalid, so the version was raised to make it say
+# "upgrade goodall" instead. One number covers every kind of record here.
+SCHEMA_VERSION = 3
 
 # The value of `record_type` in each kind of file. It makes a file
 # self-describing even when it is moved out of its folder.
@@ -129,6 +133,14 @@ TEARDOWN_ITEMS = (
     "menu_bar_icon_application",
 )
 
+# The steps of winding an eval down that are the person's own, which
+# `goodall teardown --account-steps` takes the person through on a page
+# (goodall.surfaces.teardown_steps_page), and how each can end: the person
+# confirmed they did it, skipped it, or goodall has nothing to offer for it
+# yet (the final export). A teardown record names only these.
+ACCOUNT_STEP_IDS = ("final_export", "revoke_secrets", "close_paid_accounts", "delete_eval_account")
+ACCOUNT_STEP_OUTCOMES = ("confirmed", "skipped", "not_built")
+
 # Every folder that holds notes. New notes go in `notes/`; the other two
 # hold journal entries and interventions written before notes replaced them
 # (ADR 0029), which `parse_note` reads as notes and nothing rewrites.
@@ -139,8 +151,11 @@ NOTE_FOLDERS = (NOTES_FOLDER, JOURNAL_FOLDER, INTERVENTIONS_FOLDER)
 HEADER_FENCE = "+++"
 
 # How a work block ended. "inferred" means nobody closed it and its end was
-# taken from its last heartbeat (the glossary's "inferred end").
-END_STATES = ("clean", "abnormal", "inferred")
+# taken from its last heartbeat (the glossary's "inferred end"). "timed_out"
+# means goodall ended it at its time limit (goodall-fs9.30, ADR 0021): the
+# record then carries `time_limit_minutes`, and the end is its deadline.
+END_STATES = ("clean", "abnormal", "inferred", "timed_out")
+TIMED_OUT_END_STATE = "timed_out"
 
 # Whether a work block's telemetry was captured (PROVISIONAL, the owner's to
 # confirm): `captured` means requests were stored and goodall never found its
@@ -291,6 +306,14 @@ class WorkBlockRecord:
     them. `antigravity_conversation_ids` holds the ids of the Antigravity
     conversations whose hooks left a heartbeat in it (goodall.capture.antigravity_hook),
     empty when there were none.
+
+    `time_limit_minutes` is the time limit the work block started with, from
+    local settings (ADR 0021), or None when it had none. It is set at the
+    start, so changing the setting changes only later work blocks.
+    `time_limit_extended_at` holds the moments the person chose to keep
+    recording, each adding the limit again (goodall.capture.work_blocks says
+    how the deadline is counted); it is filled in only when the record ends,
+    because the running record (the marker) is never rewritten.
     """
 
     schema_version: int
@@ -306,6 +329,8 @@ class WorkBlockRecord:
     account_mode: str | None = None
     continues_work_block_id: str | None = None
     antigravity_conversation_ids: tuple[str, ...] = ()
+    time_limit_minutes: int | None = None
+    time_limit_extended_at: tuple[datetime, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -352,6 +377,14 @@ class DeletedWorkBlock:
 
 
 @dataclass(frozen=True)
+class AccountStep:
+    """How one account step ended: `step` is from ACCOUNT_STEP_IDS, `outcome` from ACCOUNT_STEP_OUTCOMES."""
+
+    step: str
+    outcome: str
+
+
+@dataclass(frozen=True)
 class Teardown:
     """What `goodall teardown` removed from one macOS user account, and from the Mac, and when.
 
@@ -363,6 +396,11 @@ class Teardown:
     administrator asked. Neither ever names the record repo or the log
     directory, which teardown never touches. It holds no path, because a
     path names the account, and records are meant to be published.
+
+    `account_steps` says how each step that is the person's own ended, when
+    the run took them through those steps; it is empty when it did not, and
+    in a file written before it existed, which is read as empty (a new key
+    that only adds, so the schema version stays 2).
     """
 
     schema_version: int
@@ -371,6 +409,7 @@ class Teardown:
     removed_at: datetime
     removed: tuple[str, ...]
     left_in_place: tuple[str, ...]
+    account_steps: tuple[AccountStep, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -546,12 +585,14 @@ def build_work_block_record(
     account_mode: str | None = None,
     continues_work_block_id: str | None = None,
     antigravity_conversation_ids: Collection[str] = (),
+    time_limit_minutes: int | None = None,
 ) -> WorkBlockRecord:
     """Build a work block record, giving it an id from the time it started.
 
     Leave `ended_at` and `end_state` out for a work block that is still
     running. `continues_work_block_id` is the id of the paused work block this
-    one continues, when it continues one.
+    one continues, when it continues one. `time_limit_minutes` is the time
+    limit it starts with, when it has one.
     """
     started_at = _as_utc(started_at)
     if ended_at is not None:
@@ -570,6 +611,7 @@ def build_work_block_record(
         account_mode=account_mode,
         continues_work_block_id=continues_work_block_id,
         antigravity_conversation_ids=tuple(antigravity_conversation_ids),
+        time_limit_minutes=time_limit_minutes,
     )
 
 
@@ -617,6 +659,7 @@ def build_teardown(
     removed_at: datetime,
     removed: Collection[str],
     left_in_place: Collection[str],
+    account_steps: Collection[AccountStep] = (),
     suffix: str | None = None,
 ) -> Teardown:
     """Build the record of one teardown, giving it an id from the time it ran."""
@@ -628,6 +671,7 @@ def build_teardown(
         removed_at=removed_at,
         removed=tuple(removed),
         left_in_place=tuple(left_in_place),
+        account_steps=tuple(account_steps),
     )
 
 
@@ -711,11 +755,13 @@ def _render_work_block_record(record: WorkBlockRecord) -> str:
 
     Unlike TOML, JSON has null, so an empty optional field is written as null
     rather than left out: a reader sees every field the schema has. The
-    exceptions are `telemetry`, `account_mode`, `continues_work_block_id`
-    and `antigravity_conversation_ids`, added after records were already
-    being written: each is left out when it has nothing to say (the last
-    when it is empty), so a record without it looks exactly as before, and
-    `schema_version` did not need raising.
+    exceptions are `telemetry`, `account_mode`, `continues_work_block_id`,
+    `antigravity_conversation_ids`, `time_limit_minutes` and
+    `time_limit_extended_at`, added after records were already being
+    written: each is left out when it has nothing to say (a list when it is
+    empty), so a record without it looks exactly as before. The first four
+    did not need `schema_version` raised; the time limit's end state
+    `timed_out` did (version 3).
     """
     ended_at = None
     if record.ended_at is not None:
@@ -745,6 +791,13 @@ def _render_work_block_record(record: WorkBlockRecord) -> str:
         values["continues_work_block_id"] = record.continues_work_block_id
     if record.antigravity_conversation_ids:
         values["antigravity_conversation_ids"] = list(record.antigravity_conversation_ids)
+    if record.time_limit_minutes is not None:
+        values["time_limit_minutes"] = record.time_limit_minutes
+    if record.time_limit_extended_at:
+        extended_at = []
+        for moment in record.time_limit_extended_at:
+            extended_at.append(_format_timestamp(moment))
+        values["time_limit_extended_at"] = extended_at
     return json.dumps(values, indent=2, ensure_ascii=False) + "\n"
 
 
@@ -785,6 +838,7 @@ def _render_teardown(record: Teardown) -> str:
         "removed_at": _format_timestamp(record.removed_at),
         "removed": list(record.removed),
         "left_in_place": list(record.left_in_place),
+        "account_steps": [{"step": step.step, "outcome": step.outcome} for step in record.account_steps],
     }
     return json.dumps(values, indent=2, ensure_ascii=False) + "\n"
 
@@ -934,17 +988,36 @@ def upgrade_to_current_schema(values: dict[str, Any]) -> dict[str, Any]:
     does that with the marker of a work block an older goodall started,
     and the result is a new file in the record repo, not the old one changed.
 
-    Version 1 differs from version 2 only in the names of the keys in
-    VERSION_1_KEY_NAMES. Any other version is returned as it is, so
-    validation can report a version this goodall does not know. A version 1
-    file that already holds a key under its new name keeps both, and the old
-    one is then reported as unknown, rather than one silently replacing the
-    other. `values` itself is never changed.
+    The steps run one after another, each from one version to the next, so
+    a version 1 file passes through version 2 on its way to 3. Version 1
+    differs from version 2 only in the names of the keys in
+    VERSION_1_KEY_NAMES; version 2 differs from version 3 only in what
+    version 3 added, so its step changes nothing but the number. Any other
+    version is returned as it is, so validation can report a version this
+    goodall does not know. `values` itself is never changed.
     """
+    upgraded = values
+    if schema_version_is(upgraded, 1):
+        upgraded = upgrade_version_1_to_2(upgraded)
+    if schema_version_is(upgraded, 2):
+        upgraded = {**upgraded, "schema_version": 3}
+    return upgraded
+
+
+def schema_version_is(values: dict[str, Any], version: int) -> bool:
+    """True when `values` holds exactly this whole-number `schema_version`."""
     schema_version = values.get("schema_version")
     # bool is a kind of int in Python, so `true` would otherwise equal 1.
-    if isinstance(schema_version, bool) or schema_version != 1:
-        return values
+    return not isinstance(schema_version, bool) and schema_version == version
+
+
+def upgrade_version_1_to_2(values: dict[str, Any]) -> dict[str, Any]:
+    """Rename the keys in VERSION_1_KEY_NAMES to their version 2 names.
+
+    A version 1 file that already holds a key under its new name keeps both,
+    and the old one is then reported as unknown, rather than one silently
+    replacing the other.
+    """
     upgraded: dict[str, Any] = {}
     for key, value in values.items():
         new_key = VERSION_1_KEY_NAMES.get(key)
@@ -953,7 +1026,7 @@ def upgrade_to_current_schema(values: dict[str, Any]) -> dict[str, Any]:
         else:
             upgraded[new_key] = value
     # The step goes from version 1 to version 2, not to whatever is current:
-    # when a version 3 arrives, its own step runs after this one (ADR 0028).
+    # the next version's own step runs after this one (ADR 0028).
     upgraded["schema_version"] = 2
     return upgraded
 
@@ -1274,7 +1347,17 @@ def parse_teardown(text: str) -> ParseResult[Teardown]:
     removed_at = reader.timestamp("removed_at")
     removed = reader.text_list("removed")
     left_in_place = reader.text_list("left_in_place")
+    step_tables = reader.optional_table_list("account_steps")
     reader.report_unknown_keys()
+
+    account_steps: list[AccountStep] = []
+    for table_number, table in enumerate(step_tables):
+        step_reader = _FieldReader(table, problems, prefix=f"account_steps[{table_number}].")
+        step = step_reader.text("step")
+        outcome = step_reader.text("outcome")
+        step_reader.report_unknown_keys()
+        if step is not None and outcome is not None:
+            account_steps.append(AccountStep(step, outcome))
 
     if None in [schema_version, record_id, contributor_id, removed_at, removed, left_in_place]:
         return ParseResult(record=None, problems=problems)
@@ -1288,6 +1371,7 @@ def parse_teardown(text: str) -> ParseResult[Teardown]:
         removed_at=removed_at,
         removed=tuple(removed),
         left_in_place=tuple(left_in_place),
+        account_steps=tuple(account_steps),
     )
     return ParseResult(record=teardown, problems=problems)
 
@@ -1351,6 +1435,8 @@ def parse_work_block_record(text: str) -> ParseResult[WorkBlockRecord]:
     account_mode = reader.optional_text("account_mode")
     continues_work_block_id = reader.optional_text("continues_work_block_id")
     antigravity_conversation_ids = reader.optional_text_list("antigravity_conversation_ids")
+    time_limit_minutes = reader.optional_whole_number("time_limit_minutes")
+    time_limit_extended_at = reader.optional_timestamp_list("time_limit_extended_at")
     reader.report_unknown_keys()
 
     required_values = [schema_version, record_id, contributor_id, workstream, started_at, machine, claude_session_ids]
@@ -1374,6 +1460,8 @@ def parse_work_block_record(text: str) -> ParseResult[WorkBlockRecord]:
         account_mode=account_mode,
         continues_work_block_id=continues_work_block_id,
         antigravity_conversation_ids=tuple(antigravity_conversation_ids or ()),
+        time_limit_minutes=time_limit_minutes,
+        time_limit_extended_at=tuple(time_limit_extended_at or ()),
     )
     return ParseResult(record=work_block, problems=problems)
 
@@ -1547,6 +1635,23 @@ class _FieldReader:
             return None
         return value
 
+    def optional_timestamp_list(self, key: str) -> list[datetime] | None:
+        """A list of UTC timestamps that may be left out; None when it is, or when an item is not one (reported)."""
+        self.keys_read.add(key)
+        value = self.values.get(key)
+        if value is None:
+            return None
+        if not isinstance(value, list):
+            self._add(key, f'must be a list in square brackets, like ["{EXAMPLE_TIMESTAMP}"]; correct it.')
+            return None
+        moments = []
+        for item in value:
+            moment = self._as_timestamp(key, item)
+            if moment is None:
+                return None
+            moments.append(moment)
+        return moments
+
     def optional_table_list(self, key: str) -> list[dict[str, Any]]:
         """A TOML array of tables (`[[key]]`) that may be left out; empty when it is, or is not one (reported)."""
         self.keys_read.add(key)
@@ -1680,6 +1785,9 @@ def validate_record(
             checker.one_of("removed", item, TEARDOWN_ITEMS)
         for item in record.left_in_place:
             checker.one_of("left_in_place", item, TEARDOWN_ITEMS)
+        for account_step in record.account_steps:
+            checker.one_of("account_steps.step", account_step.step, ACCOUNT_STEP_IDS)
+            checker.one_of("account_steps.outcome", account_step.outcome, ACCOUNT_STEP_OUTCOMES)
     else:
         _validate_note(checker, record)
     return checker.problems
@@ -1741,6 +1849,44 @@ def _validate_work_block_record(
             "continues_work_block_id names this work block itself; it must name the earlier, paused work block, or be "
             "left out.",
         )
+    _validate_time_limit(checker, record, started_at_valid)
+
+
+def _validate_time_limit(checker: "_Checker", record: WorkBlockRecord, started_at_valid: bool) -> None:
+    """Check `time_limit_minutes`, `time_limit_extended_at`, and that only a work block with a limit timed out."""
+    limit = record.time_limit_minutes
+    if limit is not None and not 1 <= limit <= LONGEST_TIME_LIMIT_MINUTES:
+        # The upper bound matters as well as the lower: a huge value would
+        # overflow the deadline's arithmetic on the hook path.
+        checker.add(
+            "time_limit_minutes",
+            f"time_limit_minutes must be a whole number of minutes, from 1 to {LONGEST_TIME_LIMIT_MINUTES}, or left "
+            "out when the work block had no time limit; correct it.",
+        )
+    if record.end_state == TIMED_OUT_END_STATE and record.time_limit_minutes is None:
+        checker.add(
+            "end_state",
+            "end_state is timed_out, but the record has no time_limit_minutes; a work block times out only at its "
+            "time limit, so add it or correct end_state.",
+        )
+    if not record.time_limit_extended_at:
+        return
+    if record.time_limit_minutes is None:
+        checker.add(
+            "time_limit_extended_at",
+            "time_limit_extended_at lists extensions of a time limit, but the record has no time_limit_minutes; add "
+            "it or remove the extensions.",
+        )
+        return
+    for extended_at in record.time_limit_extended_at:
+        if not checker.timestamp("time_limit_extended_at", extended_at):
+            return
+        if started_at_valid and extended_at < record.started_at:
+            checker.add(
+                "time_limit_extended_at",
+                "An extension in time_limit_extended_at is before started_at; correct whichever time is wrong.",
+            )
+            return
 
 
 def _validate_work_block_fix(checker: "_Checker", record: WorkBlockFix, workstreams: Collection[str] | None) -> None:

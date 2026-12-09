@@ -201,7 +201,7 @@ def run_timeline(terminal: Terminal, runner: Runner, clock: Clock, request: Time
         return show_running_work_block(terminal, runner, request, eval_reading, running, now)
     forgotten = work_block_not_closed(log_directory, now)
     if forgotten is not None and request.work_block_id in (None, forgotten.id):
-        return show_failures(terminal, request, [work_block_not_closed_failure(forgotten)], exit_codes.ERROR)
+        return show_failures(terminal, request, [work_block_not_closed_failure(forgotten, now)], exit_codes.ERROR)
     timeline_file = timeline.timeline_file_in(log_directory)
     deleted = None
     if request.work_block_id is not None:
@@ -525,24 +525,41 @@ def work_block_not_closed(log_directory: Path, now: datetime) -> work_blocks.Run
     work block in its place, or calling its id unknown, would mislead.
     """
     marker = work_blocks.read_marker(log_directory)
-    if isinstance(marker, work_blocks.RunningWorkBlock) and marker.is_overdue(now):
+    if isinstance(marker, work_blocks.RunningWorkBlock) and marker.is_over(now):
         return marker
     return None
 
 
-def work_block_not_closed_failure(forgotten: work_blocks.RunningWorkBlock) -> Failure:
-    """The failure for a work block nobody stopped, which goodall status closes before it can be shown."""
+def work_block_not_closed_failure(forgotten: work_blocks.RunningWorkBlock, now: datetime) -> Failure:
+    """The failure for a work block nobody stopped, which goodall status closes before it can be shown.
+
+    It was left idle, or it has reached its time limit (goodall-fs9.30); the
+    two are said differently, because only the first means nobody worked.
+    """
+    what_happened = (
+        f"Work block {forgotten.id} was left running: nobody has worked in it since "
+        f"{describe_moment(forgotten.last_heartbeat_at)}, and it has not been closed yet, so it is not shown."
+    )
+    why = (
+        "A work block with no activity for longer than "
+        f"{describe_idle_limit()} stops recording, and is closed at its last activity by the next goodall "
+        "status, start or stop. Its copies are made and its timeline built then."
+    )
+    self_ending = forgotten.self_ending(now)
+    if self_ending is not None and self_ending.end_state == records.TIMED_OUT_END_STATE:
+        what_happened = (
+            f"Work block {forgotten.id} reached its time limit at {describe_moment(self_ending.ended_at)}, and has "
+            "not been "
+            "ended yet, so it is not shown."
+        )
+        why = (
+            "A work block stops recording at its time limit, and is ended at its deadline by the next goodall "
+            "status, start or stop. Its copies are made and its timeline built then."
+        )
     return Failure(
         kind="timeline_work_block_not_closed",
-        what_happened=(
-            f"Work block {forgotten.id} was left running: nobody has worked in it since "
-            f"{describe_moment(forgotten.last_heartbeat_at)}, and it has not been closed yet, so it is not shown."
-        ),
-        why=(
-            "A work block with no activity for longer than "
-            f"{describe_idle_limit()} stops recording, and is closed at its last activity by the next goodall "
-            "status, start or stop. Its copies are made and its timeline built then."
-        ),
+        what_happened=what_happened,
+        why=why,
         what_to_do_next="Run goodall status, which closes it, then goodall timeline.",
         commands_to_try=("goodall status", "goodall timeline"),
     )

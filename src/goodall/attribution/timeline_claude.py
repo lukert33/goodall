@@ -289,7 +289,8 @@ def entries_from_transcript(
                 continue
             try:
                 record = json.loads(line)
-            except ValueError:
+            except (ValueError, RecursionError):
+                # RecursionError: a line nested thousands deep cannot be read either.
                 gathered.without_a_time += 1
                 continue
             started_at = claude_family.time_in_record(record)

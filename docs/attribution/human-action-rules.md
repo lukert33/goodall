@@ -251,7 +251,7 @@ function that applied it.
 ## Unfamiliar entries
 
 Reported, with line number and a reason that names no content: a line that is
-not JSON or not an object, an entry with no type or an unknown type, a user
+not JSON, nested too deep to read, or not an object, an entry with no type or an unknown type, a user
 entry with no message content, an unknown content block type, an unknown
 `origin.kind` or `turnOrigin`, an unknown `permissionDecision.source`. Blank
 lines are skipped. Parsing always carries on.

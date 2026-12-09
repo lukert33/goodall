@@ -254,6 +254,16 @@ ignored.
 
 Telemetry, ActivityWatch exports and subagent entries' actor labels.
 
+Telemetry's account details are never exported. Claude Code puts the
+person's email address (`user.email`), account id (`user.account_uuid`)
+and organization id (`organization.id`) on every telemetry record. The raw
+telemetry files keep them, as every raw record is kept, but whatever later
+carries telemetry into the timeline, a layer or this export drops those
+attributes at that point.
+`test_telemetrys_account_details_appear_nowhere_in_the_export` in
+`tests/export/test_export_scout.py` fails if any of them reaches the
+database.
+
 Agent briefings (`agent-briefings/` in the record repo,
 `docs/capture/agent-briefings.md`) are not read, so nothing of one is in the
 database: not its text, not the ids it names, and not `written_to`, the
