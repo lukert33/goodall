@@ -62,6 +62,8 @@ the person's own `CLAUDE.md` from their home folder (`docs/analysis/model-sessio
 "What is still loaded, and why").
 
 Never sent by goodall: the mistakes marked in the work block, reasoning ("thinking"),
+the copies of a parent session's records at the start of a Claude fork or a
+Codex subagent (the factual summary leaves them out, so each is sent once),
 a tool call's input or output, a window's title or a page's address, and
 anything outside the work block. Each text is cut as the factual summary
 cuts it (1,500 characters), and the work block's rows as it cuts them
