@@ -57,6 +57,8 @@ import seat
 SECONDS_BETWEEN_REDRAWS = 5
 # How often the screen is made again from the last read, so a clock on it (how long a session has run) moves.
 SECONDS_BETWEEN_CLOCK_REDRAWS = 1.0
+# Data older than this is marked stale on the screen (goodall-g6t.4).
+STALE_AFTER_SECONDS = 15
 CLOSE_TO_THE_LIMIT_SECONDS = 5 * 60 * 60
 CLEAR_THE_SCREEN = "\x1b[H\x1b[2J"
 # How often the wait for a read wakes, so the wait never holds up Ctrl-C.
@@ -215,12 +217,33 @@ def clock(seconds_since_the_epoch: float) -> str:
     return time.strftime("%H:%M:%S", time.localtime(seconds_since_the_epoch))
 
 
+def age_line(read_at: float, now: float) -> str:
+    """The first line of every screen: when the data was read, and how long ago, counted from `now`.
+
+    Past `STALE_AFTER_SECONDS` it says STALE, so the owner can tell a quiet factory from a view whose
+    reader has stopped (goodall-g6t.4).
+    """
+    seconds = max(0, int(now - read_at))
+    line = f"As of {clock(read_at)}, {seconds} s ago"
+    if seconds > STALE_AFTER_SECONDS:
+        line += "  STALE: the view has not read the factory lately"
+    return line
+
+
 def screen_for(
-    latest: factory_refresher.Latest[dict[str, object]], first_frame: str, seconds_between_redraws: int
+    latest: factory_refresher.Latest[dict[str, object]],
+    first_frame: str,
+    seconds_between_redraws: int,
+    now: float | None = None,
 ) -> str:
-    """The screen after a read ends: what it read, or the last good screen under a line saying it failed."""
-    if not latest.failure and latest.value is not None:
-        return draw(latest.value)
+    """The screen after a read ends: what it read, or the last good screen under a line saying it failed.
+
+    The age line comes first in both, from the time of the last good read, so it keeps counting while a
+    read fails and the rest of the last snapshot stays on screen.
+    """
+    now = time.time() if now is None else now
+    if not latest.failure and latest.value is not None and latest.read_at is not None:
+        return age_line(latest.read_at, now) + "\n" + draw(latest.value)
     failed_at = clock(latest.failed_at or time.time())
     lines = [
         f"The last read failed at {failed_at}: {latest.failure}",
@@ -229,7 +252,7 @@ def screen_for(
     if latest.value is None or latest.read_at is None:
         return "\n".join(lines) + "\n\n" + first_frame
     lines.append(f"What follows was read at {clock(latest.read_at)}.")
-    return "\n".join(lines) + "\n\n" + draw(latest.value)
+    return age_line(latest.read_at, now) + "\n" + "\n".join(lines) + "\n\n" + draw(latest.value)
 
 
 def show(screen: str, interactive: bool) -> None:

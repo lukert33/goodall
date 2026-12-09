@@ -360,3 +360,27 @@ def test_a_failed_read_keeps_the_last_good_screen_under_a_line_that_says_so(monk
     assert "Beads could not answer." in screen
     assert "Trying again in 5 seconds." in screen
     assert "the frame" not in screen
+
+
+def test_the_screen_starts_with_when_it_was_read_and_how_long_ago(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(factory_watch, "draw", lambda view: "Seats: fine\n")
+    latest = factory_refresher.Latest[dict[str, object]](value={}, read_at=1000.0)
+
+    screen = factory_watch.screen_for(latest, first_frame="the frame\n", seconds_between_redraws=5, now=1003.0)
+
+    first_line = screen.splitlines()[0]
+    assert first_line == f"As of {factory_watch.clock(1000.0)}, 3 s ago"
+    assert "Seats: fine" in screen
+
+
+def test_the_age_line_changes_look_once_the_data_is_older_than_the_threshold(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(factory_watch, "draw", lambda view: "Seats: last snapshot\n")
+    latest = factory_refresher.Latest[dict[str, object]](value={}, read_at=1000.0)
+
+    fresh = factory_watch.screen_for(latest, first_frame="f\n", seconds_between_redraws=5, now=1010.0)
+    stale = factory_watch.screen_for(latest, first_frame="f\n", seconds_between_redraws=5, now=1040.0)
+
+    assert "STALE" not in fresh.splitlines()[0]
+    assert "40 s ago" in stale.splitlines()[0]
+    assert "STALE" in stale.splitlines()[0]
+    assert "Seats: last snapshot" in stale

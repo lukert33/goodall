@@ -365,7 +365,7 @@ def test_a_page_from_the_last_read_says_how_old_it_is() -> None:
     page = factory_history.page_from_latest(latest, switch="", now=112.0)
 
     assert "goodall-aaa (Fix the thing)" in page
-    assert "Read from Beads 12 seconds ago" in page
+    assert "12 seconds ago" in page
 
 
 def test_a_failed_read_keeps_the_last_good_page_and_says_the_read_failed() -> None:
@@ -387,3 +387,48 @@ def test_before_the_first_read_ends_the_page_is_a_frame_that_reloads_itself() ->
     assert "<p>the switch</p>" in page
     assert '<meta http-equiv="refresh" content="2;url=/">' in page
     assert "has not logged any run" not in page
+
+
+def test_seconds_between_does_not_read_utc_times_as_local_across_a_daylight_saving_change(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("TZ", "America/New_York")
+    time.tzset()
+    try:
+        # Read as local New York times, 01:00 and 04:00 on 2026-03-08 are two hours apart, because the clocks
+        # skipped 02:00 to 03:00 that night. Read as UTC, as they are, they are three hours apart.
+        seconds = factory_history.seconds_between("2026-03-08T01:00:00Z", "2026-03-08T04:00:00Z")
+    finally:
+        monkeypatch.delenv("TZ")
+        time.tzset()
+
+    assert seconds == 10800
+
+
+def test_the_age_line_gives_the_local_time_it_was_read_and_marks_old_data_stale() -> None:
+    latest = factory_refresher.Latest(value=page_data("Fix the thing"), read_at=100.0)
+
+    fresh = factory_history.page_from_latest(latest, switch="", now=105.0)
+    stale = factory_history.page_from_latest(latest, switch="", now=140.0)
+
+    assert 'class="age"' in fresh
+    assert 'class="age stale"' in stale
+    assert time.strftime("%H:%M:%S", time.localtime(100.0)) in fresh
+
+
+def test_the_page_shows_whether_its_stream_is_connected() -> None:
+    latest = factory_refresher.Latest(value=page_data("Fix the thing"), read_at=100.0)
+
+    page = factory_history.page_from_latest(latest, switch="", now=105.0)
+
+    assert 'id="connection"' in page
+    assert "Reconnecting" in page
+    assert "onerror" in page or '"error"' in page
+
+
+def test_times_are_shown_in_local_time_with_the_date_only_when_it_is_not_today() -> None:
+    today = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+    assert factory_history.local_time_of(today) == time.strftime("%H:%M:%S", time.localtime())
+    assert factory_history.local_time_of("2020-01-02T03:04:05Z").startswith("2020-01-0")
+    assert factory_history.local_time_of("not a time") == "not a time"
