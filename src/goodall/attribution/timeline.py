@@ -63,7 +63,10 @@ Decisions a reader would otherwise reverse-engineer:
   the address; the unique index is there in case a check ever misses one.
 - Which work block an entry belongs to is not stored. An entry with a
   duration can lie across two work blocks, and belonging is a question of
-  overlap that the reader asks (read_entries_overlapping).
+  overlap that the reader asks (read_entries_overlapping). The one
+  `work_block_id` on an entry says something else: which work block a
+  session goodall started is about, such as the one it summarized, which
+  had usually ended before the session started.
 - Building reads every copied transcript again. That is seconds for an
   eval of a few days; if it grows too slow, the fix is to keep the rows of
   files that have not changed, which the pointer already identifies.
@@ -100,7 +103,7 @@ from goodall.core.terminal import Failure
 
 # Raise this whenever the tables or columns below change. A file with
 # another version is built again, so nothing has to be converted.
-SCHEMA_VERSION = "5"
+SCHEMA_VERSION = "6"
 
 # Where the timeline is, inside the log directory (the folder's name: goodall.core.derived_folders).
 TIMELINE_FILE_NAME = "timeline.sqlite3"
@@ -141,6 +144,8 @@ CREATE TABLE entries (
     outcome TEXT,
     memory_access TEXT,
     in_subagent INTEGER NOT NULL,
+    purpose TEXT,
+    work_block_id INTEGER REFERENCES work_blocks (id),
     raw_record_id INTEGER NOT NULL REFERENCES raw_records (id),
     position INTEGER,
     content_block INTEGER
@@ -273,8 +278,9 @@ def gather_and_write(result: BuildResult, log_directory: Path, record_repo: Path
     gathered.add(timeline_codex.entries_from_rollouts(log_directory))
     gathered.add(timeline_activitywatch.entries_from_activitywatch_copies(log_directory))
     gathered.add(timeline_records.entries_from_records(record_repo))
+    work_blocks = timeline_records.ended_work_blocks(record_repo, log_directory, gathered.problems)
+    gathered.add(timeline_records.entries_from_goodall_started_sessions(log_directory, work_blocks))
     result.problems.extend(gathered.problems)
-    work_blocks = timeline_records.ended_work_blocks(record_repo, log_directory, result.problems)
 
     entries = checked_entries(gathered.entries, result)
     if entries is None:
@@ -442,8 +448,9 @@ def insert_everything(
             )
         return number
 
+    work_block_numbers: dict[RawRecordPointer, int | None] = {}
     for work_block in work_blocks:
-        connection.execute(
+        cursor = connection.execute(
             "INSERT INTO work_blocks (started_at, ended_at, end_state, raw_record_id) VALUES (?, ?, ?, ?)",
             (
                 format_time(work_block.started_at),
@@ -452,14 +459,19 @@ def insert_everything(
                 raw_record_number(work_block.raw_record),
             ),
         )
+        work_block_numbers[work_block.raw_record] = cursor.lastrowid
     for entry in entries:
+        work_block_number = None
+        if entry.work_block is not None:
+            work_block_number = work_block_numbers.get(entry.work_block)
         ended_at = entry.started_at
         if entry.duration_seconds is not None:
             ended_at = entry.started_at + timedelta(seconds=entry.duration_seconds)
         connection.execute(
             "INSERT INTO entries (started_at, ended_at, duration_seconds, source, source_application, actor, kind, "
-            "line_type, label_rule, tool, application, category, outcome, memory_access, in_subagent, "
-            "raw_record_id, position, content_block) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "line_type, label_rule, tool, application, category, outcome, memory_access, in_subagent, purpose, "
+            "work_block_id, raw_record_id, position, content_block) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 format_time(entry.started_at),
                 format_time(ended_at),
@@ -476,6 +488,8 @@ def insert_everything(
                 entry.outcome,
                 entry.memory_access,
                 1 if entry.in_subagent else 0,
+                entry.purpose,
+                work_block_number,
                 raw_record_number(entry.raw_record),
                 entry.position,
                 entry.content_block,
@@ -548,16 +562,23 @@ def read_entries_overlapping(timeline_file: Path, started_at: datetime, ended_at
     connection = open_to_read(timeline_file)
     try:
         rows = connection.execute(
-            "SELECT started_at, duration_seconds, source, kind, actor, kept_in, path, position, source_application, "
+            "SELECT entries.started_at, duration_seconds, source, kind, actor, raw_records.kept_in, raw_records.path, "
+            "position, source_application, "
             "line_type, label_rule, tool, application, category, outcome, in_subagent, "
-            "content_block, memory_access FROM entries JOIN raw_records ON raw_records.id = entries.raw_record_id "
-            "WHERE started_at < ? AND ended_at >= ? ORDER BY started_at, entries.id",
+            "content_block, memory_access, purpose, about.kept_in, about.path FROM entries "
+            "JOIN raw_records ON raw_records.id = entries.raw_record_id "
+            "LEFT JOIN work_blocks ON work_blocks.id = entries.work_block_id "
+            "LEFT JOIN raw_records AS about ON about.id = work_blocks.raw_record_id "
+            "WHERE entries.started_at < ? AND entries.ended_at >= ? ORDER BY entries.started_at, entries.id",
             (format_time(ended_at + timedelta(seconds=1)), format_time(started_at)),
         ).fetchall()
     finally:
         connection.close()
     entries = []
     for row in rows:
+        about_work_block = None
+        if row[19] is not None:
+            about_work_block = RawRecordPointer(row[19], PurePosixPath(row[20]))
         entries.append(
             TimelineEntry(
                 started_at=parse_time(row[0]),
@@ -577,6 +598,8 @@ def read_entries_overlapping(timeline_file: Path, started_at: datetime, ended_at
                 in_subagent=row[15] == 1,
                 content_block=row[16],
                 memory_access=row[17],
+                purpose=row[18],
+                work_block=about_work_block,
             )
         )
     return entries

@@ -514,6 +514,8 @@ ALLOWED_VALUES: dict[tuple[str, str], str | tuple[str, ...]] = {
     ("entries", "category"): timeline_entries.CATEGORIES,
     ("entries", "outcome"): timeline_entries.OUTCOMES,
     ("entries", "memory_access"): timeline_entries.MEMORY_ACCESSES,
+    ("entries", "purpose"): timeline_entries.PURPOSES,
+    ("entries", "work_block_id"): NUMBERS,
     ("entries", "in_subagent"): NUMBERS,
     ("entries", "raw_record_id"): NUMBERS,
     ("entries", "position"): NUMBERS,
@@ -681,7 +683,7 @@ def test_goodall_timeline_json_has_a_stable_shape_with_the_rule_versions_used(ev
     assert sorted(document) == ["entries", "entries_not_shown", "failures", "rule_versions", "warnings", "work_block"]
     assert document["entries_not_shown"] == 1
     assert document["rule_versions"] == {
-        "schema_version": "5",
+        "schema_version": "6",
         "timeline_rules_version": timeline_entries.TIMELINE_RULES_VERSION,
         "actor_label_rules_version": "4",
         "codex_actor_label_rules_version": "5",
@@ -710,6 +712,8 @@ def test_goodall_timeline_json_has_a_stable_shape_with_the_rule_versions_used(ev
         "outcome": None,
         "memory_access": None,
         "in_subagent": False,
+        "purpose": None,
+        "work_block_id": None,
         "raw_record": {
             "kept_in": "log_directory",
             "path": f"transcripts/{PROJECT_FOLDER_NAME}/{CLAUDE_SESSION}.jsonl",
@@ -718,6 +722,68 @@ def test_goodall_timeline_json_has_a_stable_shape_with_the_rule_versions_used(ev
         },
     }
     assert_nothing_private_in(json.dumps(document))
+
+
+# A session goodall started itself (ADR 0038): its record, written as
+# goodall.capture.goodall_started_sessions writes one.
+GOODALL_SESSION = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"
+
+
+def write_goodall_started_record(eval_account: EvalAccount, started_at: datetime, work_block_id: str | None) -> None:
+    folder = eval_account.log_directory / "goodall-started-sessions"
+    folder.mkdir(exist_ok=True)
+    values = {
+        "schema_version": 1,
+        "app_family": "Claude",
+        "agent_session_id": GOODALL_SESSION,
+        "started_at": started_at.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "purpose": "work_block_summary",
+        "work_block_id": work_block_id,
+    }
+    (folder / f"{GOODALL_SESSION}.json").write_text(json.dumps(values) + "\n")
+
+
+def test_goodall_timeline_says_goodall_started_a_session_with_its_purpose_and_the_work_block_it_is_about(
+    eval_account: EvalAccount,
+) -> None:
+    run_a_work_block(eval_account)
+    work_block = timeline_as_json([], BLOCK_END + timedelta(minutes=1))["work_block"]
+    assert isinstance(work_block, dict)
+    write_goodall_started_record(eval_account, BLOCK_START + timedelta(minutes=25), str(work_block["id"]))
+
+    shown = run_goodall(["timeline", "--rebuild"], BLOCK_END + timedelta(minutes=2))
+    document = timeline_as_json([], BLOCK_END + timedelta(minutes=2))
+
+    assert shown.exit_code == 0, shown.standard_error
+    assert "harness goodall_started_session work_block_summary goodall" in rows_shown(shown)
+    entries = document["entries"]
+    assert isinstance(entries, list)
+    [entry] = [entry for entry in entries if entry["kind"] == "goodall_started_session"]
+    assert entry == {
+        "started_at": "2026-11-16T09:55:00.000000Z",
+        "duration_seconds": None,
+        "source": "goodall",
+        "source_application": None,
+        "actor": "harness",
+        "kind": "goodall_started_session",
+        "line_type": None,
+        "label_rule": None,
+        "tool": None,
+        "application": None,
+        "category": None,
+        "outcome": None,
+        "memory_access": None,
+        "in_subagent": False,
+        "purpose": "work_block_summary",
+        "work_block_id": work_block["id"],
+        "raw_record": {
+            "kept_in": "log_directory",
+            "path": f"goodall-started-sessions/{GOODALL_SESSION}.json",
+            "position": None,
+            "content_block": None,
+        },
+    }
+    assert_every_column_holds_only_what_it_may(eval_account.timeline_file)
 
 
 TRANSCRIPT_PATH = f"transcripts/{PROJECT_FOLDER_NAME}/{CLAUDE_SESSION}.jsonl"
