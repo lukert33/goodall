@@ -143,8 +143,11 @@ NOTE_FOLDERS = (NOTES_FOLDER, JOURNAL_FOLDER, INTERVENTIONS_FOLDER)
 HEADER_FENCE = "+++"
 
 # How a work block ended. "inferred" means nobody closed it and its end was
-# taken from its last heartbeat (the glossary's "inferred end").
-END_STATES = ("clean", "abnormal", "inferred")
+# taken from its last heartbeat (the glossary's "inferred end"). "timed_out"
+# means goodall ended it at its time limit (goodall-fs9.30, ADR 0021): the
+# record then carries `time_limit_minutes`, and the end is its deadline.
+END_STATES = ("clean", "abnormal", "inferred", "timed_out")
+TIMED_OUT_END_STATE = "timed_out"
 
 # Whether a work block's telemetry was captured (PROVISIONAL, the owner's to
 # confirm): `captured` means requests were stored and goodall never found its
@@ -295,6 +298,14 @@ class WorkBlockRecord:
     them. `antigravity_conversation_ids` holds the ids of the Antigravity
     conversations whose hooks left a heartbeat in it (goodall.capture.antigravity_hook),
     empty when there were none.
+
+    `time_limit_minutes` is the time limit the work block started with, from
+    local settings (ADR 0021), or None when it had none. It is set at the
+    start, so changing the setting changes only later work blocks.
+    `time_limit_extended_at` holds the moments the person chose to keep
+    recording, each adding the limit again (goodall.capture.work_blocks says
+    how the deadline is counted); it is filled in only when the record ends,
+    because the running record (the marker) is never rewritten.
     """
 
     schema_version: int
@@ -310,6 +321,8 @@ class WorkBlockRecord:
     account_mode: str | None = None
     continues_work_block_id: str | None = None
     antigravity_conversation_ids: tuple[str, ...] = ()
+    time_limit_minutes: int | None = None
+    time_limit_extended_at: tuple[datetime, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -550,12 +563,14 @@ def build_work_block_record(
     account_mode: str | None = None,
     continues_work_block_id: str | None = None,
     antigravity_conversation_ids: Collection[str] = (),
+    time_limit_minutes: int | None = None,
 ) -> WorkBlockRecord:
     """Build a work block record, giving it an id from the time it started.
 
     Leave `ended_at` and `end_state` out for a work block that is still
     running. `continues_work_block_id` is the id of the paused work block this
-    one continues, when it continues one.
+    one continues, when it continues one. `time_limit_minutes` is the time
+    limit it starts with, when it has one.
     """
     started_at = _as_utc(started_at)
     if ended_at is not None:
@@ -574,6 +589,7 @@ def build_work_block_record(
         account_mode=account_mode,
         continues_work_block_id=continues_work_block_id,
         antigravity_conversation_ids=tuple(antigravity_conversation_ids),
+        time_limit_minutes=time_limit_minutes,
     )
 
 
@@ -715,11 +731,13 @@ def _render_work_block_record(record: WorkBlockRecord) -> str:
 
     Unlike TOML, JSON has null, so an empty optional field is written as null
     rather than left out: a reader sees every field the schema has. The
-    exceptions are `telemetry`, `account_mode`, `continues_work_block_id`
-    and `antigravity_conversation_ids`, added after records were already
-    being written: each is left out when it has nothing to say (the last
-    when it is empty), so a record without it looks exactly as before, and
-    `schema_version` did not need raising.
+    exceptions are `telemetry`, `account_mode`, `continues_work_block_id`,
+    `antigravity_conversation_ids`, `time_limit_minutes` and
+    `time_limit_extended_at`, added after records were already being
+    written: each is left out when it has nothing to say (a list when it is
+    empty), so a record without it looks exactly as before. The first four
+    did not need `schema_version` raised; the time limit's end state
+    `timed_out` did (version 3).
     """
     ended_at = None
     if record.ended_at is not None:
@@ -749,6 +767,13 @@ def _render_work_block_record(record: WorkBlockRecord) -> str:
         values["continues_work_block_id"] = record.continues_work_block_id
     if record.antigravity_conversation_ids:
         values["antigravity_conversation_ids"] = list(record.antigravity_conversation_ids)
+    if record.time_limit_minutes is not None:
+        values["time_limit_minutes"] = record.time_limit_minutes
+    if record.time_limit_extended_at:
+        extended_at = []
+        for moment in record.time_limit_extended_at:
+            extended_at.append(_format_timestamp(moment))
+        values["time_limit_extended_at"] = extended_at
     return json.dumps(values, indent=2, ensure_ascii=False) + "\n"
 
 
@@ -1374,6 +1399,8 @@ def parse_work_block_record(text: str) -> ParseResult[WorkBlockRecord]:
     account_mode = reader.optional_text("account_mode")
     continues_work_block_id = reader.optional_text("continues_work_block_id")
     antigravity_conversation_ids = reader.optional_text_list("antigravity_conversation_ids")
+    time_limit_minutes = reader.optional_whole_number("time_limit_minutes")
+    time_limit_extended_at = reader.optional_timestamp_list("time_limit_extended_at")
     reader.report_unknown_keys()
 
     required_values = [schema_version, record_id, contributor_id, workstream, started_at, machine, claude_session_ids]
@@ -1397,6 +1424,8 @@ def parse_work_block_record(text: str) -> ParseResult[WorkBlockRecord]:
         account_mode=account_mode,
         continues_work_block_id=continues_work_block_id,
         antigravity_conversation_ids=tuple(antigravity_conversation_ids or ()),
+        time_limit_minutes=time_limit_minutes,
+        time_limit_extended_at=tuple(time_limit_extended_at or ()),
     )
     return ParseResult(record=work_block, problems=problems)
 
@@ -1569,6 +1598,23 @@ class _FieldReader:
             self._add(key, "must be a whole number, without quotes; correct it.")
             return None
         return value
+
+    def optional_timestamp_list(self, key: str) -> list[datetime] | None:
+        """A list of UTC timestamps that may be left out; None when it is, or when an item is not one (reported)."""
+        self.keys_read.add(key)
+        value = self.values.get(key)
+        if value is None:
+            return None
+        if not isinstance(value, list):
+            self._add(key, f'must be a list in square brackets, like ["{EXAMPLE_TIMESTAMP}"]; correct it.')
+            return None
+        moments = []
+        for item in value:
+            moment = self._as_timestamp(key, item)
+            if moment is None:
+                return None
+            moments.append(moment)
+        return moments
 
     def optional_table_list(self, key: str) -> list[dict[str, Any]]:
         """A TOML array of tables (`[[key]]`) that may be left out; empty when it is, or is not one (reported)."""
@@ -1764,6 +1810,41 @@ def _validate_work_block_record(
             "continues_work_block_id names this work block itself; it must name the earlier, paused work block, or be "
             "left out.",
         )
+    _validate_time_limit(checker, record, started_at_valid)
+
+
+def _validate_time_limit(checker: "_Checker", record: WorkBlockRecord, started_at_valid: bool) -> None:
+    """Check `time_limit_minutes`, `time_limit_extended_at`, and that only a work block with a limit timed out."""
+    if record.time_limit_minutes is not None and record.time_limit_minutes < 1:
+        checker.add(
+            "time_limit_minutes",
+            "time_limit_minutes must be a whole number of minutes, 1 or more, or left out when the work block had "
+            "no time limit; correct it.",
+        )
+    if record.end_state == TIMED_OUT_END_STATE and record.time_limit_minutes is None:
+        checker.add(
+            "end_state",
+            "end_state is timed_out, but the record has no time_limit_minutes; a work block times out only at its "
+            "time limit, so add it or correct end_state.",
+        )
+    if not record.time_limit_extended_at:
+        return
+    if record.time_limit_minutes is None:
+        checker.add(
+            "time_limit_extended_at",
+            "time_limit_extended_at lists extensions of a time limit, but the record has no time_limit_minutes; add "
+            "it or remove the extensions.",
+        )
+        return
+    for extended_at in record.time_limit_extended_at:
+        if not checker.timestamp("time_limit_extended_at", extended_at):
+            return
+        if started_at_valid and extended_at < record.started_at:
+            checker.add(
+                "time_limit_extended_at",
+                "An extension in time_limit_extended_at is before started_at; correct whichever time is wrong.",
+            )
+            return
 
 
 def _validate_work_block_fix(checker: "_Checker", record: WorkBlockFix, workstreams: Collection[str] | None) -> None:

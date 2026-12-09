@@ -21,7 +21,7 @@ import re
 import subprocess
 import sys
 import tomllib
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -1507,3 +1507,65 @@ def test_the_documented_agent_briefing_example_parses_validates_and_is_what_good
     assert parsed.record is not None
     assert records.validate_record(parsed.record, contributor_ids=ROSTER) == []
     assert records.render_record(parsed.record) == example
+
+
+# ---------------------------------------------------------------------------
+# A work block's time limit (goodall-fs9.30)
+# ---------------------------------------------------------------------------
+
+
+def timed_out_work_block() -> records.WorkBlockRecord:
+    """A work block with a two-hour limit, extended once, that goodall ended at its deadline."""
+    extended_at = MORNING + timedelta(minutes=115)
+    return good_work_block(
+        ended_at=MORNING + timedelta(hours=4),
+        end_state="timed_out",
+        time_limit_minutes=120,
+        time_limit_extended_at=(extended_at,),
+    )
+
+
+def test_a_timed_out_work_block_with_its_limit_and_extensions_is_written_and_read_back_unchanged() -> None:
+    work_block = timed_out_work_block()
+
+    text = records.render_record(work_block)
+    parsed = records.parse_work_block_record(text)
+
+    values = json.loads(text)
+    assert values["end_state"] == "timed_out"
+    assert values["time_limit_minutes"] == 120
+    assert values["time_limit_extended_at"] == [(MORNING + timedelta(minutes=115)).strftime("%Y-%m-%dT%H:%M:%SZ")]
+    assert parsed.problems == []
+    assert parsed.record == work_block
+    assert records.validate_record(work_block, contributor_ids=ROSTER, workstreams=WORKSTREAMS) == []
+
+
+def test_a_work_block_without_a_time_limit_leaves_its_fields_out() -> None:
+    values = json.loads(records.render_record(good_work_block()))
+
+    assert "time_limit_minutes" not in values
+    assert "time_limit_extended_at" not in values
+
+
+def test_a_work_block_that_timed_out_without_a_time_limit_is_invalid() -> None:
+    work_block = good_work_block(end_state="timed_out")
+
+    assert "time_limit_minutes" in problem_with(work_block, "end_state").message
+
+
+def test_a_time_limit_of_zero_minutes_is_invalid() -> None:
+    work_block = good_work_block(time_limit_minutes=0)
+
+    assert "whole number of minutes" in problem_with(work_block, "time_limit_minutes").message
+
+
+def test_an_extension_without_a_time_limit_is_invalid() -> None:
+    work_block = good_work_block(time_limit_extended_at=(LATER,))
+
+    assert "time_limit_minutes" in problem_with(work_block, "time_limit_extended_at").message
+
+
+def test_an_extension_before_the_work_block_started_is_invalid() -> None:
+    work_block = good_work_block(time_limit_minutes=120, time_limit_extended_at=(MORNING - timedelta(minutes=1),))
+
+    assert "before started_at" in problem_with(work_block, "time_limit_extended_at").message

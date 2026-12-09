@@ -89,7 +89,7 @@ goodall writes, so it is JSON. Folder: `work-blocks/`.
 | `workstream` | yes | One of the `workstreams` in `eval.toml`, or `unknown` when goodall could not tell which (only on a work block that ended `abnormal`; see [Work block fix](#work-block-fix-json)). No eval may name a real workstream `unknown`. |
 | `started_at` | yes | When the work block started. |
 | `ended_at` | no | When it ended; `null` while it is still running. |
-| `end_state` | no | How it ended: `clean` (closed by `goodall stop`), `abnormal` (ended by something going wrong), or `inferred` (nobody closed it, so its end was taken from its last heartbeat). `null` while running. Set together with `ended_at`: both or neither. |
+| `end_state` | no | How it ended: `clean` (closed by `goodall stop`), `abnormal` (ended by something going wrong), `inferred` (nobody closed it, so its end was taken from its last heartbeat), or `timed_out` (goodall ended it at its time limit, so its end is its deadline; only with `time_limit_minutes`). `null` while running. Set together with `ended_at`: both or neither. |
 | `machine.hostname` | yes | The machine's name, as observed. |
 | `machine.macos_version` | no | As observed, for example `26.1`; `null` on a system that is not macOS. |
 | `machine.goodall_version` | yes | The goodall that wrote the record. |
@@ -100,14 +100,18 @@ goodall writes, so it is JSON. Folder: `work-blocks/`.
 | `account_mode` | no | The account mode the work block was recorded in, as local settings said when it started: `dedicated` (an eval account, with the prompt gate on) or `mixed` (a macOS user account the person also uses for other things, with the prompt gate off and ActivityWatch left out; ADR 0021). Left out only in records written before goodall recorded it, all of which were made in dedicated account mode, the only one there was. |
 | `continues_work_block_id` | no | The `id` of the work block this one continues: the one that was paused, with `goodall pause`, when this one started (ADR 0021). The two may be on different workstreams. Left out when the work block continues none. The work block it names may since have been deleted (see "Deleted work block" below); the id then names that record. PROVISIONAL. |
 
+| `time_limit_minutes` | no | The time limit the work block started with, in minutes, from local settings' `work_block_time_limit_minutes` (ADR 0021). Left out when it had none. A later change to the setting does not change it. PROVISIONAL. |
+| `time_limit_extended_at` | no | When the person chose to keep recording, each time adding the limit again, so the deadline is `started_at` plus `time_limit_minutes` times one more than the number of extensions. Left out when there were none. PROVISIONAL. |
+
 The machine facts are observed, never configured (ADR 0009). There is no
 billing field: goodall does not track billing.
 
-`telemetry`, `account_mode`, `continues_work_block_id` and
-`antigravity_conversation_ids` were added after records were already being
-written. Each is optional and left out when it
-has nothing to say, so files already written still read without a new
-`schema_version`. A work block started after a pause carries both
+`telemetry`, `account_mode`, `continues_work_block_id`,
+`antigravity_conversation_ids`, `time_limit_minutes` and
+`time_limit_extended_at` were added after records were already being
+written. Each is optional and left out when it has nothing to say, so files
+already written still read. The first four needed no new `schema_version`;
+the end state `timed_out` raised it to 3 (see "Older versions"). A work block started after a pause carries both
 `account_mode` and `continues_work_block_id`.
 
 <!-- example: work_block -->
