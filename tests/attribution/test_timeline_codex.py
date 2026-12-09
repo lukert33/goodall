@@ -224,6 +224,39 @@ def test_a_rollout_without_a_start_ordinal_or_a_record_without_an_ordinal_is_not
     assert replayed_lines == [4, 6, 7, 9]
 
 
+def test_a_replayed_compaction_or_unfamiliar_item_is_the_harness_and_keeps_its_kind(log_directory: Path) -> None:
+    rollout = place(log_directory, "subagent_thread_with_replayed_history.jsonl")
+    records = [json.loads(line) for line in rollout.read_text().splitlines()]
+    # Before the hand-over: a compaction in the parent, and an item no rule knows.
+    records[5] = {
+        "timestamp": records[5]["timestamp"],
+        "type": "compacted",
+        "ordinal": records[5]["ordinal"],
+        "payload": {"message": "", "replacement_history": []},
+    }
+    records[6]["payload"] = {"type": "fixture_unknown_item", "id": "x_1"}
+    rollout.write_text("".join(json.dumps(record) + "\n" for record in records))
+
+    gathered = timeline_codex.entries_from_rollouts(log_directory)
+
+    changed = [entry for entry in gathered.entries if entry.position in (6, 7)]
+    assert [(entry.position, entry.actor, entry.kind, entry.label_rule) for entry in changed] == [
+        (6, "harness", "entry", "codex_replayed_from_parent"),
+        (7, "harness", "unfamiliar_entry", "codex_replayed_from_parent"),
+    ]
+
+
+def test_a_start_ordinal_that_is_not_a_whole_number_marks_nothing(log_directory: Path) -> None:
+    rollout = place(log_directory, "subagent_thread_with_replayed_history.jsonl")
+    records = [json.loads(line) for line in rollout.read_text().splitlines()]
+    records[0]["payload"]["subagent_history_start_ordinal"] = 9.0
+    rollout.write_text("".join(json.dumps(record) + "\n" for record in records))
+
+    gathered = timeline_codex.entries_from_rollouts(log_directory)
+
+    assert "codex_replayed_from_parent" not in {entry.label_rule for entry in gathered.entries}
+
+
 def test_only_the_rollouts_own_session_meta_gives_the_start_ordinal(log_directory: Path) -> None:
     rollout = place(log_directory, "subagent_thread_with_replayed_history.jsonl")
     records = [json.loads(line) for line in rollout.read_text().splitlines()]

@@ -443,8 +443,12 @@ Who each entry is by is decided by the rules in `actor-label-rules.md`,
       that an agent started the thread.
     - **A fork that is not a subagent.** A thread forked with
       `codex exec fork` names its parent in `forked_from_id` and carries no
-      start ordinal, and it repeats a few of the parent's messages (three
-      were seen). Those are not marked, and are counted again.
+      start ordinal, so nothing in it is marked. The one seen (2026-12-09)
+      replayed nothing: its `session_meta` pointed back at the parent's
+      file instead (`forked_from_ordinal_exclusive` and `history_base`,
+      which goodall does not read), its ordinals went on from the parent's
+      last, and every record after it was its own. A fork that did replay
+      its parent's history would have that history counted again.
 
 What these rules cannot know about a compaction and an agent message:
 
