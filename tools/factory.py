@@ -18,6 +18,7 @@ asks through the `/factory` skill (`.claude/skills/factory/SKILL.md`):
     python3 tools/factory.py ask-handoff <seat>
     python3 tools/factory.py route [--dry-run] [--limit N] [--json]
     python3 tools/factory.py view [--port N]
+    python3 tools/factory.py prune [--yes] [--json]
     python3 tools/factory.py tick
     python3 tools/factory.py hold <issue> [--reason TEXT]
     python3 tools/factory.py unhold <issue> [--reason TEXT]
@@ -88,6 +89,7 @@ import factory_hold
 import factory_log
 import factory_owner
 import factory_owner_comments
+import factory_prune
 import factory_review
 import factory_router
 import factory_runner
@@ -218,6 +220,12 @@ def parse_arguments(arguments: list[str]) -> argparse.Namespace:
         help=f"The port on 127.0.0.1; 0 picks any free one. Default: {factory_history.DEFAULT_PORT}.",
     )
 
+    prune_parser = subcommands.add_parser(
+        "prune", help="Remove the worktrees the factory made, once nothing in them can be lost."
+    )
+    prune_parser.add_argument("--yes", action="store_true", help="Remove them. Without it, only list them.")
+    prune_parser.add_argument("--json", action="store_true", help="Print the report as JSON.")
+
     subcommands.add_parser("tick", help="Make one whole pass by hand: feedback, route, settle and start.")
 
     run_parser = subcommands.add_parser("run", help="The loop that `start` runs in tmux. Not for typing.")
@@ -321,6 +329,9 @@ def run_tick_reading_once() -> int:
     passed.changed_beads = passed.changed_beads or sent_back.changed_beads or sent_back_unmergeable.changed_beads
     for line in passed.lines:
         print(line)
+    if passed.a_session_ended:
+        for line in factory_prune.prune_after_a_session_ended():
+            print(line)
     # After the pass, so what it parked or skipped is told in the same minute.
     for line in factory_owner.tell_the_owner_of_what_is_new().lines:
         print(line)
@@ -540,6 +551,13 @@ def main(arguments: list[str]) -> int:
             return run_calibrate(parsed)
         elif parsed.subcommand == "view":
             print(factory_history.serve(parsed.port))
+        elif parsed.subcommand == "prune":
+            decisions = factory_prune.prune(and_remove=parsed.yes)
+            print(
+                factory_prune.as_json(decisions, parsed.yes)
+                if parsed.json
+                else factory_prune.as_text(decisions, parsed.yes)
+            )
         elif parsed.subcommand == "tick":
             return run_tick()
         elif parsed.subcommand == "run":

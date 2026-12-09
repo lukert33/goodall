@@ -231,6 +231,7 @@ class PassReport:
 
     lines: list[str] = field(default_factory=list)
     changed_beads: bool = False
+    a_session_ended: bool = False  # so the pass removes the worktrees that session left (factory_prune)
 
 
 # --- Other programs ------------------------------------------------------------
@@ -584,6 +585,7 @@ def settle(seat_key: str, in_flight: InFlight, report: PassReport) -> bool:
             session=in_flight.session,
         )
 
+    report.a_session_ended = True
     model = model_of_session(seat_metadata(seat_key), in_flight.session)
 
     # A session that was stopped, or that crashed, may not have freed its seat.
