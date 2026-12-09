@@ -365,7 +365,12 @@ def plan_deletion(record_repo: Path, log_directory: Path, work_block: WorkBlockT
 
     telemetry_files = telemetry_capture.TelemetryFiles(log_directory, work_block.id)
     add_kind(plan, TELEMETRY, [telemetry_files.telemetry_directory])
-    add_kind(plan, HEARTBEATS, [work_blocks.WorkBlockFiles(log_directory).heartbeat_file(work_block.id)])
+    work_block_files = work_blocks.WorkBlockFiles(log_directory)
+    add_kind(
+        plan,
+        HEARTBEATS,
+        [work_block_files.heartbeat_file(work_block.id), work_block_files.time_limit_extensions_file(work_block.id)],
+    )
     bookkeeping = [
         telemetry_files.receiver_record,
         telemetry_files.receiver_down_notes,

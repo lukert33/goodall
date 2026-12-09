@@ -139,7 +139,7 @@ def icon_state_document(eval_for_this_account: EvalForThisAccount, now: datetime
 
     marker = work_blocks.read_marker(log_directory)
     active = None
-    if isinstance(marker, work_blocks.RunningWorkBlock) and not marker.is_overdue(now):
+    if isinstance(marker, work_blocks.RunningWorkBlock) and not marker.is_over(now):
         active = marker
     pause = None
     if not isinstance(marker, work_blocks.RunningWorkBlock):

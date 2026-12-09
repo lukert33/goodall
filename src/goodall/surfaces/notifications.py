@@ -251,6 +251,19 @@ def closed_when_idle(workstream: str, idle_limit: str, last_activity: str) -> No
     )
 
 
+def closed_at_time_limit(workstream: str, time_limit: str, deadline: str) -> Notification:
+    """The notification for a work block goodall ended at its time limit (end state `timed_out`, ADR 0021).
+
+    `time_limit` and `deadline` come already worded, as the terminal says
+    them, so the two never disagree.
+    """
+    return Notification(
+        RECORDING_STOPPED,
+        f"On {workstream}. The work block reached its time limit of {time_limit}, so goodall stopped recording at "
+        f"{deadline}. Start a new work block to keep recording.",
+    )
+
+
 def closed_when_unreadable(workstream: str) -> Notification:
     """The notification for a work block goodall closed because it could not read its marker (an abnormal end)."""
     opening = f"On {workstream}."

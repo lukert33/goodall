@@ -31,7 +31,7 @@ from pathlib import Path
 
 import pytest
 
-from goodall.capture import agent_session_copies, hook, telemetry_receipts
+from goodall.capture import agent_session_copies, hook, logs_command, records, telemetry_receipts
 from goodall.capture.source_applications import AgentSession
 from goodall.command_line import cli
 from goodall.core import exit_codes
@@ -1262,3 +1262,23 @@ def test_raw_into_a_reader_that_stops_reading_exits_quietly(tmp_path: Path, monk
 
     assert exit_code == exit_codes.SUCCESS
     assert standard_error.getvalue() == ""
+
+
+def test_a_timed_out_end_is_flagged_in_the_text() -> None:
+    record = records.build_work_block_record(
+        contributor_id="ada-lovelace",
+        workstream="research",
+        started_at=datetime(2026, 11, 16, 9, 30, tzinfo=UTC),
+        machine=records.MachineFacts("ada-mac", "26.1", "0.1.0", None),
+        ended_at=datetime(2026, 11, 16, 11, 30, tzinfo=UTC),
+        end_state="timed_out",
+        time_limit_minutes=120,
+    )
+
+    assert "timed out: goodall stopped it at its time limit of 2 h" in logs_command.describe_end(record, None)
+
+
+def test_a_running_work_block_past_its_time_limit_is_listed_as_such() -> None:
+    work_block = logs_command.ListedWorkBlock("an-id", logs_command.PAST_TIME_LIMIT, None)
+
+    assert logs_command.describe_state(work_block) == "past its time limit: goodall status will end it at its deadline"
