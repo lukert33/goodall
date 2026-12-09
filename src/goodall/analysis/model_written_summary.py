@@ -32,7 +32,7 @@ In order:
 6. Keep a run: `analyses/work_block_summary/<UTC time>/` holding
    `summary.md`, the model's words exactly as they came back, and
    `work_block_summary.sqlite3`, whose `metadata` names the work block, the
-   model asked for and the models that answered, the session, and counts of
+   model asked for and the models the session used, the session, and counts of
    what was sent, and whose `sent_events` table lists each event sent by its
    event address (ADR 0026). The run folder is made by
    goodall.analysis.analyze_command's judgmental run, so it is laid out as
@@ -52,9 +52,10 @@ Decisions a reader would otherwise reverse-engineer:
 - Nothing the model wrote or was sent is printed. Terminal output can end
   up in a transcript an agent reads; the command says where the summary is
   kept and which model wrote it.
-- The models that answered are read from Claude Code's own report
+- The models the session used are read from Claude Code's own report
   (`modelUsage`), because an alias such as `sonnet` names different models
-  over time. A run is labeled with both.
+  over time. That report may also name a helper model Claude Code used
+  along the way. A run is labeled with the model asked for and with these.
 - The session runs in a new empty folder, removed afterwards: Claude Code
   reads the CLAUDE.md files of the folder it runs in, and goodall's own
   folders hold none of the person's instructions to it.
@@ -68,11 +69,11 @@ import re
 import sqlite3
 import tempfile
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from goodall.analysis import model_sessions
-from goodall.analysis.analysis_layers.layer import JUDGMENTAL, AnalysisLayer, LayerInputs
+from goodall.analysis.analysis_layers.layer import JUDGMENTAL, AnalysisLayer, BuildFunction, LayerInputs
 from goodall.analysis.analyze_command import BuiltLayer, LayerSources, build_judgmental_run, layer_metadata
 from goodall.attribution import timeline, work_block_summary
 from goodall.attribution.timeline_command import build_timeline, timeline_unreadable_failure
@@ -98,7 +99,7 @@ SUMMARY_FILE_NAME = "summary.md"
 
 # How much of the record is sent at most, in characters: about a hundred
 # thousand tokens, well inside what a current model reads at once. A work
-# block that holds more is cut at the end, and the prompt and the run say so.
+# block that holds more has its later rows left out, and the prompt and the run say so.
 MAXIMUM_SENT_CHARACTERS = 400_000
 
 # What a model's name in Claude Code's report must look like to be kept in
@@ -214,7 +215,9 @@ def run_work_block_summary(terminal: Terminal, runner: Runner, clock: Clock, req
     reader = work_block_summary.RawTextReader(log_directory, record_repo)
     # No mistakes are passed, so none is sent: ADR 0038 names the agent
     # sessions' text and the person's notes, and nothing else they wrote.
-    factual_summary = work_block_summary.summarize(work_block, entries, [], reader, log_directory, record_repo)
+    factual_summary = work_block_summary.summarize(
+        work_block, entries_for_rows(entries), [], reader, log_directory, record_repo
+    )
     sent = what_to_send(factual_summary, entries)
 
     try:
@@ -235,7 +238,7 @@ def run_work_block_summary(terminal: Terminal, runner: Runner, clock: Clock, req
         failure = model_wrote_no_summary_failure(result, model)
         return show_failures(terminal, request, [failure], warnings, exit_codes.ERROR)
 
-    metadata = layer_metadata(summary_layer(), now, timeline_metadata, {})
+    metadata = layer_metadata(summary_layer(no_build), now, timeline_metadata, {})
     metadata["work_block_id"] = work_block_id
     metadata["model_asked"] = model
     metadata["models_used"] = ",".join(answer.models_used)
@@ -272,17 +275,17 @@ def run_work_block_summary(terminal: Terminal, runner: Runner, clock: Clock, req
     return exit_codes.SUCCESS
 
 
-def summary_layer() -> AnalysisLayer:
-    """The layer's description, as goodall.analysis.analyze_command's judgmental run needs it.
+def summary_layer(build: BuildFunction) -> AnalysisLayer:
+    """The layer's description, as goodall.analysis.analyze_command needs it, with the build that fills one run.
 
-    Its build function is never called through `goodall analyze`'s list:
-    keep_run passes a build of its own (see the module docstring).
+    The build differs per run, since it writes that run's summary, so it is
+    passed in rather than listed (see the module docstring).
     """
-    return AnalysisLayer(name=LAYER_NAME, kind=JUDGMENTAL, rules_version=RULES_VERSION, dependencies=(), build=no_build)
+    return AnalysisLayer(name=LAYER_NAME, kind=JUDGMENTAL, rules_version=RULES_VERSION, dependencies=(), build=build)
 
 
 def no_build(inputs: LayerInputs) -> dict[str, int]:
-    """Stands in for a build function; keep_run passes the real one."""
+    """The build passed when only the layer's metadata is wanted (layer_metadata reads no build)."""
     return {}
 
 
@@ -298,14 +301,31 @@ def find_work_block(timeline_file: Path, work_block_id: str) -> TimelineWorkBloc
 # What is sent
 
 
+def entries_for_rows(entries: list[TimelineEntry]) -> list[TimelineEntry]:
+    """The entries the factual summary is built from here: all but window activity and keyboard presence.
+
+    Window activity is sent apart, as counts (window_activity_lines), and
+    presence is never sent. Left in, they would take up the factual
+    summary's MAXIMUM_ROWS, which a busy ActivityWatch fills before the
+    work block's prompts are reached.
+    """
+    kept = []
+    for entry in entries:
+        if entry.kind not in WINDOW_ACTIVITY_KINDS and entry.kind not in work_block_summary.PRESENCE_KINDS:
+            kept.append(entry)
+    return kept
+
+
 def what_to_send(summary: work_block_summary.WorkBlockSummary, entries: list[TimelineEntry]) -> WhatIsSent:
     """The record of one work block as the model reads it, between BEGIN RECORD and END RECORD.
 
-    The rows of the factual summary, in time order, except where the person
-    was: that is window activity, sent after them as one line per
-    application with how many times and how long, never a title or a page
-    address. Rows are added until MAXIMUM_SENT_CHARACTERS would be passed;
-    the rest are counted, and the record says how many were not sent.
+    `summary` is the factual summary built from entries_for_rows, and
+    `entries` are all the work block's entries, for window activity: sent
+    after the rows as one line per application with how many times and how
+    long, never a title or a page address. Rows are sent in time order
+    until the next would pass MAXIMUM_SENT_CHARACTERS; that one and every
+    row after it are counted, and the record ends by saying how many were
+    not sent.
     """
     counts = {
         "prompts_sent": 0,
@@ -320,29 +340,31 @@ def what_to_send(summary: work_block_summary.WorkBlockSummary, entries: list[Tim
     sent = WhatIsSent(text="", counts=counts)
     started = timeline.format_time(summary.started_at)
     ended = timeline.format_time(summary.ended_at)
+    window = window_activity(entries, summary.started_at, summary.ended_at)
     lines = ["BEGIN RECORD", f"Work block from {started} to {ended}.", ""]
-    window_lines, window_addresses = window_activity_lines(entries)
-    room = MAXIMUM_SENT_CHARACTERS - len("\n".join(window_lines)) - 200
+    # Room for the rows: the limit, less the window activity and a margin
+    # for the opening, the closing and the line saying what was not sent.
+    room = MAXIMUM_SENT_CHARACTERS - len("\n".join(window.lines)) - 300
     used = 0
-    for row in summary.rows:
-        if row.entry_kind in WINDOW_ACTIVITY_KINDS:
-            continue
+    for position, row in enumerate(summary.rows):
         row_text = describe_row(row)
-        if used + len(row_text) > room:
-            counts["rows_not_sent"] += 1
-            continue
-        used += len(row_text)
+        # Each row is joined to the next by one newline.
+        if used + len(row_text) + 1 > room:
+            counts["rows_not_sent"] += len(summary.rows) - position
+            break
+        used += len(row_text) + 1
         lines.append(row_text)
         count_row(row, counts)
         if row.pointer is not None and row.entry_kind is not None:
-            raw_record, position, content_block, _ = row.pointer
-            sent.addresses.append((raw_record.kept_in, str(raw_record.path), position, content_block, row.entry_kind))
+            raw_record, row_position, content_block, _ = row.pointer
+            address = (raw_record.kept_in, str(raw_record.path), row_position, content_block, row.entry_kind)
+            sent.addresses.append(address)
     if counts["rows_not_sent"] > 0:
-        lines.append(f"({counts['rows_not_sent']} more entries of this work block were not sent, to keep it short.)")
+        lines.append(f"({counts['rows_not_sent']} later entries of this work block were not sent, to keep it short.)")
     lines.append("")
-    lines.extend(window_lines)
-    counts["applications_sent"] = max(len(window_lines) - 1, 0)
-    sent.addresses.extend(window_addresses)
+    lines.extend(window.lines)
+    counts["applications_sent"] = window.application_count
+    sent.addresses.extend(window.addresses)
     lines.append("END RECORD")
     sent.text = "\n".join(lines) + "\n"
     counts["characters_sent"] = len(sent.text)
@@ -376,18 +398,26 @@ def count_row(row: work_block_summary.SummaryRow, counts: dict[str, int]) -> Non
         counts["human_actions_sent"] += 1
 
 
-def window_activity_lines(
-    entries: list[TimelineEntry],
-) -> tuple[list[str], list[tuple[str, str, int | None, int | None, str]]]:
-    """Window activity as sent: a heading, then one line per application with how many times and for how long.
+@dataclass
+class WindowActivity:
+    """Window activity as sent: its lines, how many applications they name, and the event address of each entry."""
+
+    lines: list[str] = field(default_factory=list)
+    application_count: int = 0
+    addresses: list[tuple[str, str, int | None, int | None, str]] = field(default_factory=list)
+
+
+def window_activity(entries: list[TimelineEntry], started_at: datetime, ended_at: datetime) -> WindowActivity:
+    """A heading, then one line per application: how many times it was in front, and for how long in the work block.
 
     Only the application's name from goodall's list goes, never a window's
-    title or a page's address (ADR 0038); the timeline holds neither. Also
-    returns the event address of each entry counted. Empty when there was none.
+    title or a page's address (ADR 0038); the timeline holds neither. A
+    time in front that began before the work block or ran past its end is
+    counted only for the part inside it. Nothing when there was none.
     """
     times_by_application: dict[str, int] = {}
     seconds_by_application: dict[str, float] = {}
-    addresses = []
+    activity = WindowActivity()
     for entry in entries:
         if entry.kind not in WINDOW_ACTIVITY_KINDS:
             continue
@@ -395,23 +425,32 @@ def window_activity_lines(
         if application is None or application == "other_application":
             application = "an application goodall has no name for"
         times_by_application[application] = times_by_application.get(application, 0) + 1
-        seconds_by_application[application] = seconds_by_application.get(application, 0.0) + (
-            entry.duration_seconds or 0.0
-        )
-        address = timeline_entries_address(entry)
-        addresses.append(address)
+        seconds_inside = seconds_inside_work_block(entry, started_at, ended_at)
+        seconds_by_application[application] = seconds_by_application.get(application, 0.0) + seconds_inside
+        activity.addresses.append(entry_address(entry))
     if not times_by_application:
-        return [], []
-    lines = ["Window activity, by application:"]
+        return activity
+    activity.lines.append("Window activity, by application:")
     for application in sorted(times_by_application):
         times = times_by_application[application]
         length = work_block_summary.describe_seconds(seconds_by_application[application])
         times_words = "1 time" if times == 1 else f"{times} times"
-        lines.append(f"- {application}: in front {times_words}, {length} in all")
-    return lines, addresses
+        activity.lines.append(f"- {application}: in front {times_words}, {length} in all")
+    activity.application_count = len(times_by_application)
+    return activity
 
 
-def timeline_entries_address(entry: TimelineEntry) -> tuple[str, str, int | None, int | None, str]:
+def seconds_inside_work_block(entry: TimelineEntry, started_at: datetime, ended_at: datetime) -> float:
+    """How many of an entry's seconds fall between the work block's start and end; 0 for an entry of no length."""
+    if entry.duration_seconds is None:
+        return 0.0
+    entry_ended_at = entry.started_at + timedelta(seconds=entry.duration_seconds)
+    inside_from = max(entry.started_at, started_at)
+    inside_until = min(entry_ended_at, ended_at)
+    return max((inside_until - inside_from).total_seconds(), 0.0)
+
+
+def entry_address(entry: TimelineEntry) -> tuple[str, str, int | None, int | None, str]:
     """An entry's event address (ADR 0026) as a row of `sent_events`."""
     return (entry.raw_record.kept_in, str(entry.raw_record.path), entry.position, entry.content_block, entry.kind)
 
@@ -498,9 +537,7 @@ def keep_run(
             connection.close()
         return dict(sent.counts)
 
-    layer = AnalysisLayer(
-        name=LAYER_NAME, kind=JUDGMENTAL, rules_version=RULES_VERSION, dependencies=(), build=fill_run
-    )
+    layer = summary_layer(fill_run)
     sources = LayerSources(timeline_file, {}, log_directory)
     built: BuiltLayer = build_judgmental_run(layer, sources, metadata, now)
     return KeptRun(built.output_file.parent / SUMMARY_FILE_NAME, built.output_file, built.counts)
@@ -518,7 +555,7 @@ def show_kept_run(
             ("Rules version", RULES_VERSION),
             ("Work block", work_block_id),
             ("Model asked", model),
-            ("Models that wrote it", models_used),
+            ("Models the session used", models_used),
             ("Summary", str(kept.summary_file)),
             ("Database", str(kept.database_file)),
             ("Written", describe_moment(now)),
@@ -563,6 +600,7 @@ def show_failures(
 
 
 def work_block_missing_failure() -> Failure:
+    """The refusal when no work block was named: a usage error."""
     return Failure(
         kind="work_block_missing",
         what_happened="No summary was written, because no work block was named.",
@@ -573,6 +611,7 @@ def work_block_missing_failure() -> Failure:
 
 
 def work_block_id_invalid_failure() -> Failure:
+    """The refusal for a work block id that is not one goodall writes: a usage error."""
     return Failure(
         kind="work_block_id_invalid",
         what_happened="No summary was written, because the work block id given is not one goodall writes.",
@@ -583,6 +622,7 @@ def work_block_id_invalid_failure() -> Failure:
 
 
 def must_be_asked_by_a_person_failure() -> Failure:
+    """The refusal when Claude Code started the command: an agent does not send the record to a model."""
     return Failure(
         kind="must_be_asked_by_a_person",
         what_happened="No summary was written, because the command was run from inside Claude Code.",
@@ -598,6 +638,7 @@ def must_be_asked_by_a_person_failure() -> Failure:
 
 
 def remote_model_off_failure(settings_file: Path) -> Failure:
+    """The refusal while use of a remote model provider is off: nothing is started or sent."""
     return Failure(
         kind="remote_model_off",
         what_happened="No summary was written, and nothing was sent, because use of a remote model provider is off.",
@@ -613,6 +654,7 @@ def remote_model_off_failure(settings_file: Path) -> Failure:
 
 
 def work_block_not_found_failure() -> Failure:
+    """The failure for an id that names no ended work block in the timeline."""
     return Failure(
         kind="work_block_not_found",
         what_happened="No summary was written, because no ended work block with that id is in the timeline.",
@@ -623,6 +665,7 @@ def work_block_not_found_failure() -> Failure:
 
 
 def session_not_marked_failure(log_directory: Path, error: OSError) -> Failure:
+    """The failure when the record of the session could not be written, so nothing was started."""
     return Failure(
         kind="session_not_marked",
         what_happened="No summary was written, and nothing was sent, because goodall could not write in "
@@ -634,6 +677,7 @@ def session_not_marked_failure(log_directory: Path, error: OSError) -> Failure:
 
 
 def model_wrote_no_summary_failure(result: CommandResult, model: str) -> Failure:
+    """The failure when the session did not complete, erred, or wrote only blanks, by what happened."""
     if result.outcome == CommandOutcome.NOT_FOUND:
         happened = "No summary was written, because Claude Code (the claude command) was not found."
         next_step = "Install Claude Code and sign in to it in this account, then ask again."
@@ -655,6 +699,7 @@ def model_wrote_no_summary_failure(result: CommandResult, model: str) -> Failure
 
 
 def session_not_copied_warning(problem: str) -> Failure:
+    """The warning when the session goodall started could not be copied; copying is tried again later."""
     return Failure(
         kind="goodall_started_session_not_copied",
         what_happened=f"The session goodall started to write the summary was not copied: {problem}",
@@ -664,6 +709,7 @@ def session_not_copied_warning(problem: str) -> Failure:
 
 
 def run_not_kept_failure(log_directory: Path, error: Exception) -> Failure:
+    """The failure when the model wrote a summary but the run could not be kept."""
     return Failure(
         kind="run_not_kept",
         what_happened=f"The model wrote a summary, but goodall could not keep it in {log_directory} "

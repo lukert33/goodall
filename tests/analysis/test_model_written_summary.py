@@ -21,11 +21,12 @@ from pathlib import Path, PurePosixPath
 import pytest
 
 from goodall.analysis import analysis_layers, model_written_summary
+from goodall.attribution import work_block_summary
 from goodall.attribution.timeline_entries import RawRecordPointer, TimelineEntry
 from goodall.command_line import cli
 from goodall.core import exit_codes
 from goodall.core.fake_runner import FakeRunner, ScriptedAnswer
-from goodall.core.runner import Command, CommandOutcome
+from goodall.core.runner import Command, CommandOutcome, CommandResult
 from goodall.core.terminal import Terminal
 from work_block_account import (
     MISTAKE_TEXT,
@@ -385,7 +386,7 @@ def test_a_work_block_bigger_than_the_limit_is_cut_and_the_record_and_the_run_sa
     account: Account, work_block_id: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     turn_on_remote_model(account)
-    monkeypatch.setattr(model_written_summary, "MAXIMUM_SENT_CHARACTERS", 400)
+    monkeypatch.setattr(model_written_summary, "MAXIMUM_SENT_CHARACTERS", 600)
     claude = PretendClaude()
 
     ask(account, work_block_id, claude)
@@ -393,7 +394,7 @@ def test_a_work_block_bigger_than_the_limit_is_cut_and_the_record_and_the_run_sa
     prompt = claude.commands[0].standard_input or ""
     assert PROMPT_TEXT in prompt
     assert NOTE_TEXT not in prompt
-    assert "more entries of this work block were not sent" in prompt
+    assert "later entries of this work block were not sent" in prompt
     [run_folder] = summary_runs(account)
     metadata = read_metadata(run_folder / "work_block_summary.sqlite3")
     assert int(metadata["rows_not_sent"]) > 0
@@ -423,17 +424,132 @@ def test_window_activity_is_sent_as_application_names_and_counts_only() -> None:
         focus("application_focus", "other_application", 5, 3),
     ]
 
-    lines, addresses = model_written_summary.window_activity_lines(entries)
+    activity = model_written_summary.window_activity(entries, started_at, started_at + timedelta(hours=1))
 
-    assert lines == [
+    assert activity.lines == [
         "Window activity, by application:",
         "- Safari: in front 2 times, 1 min 30 s in all",
         "- Visual Studio Code: in front 1 time, 2 min 5 s in all",
         "- an application goodall has no name for: in front 1 time, 5 s in all",
     ]
-    assert len(addresses) == 4
+    assert activity.application_count == 3
+    assert len(activity.addresses) == 4
 
 
 def test_no_layer_on_goodalls_list_takes_the_name_of_the_work_block_summary() -> None:
     # goodall analyze hands work_block_summary over before it reads the list.
     assert analysis_layers.find_layer(analysis_layers.LAYERS, model_written_summary.LAYER_NAME) is None
+
+
+def focus_entry(started_at: datetime, seconds: float, position: int) -> TimelineEntry:
+    return TimelineEntry(
+        started_at=started_at,
+        duration_seconds=seconds,
+        source="activitywatch",
+        kind="application_focus",
+        actor="human",
+        raw_record=RawRecordPointer("log_directory", PurePosixPath("activitywatch/copy.json")),
+        position=position,
+        application="Safari",
+    )
+
+
+def test_time_in_front_is_counted_only_inside_the_work_block() -> None:
+    started_at = datetime(2026, 12, 7, 9, 30, tzinfo=UTC)
+    ended_at = started_at + timedelta(minutes=30)
+    entries = [
+        focus_entry(started_at - timedelta(minutes=10), 15 * 60, 0),
+        focus_entry(ended_at - timedelta(minutes=1), 10 * 60, 1),
+    ]
+
+    activity = model_written_summary.window_activity(entries, started_at, ended_at)
+
+    assert activity.lines[1] == "- Safari: in front 2 times, 6 min in all"
+
+
+def test_window_activity_never_takes_up_the_rows_a_prompt_needs() -> None:
+    # The factual summary keeps 1,000 rows; a busy ActivityWatch would fill them first.
+    started_at = datetime(2026, 12, 7, 9, 30, tzinfo=UTC)
+    entries = []
+    for position in range(1200):
+        entries.append(focus_entry(started_at + timedelta(seconds=position), 1, position))
+    prompt = TimelineEntry(
+        started_at=started_at + timedelta(minutes=25),
+        duration_seconds=None,
+        source="claude_code",
+        kind="typed_prompt",
+        actor="human",
+        raw_record=RawRecordPointer("log_directory", PurePosixPath("transcripts/project/session.jsonl")),
+        position=1,
+    )
+    entries.append(prompt)
+
+    assert model_written_summary.entries_for_rows(entries) == [prompt]
+
+
+def summary_with_rows(rows: list[work_block_summary.SummaryRow]) -> work_block_summary.WorkBlockSummary:
+    started_at = datetime(2026, 12, 7, 9, 30, tzinfo=UTC)
+    return work_block_summary.WorkBlockSummary(
+        id="20261207T093000Z-ada-lovelace-0a1b2c3d",
+        workstream=None,
+        started_at=started_at,
+        ended_at=started_at + timedelta(minutes=30),
+        end_state="clean",
+        rows=rows,
+    )
+
+
+def test_rows_stop_at_the_first_that_does_not_fit_and_the_limit_holds(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(model_written_summary, "MAXIMUM_SENT_CHARACTERS", 2000)
+    at = datetime(2026, 12, 7, 9, 35, tzinfo=UTC)
+    rows = [
+        work_block_summary.SummaryRow(at=at, actor="human", kind="prompt", what="Asked the agent", text="a" * 500),
+        work_block_summary.SummaryRow(at=at, actor="ai", kind="reply", what="Replied", text="b" * 5000),
+        work_block_summary.SummaryRow(at=at, actor="human", kind="note", what="Wrote a note", text="a-small-note"),
+    ]
+
+    sent = model_written_summary.what_to_send(summary_with_rows(rows), [])
+
+    assert "a" * 500 in sent.text
+    assert "b" * 50 not in sent.text
+    # A smaller row after one that did not fit is not sent either: the record is cut, never holed.
+    assert "a-small-note" not in sent.text
+    assert sent.counts["rows_not_sent"] == 2
+    assert sent.counts["characters_sent"] <= 2000
+
+
+def completed(standard_output: str, exit_code: int = 0) -> CommandResult:
+    return CommandResult(Command(["claude"]), CommandOutcome.COMPLETED, exit_code, standard_output)
+
+
+def test_an_answer_names_the_models_claude_code_reports_and_keeps_the_words_exactly() -> None:
+    report = {"is_error": False, "result": " Words.\n", "modelUsage": {"b-model": {}, "a-model": {}, "--bad": {}}}
+
+    answer = model_written_summary.read_answer(completed(json.dumps(report)))
+
+    assert answer == model_written_summary.ModelAnswer(summary=" Words.\n", models_used=["a-model", "b-model"])
+
+
+@pytest.mark.parametrize(
+    "result",
+    [
+        completed("not json"),
+        completed(json.dumps({"is_error": False})),
+        completed(json.dumps({"result": "Words."})),
+        completed(json.dumps({"is_error": False, "result": "Words."}), exit_code=1),
+        CommandResult(Command(["claude"]), CommandOutcome.TIMED_OUT),
+        CommandResult(Command(["claude"]), CommandOutcome.NOT_FOUND),
+    ],
+    ids=["not-json", "no-words", "no-error-flag", "exit-code", "timed-out", "not-found"],
+)
+def test_a_session_that_did_not_answer_cleanly_has_no_answer(result: CommandResult) -> None:
+    assert model_written_summary.read_answer(result) is None
+
+
+def test_an_answer_with_no_model_usage_names_no_models() -> None:
+    report = {"is_error": False, "result": "Words."}
+
+    answer = model_written_summary.read_answer(completed(json.dumps(report)))
+
+    assert answer is not None
+    assert answer.models_used == []

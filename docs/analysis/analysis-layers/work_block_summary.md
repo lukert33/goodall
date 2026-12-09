@@ -54,14 +54,21 @@ whole prompt on its standard input:
   approval, an interruption) as goodall's own words, and each note with its
   words;
 - window activity, as one line per application from goodall's list of
-  names, with how many times it was in front and for how long in all.
+  names, with how many times it was in front and for how long in all,
+  counting only the time inside the work block.
 
-Never sent: the mistakes marked in the work block, reasoning ("thinking"),
+Claude Code sends the model what it adds to every session as well, such as
+the person's own `CLAUDE.md` from their home folder (`docs/analysis/model-sessions.md`,
+"What is still loaded, and why").
+
+Never sent by goodall: the mistakes marked in the work block, reasoning ("thinking"),
 a tool call's input or output, a window's title or a page's address, and
 anything outside the work block. Each text is cut as the factual summary
 cuts it (1,500 characters), and the work block's rows as it cuts them
-(1,000). Rows past 400,000 characters in all are not sent; the record ends by
-saying how many were left out, and the run counts them in `rows_not_sent`.
+(1,000; window activity and keyboard presence are not among them). Rows are
+sent in time order until the next would pass 400,000 characters in all; it
+and every later row are not sent, the record says how many were left out,
+and the run counts them in `rows_not_sent`.
 
 One provider may therefore see what the person asked another provider's
 agents: a Codex thread's prompts go to the model named here.
@@ -109,17 +116,18 @@ The database's `metadata` holds every key every layer's does
 |---|---|
 | `work_block_id` | The work block summarized. |
 | `model_asked` | The model named in `remote_model`, as written there. |
-| `models_used` | The models Claude Code reported writing the answer (`modelUsage`), comma-separated, since an alias such as `sonnet` names different models over time. Empty when it reported none. |
+| `models_used` | The models Claude Code reported the session used (`modelUsage`), comma-separated, since an alias such as `sonnet` names different models over time. It may include a helper model Claude Code used along the way. Empty when it reported none. |
 | `agent_session_id` | The session goodall started. Its record is in `goodall-started-sessions/`, and its copy, which holds the exact prompt sent, in `goodall-started-session-copies/`. |
 | `prompts_sent`, `replies_sent`, `notes_sent`, `tool_runs_sent`, `human_actions_sent` | How many rows of each kind were sent. |
 | `applications_sent` | How many applications the window activity named. |
 | `rows_not_sent` | How many rows were left out to keep within the limits. |
 | `characters_sent` | The length of the record sent, without the instructions. |
 
-The table `sent_events` lists each event sent, by its event address
-(`kept_in`, `path`, `position`, `content_block`, `kind`; ADR 0026). A run of
-tool calls is listed by its first call, and window activity by every focus
-entry counted.
+The table `sent_events` lists, by event address (`kept_in`, `path`,
+`position`, `content_block`, `kind`; ADR 0026), each prompt, reply, note and
+human action sent, and every window activity entry counted. A run of tool
+calls is not listed: it was sent only as the tools' names, and the factual
+summary gives it no single address.
 
 The summary's words are in `summary.md`, not in the database, because a
 layer's database holds only numbers, values from fixed lists and event
