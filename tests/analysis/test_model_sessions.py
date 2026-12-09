@@ -50,18 +50,30 @@ def test_the_session_is_started_with_no_tools_and_none_of_the_persons_mcp_server
     assert arguments[permission_prompts_position + 1] == "none"
 
 
-def test_the_prompt_comes_last_after_a_double_dash_so_it_is_never_read_as_a_flag(tmp_path: Path) -> None:
+def test_the_prompt_is_given_on_standard_input_and_never_as_an_argument(tmp_path: Path) -> None:
     runner = runner_whose_claude_says("ok")
     prompt = "--dangerously-skip-permissions and then summarize"
 
     model_sessions.run_tools_off_session(runner, prompt, working_directory=tmp_path)
 
-    arguments = runner.calls[0].arguments
-    assert arguments[-2:] == ["--", prompt]
-    assert "--dangerously-skip-permissions" not in arguments[:-1]
+    command = runner.calls[0]
+    assert command.standard_input == prompt
+    assert prompt not in command.arguments
+    assert "--dangerously-skip-permissions" not in command.arguments
 
 
-def test_extra_arguments_such_as_the_session_id_come_before_the_prompt(tmp_path: Path) -> None:
+def test_a_prompt_larger_than_the_argument_limit_reaches_claude_whole_on_standard_input(tmp_path: Path) -> None:
+    runner = runner_whose_claude_says("ok")
+    two_megabyte_prompt = "transcript line\n" * (2 * 1024 * 1024 // len("transcript line\n"))
+
+    model_sessions.run_tools_off_session(runner, two_megabyte_prompt, working_directory=tmp_path)
+
+    command = runner.calls[0]
+    assert command.standard_input == two_megabyte_prompt
+    assert sum(len(argument) for argument in command.arguments) < 1000
+
+
+def test_extra_arguments_such_as_the_session_id_come_after_the_flags_that_turn_tools_off(tmp_path: Path) -> None:
     runner = runner_whose_claude_says("ok")
     session_arguments = ["--session-id", "4f9c2d1e-0000-4000-8000-000000000001"]
 
@@ -72,7 +84,7 @@ def test_extra_arguments_such_as_the_session_id_come_before_the_prompt(tmp_path:
     arguments = runner.calls[0].arguments
     session_id_position = arguments.index("--session-id")
     assert arguments[session_id_position + 1] == "4f9c2d1e-0000-4000-8000-000000000001"
-    assert session_id_position < arguments.index("--")
+    assert session_id_position > arguments.index("--permission-prompts")
 
 
 def test_the_environment_working_directory_and_timeout_reach_the_runner(tmp_path: Path) -> None:
@@ -176,8 +188,7 @@ def test_the_allowed_extra_arguments_pass_with_their_values(tmp_path: Path) -> N
     )
 
     arguments = runner.calls[0].arguments
-    double_dash_position = arguments.index("--")
-    assert arguments[double_dash_position - len(extra_arguments) : double_dash_position] == extra_arguments
+    assert arguments[-len(extra_arguments) :] == extra_arguments
 
 
 def test_every_flag_a_caller_may_add_is_named_in_the_docs() -> None:

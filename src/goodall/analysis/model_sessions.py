@@ -24,8 +24,13 @@ Decisions a reader would otherwise reverse-engineer:
   prompt the person typed.
 - The session is kept on disk (no `--no-session-persistence`), because
   goodall copies it into the record like any other agent session.
-- The prompt goes last, after `--`, so a prompt that starts with a dash is
-  never read as a flag.
+- The prompt is given on the session's standard input, not as an argument.
+  An argument is capped near 1 MB on macOS (a long work block passes that,
+  and the program never starts), and every argument shows in process
+  listings to the person's other programs for as long as the session runs.
+  `claude -p` reads its prompt from standard input when it is given none as
+  an argument. A prompt that starts with a dash is never read as a flag
+  there either.
 - A caller may add only the flags named in `FLAGS_A_CALLER_MAY_ADD`, each
   with its own value; anything else is refused with ValueError, because
   passing it is a mistake in goodall's own code. The module once refused a
@@ -83,7 +88,9 @@ def run_tools_off_session(
     extra_environment: dict[str, str] | None = None,
     timeout_seconds: float = DEFAULT_SESSION_TIMEOUT_SECONDS,
 ) -> CommandResult:
-    """Run `claude -p` on `prompt` with no tools and none of the person's MCP servers, and return what it printed.
+    """Run `claude -p` on `prompt`, given on its standard input, with no tools and none of the person's MCP servers.
+
+    Returns what the session printed.
 
     `extra_arguments` and `extra_environment` carry what the caller adds,
     such as the session id and environment from goodall-k8h.6's record of a
@@ -95,12 +102,13 @@ def run_tools_off_session(
     if extra_environment is None:
         extra_environment = {}
     refuse_extra_arguments_not_allowed(extra_arguments)
-    arguments = ["claude", "-p", *TOOLS_OFF_ARGUMENTS, *extra_arguments, "--", prompt]
+    arguments = ["claude", "-p", *TOOLS_OFF_ARGUMENTS, *extra_arguments]
     command = Command(
         arguments,
         timeout_seconds=timeout_seconds,
         extra_environment=extra_environment,
         working_directory=working_directory,
+        standard_input=prompt,
     )
     return runner.run(command)
 
