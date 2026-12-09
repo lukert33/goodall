@@ -9,7 +9,7 @@ waited on the owner when they waited on a seat.
 
 Who calls it. `tools/factory.py tick` and `run`, once a pass, right after
 `factory_feedback.send_back_feedback`. `tools/factory_owner.py` calls
-`problem_with` and `seats_by_pull_request` to list such a pull request under
+`problem_with`, `sent_back_for_merged_in_work` and `seats_by_pull_request` to list such a pull request under
 its seat.
 
 What it does. For each open pull request linked to an in-progress issue a
@@ -40,6 +40,8 @@ Design decisions a reader would otherwise have to reverse-engineer:
   author's verdict, and the description is to name every issue the branch now holds. Only a verdict of the
   current round whose head differs from the branch's head counts, so a send-back, which ends the round,
   is never repeated for the same merge. A merge into main or into another branch never triggers it.
+- Until the seat answers, the owner view lists such a pull request under the seat (goodall-icaz). The send-back
+  ends the round, so that is read from the send-back's own record (`sent_back_for_merged_in_work`), not from GitHub.
 - An issue at its attempts limit is parked, as `factory_feedback` does.
 - Standard library only (it runs under whichever `python3` is found).
 """
@@ -59,6 +61,9 @@ CONFLICTING = "CONFLICTING"
 FAILED_CONCLUSIONS = ["FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE"]
 FAILED_STATES = ["FAILURE", "ERROR"]
 MOST_SECONDS_BEFORE_NO_GATE_IS_ABSENT = 600
+# The reason sentence of the merged-into send-back (goodall-81b). `send_back_unmergeable` writes it, and
+# `sent_back_for_merged_in_work` finds it again in the log, so it lives in one place.
+HOLDS_UNCOVERED_WORK = "it now holds work its author's verdict did not cover"
 FIELDS = "number,url,state,isDraft,headRefName,baseRefName,headRefOid,mergeable,statusCheckRollup,commits,updatedAt"
 
 
@@ -140,6 +145,34 @@ def merged_into_branch_after_verdict(pull_request: dict[str, object], merged: li
         if str(other.get("mergedAt") or "") > verdict_at:
             addresses.append(str(other.get("url")))
     return addresses
+
+
+def sent_back_for_merged_in_work(
+    pull_request: dict[str, object], issue: dict[str, object] | None, entries: list[dict[str, object]]
+) -> bool:
+    """Whether the factory sent this pull request back for merged-in work and the seat has not answered yet.
+
+    Uses only what a view already holds (the issue and the log), so a redraw makes no gh call. The send-back
+    ends the round, so `merged_into_branch_after_verdict` is false by design afterwards and cannot be used.
+    True when the issue was sent back for this very head (`SENT_FOR_KEY`), the latest `send_back` entry for the
+    pull request gives the merged-in reason, and no author verdict on this head came after it. A new head, or a
+    fresh author's verdict on this one, ends it.
+    """
+    head = str(pull_request.get("headRefOid") or "")
+    if issue is None or not head or factory_runner.metadata_of(issue).get(SENT_FOR_KEY) != head:
+        return False
+    url = str(pull_request.get("url"))
+    sent_back_at = ""
+    for entry in entries:
+        if entry.get("pull_request") != url:
+            continue
+        if entry.get("kind") == "send_back":
+            reasons = " ".join(str(reason) for reason in entry.get("feedback") or [])  # type: ignore[attr-defined]
+            sent_back_at = str(entry.get("decided_at") or "") if HOLDS_UNCOVERED_WORK in reasons else ""
+        elif entry.get("kind") == "verdict" and entry.get("role") == factory_review.AUTHOR and sent_back_at:
+            if entry.get("head") == head and str(entry.get("decided_at") or "") > sent_back_at:
+                sent_back_at = ""
+    return bool(sent_back_at)
 
 
 def read_merged_into(branch: str) -> list[dict[str, object]]:
@@ -262,10 +295,7 @@ def send_back_unmergeable() -> factory_runner.PassReport:
                 pull_request, read_merged_into(str(pull_request.get("headRefName")))
             )
             if holds:
-                problem = (
-                    "it now holds work its author's verdict did not cover, merged into its branch by "
-                    + ", ".join(holds)
-                )
+                problem = f"{HOLDS_UNCOVERED_WORK}, merged into its branch by " + ", ".join(holds)
         if not problem or not head or factory_runner.metadata_of(issue).get(SENT_FOR_KEY) == head:
             continue
         if factory_runner.attempts_so_far(issue) >= factory_runner.ATTEMPTS_BEFORE_AN_ISSUE_IS_PARKED:

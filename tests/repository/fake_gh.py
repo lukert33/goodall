@@ -23,7 +23,7 @@ when none is stored) and for a pull request's inline review comments and
 reviews, kept under `review_comments` and `reviews` in GitHub's REST shape
 and printed one object to a line, as `--jq '.[]'` prints them (checked by
 hand against gh 2.104.0 on 2026-12-08). A file named `gh-api-fails` beside
-the state makes every `gh api` call fail.
+the state makes every `gh api` call fail. Every call is appended to `gh-calls.jsonl` beside the state.
 """
 
 from __future__ import annotations
@@ -36,6 +36,9 @@ from pathlib import Path
 
 def main(arguments: list[str]) -> int:
     state_path = Path(os.environ["FAKE_GH_STATE"])
+    # One line for each call, so a test can count how often the factory asked GitHub (goodall-icaz).
+    with (state_path.parent / "gh-calls.jsonl").open("a") as calls_file:
+        calls_file.write(json.dumps(arguments) + "\n")
     state: dict[str, dict[str, object]] = json.loads(state_path.read_text())
     pull_requests = state["pull_requests"]
 
