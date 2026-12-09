@@ -462,6 +462,35 @@ def queue_from(ready: list[dict[str, object]], seat_key: str) -> list[dict[str, 
     return queue
 
 
+def blockers_of_the_queue(
+    seat_key: str, issues: dict[str, dict[str, object]], queue: list[dict[str, object]]
+) -> list[str]:
+    """The open issues that hold back a seat's work, when it has labeled work and none of it is ready.
+
+    A seat whose queue is empty may still have issues assigned to it and labeled for an agent that are
+    waiting on other issues, and `bd ready` leaves those out, so the queue looks empty for no stated
+    reason. This names the open issues they wait on. It answers [] when the queue is not empty, because then
+    the seat is started anyway. A `blocks` dependency counts while the issue it names is not closed.
+    """
+    if queue:
+        return []
+    blockers: list[str] = []
+    for issue in issues.values():
+        if not is_in_the_queue_of(issue, seat_key) or issue.get("status") == "closed":
+            continue
+        dependencies = issue.get("dependencies") or []
+        assert isinstance(dependencies, list)
+        for dependency in dependencies:
+            if dependency.get("type") != "blocks":
+                continue
+            blocker_id = str(dependency.get("depends_on_id"))
+            blocker = issues.get(blocker_id)
+            if blocker is None or blocker.get("status") == "closed" or blocker_id in blockers:
+                continue
+            blockers.append(blocker_id)
+    return sorted(blockers)
+
+
 def is_triage(issue: dict[str, object]) -> bool:
     """Whether a seat takes this issue to work out whether it is ready, not to build it."""
     labels = labels_of(issue)
@@ -1709,6 +1738,8 @@ def status(snapshot: factory_snapshot.Snapshot | None = None) -> dict[str, objec
                 "handoff_asked": handoff_asked,
                 "tmux_session": tmux_session,
                 "queue_length": len(queue),
+                # Open issues the seat's labeled work waits on, when none of it is ready (goodall-6u9u).
+                "blocked_by": blockers_of_the_queue(seat_key, snapshot.issues, queue_of_seat),
                 "queue": queue,
                 "held_since": seat_record.held_since,
                 "held_worktree": seat_record.held_worktree,
@@ -1766,6 +1797,8 @@ def status_in_words(current: dict[str, object]) -> str:
     for one_seat in seats:
         key = one_seat["seat"]
         queue = f"{one_seat['queue_length']} in its queue"
+        if one_seat["blocked_by"]:
+            queue += f", all blocked by {', '.join(one_seat['blocked_by'])}"
         taken = issues_in_words(one_seat["issues"])
         if one_seat["state"] == WORKING:
             detail = f"working, and has taken {taken}. "
