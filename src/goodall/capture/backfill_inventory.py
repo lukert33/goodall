@@ -74,19 +74,50 @@ Decisions a reader would otherwise reverse-engineer:
   of its own.
 - Nothing here raises for a file it cannot read: it becomes one of the
   inventory's `problems`, which name files and never what is in them.
+
+Codex threads (Beads issue goodall-1wj.10) are found where the Codex family
+finds them for a work block (goodall.capture.codex_family.find_threads),
+and kept apart from the Claude sessions, in groups of their own by
+repository, because `goodall report` reads only Claude sessions and takes
+its groups from `listed_histories`. What is read of a rollout file, and
+nothing else: each record's own top-level `timestamp` and `type`, and the
+`cwd` in the payload of the file's first `session_meta`, which is the
+thread's own (a subagent's rollout carries its parent's second). A
+subagent's rollout is a thread of its own, so it is counted as one, where a
+Claude session's subagents are counted with it.
+
+- A thread is in range when one of its records carries a time inside the
+  range, as a Claude session is, with the same saving for a file last
+  changed before the range began. The same folder rules, the same
+  repository finder and the same unattributed group apply.
+- A compressed rollout file (`.jsonl.zst`) cannot be read before Python
+  3.14 (goodall-fs9.44), so nothing is guessed from it. A thread with no
+  record inside the range in a plain file, and a compressed file that may
+  hold one (last changed since the range began, or any compressed file
+  when the range has no start), is counted as found and unreadable: in no
+  repository and no group, since its folder cannot be read either. Trap: a
+  listed thread with a compressed file as well is listed by its plain
+  files alone, so its days may be fewer than it had. Only the range's
+  start can rule a compressed file out, so with --until alone every
+  compressed thread is counted, and --repo and --exclude cannot apply.
+- A thread kept in two Codex folders is read from the one where it was
+  changed last, as for a work block. Trap: when that copy is compressed and
+  the other is plain, the thread is counted unreadable.
 """
 
 import json
 import os
+import stat
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from pathlib import Path
 
+from goodall.capture import codex_family
 from goodall.capture.claude_family import list_claude_sessions
 from goodall.capture.session_repositories import HowFound, RepositoryFinder, read_session_cwd
-from goodall.capture.source_applications import zoned_time
-from goodall.capture.verbatim_copies import list_files_at
+from goodall.capture.source_applications import AgentSession, time_under_key, zoned_time
+from goodall.capture.verbatim_copies import list_files_at, status_or_none
 from goodall.core.runner import Runner
 
 # The `entrypoint` values that say which kind of session wrote a record.
@@ -206,6 +237,50 @@ class RepositoryHistory:
 
 
 @dataclass
+class FoundThread:
+    """One Codex thread with a record inside the range.
+
+    - `cwd` is the folder its own `session_meta` names, and `repository`
+      that folder's repository; None when goodall could not say.
+    - The times and `active_days` are of its records inside the range, read
+      from its plain rollout files; the days are in local time.
+    """
+
+    id: str
+    first_record_at: datetime
+    last_record_at: datetime
+    active_days: set[date]
+    cwd: Path | None = None
+    repository: Path | None = None
+
+
+@dataclass
+class ThreadHistory:
+    """The Codex threads of one repository, or, with `repository` None, of the unattributed group."""
+
+    repository: Path | None
+    threads: list[FoundThread] = field(default_factory=list)
+
+    def first_record_at(self) -> datetime | None:
+        moments = []
+        for thread in self.threads:
+            moments.append(thread.first_record_at)
+        return min(moments, default=None)
+
+    def last_record_at(self) -> datetime | None:
+        moments = []
+        for thread in self.threads:
+            moments.append(thread.last_record_at)
+        return max(moments, default=None)
+
+    def active_days(self) -> list[date]:
+        days: set[date] = set()
+        for thread in self.threads:
+            days.update(thread.active_days)
+        return sorted(days)
+
+
+@dataclass
 class Inventory:
     """What `find_history` found.
 
@@ -216,13 +291,20 @@ class Inventory:
       to show it.
     - `problems` is a sentence for each file or folder that could not be read.
     - `unmatched_folders` are the folders the person gave that covered no
-      session in the range.
+      session or thread in the range.
+    - `codex_repositories` and `codex_unattributed` are the Codex threads,
+      grouped as the Claude sessions are, and `codex_unreadable_thread_count`
+      the threads found that only a compressed file could place in the
+      range (see the top of this file).
     """
 
     repositories: list[RepositoryHistory] = field(default_factory=list)
     unattributed: RepositoryHistory = field(default_factory=lambda: RepositoryHistory(None))
     problems: list[str] = field(default_factory=list)
     unmatched_folders: list[Path] = field(default_factory=list)
+    codex_repositories: list[ThreadHistory] = field(default_factory=list)
+    codex_unattributed: ThreadHistory = field(default_factory=lambda: ThreadHistory(None))
+    codex_unreadable_thread_count: int = 0
 
     def listed_histories(self, include_unattributed: bool) -> list[RepositoryHistory]:
         """The groups a command given the same flags works on: each repository, then the unattributed group.
@@ -238,18 +320,28 @@ class Inventory:
             listed.append(unattributed)
         return listed
 
+    def listed_thread_histories(self, include_unattributed: bool) -> list[ThreadHistory]:
+        """The groups of Codex threads listed, by the rule of listed_histories."""
+        listed = list(self.codex_repositories)
+        if include_unattributed and self.codex_unattributed.threads:
+            listed.append(self.codex_unattributed)
+        return listed
+
 
 def find_history(selection: Selection, runner: Runner, projects_folder: Path, desktop_sessions: Path) -> Inventory:
-    """List the Claude sessions on this Mac that `selection` asks for, by repository.
+    """List the Claude sessions and Codex threads on this Mac that `selection` asks for, by repository.
 
     `projects_folder` is Claude Code's projects folder and `desktop_sessions`
     the desktop app's folder of session files (desktop_sessions_folder);
-    either may be missing. Git is asked, through `runner`, which repository
-    each session's folder belongs to. Never raises for what it cannot read.
+    either may be missing. Codex's folders are found from the environment
+    (goodall.capture.codex_family). Git is asked, through `runner`, which
+    repository each session's folder belongs to. Never raises for what it
+    cannot read.
     """
     inventory = Inventory()
     sessions, every_session_id = sessions_in_range(projects_folder, selection, inventory.problems)
     gone_sessions = gone_sessions_in_range(desktop_sessions, every_session_id, selection)
+    threads, inventory.codex_unreadable_thread_count = threads_in_range(selection, inventory.problems)
 
     folders: list[Path] = []
     for session in sessions:
@@ -258,6 +350,9 @@ def find_history(selection: Selection, runner: Runner, projects_folder: Path, de
     for gone_session in gone_sessions:
         if gone_session.cwd is not None:
             folders.append(gone_session.cwd)
+    for thread in threads:
+        if thread.cwd is not None:
+            folders.append(thread.cwd)
     # The folders the person named help place a session whose own folder is gone.
     finder = RepositoryFinder(runner, given_folders=[*selection.repos, *selection.excludes])
     answers = finder.find(folders)
@@ -275,23 +370,46 @@ def find_history(selection: Selection, runner: Runner, projects_folder: Path, de
         if is_selected(gone_session.cwd, gone_session.repository, selection):
             history_of(gone_session.repository, histories, inventory).gone_sessions.append(gone_session)
 
+    thread_histories: dict[Path, ThreadHistory] = {}
+    for thread in threads:
+        if thread.cwd is not None:
+            thread.repository = answers[thread.cwd].repository
+        if not is_selected(thread.cwd, thread.repository, selection):
+            continue
+        if thread.repository is None:
+            inventory.codex_unattributed.threads.append(thread)
+            continue
+        if thread.repository not in thread_histories:
+            thread_histories[thread.repository] = ThreadHistory(thread.repository)
+        thread_histories[thread.repository].threads.append(thread)
+
     for repository in sorted(histories):
         inventory.repositories.append(histories[repository])
+    for repository in sorted(thread_histories):
+        inventory.codex_repositories.append(thread_histories[repository])
     for given_folder in [*selection.repos, *selection.excludes]:
         if given_folder in inventory.unmatched_folders:
             continue
-        if not covers_any(given_folder, sessions, gone_sessions):
+        if not covers_any(given_folder, sessions, gone_sessions, threads):
             inventory.unmatched_folders.append(given_folder)
     return inventory
 
 
-def covers_any(given_folder: Path, sessions: Sequence[FoundSession], gone_sessions: Sequence[GoneSession]) -> bool:
-    """True when a folder the person gave covers at least one session in the range."""
+def covers_any(
+    given_folder: Path,
+    sessions: Sequence[FoundSession],
+    gone_sessions: Sequence[GoneSession],
+    threads: Sequence[FoundThread],
+) -> bool:
+    """True when a folder the person gave covers at least one session or thread in the range."""
     for session in sessions:
         if folder_stands_for(given_folder, session.cwd, session.repository):
             return True
     for gone_session in gone_sessions:
         if folder_stands_for(given_folder, gone_session.cwd, gone_session.repository):
+            return True
+    for thread in threads:
+        if folder_stands_for(given_folder, thread.cwd, thread.repository):
             return True
     return False
 
@@ -479,6 +597,128 @@ def add_record_time(times: RecordTimes, moment: datetime, entrypoint: object) ->
     times.active_days.add(local_day)
     if times.entrypoint is None and isinstance(entrypoint, str) and entrypoint != "":
         times.entrypoint = entrypoint
+
+
+def threads_in_range(selection: Selection, problems: list[str]) -> tuple[list[FoundThread], int]:
+    """Every Codex thread with a record inside the range, and how many more only a compressed file could place there."""
+    found = codex_family.find_threads()
+    problems.extend(found.problems)
+    threads: list[FoundThread] = []
+    unreadable_count = 0
+    for agent_session in found.agent_sessions:
+        thread = read_thread(agent_session, selection, problems)
+        if thread is not None:
+            threads.append(thread)
+        elif has_compressed_file_that_may_be_in_range(agent_session, selection):
+            unreadable_count += 1
+    return threads, unreadable_count
+
+
+def read_thread(agent_session: AgentSession, selection: Selection, problems: list[str]) -> FoundThread | None:
+    """What the inventory keeps of one Codex thread; None when no plain rollout file has a record inside the range."""
+    plain_files = []
+    for rollout in agent_session.files or ():
+        if not rollout.name.endswith(codex_family.COMPRESSED_SUFFIX):
+            plain_files.append(agent_session.folder / rollout)
+    times = RecordTimes()
+    for rollout_file in plain_files:
+        try:
+            read_rollout_records(rollout_file, selection, times)
+        except FileNotFoundError:
+            # Codex moved the file (archived or compressed it) after the folder was listed.
+            continue
+        except OSError as error:
+            problems.append(f"Could not read {rollout_file} ({type(error).__name__}).")
+    if times.first_record_at is None or times.last_record_at is None:
+        return None
+    thread = FoundThread(
+        id=agent_session.id,
+        first_record_at=times.first_record_at,
+        last_record_at=times.last_record_at,
+        active_days=times.active_days,
+    )
+    # Read from every plain file, whatever its age: the file that names the
+    # folder may be older than the range, and a reverted thread's later
+    # file may hold records and no `session_meta`.
+    for rollout_file in plain_files:
+        thread.cwd = read_rollout_cwd(rollout_file)
+        if thread.cwd is not None:
+            break
+    return thread
+
+
+def read_rollout_records(rollout_file: Path, selection: Selection, times: RecordTimes) -> None:
+    """Add to `times` each record in one rollout file whose own `timestamp` is inside the range.
+
+    Raises OSError when the file cannot be read. A file last changed before
+    the range began is not opened, as for a Claude transcript
+    (read_record_times).
+    """
+    if selection.started_at is not None and rollout_file.stat().st_mtime < selection.started_at.timestamp():
+        return
+    with rollout_file.open("rb") as lines:
+        for line in lines:
+            if b'"timestamp"' not in line:
+                continue
+            moment = time_under_key(line, "timestamp")
+            if moment is not None and selection.holds(moment):
+                add_record_time(times, moment, None)
+
+
+def read_rollout_cwd(rollout_file: Path) -> Path | None:
+    """The folder a thread worked in: the `cwd` in the payload of its rollout file's first `session_meta`.
+
+    That one is the thread's own: a subagent's rollout carries its parent's
+    second. None when the file names no absolute folder there, or cannot be
+    read. Only each line's top-level `type` is looked at until that record.
+    """
+    try:
+        with rollout_file.open("rb") as lines:
+            for line in lines:
+                if b'"session_meta"' not in line:
+                    continue
+                try:
+                    record = json.loads(line)
+                except (ValueError, RecursionError):
+                    continue
+                if isinstance(record, dict) and record.get("type") == "session_meta":
+                    return cwd_of_session_meta(record)
+    except OSError:
+        return None
+    return None
+
+
+def cwd_of_session_meta(record: dict[str, object]) -> Path | None:
+    """The absolute folder a `session_meta` record's payload names as `cwd`; None for anything else."""
+    payload = record.get("payload")
+    if not isinstance(payload, dict):
+        return None
+    cwd = payload.get("cwd")
+    if isinstance(cwd, str) and Path(cwd).is_absolute():
+        return Path(cwd)
+    return None
+
+
+def has_compressed_file_that_may_be_in_range(agent_session: AgentSession, selection: Selection) -> bool:
+    """True when a thread has a compressed rollout file that may hold a record inside the range.
+
+    A file last changed before the range began holds nothing from it, as
+    goodall.capture.codex_family.was_changed_since says for a work block.
+    Any other regular file may, and goodall cannot read it to tell; nor
+    can it tell when the file's own time cannot be read.
+    """
+    for rollout in agent_session.files or ():
+        if not rollout.name.endswith(codex_family.COMPRESSED_SUFFIX):
+            continue
+        try:
+            file_status = status_or_none(agent_session.folder / rollout)
+        except OSError:
+            return True
+        if file_status is None or not stat.S_ISREG(file_status.st_mode):
+            continue
+        if selection.started_at is None or file_status.st_mtime >= selection.started_at.timestamp():
+            return True
+    return False
 
 
 def gone_sessions_in_range(

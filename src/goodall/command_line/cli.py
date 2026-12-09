@@ -584,7 +584,8 @@ def build_parser() -> argparse.ArgumentParser:
         "--include-unattributed",
         action="store_true",
         help=(
-            "Also list, as one group with no folder named, the sessions whose repository goodall could not name. "
+            "Also list, as one group with no folder named, the sessions and Codex threads whose repository goodall "
+            "could not name. "
             "Without it they are only counted."
         ),
     )
