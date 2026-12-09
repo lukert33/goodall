@@ -42,7 +42,7 @@ Decisions a reader would otherwise reverse-engineer:
 from dataclasses import dataclass
 from typing import Any
 
-CODEX_ACTOR_LABEL_RULES_VERSION = "4"
+CODEX_ACTOR_LABEL_RULES_VERSION = "5"
 
 # `session_meta.originator` values whose user messages a person types.
 # `codex-tui` was seen in an earlier hand test. `Codex Desktop` (the ChatGPT
@@ -90,7 +90,7 @@ CODEX_ACTOR_LABEL_RULES: tuple[CodexRule, ...] = (
         "A user message in any other thread: a script, another agent or an application goodall has not met.",
         None,
     ),
-    CodexRule("codex_model_output", "The model's words, reasoning and tool calls.", "ai"),
+    CodexRule("codex_model_output", "The model's words, reasoning and tool calls of either kind.", "ai"),
     CodexRule("codex_agent_message", "A message another agent of the same run sent this thread.", "ai"),
     CodexRule(
         "codex_compaction",
@@ -155,11 +155,14 @@ def label_response_item(payload: dict[str, Any], origin: ThreadOrigin) -> CodexL
         return labeled("codex_scripted_prompt")
     if item_type == "message" and payload.get("role") == "assistant":
         return labeled("codex_model_output")
-    if item_type in ("reasoning", "custom_tool_call"):
+    # A `function_call` is the model calling a tool by the general function
+    # interface, such as `spawn_agent` (seen 2026-12-09); `custom_tool_call`
+    # is how `exec` is called.
+    if item_type in ("reasoning", "custom_tool_call", "function_call"):
         return labeled("codex_model_output")
     if item_type == "agent_message":
         return labeled("codex_agent_message")
-    if item_type == "custom_tool_call_output":
+    if item_type in ("custom_tool_call_output", "function_call_output"):
         return labeled("codex_tool_output")
     return labeled("codex_unfamiliar_item")
 

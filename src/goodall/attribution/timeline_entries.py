@@ -48,7 +48,7 @@ from goodall.attribution.human_actions import claude_code_markers
 from goodall.attribution.human_activity import PROVISIONAL_CATEGORIES, UNCATEGORIZED
 
 # The version of the rules that decide what a timeline entry holds.
-TIMELINE_RULES_VERSION = "10"
+TIMELINE_RULES_VERSION = "11"
 
 # Where a raw record is kept: the log directory (copies of each source
 # application's files, and of ActivityWatch's data), the record repo (what
@@ -184,9 +184,12 @@ KNOWN_TOOLS = (
     "Write",
 )
 # The tools the Codex family provides itself, by the name a rollout file
-# gives them. Seen 2026-12-03: `exec`. Others exist in Codex's source and
-# are `other_tool` until seen.
-KNOWN_CODEX_TOOLS = ("exec",)
+# gives them. Seen 2026-12-03: `exec`. Seen 2026-12-09 (codex-cli
+# 0.171.0-alpha.13.2, namespace `collaboration`): `spawn_agent` and
+# `wait_agent`, by which an agent starts a subagent and waits for it, as
+# Claude's `Agent` does. Others exist in Codex's source and are `other_tool`
+# until seen.
+KNOWN_CODEX_TOOLS = ("exec", "spawn_agent", "wait_agent")
 MCP_TOOL = "mcp_tool"
 OTHER_TOOL = "other_tool"
 TOOLS = (*KNOWN_TOOLS, *KNOWN_CODEX_TOOLS, MCP_TOOL, OTHER_TOOL)

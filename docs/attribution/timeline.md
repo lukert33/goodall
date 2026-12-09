@@ -1,4 +1,4 @@
-# The timeline: rules version 10, schema version 5
+# The timeline: rules version 11, schema version 5
 
 The timeline is a derived record, one for each eval, that lists in time order
 what happened: what the person did in each application, what they asked an
@@ -178,7 +178,7 @@ fails, names the address, and leaves the last good timeline in place.
 | `kind` | A human action's kind (`docs/attribution/human-action-categories.md`), or `tool_call`, `tool_result`, `message_text`, `thinking`, `entry`, `unfamiliar_entry`, `note` (a Codex prompt is `typed_prompt`, or `sdk_prompt` when the sender is undecided) |
 | `line_type` | For a Claude transcript line, its type as Claude Code writes it (`user`, `assistant`, `system` and so on) |
 | `label_rule` | For a transcript line, the name of the rule that gave its actor label (`docs/attribution/actor-label-rules.md`) |
-| `tool` | A tool goodall lists (Codex's `exec` is the one Codex tool listed), `mcp_tool` or `other_tool` |
+| `tool` | A tool goodall lists (the Codex tools listed are `exec`, `spawn_agent` and `wait_agent`), `mcp_tool` or `other_tool` |
 | `application` | An application goodall lists, or `other_application` |
 | `category` | A human action's provisional category (`docs/attribution/human-action-categories.md`) |
 | `outcome` | `ok` or `error` for a tool result |
@@ -290,7 +290,9 @@ Who each entry is by is decided by the rules in `actor-label-rules.md`,
    actor, or `entry` by `harness` for injected context. An assistant message
    is one `message_text` for each `output_text` item. `reasoning` is one
    `thinking`; `custom_tool_call` one `tool_call`; `custom_tool_call_output`
-   one `tool_result` (given its call's tool by `call_id`); a developer
+   one `tool_result` (given its call's tool by `call_id`); from version 11,
+   `function_call` and `function_call_output` the same, as a tool called
+   through the general function interface (`spawn_agent`, `wait_agent`); a developer
    message or `additional_tools` one `entry`; from version 10,
    `agent_message` (a message another agent of the same run sent this
    thread) one `entry` by `ai`; any other type one `unfamiliar_entry` with
@@ -334,9 +336,18 @@ What these rules cannot know about a compaction and an agent message:
   agent paths (`/root`, `/root/<name>`). Goodall does not keep them, so an
   entry says that another agent wrote to this thread, not which one. Each
   message is in the receiving thread's rollout; what the sender did to
-  send it is a `function_call` in its own rollout, which is still an
-  `unfamiliar_entry` until `goodall-6neb` ("Give Codex's function_call
-  and function_call_output response items a rule") gives it one.
+  send it is a `spawn_agent` `tool_call` in its own rollout (version 11).
+- **A function call's namespace.** A `function_call` names a `namespace`
+  (`collaboration` was seen), which goodall does not read. Only
+  `collaboration` calls were seen. A tool from an MCP server sent this way
+  with a bare name would be `other_tool`, not `mcp_tool`: how Codex names
+  one has not been seen. Older Codex versions sent shell commands
+  (`shell`, `exec_command`) as `function_call` too; those are `other_tool`
+  calls by `ai`. A `wait_agent` result has no `outcome`, as no Codex tool
+  result does.
+- **A spawn replayed into the subagent.** A subagent's rollout repeats its
+  parent's `spawn_agent` call, so it is in the timeline twice, like the
+  rest of the replayed history (`goodall-ukif`).
 
 A reverted thread's second rollout file is read like any other. Whether it
 repeats the first file's records has not been seen, so its entries may be
