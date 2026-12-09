@@ -76,6 +76,7 @@ from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+import factory_activity
 import factory_backlog
 import factory_changes
 import factory_marking
@@ -100,6 +101,8 @@ READING_BEADS = "Reading Beads. The runs, the queues and what waits on you appea
 
 # The most the stream stays silent: a comment line this often keeps the connection from being closed as idle.
 SECONDS_BETWEEN_KEEP_ALIVE_LINES = 15
+# How often the stream looks at the working sessions' output files, which is what bounds how soon a step shows.
+SECONDS_BETWEEN_ACTIVITY_READS = 1.0
 
 # The program that `start` puts in tmux. The page starts the loop exactly as the command does.
 FACTORY_COMMAND = Path(__file__).resolve().parent / "factory.py"
@@ -493,6 +496,7 @@ def head_in_html(reload_itself: bool) -> str:
         ".switch{border:1px solid #ccc;padding:0 1rem;margin-bottom:1rem}"
         ".notice{padding:.5rem;border:2px solid;white-space:pre-wrap;font-family:inherit}"
         ".age.stale{color:#b00020;font-weight:600}.connection.down{color:#b00020;font-weight:600}"
+        ".quiet{color:#b00020;font-weight:600}#activity ol{margin:.3em 0 .8em;font-size:.9em}"
         ".notice.done{border-color:#2a7a2a}.notice.refused{border-color:#b00020}</style>" + "</head><body>"
     )
 
@@ -539,6 +543,7 @@ def page_in_html(
     waiting: list[factory_owner.WaitingItem] | None = None,
     age: str = "",
     script: str = "",
+    activity: str = "",
 ) -> str:
     """The whole page: the fragment inside the `live` box that the stream replaces, under the page's title.
 
@@ -551,6 +556,9 @@ def page_in_html(
         head_in_html(reload_itself=False)
         + "<h1>Factory history</h1>"
         + age
+        + '<div id="activity">'
+        + activity
+        + "</div>"
         + '<div id="live">'
         + fragment
         + "</div>"
@@ -711,6 +719,48 @@ class PageData:
     ready: list[dict[str, object]]
     triage_labels: list[factory_backlog.TriageLabel]
     waiting: list[factory_owner.WaitingItem] | None
+    # The seats as `factory_runner.status` gives them, and where their sessions' output files are: what the
+    # working seats' activity is read from, once a second, with no `bd` call (goodall-g6t.5).
+    seats: list[dict[str, object]] = field(default_factory=list)
+    sessions_folder: Path | None = None
+
+
+def activity_in_html(data: PageData | None, now: float) -> str:
+    """The working seats, each with its last step and how long ago, opening to its last steps.
+
+    It is not part of the fragment the stream replaces on each read of Beads: it is made again every second
+    from the sessions' output files, and sent as its own event only when its text changed, which is about
+    once a minute for a still session because `factory_activity.ago` has minutes for its smallest unit.
+    """
+    if data is None or data.sessions_folder is None:
+        return ""
+    working: list[dict[str, object]] = []
+    sessions: dict[str, str] = {}
+    for one_seat in data.seats:
+        if one_seat.get("state") == factory_runner.WORKING:
+            working.append(one_seat)
+            sessions[str(one_seat["seat"])] = str(one_seat.get("session") or "")
+    if not working:
+        return ""
+    activities = factory_activity.read_activities(data.sessions_folder, sessions)
+    page = "<h2>Working seats</h2>"
+    for one_seat in working:
+        key = str(one_seat["seat"])
+        activity = activities.get(key, factory_activity.Activity())
+        try:
+            started = float(calendar.timegm(time.strptime(str(one_seat["started_at"]), "%Y-%m-%dT%H:%M:%SZ")))
+        except ValueError:
+            started = None
+        quiet = factory_activity.is_quiet(activity, started, now)
+        taken = factory_runner.issues_in_words(one_seat["issues"])  # type: ignore[arg-type]
+        last = factory_activity.last_step_in_words(activity, now)
+        flag = ' <span class="quiet">QUIET</span>' if quiet else ""
+        steps = "".join(f"<li>{html.escape(step.summary)}</li>" for step in reversed(activity.steps))
+        page += (
+            f"<details><summary><strong>{html.escape(key)}</strong>{flag} on {html.escape(taken)}: "
+            f"{html.escape(last)}</summary><ol>{steps or '<li>No output yet.</li>'}</ol></details>"
+        )
+    return page
 
 
 def read_page_data() -> PageData:
@@ -725,17 +775,37 @@ def read_page_data() -> PageData:
         waiting = factory_owner.gather_and_save(snapshot).items
     except (seat.SeatProblem, factory_runner.RunnerProblem):
         waiting = None
+    # Outside a repository the page still works, without what the sessions did last.
+    sessions_folder: Path | None = None
+    seats: list[dict[str, object]] = []
+    try:
+        sessions_folder = factory_runner.factory_folder() / "sessions"
+        seats = factory_runner.status(snapshot)["seats"]  # type: ignore[assignment]
+    except factory_runner.RunnerProblem:
+        pass
     return PageData(
         entries=snapshot.log_entries,
         details=issue_details_for(snapshot.log_entries, snapshot.issues),
         ready=snapshot.ready,
         triage_labels=factory_backlog.current_triage_labels(),
         waiting=waiting,
+        seats=seats,
+        sessions_folder=sessions_folder,
     )
 
 
 def page_from_data(data: PageData, switch: str, age: str = "", script: str = "") -> str:
-    return page_in_html(data.entries, data.details, data.ready, data.triage_labels, switch, data.waiting, age, script)
+    return page_in_html(
+        data.entries,
+        data.details,
+        data.ready,
+        data.triage_labels,
+        switch,
+        data.waiting,
+        age,
+        script,
+        activity_in_html(data, time.time()),
+    )
 
 
 def fragment_from_data(data: PageData, switch: str) -> str:
@@ -855,6 +925,14 @@ LIVE_SCRIPT = """<script>
     tick();
     apply(page.html);
   });
+  var activity = document.getElementById("activity");
+  source.addEventListener("activity", function (message) {
+    if (!activity) { return; }
+    var open = [];
+    activity.querySelectorAll("details").forEach(function (one, index) { if (one.open) { open.push(index); } });
+    activity.innerHTML = JSON.parse(message.data).html;
+    activity.querySelectorAll("details").forEach(function (one, index) { one.open = open.indexOf(index) >= 0; });
+  });
   live.addEventListener("input", function () { if (waiting !== null && !beingFilledIn()) { apply(waiting); } });
   live.addEventListener("submit", function () { source.close(); });
   setInterval(tick, 1000);
@@ -914,8 +992,17 @@ def events_from(refresher: factory_refresher.Refresher[PageData]) -> Iterator[st
     """
     yield "retry: 2000\n\n"
     seen = -1
+    activity_shown: str | None = None
+    quiet_waits = 0.0
     while True:
         latest = refresher.latest()
+        # What the working sessions did last is read from their files every second, not from Beads, and sent
+        # only when its text changed (goodall-g6t.5).
+        activity = activity_in_html(latest.value, time.time())
+        if activity != activity_shown:
+            activity_shown = activity
+            yield f"event: activity\ndata: {json.dumps({'html': activity})}\n\n"
+            quiet_waits = 0.0
         if latest.reads_finished != seen and latest.value is not None and latest.read_at is not None:
             seen = latest.reads_finished
             payload = json.dumps(
@@ -926,8 +1013,11 @@ def events_from(refresher: factory_refresher.Refresher[PageData]) -> Iterator[st
             )
             yield f"id: {seen}\nevent: page\ndata: {payload}\n\n"
             continue
-        if not refresher.wait_for_a_read_after(max(seen, latest.reads_finished), SECONDS_BETWEEN_KEEP_ALIVE_LINES):
-            yield ": keep-alive\n\n"
+        if not refresher.wait_for_a_read_after(max(seen, latest.reads_finished), SECONDS_BETWEEN_ACTIVITY_READS):
+            quiet_waits += SECONDS_BETWEEN_ACTIVITY_READS
+            if quiet_waits >= SECONDS_BETWEEN_KEEP_ALIVE_LINES:
+                quiet_waits = 0.0
+                yield ": keep-alive\n\n"
 
 
 def make_factory_server(port: int) -> ThreadingHTTPServer:

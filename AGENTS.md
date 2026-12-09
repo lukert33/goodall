@@ -149,10 +149,11 @@ first.
 9. **One gateway each.** All subprocess calls go through one runner module
    with a fake for tests, and goodall makes no network calls of its own,
    except credential-free requests to a local server on the same Mac
-   (ADR 0011). What an eval recorded reaches a model only when the person
-   asked for it, through an agent program of their own that goodall starts
-   with the runner (ADR 0038). All terminal output goes through one UI module. The terminal never asks a
-   question: goodall asks a person for answers only on its own pages
+   (ADR 0011). What an eval recorded reaches a remotely hosted model only
+   when the person asked for it, through an agent program of their own that
+   goodall starts with the runner (ADR 0038). All terminal output goes
+   through one UI module. The terminal never asks a question: goodall asks a
+   person for answers only on its own pages
    (ADR 0030), and unattended setup reads an answers file. The menu bar icon
    takes commands and shows state; it asks nothing and holds no logic of its
    own (ADR 0024).

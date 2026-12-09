@@ -11,7 +11,13 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from goodall.capture import records
-from goodall.export.scout_additions import NOTE_PROSE_LEFT_OUT, AddedEvent, event_for_note, gather_additions
+from goodall.export.scout_additions import (
+    EXPORT_RULES_VERSION,
+    NOTE_PROSE_LEFT_OUT,
+    AddedEvent,
+    event_for_note,
+    gather_additions,
+)
 
 FIXTURES = Path(__file__).parent.parent / "fixtures" / "claude_code_transcripts"
 SESSION = "11111111-2222-4333-8444-555555555555"
@@ -273,7 +279,7 @@ def test_records_an_older_goodall_wrote_are_exported_under_todays_names_and_left
     assert session_metadata["goodall_work_block_ids"] == [work_block_id]
     assert session_metadata["goodall_contributor_id"] == "ada-lovelace"
     assert session_metadata["goodall_contributor_ids"] == ["ada-lovelace"]
-    assert session_metadata["goodall_export_rules_version"] == "5"
+    assert session_metadata["goodall_export_rules_version"] == EXPORT_RULES_VERSION
     assert session_metadata["goodall_workstream"] == "engineering"
     [transcript] = additions.work_block_transcripts
     assert transcript.metadata["goodall_claude_session_ids"] == [SESSION]

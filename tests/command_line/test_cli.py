@@ -52,6 +52,7 @@ PLANNED_COMMANDS = [
     "sync",
     "logs",
     "export scout",
+    "export metadata",
     "dry-run",
     "backfill",
     "teardown",
@@ -187,6 +188,7 @@ BUILT_COMMANDS = [
     "hook",
     "sign-in",
     "export scout",
+    "export metadata",
     "backfill",
     "teardown",
 ]

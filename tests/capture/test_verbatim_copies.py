@@ -183,3 +183,53 @@ def test_stale_temporary_files_are_removed_and_fresh_ones_left_for_the_copy_stil
 
     assert not stale.exists()
     assert fresh.exists()
+
+
+def test_make_folders_refuses_a_folder_that_is_a_symbolic_link_and_names_it(tmp_path: Path) -> None:
+    folders = make_folders(tmp_path)
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (folders.log_directory / "copies").symlink_to(elsewhere)
+
+    with pytest.raises(verbatim_copies.LinkedFolder) as raised:
+        verbatim_copies.make_folders(folders.log_directory, ["copies", "-Users-ada-work"])
+
+    assert raised.value.filename == str(folders.log_directory / "copies")
+    assert f"{folders.log_directory / 'copies'} is a symbolic link" in verbatim_copies.describe_error(raised.value)
+    assert list(elsewhere.iterdir()) == []
+
+
+def test_make_folders_refuses_a_symbolic_link_at_any_depth_on_the_way_down(tmp_path: Path) -> None:
+    folders = make_folders(tmp_path)
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (folders.log_directory / "copies").mkdir()
+    (folders.log_directory / "copies" / "-Users-ada-work").symlink_to(elsewhere)
+    folders.source.write_bytes(b"line\n")
+
+    with pytest.raises(verbatim_copies.LinkedFolder):
+        folders.copy_file()
+
+    assert list(elsewhere.iterdir()) == []
+
+
+def test_make_folders_accepts_a_log_directory_that_is_itself_a_symbolic_link(tmp_path: Path) -> None:
+    folders = make_folders(tmp_path)
+    linked_log_directory = tmp_path / "linked-logs"
+    linked_log_directory.symlink_to(folders.log_directory)
+
+    made = verbatim_copies.make_folders(linked_log_directory, ["copies"])
+
+    assert made == linked_log_directory / "copies"
+    assert (folders.log_directory / "copies").is_dir()
+
+
+def test_linked_folder_above_finds_the_first_link_between_the_log_directory_and_a_place(tmp_path: Path) -> None:
+    folders = make_folders(tmp_path)
+    elsewhere = tmp_path / "elsewhere"
+    (elsewhere / "inner").mkdir(parents=True)
+    (folders.log_directory / "copies").symlink_to(elsewhere)
+    place = folders.log_directory / "copies" / "inner" / "session.jsonl"
+
+    assert verbatim_copies.linked_folder_above(folders.log_directory, place) == folders.log_directory / "copies"
+    assert verbatim_copies.linked_folder_above(folders.log_directory, folders.log_directory / "copies") is None

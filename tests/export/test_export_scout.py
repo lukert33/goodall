@@ -546,11 +546,14 @@ def test_export_json_has_a_stable_shape(pretend_eval: PretendEval, tmp_path: Pat
     assert run.exit_code == exit_codes.SUCCESS, run.standard_error
     document = json.loads(run.standard_output)
     assert sorted(document) == [
+        "analysis_layers",
+        "analysis_layers_skipped",
         "database",
         "events_added",
         "exported",
         "failures",
         "records",
+        "redaction",
         "rules_versions",
         "transcripts",
         "versions",
@@ -566,6 +569,9 @@ def test_export_json_has_a_stable_shape(pretend_eval: PretendEval, tmp_path: Pat
         "human_actions": HUMAN_ACTION_RULES_VERSION,
         "export": EXPORT_RULES_VERSION,
     }
+    assert document["analysis_layers"] == []
+    assert document["analysis_layers_skipped"] == []
+    assert document["redaction"] is None
     assert document["warnings"] == []
     assert document["failures"] == []
     assert sorted(read_transcripts(database)) == sorted(
@@ -819,3 +825,183 @@ def test_a_partial_copy_of_a_session_gives_only_the_entries_the_first_file_lacks
         assert transcript.metadata["goodall_ai_entries"] == 3
         assert transcript.metadata["goodall_human_entries"] == 3
     assert {first: first.read_bytes(), second: second.read_bytes()} == raw_before
+
+
+@needs_scout
+def test_the_folder_scouts_importer_reads_is_never_beside_the_export(
+    pretend_eval: PretendEval, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A copy of a transcript with lines left out holds transcript text.
+    # Written in the folder the person chose for the export (the database is
+    # built in a folder beside it, then renamed), it would be left there by a
+    # process killed before it could delete it, ready to be shared with it.
+    from goodall.export import scout_database
+
+    write_session_in_two_project_folders(
+        pretend_eval.log_directory, working_session_entries()[:3], working_session_entries()
+    )
+    folders_read: list[Path] = []
+    scouts_importer = scout_database.claude_code  # type: ignore[attr-defined]
+
+    def recording_importer(path: str) -> Any:
+        folders_read.append(Path(path))
+        return scouts_importer(path=path)
+
+    monkeypatch.setattr(scout_database, "claude_code", recording_importer)
+
+    run = run_goodall(["export", "scout", "--json"])
+
+    assert run.exit_code == exit_codes.SUCCESS, run.standard_error
+    assert len(folders_read) == 1
+    folder_holding_the_export = pretend_eval.default_database.parent.resolve()
+    assert not folders_read[0].resolve().is_relative_to(folder_holding_the_export)
+    assert not folders_read[0].exists()
+
+
+# ---------------------------------------------------------------------------
+# Analysis layers carried by the export (goodall-acp.10.6)
+# ---------------------------------------------------------------------------
+
+# The metadata a factual layer's database holds about itself, as `goodall
+# analyze` writes it (docs/analysis/analysis-layers.md). Written by hand here,
+# because a test of export/ may not lean on analysis/ (AGENTS.md invariant 8).
+FACTUAL_LAYER_METADATA = {
+    "layer": "document_fidelity",
+    "kind": "factual",
+    "rules_version": "3",
+    "built_at": "2026-11-16T12:00:00.000000Z",
+    "goodall_version": "0.0.1",
+    "timeline_schema_version": "5",
+    "timeline_rules_version": "9",
+    "actor_label_rules_version": "2",
+    "human_action_rules_version": "4",
+    "activitywatch_rules_version": "1",
+}
+
+
+def write_layer_database(
+    database_file: Path, metadata: dict[str, str], addressed_paths: list[str], unaddressed_rows: int
+) -> None:
+    """Write a layer database: its metadata, one table of rows with event addresses, and one table without."""
+    import sqlite3
+
+    database_file.parent.mkdir(parents=True, exist_ok=True)
+    connection = sqlite3.connect(database_file)
+    try:
+        with connection:
+            connection.execute("CREATE TABLE metadata (id INTEGER PRIMARY KEY, key TEXT NOT NULL UNIQUE, value TEXT)")
+            for key, value in metadata.items():
+                connection.execute("INSERT INTO metadata (key, value) VALUES (?, ?)", (key, value))
+            connection.execute(
+                "CREATE TABLE delegated_edits (id INTEGER PRIMARY KEY, kept_in TEXT NOT NULL, path TEXT NOT NULL, "
+                "position INTEGER NOT NULL, content_block INTEGER, kind TEXT NOT NULL, prompt_path TEXT)"
+            )
+            for position, path in enumerate(addressed_paths):
+                connection.execute(
+                    "INSERT INTO delegated_edits (kept_in, path, position, content_block, kind, prompt_path) "
+                    "VALUES ('log_directory', ?, ?, 0, 'tool_call', ?)",
+                    (path, position, path),
+                )
+            connection.execute("CREATE TABLE sufficiency (id INTEGER PRIMARY KEY, name TEXT, value INTEGER)")
+            for row_number in range(unaddressed_rows):
+                connection.execute("INSERT INTO sufficiency (name, value) VALUES (?, 1)", (f"count_{row_number}",))
+    finally:
+        connection.close()
+
+
+def working_session_raw_path() -> str:
+    return f"transcripts/{PROJECT_FOLDER}/{WORKING_SESSION}.jsonl"
+
+
+def add_layers(log_directory: Path) -> None:
+    """A built factual layer with two rows in the working session, and a judgmental layer's run beside it."""
+    analyses = log_directory / "analyses"
+    write_layer_database(
+        analyses / "document_fidelity" / "document_fidelity.sqlite3",
+        FACTUAL_LAYER_METADATA,
+        [working_session_raw_path(), working_session_raw_path(), "transcripts/-elsewhere/gone.jsonl"],
+        unaddressed_rows=2,
+    )
+    judgmental_metadata = dict(FACTUAL_LAYER_METADATA)
+    judgmental_metadata.update(
+        {"layer": "prompt_judgments", "kind": "judgmental", "document_fidelity_rules_version": "3"}
+    )
+    write_layer_database(
+        analyses / "prompt_judgments" / "20261116T104000.000000Z" / "prompt_judgments.sqlite3",
+        judgmental_metadata,
+        [working_session_raw_path()],
+        unaddressed_rows=0,
+    )
+
+
+@needs_scout
+def test_export_stamps_the_factual_layers_it_carries_and_counts_their_rows_per_transcript(
+    pretend_eval: PretendEval,
+) -> None:
+    add_layers(pretend_eval.log_directory)
+
+    run = run_goodall(["export", "scout", "--json"])
+
+    assert run.exit_code == exit_codes.SUCCESS, run.standard_error
+    marker = json.loads((pretend_eval.default_database / "goodall-export.json").read_text())
+    assert marker["analysis_layers"] == [
+        {
+            "layer": "document_fidelity",
+            "kind": "factual",
+            "rules_version": "3",
+            "built_at": "2026-11-16T12:00:00.000000Z",
+            "versions": {
+                "goodall_version": "0.0.1",
+                "timeline_schema_version": "5",
+                "timeline_rules_version": "9",
+                "actor_label_rules_version": "2",
+                "human_action_rules_version": "4",
+                "activitywatch_rules_version": "1",
+            },
+        }
+    ]
+    document = json.loads(run.standard_output)
+    assert [layer["layer"] for layer in document["analysis_layers"]] == ["document_fidelity"]
+    assert document["analysis_layers_skipped"] == [{"layer": "prompt_judgments", "reason": "judgmental"}]
+
+    transcripts = read_transcripts(pretend_eval.default_database)
+    assert transcripts[WORKING_SESSION].metadata["document_fidelity_delegated_edits_count"] == 2
+    assert "document_fidelity_sufficiency_count" not in transcripts[WORKING_SESSION].metadata
+    assert not any(key.startswith("prompt_judgments") for key in transcripts[WORKING_SESSION].metadata)
+
+
+@needs_scout
+def test_redacted_export_still_carries_the_layer_stamp_and_counts(pretend_eval: PretendEval) -> None:
+    add_layers(pretend_eval.log_directory)
+
+    run = run_goodall(["export", "scout", "--redact", "--json"])
+
+    assert run.exit_code == exit_codes.SUCCESS, run.standard_error
+    redacted = pretend_eval.log_directory / "exports" / "scout-redacted"
+    marker = json.loads((redacted / "goodall-export.json").read_text())
+    assert [layer["layer"] for layer in marker["analysis_layers"]] == ["document_fidelity"]
+    transcripts = read_transcripts(redacted)
+    assert transcripts[WORKING_SESSION].metadata["document_fidelity_delegated_edits_count"] == 2
+
+
+@needs_scout
+def test_export_without_built_layers_stamps_none_and_adds_no_counts(pretend_eval: PretendEval) -> None:
+    run = run_goodall(["export", "scout", "--json"])
+
+    assert run.exit_code == exit_codes.SUCCESS, run.standard_error
+    marker = json.loads((pretend_eval.default_database / "goodall-export.json").read_text())
+    assert marker["analysis_layers"] == []
+    transcripts = read_transcripts(pretend_eval.default_database)
+    assert not any(key.startswith("document_fidelity") for key in transcripts[WORKING_SESSION].metadata)
+
+
+@needs_scout
+def test_export_text_names_the_layers_carried_and_the_ones_left_out(pretend_eval: PretendEval) -> None:
+    add_layers(pretend_eval.log_directory)
+
+    run = run_goodall(["export", "scout"])
+
+    assert run.exit_code == exit_codes.SUCCESS, run.standard_error
+    assert "document_fidelity" in run.standard_output
+    assert "prompt_judgments" in run.standard_output
+    assert "judgmental" in run.standard_output

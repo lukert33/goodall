@@ -277,14 +277,14 @@ waiting for evidence" in [human-action-rules.md](human-action-rules.md).
   not say who typed. It is the person at this eval account, with no claim
   that it is the contributor who usually uses it.
 
-## The Codex family (rules version 3)
+## The Codex family (rules version 4)
 
 Codex's rollout files get actor labels from their own short list of rules,
 `CODEX_ACTOR_LABEL_RULES` in `src/goodall/attribution/actor_labels_codex.py`,
 version `CODEX_ACTOR_LABEL_RULES_VERSION` (the timeline's
 `codex_actor_label_rules_version`). Change a rule there and here in the same
-commit, and raise that version. They label each `response_item` record; the
-first rule that fits decides.
+commit, and raise that version. They label each `response_item` record, and
+each `compacted` record; the first rule that fits decides.
 
 A thread's own `session_meta` is the first one in its rollout file. A
 subagent's rollout holds its own `session_meta` first and then its
@@ -305,8 +305,15 @@ subagent.
    or an originator goodall has not met). No actor: whether a person wrote
    it is undecided, as for a Claude SDK prompt.
 5. `codex_model_output`: an assistant message, `reasoning`, `custom_tool_call`. `ai`.
-6. `codex_tool_output`: `custom_tool_call_output`. `harness`.
-7. `codex_unfamiliar_item`: any other type. No actor.
+6. `codex_agent_message`: new in version 4. An `agent_message`: a message
+   another agent of the same run sent this thread, with agent paths as its
+   `author` and `recipient`. `ai`.
+7. `codex_compaction`: new in version 4. A `compacted` record (not a
+   `response_item`): Codex replaced the thread's history with a model's
+   summary. `ai`, as Claude's compaction summary is: a model chose the
+   words.
+8. `codex_tool_output`: `custom_tool_call_output`. `harness`.
+9. `codex_unfamiliar_item`: any other `response_item` type. No actor.
 
 What these cannot know:
 
@@ -323,3 +330,8 @@ What these cannot know:
 - **`metadata.client_authored`** was false on every record, typed prompts
   included, so no rule reads it.
 - **Approvals, refusals and interruptions** are not read yet.
+- **What started a compaction.** The `compacted` record does not say
+  whether a person asked for it or Codex compacted on its own, so
+  `codex_compaction` has no `initiated_by`, unlike Claude's rules.
+- **Which agent sent an agent message.** Only that another agent did: its
+  `author` path is neither read nor kept.

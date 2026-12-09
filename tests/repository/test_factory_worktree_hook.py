@@ -187,6 +187,40 @@ def test_a_session_started_after_one_that_left_no_note_stays_out_of_other_seats_
     assert result.returncode == EXIT_BLOCK
 
 
+# --- A seat's open pull requests ---------------------------------------------------------
+
+
+def test_a_session_may_fix_a_conflict_in_the_worktree_of_its_seats_open_pull_request(workspace: Workspace) -> None:
+    """The session prompt asks for it, and the issue was taken by an earlier session."""
+    workspace.add_issue(
+        "goodall-aaa.36",
+        status="in_progress",
+        assignee="capture",
+        external_ref="https://github.com/example/repository/pull/267",
+    )
+
+    assert workspace.edit(workspace.not_taken / "README.md").returncode == EXIT_ALLOW
+    commit = workspace.bash(f"cd {workspace.not_taken} && git commit -m 'Merge main'")
+    assert commit.returncode == EXIT_ALLOW, commit.stderr
+
+
+def test_an_in_progress_issue_with_no_pull_request_is_still_refused(workspace: Workspace) -> None:
+    workspace.add_issue("goodall-aaa.36", status="in_progress", assignee="capture")
+
+    assert workspace.edit(workspace.not_taken / "README.md").returncode == EXIT_BLOCK
+
+
+def test_another_seats_open_pull_request_is_still_refused(workspace: Workspace) -> None:
+    workspace.add_issue(
+        "goodall-aaa.36",
+        status="in_progress",
+        assignee="foundations",
+        external_ref="https://github.com/example/repository/pull/267",
+    )
+
+    assert workspace.edit(workspace.not_taken / "README.md").returncode == EXIT_BLOCK
+
+
 # --- Commits ----------------------------------------------------------------------
 
 

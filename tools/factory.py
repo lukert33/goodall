@@ -18,7 +18,10 @@ asks through the `/factory` skill (`.claude/skills/factory/SKILL.md`):
     python3 tools/factory.py ask-handoff <seat>
     python3 tools/factory.py route [--dry-run] [--limit N] [--json]
     python3 tools/factory.py view [--port N]
+    python3 tools/factory.py prune [--yes] [--json]
     python3 tools/factory.py tick
+    python3 tools/factory.py hold <issue> [--reason TEXT]
+    python3 tools/factory.py unhold <issue> [--reason TEXT]
     python3 tools/factory.py review <pull request> [--dry-run]
     python3 tools/factory.py verdict <pull request> [--seat <key>] --file <file>
     python3 tools/factory.py calibrate [--agree N ...] [--json] [--all]
@@ -82,9 +85,11 @@ from pathlib import Path
 import factory_calibration
 import factory_feedback
 import factory_history
+import factory_hold
 import factory_log
 import factory_owner
 import factory_owner_comments
+import factory_prune
 import factory_review
 import factory_router
 import factory_runner
@@ -158,6 +163,16 @@ def parse_arguments(arguments: list[str]) -> argparse.Namespace:
     triaged_parser.add_argument("--session", default="", help="This agent session's id.")
     triaged_parser.add_argument("--file", required=True, type=Path, help="The JSON file your triage is in.")
 
+    hold_parser = subcommands.add_parser(
+        "hold", help="Put an issue's pull request on hold: no send-back, review requests or waiting entry."
+    )
+    hold_parser.add_argument("issue")
+    hold_parser.add_argument("--reason", default="the owner asked for it", help="Why, for the comment on the issue.")
+
+    unhold_parser = subcommands.add_parser("unhold", help="Lift the hold on an issue's pull request.")
+    unhold_parser.add_argument("issue")
+    unhold_parser.add_argument("--reason", default="the owner lifted it", help="Why, for the comment on the issue.")
+
     review_parser = subcommands.add_parser("review", help="Ask two seats to review a pull request.")
     review_parser.add_argument("pull_request", help="The pull request's number or address.")
     review_parser.add_argument("--dry-run", action="store_true", help="Say who would be asked, and change nothing.")
@@ -204,6 +219,12 @@ def parse_arguments(arguments: list[str]) -> argparse.Namespace:
         default=factory_history.DEFAULT_PORT,
         help=f"The port on 127.0.0.1; 0 picks any free one. Default: {factory_history.DEFAULT_PORT}.",
     )
+
+    prune_parser = subcommands.add_parser(
+        "prune", help="Remove the worktrees the factory made, once nothing in them can be lost."
+    )
+    prune_parser.add_argument("--yes", action="store_true", help="Remove them. Without it, only list them.")
+    prune_parser.add_argument("--json", action="store_true", help="Print the report as JSON.")
 
     subcommands.add_parser("tick", help="Make one whole pass by hand: feedback, route, settle and start.")
 
@@ -308,6 +329,9 @@ def run_tick_reading_once() -> int:
     passed.changed_beads = passed.changed_beads or sent_back.changed_beads or sent_back_unmergeable.changed_beads
     for line in passed.lines:
         print(line)
+    if passed.a_session_ended:
+        for line in factory_prune.prune_after_a_session_ended():
+            print(line)
     # After the pass, so what it parked or skipped is told in the same minute.
     for line in factory_owner.tell_the_owner_of_what_is_new().lines:
         print(line)
@@ -515,6 +539,10 @@ def main(arguments: list[str]) -> int:
             return run_take(parsed, seat_key)
         elif parsed.subcommand == "triaged":
             return run_triaged(parsed, seat_key)
+        elif parsed.subcommand == "hold":
+            print(factory_hold.set_hold(parsed.issue, parsed.reason))
+        elif parsed.subcommand == "unhold":
+            print(factory_hold.lift_hold(parsed.issue, parsed.reason))
         elif parsed.subcommand == "review":
             return run_review(parsed)
         elif parsed.subcommand == "verdict":
@@ -523,6 +551,13 @@ def main(arguments: list[str]) -> int:
             return run_calibrate(parsed)
         elif parsed.subcommand == "view":
             print(factory_history.serve(parsed.port))
+        elif parsed.subcommand == "prune":
+            decisions = factory_prune.prune(and_remove=parsed.yes)
+            print(
+                factory_prune.as_json(decisions, parsed.yes)
+                if parsed.json
+                else factory_prune.as_text(decisions, parsed.yes)
+            )
         elif parsed.subcommand == "tick":
             return run_tick()
         elif parsed.subcommand == "run":

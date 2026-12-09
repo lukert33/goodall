@@ -67,6 +67,7 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
+import factory_hold
 import factory_log
 import factory_runner
 import factory_settings
@@ -541,6 +542,12 @@ def ask_for_reviews(pull_request: PullRequest, issue: dict[str, object], dry_run
         return (
             f"{prefix}Peer reviews are paused (PEER_REVIEWS_PAUSED in tools/factory_settings.py), so no seat is "
             f"asked to review {pull_request.url}. It waits for the owner's coordinator to merge it on green CI."
+        )
+
+    if pull_request.url in factory_hold.held_pull_request_addresses_in_beads():
+        return (
+            f"{prefix}{pull_request.url} is on hold ({factory_hold.HOLD_LABEL} on its issue), so no seat is asked "
+            f"to review it and no round starts. `{factory_runner.COMMAND} unhold {issue_id}` lifts the hold."
         )
 
     waiting = paths_that_wait_for_the_owner(pull_request.files)

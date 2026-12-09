@@ -22,9 +22,13 @@ What it allows. A session the factory started may change files in:
   `factory-<issue id>`, and of a later attempt at it, `factory-<issue id>-2`;
 - anywhere outside the repository, where handoff notes and verdict files go.
 
-A session started in place of one that left no handoff note is told by the
-runner to carry that session's work on, so it may also use that session's
-folder and the worktree of any issue its seat has in progress.
+Every session may also use the worktree of any issue its seat has in
+progress with a pull request linked, because the session prompt asks each one
+to fix a conflict on its seat's open pull requests, and an earlier session
+took those issues. A session started in place of one that left no handoff
+note is told by the runner to carry that session's work on, so it may also
+use that session's folder and the worktree of any issue its seat has in
+progress, linked or not.
 
 Everything else inside the repository is refused: another issue's worktree,
 another session's folder, and the main checkout, which is the owner's.
@@ -135,14 +139,18 @@ def factory_session_of(seat_key: str, directory: Path) -> FactorySession | None:
     )
 
 
-def issues_in_progress_for(seat_key: str, directory: Path) -> list[str]:
+def issues_in_progress_for(seat_key: str, directory: Path, *, with_pull_request: bool = False) -> list[str]:
+    """The seat's issues in progress; with `with_pull_request`, only those linked to a pull request."""
     answer = ask_beads(["list", "--assignee", seat_key, "--status", "in_progress"], directory)
     if not isinstance(answer, list):
         return []
     issue_ids: list[str] = []
     for issue in answer:
-        if isinstance(issue, dict) and issue.get("id"):
-            issue_ids.append(str(issue["id"]))
+        if not isinstance(issue, dict) or not issue.get("id"):
+            continue
+        if with_pull_request and not issue.get("external_ref"):
+            continue
+        issue_ids.append(str(issue["id"]))
     return issue_ids
 
 
@@ -198,6 +206,11 @@ def is_allowed(folder_name: str, session: FactorySession, directory: Path) -> bo
         for issue_id in issues_in_progress_for(session.seat_key, directory):
             if is_the_worktree_of(folder_name, issue_id):
                 return True
+    # Keeping the seat's open pull requests mergeable is part of every session's job, and the issue
+    # behind one was usually taken by an earlier session, so its worktree is allowed too.
+    for issue_id in issues_in_progress_for(session.seat_key, directory, with_pull_request=True):
+        if is_the_worktree_of(folder_name, issue_id):
+            return True
     return False
 
 

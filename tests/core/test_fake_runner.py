@@ -177,3 +177,12 @@ def test_a_whole_program_can_be_scripted_with_a_function_that_may_write_the_file
     assert len(runner.calls) == 2
     with pytest.raises(AssertionError, match="did not script"):
         runner.run(Command(["gh", "auth", "status"]))
+
+
+def test_the_fake_runner_records_the_standard_input_a_command_was_given() -> None:
+    fake_runner = FakeRunner()
+    fake_runner.answer(["model", "-p"], standard_output="ok")
+
+    fake_runner.run(Command(["model", "-p"], standard_input="a long prompt"))
+
+    assert fake_runner.calls[0].standard_input == "a long prompt"

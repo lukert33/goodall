@@ -198,6 +198,57 @@ def test_a_main_threads_entries_are_not_in_a_subagent_even_after_a_later_subagen
     assert (prompt.actor, prompt.kind) == ("human", "typed_prompt")
 
 
+def test_a_compaction_is_one_entry_by_the_model_and_the_history_it_replaced_is_not_read_again(
+    log_directory: Path,
+) -> None:
+    place(log_directory, "compacted_thread.jsonl")
+
+    gathered = timeline_codex.entries_from_rollouts(log_directory)
+
+    assert gathered.problems == []
+    assert in_brief(gathered.entries) == [
+        (4, "harness", "entry", None, None),
+        (5, None, "sdk_prompt", None, None),
+        (6, "ai", "thinking", None, None),
+        (7, "ai", "tool_call", "exec", None),
+        (8, "harness", "tool_result", "exec", None),
+        (10, "ai", "entry", None, None),
+        (14, "ai", "message_text", None, 0),
+    ]
+    compaction = [entry for entry in gathered.entries if entry.position == 10][0]
+    assert compaction.label_rule == "codex_compaction"
+
+
+def test_a_message_from_another_agent_is_one_entry_by_an_agent_and_its_metadata_is_in_none(
+    log_directory: Path,
+) -> None:
+    place(log_directory, "agent_message_thread.jsonl")
+
+    gathered = timeline_codex.entries_from_rollouts(log_directory)
+
+    assert gathered.problems == []
+    assert in_brief(gathered.entries) == [
+        (4, None, "sdk_prompt", None, None),
+        (5, None, "unfamiliar_entry", None, None),
+        (6, None, "unfamiliar_entry", None, None),
+        (9, "ai", "entry", None, None),
+        (10, "ai", "message_text", None, 0),
+    ]
+    message = [entry for entry in gathered.entries if entry.position == 9][0]
+    assert message.label_rule == "codex_agent_message"
+
+
+def test_no_text_or_agent_path_from_a_compaction_or_an_agent_message_is_in_an_entry(log_directory: Path) -> None:
+    place(log_directory, "compacted_thread.jsonl")
+    place(log_directory, "agent_message_thread.jsonl", name=ROLLOUT_NAME.replace("5f60", "5f61"))
+
+    gathered = timeline_codex.entries_from_rollouts(log_directory)
+
+    shown = repr(gathered.entries) + repr(gathered.problems)
+    for private_text in ("Fixture", "fixture_helper", "/root", "win_1", "fixture-model"):
+        assert private_text not in shown
+
+
 def test_every_entry_passes_the_column_rule_and_points_into_its_copy(log_directory: Path) -> None:
     place(log_directory, "exec_thread.jsonl")
 

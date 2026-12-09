@@ -83,13 +83,13 @@ class EventStream:
         self.connection.close()
 
 
-def start_viewing(workspace: FactoryWorkspace) -> tuple[subprocess.Popen[str], int]:
+def start_viewing(workspace: FactoryWorkspace, folder: Path | None = None) -> tuple[subprocess.Popen[str], int]:
     process = subprocess.Popen(
         [sys.executable, str(FACTORY_COMMAND), "view", "--port", "0"],
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
-        cwd=workspace.base_directory,
+        cwd=folder or workspace.base_directory,
         env=workspace.environment(),
     )
     assert process.stdout is not None

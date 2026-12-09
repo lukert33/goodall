@@ -169,14 +169,22 @@ Voice-over:
 ## The nightly dry run
 
 `docs/outreach/backfill_demo_dry_run.py` runs beats 1 to 4's terminal
-steps end to end against a made-up Claude Code history in a temporary
+steps, and the redacted Scout export of beat 4, end to end against a made-up Claude Code history in a temporary
 folder, with HOME and CLAUDE_CONFIG_DIR pointed there, so the real home
 folder is never read. It exits 1 when a step fails, and says which beat
 and which issue it waits on.
 
 ```
-uv run python docs/outreach/backfill_demo_dry_run.py
+uv run --extra scout python docs/outreach/backfill_demo_dry_run.py
 ```
+
+The Scout export needs a made-up eval, which the script makes beside the
+made-up history, and goodall's scout extra, hence `--extra scout`. That
+step, labeled 4b, checks that the export exits 0 and makes
+`exports/scout-redacted`; its files are not searched for the made-up prompt
+and reply text, because redaction matches patterns only and leaves ordinary
+prose. If the go/no-go on Sat 12 Dec drops redaction from the video, the
+step stays in the script and is only marked as not recorded.
 
 Beyond each step's exit code, it fails a step whose output, or any file
 it exports, holds the made-up prompt or reply text, says "anonymous", or
@@ -186,5 +194,5 @@ also in any mix of capitals.
 Until the sprint's pieces merge it fails at the first beat that is not
 built; that is expected. The commands for beats 2 to 4 are written from
 their issues before those are built: when one merges, check its flags
-here and in the script. Beat 5 is not in the dry run: it needs an eval set
+here and in the script. The live close (beat 5) is not in the dry run: it needs an eval set
 up and the menu bar icon.

@@ -34,7 +34,9 @@ what belongs to the work block, and how goodall can tell:
   names another work block is left.
 - The Scout export in the log directory, which is derived from every
   transcript, so it is deleted whole (only when goodall made it), to be
-  rebuilt with `goodall export scout`.
+  rebuilt with `goodall export scout`. The redacted Scout export beside it
+  (`goodall export scout --redact`) holds the same transcripts with some
+  text replaced, so it goes the same way.
 - The timeline in the log directory (`timeline/`, goodall.core.derived_folders), which
   is derived from every transcript too: it holds the work block's row, its
   entries, and a pointer naming each transcript. It is deleted whole, to be
@@ -111,10 +113,11 @@ from goodall.capture.claude_family import APP_FAMILY as CLAUDE_APP_FAMILY
 from goodall.capture.claude_family import earlier_shared_copies
 from goodall.capture.record_repo import RecordWriteOutcome, replace_with_deleted_work_block
 from goodall.capture.source_applications import AgentSession, AppFamily
-from goodall.capture.verbatim_copies import describe_error, held_lock
+from goodall.capture.verbatim_copies import LinkedFolder, describe_error, held_lock, linked_folder_above
 from goodall.core.derived_folders import (
     ANALYSES_FOLDER_NAME,
     DEFAULT_EXPORT_FOLDER,
+    DEFAULT_REDACTED_EXPORT_FOLDER,
     EXPORT_MARKER_FILE_NAME,
     TIMELINE_FOLDER_NAME,
 )
@@ -128,6 +131,7 @@ TELEMETRY = "telemetry"
 HEARTBEATS = "heartbeats"
 BOOKKEEPING = "bookkeeping"
 SCOUT_EXPORT = "scout_export"
+REDACTED_SCOUT_EXPORT = "redacted_scout_export"
 TIMELINE = "timeline"
 ANALYSIS_LAYERS = "analysis_layers"
 WORK_BLOCK_FIXES = "work_block_fixes"
@@ -137,6 +141,7 @@ KIND_LABELS = {
     HEARTBEATS: "Heartbeats",
     BOOKKEEPING: "Bookkeeping",
     SCOUT_EXPORT: "Scout export",
+    REDACTED_SCOUT_EXPORT: "Redacted Scout export",
     TIMELINE: "Timeline",
     ANALYSIS_LAYERS: "Analysis layers",
     WORK_BLOCK_FIXES: "Work block fixes",
@@ -148,6 +153,7 @@ KIND_LABELS = {
 # output fills in (DeletionPlan.analysis_layer_names).
 REBUILD_COMMANDS = {
     SCOUT_EXPORT: "goodall export scout",
+    REDACTED_SCOUT_EXPORT: "goodall export scout --redact",
     TIMELINE: "goodall timeline",
     ANALYSIS_LAYERS: "goodall analyze <name>",
 }
@@ -315,6 +321,9 @@ def plan_deletion(record_repo: Path, log_directory: Path, work_block: WorkBlockT
     scout_export = log_directory / DEFAULT_EXPORT_FOLDER
     if (scout_export / EXPORT_MARKER_FILE_NAME).is_file():
         add_kind(plan, SCOUT_EXPORT, [scout_export])
+    redacted_scout_export = log_directory / DEFAULT_REDACTED_EXPORT_FOLDER
+    if (redacted_scout_export / EXPORT_MARKER_FILE_NAME).is_file():
+        add_kind(plan, REDACTED_SCOUT_EXPORT, [redacted_scout_export])
     # The folder is goodall's own, so it goes whole: the timeline file and
     # anything a build that was interrupted left beside it.
     add_kind(plan, TIMELINE, [log_directory / TIMELINE_FOLDER_NAME])
@@ -328,8 +337,36 @@ def plan_deletion(record_repo: Path, log_directory: Path, work_block: WorkBlockT
     if plan.fix_files:
         plan.kinds.append(KindToDelete(WORK_BLOCK_FIXES, plan.fix_files, len(plan.fix_files)))
 
+    plan.problems.extend(linked_folder_problems(plan, log_directory))
     plan.left_in_place.extend(what_is_left_in_place(plan, record_repo, log_directory))
     return plan
+
+
+def linked_folder_problems(plan: DeletionPlan, log_directory: Path) -> list[str]:
+    """A problem for each folder in the log directory that is a symbolic link where deleting would look or go.
+
+    Deleting through a link would remove files wherever it leads, so the
+    whole deletion stops instead (goodall.capture.verbatim_copies.LinkedFolder).
+    An app family's copies folder is checked even when nothing below it is
+    to be deleted, because its copies are never listed through a link: the
+    agent sessions there would be left behind without a word. Each link is
+    named once, however many places lie below it.
+    """
+    linked_folders: list[Path] = []
+    for app_family in agent_session_copies.APP_FAMILIES:
+        for copies_folder_name in app_family.copies_folder_names:
+            copies_folder = log_directory / copies_folder_name
+            if copies_folder.is_symlink():
+                linked_folders.append(copies_folder)
+    for kind in plan.kinds:
+        for place in kind.places:
+            linked_folder = linked_folder_above(log_directory, place)
+            if linked_folder is not None and linked_folder not in linked_folders:
+                linked_folders.append(linked_folder)
+    problems = []
+    for linked_folder in linked_folders:
+        problems.append(f"{describe_error(LinkedFolder(linked_folder))}.")
+    return problems
 
 
 def plan_agent_sessions(plan: DeletionPlan, record_repo: Path, log_directory: Path, now: datetime) -> None:

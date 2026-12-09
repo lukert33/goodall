@@ -403,3 +403,22 @@ def test_a_saved_record_that_is_not_a_background_program_reads_as_none() -> None
     assert BackgroundProgram.from_json({"process_id": "12"}) is None
     assert BackgroundProgram.from_json([]) is None
     assert BackgroundProgram.from_json({"process_id": 0, "process_started_at": "x", "arguments": ["a"]}) is None
+
+
+def test_text_given_on_standard_input_reaches_the_program_even_when_larger_than_one_megabyte() -> None:
+    # Larger than macOS's argument limit (about 1 MB), which is why a big
+    # prompt cannot travel as an argument.
+    big_text = "x" * 2_000_000
+
+    result = RealRunner().run(
+        Command([PYTHON, "-c", "import sys; print(len(sys.stdin.read()))"], standard_input=big_text)
+    )
+
+    assert result.succeeded
+    assert result.standard_output == "2000000\n"
+
+
+def test_a_program_given_no_standard_input_reads_an_empty_one() -> None:
+    result = RealRunner().run(Command([PYTHON, "-c", "import sys; print(repr(sys.stdin.read()))"]))
+
+    assert result.standard_output == "''\n"

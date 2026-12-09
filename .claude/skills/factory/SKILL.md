@@ -99,7 +99,8 @@ Every comment an agent posts on a pull request, through this skill or by
 hand, begins with a marker from `AGENT_COMMENT_STARTS` in
 `tools/factory_owner_comments.py`; a reply begins
 `**Reply from the <seat's key> seat:**`, or `**Reply from Claude:**` from a
-session that holds no seat. Every comment has the owner's login, so one
+session that holds no seat. A comment may instead end with the seat trailer
+`Seat: <name> (<key>)` on its own last line. Every comment has the owner's login, so one
 without a marker is taken for the owner's and queued for a seat.
 
 ## Ask a seat to hand off

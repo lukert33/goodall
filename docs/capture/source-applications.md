@@ -19,6 +19,12 @@ timeline too, a module turns its copies into entries
 (`docs/attribution/timeline.md`). The Claude family and the Codex family have one. The Antigravity
 family (`goodall-fs9.36`) does not yet: its agent sessions are copied but are not in the timeline.
 
+Goodall writes copies only into real folders of the log directory. A
+folder inside it that is a symbolic link, such as `transcripts/` pointing
+somewhere else, is refused at every depth: copying stops with a warning
+naming the link, and `goodall delete` deletes nothing until it is gone. The
+log directory itself may be a link.
+
 ## The Claude family
 
 Both source applications write the same files in Claude Code's config
