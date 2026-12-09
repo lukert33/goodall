@@ -623,6 +623,26 @@ class Terminal:
         byte_stream.write(content)
         byte_stream.flush()
 
+    def discard_closed_output(self) -> None:
+        """Send whatever is still to be written to standard output nowhere, once its reader has gone away.
+
+        After `goodall logs --raw FILE | head`, `head` closes the pipe and the
+        next write raises BrokenPipeError. Bytes already buffered would raise
+        again when Python flushes at exit, printing an error the person did
+        nothing to cause, so the stream's file descriptor is pointed at
+        /dev/null instead, as Python's own documentation advises. A stream
+        with no file descriptor (`io.StringIO`) is left as it is.
+        """
+        try:
+            output_descriptor = self.standard_output.fileno()
+        except (OSError, ValueError, io.UnsupportedOperation):
+            return
+        null_descriptor = os.open(os.devnull, os.O_WRONLY)
+        try:
+            os.dup2(null_descriptor, output_descriptor)
+        finally:
+            os.close(null_descriptor)
+
     def labeled_paragraph(self, label: str, text: str, label_color: str) -> str:
         """Wrap `text` with `label` in the left column and the rest indented under it.
 

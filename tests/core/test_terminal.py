@@ -8,6 +8,7 @@ produce them too.
 
 import io
 import json
+import os
 import re
 
 import pytest
@@ -421,3 +422,24 @@ def test_write_bytes_to_a_stream_without_bytes_keeps_every_byte_as_an_escaped_ch
     terminal.write_bytes(b"ok \xff\n")
 
     assert standard_output.getvalue().encode("utf-8", errors="surrogateescape") == b"ok \xff\n"
+
+
+def test_after_the_reader_of_standard_output_goes_away_discarding_it_lets_goodall_finish_quietly() -> None:
+    read_end, write_end = os.pipe()
+    os.close(read_end)
+    standard_output = io.TextIOWrapper(open(write_end, "wb"), encoding="utf-8")  # noqa: SIM115
+    terminal = Terminal(standard_output=standard_output, standard_error=io.StringIO())
+
+    with pytest.raises(BrokenPipeError):
+        terminal.write_bytes(b"x" * 100_000)
+    terminal.discard_closed_output()
+
+    standard_output.write("more")
+    standard_output.flush()
+    standard_output.close()
+
+
+def test_discarding_a_stream_with_no_file_underneath_does_nothing() -> None:
+    terminal = Terminal(standard_output=io.StringIO(), standard_error=io.StringIO())
+
+    terminal.discard_closed_output()
