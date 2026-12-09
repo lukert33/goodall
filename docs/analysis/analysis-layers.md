@@ -186,8 +186,30 @@ someone has checked it against the new rules and raised its pin.
 
 To remove a layer, delete its package and its entry in `LAYERS`.
 
+## When a work block is deleted
+
+`goodall delete <work block id> --delete-captured-data` (ADR 0021) deletes
+each factual layer's database whole: `analyses/<layer>/<layer>.sqlite3`, and
+any temporary file an interrupted build left beside it. That removes every
+row in it that pointed into the deleted raw records (ADR 0026), and nothing
+is lost: `goodall analyze <layer>` builds it again from the records left.
+The preview lists the databases as one kind, "Analysis layers", with that
+command for each layer found; in `--json` the kind is `analysis_layers` and
+its `rebuild_command` is `goodall analyze <name>`.
+
+`goodall delete` finds the layers by looking in `analyses/`, not by reading
+the list of layers, because recording may not depend on the analysis code
+(invariant 8 in `AGENTS.md`). So a `<layer>.sqlite3` directly in its layer's
+folder is taken as a factual layer's database, and a folder inside a layer's
+folder as a judgmental run.
+
+The runs of a judgmental layer are left in place for now, and the output says
+so with a next step. Deleting the runs about a deleted work block is
+`goodall-z5a` ("Deleting a work block leaves behind a model-written summary
+about it").
+
 ## What is not built yet
 
-- `goodall delete --delete-captured-data` does not yet remove a layer's rows
-  that point into the deleted raw records (ADR 0026).
+- `goodall delete --delete-captured-data` does not yet delete a judgmental
+  layer's runs (`goodall-z5a`).
 - No export reads a layer yet.

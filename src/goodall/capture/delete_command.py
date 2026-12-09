@@ -37,10 +37,14 @@ Decisions a reader would otherwise reverse-engineer:
   preview is on standard output, as is `--json`.
 - Nothing read from a raw record is ever shown: only kinds, counts, ids and
   where things are.
-- The Scout export and the timeline are derived from every raw record, so
-  each is deleted whole and listed as a kind, with the command that builds
-  it again: in words beside its count, and as `rebuild_command` in `--json`
-  (null for a kind that cannot be built again).
+- The Scout export, the timeline and each factual analysis layer's
+  database are derived from every raw record, so each is deleted whole and
+  listed as a kind, with the command that builds it again: in words beside
+  its count, and as `rebuild_command` in `--json` (null for a kind that
+  cannot be built again). The analysis layers are one kind, whose
+  `rebuild_command` is `goodall analyze <name>`; the words name each layer
+  found, so the person knows which names to run. Runs of a judgmental
+  layer are left in place, and said so with a next step.
 - A replacement written but not committed is a warning and exit 0: the
   data is deleted, which is what was asked, and the warning gives the git
   command to finish. One not written at all is exit 1, and running the
@@ -277,14 +281,22 @@ class Report:
 def describe_kind(plan: DeletionPlan, kind: work_block_deletion.KindToDelete) -> str:
     """How much of one kind there is, for a person: `1 (3 files)`, `4 files`, `1 file`.
 
-    A kind derived from every raw record (the Scout export, the timeline)
-    is deleted whole, so the command that builds it again is said with it.
+    A kind derived from every raw record (the Scout export, the timeline,
+    the analysis layers) is deleted whole, so the command that builds it
+    again is said with it: for the analysis layers, once for each layer.
     """
     files = f"{kind.file_count} files"
     if kind.file_count == 1:
         files = "1 file"
     if kind.kind == work_block_deletion.AGENT_SESSION_COPIES:
         return f"{len(plan.agent_sessions)} ({files})"
+    if kind.kind == work_block_deletion.ANALYSIS_LAYERS:
+        commands = []
+        for layer_name in plan.analysis_layer_names:
+            commands.append(f"goodall analyze {layer_name}")
+        if len(commands) == 1:
+            return f"{files}; build it again with {commands[0]}"
+        return f"{files}; build them again with " + ", ".join(commands)
     rebuild_command = work_block_deletion.REBUILD_COMMANDS.get(kind.kind)
     if rebuild_command is not None:
         return f"{files}; build it again with {rebuild_command}"

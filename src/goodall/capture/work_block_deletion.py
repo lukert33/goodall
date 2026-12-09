@@ -42,6 +42,17 @@ what belongs to the work block, and how goodall can tell:
   entries, and a pointer naming each transcript. It is deleted whole, to be
   built again without the work block by `goodall timeline` or the next
   `goodall stop`.
+- Each factual analysis layer's database (ADR 0026): the file
+  `analyses/<name>/<name>.sqlite3` in the log directory, and any
+  temporary file an interrupted build left beside it (its name starts with
+  `.<name>.sqlite3.`). A factual layer is derived from every transcript
+  and rebuilt whole on every run, so it is deleted whole, to be built again
+  with `goodall analyze <name>`; deleting the database removes every row
+  in it that pointed into the deleted records. Capture may not import
+  goodall.analysis (AGENTS.md invariant 8), so the layers are found by
+  walking `analyses/` (the name is in goodall.core.derived_folders), not by
+  reading the list of layers: a `<name>.sqlite3` directly in its layer's
+  folder is factual output.
 - In the record repo: the work block's record is replaced by a deleted work
   block (goodall.capture.records), and its work block fixes are removed in the
   same commit (goodall.capture.record_repo). Notes that name it (and journal
@@ -61,6 +72,11 @@ record: copies of Claude Code's prompt history and of project memory that
 goodall made before 2026-12-04, when it stopped copying what several agent
 sessions share (ADR 0015), and ActivityWatch's copies, each of which
 covers the stretch between two copies whatever work blocks fell in it.
+Every run of a judgmental analysis layer (a folder inside
+`analyses/<name>/`) is left in place too, and said so: a run is kept
+because it cannot be built again (ADR 0026), and deleting the runs about a
+deleted work block is a later change (Beads issue goodall-z5a, "Deleting a
+work block leaves behind a model-written summary about it").
 
 Decisions a reader would otherwise reverse-engineer:
 
@@ -99,6 +115,7 @@ from goodall.capture.record_repo import RecordWriteOutcome, replace_with_deleted
 from goodall.capture.source_applications import AgentSession, AppFamily
 from goodall.capture.verbatim_copies import describe_error, held_lock
 from goodall.core.derived_folders import (
+    ANALYSES_FOLDER_NAME,
     DEFAULT_EXPORT_FOLDER,
     DEFAULT_REDACTED_EXPORT_FOLDER,
     EXPORT_MARKER_FILE_NAME,
@@ -116,6 +133,7 @@ BOOKKEEPING = "bookkeeping"
 SCOUT_EXPORT = "scout_export"
 REDACTED_SCOUT_EXPORT = "redacted_scout_export"
 TIMELINE = "timeline"
+ANALYSIS_LAYERS = "analysis_layers"
 WORK_BLOCK_FIXES = "work_block_fixes"
 KIND_LABELS = {
     AGENT_SESSION_COPIES: "Agent sessions",
@@ -125,15 +143,19 @@ KIND_LABELS = {
     SCOUT_EXPORT: "Scout export",
     REDACTED_SCOUT_EXPORT: "Redacted Scout export",
     TIMELINE: "Timeline",
+    ANALYSIS_LAYERS: "Analysis layers",
     WORK_BLOCK_FIXES: "Work block fixes",
 }
 
 # The kinds that are derived from every raw record, so are deleted whole,
 # each with the command that builds it again from the raw records left.
+# The analysis layers' command takes each layer's name, which the text
+# output fills in (DeletionPlan.analysis_layer_names).
 REBUILD_COMMANDS = {
     SCOUT_EXPORT: "goodall export scout",
     REDACTED_SCOUT_EXPORT: "goodall export scout --redact",
     TIMELINE: "goodall timeline",
+    ANALYSIS_LAYERS: "goodall analyze <name>",
 }
 
 
@@ -178,6 +200,11 @@ class DeletionPlan:
 
     `problems` holds a plain sentence for each thing goodall could not
     read while planning; while there is one, nothing is deleted.
+
+    `analysis_layer_names` names the factual analysis layers whose files
+    are in the `analysis_layers` kind, so a person is told which to build
+    again; `judgmental_runs_left` counts the runs of each judgmental layer
+    that are left in place.
     """
 
     work_block: WorkBlockToDelete
@@ -185,6 +212,8 @@ class DeletionPlan:
     kinds: list[KindToDelete] = field(default_factory=list)
     fix_files: list[Path] = field(default_factory=list)
     other_work_block_ids_that_lost_transcripts: list[str] = field(default_factory=list)
+    analysis_layer_names: list[str] = field(default_factory=list)
+    judgmental_runs_left: dict[str, int] = field(default_factory=dict)
     left_in_place: list[Failure] = field(default_factory=list)
     problems: list[str] = field(default_factory=list)
 
@@ -298,6 +327,11 @@ def plan_deletion(record_repo: Path, log_directory: Path, work_block: WorkBlockT
     # The folder is goodall's own, so it goes whole: the timeline file and
     # anything a build that was interrupted left beside it.
     add_kind(plan, TIMELINE, [log_directory / TIMELINE_FOLDER_NAME])
+    analysis_layer_files = find_analysis_layer_files(log_directory)
+    plan.problems.extend(analysis_layer_files.problems)
+    add_kind(plan, ANALYSIS_LAYERS, analysis_layer_files.places)
+    plan.analysis_layer_names = analysis_layer_files.layer_names
+    plan.judgmental_runs_left = analysis_layer_files.judgmental_runs
 
     plan.fix_files = fix_files_of(record_repo, work_block.id)
     if plan.fix_files:
@@ -427,6 +461,71 @@ def other_ended_work_blocks(
     return found
 
 
+@dataclass
+class AnalysisLayerFiles:
+    """What `analyses/` in the log directory holds, as `goodall delete` sorts it.
+
+    `places` are the factual layers' databases and what interrupted builds
+    left beside them, all to delete; `layer_names` the layers they belong
+    to; `judgmental_runs` how many runs each judgmental layer has, all left
+    in place; `problems` a sentence for each folder that could not be read.
+    """
+
+    places: list[Path] = field(default_factory=list)
+    layer_names: list[str] = field(default_factory=list)
+    judgmental_runs: dict[str, int] = field(default_factory=dict)
+    problems: list[str] = field(default_factory=list)
+
+
+def find_analysis_layer_files(log_directory: Path) -> AnalysisLayerFiles:
+    """Sort what is in `analyses/` into factual layers' files to delete and judgmental runs to leave.
+
+    Read from the disk, not from the list of layers, which capture may not
+    import (see the module docstring). In each folder of `analyses/`:
+    `<name>.sqlite3` is a factual layer's database, a file whose name
+    starts with `.<name>.sqlite3.` is what an interrupted build of it left,
+    and a folder is a judgmental layer's run (one whose name starts with a
+    dot is a run that was interrupted). Anything else is not goodall's, and
+    is left without a word. A link is never followed.
+    """
+    found = AnalysisLayerFiles()
+    for layer_folder in entries_in(log_directory / ANALYSES_FOLDER_NAME, found.problems):
+        if not is_folder(layer_folder):
+            continue
+        name = layer_folder.name
+        database_name = f"{name}.sqlite3"
+        run_count = 0
+        found_database = False
+        for entry in entries_in(layer_folder, found.problems):
+            if is_folder(entry):
+                run_count += 1
+            elif entry.name == database_name or entry.name.startswith(f".{database_name}."):
+                found.places.append(entry)
+                found_database = True
+        if found_database:
+            found.layer_names.append(name)
+        if run_count > 0:
+            found.judgmental_runs[name] = run_count
+    return found
+
+
+def entries_in(folder: Path, problems: list[str]) -> list[Path]:
+    """Everything directly inside `folder`, by name: none when it is not there, and a problem when it is unreadable."""
+    try:
+        return sorted(folder.iterdir())
+    except FileNotFoundError:
+        return []
+    except OSError as error:
+        problems.append(f"The folder {folder}: {describe_error(error)}.")
+        return []
+
+
+def is_folder(path: Path) -> bool:
+    """True for a folder itself; False for a file, a link (never followed), or nothing there."""
+    path_status = status_or_none(path)
+    return path_status is not None and stat.S_ISDIR(path_status.st_mode)
+
+
 def add_kind(plan: DeletionPlan, kind: str, places: list[Path]) -> None:
     """Add the places of one kind that are there, with how many files they hold; nothing when none is there."""
     present = []
@@ -526,6 +625,8 @@ def what_is_left_in_place(plan: DeletionPlan, record_repo: Path, log_directory: 
         left.append(earlier_shared_copies_left_failure(len(earlier_copies)))
     if (log_directory / ACTIVITYWATCH_COPIES_FOLDER_NAME).exists():
         left.append(activitywatch_left_failure())
+    if plan.judgmental_runs_left:
+        left.append(judgmental_runs_left_failure(plan.judgmental_runs_left))
     note_count = notes_naming(record_repo, plan.work_block.id)
     if note_count > 0:
         left.append(notes_left_failure(note_count))
@@ -590,6 +691,33 @@ def activitywatch_left_failure() -> Failure:
             "If you need that time gone, delete the folders under activitywatch/ whose dates cover this work block "
             "yourself, knowing they hold other times too. ActivityWatch keeps its own record in its own data "
             "folder, which goodall never changes."
+        ),
+    )
+
+
+def judgmental_runs_left_failure(run_counts: dict[str, int]) -> Failure:
+    """Said when the log directory holds runs of judgmental analysis layers, which are kept, not rebuilt.
+
+    Deleting the runs about a deleted work block is Beads issue goodall-z5a
+    ("Deleting a work block leaves behind a model-written summary about
+    it"); until it is built, this says so and how to remove them by hand.
+    """
+    run_count = sum(run_counts.values())
+    layer_names = ", ".join(sorted(run_counts))
+    return Failure(
+        kind="judgmental_analysis_runs_left",
+        what_happened=(
+            f"Left in place: {run_count} run(s) of judgmental analysis layers, in analyses/ in the log directory "
+            f"({layer_names})."
+        ),
+        why=(
+            "Every run of a judgmental layer is kept, because it cannot be built again the same way. A run may hold "
+            "rows about this work block, or what a model wrote about it, and goodall does not delete runs yet."
+        ),
+        what_to_do_next=(
+            "A later version of goodall will delete the runs about a deleted work block with it. To remove them "
+            "now, delete the run folders under analyses/<layer>/ in the log directory yourself, knowing a run may "
+            "hold other work blocks too."
         ),
     )
 

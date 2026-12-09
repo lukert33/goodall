@@ -324,6 +324,23 @@ def test_a_fresh_round_of_reviews_can_be_asked_for_and_given_after_a_send_back(w
     assert again.returncode == 0, again.stderr
 
 
+def test_a_send_back_closes_the_review_requests_of_the_round_it_ends(workspace: FactoryWorkspace) -> None:
+    """goodall-jep: an open request of an ended round could never give a verdict, and was still queued."""
+    verdict_file = workspace.base_directory / "verdict.json"
+    verdict_file.write_text(json.dumps({"verdict": "yes", "confidence": 0.9, "reason": "Fine.", "assumptions": []}))
+    workspace.factory("verdict", "7", "--seat", "capture", "--file", str(verdict_file))
+    open_before = [
+        issue_id for issue_id in review_requests(workspace) if workspace.issue(issue_id)["status"] != "closed"
+    ]
+    assert len(open_before) == 2
+    workspace.add_pull_request_comment(7, "Please rename the flag.", LATER)
+
+    workspace.factory("tick")
+
+    for issue_id in open_before:
+        assert workspace.issue(issue_id)["status"] == "closed"
+
+
 # --- A verdict that waits for the owner ----------------------------------------------
 
 
