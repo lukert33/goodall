@@ -1,12 +1,13 @@
-"""The nightly dry run of the Monday backfill demo (goodall-1wj.8).
+"""The dry run of the Monday backfill demo (goodall-1wj.8).
 
 What it is for. The demo in docs/outreach/backfill-demo.md is recorded on a
 real Mac with real history. This script runs its terminal beats end to end
 against a made-up Claude Code history instead, so a broken step is found
-the night before and not on camera. It exits 0 when every beat passes and
+before recording and not on camera. It exits 0 when every beat passes and
 1 when any fails, naming the beat and the issue that builds it.
 
-Who runs it. A person or a scheduled job, from the repository's root:
+Who runs it. A person, by hand, with no schedule (goodall-tean), from the
+repository's root:
 
     uv run --extra scout python docs/outreach/backfill_demo_dry_run.py
 

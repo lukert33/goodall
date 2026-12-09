@@ -753,8 +753,8 @@ def activitywatch_default_port_failure(settings_file: Path) -> Failure:
             "ActivityWatch's default port, which an eval account's ActivityWatch must not use."
         ),
         why=(
-            "Ports are shared by every macOS user account on this Mac, and ActivityWatch silently joins any "
-            f"ActivityWatch already answering on its port. On {ACTIVITYWATCH_DEFAULT_PORT}, this eval account's "
+            "Ports are shared by every macOS user account on this Mac, and ActivityWatch may join, without saying "
+            f"so, an ActivityWatch already answering on its port. On {ACTIVITYWATCH_DEFAULT_PORT}, this eval account's "
             "record could mix with what another account's ActivityWatch records, without any warning."
         ),
         what_to_do_next=(

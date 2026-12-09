@@ -156,6 +156,121 @@ def test_no_user_message_after_the_parents_session_meta_in_a_subagents_rollout_i
     assert "human" not in {entry.actor for entry in gathered.entries}
 
 
+def test_history_replayed_into_a_subagents_rollout_is_the_harness_and_holds_no_prompt(log_directory: Path) -> None:
+    place(log_directory, "subagent_thread_with_replayed_history.jsonl")
+
+    gathered = timeline_codex.entries_from_rollouts(log_directory)
+
+    replayed = [entry for entry in gathered.entries if entry.label_rule == "codex_replayed_from_parent"]
+    assert in_brief(replayed) == [
+        (4, "harness", "entry", None, None),
+        (5, "harness", "entry", None, None),
+        (6, "harness", "message_text", None, 0),
+        (7, "harness", "tool_call", "spawn_agent", None),
+        (9, "harness", "entry", None, None),
+    ]
+    # Everything from the hand-over on is labeled by the other rules, as before.
+    own = [entry for entry in gathered.entries if entry.label_rule != "codex_replayed_from_parent"]
+    assert in_brief(own) == [
+        (12, "harness", "entry", None, None),
+        (14, "ai", "entry", None, None),
+        (15, "ai", "tool_call", "exec", None),
+        (16, "harness", "tool_result", "exec", None),
+        (17, "ai", "message_text", None, 0),
+    ]
+    assert {entry.in_subagent for entry in gathered.entries} == {True}
+    assert {entry.category for entry in replayed} == {None}
+
+
+def test_the_hand_over_is_found_by_each_records_ordinal_and_not_by_its_line(log_directory: Path) -> None:
+    rollout = place(log_directory, "subagent_thread_with_replayed_history.jsonl")
+    records = [json.loads(line) for line in rollout.read_text().splitlines()]
+    # Ordinals that do not match line numbers: the hand-over moves to the
+    # record whose ordinal is the start ordinal, wherever its line is.
+    for record in records:
+        record["ordinal"] += 100
+    records[0]["payload"]["subagent_history_start_ordinal"] = 105
+    rollout.write_text("".join(json.dumps(record) + "\n" for record in records))
+
+    gathered = timeline_codex.entries_from_rollouts(log_directory)
+
+    replayed_lines = []
+    for entry in gathered.entries:
+        if entry.label_rule == "codex_replayed_from_parent":
+            replayed_lines.append(entry.position)
+    assert replayed_lines == [4, 5]
+
+
+def test_a_rollout_without_a_start_ordinal_or_a_record_without_an_ordinal_is_not_marked_replayed(
+    log_directory: Path,
+) -> None:
+    rollout = place(log_directory, "subagent_thread_with_replayed_history.jsonl")
+    records = [json.loads(line) for line in rollout.read_text().splitlines()]
+    # A record with no ordinal cannot be placed before the hand-over.
+    del records[4]["ordinal"]
+    # A start ordinal that is not a whole number is not one.
+    records[0]["payload"]["subagent_history_start_ordinal"] = True
+    rollout.write_text("".join(json.dumps(record) + "\n" for record in records))
+    gathered = timeline_codex.entries_from_rollouts(log_directory)
+    assert "codex_replayed_from_parent" not in {entry.label_rule for entry in gathered.entries}
+
+    records[0]["payload"]["subagent_history_start_ordinal"] = 9
+    rollout.write_text("".join(json.dumps(record) + "\n" for record in records))
+    gathered = timeline_codex.entries_from_rollouts(log_directory)
+    replayed_lines = []
+    for entry in gathered.entries:
+        if entry.label_rule == "codex_replayed_from_parent":
+            replayed_lines.append(entry.position)
+    assert replayed_lines == [4, 6, 7, 9]
+
+
+def test_a_replayed_compaction_or_unfamiliar_item_is_the_harness_and_keeps_its_kind(log_directory: Path) -> None:
+    rollout = place(log_directory, "subagent_thread_with_replayed_history.jsonl")
+    records = [json.loads(line) for line in rollout.read_text().splitlines()]
+    # Before the hand-over: a compaction in the parent, and an item no rule knows.
+    records[5] = {
+        "timestamp": records[5]["timestamp"],
+        "type": "compacted",
+        "ordinal": records[5]["ordinal"],
+        "payload": {"message": "", "replacement_history": []},
+    }
+    records[6]["payload"] = {"type": "fixture_unknown_item", "id": "x_1"}
+    rollout.write_text("".join(json.dumps(record) + "\n" for record in records))
+
+    gathered = timeline_codex.entries_from_rollouts(log_directory)
+
+    changed = [entry for entry in gathered.entries if entry.position in (6, 7)]
+    assert [(entry.position, entry.actor, entry.kind, entry.label_rule) for entry in changed] == [
+        (6, "harness", "entry", "codex_replayed_from_parent"),
+        (7, "harness", "unfamiliar_entry", "codex_replayed_from_parent"),
+    ]
+
+
+def test_a_start_ordinal_that_is_not_a_whole_number_marks_nothing(log_directory: Path) -> None:
+    rollout = place(log_directory, "subagent_thread_with_replayed_history.jsonl")
+    records = [json.loads(line) for line in rollout.read_text().splitlines()]
+    records[0]["payload"]["subagent_history_start_ordinal"] = 9.0
+    rollout.write_text("".join(json.dumps(record) + "\n" for record in records))
+
+    gathered = timeline_codex.entries_from_rollouts(log_directory)
+
+    assert "codex_replayed_from_parent" not in {entry.label_rule for entry in gathered.entries}
+
+
+def test_only_the_rollouts_own_session_meta_gives_the_start_ordinal(log_directory: Path) -> None:
+    rollout = place(log_directory, "subagent_thread_with_replayed_history.jsonl")
+    records = [json.loads(line) for line in rollout.read_text().splitlines()]
+    # The parent's session_meta, second in the file, is not the rollout's own.
+    records[1]["payload"]["subagent_history_start_ordinal"] = records[0]["payload"].pop(
+        "subagent_history_start_ordinal"
+    )
+    rollout.write_text("".join(json.dumps(record) + "\n" for record in records))
+
+    gathered = timeline_codex.entries_from_rollouts(log_directory)
+
+    assert "codex_replayed_from_parent" not in {entry.label_rule for entry in gathered.entries}
+
+
 def test_a_rollout_whose_own_source_names_a_subagent_is_in_a_subagent_without_a_thread_source(
     log_directory: Path,
 ) -> None:

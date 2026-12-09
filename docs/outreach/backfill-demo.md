@@ -166,7 +166,7 @@ Voice-over:
 - "Nothing is written" for the report: building the preview writes a
   timeline file of its own (goodall-1wj.4), though it copies no transcript.
 
-## The nightly dry run
+## The dry run
 
 `docs/outreach/backfill_demo_dry_run.py` runs beats 1 to 4's terminal
 steps, and the redacted Scout export of beat 4, end to end against a made-up Claude Code history in a temporary
@@ -190,6 +190,10 @@ Beyond each step's exit code, it fails a step whose output, or any file
 it exports, holds the made-up prompt or reply text, says "anonymous", or
 says "you worked", in any mix of capitals. The report must say "preview",
 also in any mix of capitals.
+
+Nothing runs it on a schedule: a person runs it by hand before recording
+(goodall-tean, decided 2026-12-09), and a failing run is expected until the
+sprint's pieces merge.
 
 Until the sprint's pieces merge it fails at the first beat that is not
 built; that is expected. The commands for beats 2 to 4 are written from

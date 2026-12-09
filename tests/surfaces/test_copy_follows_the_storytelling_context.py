@@ -58,7 +58,7 @@ PHRASES_THAT_PROMISE_TOO_MUCH = [
     "never changes another application's files",
     # `goodall delete` replaces a work block's record.
     "never edits or replaces a record once it is written",
-    # A handful of patterns catch the commonest keys, no more (goodall.capture.records.SECRET_PATTERNS).
+    # A list of key formats catches the commonest keys, no more (goodall.core.quoting.KEY_FORMATS).
     "keeps secrets out of every record",
     "which goodall keeps out of the record",
     # A pointer into a raw record is a path, and a transcript's folder is named after the working folder.

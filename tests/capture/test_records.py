@@ -556,6 +556,24 @@ def test_a_secret_looking_value_in_a_body_is_refused_without_echoing_it() -> Non
     assert fake_key not in message
 
 
+@pytest.mark.parametrize(
+    "fake_key",
+    [
+        "AIza" + "S" * 35,
+        "eyJ" + "a" * 20 + "." + "b" * 20 + "." + "c" * 20,
+        "ops_" + "A" * 60,
+        "xoxs-" + "0" * 12,
+        "sk-" + "a" * 22,
+    ],
+    ids=["google", "jwt", "onepassword", "slack-legacy", "short-openai"],
+)
+def test_every_key_format_goodall_recognizes_is_refused_in_a_note(fake_key: str) -> None:
+    message = problem_with(good_note(body=f"It printed {fake_key} oops"), "body").message
+
+    assert "secret" in message
+    assert fake_key not in message
+
+
 def test_a_secret_looking_value_in_a_header_field_is_refused() -> None:
     fake_token = "ghp_" + "a" * 36
     record = good_note(work_block_id=fake_token)

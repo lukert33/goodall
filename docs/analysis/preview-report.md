@@ -61,7 +61,7 @@ error (exit 2). A range with no
 session or thread is not an error: the report says so and exits 0. Exit 1 means the
 preview timeline could not be built.
 
-## The rules, version 4
+## The rules, version 5
 
 `REPORT_RULES_VERSION` in `goodall.analysis.preview_report`. Change this
 page in the same edit as a rule, and raise the version.
@@ -76,10 +76,15 @@ page in the same edit as a rule, and raise the version.
    ([the backfill's page](../capture/backfill.md)); a thread only a
    compressed rollout file could place in the range is counted as not
    read (`codex_threads_unreadable`), in no repository.
-2. **Lines a fork copied.** Timeline entries of actor label rule
-   `entry_copied_from_another_session` are left out of everything: they
-   carry the parent's times, and the parent's transcript counts them. So
-   is an entry that began before the range, as a record would be.
+2. **Lines copied from a parent.** Timeline entries of actor label rule
+   `entry_copied_from_another_session` (a Claude fork's copies of its
+   parent's lines) or `codex_replayed_from_parent` (the parent's history
+   Codex replays at the start of a subagent's rollout, stamped when the
+   subagent was forked) are left out of everything: the parent's
+   transcript or rollout counts them. Version 5 added the Codex rule;
+   before it, a replay's tool calls and replies added to a subagent
+   thread's hours with agent activity. An entry that began before the
+   range is left out too, as a record would be.
 3. **Listed, no transcript** (`sessions_known_to_be_gone`). The
    inventory's sessions whose transcript is gone: a desktop session file
    whose `cliSessionId` has no transcript in the projects folder, and whose
@@ -160,10 +165,11 @@ page in the same edit as a rule, and raise the version.
       from a script or a person, and one whose `originator` goodall has
       not met or whose rollout file holds no `session_meta`.
    Between the agents of one Codex run, nothing is counted: a Codex
-   `sdk_prompt` in a thread an agent started (its instructions, and any
-   history replayed into it from its parent) and a `codex_agent_message`.
-   They are the run talking to itself, as a Claude subagent's
-   instructions are.
+   `sdk_prompt` in a thread an agent started (its instructions) and a
+   `codex_agent_message`. They are the run talking to itself, as a Claude
+   subagent's instructions are. History replayed into a subagent from its
+   parent is no prompt at all: it is labeled `codex_replayed_from_parent`
+   (timeline Codex rule 11), and its prompts are counted in the parent.
    A footnote counts the prompts on lines 1 and 2 whose transcript line has
    `sentAtMs`, `queueSkipSlashCommands` or `textNotTyped` at its top level.
    Only whether the key is there is read, and only in Claude Code's
@@ -192,7 +198,7 @@ request (goodall-1wj.5); the text says only what the records mark.
 ```json
 {
   "preview": true,
-  "report_rules_version": "4",
+  "report_rules_version": "5",
   "timeline_rules_version": "12",
   "coverage": {
     "range_asked": {"since": "2026-11-29", "until": "2026-12-07",

@@ -183,10 +183,19 @@ function choiceField(groupName, place, options, questionId) {
 function accountModeField() {
   return choiceField("account_mode", "account_mode", [
     { value: "dedicated", title: "A separate account", note: "recommended",
-      text: "A separate macOS user account, used for this project and nothing else. Goodall records the work done in this account, and not the work done in your own. Signing in to this account starts recording; signing out stops." },
+      text: "A separate macOS user account, used for this project and nothing else. Goodall records the work done in this account, and not the work done in your own. Signing in to this account starts recording, unless your local settings turn that off; signing out stops." },
     { value: "mixed", title: "Try it out", note: "",
       text: "Record in this macOS user account, which you also use for other things. Nothing is copied until a work block ends. Then goodall copies each conversation with an agent that you used during it, whole, including any part from before the work block." }
   ], "stage-how");
+}
+
+// An administrator account can install software for the whole Mac and change other accounts, so recording
+// there is allowed but warned about, as goodall doctor does (ADR 0021).
+function tryItOutWarning() {
+  if (state.account_mode === "mixed" && state.account_kind === "administrator") {
+    return '<p class="small muted" data-account-kind-note>Warning: the account you are in now is an administrator account. It can install software for the whole Mac and change other accounts. For a project you mean to publish, a separate standard account is safer.</p>';
+  }
+  return "";
 }
 
 function evalField() {
@@ -408,7 +417,7 @@ function finishBlock() {
       "<li>Go back to the Terminal window where you ran goodall onboard. It lists every change and every command before it runs one. If Terminal shows nothing new, your browser saved the file somewhere else: move it into " + escapeHtml(starting.downloads_folder) + ".</li>" +
       "<li>When Terminal shows <code>Password:</code>, that is macOS asking for the password you sign in to this Mac with. Type it and press Return. Goodall does not see it. To stop instead, press Control-C there. Terminal says, just above that prompt, whether anything has changed by then.</li>" +
       "<li>At the last step macOS asks for two passwords: the one you sign in to this Mac with, and a new one that you choose for " + accountName + ". Choose one you use nowhere else. You will type it at the Mac's sign-in screen, so choose one you can type, such as four random words. Save it in your password manager. Goodall does not see it. If you lose it, you can set a new one from this account in System Settings, Users &amp; Groups.</li>" +
-      "<li>When Terminal says it is done, sign out and sign in as " + accountName + ". After macOS's own setup screens, goodall finishes setting up that account by itself, opens a log of what it did, and starts recording. A notification says that recording has started.</li>" +
+      "<li>When Terminal says it is done, sign out and sign in as " + accountName + ". After macOS's own setup screens, goodall finishes setting up that account by itself, opens a log of what it did, and starts recording unless your local settings turn that off. A notification says that recording has started.</li>" +
       "</ol>" +
       "If a step fails, Terminal or that log says what to do next. " +
       "If Terminal shows a problem with your answers, change that answer here and press Finish setup again.</div>";
@@ -435,6 +444,15 @@ function evalAccountItem() {
       { value: "already_made", title: "I already made it, and am signed in to it", note: "",
         text: "System Settings → Users &amp; Groups → Add User, type Standard. You are reading this page from that account." }
     ], "eval-account-question");
+  if (state.account_kind === "administrator" && state.eval_account.choice === "already_made") {
+    html += '<p class="small muted" data-account-kind-note>The account you are in now is an administrator account, so it is not the standard account this project needs. Choose "Create it for me", or sign in to the standard account you made and open this page from there.</p>';
+  } else if (state.account_kind === "standard" && state.eval_account.choice === "create") {
+    html += '<p class="small muted" data-account-kind-note>The account you are in now is a standard account, and creating an account needs an administrator account. Sign in to an administrator account to create it from there.</p>';
+  } else if (state.account_kind === "administrator") {
+    html += '<p class="small muted" data-account-kind-note>Goodall chose this because the account you are in now is an administrator account.</p>';
+  } else if (state.account_kind === "standard") {
+    html += '<p class="small muted" data-account-kind-note>Goodall chose this because the account you are in now is a standard account.</p>';
+  }
   if (state.eval_account.choice === "create") {
     html += textField("eval_account.name", "The new account's name", "Its short name, as macOS shows it: a lowercase letter, then lowercase letters, digits and hyphens. No account on this Mac may have it yet.", "book-venture");
   }
@@ -492,7 +510,7 @@ function render() {
     '<div class="wrap"><h1>' + escapeHtml(starting.page_title) + "</h1>" +
     '<p class="muted">A recorded project is real work that you do with AI agents while goodall records what you and your agents each did, so the record can be analyzed.</p>' +
     (state.settings_run ? "" : promisesBlock()) +
-    stage("How you will record", "stage-how") + accountModeField() + (state.settings_run ? "" : evalField()) +
+    stage("How you will record", "stage-how") + accountModeField() + tryItOutWarning() + (state.settings_run ? "" : evalField()) +
     (accountStage ? stage("The account for this project") + accountStage : "") +
     stage("Your answers") + answerItems +
     stage("Finish") + '<div class="finish" data-live="finish"></div></div>';

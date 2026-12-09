@@ -1,4 +1,4 @@
-# The timeline: rules version 14, schema version 7
+# The timeline: rules version 15, schema version 7
 
 The timeline is a derived record, one for each eval, that lists in time order
 what happened: what the person did in each application, what they asked an
@@ -81,6 +81,51 @@ In `goodall timeline`'s rows the same mark shows as `memory_read`,
 `memory_write` or `memory_edit` after the tool, for example
 `ai tool_call Read memory_read claude_code_terminal`; `--json` gives it as
 each entry's `memory_access`.
+
+## What the timeline leaves out
+
+A timeline holds only what goodall recorded, so work in an application
+whose agent sessions goodall does not copy, or does not yet turn into
+entries, would look like no work at all. `goodall timeline` names each such
+application it has evidence of, as a warning below the rows (`WARN`) and in
+the `warnings` of `--json`, for the work block it shows, ended or running
+(`src/goodall/attribution/timeline_gaps.py`). Nothing in the timeline file
+changes.
+
+1. **An application in front with no agent session from it**
+   (`application_in_front_without_agent_session`). ActivityWatch saw it in
+   front during the work block, and no entry in the work block came from
+   its agent sessions:
+
+   | Application in front | Entries that count as from it |
+   |---|---|
+   | `Claude` | Claude entries from the Code tab (`claude_desktop_code_tab`) |
+   | `ChatGPT` | Codex entries from the ChatGPT app (`codex_desktop`) |
+   | `Codex` | Codex entries from `codex_desktop` or an originator goodall does not list (`other_source_application`) |
+
+   The warning gives how long it was in front, cut to the work block, in
+   whole minutes, or "under a minute". That time includes any time the
+   person was away from the keyboard with the application still in front.
+2. **Antigravity** (`agent_sessions_not_in_timeline`). Goodall copies its
+   agent sessions when the work block ends but builds no entries from them
+   yet (Beads `goodall-fs9.36`), so it is named whenever ActivityWatch saw it in front,
+   or its hooks sent a heartbeat naming a conversation during the work
+   block, with how long and how many conversations.
+
+What these cannot know:
+
+- **What was done in the application.** Being in front is not working with
+  an agent: the person may only have read a past conversation. The warning
+  says only what was recorded and asks for a note if work was done there.
+- **Work in an application that was never in front.** Without
+  ActivityWatch, or for an application it never saw in front, rule 1 says
+  nothing.
+- **A captured application that also held uncaptured work.** One Code tab
+  entry in the work block is enough for the Claude app to go unnamed, even
+  if most of the time in front was in Cowork.
+- **Other applications.** Only the applications in the table, and
+  Antigravity, are named. A coding agent in an IDE such as Cursor, and a
+  browser tab with a chat, are not.
 
 ## A work block still running
 
@@ -408,6 +453,47 @@ Who each entry is by is decided by the rules in `actor-label-rules.md`,
     `retained_context` hold copies of messages already in the file, which
     would count them twice, and the summary itself is encrypted. Like
     every `entry`, it is shown by `goodall timeline` only with `--all`.
+11. New in version 15. A subagent's rollout begins with a replay of its
+    parent's history, stamped at the moment of the fork, and its own
+    `session_meta` (rule 8) names where the subagent's own records begin:
+    `subagent_history_start_ordinal`. Every `response_item` or `compacted`
+    record whose top-level `ordinal` is below it is the parent's history,
+    replayed. It gives the entries rules 3 and 10 say, so each raw line
+    keeps an event address (ADR 0026), but each is by `harness` with the
+    actor-label rule `codex_replayed_from_parent`, and a user message there
+    is an `entry`, not a prompt. The person's prompts and the model's work
+    are counted once, in the parent's rollout, as the Claude family's
+    copies of a forked session are (actor-label rule 0). Before version 15
+    they were counted again, so a block whose main thread had 10 turns
+    showed 22 prompts (`goodall-wbw`).
+
+    The start is compared with each record's `ordinal`, not its line: in
+    every subagent rollout seen the two agree, but a rollout made by
+    `codex exec fork` began at ordinal 35. A record with no `ordinal`, or a
+    rollout whose own `session_meta` has no whole-number start, has nothing
+    marked. Checked against a real subagent rollout on 2026-12-09
+    (codex-cli 0.171.0-alpha.13.2): its start was 17, and the record with
+    `ordinal` 17 was the first written after the fork, a moment later than
+    every record before it.
+
+    What rule 11 cannot know:
+
+    - **Which records Codex wrote for the subagent at the fork.** Two
+      developer messages just before the hand-over were in no other
+      rollout: Codex wrote them for the subagent when it spawned it. They
+      come before the start, so they are marked replayed too. Both are by
+      `harness` either way.
+    - **Which thread is the parent.** The `session_meta` names it
+      (`forked_from_id`), but no column holds it; `in_subagent` says only
+      that an agent started the thread.
+    - **A fork that is not a subagent.** A thread forked with
+      `codex exec fork` names its parent in `forked_from_id` and carries no
+      start ordinal, so nothing in it is marked. The one seen (2026-12-09)
+      replayed nothing: its `session_meta` pointed back at the parent's
+      file instead (`forked_from_ordinal_exclusive` and `history_base`,
+      which goodall does not read), its ordinals went on from the parent's
+      last, and every record after it was its own. A fork that did replay
+      its parent's history would have that history counted again.
 
 What these rules cannot know about a compaction and an agent message:
 
@@ -429,8 +515,9 @@ What these rules cannot know about a compaction and an agent message:
   calls by `ai`. A `wait_agent` result has no `outcome`, as no Codex tool
   result does.
 - **A spawn replayed into the subagent.** A subagent's rollout repeats its
-  parent's `spawn_agent` call, so it is in the timeline twice, like the
-  rest of the replayed history (`goodall-ukif`).
+  parent's `spawn_agent` call. From version 15 the copy is a `tool_call` by
+  `harness`, labeled `codex_replayed_from_parent` (rule 11), and the
+  model's call is counted once, in the parent's rollout.
 
 A reverted thread's second rollout file is read like any other. Whether it
 repeats the first file's records has not been seen, so its entries may be
@@ -542,10 +629,11 @@ range of time and a folder to write in.
   names, readable only by this account, so it never replaces an eval's
   timeline. A folder inside the projects folder or Codex's folder is
   refused: nothing in a folder read is written or changed.
-- What the Codex rules cannot know holds here too. In particular, history
-  replayed into a subagent's rollout from its parent is counted twice
-  (`goodall-ukif`), and a thread goodall itself started is read like the
-  person's (`goodall-oqwk`).
+- What the Codex rules cannot know holds here too. In particular, a
+  thread goodall itself started is read like the person's
+  (`goodall-oqwk`). History replayed into a subagent's rollout is marked
+  by Codex rule 11 here too, though only the threads chosen are read, so
+  a subagent's parent may not be in the preview at all.
 
 ## Not in this version
 
@@ -554,14 +642,9 @@ range of time and a folder to write in.
   was recorded and whether it is intact, and for printing a raw record
   (`goodall logs --raw`); `goodall timeline` is for what happened, in order.
 - Telemetry. It is copied, and is in no entry.
-- Any source application but the Claude family and the Codex family (`docs/capture/source-applications.md`); Antigravity is not read yet.
+- Any source application but the Claude family and the Codex family (`docs/capture/source-applications.md`); Antigravity's agent sessions are copied but not read into the timeline yet. `goodall timeline` says so when Antigravity was used in the work block it shows ("What the timeline leaves out").
 - Codex human actions beyond a prompt (an interruption is a `turn_aborted` `event_msg`, and approvals are not seen in any record read).
-- History replayed at the start of a Codex subagent's rollout. A subagent's
-  rollout can begin with records copied from its parent's thread; they are
-  read and counted like the rest, so that history is in the timeline twice,
-  once in each rollout, and the copy is `in_subagent`. Beads issue
-  `goodall-ukif` decides how to treat it. Which thread started a subagent is
-  not kept either.
+- Which thread started a Codex subagent, or forked a thread (Codex rule 11).
 - Searching text, redaction, a release, and `goodall export scout` built from
   the timeline.
 

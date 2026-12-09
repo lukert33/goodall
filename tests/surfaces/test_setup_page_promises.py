@@ -111,7 +111,7 @@ def test_the_eval_account_choice_says_what_goodall_records_and_nothing_about_wha
     # files: a conversation is copied whole, whatever an agent read. The rule is the owner's, in
     # docs/strategy-briefs/human-maintained/storytelling-context.md.
     assert "Goodall records the work done in this account, and not the work done in your own" in html
-    assert "Signing in to this account starts recording; signing out stops" in html
+    assert "Signing in to this account starts recording, unless your local settings turn that off" in html
     assert "macOS closes" not in html
     assert "can usually be read" not in html
     assert "cannot reach them" not in html
@@ -146,7 +146,7 @@ def test_after_finish_setup_the_page_claims_only_what_it_can_know() -> None:
     assert "macOS asks for two passwords" in after_finish
     assert "administrator password" not in after_finish
     # The first sign-in starts recording (goodall.setup.sign_in), so the page says so.
-    assert "starts recording. A notification says that recording has started" in after_finish
+    assert "starts recording unless your local settings turn that off. A notification says" in after_finish
 
 
 def test_try_it_out_says_what_is_copied_from_outside_a_work_block(tmp_path: Path) -> None:

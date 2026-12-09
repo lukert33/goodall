@@ -19,6 +19,28 @@ timeline too, a module turns its copies into entries
 (`docs/attribution/timeline.md`). The Claude family and the Codex family have one. The Antigravity
 family (`goodall-fs9.36`) does not yet: its agent sessions are copied but are not in the timeline.
 
+## What is built for each app family
+
+One row for each feature, across every seat's area. Each seat keeps its own
+rows true, in the same change as the behavior (a seat that adds a feature for
+one family edits its row here). `tests/repository/test_source_application_table.py`
+holds the table to the code: every app family in `APP_FAMILIES` has a column,
+every cell says `built`, `not built` with the issue that will build it, or
+`not applicable`, every seat is a real one, and every file named in the last
+column exists. It cannot tell whether a cell is true, so a seat that changes
+behavior reads its rows. A feature with no row is not yet counted: add one.
+
+| Feature | Seat | Claude | Antigravity | Codex | Code |
+| --- | --- | --- | --- | --- | --- |
+| Copy of each agent session inside a work block | capture | built | built | built | `src/goodall/capture/agent_session_copies.py` |
+| Hooks that gate prompts outside a work block | capture | built | built | not built (`goodall-fs9.46`) | `src/goodall/capture/hook.py`, `src/goodall/capture/antigravity_hook.py` |
+| Telemetry receiver | capture | built | not applicable | not applicable | `src/goodall/capture/telemetry_receiver.py` |
+| Entries in the timeline | attribution-and-export | built | not built (`goodall-fs9.36`) | built | `src/goodall/attribution/timeline_claude.py`, `src/goodall/attribution/timeline_codex.py` |
+| Actor labels | attribution-and-export | built | not built (`goodall-fs9.36`) | built | `src/goodall/attribution/actor_labels.py`, `src/goodall/attribution/actor_labels_codex.py` |
+| Work-block summary of its sessions | attribution-and-export | built | not built (`goodall-fs9.36`) | built | `src/goodall/attribution/work_block_summary.py` |
+| Preview report from the application's own folder | analysis | built | not built (`goodall-fs9.36`) | built | `src/goodall/analysis/report_command.py` |
+| Doctor check that its hooks are installed | setup-and-surfaces | built | built | not built (`goodall-fs9.46`) | `src/goodall/setup/claude_code_checks.py`, `src/goodall/setup/antigravity_checks.py` |
+
 Goodall writes copies only into real folders of the log directory. A
 folder inside it that is a symbolic link, such as `transcripts/` pointing
 somewhere else, is refused at every depth: copying stops with a warning

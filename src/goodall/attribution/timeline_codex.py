@@ -50,13 +50,18 @@ How a rollout record becomes entries:
    then its parent's, so reading the last would give the subagent's lines
    the parent's origin, and its prompts could be labeled the person's.
 9. Every entry of a rollout whose own `session_meta` says an agent started it
-   is `in_subagent` (ThreadOrigin.started_by_agent). History replayed into a
-   subagent's rollout from its parent is still read and counted, so it is
-   in the timeline twice (goodall-ukif decides how to treat it).
+   is `in_subagent` (ThreadOrigin.started_by_agent).
 10. A `compacted` record is one `entry` by `ai`: Codex replaced the
     thread's history with a model's summary. Nothing inside it is read: its
     `replacement_history` and `retained_context` repeat messages already in
     the file, which would count them twice, and the summary is encrypted.
+11. A record before the hand-over a subagent rollout's own `session_meta`
+    names (`subagent_history_start_ordinal`, compared with each record's
+    top-level `ordinal`) is its parent's history, replayed. It still gives
+    the entries rule 3 says, so every raw line keeps an event address, but
+    each is labeled `codex_replayed_from_parent` by `harness`, and a user
+    message there is an `entry`, not a prompt: the original is counted in
+    the parent's rollout.
 
 What is read and what is kept: the time, the type of each record and
 item, the roles, a tool's name (kept only when goodall lists it), and for a
@@ -72,6 +77,7 @@ from typing import Any
 
 from goodall.attribution.actor_labels_codex import (
     ThreadOrigin,
+    is_replayed_from_parent,
     label_response_item,
     labeled,
     thread_origin,
@@ -221,13 +227,22 @@ def entries_from_rollout(rollout_file: Path, raw_record: RawRecordPointer) -> So
                     source_application = listed_originator(payload.get("originator"))
                     own_session_meta_read = True
             elif record.get("type") == "compacted":
+                replayed = is_replayed_from_parent(record, origin)
                 gathered.entries.append(
-                    compaction_entry(started_at, origin, source_application, raw_record, line_number)
+                    compaction_entry(started_at, origin, replayed, source_application, raw_record, line_number)
                 )
             elif record.get("type") == "response_item":
+                replayed = is_replayed_from_parent(record, origin)
                 gathered.entries.extend(
                     entries_from_item(
-                        payload, started_at, origin, source_application, tool_names_by_call_id, raw_record, line_number
+                        payload,
+                        started_at,
+                        origin,
+                        replayed,
+                        source_application,
+                        tool_names_by_call_id,
+                        raw_record,
+                        line_number,
                     )
                 )
     return gathered
@@ -236,12 +251,13 @@ def entries_from_rollout(rollout_file: Path, raw_record: RawRecordPointer) -> So
 def compaction_entry(
     started_at: datetime,
     origin: ThreadOrigin,
+    replayed: bool,
     source_application: str | None,
     raw_record: RawRecordPointer,
     line_number: int,
 ) -> TimelineEntry:
-    """The one entry a `compacted` record gives, by rule 10; nothing inside the record is read."""
-    label = labeled("codex_compaction")
+    """The one entry a `compacted` record gives, by rule 10 (or 11 when replayed); nothing inside it is read."""
+    label = labeled("codex_replayed_from_parent" if replayed else "codex_compaction")
     return TimelineEntry(
         started_at=started_at,
         duration_seconds=None,
@@ -263,13 +279,20 @@ def entries_from_item(
     payload: dict[str, Any],
     started_at: datetime,
     origin: ThreadOrigin,
+    replayed: bool,
     source_application: str | None,
     tool_names_by_call_id: dict[str, str],
     raw_record: RawRecordPointer,
     line_number: int,
 ) -> list[TimelineEntry]:
-    """The entries one `response_item` gives, by rule 3 in the module docstring."""
-    label = label_response_item(payload, origin)
+    """The entries one `response_item` gives, by rule 3 in the module docstring, labeled by rule 11 when replayed.
+
+    A replayed item keeps the kind its type gives, except that a user
+    message is an `entry` rather than a prompt, since only the label
+    decides that.
+    """
+    own_label = label_response_item(payload, origin)
+    label = labeled("codex_replayed_from_parent") if replayed else own_label
     item_type = payload.get("type")
 
     def entry(
@@ -323,6 +346,6 @@ def entries_from_item(
         call_id = payload.get("call_id")
         tool_name = tool_names_by_call_id.get(call_id) if isinstance(call_id, str) else None
         return [entry(KIND_TOOL_RESULT, tool=listed_tool(tool_name), actor=actor)]
-    if label.rule_name == "codex_unfamiliar_item":
+    if own_label.rule_name == "codex_unfamiliar_item":
         return [entry(KIND_UNFAMILIAR_ENTRY, actor=actor)]
     return [entry(KIND_ENTRY, actor=actor)]
