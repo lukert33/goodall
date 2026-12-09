@@ -48,7 +48,7 @@ from goodall.attribution.human_actions import claude_code_markers
 from goodall.attribution.human_activity import PROVISIONAL_CATEGORIES, UNCATEGORIZED
 
 # The version of the rules that decide what a timeline entry holds.
-TIMELINE_RULES_VERSION = "13"
+TIMELINE_RULES_VERSION = "14"
 
 # Where a raw record is kept: the log directory (copies of each source
 # application's files, and of ActivityWatch's data), the record repo (what
@@ -122,9 +122,19 @@ KIND_NOTE = "note"
 # directory (ADR 0038). Its prompt was goodall's, so its actor is `harness`.
 KIND_GOODALL_STARTED_SESSION = "goodall_started_session"
 
+# An agent briefing goodall wrote at a person's command, from its record in
+# the record repo (docs/capture/agent-briefings.md).
+KIND_AGENT_BRIEFING = "agent_briefing"
+
 # Every kind of entry. The human action kinds, from transcripts and from
 # ActivityWatch, are the ones goodall already has (docs/attribution/human-action-categories.md).
-KINDS = (*PROVISIONAL_CATEGORIES.keys(), *TRANSCRIPT_KINDS, KIND_NOTE, KIND_GOODALL_STARTED_SESSION)
+KINDS = (
+    *PROVISIONAL_CATEGORIES.keys(),
+    *TRANSCRIPT_KINDS,
+    KIND_NOTE,
+    KIND_GOODALL_STARTED_SESSION,
+    KIND_AGENT_BRIEFING,
+)
 
 # What goodall started a session for, by the purpose its record names
 # (goodall.capture.goodall_started_sessions). A purpose is one word goodall
@@ -286,6 +296,18 @@ class RawRecordPointer:
 
 
 @dataclass(frozen=True)
+class QuotedMistakePointer:
+    """A marked mistake an agent briefing quoted: the pointer to its record, and the commit that saved the words quoted.
+
+    `version` is a full git commit id, checked when the briefing is read,
+    so it is a value of a fixed shape and never text anyone wrote.
+    """
+
+    mistake: RawRecordPointer
+    version: str
+
+
+@dataclass(frozen=True)
 class TimelineEntry:
     """One thing that happened, as the timeline holds it.
 
@@ -314,7 +336,10 @@ class TimelineEntry:
       its result touched the agent's memory (`memory_access`), and, for a
       session goodall started, what for (`purpose`) and the pointer to the
       record of the work block it is about (`work_block`), when that work
-      block is in the timeline.
+      block is in the timeline. An agent briefing names the records of the
+      work blocks it quoted from (`briefed_work_blocks`) and of each mistake
+      it quoted, with the version quoted (`quoted_mistakes`), in the order
+      its record gives them; both are empty for every other kind.
       `in_subagent` is true for a line of a subagent's transcript or of a
       Codex rollout an agent started.
     """
@@ -338,6 +363,8 @@ class TimelineEntry:
     in_subagent: bool = False
     purpose: str | None = None
     work_block: RawRecordPointer | None = None
+    briefed_work_blocks: tuple[RawRecordPointer, ...] = ()
+    quoted_mistakes: tuple[QuotedMistakePointer, ...] = ()
 
 
 def listed_tool(tool_name: str | None) -> str | None:
