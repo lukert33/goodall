@@ -1,4 +1,4 @@
-# The Scout export, version 5
+# The Scout export, version 6
 
 `goodall export scout` builds an Inspect Scout transcript database of one
 eval. It is derived data (ADR 0003): every run deletes the last database
@@ -8,6 +8,9 @@ The mapping below is `EXPORT_RULES_VERSION` in
 Version 2 renamed the metadata keys that name other records to end in `_id`
 or `_ids` (`goodall_work_block` became `goodall_work_block_id`), matching the
 record files, and so did the fields of the records copied into `data`.
+Version 6 carries the factual analysis layers that have been built (see
+"Analysis layers" below): a stamp in `goodall-export.json`, and on each
+Claude Code transcript a count of each layer's rows that point into it.
 Version 5 counts each entry of a Claude session kept under two project
 folders once (see "A session kept under two project folders" below).
 Before it, Scout's database kept whichever of the two files had changed
@@ -167,6 +170,89 @@ filter them with `like`, for example
 | `goodall_actor_label_rules_version`, `goodall_human_action_rules_version`, `goodall_export_rules_version` | all | The rules that made the values |
 | `goodall_redaction_policy_version` | all, in a redacted database only | The redaction policy applied (`"0"`); the key is absent from an unredacted database |
 
+## Analysis layers
+
+The export carries every factual analysis layer built in the log directory
+(`docs/analysis/analysis-layers.md`, ADR 0026), read by
+`src/goodall/export/analysis_layer_reading.py`. It reads each layer's
+database from `analyses/<layer>/<layer>.sqlite3` on disk, because the export
+may not import the analysis code (ADR 0033). No event address, path or text
+from a layer leaves the Mac: only its versions and counts.
+
+**The stamp.** `goodall-export.json` holds `analysis_layers`, one item for
+each layer carried, read from its `metadata` table (ADR 0017):
+
+```json
+"analysis_layers": [
+  {
+    "layer": "document_fidelity",
+    "kind": "factual",
+    "rules_version": "1",
+    "built_at": "2026-11-16T12:00:00.000000Z",
+    "versions": {
+      "goodall_version": "0.1.0",
+      "timeline_schema_version": "5",
+      "timeline_rules_version": "9",
+      "actor_label_rules_version": "2",
+      "human_action_rules_version": "4",
+      "activitywatch_rules_version": "1"
+    }
+  }
+]
+```
+
+`versions` holds every other key of the layer's `metadata` table that ends
+in `_version`, as it is: goodall's version, the timeline's versions, and
+`<lower layer>_rules_version` for each layer it reads. No other key is
+carried. This is a door out of the Mac, so nothing a layer wrote is trusted
+to be free of private text: every value carried must look like a version, a
+time or a name (letters, digits and `_.:+-`, up to 64), and the layer's
+name, which becomes part of each count's key, must be a plain lower-case
+name. A layer breaking either rule is left out as unreadable. A layer never built is absent, and the list is empty
+when there are none. `goodall export scout --json` gives the same list as
+`analysis_layers`.
+
+**The counts.** Each Claude Code transcript gets `<layer>_<table>_count` for
+each of the layer's tables that holds an event address (`kept_in`, `path`,
+`position`, `content_block` and `kind`): how many of the table's rows point
+into the raw copy the transcript was made from, that is, whose `kept_in` is
+`log_directory` and whose `path` is that copy's path in the log directory.
+A transcript none point into gets 0. For example
+`columns.document_fidelity_delegated_edits_count > 0`.
+
+What the counts cannot say:
+
+- A row is counted by its own address only. A row pointing at a subagent's
+  transcript is not counted on its session's transcript, because Scout's
+  transcript is made from the session's own file.
+- Each part of a session split by /clear carries the whole file's counts,
+  as it carries the session's other metadata.
+- When Scout makes one transcript of two copies of a session (see "A
+  session kept under two project folders"), the transcript is counted by
+  the copy its `source_uri` names; rows pointing at the other copy may be
+  counted nowhere.
+- A table whose name is not a plain lower-case name is not counted, with a
+  warning that does not quote it. If two layers would give the same key
+  (layer `a` with table `b_c`, and layer `a_b` with table `c`), the one
+  later by name is left out as `name_clash`, with a warning.
+- Tables with no event address, such as `document_fidelity`'s
+  `sufficiency`, are not counted in this version, and `goodall` transcripts
+  (work blocks, records outside them) get no counts.
+
+**Left out.** A layer folder holding run folders, or a database whose
+`kind` is `judgmental`, is a judgmental layer, and is left out: whether one
+may reach an export is the owner's decision (goodall-acp.10.7, "Decide
+whether and how a judgmental analysis layer may reach an export"). A
+database the export cannot read, or whose `layer` is not its folder's name,
+is left out with a warning saying to build it again. The command says which
+were left out and why; `--json` gives them as `analysis_layers_skipped`, a
+list of `{"layer": ..., "reason": "judgmental" | "unreadable" | "name_clash"}`. A file
+whose name starts with a dot is what an interrupted build left, and is
+ignored.
+
 ## Not exported yet
 
 Telemetry, ActivityWatch exports and subagent entries' actor labels.
+Judgmental analysis layers, and any layer's values joined to the events
+they are about (goodall-acp.10.8, "Decide how a release keeps an analysis
+layer's values joined to their events").
