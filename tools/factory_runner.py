@@ -1573,8 +1573,10 @@ def status(snapshot: factory_snapshot.Snapshot | None = None) -> dict[str, objec
         started_at = ""
         attempts = 0
         model = ""
+        session = ""
         if in_flight is not None:
             started_at = in_flight.started_at
+            session = in_flight.session
             model = model_of_session(metadata, in_flight.session)
             for issue_id in in_flight.taken:
                 taken_issue = snapshot.issue(issue_id) or {}
@@ -1620,6 +1622,8 @@ def status(snapshot: factory_snapshot.Snapshot | None = None) -> dict[str, objec
                 # What the session reports it runs. "" is not known: nothing reported yet, or the factory did
                 # not start the session.
                 "model": model,
+                # The factory's session id, which names the file its output goes to (goodall-g6t.5).
+                "session": session,
             }
         )
     running = tmux_session_exists(LOOP_TMUX_SESSION)
