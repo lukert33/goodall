@@ -143,6 +143,20 @@ def test_a_fresh_account_starts_a_new_eval_in_dedicated_account_mode() -> None:
     assert starting.secret_references == {}
 
 
+def test_a_fresh_account_preselects_the_first_default_workstream_as_the_main_one() -> None:
+    starting = setup_page.starting_answers_from_this_account()
+
+    assert starting.main_workstream == "engineering"
+
+
+def test_the_fresh_page_carries_the_preselected_main_workstream_in_its_answers(tmp_path: Path) -> None:
+    starting = setup_page.starting_answers_from_this_account()
+
+    page = setup_page.write_setup_page(tmp_path, starting, "0123456789abcdef")
+
+    assert page_json(page)["answers"]["contributor"]["main_workstream"] == "engineering"
+
+
 def test_after_onboarding_the_page_starts_from_the_eval_already_on_this_mac(tmp_path: Path) -> None:
     onboard_with_answers(tmp_path, account_mode="mixed")
 
