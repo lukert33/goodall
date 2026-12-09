@@ -73,7 +73,7 @@ from pathlib import PurePosixPath
 from typing import Any
 
 from goodall.core.eval_config import UNKNOWN_WORKSTREAM as UNKNOWN_WORKSTREAM
-from goodall.core.local_settings import ACCOUNT_MODES
+from goodall.core.local_settings import ACCOUNT_MODES, LONGEST_TIME_LIMIT_MINUTES
 from goodall.core.quoting import key_format_in
 
 # The version of the schemas in this file, which goodall writes. A file with
@@ -1815,11 +1815,14 @@ def _validate_work_block_record(
 
 def _validate_time_limit(checker: "_Checker", record: WorkBlockRecord, started_at_valid: bool) -> None:
     """Check `time_limit_minutes`, `time_limit_extended_at`, and that only a work block with a limit timed out."""
-    if record.time_limit_minutes is not None and record.time_limit_minutes < 1:
+    limit = record.time_limit_minutes
+    if limit is not None and not 1 <= limit <= LONGEST_TIME_LIMIT_MINUTES:
+        # The upper bound matters as well as the lower: a huge value would
+        # overflow the deadline's arithmetic on the hook path.
         checker.add(
             "time_limit_minutes",
-            "time_limit_minutes must be a whole number of minutes, 1 or more, or left out when the work block had "
-            "no time limit; correct it.",
+            f"time_limit_minutes must be a whole number of minutes, from 1 to {LONGEST_TIME_LIMIT_MINUTES}, or left "
+            "out when the work block had no time limit; correct it.",
         )
     if record.end_state == TIMED_OUT_END_STATE and record.time_limit_minutes is None:
         checker.add(

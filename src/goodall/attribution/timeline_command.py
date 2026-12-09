@@ -201,7 +201,7 @@ def run_timeline(terminal: Terminal, runner: Runner, clock: Clock, request: Time
         return show_running_work_block(terminal, runner, request, eval_reading, running, now)
     forgotten = work_block_not_closed(log_directory, now)
     if forgotten is not None and request.work_block_id in (None, forgotten.id):
-        return show_failures(terminal, request, [work_block_not_closed_failure(forgotten)], exit_codes.ERROR)
+        return show_failures(terminal, request, [work_block_not_closed_failure(forgotten, now)], exit_codes.ERROR)
     timeline_file = timeline.timeline_file_in(log_directory)
     deleted = None
     if request.work_block_id is not None:
@@ -530,7 +530,7 @@ def work_block_not_closed(log_directory: Path, now: datetime) -> work_blocks.Run
     return None
 
 
-def work_block_not_closed_failure(forgotten: work_blocks.RunningWorkBlock) -> Failure:
+def work_block_not_closed_failure(forgotten: work_blocks.RunningWorkBlock, now: datetime) -> Failure:
     """The failure for a work block nobody stopped, which goodall status closes before it can be shown.
 
     It was left idle, or it has reached its time limit (goodall-fs9.30); the
@@ -545,10 +545,11 @@ def work_block_not_closed_failure(forgotten: work_blocks.RunningWorkBlock) -> Fa
         f"{describe_idle_limit()} stops recording, and is closed at its last activity by the next goodall "
         "status, start or stop. Its copies are made and its timeline built then."
     )
-    deadline = forgotten.deadline
-    if deadline is not None and not forgotten.is_overdue(deadline):
+    self_ending = forgotten.self_ending(now)
+    if self_ending is not None and self_ending.end_state == records.TIMED_OUT_END_STATE:
         what_happened = (
-            f"Work block {forgotten.id} reached its time limit at {describe_moment(deadline)}, and has not been "
+            f"Work block {forgotten.id} reached its time limit at {describe_moment(self_ending.ended_at)}, and has "
+            "not been "
             "ended yet, so it is not shown."
         )
         why = (

@@ -1569,3 +1569,11 @@ def test_an_extension_before_the_work_block_started_is_invalid() -> None:
     work_block = good_work_block(time_limit_minutes=120, time_limit_extended_at=(MORNING - timedelta(minutes=1),))
 
     assert "before started_at" in problem_with(work_block, "time_limit_extended_at").message
+
+
+@pytest.mark.parametrize("minutes", [1441, 5_000_000_000])
+def test_a_time_limit_longer_than_a_day_is_invalid(minutes: int) -> None:
+    # A huge value would overflow the deadline on the hook path; refused, the marker reads as damaged instead.
+    work_block = good_work_block(time_limit_minutes=minutes)
+
+    assert "from 1 to 1440" in problem_with(work_block, "time_limit_minutes").message
