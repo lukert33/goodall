@@ -963,6 +963,94 @@ def test_goodall_fixblock_says_a_deleted_work_block_was_deleted(
 
 
 # ---------------------------------------------------------------------------
+# Analysis layers (ADR 0026), which are derived from every raw record too
+
+
+def analyses_folder(eval_account: EvalAccount) -> Path:
+    return eval_account.log_directory / "analyses"
+
+
+def test_a_factual_analysis_layer_database_is_deleted_whole_and_named_with_the_command_that_builds_it_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    eval_account = make_eval_account(tmp_path)
+    work_block_id = record_a_morning_work_block(eval_account, monkeypatch)
+    analyze = run_goodall(eval_account, monkeypatch, ["analyze", "document_fidelity"], MORNING_END)
+    assert analyze.exit_code == 0, analyze.everything_printed
+    layer_folder = analyses_folder(eval_account) / "document_fidelity"
+    # What a build that was interrupted leaves beside the database.
+    (layer_folder / ".document_fidelity.sqlite3.1a2b3c4d.goodall-tmp").write_bytes(b"synthetic\n")
+    assert files_under(layer_folder) == [".document_fidelity.sqlite3.1a2b3c4d.goodall-tmp", "document_fidelity.sqlite3"]
+
+    preview = run_goodall(eval_account, monkeypatch, ["delete", work_block_id], AFTERNOON_START)
+    preview_as_json = run_goodall(eval_account, monkeypatch, ["delete", work_block_id, "--json"], AFTERNOON_START)
+
+    assert len(files_under(layer_folder)) == 2
+    assert (
+        "Analysis layers 2 files; build it again with goodall analyze document_fidelity" in preview.everything_printed
+    )
+    assert {"kind": "analysis_layers", "files": 2, "rebuild_command": "goodall analyze <name>"} in json.loads(
+        preview_as_json.standard_output
+    )["kinds"]
+
+    delete = run_goodall(
+        eval_account, monkeypatch, ["delete", work_block_id, "--delete-captured-data"], AFTERNOON_START
+    )
+
+    assert delete.exit_code == 0, delete.everything_printed
+    assert files_under(layer_folder) == []
+    assert "Analysis layers 2 files; build it again with goodall analyze document_fidelity" in delete.everything_printed
+
+
+def test_a_judgmental_analysis_layer_run_is_left_in_place_and_said_so_with_a_next_step(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    eval_account = make_eval_account(tmp_path)
+    work_block_id = record_a_morning_work_block(eval_account, monkeypatch)
+    run_file = (
+        analyses_folder(eval_account) / "prompt_judgments" / "20261116T103500.000000Z" / "prompt_judgments.sqlite3"
+    )
+    run_file.parent.mkdir(parents=True)
+    run_file.write_bytes(b"synthetic\n")
+
+    delete = run_goodall(
+        eval_account, monkeypatch, ["delete", work_block_id, "--delete-captured-data", "--json"], AFTERNOON_START
+    )
+
+    assert delete.exit_code == 0, delete.everything_printed
+    assert run_file.is_file()
+    document = json.loads(delete.standard_output)
+    assert document["deleted"] is True
+    [left_run] = [
+        failure for failure in document["left_in_place"] if failure["kind"] == "judgmental_analysis_runs_left"
+    ]
+    assert "prompt_judgments" in left_run["what_happened"]
+    assert "later version of goodall" in left_run["what_to_do_next"]
+    assert "analysis_layers" not in [kind["kind"] for kind in document["kinds"]]
+
+    preview_after = run_goodall(eval_account, monkeypatch, ["delete", work_block_id], AFTERNOON_START)
+    assert "already deleted" in preview_after.everything_printed
+
+
+def test_a_judgmental_run_left_in_place_is_named_in_the_preview_text(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    eval_account = make_eval_account(tmp_path)
+    work_block_id = record_a_morning_work_block(eval_account, monkeypatch)
+    run_file = (
+        analyses_folder(eval_account) / "prompt_judgments" / "20261116T103500.000000Z" / "prompt_judgments.sqlite3"
+    )
+    run_file.parent.mkdir(parents=True)
+    run_file.write_bytes(b"synthetic\n")
+
+    preview = run_goodall(eval_account, monkeypatch, ["delete", work_block_id], AFTERNOON_START)
+
+    assert preview.exit_code == 0
+    assert "1 run(s) of judgmental analysis layers" in preview.everything_printed
+    assert "prompt_judgments" in preview.everything_printed
+
+
+# ---------------------------------------------------------------------------
 # The Antigravity family (goodall.capture.antigravity_family)
 
 ANTIGRAVITY_CONVERSATION = "4a3e57b5-f0cd-4f57-a7d7-6aec01ccd812"
