@@ -138,12 +138,17 @@ def run_antigravity_hook(event_name: str | None, terminal: Terminal, clock: Cloc
 
 
 def read_fields(hook_input_text: str | None) -> dict[str, object] | None:
-    """The JSON object Antigravity sent, or None when there is none. Never raises."""
+    """The JSON object Antigravity sent, or None when there is none. Never raises.
+
+    Input nested too deep for Python's json raises RecursionError, not
+    JSONDecodeError, and is taken as no object like any other input that
+    is not JSON.
+    """
     if hook_input_text is None:
         return None
     try:
         fields = json.loads(hook_input_text)
-    except json.JSONDecodeError:
+    except (json.JSONDecodeError, RecursionError):
         return None
     if not isinstance(fields, dict):
         return None
