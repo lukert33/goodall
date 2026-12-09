@@ -135,16 +135,22 @@ def owner_decision_named_in(body: str) -> str:
 
 
 def verdicts_in(
-    comments: list[factory_owner_comments.PullRequestComment], seen_at: str
+    comments: list[factory_owner_comments.PullRequestComment], seen_at: str, owner: str
 ) -> tuple[list[Feedback], list[OwnerDecision]]:
-    """The verdicts newer than `seen_at`: the no verdicts that send work back, and the decisions left to the owner."""
+    """The verdicts newer than `seen_at`: the no verdicts that send work back, and the decisions left to the owner.
+
+    Seats post verdicts with the owner's account, so only a comment from `owner` counts. The repository is
+    public: anyone can post a comment that begins like a verdict, and it must not send a seat's pull
+    request back or label its issue needs-human-input. When the owner's login is unknown (""), no comment
+    counts (goodall-q36u).
+    """
     found: list[Feedback] = []
     decisions: list[OwnerDecision] = []
     for comment in comments:
         # Both times are UTC in one format, so comparing the text compares the times.
         if comment.kind != factory_owner_comments.CONVERSATION or comment.created_at <= seen_at:
             continue
-        if not is_a_verdict(comment.body):
+        if not is_a_verdict(comment.body) or not owner or comment.login != owner:
             continue
         decision = owner_decision_named_in(comment.body)
         if decision:
@@ -524,7 +530,7 @@ def send_back_to_its_seat(
     verdict_feedback: list[Feedback] = []
     decisions: list[OwnerDecision] = []
     if seen_at:
-        verdict_feedback, decisions = verdicts_in(pull_request.comments, seen_at)
+        verdict_feedback, decisions = verdicts_in(pull_request.comments, seen_at, owner)
     else:
         # Not started by the factory: a no verdict up to now was handled some other way. The owner's
         # comments are not: they are queued unless answered.
