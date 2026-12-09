@@ -103,7 +103,10 @@ class GoodallArgumentParser(argparse.ArgumentParser):
     def error(self, message: str) -> NoReturn:
         if message.startswith(UNRECOGNIZED_ARGUMENTS_PREFIX):
             typed_words = message[len(UNRECOGNIZED_ARGUMENTS_PREFIX) :].split()
-            message = f"{len(typed_words)} arguments were not recognized"
+            if len(typed_words) == 1:
+                message = "1 argument was not recognized"
+            else:
+                message = f"{len(typed_words)} arguments were not recognized"
         raise UsageProblem(message)
 
 
