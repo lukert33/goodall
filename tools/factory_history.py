@@ -453,22 +453,37 @@ DEFAULT_PORT = 8744
 WAITING_ON_YOU_ANCHOR = "waiting-on-you"
 
 
+def owner_rows_in_html(items: list[factory_owner.WaitingItem]) -> str:
+    rows = ""
+    for item in items:
+        rows += f"<tr><td>{html.escape(item.what)}</td><td><code>{html.escape(item.next_step)}</code></td></tr>"
+    return rows
+
+
 def waiting_in_html(waiting: list[factory_owner.WaitingItem]) -> str:
-    """What waits on the owner, at the top of the page (goodall-5t1), then what waits on a seat (goodall-3cf)."""
+    """What waits on the owner, at the top of the page (goodall-5t1), then what waits on a seat (goodall-3cf).
+
+    The three loudest rows show with their command; the rest sit in one fold (goodall-g6t.6.1).
+    """
     for_the_owner = [item for item in waiting if item.waiting_on == "owner"]
     for_seats = [item for item in waiting if item.waiting_on != "owner"]
     if not for_the_owner:
         page = f'<h2 id="{WAITING_ON_YOU_ANCHOR}">Waiting on you</h2>' + "<p>Nothing waits on you.</p>"
     else:
-        rows = ""
-        for item in for_the_owner:
-            rows += f"<tr><td>{html.escape(item.what)}</td><td><code>{html.escape(item.next_step)}</code></td></tr>"
+        shown, rest = factory_owner.loudest(for_the_owner)
         page = (
             f'<h2 id="{WAITING_ON_YOU_ANCHOR}">Waiting on you</h2>'
             + "<table><tr><th>What</th><th>Next step</th></tr>"
-            + rows
+            + owner_rows_in_html(shown)
             + "</table>"
         )
+        if rest:
+            page += (
+                f"<details><summary>{len(rest)} more waiting on you</summary>"
+                + "<table>"
+                + owner_rows_in_html(rest)
+                + "</table></details>"
+            )
     if for_seats:
         page += "<h2>Waiting on a seat</h2><ul>"
         for item in for_seats:

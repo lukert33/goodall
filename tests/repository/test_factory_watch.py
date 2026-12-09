@@ -23,6 +23,7 @@ import pytest
 from factory_workspace import FACTORY_COMMAND, FactoryWorkspace
 
 sys.path.insert(0, str(FACTORY_COMMAND.parent))
+import factory_owner  # noqa: E402
 import factory_refresher  # noqa: E402
 import factory_watch  # noqa: E402
 
@@ -230,7 +231,7 @@ def owner_list_file(workspace: FactoryWorkspace) -> Path:
     return workspace.working_directory / ".git" / "goodall-factory" / "owner-waiting.json"
 
 
-def test_watch_lists_the_same_items_as_waiting(workspace: FactoryWorkspace) -> None:
+def test_watch_lists_the_loudest_of_the_items_waiting_shows_and_counts_the_rest(workspace: FactoryWorkspace) -> None:
     workspace.add_issue("goodall-ppp", title="A stuck issue", labels=["parked"])
     workspace.add_issue("goodall-qqq", title="A question", labels=["needs-human-input"])
     workspace.add_seat_comment(
@@ -242,9 +243,11 @@ def test_watch_lists_the_same_items_as_waiting(workspace: FactoryWorkspace) -> N
     items = waiting_items(workspace)
 
     assert len(items) == 4
-    for item in items:
+    for item in items[:3]:
         assert item["what"] in screen
         assert item["next_step"] in screen
+    assert items[3]["what"] not in screen
+    assert "+1 more: python3 tools/factory.py waiting" in screen
 
 
 def test_watch_shows_the_list_a_pass_gathered_in_the_last_minute_without_asking_github_again(
@@ -384,3 +387,25 @@ def test_the_age_line_changes_look_once_the_data_is_older_than_the_threshold(mon
     assert "40 s ago" in stale.splitlines()[0]
     assert "STALE" in stale.splitlines()[0]
     assert "Seats: last snapshot" in stale
+
+
+def a_view_with_waiting(items: list[factory_owner.WaitingItem]) -> dict[str, object]:
+    return {"waiting": factory_owner.WaitingList(items, [], True), "calibration_due": False}
+
+
+def test_the_watch_shows_the_three_loudest_items_then_a_count_of_the_rest() -> None:
+    items = [
+        factory_owner.WaitingItem("c", "cited_draft", "Draft cited.", "bd show c"),
+        factory_owner.WaitingItem("p", "pull_request", "Pull request open.", "gh pr view 1"),
+        factory_owner.WaitingItem("k", "parked", "Issue parked.", "bd show k"),
+        factory_owner.WaitingItem("a", "asks", "Issue asks.", "bd show a"),
+    ]
+
+    lines = factory_watch.waits_on_the_owner(a_view_with_waiting(items))
+
+    assert lines == [
+        "Issue asks. Next: bd show a",
+        "Issue parked. Next: bd show k",
+        "Pull request open. Next: gh pr view 1",
+        "+1 more: python3 tools/factory.py waiting",
+    ]
