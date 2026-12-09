@@ -48,17 +48,19 @@ from goodall.attribution.human_actions import claude_code_markers
 from goodall.attribution.human_activity import PROVISIONAL_CATEGORIES, UNCATEGORIZED
 
 # The version of the rules that decide what a timeline entry holds.
-TIMELINE_RULES_VERSION = "11"
+TIMELINE_RULES_VERSION = "12"
 
 # Where a raw record is kept: the log directory (copies of each source
 # application's files, and of ActivityWatch's data), the record repo (what
-# a person wrote on purpose), or Claude Code's own projects folder, read in
-# place by a preview (goodall.attribution.timeline_preview), where nothing
-# has been copied.
+# a person wrote on purpose), or, for a preview
+# (goodall.attribution.timeline_preview), where nothing has been copied,
+# Claude Code's own projects folder or Codex's own folder (CODEX_HOME, or
+# `~/.codex`), each read in place.
 IN_LOG_DIRECTORY = "log_directory"
 IN_RECORD_REPO = "record_repo"
 IN_CLAUDE_PROJECTS = "claude_projects"
-KEPT_IN = (IN_LOG_DIRECTORY, IN_RECORD_REPO, IN_CLAUDE_PROJECTS)
+IN_CODEX_HOME = "codex_home"
+KEPT_IN = (IN_LOG_DIRECTORY, IN_RECORD_REPO, IN_CLAUDE_PROJECTS, IN_CODEX_HOME)
 
 # Which kind of raw record an entry came from.
 SOURCE_CLAUDE = "claude"
