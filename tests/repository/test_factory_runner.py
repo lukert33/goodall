@@ -495,7 +495,9 @@ def test_a_session_that_does_not_answer_the_last_request_is_stopped(workspace: F
     assert workspace.issue("goodall-bbb")["status"] == "open"
     # The seat is freed, and its record says no note was left, so it is skipped until the owner looks.
     assert "held_session" not in workspace.metadata("goodall-seat-capture")
-    assert "[seat] no-handoff" in workspace.comment_texts("goodall-seat-capture")[-1]
+    comments = workspace.comment_texts("goodall-seat-capture")
+    assert "[seat] no-handoff" in comments[-2]
+    assert comments[-1].startswith("[seat] factory-note")
     assert session_in_flight(workspace, "capture") == ""
     assert "factory_last_handoff_asked_at" not in workspace.metadata("goodall-seat-capture")
 
@@ -1187,3 +1189,48 @@ def test_tick_says_when_a_calibration_is_due(workspace: FactoryWorkspace) -> Non
     result = workspace.factory("tick")
 
     assert "python3 tools/factory.py calibrate" in result.stdout
+
+
+def test_a_session_that_left_no_note_gets_one_written_for_it_from_what_git_and_beads_show(
+    workspace: FactoryWorkspace,
+) -> None:
+    add_queued_issue(workspace, "goodall-aaa", "capture")
+    start_and_take(workspace, "capture", "goodall-aaa")
+    worktree = worktree_of_issue(workspace, "goodall-aaa")
+    (worktree / "work.txt").write_text("committed, not pushed\n")
+    workspace.git("add", "work.txt", folder=worktree)
+    workspace.git("commit", "--no-verify", "-m", "Work that was never pushed", folder=worktree)
+    (worktree / "notes.txt").write_text("not committed\n")
+    dead_session = end_with_no_note(workspace, "capture")
+    output_file = factory_folder(workspace) / "sessions" / f"{dead_session}.output.jsonl"
+    output_file.write_text(
+        json.dumps({"type": "result", "result": "I ran out of turns before opening the pull request."}) + "\n"
+    )
+    head_before = workspace.git("rev-parse", "HEAD", folder=worktree)
+
+    workspace.factory("tick")
+
+    note = workspace.comment_texts("goodall-seat-capture")[-1]
+    first_line = note.splitlines()[0]
+    assert first_line.startswith("[seat] factory-note")
+    assert f"session={dead_session}" in first_line
+    assert "written by the factory" in note
+    assert str(worktree) in note
+    assert "factory/goodall-aaa" in note
+    assert "Work that was never pushed" in note
+    assert "notes.txt" in note
+    assert "goodall-aaa" in note
+    assert "I ran out of turns before opening the pull request." in note
+    assert workspace.git("rev-parse", "HEAD", folder=worktree) == head_before
+    assert "notes.txt" in workspace.git("status", "--porcelain", folder=worktree)
+
+
+def test_a_session_that_left_a_note_of_its_own_gets_no_factory_note(workspace: FactoryWorkspace) -> None:
+    add_queued_issue(workspace, "goodall-aaa", "capture")
+    start_and_take(workspace, "capture", "goodall-aaa")
+    finish_session(workspace, "capture", "goodall-aaa", with_pull_request=True)
+
+    workspace.factory("tick")
+
+    comments = workspace.comment_texts("goodall-seat-capture")
+    assert [comment for comment in comments if comment.startswith("[seat] factory-note")] == []
