@@ -333,8 +333,12 @@ _Avoid_: Release, dump, dataset
 These terms describe how goodall itself is built. None of them is part of an eval or of what goodall records: a record still identifies an agent by model and tool.
 
 **Seat**:
-A named, lasting role in building goodall, covering one area of it. Every agent session that works on goodall holds one seat, and a seat is held by one agent session at a time. The seat keeps its history when the model or tool behind it changes. A subagent holds no seat: it helps the agent that directs it, and its work counts as that seat's.
+A named, lasting role in building goodall, covering one area of it. Every agent session that works on goodall holds one seat, except a consulting session (which includes a session used only as an interface to `factory.py` or `seat.py`), and a seat is held by one agent session at a time. The seat keeps its history when the model or tool behind it changes. A subagent holds no seat: it helps the agent that directs it, and its work counts as that seat's.
 _Avoid_: Agent (when the lasting role is meant), persona, role agent, crew member
+
+**Consulting session**:
+An agent session that reads, reports, discusses and files issues with the owner, and holds no seat, makes no commits and writes no handoff note. What it files is labeled `seat:<key>` and `filed-by-consulting`. It never marks a seat held, so the factory can still start that seat.
+_Avoid_: Advisor session, read-only seat, guest seat
 
 **Charter**:
 What the owner has written about one seat: the area it covers, its standing duties, and what it leaves to others.
