@@ -8,6 +8,7 @@ files in a synthetic Claude config folder inside tmp_path. Every record is
 synthetic.
 """
 
+import gzip
 import io
 import json
 import os
@@ -18,10 +19,18 @@ import sys
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
-from goodall.capture import agent_session_copies, goodall_started_sessions, hook, records, work_block_deletion
+from goodall.capture import (
+    agent_session_copies,
+    codex_family,
+    goodall_started_sessions,
+    hook,
+    records,
+    work_block_deletion,
+)
 from goodall.command_line import cli
 from goodall.core import derived_folders
 from goodall.core.fake_runner import FakeRunner, PretendProgram
@@ -1399,6 +1408,42 @@ def test_a_compressed_copy_does_not_stop_either_of_two_work_blocks_from_being_de
     )
 
     assert delete_afternoon.exit_code == 0, delete_afternoon.everything_printed
+    assert files_under(eval_account.log_directory / "codex") == []
+
+
+def test_a_compressed_copy_with_a_record_inside_a_work_block_is_deleted_with_it_when_goodall_can_read_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The thread's morning file was compressed before the morning's copy
+    # was made, then copied whole with the afternoon's file. Read, the
+    # compressed copy shows the thread belongs to the morning too.
+    stand_in = SimpleNamespace(ZstdFile=lambda raw: gzip.GzipFile(fileobj=raw, mode="rb"), ZstdError=gzip.BadGzipFile)
+    monkeypatch.setattr(codex_family, "standard_library_zstd", lambda: stand_in)
+    eval_account = make_eval_account(tmp_path)
+    home_folder = tmp_path / "home"
+    monkeypatch.setenv("HOME", str(home_folder))
+    monkeypatch.delenv("CODEX_HOME", raising=False)
+    codex_home = home_folder / ".codex"
+    morning_work_block_id = record_a_morning_work_block(eval_account, monkeypatch)
+    run_goodall(eval_account, monkeypatch, ["start"], AFTERNOON_START)
+    write_codex_thread(codex_home, [AFTERNOON_START + timedelta(minutes=5)])
+    morning_record = json.dumps({"timestamp": "2026-11-16T09:40:00.000Z", "type": "event_msg", "payload": {}})
+    compressed = f"rollout-2026-11-16T09-35-00-{CODEX_THREAD}_019ae5b4-11b3-7f22-9d4e-7b8c9d0e1f2a.jsonl.zst"
+    write_session_file(
+        codex_home / "archived_sessions" / compressed, gzip.compress(morning_record.encode() + b"\n"), MORNING_END
+    )
+    stop = run_goodall(eval_account, monkeypatch, ["stop"], AFTERNOON_END)
+    assert stop.exit_code == 0, stop.everything_printed
+    assert len(files_under(eval_account.log_directory / "codex")) == 2
+
+    delete_morning = run_goodall(
+        eval_account,
+        monkeypatch,
+        ["delete", morning_work_block_id, "--delete-captured-data"],
+        AFTERNOON_END + timedelta(hours=1),
+    )
+
+    assert delete_morning.exit_code == 0, delete_morning.everything_printed
     assert files_under(eval_account.log_directory / "codex") == []
 
 
