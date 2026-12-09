@@ -19,6 +19,10 @@ and everything else an export goes through on its way to release.
 
 ## Standing duties
 
+- The words goodall's own commands print in the Terminal are this seat's
+  for the commands it owns, and follow `storytelling-context.md` in the
+  strategy briefs. When this seat changes a message it checks the words
+  against that brief and `GLOSSARY.md`.
 - Every rule carries a version, and its doc changes in the same edit as the
   rule.
 - Anything to raise in another open source project is the owner's to hear

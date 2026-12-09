@@ -18,6 +18,10 @@ receiver and its receipts; goodall's own records and the record repo.
 
 ## Standing duties
 
+- The words goodall's own commands print in the Terminal are this seat's
+  for the commands it owns, and follow `storytelling-context.md` in the
+  strategy briefs. When this seat changes a message it checks the words
+  against that brief and `GLOSSARY.md`.
 - When a source application's real behavior matters, test it by hand
   against the real application and save what held and what did not, dated,
   in Beads memory.
