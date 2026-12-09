@@ -675,9 +675,8 @@ def secret_in_text_failure(path: Path, text: str) -> Failure | None:
     line_number = 0
     for line in text.split("\n"):
         line_number += 1
-        for pattern in records.SECRET_PATTERNS:
-            if pattern.search(line):
-                return secret_in_file_failure(path, line_number)
+        if records.looks_like_a_secret(line):
+            return secret_in_file_failure(path, line_number)
     return None
 
 

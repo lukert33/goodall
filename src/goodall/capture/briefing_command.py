@@ -493,9 +493,8 @@ def secret_in_mistake_failure(mistake: records.Mistake) -> Failure | None:
     if mistake.postmortem_summary is not None:
         texts.append(mistake.postmortem_summary)
     for text in texts:
-        for pattern in records.SECRET_PATTERNS:
-            if pattern.search(text):
-                return mistake_holds_a_secret_failure(mistake.id)
+        if records.looks_like_a_secret(text):
+            return mistake_holds_a_secret_failure(mistake.id)
     return None
 
 
