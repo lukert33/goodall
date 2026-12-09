@@ -554,6 +554,12 @@ no new file in the record repo's `notes/` folder.
       **Ask sonnet for a summary**. `goodall settings` shows the same
       setting under **Model-written summaries**, where unticking it removes
       the line.
+- [ ] On the setup page (or `goodall settings`), under **Time limit for a
+      work block**, type `90`. After you finish, `~/.config/goodall/local-settings.toml`
+      should hold `work_block_time_limit_minutes = 90`; by hand, add that
+      line yourself. `0` turns the time limit off, and a box left empty
+      writes nothing (120 minutes in mixed account mode, off in dedicated).
+      Typing `10` or `two hours` should show a problem line under the box.
 - [ ] Inside a work block started from the menu, also try `goodall annotate`
       twice in Terminal: once about now, and once about a moment a few
       minutes earlier, with `--at`:
@@ -849,9 +855,13 @@ What changes in mixed account mode:
   (`account_mode`), and `goodall status` shows the mode.
 
 The menu bar icon and the notifications work as in an eval account. The
-automatic timeout is not built yet (goodall-fs9.30), so nothing tells you a
-work block has been left running until goodall closes it as idle; glance at
-the icon, or run `goodall status`, when unsure.
+time limit is on in this mode, at 120 minutes unless you set another
+(`work_block_time_limit_minutes` in local settings, or the setup page's
+"Time limit for a work block"; 0 turns it off). The warning before it, and
+the menu bar icon checking it every minute, are not built yet
+(goodall-fs9.30.1 and goodall-fs9.30.2), so goodall ends a work block at its
+deadline only when a goodall command next runs; glance at the icon, or run
+`goodall status`, when unsure.
 
 ## What goodall records today, and what it does not
 
