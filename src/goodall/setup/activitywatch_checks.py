@@ -365,8 +365,8 @@ def browser_watcher_found_failure(bucket_count: int) -> Failure:
         kind="activitywatch_browser_watcher_found",
         what_happened=what_happened,
         why=(
-            "ADR 0016 says the browser extension is not installed in an eval account: it always sends to "
-            "ActivityWatch's default port, so it cannot reach this account's copy and would send to any other "
+            "ADR 0016 says the browser extension is not installed in an eval account: as of version 0.6.0 it always "
+            "sends to ActivityWatch's default port, so it cannot reach this account's copy and would send to any other "
             "account's. The window watcher already records the page in front for the main browsers."
         ),
         what_to_do_next=(

@@ -1253,8 +1253,8 @@ def activitywatch_default_port_failure(answers_file: Path) -> Failure:
             "ActivityWatch's default port. Nothing was changed."
         ),
         why=(
-            "Ports are shared by every macOS user account on this Mac, and ActivityWatch silently joins any "
-            "ActivityWatch already answering on its port, so this account's record could mix with another's."
+            "Ports are shared by every macOS user account on this Mac, and ActivityWatch may join, without saying "
+            "so, an ActivityWatch already answering on its port, so this account's record could mix with another's."
         ),
         what_to_do_next=(
             "Choose another port nothing else on this Mac uses, such as port = 5610, or leave port out: goodall "
