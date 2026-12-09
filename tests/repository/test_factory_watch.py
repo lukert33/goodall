@@ -57,25 +57,28 @@ def queue_an_issue(workspace: FactoryWorkspace, issue_id: str, seat_key: str, **
     workspace.add_issue(issue_id, assignee=seat_key, labels=["ready-for-agent"], **fields)
 
 
+def row_of(screen: str, seat_key: str) -> str:
+    return next(line for line in screen.splitlines() if line.startswith(seat_key))
+
+
 def test_a_free_seat_with_an_empty_queue_is_said_to_be_idle(workspace: FactoryWorkspace) -> None:
     queue_an_issue(workspace, "goodall-aaa", "capture")
 
     screen = watch_once(workspace)
 
-    assert "analysis: idle" in screen
-    assert "capture: free" in screen
-    assert "idle" not in screen.split("capture:")[1].splitlines()[0]
+    assert "idle" in row_of(screen, "analysis")
+    assert "free" in row_of(screen, "capture")
+    assert "idle" not in row_of(screen, "capture")
 
 
-def test_a_queue_is_listed_by_id_and_title_in_the_order_the_runner_takes_them(workspace: FactoryWorkspace) -> None:
+def test_the_queue_length_is_a_column_and_the_counters_add_it_up(workspace: FactoryWorkspace) -> None:
     queue_an_issue(workspace, "goodall-aaa", "capture", title="Second to take", priority=2)
     queue_an_issue(workspace, "goodall-bbb", "capture", title="First to take", priority=1)
 
     screen = watch_once(workspace)
 
-    assert screen.index("goodall-bbb") < screen.index("goodall-aaa")
-    assert "goodall-bbb  First to take" in screen
-    assert "goodall-aaa  Second to take" in screen
+    assert row_of(screen, "capture").split()[2] == "2"
+    assert "2 queued" in screen
 
 
 def test_a_working_seat_shows_its_issue_how_long_and_which_attempt(workspace: FactoryWorkspace) -> None:
@@ -94,11 +97,9 @@ def test_a_working_seat_shows_its_issue_how_long_and_which_attempt(workspace: Fa
 
     screen = watch_once(workspace)
 
-    line = next(line for line in screen.splitlines() if line.strip().startswith("capture:"))
-    assert "working" in line
-    assert 'goodall-aaa ("Record the thing")' in line
-    assert "2 hours" in line
-    assert "attempt 1" in line
+    columns = row_of(screen, "capture").split()
+    assert columns[:5] == ["capture", "quiet", "goodall-aaa", "2h00m", "1"]  # no output in two hours
+    assert "1 working" in screen
 
 
 def test_a_seat_held_by_a_session_the_factory_did_not_start_says_so(workspace: FactoryWorkspace) -> None:
@@ -106,9 +107,10 @@ def test_a_seat_held_by_a_session_the_factory_did_not_start_says_so(workspace: F
 
     screen = watch_once(workspace)
 
-    line = next(line for line in screen.splitlines() if line.strip().startswith("analysis:"))
+    line = row_of(screen, "analysis")
     assert "held" in line
-    assert "not started by the factory" in line
+    assert "by the owner" in line
+    assert "1 held" in screen
 
 
 def test_ready_issues_not_yet_routed_are_counted(workspace: FactoryWorkspace) -> None:
@@ -117,7 +119,7 @@ def test_ready_issues_not_yet_routed_are_counted(workspace: FactoryWorkspace) ->
 
     screen = watch_once(workspace)
 
-    assert "Ready and not yet routed: 2" in screen
+    assert "2 unrouted" in screen
 
 
 def test_one_line_counts_the_ready_issues_those_in_a_queue_and_those_waiting_on_the_owner(
@@ -164,6 +166,8 @@ def test_a_session_running_close_to_the_limit_is_flagged(workspace: FactoryWorks
     screen = watch_once(workspace)
 
     assert "capture: running close to the limit" in screen
+    assert "limit" in row_of(screen, "capture")
+    assert screen.index("capture ") < screen.index("analysis ")
 
 
 def test_what_waits_on_the_owner_comes_with_the_command_to_type(workspace: FactoryWorkspace) -> None:
@@ -348,11 +352,11 @@ def test_the_first_frame_says_beads_is_being_read_and_the_screen_fills_in_after(
 
     screen = watch_once(workspace)
 
-    assert screen.index("Reading Beads") < screen.index("goodall-aaa  Record the thing")
+    assert screen.index("Reading Beads") < screen.index("capture ")
 
 
 def test_a_failed_read_keeps_the_last_good_screen_under_a_line_that_says_so(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(factory_watch, "draw", lambda view: f"Seats: {view['seats']}\n")
+    monkeypatch.setattr(factory_watch, "draw", lambda view, color=False: f"Seats: {view['seats']}\n")
     latest = factory_refresher.Latest[dict[str, object]](
         value={"seats": "as read before"}, read_at=100.0, failure="Beads could not answer.", failed_at=130.0
     )
@@ -366,7 +370,7 @@ def test_a_failed_read_keeps_the_last_good_screen_under_a_line_that_says_so(monk
 
 
 def test_the_screen_starts_with_when_it_was_read_and_how_long_ago(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(factory_watch, "draw", lambda view: "Seats: fine\n")
+    monkeypatch.setattr(factory_watch, "draw", lambda view, color=False: "Seats: fine\n")
     latest = factory_refresher.Latest[dict[str, object]](value={}, read_at=1000.0)
 
     screen = factory_watch.screen_for(latest, first_frame="the frame\n", seconds_between_redraws=5, now=1003.0)
@@ -377,7 +381,7 @@ def test_the_screen_starts_with_when_it_was_read_and_how_long_ago(monkeypatch: p
 
 
 def test_the_age_line_changes_look_once_the_data_is_older_than_the_threshold(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(factory_watch, "draw", lambda view: "Seats: last snapshot\n")
+    monkeypatch.setattr(factory_watch, "draw", lambda view, color=False: "Seats: last snapshot\n")
     latest = factory_refresher.Latest[dict[str, object]](value={}, read_at=1000.0)
 
     fresh = factory_watch.screen_for(latest, first_frame="f\n", seconds_between_redraws=5, now=1010.0)
@@ -409,3 +413,85 @@ def test_the_watch_shows_the_three_loudest_items_then_a_count_of_the_rest() -> N
         "Pull request open. Next: gh pr view 1",
         "+1 more: python3 tools/factory.py waiting",
     ]
+
+
+def a_view_with_seats(seats: list[dict[str, object]]) -> dict[str, object]:
+    return {
+        "status": {"running": True, "run_started_at": "2026-12-09T10:00:00Z", "seats": seats},
+        "unrouted": 3,
+        "parked": 1,
+        "ready": "5 ready issues: 2 in a queue, 1 waiting on you.",
+        "failures": [],
+        "waiting": factory_owner.WaitingList(items=[], warnings=[], github_was_read=True),
+        "calibration_due": False,
+    }
+
+
+def a_seat(key: str, state: str, queue_length: int = 0, **fields: object) -> dict[str, object]:
+    one_seat: dict[str, object] = {
+        "seat": key,
+        "state": state,
+        "queue_length": queue_length,
+        "queue": [],
+        "issues": [],
+        "started_at": "",
+        "attempts": 0,
+        "held_since": "",
+        "handoff_asked": False,
+    }
+    one_seat.update(fields)
+    return one_seat
+
+
+def test_the_seat_table_fits_80_columns_and_puts_problem_seats_first() -> None:
+    view = a_view_with_seats(
+        [
+            a_seat("analysis", "free"),
+            a_seat("attribution-and-export", "free", 2),
+            a_seat("capture", "held", held_since="2026-12-09T09:00:00Z"),
+            a_seat("foundations", "skipped", 1),
+            a_seat(
+                "setup-and-surfaces",
+                "working",
+                started_at=hours_ago(1),
+                attempts=2,
+                issues=[{"issue_id": "goodall-very-long-id.12.3", "issue_title": "x"}],
+            ),
+        ]
+    )
+
+    screen = factory_watch.draw(view)
+
+    for line in screen.splitlines():
+        assert len(line) <= 80, line
+    order = [line.split()[0] for line in screen.splitlines() if line.split() and line.split()[0] in SEAT_KEYS_SHOWN]
+    assert order[0] == "foundations"
+    assert order.index("setup-and-s\u2026") < order.index("capture") < order.index("attribution\u2026")
+    assert order[-1] == "analysis"
+    assert "1 working  1 idle  1 held  1 skipped" in screen
+    assert "3 queued  3 unrouted  1 parked" in screen
+
+
+SEAT_KEYS_SHOWN = {"analysis", "attribution\u2026", "capture", "foundations", "setup-and-s\u2026"}
+
+
+def test_a_state_word_is_colored_only_when_asked_and_the_word_stays_either_way() -> None:
+    view = a_view_with_seats([a_seat("foundations", "skipped")])
+
+    plain = factory_watch.draw(view)
+    colored = factory_watch.draw(view, color=True)
+
+    assert "\x1b[" not in plain
+    assert "\x1b[31mskipped" in colored
+    assert "skipped" in plain
+
+
+def test_color_is_off_when_not_a_terminal_and_when_no_color_is_set(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("NO_COLOR", raising=False)
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: True)
+    assert factory_watch.use_color() is True
+    monkeypatch.setenv("NO_COLOR", "1")
+    assert factory_watch.use_color() is False
+    monkeypatch.delenv("NO_COLOR")
+    monkeypatch.setattr(sys.stdout, "isatty", lambda: False)
+    assert factory_watch.use_color() is False

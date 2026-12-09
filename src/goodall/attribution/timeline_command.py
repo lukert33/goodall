@@ -397,7 +397,7 @@ def describe_what(entry: TimelineEntry) -> str:
     words = [entry.kind]
     if entry.kind in BOOKKEEPING_KINDS and entry.line_type is not None:
         words.append(entry.line_type)
-    for value in [entry.tool, entry.application, entry.outcome]:
+    for value in [entry.tool, entry.application, entry.outcome, entry.purpose]:
         if value is not None:
             words.append(value)
     if entry.memory_access is not None:
@@ -460,7 +460,13 @@ def entry_as_json(entry: TimelineEntry) -> dict[str, object]:
 
     `raw_record` and `kind` together are the entry's event address
     (ADR 0026), the one way to point at it that lasts from build to build.
+    `work_block_id` is the id of the work block a session goodall started
+    is about, the name of that work block's record, and None for every
+    other entry.
     """
+    about_work_block_id = None
+    if entry.work_block is not None:
+        about_work_block_id = entry.work_block.path.stem
     return {
         "started_at": timeline.format_time(entry.started_at),
         "duration_seconds": entry.duration_seconds,
@@ -476,6 +482,8 @@ def entry_as_json(entry: TimelineEntry) -> dict[str, object]:
         "outcome": entry.outcome,
         "memory_access": entry.memory_access,
         "in_subagent": entry.in_subagent,
+        "purpose": entry.purpose,
+        "work_block_id": about_work_block_id,
         "raw_record": {
             "kept_in": entry.raw_record.kept_in,
             "path": str(entry.raw_record.path),

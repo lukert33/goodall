@@ -415,7 +415,8 @@ def build_parser() -> argparse.ArgumentParser:
             "ended, and for the one you pick, in time order, what you asked, what your agents did, and the notes "
             "and mistakes you marked, with the words of each prompt and reply. The page holds private words, so "
             "goodall keeps it where only your macOS user account can read it, and prints none of them here. "
-            "From inside Claude Code it refuses. It is what the menu bar icon's Work blocks… runs "
+            "The command then waits, up to an hour, for the page's saved edits to your marked mistakes, and applies "
+            "each one. From inside Claude Code it refuses. It is what the menu bar icon's Work blocks… runs "
             "(docs/surfaces/work-block-page.md)."
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,

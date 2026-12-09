@@ -275,8 +275,9 @@ def test_a_refused_edit_says_why_in_a_notification_removes_the_file_and_goodall_
     assert exit_code == exit_codes.SUCCESS
     assert "secret" in session.standard_error.getvalue()
     assert FAKE_KEY not in session.standard_error.getvalue() + session.standard_output.getvalue()
-    [(title, _)] = session.notifications
-    assert title == "Mistake not saved"
+    [(title, body)] = session.notifications
+    assert title == "Edit not saved"
+    assert "Mark mistake or Save changes" in body
     assert session.final_document()["mistakes"][0]["impact"] == "quick_fix"
     assert FAKE_KEY not in mistake_files(account)[0].read_text()
     assert list(downloads_folder().iterdir()) == []

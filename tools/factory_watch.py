@@ -45,6 +45,7 @@ Design decisions a reader would otherwise have to reverse-engineer:
 from __future__ import annotations
 
 import calendar
+import os
 import sys
 import time
 from pathlib import Path
@@ -104,6 +105,7 @@ def gather() -> dict[str, object]:
         "sessions_folder": factory_runner.factory_folder() / "sessions",
         "status": current,
         "unrouted": len(factory_router.unassigned_ready_issues(snapshot.ready)),
+        "parked": count_parked(snapshot.ready),
         "ready": factory_backlog.one_line(snapshot.ready, factory_backlog.current_triage_labels()),
         "failures": failures_in_this_run(run_started_at, snapshot.log_entries),
         "waiting": factory_owner.list_shown_by_watch(snapshot),
@@ -111,30 +113,13 @@ def gather() -> dict[str, object]:
     }
 
 
-def seat_line(one_seat: dict[str, object]) -> str:
-    key = one_seat["seat"]
-    state = one_seat["state"]
-    if state == factory_runner.WORKING:
-        taken = factory_runner.issues_in_words(one_seat["issues"])  # type: ignore[arg-type]
-        elapsed = factory_runner.how_long_since(str(one_seat["started_at"]))
-        line = f"{key}: working on {taken} for {elapsed}, attempt {one_seat['attempts']}"
-        if one_seat["handoff_asked"]:
-            line += ", asked to hand off"
-        return line
-    if state == factory_runner.TO_SETTLE:
-        return f"{key}: its session has ended and the next pass will settle it"
-    if state == factory_runner.HELD:
-        line = f"{key}: held, not started by the factory"
-        if one_seat["held_since"]:
-            line += f", since {one_seat['held_since']}"
-        return line
-    if state == factory_runner.SKIPPED:
-        return f"{key}: skipped until you look"
-    if state == factory_runner.WAITING:
-        return f"{key}: waiting, its last session took nothing from the queue"
-    if one_seat["queue_length"] == 0:
-        return f"{key}: idle, free with an empty queue"
-    return f"{key}: free"
+def count_parked(ready_issues: list[dict[str, object]]) -> int:
+    """How many ready issues carry the `parked` label, which the factory leaves for the owner."""
+    parked = 0
+    for issue in ready_issues:
+        if factory_runner.PARKED in factory_runner.labels_of(issue):
+            parked += 1
+    return parked
 
 
 def working_sessions(view: dict[str, object]) -> dict[str, str]:
@@ -204,8 +189,183 @@ def waits_on_the_owner(view: dict[str, object]) -> list[str]:
     return lines
 
 
-def draw(view: dict[str, object]) -> str:
-    """The screen for what `gather` returned. Pure, so a test can check it."""
+# The seat table's columns, in characters. Two spaces between columns; the last step takes what is left of 80.
+SEAT_WIDTH = 12
+STATE_WIDTH = 9
+ISSUE_WIDTH = 15
+ELAPSED_WIDTH = 6
+ATTEMPT_WIDTH = 3
+QUEUE_WIDTH = 5
+SCREEN_WIDTH = 80
+
+# What a problem state is called in the state column, where the seat's own state would hide it.
+QUIET = "quiet"
+LIMIT = "limit"
+RED = "31"
+GREEN = "32"
+YELLOW = "33"
+DIM = "2"
+
+
+def use_color() -> bool:
+    """Color only on a terminal, and never when NO_COLOR is set to anything (https://no-color.org)."""
+    return sys.stdout.isatty() and not os.environ.get("NO_COLOR")
+
+
+def colored(text: str, code: str, color: bool) -> str:
+    return f"\x1b[{code}m{text}\x1b[0m" if color else text
+
+
+def fit(text: str, width: int) -> str:
+    """The text cut to `width` characters, with an ellipsis where it was cut."""
+    if len(text) <= width:
+        return text
+    return text[: max(0, width - 1)] + "\u2026"
+
+
+def compact_elapsed(started_at: str) -> str:
+    """ "2h05m" or "45m" since a time in the seat command's format, or "" when it cannot be read."""
+    if not started_at or factory_runner.how_long_since(started_at) == "":
+        return ""
+    minutes = int(factory_runner.seconds_since(started_at) // 60)
+    hours, minutes = divmod(minutes, 60)
+    if hours == 0:
+        return f"{minutes}m"
+    return f"{hours}h{minutes:02d}m"
+
+
+def state_word(one_seat: dict[str, object], problem_seats: dict[str, str]) -> str:
+    """What the state column says: a problem's name when the seat has one, else the seat's own state."""
+    key = str(one_seat["seat"])
+    if key in problem_seats:
+        return problem_seats[key]
+    state = str(one_seat["state"])
+    if state == factory_runner.FREE and one_seat["queue_length"] == 0:
+        return "idle"
+    return state
+
+
+# Lower sorts first, so the seats that need a look are at the top.
+SORT_ORDER = ["skipped", "to settle", QUIET, LIMIT, "working", "held", "waiting", "free", "idle"]
+
+
+def sort_key(word: str) -> int:
+    return SORT_ORDER.index(word) if word in SORT_ORDER else len(SORT_ORDER)
+
+
+def problem_seats_in(view: dict[str, object]) -> dict[str, str]:
+    """The working seats that are quiet or close to the limit, by seat key, with the word for the column."""
+    current = view["status"]
+    assert isinstance(current, dict)
+    problems: dict[str, str] = {}
+    for one_seat in current["seats"]:
+        key = str(one_seat["seat"])
+        if lines_for_the_limit([one_seat]):
+            problems[key] = LIMIT
+    for sentence in quiet_lines(view):
+        key = sentence.split(":")[0]
+        problems.setdefault(key, QUIET)
+    return problems
+
+
+def word_color(word: str) -> str:
+    if word in ("skipped", "to settle", QUIET, LIMIT):
+        return RED
+    if word == "working":
+        return GREEN
+    if word in ("held", "waiting"):
+        return YELLOW
+    return DIM
+
+
+def counter_lines(view: dict[str, object], failure_count: int) -> list[str]:
+    """Counters across the top: seats by state, then the issues, then this run's failures."""
+    current = view["status"]
+    assert isinstance(current, dict)
+    seats = current["seats"]
+    assert isinstance(seats, list)
+    tally = {"working": 0, "idle": 0, "held": 0, "skipped": 0}
+    queued = 0
+    for one_seat in seats:
+        queued += int(one_seat["queue_length"])
+        word = state_word(one_seat, {})
+        if word in tally:
+            tally[word] += 1
+        elif word == "to settle":
+            tally["working"] += 1
+    return [
+        f"Seats    {tally['working']} working  {tally['idle']} idle  {tally['held']} held  {tally['skipped']} skipped",
+        f"Issues   {queued} queued  {view['unrouted']} unrouted  {view.get('parked', 0)} parked",
+        f"Failures {failure_count} in this run",
+    ]
+
+
+def seat_table(view: dict[str, object], color: bool) -> list[str]:
+    """A header and one row per seat: state, issue, elapsed, attempt, queue length, last step. Problems first."""
+    current = view["status"]
+    assert isinstance(current, dict)
+    problem_seats = problem_seats_in(view)
+    rows: list[tuple[int, str, dict[str, object], str]] = []
+    for one_seat in current["seats"]:
+        word = state_word(one_seat, problem_seats)
+        rows.append((sort_key(word), str(one_seat["seat"]), one_seat, word))
+    rows.sort(key=lambda row: (row[0], row[1]))
+
+    gap = "  "
+    fixed = SEAT_WIDTH + STATE_WIDTH + ISSUE_WIDTH + ELAPSED_WIDTH + ATTEMPT_WIDTH + QUEUE_WIDTH + 6 * len(gap)
+    step_width = SCREEN_WIDTH - fixed
+    header = gap.join(
+        [
+            "SEAT".ljust(SEAT_WIDTH),
+            "STATE".ljust(STATE_WIDTH),
+            "ISSUE".ljust(ISSUE_WIDTH),
+            "TIME".rjust(ELAPSED_WIDTH),
+            "TRY".rjust(ATTEMPT_WIDTH),
+            "QUEUE".rjust(QUEUE_WIDTH),
+            "LAST STEP",
+        ]
+    )
+    lines = [header]
+    activities = view.get("activity") or {}
+    assert isinstance(activities, dict)
+    now = float(view.get("now") or time.time())  # type: ignore[arg-type]
+    for _, key, one_seat, word in rows:
+        issue = ""
+        elapsed = ""
+        attempt = ""
+        last_step = ""
+        if one_seat["state"] in (factory_runner.WORKING, factory_runner.TO_SETTLE):
+            issues = one_seat["issues"]
+            issue = str(issues[0]["issue_id"]) if issues else "none yet"  # type: ignore[index]
+            elapsed = compact_elapsed(str(one_seat["started_at"]))
+            attempt = str(one_seat["attempts"])
+        activity = activities.get(key)
+        if one_seat["state"] == factory_runner.WORKING and activity is not None:
+            last_step = factory_activity.last_step_in_words(activity, now).removeprefix("last: ")
+        if one_seat["state"] == factory_runner.HELD and one_seat["held_since"]:
+            last_step = "by the owner"
+        padded_word = word.ljust(STATE_WIDTH)
+        row = gap.join(
+            [
+                fit(key, SEAT_WIDTH).ljust(SEAT_WIDTH),
+                colored(padded_word, word_color(word), color),
+                fit(issue, ISSUE_WIDTH).ljust(ISSUE_WIDTH),
+                elapsed.rjust(ELAPSED_WIDTH),
+                attempt.rjust(ATTEMPT_WIDTH),
+                str(one_seat["queue_length"]).rjust(QUEUE_WIDTH),
+                fit(last_step, step_width),
+            ]
+        )
+        lines.append(row.rstrip())
+    return lines
+
+
+def draw(view: dict[str, object], color: bool = False) -> str:
+    """The screen for what `gather` returned. Pure, so a test can check it.
+
+    `color` is decided by the caller (`use_color`): a state word is colored only when it is true. The
+    word is always there, so a screen without color loses nothing (goodall-g6t.6.2).
+    """
     current = view["status"]
     assert isinstance(current, dict)
     seats = current["seats"]
@@ -213,21 +373,13 @@ def draw(view: dict[str, object]) -> str:
 
     lines = [running_line(bool(current["running"]), str(current["run_started_at"]))]
     lines.append("")
-    lines.append("Seats")
-    for one_seat in seats:
-        lines.append("  " + seat_line(one_seat))
-        activity = (view.get("activity") or {}).get(one_seat["seat"])  # type: ignore[attr-defined]
-        if one_seat["state"] == factory_runner.WORKING and activity is not None:
-            now = float(view.get("now") or time.time())  # type: ignore[arg-type]
-            lines.append("      " + factory_activity.last_step_in_words(activity, now))
-        for queued_issue in one_seat["queue"]:
-            lines.append(f"      {queued_issue['issue_id']}  {queued_issue['issue_title']}")
+    problems = list(view["failures"]) + quiet_lines(view) + lines_for_the_limit(seats)  # type: ignore[call-overload]
+    lines += counter_lines(view, len(problems))
+    lines.append("")
+    lines += seat_table(view, color)
     lines.append("")
     lines.append(str(view["ready"]))
-    lines.append(f"Ready and not yet routed: {view['unrouted']}")
-
     lines.append("")
-    problems = list(view["failures"]) + quiet_lines(view) + lines_for_the_limit(seats)  # type: ignore[call-overload]
     if problems:
         lines.append("Failures in this run")
         for problem in problems:
@@ -299,6 +451,7 @@ def screen_for(
     first_frame: str,
     seconds_between_redraws: int,
     now: float | None = None,
+    color: bool = False,
 ) -> str:
     """The screen after a read ends: what it read, or the last good screen under a line saying it failed.
 
@@ -307,7 +460,7 @@ def screen_for(
     """
     now = time.time() if now is None else now
     if not latest.failure and latest.value is not None and latest.read_at is not None:
-        return age_line(latest.read_at, now) + "\n" + draw(with_activity(latest.value, now))
+        return age_line(latest.read_at, now) + "\n" + draw(with_activity(latest.value, now), color)
     failed_at = clock(latest.failed_at or time.time())
     lines = [
         f"The last read failed at {failed_at}: {latest.failure}",
@@ -316,7 +469,9 @@ def screen_for(
     if latest.value is None or latest.read_at is None:
         return "\n".join(lines) + "\n\n" + first_frame
     lines.append(f"What follows was read at {clock(latest.read_at)}.")
-    return age_line(latest.read_at, now) + "\n" + "\n".join(lines) + "\n\n" + draw(with_activity(latest.value, now))
+    return (
+        age_line(latest.read_at, now) + "\n" + "\n".join(lines) + "\n\n" + draw(with_activity(latest.value, now), color)
+    )
 
 
 def show(screen: str, interactive: bool) -> None:
@@ -358,7 +513,7 @@ def watch(redraws: int, seconds_between_redraws: int) -> int:
                 continue
             reads_seen = latest.reads_finished
             last_made = time.monotonic()
-            screen = screen_for(latest, first_frame, seconds_between_redraws)
+            screen = screen_for(latest, first_frame, seconds_between_redraws, color=use_color())
             if screen != shown:
                 show(screen, interactive)
                 shown = screen
