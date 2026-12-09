@@ -18,6 +18,10 @@ contributor.
   before changing it. Record a new one, as a short paragraph, only when the
   decision is hard to reverse, surprising without context, and the result of
   a real trade-off.
+  Take the next number only after checking the `docs/adr/` additions of open
+  pull requests (`gh pr list --json number,files`): two pull requests that
+  take one number each pass alone. `factory.py status` names such a pair, and
+  `tests/repository/test_adr_numbers.py` fails the second merge.
 - **Vocabulary**: `GLOSSARY.md`. Use its terms in code, tests, issues and
   prose.
 - **Working notes and spike findings**: Beads memory (`bd memories <keyword>`,

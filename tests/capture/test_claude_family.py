@@ -571,6 +571,15 @@ def test_lines_that_are_not_json_objects_are_passed_over(folders: Folders) -> No
     assert claude_family.opens_as_goodall_run(folders.agent_session)
 
 
+def test_a_line_nested_too_deep_to_parse_makes_the_session_not_open_as_goodalls_run(folders: Folders) -> None:
+    # Python's json raises RecursionError, not ValueError, on such a line.
+    # It could hide a tool use, so the session is taken for the person's.
+    nested_too_deep = b"[" * 200_000 + b"]" * 200_000 + b"\n"
+    folders.transcript.write_bytes(prompt("sdk-cli") + nested_too_deep + reply(TEXT_BLOCK))
+
+    assert not claude_family.opens_as_goodall_run(folders.agent_session)
+
+
 def test_a_session_with_no_transcript_or_an_empty_one_does_not_open_as_goodalls_run(folders: Folders) -> None:
     assert not claude_family.opens_as_goodall_run(folders.agent_session)
 
