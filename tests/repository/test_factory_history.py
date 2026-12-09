@@ -432,3 +432,31 @@ def test_times_are_shown_in_local_time_with_the_date_only_when_it_is_not_today()
     assert factory_history.local_time_of(today) == time.strftime("%H:%M:%S", time.localtime())
     assert factory_history.local_time_of("2020-01-02T03:04:05Z").startswith("2020-01-0")
     assert factory_history.local_time_of("not a time") == "not a time"
+
+
+def four_waiting_items() -> list[factory_owner.WaitingItem]:
+    return [
+        factory_owner.WaitingItem("c", "cited_draft", "Draft cited.", "bd show c"),
+        factory_owner.WaitingItem("p", "pull_request", "Pull request open.", "gh pr view 1"),
+        factory_owner.WaitingItem("k", "parked", "Issue parked.", "bd show k"),
+        factory_owner.WaitingItem("a", "asks", "Issue asks.", "bd show a"),
+    ]
+
+
+def test_the_page_shows_the_three_loudest_waiting_items_and_folds_the_rest() -> None:
+    page = factory_history.waiting_in_html(four_waiting_items())
+
+    assert page.index("Issue asks.") < page.index("Issue parked.") < page.index("Pull request open.")
+    assert page.index("<details><summary>1 more waiting on you</summary>") < page.index("Draft cited.")
+    assert page.index("Pull request open.") < page.index("<details>")
+    assert "bd show c" in page
+
+
+def test_the_page_has_no_fold_when_three_or_fewer_items_wait() -> None:
+    page = factory_history.waiting_in_html(four_waiting_items()[:3])
+
+    assert "<details>" not in page
+
+
+def test_the_page_says_nothing_waits_on_the_owner_when_nothing_does() -> None:
+    assert "Nothing waits on you" in factory_history.waiting_in_html([])

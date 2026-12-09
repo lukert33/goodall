@@ -261,3 +261,29 @@ def test_every_banner_fits_without_being_expanded_and_asks_for_no_command(kind: 
             assert len(text) <= factory_owner.BANNER_MOST_CHARACTERS, text
             assert "`" not in text
             assert "python3" not in text
+
+
+def test_loudest_puts_items_given_out_of_order_in_the_pinned_order() -> None:
+    kinds = ["owner_comment", "cited_draft", "stacked_on", "pull_request", "skipped", "parked", "asks"]
+    items = [item_of_kind(kind, number) for number, kind in enumerate(kinds)]
+
+    shown, rest = factory_owner.loudest(items)
+
+    assert [item.kind for item in shown] == ["asks", "parked", "skipped"]
+    assert [item.kind for item in rest] == ["pull_request", "stacked_on", "cited_draft", "owner_comment"]
+
+
+def test_loudest_keeps_the_given_order_within_one_kind() -> None:
+    items = [item_of_kind("parked", 1), item_of_kind("asks", 2), item_of_kind("parked", 3)]
+
+    shown, rest = factory_owner.loudest(items)
+
+    assert [item.key for item in shown] == ["asks 2", "parked 1", "parked 3"]
+    assert rest == []
+
+
+def test_loudest_shows_everything_when_there_are_fewer_than_the_count() -> None:
+    shown, rest = factory_owner.loudest([item_of_kind("parked", 1)], count=3)
+
+    assert len(shown) == 1
+    assert rest == []

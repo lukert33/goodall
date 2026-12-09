@@ -193,8 +193,11 @@ def waits_on_the_owner(view: dict[str, object]) -> list[str]:
     waiting = view["waiting"]
     assert isinstance(waiting, factory_owner.WaitingList)
     lines: list[str] = []
-    for item in factory_owner.owner_items(waiting):
+    shown, rest = factory_owner.loudest(factory_owner.owner_items(waiting))
+    for item in shown:
         lines.append(f"{item.what} Next: {item.next_step}")
+    if rest:
+        lines.append(f"+{len(rest)} more: {factory_runner.COMMAND} waiting")
     if view["calibration_due"]:
         lines.append(f"A calibration is due: {factory_runner.COMMAND} calibrate")
     lines += waiting.warnings
