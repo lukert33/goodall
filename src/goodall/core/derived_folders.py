@@ -17,6 +17,10 @@ TIMELINE_FOLDER_NAME = "timeline"
 # whose presence says goodall made the folder (so it is never one of a
 # person's own).
 DEFAULT_EXPORT_FOLDER = Path("exports") / "scout"
+
+# The redacted Scout export's default folder (`goodall export scout
+# --redact`), beside the unredacted one and never the same folder.
+DEFAULT_REDACTED_EXPORT_FOLDER = Path("exports") / "scout-redacted"
 EXPORT_MARKER_FILE_NAME = "goodall-export.json"
 
 # Where every analysis layer's output is, inside the log directory: one

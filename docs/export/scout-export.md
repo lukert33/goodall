@@ -23,19 +23,61 @@ and when.
 Version 3 exports notes (ADR 0029) in place of journal entries and
 interventions, which are read as notes, and drops the intervention metadata.
 
+`goodall export scout --redact` builds a second, redacted database, described
+under "The redacted database" below. It does not change the mapping, so the
+export's version stays 4; the redaction rules have a version of their own.
+
 It needs the optional `scout` extra (inspect-ai and inspect-scout, see
 DEPENDENCIES.md). Without it the command says how to install it, and nothing
 else in goodall is affected.
 
 ## Where it goes
 
-`<log directory>/exports/scout` unless `--output` names another folder.
+`<log directory>/exports/scout` unless `--output` names another folder; with
+`--redact`, `<log directory>/exports/scout-redacted`.
 goodall replaces only a folder holding its own `goodall-export.json`. Inside
 the log directory it writes only in `exports/`: every other folder there
 (`transcripts/`, `claude-config/`, `codex/`, `activitywatch/` and the rest)
 holds records, and the log directory itself is refused too. Open it with
 `scout view -T <folder>`, or from Python with
 `inspect_scout.transcripts_from("<folder>")`.
+
+The folder's `goodall-export.json` says what built it: the command, the
+moment, `rules_versions`, the Inspect packages' versions, and
+`redaction_policy_version`, which is `null` for an unredacted database.
+
+## The redacted database
+
+`goodall export scout --redact` builds the same database and replaces text
+that matches redaction policy version 0 with placeholders such as
+`[EMAIL_1]`, before anything is written. The rules, the person's term list
+and the measured recall are in `redaction-rules.md`.
+
+Version 0 matches patterns only. It misses names of people, companies and
+projects that are not in the person's term list, and anything private that
+only context reveals; it can miss a secret written in a shape it has no
+pattern for. A redacted database is to be read before it is shared, like an
+unredacted one.
+
+- It is a separate folder. `--redact` builds only the redacted database,
+  and reads the raw records and the record repo without changing them or
+  the unredacted database.
+- An export without `--redact` refuses to replace a redacted database, so a
+  folder that held placeholders never comes to hold full text because the
+  option was left off.
+- Every transcript's metadata holds `goodall_redaction_policy_version`
+  (`"0"`), beside the three rules versions, and `goodall-export.json` holds
+  the same value.
+- A note's prose is still left out (ADR 0031).
+- Transcript ids, event ids, timestamps and goodall's metadata are kept, so
+  the events are the same ones, in the same order, as in the unredacted
+  database. Scout's importer gives its own events new ids on every import,
+  so those differ between any two exports.
+- The fixed words of Inspect's format, such as a message's role and an
+  event's kind, are kept even when a term occurs inside them, so the
+  redacted transcripts are ones Scout can read (`redaction-rules.md`).
+- The command prints the number of replacements each rule made, and
+  `--json` holds them under `redaction` (`null` when not redacting).
 
 ## What is in it
 
@@ -123,6 +165,7 @@ filter them with `like`, for example
 | `goodall_started_at`, `goodall_ended_at`, `goodall_end_state`, `goodall_claude_session_ids` | work blocks | From the work block record |
 | `goodall_notes` | `goodall` transcripts | How many notes the transcript holds |
 | `goodall_actor_label_rules_version`, `goodall_human_action_rules_version`, `goodall_export_rules_version` | all | The rules that made the values |
+| `goodall_redaction_policy_version` | all, in a redacted database only | The redaction policy applied (`"0"`); the key is absent from an unredacted database |
 
 ## Not exported yet
 
