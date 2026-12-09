@@ -416,12 +416,12 @@ def build_parser() -> argparse.ArgumentParser:
 
     report = commands.add_parser(
         "report",
-        help="Show a preview report of the Claude Code history on this Mac, read in place, copying nothing.",
+        help="Show a preview report of the Claude Code and Codex history on this Mac, read in place, copying nothing.",
         description=(
-            "Show a preview report of the Claude Code history on this Mac: coverage, sessions and days by "
-            "repository, the person's actions by kind, and oversight moments with the file and line of each. "
-            "It reads Claude Code's own folders without changing them, copies no transcript, shows no prompt "
-            "or reply, and needs no eval (docs/analysis/preview-report.md)."
+            "Show a preview report of the Claude Code and Codex history on this Mac: coverage, sessions, threads "
+            "and days by repository, the person's actions by kind, and oversight moments with the file and line "
+            "of each. It reads Claude Code's and Codex's own folders without changing them, copies no transcript, "
+            "shows no prompt or reply, and needs no eval (docs/analysis/preview-report.md)."
         ),
     )
     add_history_selection_arguments(report)
