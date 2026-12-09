@@ -1005,3 +1005,45 @@ def test_export_text_names_the_layers_carried_and_the_ones_left_out(pretend_eval
     assert "document_fidelity" in run.standard_output
     assert "prompt_judgments" in run.standard_output
     assert "judgmental" in run.standard_output
+
+
+@needs_scout
+def test_no_part_of_an_agent_briefing_record_reaches_the_scout_export(pretend_eval: PretendEval) -> None:
+    # ADR 0039 keeps a marked mistake's prose out of every export until
+    # redaction admits it, and a briefing quotes it word for word; its
+    # written_to is a full local path, which may hold the account's name.
+    written_at = moment(10, 10)
+    briefing_id = records.make_record_id(written_at, "ada-lovelace")
+    mistake_id = "20261116T094000Z-ada-lovelace-2d3e4f5a"
+    version = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+    briefing = records.build_agent_briefing(
+        briefing_id,
+        "ada-lovelace",
+        written_at,
+        "/Users/synthetic-account-name/Documents/agent-briefing.md",
+        [pretend_eval.research_block],
+        [records.QuotedMistake(mistake_id, version)],
+        "# SYNTHETIC-BRIEFING\n\nSYNTHETIC-MISTAKE-PROSE ada.synthetic@example.org deleted the wrong folder.\n",
+    )
+    write_record(pretend_eval.record_repo, briefing)
+
+    run = run_goodall(["export", "scout"])
+
+    assert run.exit_code == exit_codes.SUCCESS, run.standard_error
+    everything = run.standard_output + run.standard_error
+    for transcript in read_transcripts(pretend_eval.default_database).values():
+        everything += transcript.model_dump_json()
+    for written in pretend_eval.default_database.rglob("*"):
+        if written.is_file():
+            everything += written.read_bytes().decode("utf-8", errors="replace")
+    for private_value in [
+        "SYNTHETIC-BRIEFING",
+        "SYNTHETIC-MISTAKE-PROSE",
+        "ada.synthetic@example.org",
+        "synthetic-account-name",
+        "agent-briefing.md",
+        briefing_id,
+        mistake_id,
+        version,
+    ]:
+        assert private_value not in everything
