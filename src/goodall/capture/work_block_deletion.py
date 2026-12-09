@@ -113,7 +113,7 @@ from goodall.capture.claude_family import APP_FAMILY as CLAUDE_APP_FAMILY
 from goodall.capture.claude_family import earlier_shared_copies
 from goodall.capture.record_repo import RecordWriteOutcome, replace_with_deleted_work_block
 from goodall.capture.source_applications import AgentSession, AppFamily
-from goodall.capture.verbatim_copies import describe_error, held_lock
+from goodall.capture.verbatim_copies import LinkedFolder, describe_error, held_lock, linked_folder_above
 from goodall.core.derived_folders import (
     ANALYSES_FOLDER_NAME,
     DEFAULT_EXPORT_FOLDER,
@@ -337,8 +337,36 @@ def plan_deletion(record_repo: Path, log_directory: Path, work_block: WorkBlockT
     if plan.fix_files:
         plan.kinds.append(KindToDelete(WORK_BLOCK_FIXES, plan.fix_files, len(plan.fix_files)))
 
+    plan.problems.extend(linked_folder_problems(plan, log_directory))
     plan.left_in_place.extend(what_is_left_in_place(plan, record_repo, log_directory))
     return plan
+
+
+def linked_folder_problems(plan: DeletionPlan, log_directory: Path) -> list[str]:
+    """A problem for each folder in the log directory that is a symbolic link where deleting would look or go.
+
+    Deleting through a link would remove files wherever it leads, so the
+    whole deletion stops instead (goodall.capture.verbatim_copies.LinkedFolder).
+    An app family's copies folder is checked even when nothing below it is
+    to be deleted, because its copies are never listed through a link: the
+    agent sessions there would be left behind without a word. Each link is
+    named once, however many places lie below it.
+    """
+    linked_folders: list[Path] = []
+    for app_family in agent_session_copies.APP_FAMILIES:
+        for copies_folder_name in app_family.copies_folder_names:
+            copies_folder = log_directory / copies_folder_name
+            if copies_folder.is_symlink():
+                linked_folders.append(copies_folder)
+    for kind in plan.kinds:
+        for place in kind.places:
+            linked_folder = linked_folder_above(log_directory, place)
+            if linked_folder is not None and linked_folder not in linked_folders:
+                linked_folders.append(linked_folder)
+    problems = []
+    for linked_folder in linked_folders:
+        problems.append(f"{describe_error(LinkedFolder(linked_folder))}.")
+    return problems
 
 
 def plan_agent_sessions(plan: DeletionPlan, record_repo: Path, log_directory: Path, now: datetime) -> None:

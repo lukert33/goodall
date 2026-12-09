@@ -48,6 +48,16 @@ One more label belongs to the factory (ADR 0035) and no skill uses it:
 parked issue also carries `needs-human-input` and has lost `ready-for-agent`,
 and a comment on it says why. The owner removes `parked` after looking.
 
+A fourth label, `on-hold`, puts a pull request on hold (goodall-mew). The
+owner or a seat sets it with `python3 tools/factory.py hold <issue id>` and
+lifts it with `unhold`; the router never applies it. It goes on the issue
+linked to the pull request, or on any open issue that mentions the pull
+request's address. While it is there the factory does not send the pull
+request back for the owner's comments, does not ask for reviews of it, and
+leaves it out of `waiting` and `watch`. Nothing is marked seen, so lifting
+the hold sends back what came meanwhile. A seat that is sent back for a note
+like "do not ask me to review this until I say so" sets the hold itself.
+
 A third kind of label queues work for a seat: `seat:<key>`, for example
 `seat:foundations`. The owner sets it, or a seat filing work for another seat.
 It is separate from the triage labels above and from the assignee:

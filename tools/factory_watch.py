@@ -34,6 +34,9 @@ Design decisions a reader would otherwise have to reverse-engineer:
   factory saved in the last minute and gathers it only when that is older
   (`factory_owner.list_shown_by_watch`). A due calibration is added after
   it, as the next thing the owner has to do.
+- What each working session did last is read from the end of its output file at every redraw, not at
+  every read of Beads (`factory_activity`, goodall-g6t.5), so a step shows within a second and costs
+  no `bd` call. A session with no output for ten minutes is listed among the failures as quiet.
 - A session "close to the limit" is one past five hours: the factory asks
   for a handoff at three hours and again at six, and stops the session half
   an hour after that.
@@ -41,9 +44,12 @@ Design decisions a reader would otherwise have to reverse-engineer:
 
 from __future__ import annotations
 
+import calendar
 import sys
 import time
+from pathlib import Path
 
+import factory_activity
 import factory_backlog
 import factory_calibration
 import factory_changes
@@ -57,6 +63,8 @@ import seat
 SECONDS_BETWEEN_REDRAWS = 5
 # How often the screen is made again from the last read, so a clock on it (how long a session has run) moves.
 SECONDS_BETWEEN_CLOCK_REDRAWS = 1.0
+# Data older than this is marked stale on the screen (goodall-g6t.4).
+STALE_AFTER_SECONDS = 15
 CLOSE_TO_THE_LIMIT_SECONDS = 5 * 60 * 60
 CLEAR_THE_SCREEN = "\x1b[H\x1b[2J"
 # How often the wait for a read wakes, so the wait never holds up Ctrl-C.
@@ -93,6 +101,7 @@ def gather() -> dict[str, object]:
     current = factory_runner.status(snapshot)
     run_started_at = factory_runner.run_started_at()
     return {
+        "sessions_folder": factory_runner.factory_folder() / "sessions",
         "status": current,
         "unrouted": len(factory_router.unassigned_ready_issues(snapshot.ready)),
         "ready": factory_backlog.one_line(snapshot.ready, factory_backlog.current_triage_labels()),
@@ -126,6 +135,43 @@ def seat_line(one_seat: dict[str, object]) -> str:
     if one_seat["queue_length"] == 0:
         return f"{key}: idle, free with an empty queue"
     return f"{key}: free"
+
+
+def working_sessions(view: dict[str, object]) -> dict[str, str]:
+    """The session each working seat runs, by seat key."""
+    current = view["status"]
+    assert isinstance(current, dict)
+    sessions: dict[str, str] = {}
+    for one_seat in current["seats"]:
+        if one_seat["state"] == factory_runner.WORKING:
+            sessions[str(one_seat["seat"])] = str(one_seat.get("session") or "")
+    return sessions
+
+
+def started_at_epoch(one_seat: dict[str, object]) -> float | None:
+    """When a seat's session started, in seconds since the epoch, or None when it cannot be read."""
+    try:
+        return float(calendar.timegm(time.strptime(str(one_seat["started_at"]), "%Y-%m-%dT%H:%M:%SZ")))
+    except ValueError:
+        return None
+
+
+def quiet_lines(view: dict[str, object]) -> list[str]:
+    """One sentence for each working session that has written nothing for `QUIET_AFTER_SECONDS`."""
+    activities = view.get("activity") or {}
+    assert isinstance(activities, dict)
+    now = float(view.get("now") or time.time())  # type: ignore[arg-type]
+    current = view["status"]
+    assert isinstance(current, dict)
+    lines: list[str] = []
+    for one_seat in current["seats"]:
+        activity = activities.get(one_seat["seat"])
+        if one_seat["state"] != factory_runner.WORKING or activity is None:
+            continue
+        sentence = factory_activity.quiet_in_words(str(one_seat["seat"]), activity, started_at_epoch(one_seat), now)
+        if sentence:
+            lines.append(sentence)
+    return lines
 
 
 def lines_for_the_limit(seats: list[dict[str, object]]) -> list[str]:
@@ -167,6 +213,10 @@ def draw(view: dict[str, object]) -> str:
     lines.append("Seats")
     for one_seat in seats:
         lines.append("  " + seat_line(one_seat))
+        activity = (view.get("activity") or {}).get(one_seat["seat"])  # type: ignore[attr-defined]
+        if one_seat["state"] == factory_runner.WORKING and activity is not None:
+            now = float(view.get("now") or time.time())  # type: ignore[arg-type]
+            lines.append("      " + factory_activity.last_step_in_words(activity, now))
         for queued_issue in one_seat["queue"]:
             lines.append(f"      {queued_issue['issue_id']}  {queued_issue['issue_title']}")
     lines.append("")
@@ -174,7 +224,7 @@ def draw(view: dict[str, object]) -> str:
     lines.append(f"Ready and not yet routed: {view['unrouted']}")
 
     lines.append("")
-    problems = list(view["failures"]) + lines_for_the_limit(seats)  # type: ignore[call-overload]
+    problems = list(view["failures"]) + quiet_lines(view) + lines_for_the_limit(seats)  # type: ignore[call-overload]
     if problems:
         lines.append("Failures in this run")
         for problem in problems:
@@ -215,12 +265,46 @@ def clock(seconds_since_the_epoch: float) -> str:
     return time.strftime("%H:%M:%S", time.localtime(seconds_since_the_epoch))
 
 
+def age_line(read_at: float, now: float) -> str:
+    """The first line of every screen: when the data was read, and how long ago, counted from `now`.
+
+    Past `STALE_AFTER_SECONDS` it says STALE, so the owner can tell a quiet factory from a view whose
+    reader has stopped (goodall-g6t.4).
+    """
+    seconds = max(0, int(now - read_at))
+    line = f"As of {clock(read_at)}, {seconds} s ago"
+    if seconds > STALE_AFTER_SECONDS:
+        line += "  STALE: the view has not read the factory lately"
+    return line
+
+
+def with_activity(view: dict[str, object], now: float) -> dict[str, object]:
+    """The view with what each working session wrote last, read from the end of its output file now.
+
+    It is read at every redraw, not at every read of Beads, so a step shows within a second of being
+    written, and it starts no `bd` (goodall-g6t.5).
+    """
+    folder = view.get("sessions_folder")
+    if not isinstance(folder, Path):
+        return view
+    activity = factory_activity.read_activities(folder, working_sessions(view))
+    return {**view, "activity": activity, "now": now}
+
+
 def screen_for(
-    latest: factory_refresher.Latest[dict[str, object]], first_frame: str, seconds_between_redraws: int
+    latest: factory_refresher.Latest[dict[str, object]],
+    first_frame: str,
+    seconds_between_redraws: int,
+    now: float | None = None,
 ) -> str:
-    """The screen after a read ends: what it read, or the last good screen under a line saying it failed."""
-    if not latest.failure and latest.value is not None:
-        return draw(latest.value)
+    """The screen after a read ends: what it read, or the last good screen under a line saying it failed.
+
+    The age line comes first in both, from the time of the last good read, so it keeps counting while a
+    read fails and the rest of the last snapshot stays on screen.
+    """
+    now = time.time() if now is None else now
+    if not latest.failure and latest.value is not None and latest.read_at is not None:
+        return age_line(latest.read_at, now) + "\n" + draw(with_activity(latest.value, now))
     failed_at = clock(latest.failed_at or time.time())
     lines = [
         f"The last read failed at {failed_at}: {latest.failure}",
@@ -229,7 +313,7 @@ def screen_for(
     if latest.value is None or latest.read_at is None:
         return "\n".join(lines) + "\n\n" + first_frame
     lines.append(f"What follows was read at {clock(latest.read_at)}.")
-    return "\n".join(lines) + "\n\n" + draw(latest.value)
+    return age_line(latest.read_at, now) + "\n" + "\n".join(lines) + "\n\n" + draw(with_activity(latest.value, now))
 
 
 def show(screen: str, interactive: bool) -> None:

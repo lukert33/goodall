@@ -64,6 +64,7 @@ Design decisions a reader would otherwise have to reverse-engineer:
 
 from __future__ import annotations
 
+import calendar
 import html
 import json
 import sys
@@ -75,6 +76,7 @@ from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+import factory_activity
 import factory_backlog
 import factory_changes
 import factory_marking
@@ -99,6 +101,8 @@ READING_BEADS = "Reading Beads. The runs, the queues and what waits on you appea
 
 # The most the stream stays silent: a comment line this often keeps the connection from being closed as idle.
 SECONDS_BETWEEN_KEEP_ALIVE_LINES = 15
+# How often the stream looks at the working sessions' output files, which is what bounds how soon a step shows.
+SECONDS_BETWEEN_ACTIVITY_READS = 1.0
 
 # The program that `start` puts in tmux. The page starts the loop exactly as the command does.
 FACTORY_COMMAND = Path(__file__).resolve().parent / "factory.py"
@@ -153,11 +157,26 @@ class Run:
 def seconds_between(earlier: str, later: str) -> int:
     """Seconds from one UTC time like 2026-12-07T09:00:00Z to another, never below zero."""
     try:
-        start = time.mktime(time.strptime(earlier, "%Y-%m-%dT%H:%M:%SZ"))
-        end = time.mktime(time.strptime(later, "%Y-%m-%dT%H:%M:%SZ"))
+        # timegm reads the struct as UTC. mktime would read it as local time, which is an hour off
+        # across a daylight saving change.
+        start = calendar.timegm(time.strptime(earlier, "%Y-%m-%dT%H:%M:%SZ"))
+        end = calendar.timegm(time.strptime(later, "%Y-%m-%dT%H:%M:%SZ"))
     except ValueError:
         return 0
     return max(0, int(end - start))
+
+
+def local_time_of(utc_time: str) -> str:
+    """A UTC stamp like 2026-12-07T09:00:00Z in the owner's local time: the time alone when it is today,
+    the date and time otherwise. A stamp that cannot be read is returned as it is."""
+    try:
+        seconds = calendar.timegm(time.strptime(utc_time, "%Y-%m-%dT%H:%M:%SZ"))
+    except ValueError:
+        return utc_time
+    shown = time.localtime(seconds)
+    if time.strftime("%Y-%m-%d", shown) == time.strftime("%Y-%m-%d"):
+        return time.strftime("%H:%M:%S", shown)
+    return time.strftime("%Y-%m-%d %H:%M:%S", shown)
 
 
 def duration_in_words(seconds: int) -> str:
@@ -324,8 +343,8 @@ def sentence_for(entry: dict[str, object]) -> str:
 
 def run_in_html(run: Run, details: dict[str, IssueDetails]) -> str:
     totals = run.totals
-    title = f"Run started {run.started_at}" if run.started_at else "Passes made by hand (no run)"
-    stopped = f"stopped {run.stopped_at}" if run.stopped_at else "no stop recorded"
+    title = f"Run started {local_time_of(run.started_at)}" if run.started_at else "Passes made by hand (no run)"
+    stopped = f"stopped {local_time_of(run.stopped_at)}" if run.stopped_at else "no stop recorded"
     average = ""
     if totals.session_seconds:
         average = f", each session took {', '.join(duration_in_words(s) for s in totals.session_seconds)}"
@@ -340,7 +359,7 @@ def run_in_html(run: Run, details: dict[str, IssueDetails]) -> str:
         issue_id = str(entry.get("issue_id") or "")
         rows.append(
             "<tr><td>{at}</td><td>{seat}</td><td>{what}</td><td>{issue}</td></tr>".format(
-                at=html.escape(at),
+                at=html.escape(local_time_of(at)),
                 seat=html.escape(str(entry.get("seat") or "")),
                 what=html.escape(sentence_for(entry)),
                 issue=link_to_issue(issue_id, details),
@@ -476,6 +495,8 @@ def head_in_html(reload_itself: bool) -> str:
         ".settings td:nth-child(2){white-space:nowrap}"
         ".switch{border:1px solid #ccc;padding:0 1rem;margin-bottom:1rem}"
         ".notice{padding:.5rem;border:2px solid;white-space:pre-wrap;font-family:inherit}"
+        ".age.stale{color:#b00020;font-weight:600}.connection.down{color:#b00020;font-weight:600}"
+        ".quiet{color:#b00020;font-weight:600}#activity ol{margin:.3em 0 .8em;font-size:.9em}"
         ".notice.done{border-color:#2a7a2a}.notice.refused{border-color:#b00020}</style>" + "</head><body>"
     )
 
@@ -522,6 +543,7 @@ def page_in_html(
     waiting: list[factory_owner.WaitingItem] | None = None,
     age: str = "",
     script: str = "",
+    activity: str = "",
 ) -> str:
     """The whole page: the fragment inside the `live` box that the stream replaces, under the page's title.
 
@@ -534,6 +556,9 @@ def page_in_html(
         head_in_html(reload_itself=False)
         + "<h1>Factory history</h1>"
         + age
+        + '<div id="activity">'
+        + activity
+        + "</div>"
         + '<div id="live">'
         + fragment
         + "</div>"
@@ -694,6 +719,48 @@ class PageData:
     ready: list[dict[str, object]]
     triage_labels: list[factory_backlog.TriageLabel]
     waiting: list[factory_owner.WaitingItem] | None
+    # The seats as `factory_runner.status` gives them, and where their sessions' output files are: what the
+    # working seats' activity is read from, once a second, with no `bd` call (goodall-g6t.5).
+    seats: list[dict[str, object]] = field(default_factory=list)
+    sessions_folder: Path | None = None
+
+
+def activity_in_html(data: PageData | None, now: float) -> str:
+    """The working seats, each with its last step and how long ago, opening to its last steps.
+
+    It is not part of the fragment the stream replaces on each read of Beads: it is made again every second
+    from the sessions' output files, and sent as its own event only when its text changed, which is about
+    once a minute for a still session because `factory_activity.ago` has minutes for its smallest unit.
+    """
+    if data is None or data.sessions_folder is None:
+        return ""
+    working: list[dict[str, object]] = []
+    sessions: dict[str, str] = {}
+    for one_seat in data.seats:
+        if one_seat.get("state") == factory_runner.WORKING:
+            working.append(one_seat)
+            sessions[str(one_seat["seat"])] = str(one_seat.get("session") or "")
+    if not working:
+        return ""
+    activities = factory_activity.read_activities(data.sessions_folder, sessions)
+    page = "<h2>Working seats</h2>"
+    for one_seat in working:
+        key = str(one_seat["seat"])
+        activity = activities.get(key, factory_activity.Activity())
+        try:
+            started = float(calendar.timegm(time.strptime(str(one_seat["started_at"]), "%Y-%m-%dT%H:%M:%SZ")))
+        except ValueError:
+            started = None
+        quiet = factory_activity.is_quiet(activity, started, now)
+        taken = factory_runner.issues_in_words(one_seat["issues"])  # type: ignore[arg-type]
+        last = factory_activity.last_step_in_words(activity, now)
+        flag = ' <span class="quiet">QUIET</span>' if quiet else ""
+        steps = "".join(f"<li>{html.escape(step.summary)}</li>" for step in reversed(activity.steps))
+        page += (
+            f"<details><summary><strong>{html.escape(key)}</strong>{flag} on {html.escape(taken)}: "
+            f"{html.escape(last)}</summary><ol>{steps or '<li>No output yet.</li>'}</ol></details>"
+        )
+    return page
 
 
 def read_page_data() -> PageData:
@@ -708,17 +775,37 @@ def read_page_data() -> PageData:
         waiting = factory_owner.gather_and_save(snapshot).items
     except (seat.SeatProblem, factory_runner.RunnerProblem):
         waiting = None
+    # Outside a repository the page still works, without what the sessions did last.
+    sessions_folder: Path | None = None
+    seats: list[dict[str, object]] = []
+    try:
+        sessions_folder = factory_runner.factory_folder() / "sessions"
+        seats = factory_runner.status(snapshot)["seats"]  # type: ignore[assignment]
+    except factory_runner.RunnerProblem:
+        pass
     return PageData(
         entries=snapshot.log_entries,
         details=issue_details_for(snapshot.log_entries, snapshot.issues),
         ready=snapshot.ready,
         triage_labels=factory_backlog.current_triage_labels(),
         waiting=waiting,
+        seats=seats,
+        sessions_folder=sessions_folder,
     )
 
 
 def page_from_data(data: PageData, switch: str, age: str = "", script: str = "") -> str:
-    return page_in_html(data.entries, data.details, data.ready, data.triage_labels, switch, data.waiting, age, script)
+    return page_in_html(
+        data.entries,
+        data.details,
+        data.ready,
+        data.triage_labels,
+        switch,
+        data.waiting,
+        age,
+        script,
+        activity_in_html(data, time.time()),
+    )
 
 
 def fragment_from_data(data: PageData, switch: str) -> str:
@@ -761,11 +848,16 @@ def failure_notice(latest: factory_refresher.Latest[PageData]) -> str:
     )
 
 
+# Data older than this is shown as stale: a quiet factory and a stuck view must look different.
+STALE_AFTER_SECONDS = 15
+
+
 # What opens the stream and applies what it sends. Three things it must not do: reset the scroll position,
 # close a section the owner opened, or replace a form the owner has begun to fill in (the update waits until
 # the form is sent or the field is put back). It also keeps the age line's clock ticking between reads.
 LIVE_SCRIPT = """<script>
 (function () {
+  var STALE_AFTER_SECONDS = __STALE_AFTER_SECONDS__;
   var live = document.getElementById("live");
   var age = document.getElementById("age");
   if (!live || !window.EventSource) { return; }
@@ -802,29 +894,64 @@ LIVE_SCRIPT = """<script>
     seconds = Math.max(0, Math.floor(seconds));
     return seconds < 120 ? seconds + " seconds" : Math.floor(seconds / 60) + " minutes";
   }
+  function pad(number) { return (number < 10 ? "0" : "") + number; }
+  function local(seconds) {
+    var date = new Date(seconds * 1000);
+    var text = pad(date.getHours()) + ":" + pad(date.getMinutes()) + ":" + pad(date.getSeconds());
+    return date.toDateString() === new Date().toDateString() ? text : date.toLocaleDateString() + " " + text;
+  }
   function tick() {
     if (age && readAt) {
-      age.innerHTML = "Read from Beads " + words(Date.now() / 1000 - readAt) + ' ago. <a href="/">Look again</a>.';
+      var seconds = Date.now() / 1000 - readAt;
+      age.className = seconds > STALE_AFTER_SECONDS ? "age stale" : "age";
+      age.innerHTML = "Read from Beads at " + local(readAt) + ", " + words(seconds)
+        + ' ago. <a href="/">Look again</a>.';
     }
   }
+  var connection = document.getElementById("connection");
+  function connected(isUp) {
+    if (!connection) { return; }
+    connection.className = isUp ? "connection" : "connection down";
+    connection.textContent = isUp
+      ? "Connected: this page updates as the factory changes."
+      : "Reconnecting to the factory\u2026 what is shown may be out of date.";
+  }
   var source = new EventSource("/events");
+  source.onopen = function () { connected(true); };
+  source.onerror = function () { connected(false); };
   source.addEventListener("page", function (message) {
     var page = JSON.parse(message.data);
     readAt = page.read_at;
     tick();
     apply(page.html);
   });
+  var activity = document.getElementById("activity");
+  source.addEventListener("activity", function (message) {
+    if (!activity) { return; }
+    var open = [];
+    activity.querySelectorAll("details").forEach(function (one, index) { if (one.open) { open.push(index); } });
+    activity.innerHTML = JSON.parse(message.data).html;
+    activity.querySelectorAll("details").forEach(function (one, index) { one.open = open.indexOf(index) >= 0; });
+  });
   live.addEventListener("input", function () { if (waiting !== null && !beingFilledIn()) { apply(waiting); } });
   live.addEventListener("submit", function () { source.close(); });
   setInterval(tick, 1000);
 })();
-</script>"""
+</script>""".replace("__STALE_AFTER_SECONDS__", str(STALE_AFTER_SECONDS))
 
 
 def age_in_html(read_at: float, now: float) -> str:
+    """The line that says when the data was read, in the viewer's local time, and how long ago.
+
+    The server writes it in its own local time, which is the owner's (the server runs on their Mac). The
+    page's script rewrites it every second from `data-read-at`, using the browser's clock and zone.
+    """
+    stale = " stale" if now - read_at > STALE_AFTER_SECONDS else ""
+    when = time.strftime("%H:%M:%S", time.localtime(read_at))
     return (
-        f'<p class="age" id="age" data-read-at="{read_at}">'
-        f'Read from Beads {seconds_in_words(now - read_at)} ago. <a href="/">Look again</a>.</p>'
+        f'<p class="age{stale}" id="age" data-read-at="{read_at}">'
+        f'Read from Beads at {when}, {seconds_in_words(now - read_at)} ago. <a href="/">Look again</a>.</p>'
+        '<p class="connection" id="connection">Reconnecting to the factory&hellip;</p>'
     )
 
 
@@ -865,8 +992,17 @@ def events_from(refresher: factory_refresher.Refresher[PageData]) -> Iterator[st
     """
     yield "retry: 2000\n\n"
     seen = -1
+    activity_shown: str | None = None
+    quiet_waits = 0.0
     while True:
         latest = refresher.latest()
+        # What the working sessions did last is read from their files every second, not from Beads, and sent
+        # only when its text changed (goodall-g6t.5).
+        activity = activity_in_html(latest.value, time.time())
+        if activity != activity_shown:
+            activity_shown = activity
+            yield f"event: activity\ndata: {json.dumps({'html': activity})}\n\n"
+            quiet_waits = 0.0
         if latest.reads_finished != seen and latest.value is not None and latest.read_at is not None:
             seen = latest.reads_finished
             payload = json.dumps(
@@ -877,8 +1013,11 @@ def events_from(refresher: factory_refresher.Refresher[PageData]) -> Iterator[st
             )
             yield f"id: {seen}\nevent: page\ndata: {payload}\n\n"
             continue
-        if not refresher.wait_for_a_read_after(max(seen, latest.reads_finished), SECONDS_BETWEEN_KEEP_ALIVE_LINES):
-            yield ": keep-alive\n\n"
+        if not refresher.wait_for_a_read_after(max(seen, latest.reads_finished), SECONDS_BETWEEN_ACTIVITY_READS):
+            quiet_waits += SECONDS_BETWEEN_ACTIVITY_READS
+            if quiet_waits >= SECONDS_BETWEEN_KEEP_ALIVE_LINES:
+                quiet_waits = 0.0
+                yield ": keep-alive\n\n"
 
 
 def make_factory_server(port: int) -> ThreadingHTTPServer:
@@ -901,7 +1040,18 @@ def make_factory_server(port: int) -> ThreadingHTTPServer:
     pages: dict[str, Page] = {"/": history_page, "/marks": factory_marking.current_page}
     forms: dict[str, Form] = {"/": switch_and_show, "/marks": factory_marking.save_and_show}
     streams: dict[str, Stream] = {"/events": lambda: events_from(refresher)}
-    return make_server(port, pages, forms, streams)
+    server = make_server(port, pages, forms, streams)
+    close_the_socket = server.server_close
+
+    def close_and_stop_watching() -> None:
+        """Closing the server also ends the watcher: left running, its heartbeat keeps starting `bd` in
+        whatever environment the process has by then, which in a test run was another test's home
+        folder (goodall-1z00)."""
+        changes.stop()
+        close_the_socket()
+
+    server.server_close = close_and_stop_watching  # type: ignore[method-assign]
+    return server
 
 
 def serve(port: int) -> str:

@@ -107,7 +107,8 @@ uses. It does this to the copy:
   instead, with its own "Context reset" info event between them.
 - **Nothing it reads is changed.** The raw copies stay as they were. When
   lines have to be left out, Scout's importer reads a folder made for it
-  inside the new database's folder, of links to the raw copies and copies
+  in the account's own temporary folder, never in or beside the export, of
+  links to the raw copies and copies
   of the partial ones without the left-out lines, and the folder is deleted
   before the database is written. `source_uri` names the raw copy each
   transcript was made from, which still holds every line.

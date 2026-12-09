@@ -19,7 +19,8 @@ A file named `bd-fails` beside the state file makes every call fail, the way
 makes only `bd dolt push` fail, the way it does with no network. A file named
 `bd-show-fails-once` makes the next `bd show` fail with "not found" even though the issue
 exists, then removes itself: the transient failure seen on 2026-12-04 (goodall-yjt.14).
-A file named `bd-slow` holding a number of seconds makes every call wait that long before it
+A file named `bd-update-fails-once` makes the next `bd update` fail with a lock timeout, then removes
+itself (goodall-30q). A file named `bd-slow` holding a number of seconds makes every call wait that long before it
 answers, the way `bd` does while another process holds its database lock (goodall-g6t.2).
 `bd create` with an `--id` that exists fails the way the real one does, and
 so does `bd close` on an issue whose assignee is not the actor (goodall-brl).
@@ -119,6 +120,13 @@ def main(arguments: list[str]) -> int:
         print(state_path.parent / "beads")
         return 0
 
+    if command == "update":
+        update_fails_once = state_path.parent / "bd-update-fails-once"
+        if update_fails_once.exists():
+            update_fails_once.unlink()
+            print("Error: timed out waiting for the database lock", file=sys.stderr)
+            return 1
+
     if command == "show":
         fail_once = state_path.parent / "bd-show-fails-once"
         if fail_once.exists():
@@ -179,6 +187,12 @@ def main(arguments: list[str]) -> int:
         assignee = first_option_value(arguments, ["-a"])
         if assignee:
             new_issue["assignee"] = assignee
+        external_reference = first_option_value(arguments, ["--external-ref"])
+        if external_reference:
+            new_issue["external_ref"] = external_reference
+        metadata_text = first_option_value(arguments, ["--metadata"])
+        if metadata_text:
+            new_issue["metadata"] = json.loads(metadata_text)
         issues[issue_id] = new_issue
         comments[issue_id] = []
         print(issue_id)
@@ -196,6 +210,16 @@ def main(arguments: list[str]) -> int:
                 "reclaim or use --force to override",
                 file=sys.stderr,
             )
+            return 1
+        # The real bd also refuses to close an issue with open children, unless --force is given
+        # (seen 2026-12-08 on goodall-acp.10: "cannot close ...: 2 open child issue(s)").
+        open_children = [
+            child
+            for child in issues.values()
+            if isinstance(child, dict) and child.get("parent") == arguments[1] and child.get("status") == "open"
+        ]
+        if open_children and "--force" not in arguments:
+            print(f"cannot close {arguments[1]}: {len(open_children)} open child issue(s)", file=sys.stderr)
             return 1
         issue["status"] = "closed"
 

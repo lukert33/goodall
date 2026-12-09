@@ -49,7 +49,7 @@ jobs:
       # failure at once.
       fail-fast: false
       matrix:
-        shard: [factory-send-back, factory-runner-1, factory-runner-2, factory-review, factory-other, rest, checks]
+        shard: [factory-send-back, factory-owner-comments, factory-runner-1, factory-runner-2, factory-review, factory-other, rest, checks]
     name: gates (${{ matrix.shard }})
     timeout-minutes: 15
     env:

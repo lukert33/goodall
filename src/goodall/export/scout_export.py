@@ -60,8 +60,9 @@ from goodall.core.derived_folders import (
     EXPORT_MARKER_FILE_NAME,
 )
 from goodall.core.eval_config import read_eval_config
-from goodall.core.folders import describe_folder_problem, record_repo_missing_failure, where_goodall_looked
-from goodall.core.local_settings import LocalSettings, read_local_settings
+from goodall.core.eval_finder import find_settings_with_record_repo
+from goodall.core.folders import describe_folder_problem, where_goodall_looked
+from goodall.core.local_settings import LocalSettings
 from goodall.core.terminal import Failure, Terminal
 from goodall.export.redaction import (
     CARD_NUMBERS,
@@ -159,16 +160,12 @@ def export_scout(output: Path | None, redact: bool = False) -> ExportResult:
     folder; the unredacted one is neither built nor touched.
     """
     result = ExportResult()
-    settings_reading = read_local_settings()
+    settings_reading = find_settings_with_record_repo()
     if isinstance(settings_reading, list):
         result.failures.extend(settings_reading)
         return result
     settings = settings_reading
 
-    record_repo_problem = describe_folder_problem(settings.record_repo.path, needs_writing=False)
-    if record_repo_problem is not None:
-        result.failures.append(record_repo_missing_failure(settings, record_repo_problem))
-        return result
     log_directory_problem = describe_folder_problem(settings.log_directory.path, needs_writing=False)
     if log_directory_problem is not None:
         result.failures.append(log_directory_missing_failure(settings, log_directory_problem))

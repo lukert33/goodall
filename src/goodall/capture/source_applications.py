@@ -30,14 +30,23 @@ Every family so far keeps its records as JSON lines, each carrying its time
 under a key of its own, so reading a file of them for a time inside the
 work block is here (file_has_record_inside), with the key passed in.
 
+A command that asks about many work blocks at once (`goodall logs`,
+`goodall delete`) wraps its matching in reading_each_record_file_once, so
+each record file is read once for the whole run rather than once per work
+block. A hook never does: its process asks about one work block and must
+hold no state between questions.
+
 Standard library only: goodall.capture.claude_family imports this module and is on
 the hook path (ADR 0005).
 """
 
+import bisect
+import contextlib
+import contextvars
 import json
 import os
 import stat
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -132,6 +141,62 @@ def is_inside_work_block(moment: datetime, started_at: datetime, ended_at: datet
     return started_at <= moment < ended_at + timedelta(seconds=1)
 
 
+@dataclass(frozen=True)
+class RecordTimes:
+    """Every time one record file's lines carry, sorted, and the error that stopped reading it, if one did.
+
+    Only the times are kept, never the lines, so a run that reads every
+    agent session in a long eval holds a few numbers per record.
+    """
+
+    times: list[datetime]
+    error: OSError | None
+
+    def has_time_inside(self, started_at: datetime, ended_at: datetime) -> bool:
+        """The answer reading the file line by line would give: True at a time inside, else the error, else False.
+
+        Reading line by line stops at the first time inside, so it never
+        reaches an error further on; a time inside read before the error
+        answers True here too.
+        """
+        first_not_before_start = bisect.bisect_left(self.times, started_at)
+        if first_not_before_start < len(self.times):
+            if is_inside_work_block(self.times[first_not_before_start], started_at, ended_at):
+                return True
+        if self.error is not None:
+            raise self.error
+        return False
+
+
+# A record file is the same file for as long as these say it is: its device,
+# its inode, its modification time in nanoseconds and its size. The app
+# family's rule for reading a time is part of it too.
+RecordFileKey = tuple[Path, int, int, int, int, Callable[[bytes], datetime | None]]
+
+# The record times read so far in this run, or None outside
+# reading_each_record_file_once, where every question reads the file again.
+RECORD_TIMES_READ: contextvars.ContextVar[dict[RecordFileKey, RecordTimes] | None] = contextvars.ContextVar(
+    "record_times_read", default=None
+)
+
+
+@contextlib.contextmanager
+def reading_each_record_file_once() -> Iterator[None]:
+    """Inside this, file_has_record_inside reads each record file once and answers later questions from its times.
+
+    For a command that matches agent sessions to many work blocks: without
+    it, every newer session's files are read again for each work block.
+    The times are forgotten when the block ends, so nothing outlives the
+    command, and a file that changes in the meantime (another size or
+    modification time) is read again.
+    """
+    token = RECORD_TIMES_READ.set({})
+    try:
+        yield
+    finally:
+        RECORD_TIMES_READ.reset(token)
+
+
 def file_has_record_inside(
     record_file: Path, started_at: datetime, ended_at: datetime, record_time: Callable[[bytes], datetime | None]
 ) -> bool:
@@ -145,24 +210,72 @@ def file_has_record_inside(
     stop` from reading every record file in the account each time. Trap: a
     file copied from another Mac by a tool that kept an old modification
     time would be missed. The file is read as bytes, a line at a time,
-    because a record may hold bytes that are not valid text. Stops at the
-    first such record. Raises OSError when the file is there but cannot be
+    because a record may hold bytes that are not valid text. Outside
+    reading_each_record_file_once, stops at the first such record. Raises OSError when the file is there but cannot be
     read.
+
+    Inside reading_each_record_file_once, the file is read whole the first
+    time and its times kept; later questions are answered from them. The
+    modification-time check above is still made for each work block first.
+    Trap: do not merge a session's files into one list of times, since a
+    file can hold records later than its own modification time, and that
+    check must stay per file.
     """
     file_status = status_or_none(record_file)
     if file_status is None or not stat.S_ISREG(file_status.st_mode):
         return False
     if file_status.st_mtime < started_at.timestamp():
         return False
-    # O_NOFOLLOW refuses a symbolic link put in the file's place since the
-    # check above; O_NONBLOCK keeps a named pipe put there from waiting.
-    descriptor = os.open(record_file, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-    with os.fdopen(descriptor, "rb") as lines:
+    record_times_read = RECORD_TIMES_READ.get()
+    if record_times_read is None:
+        return any_record_inside(record_file, started_at, ended_at, record_time)
+    key = (
+        record_file,
+        file_status.st_dev,
+        file_status.st_ino,
+        file_status.st_mtime_ns,
+        file_status.st_size,
+        record_time,
+    )
+    record_times = record_times_read.get(key)
+    if record_times is None:
+        record_times = read_record_times(record_file, record_time)
+        record_times_read[key] = record_times
+    return record_times.has_time_inside(started_at, ended_at)
+
+
+def open_record_file(record_file: Path) -> int:
+    """Open a record file to read, refusing a symbolic link or a named pipe put in its place since it was checked."""
+    # O_NOFOLLOW refuses a symbolic link; O_NONBLOCK keeps a named pipe from waiting.
+    return os.open(record_file, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+
+
+def any_record_inside(
+    record_file: Path, started_at: datetime, ended_at: datetime, record_time: Callable[[bytes], datetime | None]
+) -> bool:
+    """Read a record file a line at a time, and stop at the first record inside the work block. May raise OSError."""
+    with os.fdopen(open_record_file(record_file), "rb") as lines:
         for line in lines:
             moment = record_time(line)
             if moment is not None and is_inside_work_block(moment, started_at, ended_at):
                 return True
     return False
+
+
+def read_record_times(record_file: Path, record_time: Callable[[bytes], datetime | None]) -> RecordTimes:
+    """Every time a record file's lines carry, sorted, keeping the error that stopped the reading instead of raising."""
+    times: list[datetime] = []
+    error: OSError | None = None
+    try:
+        with os.fdopen(open_record_file(record_file), "rb") as lines:
+            for line in lines:
+                moment = record_time(line)
+                if moment is not None:
+                    times.append(moment)
+    except OSError as reading_error:
+        error = reading_error
+    times.sort()
+    return RecordTimes(times, error)
 
 
 def time_under_key(line: bytes, key: str) -> datetime | None:

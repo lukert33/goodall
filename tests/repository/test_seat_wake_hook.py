@@ -139,3 +139,30 @@ def test_hook_waits_longer_than_one_beads_call_and_claude_code_waits_longer_than
     assert hook_timeout > beads_timeout
     for claude_code_timeout in session_start_timeouts:
         assert claude_code_timeout > hook_timeout
+
+
+def test_an_account_without_beads_is_told_it_needs_no_seat_and_nothing_to_install(tmp_path: Path) -> None:
+    empty_bin = tmp_path / "empty-bin"
+    empty_bin.mkdir()
+    environment = dict(os.environ)
+    environment["PATH"] = str(empty_bin)
+    environment.pop("GOODALL_SEAT", None)
+    hook_input = {"hook_event_name": "SessionStart", "session_id": "session-one", "cwd": str(tmp_path)}
+
+    completed = subprocess.run(
+        [sys.executable, str(HOOK_SCRIPT)],
+        input=json.dumps(hook_input),
+        capture_output=True,
+        text=True,
+        env=environment,
+        timeout=60,
+        check=False,
+    )
+
+    assert completed.returncode == 0, completed.stderr
+    output: dict[str, object] = json.loads(completed.stdout)
+    context = context_for_agent(output)
+    assert "holds no seat" in context
+    assert "do not install" in context.lower()
+    assert "could not answer" not in context
+    assert "systemMessage" not in output

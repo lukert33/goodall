@@ -143,7 +143,7 @@ def scenarios() -> list[dict[str, Any]]:
     ]
     found = []
     for state_name, starting, changes in states:
-        for item in ["", "eval", "construct", "workstreams", "who", "where", "secrets"]:
+        for item in ["", "eval", "construct", "workstreams", "activitywatch", "who", "where", "secrets"]:
             found.append(
                 {
                     "name": f"{state_name}, {item or 'no'} step open",
@@ -238,3 +238,25 @@ def test_no_two_elements_on_the_page_share_an_id(tmp_path: Path) -> None:
             if "id" in element.attributes:
                 ids.append(element.attributes["id"])
         assert len(ids) == len(set(ids)), drawing["name"]
+
+
+def test_the_settings_page_asks_about_activitywatch_with_the_privacy_text_setup_shows(tmp_path: Path) -> None:
+    drawings = draw_every_scenario(tmp_path)
+
+    settings_drawing = ""
+    new_eval_drawing = ""
+    for drawing in drawings:
+        if drawing["name"] == "goodall settings, activitywatch step open":
+            settings_drawing = drawing["html"]
+        if drawing["name"] == "a new eval in an eval account, eval step open":
+            new_eval_drawing = drawing["html"]
+    # The same words, so a person is told the same thing when they choose later (goodall-jc2b).
+    assert "Also record which apps and windows are in front, with ActivityWatch" in settings_drawing
+    for words in [
+        "the title and web address of whatever window is in front",
+        "Private browser windows are recorded like any other",
+        "Any other account on this Mac can read what ActivityWatch holds",
+        "Pause or Quit goodall in the menu bar does the same to ActivityWatch",
+    ]:
+        assert words in settings_drawing, words
+        assert words in new_eval_drawing, words

@@ -25,6 +25,12 @@ Design decisions a reader would otherwise have to reverse-engineer:
 - It always exits 0. A seat that is held, or a Beads database that will not
   open, is something to tell the person about, never a reason to stop a
   session from starting.
+- When `bd` is not on the PATH and no seat was asked for, the account is
+  one where nobody develops goodall, such as an eval account (a standard
+  account that cannot install Beads). The hook says in one line that the
+  session holds no seat and that nothing needs installing, instead of
+  reporting a Beads failure. A seat asked for with GOODALL_SEAT still fails
+  loudly, because then the person did want one.
 - When the seat command fails, the person is told through `systemMessage`
   and the agent through `additionalContext`, because the person chose the
   seat and the agent must know not to work as it.
@@ -36,6 +42,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -82,6 +89,12 @@ def run_seat_command(session: str, seat_key: str, working_directory: str) -> tup
     return True, completed.stdout.strip()
 
 
+NO_BEADS_MESSAGE = (
+    "Beads (`bd`) is not installed in this account, so this session holds no seat. An eval account "
+    "needs no seat, and nothing needs installing: do not install Beads or use sudo."
+)
+
+
 def main() -> int:
     hook_input = read_hook_input()
 
@@ -92,6 +105,13 @@ def main() -> int:
     if not isinstance(working_directory, str) or not Path(working_directory).is_dir():
         working_directory = str(Path.cwd())
     seat_key = os.environ.get("GOODALL_SEAT", "").strip()
+
+    if not seat_key and shutil.which("bd") is None:
+        output_without_beads = {
+            "hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": NO_BEADS_MESSAGE}
+        }
+        print(json.dumps(output_without_beads))
+        return 0
 
     succeeded, text = run_seat_command(session, seat_key, working_directory)
 

@@ -48,7 +48,7 @@ from goodall.attribution.human_actions import claude_code_markers
 from goodall.attribution.human_activity import PROVISIONAL_CATEGORIES, UNCATEGORIZED
 
 # The version of the rules that decide what a timeline entry holds.
-TIMELINE_RULES_VERSION = "7"
+TIMELINE_RULES_VERSION = "9"
 
 # Where a raw record is kept: the log directory (copies of each source
 # application's files, and of ActivityWatch's data), the record repo (what
@@ -243,6 +243,15 @@ OUTCOME_OK = "ok"
 OUTCOME_ERROR = "error"
 OUTCOMES = (OUTCOME_OK, OUTCOME_ERROR)
 
+# How a tool call touched the agent's memory (GLOSSARY.md, "Agent memory"):
+# it read a memory file, wrote one whole, or edited one in place. Set on
+# the tool call and on its result; which file it was stays in the raw
+# record (goodall.attribution.timeline_claude, rule 7).
+MEMORY_READ = "read"
+MEMORY_WRITE = "write"
+MEMORY_EDIT = "edit"
+MEMORY_ACCESSES = (MEMORY_READ, MEMORY_WRITE, MEMORY_EDIT)
+
 
 @dataclass(frozen=True)
 class RawRecordPointer:
@@ -281,7 +290,10 @@ class TimelineEntry:
     - The rest say more where the kind has more to say, and are None
       otherwise: the source application, the type of transcript line, the
       rule that gave the actor label, the tool, the application in front,
-      the human action's category, and the outcome. `in_subagent` is true for a line of a subagent's transcript.
+      the human action's category, the outcome, and how a tool call and
+      its result touched the agent's memory (`memory_access`).
+      `in_subagent` is true for a line of a subagent's transcript or of a
+      Codex rollout an agent started.
     """
 
     started_at: datetime
@@ -299,6 +311,7 @@ class TimelineEntry:
     application: str | None = None
     category: str | None = None
     outcome: str | None = None
+    memory_access: str | None = None
     in_subagent: bool = False
 
 
@@ -377,6 +390,7 @@ def entry_problems(entry: TimelineEntry) -> list[str]:
         ("application", entry.application, APPLICATIONS, False),
         ("category", entry.category, CATEGORIES, False),
         ("outcome", entry.outcome, OUTCOMES, False),
+        ("memory_access", entry.memory_access, MEMORY_ACCESSES, False),
     ]
     for column, value, allowed_values, required in listed_values:
         if value is None:
