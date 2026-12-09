@@ -341,6 +341,144 @@ def sentence_for(entry: dict[str, object]) -> str:
     return sentence
 
 
+LANE_LABEL_WIDTH = 110
+LANE_WIDTH = 760
+LANE_HEIGHT = 30
+
+# What each session bar says, so the outcome never rests on color alone: the word is drawn in the bar,
+# and the fill of a bad outcome is a hatch pattern as well as a color.
+OUTCOME_FILLS = {
+    "done": "#cfe8cf",
+    "failed": "url(#hatch-failed)",
+    "parked": "url(#hatch-failed)",
+    "waits for owner": "url(#hatch-waiting)",
+    "stopped": "url(#hatch-failed)",
+    "ended, nothing settled": "#e6e6e6",
+    "running": "#d6e4f7",
+}
+
+
+@dataclass
+class SessionBar:
+    seat: str
+    started_at: str
+    ended_at: str
+    outcome: str
+    issue_id: str
+
+
+def outcome_of(seat_entries: list[dict[str, object]], ended: dict[str, object] | None) -> tuple[str, str]:
+    """The outcome word and the issue for one session, from what its seat's entries said while it ran."""
+    outcome = ""
+    issue_id = ""
+    for entry in seat_entries:
+        event = entry.get("event")
+        if event == "issue_settled":
+            outcome = "done" if entry.get("outcome") == "succeeded" else "failed"
+            issue_id = str(entry.get("issue_id") or "")
+        elif event == "issue_parked":
+            outcome = "parked"
+            issue_id = str(entry.get("issue_id") or "")
+        elif event == "waits_for_owner" and outcome != "parked":
+            outcome = "waits for owner"
+            issue_id = str(entry.get("issue_id") or "")
+    if ended is None:
+        return "running", issue_id
+    if ended.get("event") == "session_stopped" or ended.get("was_stopped"):
+        return "stopped", issue_id
+    return outcome or "ended, nothing settled", issue_id
+
+
+def sessions_in(run: Run) -> list[SessionBar]:
+    """Pair each session_started with the same seat's next session_ended or session_stopped."""
+    bars: list[SessionBar] = []
+    open_starts: dict[str, int] = {}
+    last_at = ""
+    for entry in run.entries:
+        at = str(entry.get("at") or entry.get("decided_at") or "")
+        last_at = max(last_at, at)
+    for position, entry in enumerate(run.entries):
+        if entry.get("event") != "session_started":
+            continue
+        seat = str(entry.get("seat") or "")
+        open_starts[seat] = position
+        started_at = str(entry.get("at") or "")
+        ended: dict[str, object] | None = None
+        between: list[dict[str, object]] = []
+        for later in run.entries[position + 1 :]:
+            if str(later.get("seat") or "") != seat:
+                continue
+            if later.get("event") in ("session_started", "session_ended", "session_stopped"):
+                if later.get("event") != "session_started":
+                    ended = later
+                break
+            between.append(later)
+        outcome, issue_id = outcome_of(between, ended)
+        ended_at = str(ended.get("at") or last_at) if ended else last_at
+        bars.append(SessionBar(seat, started_at, ended_at, outcome, issue_id))
+    return bars
+
+
+def timeline_in_html(run: Run) -> str:
+    """One run drawn as inline SVG: a lane per seat, a bar per session, empty gaps where a seat waited.
+
+    Time runs left to right over the run's span. A run that logged no session has no timeline.
+    """
+    bars = sessions_in(run)
+    if not bars:
+        return ""
+    span_start = min(bar.started_at for bar in bars)
+    span_end = max(bar.ended_at for bar in bars)
+    span_seconds = max(1, seconds_between(span_start, span_end))
+    seats: list[str] = []
+    for bar in bars:
+        if bar.seat not in seats:
+            seats.append(bar.seat)
+    height = LANE_HEIGHT * len(seats)
+    parts = [
+        f'<svg role="img" aria-label="Sessions of each seat during the run" width="{LANE_LABEL_WIDTH + LANE_WIDTH}" '
+        f'height="{height}" viewBox="0 0 {LANE_LABEL_WIDTH + LANE_WIDTH} {height}">'
+        '<defs><pattern id="hatch-failed" width="6" height="6" patternUnits="userSpaceOnUse" '
+        'patternTransform="rotate(45)"><rect width="6" height="6" fill="#f3c9c9"/>'
+        '<line x1="0" y1="0" x2="0" y2="6" stroke="#b00020" stroke-width="2"/></pattern>'
+        '<pattern id="hatch-waiting" width="6" height="6" patternUnits="userSpaceOnUse">'
+        '<rect width="6" height="6" fill="#f7e7b8"/><circle cx="3" cy="3" r="1.2" fill="#8a6100"/></pattern></defs>'
+    ]
+    for lane_number, lane_seat in enumerate(seats):
+        top = lane_number * LANE_HEIGHT
+        parts.append(
+            f'<g class="lane"><text x="0" y="{top + 19}" font-size="13">{html.escape(lane_seat)}</text>'
+            f'<line x1="{LANE_LABEL_WIDTH}" y1="{top + LANE_HEIGHT - 1}" x2="{LANE_LABEL_WIDTH + LANE_WIDTH}" '
+            f'y2="{top + LANE_HEIGHT - 1}" stroke="#ddd"/>'
+        )
+        for bar in bars:
+            if bar.seat != lane_seat:
+                continue
+            left = LANE_LABEL_WIDTH + LANE_WIDTH * seconds_between(span_start, bar.started_at) / span_seconds
+            width = max(3.0, LANE_WIDTH * seconds_between(bar.started_at, bar.ended_at) / span_seconds)
+            seconds = seconds_between(bar.started_at, bar.ended_at)
+            issue = f", {bar.issue_id}" if bar.issue_id else ""
+            title = f"{lane_seat}: {bar.outcome}{issue}, {duration_in_words(seconds)}"
+            parts.append(
+                f'<g class="session"><title>{html.escape(title)}</title>'
+                f'<rect x="{left:.1f}" y="{top + 4}" width="{width:.1f}" height="{LANE_HEIGHT - 9}" '
+                f'fill="{OUTCOME_FILLS.get(bar.outcome, "#e6e6e6")}" stroke="#555"/>'
+                f'<svg x="{left:.1f}" y="{top + 4}" width="{width:.1f}" height="{LANE_HEIGHT - 9}">'
+                f'<text x="3" y="14" font-size="11" stroke="#fff" stroke-width="3" paint-order="stroke">'
+                f"{html.escape(bar.outcome)}</text></svg></g>"
+            )
+        parts.append("</g>")
+    parts.append("</svg>")
+    return "".join(parts)
+
+
+def is_failure(entry: dict[str, object]) -> bool:
+    event = entry.get("event")
+    if event == "issue_settled":
+        return entry.get("outcome") != "succeeded"
+    return event in ("issue_parked", "seat_skipped", "session_stopped")
+
+
 def run_in_html(run: Run, details: dict[str, IssueDetails]) -> str:
     totals = run.totals
     title = f"Run started {local_time_of(run.started_at)}" if run.started_at else "Passes made by hand (no run)"
@@ -354,11 +492,13 @@ def run_in_html(run: Run, details: dict[str, IssueDetails]) -> str:
     elif run.settings is not None:
         settings = recorded_settings_in_html(run.settings)
     rows: list[str] = []
-    for entry in run.entries:
+    for entry in reversed(run.entries):
         at = str(entry.get("at") or entry.get("decided_at") or "")
         issue_id = str(entry.get("issue_id") or "")
+        row_class = "failure" if is_failure(entry) else "event"
         rows.append(
-            "<tr><td>{at}</td><td>{seat}</td><td>{what}</td><td>{issue}</td></tr>".format(
+            '<tr class="{row_class}"><td>{at}</td><td>{seat}</td><td>{what}</td><td>{issue}</td></tr>'.format(
+                row_class=row_class,
                 at=html.escape(local_time_of(at)),
                 seat=html.escape(str(entry.get("seat") or "")),
                 what=html.escape(sentence_for(entry)),
@@ -372,6 +512,7 @@ def run_in_html(run: Run, details: dict[str, IssueDetails]) -> str:
         f"Time seats waited to start (upper bound): {duration_in_words(totals.seconds_waited_to_start)}"
         f"{html.escape(average)}.</p>"
         + settings
+        + timeline_in_html(run)
         + "<table><tr><th>When</th><th>Seat</th><th>What happened</th><th>Issue</th></tr>"
         + "".join(rows)
         + "</table></section>"
@@ -508,6 +649,8 @@ def head_in_html(reload_itself: bool) -> str:
         ".counts td.total{font-weight:600}.counts details ul{text-align:left;font-weight:400;padding-left:1rem}"
         ".narrow ul{list-style:none;padding-left:1rem}"
         ".settings td:nth-child(2){white-space:nowrap}"
+        "tr.event td{font-size:.85em;color:#444}tr.failure td{font-weight:600}"
+        "tr.failure td:first-child{border-left:4px solid #b00020}"
         ".switch{border:1px solid #ccc;padding:0 1rem;margin-bottom:1rem}"
         ".notice{padding:.5rem;border:2px solid;white-space:pre-wrap;font-family:inherit}"
         ".age.stale{color:#b00020;font-weight:600}.connection.down{color:#b00020;font-weight:600}"
