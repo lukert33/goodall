@@ -40,7 +40,9 @@ Design decisions a reader would otherwise reverse-engineer:
 - Nothing redaction found is ever printed: counts only.
 - Telemetry is not exported yet: Scout's claude_code importer reads
   transcripts only, and goodall's telemetry files have no mapping to Inspect
-  events decided.
+  events decided. Whatever later maps them drops the attributes that
+  identify the person or account (`user.email`, `user.account_uuid`,
+  `organization.id`); tests/export/test_export_scout.py holds that.
 """
 
 import importlib
