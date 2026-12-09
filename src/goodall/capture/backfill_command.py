@@ -10,8 +10,14 @@ are described in docs/capture/backfill.md.
 
 Decisions a reader would otherwise reverse-engineer:
 
-- It needs no eval. It reads no eval config and no local settings, because
-  a person runs it to see what they have before they set anything up.
+- It needs no eval, because a person runs it to see what they have before
+  they set anything up. It reads no eval config. It reads local settings
+  only to find the log directory, whose records name the agent sessions
+  goodall started itself (ADR 0038), to leave them out of the list
+  (goodall_started_from_settings). With no local settings goodall has
+  started none, so nothing is left out; settings or records it cannot read
+  are a warning, and then nothing is left out either, because a list
+  with goodall's sessions in it, said so, is better than no list.
 - Only `--dry-run` is built. Without it the command says the copying
   backfill is not built yet and returns ERROR (1), as every stub does: the
   command line was valid and the feature is missing.
@@ -32,10 +38,11 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from goodall.capture import backfill_inventory
+from goodall.capture import backfill_inventory, goodall_started_sessions
 from goodall.capture.backfill_inventory import Inventory, RepositoryHistory, Selection, ThreadHistory
 from goodall.capture.claude_family import claude_projects_folder
 from goodall.core import exit_codes
+from goodall.core.local_settings import read_local_settings
 from goodall.core.runner import Runner
 from goodall.core.terminal import Failure, Terminal
 
@@ -64,16 +71,94 @@ def run_backfill(terminal: Terminal, runner: Runner, request: BackfillRequest) -
     if isinstance(selection, Failure):
         return stopped(terminal, request, selection, exit_codes.USAGE_ERROR)
 
+    goodall_started, settings_problems = goodall_started_from_settings()
     inventory = backfill_inventory.find_history(
-        selection, runner, claude_projects_folder(), backfill_inventory.desktop_sessions_folder()
+        selection, runner, claude_projects_folder(), backfill_inventory.desktop_sessions_folder(), goodall_started
     )
     if request.as_json:
-        terminal.write_json(document(request, selection, inventory))
+        terminal.write_json(document(request, selection, inventory, settings_problems))
         return exit_codes.SUCCESS
     show_inventory(terminal, request, inventory)
+    warnings = []
+    if settings_problems:
+        warnings.append(goodall_started_not_read_warning(settings_problems))
     if inventory.problems:
-        terminal.show_warnings([problems_warning(inventory.problems)])
+        warnings.append(problems_warning(inventory.problems))
+    if warnings:
+        terminal.show_warnings(warnings)
     return exit_codes.SUCCESS
+
+
+def goodall_started_from_settings() -> tuple[set[tuple[str, str]], list[str]]:
+    """The agent sessions goodall started itself, as (app family, agent session id), and what could not be read.
+
+    Read from the records in the log directory that local settings name
+    (goodall.capture.goodall_started_sessions). `goodall report` calls this
+    too, so both leave out the same sessions. No local settings means
+    goodall is not set up on this account and has started nothing: an
+    empty set and no problem. Everything else that keeps goodall from
+    knowing gives a sentence saying so, never a stop: settings with
+    something wrong in them, a log directory that is not there (a volume
+    not mounted, say), a records folder that cannot be listed, or a record
+    that cannot be read, such as one a newer goodall wrote. Trap: an empty
+    records folder, or none inside a log directory that is there, is
+    silent, because that is what a goodall that has started nothing has.
+    """
+    settings = read_local_settings()
+    if isinstance(settings, list):
+        reasons = []
+        for failure in settings:
+            if failure.kind != "local_settings_missing":
+                reasons.append(failure.what_happened)
+        if not reasons:
+            return set(), []
+        return set(), [" ".join(reasons) + " " + GOODALL_STARTED_NOT_LEFT_OUT]
+    log_directory = settings.log_directory.path
+    if not log_directory.is_dir():
+        return set(), [
+            f"The log directory {log_directory}, which local settings name, is not there, so goodall could not "
+            f"read its records of the sessions it started itself. {GOODALL_STARTED_NOT_LEFT_OUT}"
+        ]
+    records_folder = log_directory / goodall_started_sessions.FOLDER_NAME
+    try:
+        started_sessions = goodall_started_sessions.read_goodall_started_sessions(log_directory)
+        record_files = record_files_in(records_folder)
+    except OSError as error:
+        return set(), [
+            f"Could not look inside {records_folder} ({type(error).__name__}), where goodall keeps its records "
+            f"of the sessions it started itself. {GOODALL_STARTED_NOT_LEFT_OUT}"
+        ]
+    goodall_started = set()
+    names_read = set()
+    for started_session in started_sessions:
+        goodall_started.add((started_session.app_family, started_session.agent_session_id))
+        names_read.add(f"{started_session.agent_session_id}.json")
+    not_read = []
+    for record_file in record_files:
+        if record_file.name not in names_read:
+            not_read.append(str(record_file))
+    if not_read:
+        return goodall_started, [
+            "Could not read goodall's record of a session it started itself in "
+            + ", ".join(not_read)
+            + ". The session each names may be counted as yours."
+        ]
+    return goodall_started, []
+
+
+def record_files_in(records_folder: Path) -> list[Path]:
+    """Every `.json` file in goodall's records folder, sorted; none when the folder is not there."""
+    if not records_folder.is_dir():
+        return []
+    record_files = []
+    for path in sorted(records_folder.iterdir()):
+        if path.suffix == ".json":
+            record_files.append(path)
+    return record_files
+
+
+# Said after each reason the sessions goodall started could not be found.
+GOODALL_STARTED_NOT_LEFT_OUT = "No session goodall started itself was left out, so some may be counted as yours."
 
 
 def stopped(terminal: Terminal, request: BackfillRequest, failure: Failure, exit_code: int) -> int:
@@ -217,6 +302,12 @@ def show_inventory(terminal: Terminal, request: BackfillRequest, inventory: Inve
             "records name no folder. "
             "Add --include-unattributed to list such sessions as one group."
         )
+    if inventory.goodall_started_session_count > 0:
+        terminal.show_paragraph(
+            f"Not listed: {count_of(inventory.goodall_started_session_count, 'session')} goodall started itself, "
+            "such as one that wrote a work block summary. A session goodall started that a person then resumed "
+            "is listed as theirs."
+        )
     terminal.show_paragraph(coverage_paragraph(request, listed))
     show_codex_threads(terminal, request, inventory)
 
@@ -235,6 +326,11 @@ def show_codex_threads(terminal: Terminal, request: BackfillRequest, inventory: 
             f"Not listed: {count_of(unattributed_count, 'Codex thread')} whose repository goodall could not name, "
             "because its folder is in no git repository, is gone, or could not be asked about, or because its "
             "records name no folder. Add --include-unattributed to list such threads as one group."
+        )
+    if inventory.codex_goodall_started_thread_count > 0:
+        terminal.show_paragraph(
+            f"Not listed: {count_of(inventory.codex_goodall_started_thread_count, 'Codex thread')} goodall "
+            "started itself."
         )
     if inventory.codex_unreadable_thread_count > 0:
         unreadable_count = inventory.codex_unreadable_thread_count
@@ -344,6 +440,21 @@ def count_of(count: int, noun: str) -> str:
     return f"{count} {noun}s"
 
 
+def goodall_started_not_read_warning(problems: list[str]) -> Failure:
+    return Failure(
+        kind="backfill_goodall_started_sessions_not_read",
+        what_happened=" ".join(problems),
+        why=(
+            "Goodall starts agent sessions of its own, such as the one that writes a work block summary, and "
+            "keeps a record of each in the log directory its local settings name. The list leaves those out."
+        ),
+        what_to_do_next=(
+            "Correct what is named above: fix the local settings, mount or restore the log directory, or let "
+            "this macOS user account read the file or folder. Then run the command again."
+        ),
+    )
+
+
 def problems_warning(problems: list[str]) -> Failure:
     return Failure(
         kind="backfill_history_not_all_read",
@@ -358,7 +469,9 @@ def problems_warning(problems: list[str]) -> Failure:
 # ---------------------------------------------------------------------------
 
 
-def document(request: BackfillRequest, selection: Selection, inventory: Inventory) -> dict[str, object]:
+def document(
+    request: BackfillRequest, selection: Selection, inventory: Inventory, settings_problems: list[str]
+) -> dict[str, object]:
     """The inventory as the `--json` document (docs/capture/backfill.md)."""
     listed = inventory.listed_histories(request.include_unattributed)
     session_count = 0
@@ -393,9 +506,10 @@ def document(request: BackfillRequest, selection: Selection, inventory: Inventor
         "repositories": repositories,
         "unattributed": unattributed,
         "unattributed_session_count": len(inventory.unattributed.sessions),
+        "goodall_started_session_count": inventory.goodall_started_session_count,
         "unmatched_folders": paths_as_text(inventory.unmatched_folders),
         "codex": codex_document(request, inventory),
-        "problems": list(inventory.problems),
+        "problems": [*settings_problems, *inventory.problems],
         "failures": [],
     }
 
@@ -426,6 +540,7 @@ def codex_document(request: BackfillRequest, inventory: Inventory) -> dict[str, 
         "unattributed": unattributed,
         "unattributed_thread_count": len(inventory.codex_unattributed.threads),
         "unreadable_thread_count": inventory.codex_unreadable_thread_count,
+        "goodall_started_thread_count": inventory.codex_goodall_started_thread_count,
     }
 
 

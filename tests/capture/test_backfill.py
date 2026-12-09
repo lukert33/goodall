@@ -17,7 +17,7 @@ import os
 import shutil
 import time
 from collections.abc import Iterator
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -26,8 +26,11 @@ import pytest
 from claude_code_history import (
     SyntheticHistory,
     make_repository,
+    resume_as_a_person,
     set_modification_time,
+    set_up_goodall,
     timestamp_text,
+    write_goodall_started_record,
     write_synthetic_history,
 )
 from goodall.capture import backfill_inventory
@@ -125,6 +128,7 @@ def test_dry_run_json_has_a_stable_shape(history: SyntheticHistory) -> None:
         "dry_run",
         "failures",
         "found",
+        "goodall_started_session_count",
         "problems",
         "repositories",
         "unattributed",
@@ -144,6 +148,7 @@ def test_dry_run_json_has_a_stable_shape(history: SyntheticHistory) -> None:
     assert document["unmatched_folders"] == []
     assert document["unattributed"] is None
     assert document["unattributed_session_count"] == 1
+    assert document["goodall_started_session_count"] == 0
 
     main_checkout = history.sessions["main_checkout"]
     second_repository = history.sessions["second_repository"]
@@ -436,6 +441,180 @@ def test_include_unattributed_lists_them_as_one_group_without_their_folders(hist
         "transcript_gone_session_count": 0,
     }
     assert document["found"]["session_count"] == 6
+
+
+# ---------------------------------------------------------------------------
+# Sessions goodall started itself (ADR 0038)
+# ---------------------------------------------------------------------------
+
+
+def use_goodall_settings(history: SyntheticHistory, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Set goodall up on this account, as an eval account is; returns its log directory."""
+    log_directory = set_up_goodall(history.home)
+    monkeypatch.setenv("GOODALL_CONFIG_DIR", str(history.home / "goodall-config"))
+    return log_directory
+
+
+def test_a_session_goodall_started_is_left_out_and_counted(
+    history: SyntheticHistory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    log_directory = use_goodall_settings(history, monkeypatch)
+    goodall_session = history.sessions["second_worktree"]
+    write_goodall_started_record(log_directory, goodall_session.id, goodall_session.first_at)
+
+    exit_code, output, standard_error = run_goodall(["backfill", "--dry-run"])
+    document = backfill_json([])
+
+    assert exit_code == exit_codes.SUCCESS
+    assert standard_error == ""
+    # The SDK session in the second worktree was goodall's own, so example-app has three left.
+    assert "3 (3 interactive, 0 headless)" in output
+    assert "1 session goodall started itself" in output
+    assert repositories_by_path(document)[str(example_app(history))]["session_count"] == 3
+    assert document["goodall_started_session_count"] == 1
+    assert document["found"]["session_count"] == 4
+
+
+def test_a_session_goodall_started_that_a_person_resumed_is_kept_whole(
+    history: SyntheticHistory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    log_directory = use_goodall_settings(history, monkeypatch)
+    goodall_session = history.sessions["second_worktree"]
+    write_goodall_started_record(log_directory, goodall_session.id, goodall_session.first_at)
+    resume_as_a_person(goodall_session, goodall_session.last_at + timedelta(hours=1))
+
+    document = backfill_json([])
+
+    example_app_counts = repositories_by_path(document)[str(example_app(history))]
+    assert example_app_counts["session_count"] == 4
+    # Counted by its first entrypoint, as every session is.
+    assert example_app_counts["headless_session_count"] == 1
+    assert document["goodall_started_session_count"] == 0
+
+
+def test_with_no_local_settings_no_session_is_left_out(history: SyntheticHistory, tmp_path: Path) -> None:
+    # A log directory goodall's settings do not name: before setup, goodall has started nothing.
+    goodall_session = history.sessions["second_worktree"]
+    write_goodall_started_record(
+        tmp_path / "a-log-directory-not-in-settings", goodall_session.id, goodall_session.first_at
+    )
+
+    exit_code, _, standard_error = run_goodall(["backfill", "--dry-run"])
+    document = backfill_json([])
+
+    assert exit_code == exit_codes.SUCCESS
+    assert standard_error == ""
+    assert repositories_by_path(document)[str(example_app(history))]["session_count"] == 4
+    assert document["goodall_started_session_count"] == 0
+
+
+def test_records_goodall_cannot_list_are_a_warning_and_nothing_is_left_out(
+    history: SyntheticHistory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    log_directory = use_goodall_settings(history, monkeypatch)
+    goodall_session = history.sessions["second_worktree"]
+    record = write_goodall_started_record(log_directory, goodall_session.id, goodall_session.first_at)
+    record.parent.chmod(0o000)
+    try:
+        exit_code, output, standard_error = run_goodall(["backfill", "--dry-run"])
+        document = backfill_json([])
+    finally:
+        record.parent.chmod(0o700)
+
+    assert exit_code == exit_codes.SUCCESS
+    assert "4 (3 interactive, 1 headless)" in output
+    assert "WARN" in standard_error
+    assert str(record.parent) in standard_error
+    assert document["goodall_started_session_count"] == 0
+    assert any(str(record.parent) in problem for problem in document["problems"])
+
+
+def test_local_settings_goodall_cannot_read_are_a_warning_and_nothing_is_left_out(
+    history: SyntheticHistory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    use_goodall_settings(history, monkeypatch)
+    (history.home / "goodall-config" / "local-settings.toml").write_text("this is not toml = = =\n")
+
+    exit_code, output, standard_error = run_goodall(["backfill", "--dry-run"])
+
+    assert exit_code == exit_codes.SUCCESS
+    assert "4 (3 interactive, 1 headless)" in output
+    assert "WARN" in standard_error
+    assert "local-settings.toml" in standard_error
+
+
+def test_a_log_directory_that_is_not_there_is_a_warning_and_nothing_is_left_out(
+    history: SyntheticHistory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    log_directory = use_goodall_settings(history, monkeypatch)
+    log_directory.rmdir()
+
+    exit_code, output, standard_error = run_goodall(["backfill", "--dry-run"])
+
+    assert exit_code == exit_codes.SUCCESS
+    assert "4 (3 interactive, 1 headless)" in output
+    assert "WARN" in standard_error
+    assert str(log_directory) in " ".join(standard_error.split())
+
+
+def test_a_record_goodall_cannot_read_is_a_warning_and_the_others_are_still_left_out(
+    history: SyntheticHistory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    log_directory = use_goodall_settings(history, monkeypatch)
+    goodall_session = history.sessions["second_worktree"]
+    write_goodall_started_record(log_directory, goodall_session.id, goodall_session.first_at)
+    # A record a newer goodall wrote, in a shape this one does not know.
+    other_record = write_goodall_started_record(
+        log_directory, history.sessions["first_worktree"].id, goodall_session.first_at
+    )
+    other_record.write_text(json.dumps({"schema_version": 2}), encoding="utf-8")
+
+    exit_code, _, standard_error = run_goodall(["backfill", "--dry-run"])
+    document = backfill_json([])
+
+    assert exit_code == exit_codes.SUCCESS
+    assert "WARN" in standard_error
+    assert document["goodall_started_session_count"] == 1
+    assert len(document["problems"]) == 1
+    assert str(other_record) in document["problems"][0]
+
+
+def test_a_codex_thread_goodall_started_is_left_out_and_counted(
+    history: SyntheticHistory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    log_directory = use_goodall_settings(history, monkeypatch)
+    first_worktree = history.sessions["first_worktree"].cwd
+    started_at = datetime(2026, 11, 30, 14, 0, tzinfo=UTC)
+    write_rollout(history.codex_home, CODEX_THREAD_IN_APP, first_worktree, [started_at])
+    write_goodall_started_record(log_directory, CODEX_THREAD_IN_APP, started_at, app_family="Codex")
+    # The same id under another app family is no record of this thread.
+    write_goodall_started_record(log_directory, history.sessions["first_worktree"].id, started_at, app_family="Codex")
+
+    document = backfill_json([])
+
+    assert codex_repositories_by_path(document) == {}
+    assert document["codex"]["goodall_started_thread_count"] == 1
+    assert repositories_by_path(document)[str(example_app(history))]["session_count"] == 4
+
+
+def test_find_history_leaves_out_only_the_sessions_it_is_given(history: SyntheticHistory) -> None:
+    goodall_session = history.sessions["second_worktree"]
+
+    inventory = find_history(
+        Selection(),
+        FakeRunner(),
+        history.projects_folder,
+        backfill_inventory.desktop_sessions_folder(),
+        goodall_started={("Claude", goodall_session.id)},
+    )
+
+    found_ids = []
+    for repository_history in inventory.listed_histories(include_unattributed=True):
+        for session in repository_history.sessions:
+            found_ids.append(session.id)
+    assert goodall_session.id not in found_ids
+    assert len(found_ids) == 5
+    assert inventory.goodall_started_session_count == 1
 
 
 # ---------------------------------------------------------------------------
@@ -843,6 +1022,7 @@ def test_dry_run_with_no_codex_folder_says_no_codex_threads_were_found(history: 
         "unattributed": None,
         "unattributed_thread_count": 0,
         "unreadable_thread_count": 0,
+        "goodall_started_thread_count": 0,
     }
 
 

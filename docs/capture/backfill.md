@@ -4,7 +4,8 @@ A person who installs goodall has usually worked with Claude Code for weeks
 already. `goodall backfill --dry-run` lists the Claude sessions whose
 transcripts are still on this Mac, by repository, and then the Codex
 threads whose rollout files are, by repository too. It copies nothing and
-writes nothing, and it needs no eval to be set up.
+writes nothing, and it needs no eval to be set up. When goodall is set up, it
+leaves out the sessions goodall started itself (below).
 
 Only `--dry-run` is built. Without it, `goodall backfill` says that copying
 history into an eval is not built yet, and exits 1.
@@ -57,6 +58,9 @@ unexplained.
   file's first `session_meta` record, which is the thread's own. Nothing
   else.
 - Git, asked which repository each session's or thread's folder belongs to.
+- Goodall's local settings, for the log directory alone, and the records
+  in its `goodall-started-sessions/` folder, which name the agent sessions
+  goodall started itself (below).
 
 It never reads into its output, keeps or prints anything a person or a model
 wrote. It prints a folder only when the folder is a repository. It prints no
@@ -114,6 +118,46 @@ where a Claude session's subagents are counted with their session. Then:
   with `--until` alone every compressed thread is counted. Goodall cannot
   read the folder such a thread worked in either, so it is counted once,
   in no repository and in no group, whatever `--repo` and `--exclude` say.
+
+## Sessions goodall started itself
+
+Goodall starts Claude Code sessions of its own (ADR 0038), such as the
+one that writes a work block summary. They sit in the projects folder
+beside the person's, so the list leaves them out. Each such session has a
+record in the log directory's `goodall-started-sessions/`, which names its
+app family and id.
+
+- To find the log directory, the command reads goodall's local settings.
+  With none (goodall is not set up on this account), goodall has started
+  no session, and nothing is left out.
+- Local settings with something wrong in them, a log directory that is
+  not there (a volume not mounted, say), or a records folder that cannot
+  be listed are a warning, and a sentence in `problems`; nothing is left
+  out then, and the list may hold goodall's own sessions. A single record
+  that cannot be read, such as one a newer goodall wrote, is a warning
+  too, and only its session may be listed. The command still exits 0.
+- A session a record names is left out of every group and counted
+  (`goodall_started_session_count`), unless one of its records inside the
+  range names an interactive entrypoint (`cli` or `claude-desktop`).
+  Goodall's own run is headless (`sdk-cli`), so such a record means a
+  person resumed the session, and from then on its work is theirs. It is
+  then listed whole, as the person's, as a work block's copying keeps a
+  session a person resumed (though copying knows it by the work block's
+  heartbeats, not by the entrypoint). Goodall's record holds no end time, so the session cannot be
+  split at the moment the person took over. Two traps follow. A person who
+  resumes it some other way (`claude -p --resume`, or an application whose
+  entrypoint goodall does not know yet) leaves it goodall's, their work
+  too. And only records inside the range count, so a range that ends
+  before the person resumed leaves the session out, while a wider one
+  lists it whole.
+- A Codex thread a record names is left out the same way
+  (`codex.goodall_started_thread_count`). A thread has no entrypoint, so a
+  resumed one cannot be told apart, and is left out too. Goodall starts
+  no Codex thread today.
+- Only the sessions and threads that the folders asked for choose are
+  counted.
+- The inventory itself reads no settings: the command passes it the
+  sessions to leave out (`find_history`'s `goodall_started`).
 
 ## Rules a reader might not expect
 
@@ -180,6 +224,7 @@ where a Claude session's subagents are counted with their session. Then:
   ],
   "unattributed": null,
   "unattributed_session_count": 1,
+  "goodall_started_session_count": 0,
   "unmatched_folders": [],
   "codex": {
     "found": {
@@ -198,7 +243,8 @@ where a Claude session's subagents are counted with their session. Then:
     ],
     "unattributed": null,
     "unattributed_thread_count": 0,
-    "unreadable_thread_count": 1
+    "unreadable_thread_count": 1,
+    "goodall_started_thread_count": 0
   },
   "problems": [],
   "failures": []
@@ -215,13 +261,17 @@ where a Claude session's subagents are counted with their session. Then:
 - `unattributed` is null unless `--include-unattributed` was given; then it
   has the keys of a repository except `repository`.
   `unattributed_session_count` is always the number of such sessions.
+- `goodall_started_session_count` is the sessions left out as goodall's
+  own (see "Sessions goodall started itself").
 - `unmatched_folders` are the folders given to `--repo` or `--exclude` that
   covered no session and no Codex thread in the range.
 - `codex` holds the Codex threads, apart from the sessions: `found`,
   `repositories` and `unattributed` as for sessions, with `thread_count` in
   place of the session counts. `unreadable_thread_count` is the threads
-  found that goodall cannot read.
-- `problems` is a sentence for each file or folder that could not be read.
+  found that goodall cannot read, and `goodall_started_thread_count` the
+  threads left out as goodall's own.
+- `problems` is a sentence for each file or folder that could not be read,
+  and for local settings goodall could not use to find its own sessions.
   It names the file, never what is in it. The exit code is still 0.
 - When the command stops (a date it cannot read, `--since` after `--until`,
   or no `--dry-run`), the

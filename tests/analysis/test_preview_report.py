@@ -26,7 +26,13 @@ from typing import Any
 
 import pytest
 
-from claude_code_history import SyntheticHistory, write_synthetic_history
+from claude_code_history import (
+    SyntheticHistory,
+    resume_as_a_person,
+    set_up_goodall,
+    write_goodall_started_record,
+    write_synthetic_history,
+)
 from goodall.analysis import preview_report
 from goodall.attribution.timeline_entries import IN_CLAUDE_PROJECTS, RawRecordPointer, TimelineEntry
 from goodall.command_line.cli import main
@@ -66,6 +72,8 @@ def history(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, utc_local_time: Non
     written = write_synthetic_history(tmp_path / "home")
     monkeypatch.setenv("HOME", str(written.home))
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(written.claude_config_folder))
+    # No eval is set up unless a test sets one up: goodall's own settings folder is empty.
+    monkeypatch.setenv("GOODALL_CONFIG_DIR", str(tmp_path / "no-goodall-settings"))
     return written
 
 
@@ -174,6 +182,92 @@ def test_an_unattributed_session_is_left_out_unless_asked_for(history: Synthetic
     unattributed = [repository for repository in with_unattributed["repositories"] if repository["repository"] is None]
     assert len(unattributed) == 1
     assert unattributed[0]["sessions"] == 1
+
+
+def use_goodall_settings(history: SyntheticHistory, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Set goodall up on this account, as an eval account is; returns its log directory."""
+    log_directory = set_up_goodall(history.home)
+    monkeypatch.setenv("GOODALL_CONFIG_DIR", str(history.home / "goodall-config"))
+    return log_directory
+
+
+def test_a_session_goodall_started_is_left_out_of_every_count_and_said_so(
+    history: SyntheticHistory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    log_directory = use_goodall_settings(history, monkeypatch)
+    goodall_session = history.sessions["second_worktree"]
+    write_goodall_started_record(log_directory, goodall_session.id, goodall_session.first_at)
+
+    document = report_document(WHOLE_HISTORY)
+    exit_code, output, _ = run_report(WHOLE_HISTORY)
+
+    assert document["coverage"]["sessions_found"] == 4
+    assert document["coverage"]["goodall_started_sessions_left_out"] == 1
+    app = repository_named(document, history.home / "work" / "example-app")
+    assert app["sessions"] == 3
+    assert app["headless_sessions"] == 0
+    assert document["problems"] == []
+    assert exit_code == exit_codes.SUCCESS
+    assert "because goodall started them itself: Claude Code sessions, 1;" in " ".join(output.split())
+
+
+def test_a_session_goodall_started_that_a_person_resumed_is_counted_as_theirs(
+    history: SyntheticHistory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    log_directory = use_goodall_settings(history, monkeypatch)
+    goodall_session = history.sessions["second_worktree"]
+    write_goodall_started_record(log_directory, goodall_session.id, goodall_session.first_at)
+    resume_as_a_person(goodall_session, goodall_session.last_at + timedelta(hours=1))
+
+    document = report_document(WHOLE_HISTORY)
+
+    assert document["coverage"]["sessions_found"] == 5
+    assert document["coverage"]["goodall_started_sessions_left_out"] == 0
+
+
+def test_with_no_local_settings_the_report_leaves_no_session_out(history: SyntheticHistory, tmp_path: Path) -> None:
+    goodall_session = history.sessions["second_worktree"]
+    write_goodall_started_record(
+        tmp_path / "a-log-directory-not-in-settings", goodall_session.id, goodall_session.first_at
+    )
+
+    document = report_document(WHOLE_HISTORY)
+
+    assert document["coverage"]["sessions_found"] == 5
+    assert document["coverage"]["goodall_started_sessions_left_out"] == 0
+    assert document["coverage"]["goodall_started_codex_threads_left_out"] == 0
+    assert document["problems"] == []
+
+
+def test_records_the_report_cannot_list_are_a_problem_and_leave_nothing_out(
+    history: SyntheticHistory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    log_directory = use_goodall_settings(history, monkeypatch)
+    goodall_session = history.sessions["second_worktree"]
+    record = write_goodall_started_record(log_directory, goodall_session.id, goodall_session.first_at)
+    record.parent.chmod(0o000)
+    try:
+        document = report_document(WHOLE_HISTORY)
+    finally:
+        record.parent.chmod(0o700)
+
+    assert document["coverage"]["sessions_found"] == 5
+    assert len(document["problems"]) == 1
+    assert str(record.parent) in document["problems"][0]
+
+
+def test_local_settings_the_report_cannot_read_are_shown_as_a_problem(
+    history: SyntheticHistory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    use_goodall_settings(history, monkeypatch)
+    settings_file = history.home / "goodall-config" / "local-settings.toml"
+    settings_file.write_text("this is not toml = = =\n", encoding="utf-8")
+
+    exit_code, output, errors = run_report(WHOLE_HISTORY)
+
+    assert exit_code == exit_codes.SUCCESS, errors
+    assert str(settings_file) in " ".join(output.split())
+    assert "No session goodall started itself was left out" in " ".join(output.split())
 
 
 def test_repo_keeps_only_that_repository_and_exclude_leaves_one_out(history: SyntheticHistory) -> None:

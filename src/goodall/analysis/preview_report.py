@@ -63,7 +63,7 @@ Decisions a reader would otherwise reverse-engineer:
 
 import json
 import tempfile
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -77,7 +77,7 @@ from goodall.capture.backfill_inventory import RepositoryHistory, Selection, Thr
 from goodall.core.runner import Runner
 
 # The version of the rules in this module and in docs/analysis/preview-report.md.
-REPORT_RULES_VERSION = "3"
+REPORT_RULES_VERSION = "4"
 
 # Records further apart than this are not joined into one stretch of agent activity.
 ACTIVITY_GAP = timedelta(minutes=15)
@@ -186,6 +186,8 @@ class PreviewReport:
     codex_threads_found: int = 0
     codex_threads_unreadable: int = 0
     unattributed_codex_threads_left_out: int = 0
+    goodall_started_sessions_left_out: int = 0
+    goodall_started_codex_threads_left_out: int = 0
     unmatched_folders: list[Path] = field(default_factory=list)
     repositories: list[RepositorySummary] = field(default_factory=list)
     steer: Steer = field(default_factory=Steer)
@@ -208,6 +210,7 @@ def build_report(
     projects_folder: Path,
     desktop_folder: Path,
     now: datetime,
+    goodall_started: Collection[tuple[str, str]] = frozenset(),
 ) -> PreviewReport:
     """Choose the sessions and threads, build their preview timeline in a temporary folder, and count it into a report.
 
@@ -215,7 +218,10 @@ def build_report(
     and `include_unattributed` adds the sessions and threads goodall could
     not place in a repository, as `--include-unattributed` does for the
     backfill. An open end of the range reads to the first record there is,
-    or to `now`. When the preview timeline cannot be built, `built` is
+    or to `now`. `goodall_started` names the agent sessions goodall started
+    itself, as (app family, agent session id), which the inventory leaves
+    out (goodall.capture.backfill_command.goodall_started_from_settings
+    reads them). When the preview timeline cannot be built, `built` is
     false and `problems` says why. Git is asked only through `runner`.
     """
     range_start = selection.started_at if selection.started_at is not None else EARLIEST
@@ -228,8 +234,10 @@ def build_report(
         # The timeline counts the whole of its last second; the inventory's range ends just before `ended_before`.
         range_end = selection.ended_before - timedelta(seconds=1)
         report = PreviewReport(started_at=selection.started_at, ended_at=range_end)
-    inventory = backfill_inventory.find_history(selection, runner, projects_folder, desktop_folder)
+    inventory = backfill_inventory.find_history(selection, runner, projects_folder, desktop_folder, goodall_started)
     report.problems.extend(inventory.problems)
+    report.goodall_started_sessions_left_out = inventory.goodall_started_session_count
+    report.goodall_started_codex_threads_left_out = inventory.codex_goodall_started_thread_count
     report.unmatched_folders = list(inventory.unmatched_folders)
     report.codex_threads_unreadable = inventory.codex_unreadable_thread_count
     if not include_unattributed:
@@ -639,6 +647,8 @@ def report_as_json(report: PreviewReport, since: str | None, until: str | None) 
             "codex_threads_found": report.codex_threads_found,
             "codex_threads_unreadable": report.codex_threads_unreadable,
             "unattributed_codex_threads_left_out": report.unattributed_codex_threads_left_out,
+            "goodall_started_sessions_left_out": report.goodall_started_sessions_left_out,
+            "goodall_started_codex_threads_left_out": report.goodall_started_codex_threads_left_out,
             "unmatched_folders": [str(folder) for folder in report.unmatched_folders],
             "sources_not_read": list(SOURCES_NOT_READ),
         },
