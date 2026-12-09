@@ -27,9 +27,12 @@ Design decisions a reader would otherwise have to reverse-engineer:
 - A read is asked for at most once in `seconds_between_reads`, so a burst of writes (the factory
   logs several entries in a pass) is read once, a moment after it ends. A change that arrives while
   a read runs is not lost: the signature is remembered only when a read was actually started.
-- While nothing changes, the reads are the heartbeat alone: three `bd` calls every
-  `SECONDS_BEFORE_A_HEARTBEAT`, which is no more than one a 10 seconds however many views are open
-  against one `ChangeWatcher`. Separate `factory.py watch` processes each have their own.
+- While nothing changes, the reads are the heartbeat alone: every `SECONDS_BEFORE_A_HEARTBEAT` a
+  `ChangeWatcher` asks its refresher to read. Each `factory.py watch` process and the history server
+  has its own `ChangeWatcher`, but their reads take the snapshot of Beads through one file
+  (`factory_shared_snapshot`, goodall-055d), which a view rewrites only when it is more than 10 seconds
+  old or Beads changed since. So the views together start three `bd` calls at most once in 10 seconds,
+  however many panes are open.
 - It runs under the Mac's own `python3`, so it is standard library only.
 """
 
