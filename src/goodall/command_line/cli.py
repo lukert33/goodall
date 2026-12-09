@@ -54,6 +54,7 @@ from goodall.capture.backfill_command import BackfillRequest, run_backfill
 from goodall.capture.delete_command import run_delete
 from goodall.capture.fixblock import run_fixblock
 from goodall.capture.hook import run_hook_words
+from goodall.capture.logs_command import LogsRequest, run_logs
 from goodall.capture.mistake_command import MistakeRequest, run_mistake
 from goodall.capture.status import run_status
 from goodall.capture.work_block_commands import Clock, run_pause, run_start, run_stop
@@ -395,7 +396,29 @@ def build_parser() -> argparse.ArgumentParser:
     )
     sync.set_defaults(command_name="sync")
 
-    logs = commands.add_parser("logs", help="Not built yet. Show where this eval's raw logs are and what they contain.")
+    # goodall logs (goodall.capture.logs_command): reads only, so it is never handed the runner.
+    logs = commands.add_parser(
+        "logs",
+        help="List this eval's work blocks and what each recorded, show one, or print one raw record. Changes nothing.",
+        description=(
+            "With no id, list this eval's work blocks, newest first, with how many raw records each has. With a "
+            "work block's id, show its record, fixes, notes and mistakes, and the path and line count of each of its "
+            "raw records, never their contents. With --raw, print one file in the log directory byte for byte."
+        ),
+    )
+    # Optional, so goodall reports a malformed id itself, without repeating it.
+    logs.add_argument("work_block_id", nargs="?", metavar="<work block id>", help="The id of one work block to show.")
+    logs.add_argument(
+        "--raw",
+        metavar="<path>",
+        dest="raw_path",
+        help="Print this one file in the log directory, byte for byte: its path relative to the log directory.",
+    )
+    logs.add_argument(
+        "--json",
+        action="store_true",
+        help="Print the list, or the one work block, as one JSON document on standard output.",
+    )
     logs.set_defaults(command_name="logs")
 
     export = commands.add_parser("export", help="Export the record for analysis.")
@@ -661,6 +684,8 @@ def main(
         return run_delete(
             terminal, runner, clock, arguments.work_block_id, arguments.delete_captured_data, arguments.json
         )
+    if command_name == "logs":
+        return run_logs(terminal, clock, LogsRequest(arguments.work_block_id, arguments.raw_path, arguments.json))
     if command_name == "doctor":
         return run_doctor(terminal, runner, clock, as_json=arguments.json)
     if command_name == "annotate":

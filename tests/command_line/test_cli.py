@@ -160,6 +160,7 @@ def test_group_without_subcommand_is_usage_error() -> None:
 # Commands that do something real, so they no longer report "not built yet".
 BUILT_COMMANDS = [
     "onboard",
+    "logs",
     "status",
     "icon-state",
     "settings",
