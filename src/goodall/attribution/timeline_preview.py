@@ -81,7 +81,8 @@ def build_preview_timeline(
     - `codex_threads` are the ids of the Codex threads to read, such as the
       ones the backfill chose (Inventory.listed_thread_histories). None
       reads every thread in `codex_folder`. A compressed rollout file is
-      found but not read, and a problem says how many there were.
+      read only on a Python with compression.zstd (3.14 and later);
+      elsewhere it is passed over, and a problem says how many there were.
     - `output_folder` must exist and be outside `projects_folder` and
       `codex_folder`. The timeline is written to `preview/timeline.sqlite3`
       inside it, readable only by this account, replacing an earlier

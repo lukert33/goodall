@@ -48,7 +48,7 @@ from goodall.attribution.human_actions import claude_code_markers
 from goodall.attribution.human_activity import PROVISIONAL_CATEGORIES, UNCATEGORIZED
 
 # The version of the rules that decide what a timeline entry holds.
-TIMELINE_RULES_VERSION = "15"
+TIMELINE_RULES_VERSION = "16"
 
 # Where a raw record is kept: the log directory (copies of each source
 # application's files, and of ActivityWatch's data), the record repo (what
