@@ -462,11 +462,19 @@ def entry_as_json(entry: TimelineEntry) -> dict[str, object]:
     (ADR 0026), the one way to point at it that lasts from build to build.
     `work_block_id` is the id of the work block a session goodall started
     is about, the name of that work block's record, and None for every
-    other entry.
+    other entry. `briefed_work_block_ids` and `quoted_mistakes` are what an
+    agent briefing quoted, each named by its record's id, and empty for
+    every other entry.
     """
     about_work_block_id = None
     if entry.work_block is not None:
         about_work_block_id = entry.work_block.path.stem
+    briefed_work_block_ids = []
+    for briefed_work_block in entry.briefed_work_blocks:
+        briefed_work_block_ids.append(briefed_work_block.path.stem)
+    quoted_mistakes = []
+    for quoted in entry.quoted_mistakes:
+        quoted_mistakes.append({"mistake_id": quoted.mistake.path.stem, "version": quoted.version})
     return {
         "started_at": timeline.format_time(entry.started_at),
         "duration_seconds": entry.duration_seconds,
@@ -484,6 +492,8 @@ def entry_as_json(entry: TimelineEntry) -> dict[str, object]:
         "in_subagent": entry.in_subagent,
         "purpose": entry.purpose,
         "work_block_id": about_work_block_id,
+        "briefed_work_block_ids": briefed_work_block_ids,
+        "quoted_mistakes": quoted_mistakes,
         "raw_record": {
             "kept_in": entry.raw_record.kept_in,
             "path": str(entry.raw_record.path),

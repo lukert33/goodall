@@ -491,6 +491,7 @@ def test_no_text_a_person_or_a_website_could_have_written_is_anywhere_in_the_tim
 # free-text column is caught.
 TIMES = "times"
 NUMBERS = "numbers"
+COMMIT_IDS = "commit_ids"
 ALLOWED_VALUES: dict[tuple[str, str], str | tuple[str, ...]] = {
     ("raw_records", "id"): NUMBERS,
     ("raw_records", "kept_in"): timeline_entries.KEPT_IN,
@@ -520,6 +521,13 @@ ALLOWED_VALUES: dict[tuple[str, str], str | tuple[str, ...]] = {
     ("entries", "raw_record_id"): NUMBERS,
     ("entries", "position"): NUMBERS,
     ("entries", "content_block"): NUMBERS,
+    ("briefed_work_blocks", "id"): NUMBERS,
+    ("briefed_work_blocks", "entry_id"): NUMBERS,
+    ("briefed_work_blocks", "raw_record_id"): NUMBERS,
+    ("quoted_mistakes", "id"): NUMBERS,
+    ("quoted_mistakes", "entry_id"): NUMBERS,
+    ("quoted_mistakes", "raw_record_id"): NUMBERS,
+    ("quoted_mistakes", "version"): COMMIT_IDS,
 }
 
 # The two columns that are not held to a list, each checked in its own way
@@ -540,7 +548,14 @@ def assert_every_column_holds_only_what_it_may(timeline_file: Path) -> None:
     connection = sqlite3.connect(timeline_file)
     try:
         table_names = [row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")]
-        assert sorted(table_names) == ["entries", "metadata", "raw_records", "work_blocks"]
+        assert sorted(table_names) == [
+            "briefed_work_blocks",
+            "entries",
+            "metadata",
+            "quoted_mistakes",
+            "raw_records",
+            "work_blocks",
+        ]
         for table_name in table_names:
             for column in connection.execute(f"PRAGMA table_info({table_name})").fetchall():
                 column_name = column[1]
@@ -561,6 +576,8 @@ def assert_every_column_holds_only_what_it_may(timeline_file: Path) -> None:
                         assert isinstance(value, int | float), f"{table_name}.{column_name} holds text"
                     elif allowed == TIMES:
                         datetime.strptime(value, TIME_AS_WRITTEN)
+                    elif allowed == COMMIT_IDS:
+                        assert records.COMMIT_ID_PATTERN.fullmatch(value), f"{table_name}.{column_name} holds text"
                     else:
                         assert value in allowed, f"{table_name}.{column_name} holds a value off its list"
         metadata = dict(connection.execute("SELECT key, value FROM metadata"))
@@ -683,7 +700,7 @@ def test_goodall_timeline_json_has_a_stable_shape_with_the_rule_versions_used(ev
     assert sorted(document) == ["entries", "entries_not_shown", "failures", "rule_versions", "warnings", "work_block"]
     assert document["entries_not_shown"] == 1
     assert document["rule_versions"] == {
-        "schema_version": "6",
+        "schema_version": "7",
         "timeline_rules_version": timeline_entries.TIMELINE_RULES_VERSION,
         "actor_label_rules_version": "4",
         "codex_actor_label_rules_version": "5",
@@ -714,6 +731,8 @@ def test_goodall_timeline_json_has_a_stable_shape_with_the_rule_versions_used(ev
         "in_subagent": False,
         "purpose": None,
         "work_block_id": None,
+        "briefed_work_block_ids": [],
+        "quoted_mistakes": [],
         "raw_record": {
             "kept_in": "log_directory",
             "path": f"transcripts/{PROJECT_FOLDER_NAME}/{CLAUDE_SESSION}.jsonl",
@@ -776,6 +795,8 @@ def test_goodall_timeline_says_goodall_started_a_session_with_its_purpose_and_th
         "in_subagent": False,
         "purpose": "work_block_summary",
         "work_block_id": work_block["id"],
+        "briefed_work_block_ids": [],
+        "quoted_mistakes": [],
         "raw_record": {
             "kept_in": "log_directory",
             "path": f"goodall-started-sessions/{GOODALL_SESSION}.json",
@@ -783,6 +804,76 @@ def test_goodall_timeline_says_goodall_started_a_session_with_its_purpose_and_th
             "content_block": None,
         },
     }
+    assert_every_column_holds_only_what_it_may(eval_account.timeline_file)
+
+
+# An agent briefing goodall wrote at the person's command, recorded as
+# `goodall briefing write` records it (docs/capture/agent-briefings.md).
+BRIEFED_MISTAKE_ID = "20261116T094000Z-ada-lovelace-2d3e4f5a"
+BRIEFED_VERSION = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+BRIEFING_DESTINATION = "/Users/synthetic-account-name/Documents/agent-briefing.md"
+BRIEFING_TEXT = "# SYNTHETIC-BRIEFING\n\nSYNTHETIC-MISTAKE-PROSE the agent deleted the wrong folder.\n"
+
+
+def write_agent_briefing(eval_account: EvalAccount, written_at: datetime, work_block_ids: list[str]) -> str:
+    """Write an agent briefing's record into the record repo; return its path there."""
+    briefing = records.build_agent_briefing(
+        records.make_record_id(written_at, "ada-lovelace"),
+        "ada-lovelace",
+        written_at,
+        BRIEFING_DESTINATION,
+        work_block_ids,
+        [records.QuotedMistake(BRIEFED_MISTAKE_ID, BRIEFED_VERSION)],
+        BRIEFING_TEXT,
+    )
+    relative_path = records.relative_path_for(briefing)
+    record_file = eval_account.record_repo / relative_path
+    record_file.parent.mkdir(parents=True, exist_ok=True)
+    record_file.write_text(records.render_record(briefing))
+    return str(relative_path)
+
+
+def test_goodall_timeline_shows_an_agent_briefing_with_its_work_blocks_and_quoted_mistakes_and_none_of_its_words(
+    eval_account: EvalAccount,
+) -> None:
+    run_a_work_block(eval_account)
+    work_block = timeline_as_json([], BLOCK_END + timedelta(minutes=1))["work_block"]
+    assert isinstance(work_block, dict)
+    path = write_agent_briefing(eval_account, BLOCK_START + timedelta(minutes=40), [str(work_block["id"])])
+
+    shown = run_goodall(["timeline", "--rebuild"], BLOCK_END + timedelta(minutes=2))
+    document = timeline_as_json([], BLOCK_END + timedelta(minutes=2))
+
+    assert shown.exit_code == 0, shown.standard_error
+    assert "human agent_briefing record_repo" in rows_shown(shown)
+    entries = document["entries"]
+    assert isinstance(entries, list)
+    [entry] = [entry for entry in entries if entry["kind"] == "agent_briefing"]
+    assert entry == {
+        "started_at": "2026-11-16T10:10:00.000000Z",
+        "duration_seconds": None,
+        "source": "record_repo",
+        "source_application": None,
+        "actor": "human",
+        "kind": "agent_briefing",
+        "line_type": None,
+        "label_rule": None,
+        "tool": None,
+        "application": None,
+        "category": None,
+        "outcome": None,
+        "memory_access": None,
+        "in_subagent": False,
+        "purpose": None,
+        "work_block_id": None,
+        "briefed_work_block_ids": [work_block["id"]],
+        "quoted_mistakes": [{"mistake_id": BRIEFED_MISTAKE_ID, "version": BRIEFED_VERSION}],
+        "raw_record": {"kept_in": "record_repo", "path": path, "position": None, "content_block": None},
+    }
+    for printed in [shown.everything_printed, json.dumps(document)]:
+        assert "SYNTHETIC-BRIEFING" not in printed
+        assert "SYNTHETIC-MISTAKE-PROSE" not in printed
+        assert "synthetic-account-name" not in printed
     assert_every_column_holds_only_what_it_may(eval_account.timeline_file)
 
 

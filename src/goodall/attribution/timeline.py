@@ -3,9 +3,10 @@
 The timeline (GLOSSARY.md, ADR 0019) is one SQLite file in the log
 directory, `timeline/timeline.sqlite3`, readable only by this macOS user
 account. It lists every entry from every source application's copied
-transcripts, from the copies of ActivityWatch's data, and from notes
+transcripts, from the copies of ActivityWatch's data, from notes
 (including journal entries and interventions written before notes
-existed). An entry holds only times, numbers and values
+existed) and agent briefings, and from goodall's records of the agent
+sessions it started itself. An entry holds only times, numbers and values
 from fixed lists, plus a pointer to its place in a raw record
 (goodall.attribution.timeline_entries is that rule).
 
@@ -31,7 +32,8 @@ every column's allowed values):
 - `raw_records`: one row for each raw record an entry points into: where
   it is kept (`log_directory`, `record_repo`, or `claude_projects` for a
   preview, goodall.attribution.timeline_preview) and its path inside. This
-  is the only text in the file that is not from a fixed list.
+  and a quoted mistake's commit id are the only text in the file that is
+  not from a fixed list.
 - `work_blocks`: one row for each ended work block: when it started and
   ended, how it ended, and the pointer to its record.
 - `entries`: one row for each entry, in time order. `ended_at` is
@@ -39,6 +41,10 @@ every column's allowed values):
   this work block" is one comparison. A unique index holds every entry to
   an event address of its own (ADR 0026): its raw record, `position`,
   `content_block` and `kind`.
+- `briefed_work_blocks` and `quoted_mistakes`: for an `agent_briefing`
+  entry, one row for each work block it quoted from and each mistake it
+  quoted, pointing at that record, with the commit id of the version
+  quoted. Rows are numbered in the order the briefing's record gives them.
 
 Times are text in UTC, always written the same way
 (`2026-11-16T09:35:00.123000Z`), so that sorting the text sorts the times.
@@ -90,6 +96,7 @@ from goodall.attribution.timeline_entries import (
     SOURCES,
     TIMELINE_RULES_VERSION,
     EventAddress,
+    QuotedMistakePointer,
     RawRecordPointer,
     SourceEntries,
     TimelineEntry,
@@ -103,7 +110,7 @@ from goodall.core.terminal import Failure
 
 # Raise this whenever the tables or columns below change. A file with
 # another version is built again, so nothing has to be converted.
-SCHEMA_VERSION = "6"
+SCHEMA_VERSION = "7"
 
 # Where the timeline is, inside the log directory (the folder's name: goodall.core.derived_folders).
 TIMELINE_FILE_NAME = "timeline.sqlite3"
@@ -149,6 +156,17 @@ CREATE TABLE entries (
     raw_record_id INTEGER NOT NULL REFERENCES raw_records (id),
     position INTEGER,
     content_block INTEGER
+);
+CREATE TABLE briefed_work_blocks (
+    id INTEGER PRIMARY KEY,
+    entry_id INTEGER NOT NULL REFERENCES entries (id),
+    raw_record_id INTEGER NOT NULL REFERENCES raw_records (id)
+);
+CREATE TABLE quoted_mistakes (
+    id INTEGER PRIMARY KEY,
+    entry_id INTEGER NOT NULL REFERENCES entries (id),
+    raw_record_id INTEGER NOT NULL REFERENCES raw_records (id),
+    version TEXT NOT NULL
 );
 CREATE INDEX entries_by_time ON entries (started_at, ended_at);
 -- The event address (ADR 0026). SQLite counts two empty values as
@@ -278,6 +296,7 @@ def gather_and_write(result: BuildResult, log_directory: Path, record_repo: Path
     gathered.add(timeline_codex.entries_from_rollouts(log_directory))
     gathered.add(timeline_activitywatch.entries_from_activitywatch_copies(log_directory))
     gathered.add(timeline_records.entries_from_records(record_repo))
+    gathered.add(timeline_records.entries_from_agent_briefings(record_repo))
     work_blocks = timeline_records.ended_work_blocks(record_repo, log_directory, gathered.problems)
     gathered.add(timeline_records.entries_from_goodall_started_sessions(log_directory, work_blocks))
     result.problems.extend(gathered.problems)
@@ -467,7 +486,7 @@ def insert_everything(
         ended_at = entry.started_at
         if entry.duration_seconds is not None:
             ended_at = entry.started_at + timedelta(seconds=entry.duration_seconds)
-        connection.execute(
+        cursor = connection.execute(
             "INSERT INTO entries (started_at, ended_at, duration_seconds, source, source_application, actor, kind, "
             "line_type, label_rule, tool, application, category, outcome, memory_access, in_subagent, purpose, "
             "work_block_id, raw_record_id, position, content_block) "
@@ -495,6 +514,16 @@ def insert_everything(
                 entry.content_block,
             ),
         )
+        for briefed_work_block in entry.briefed_work_blocks:
+            connection.execute(
+                "INSERT INTO briefed_work_blocks (entry_id, raw_record_id) VALUES (?, ?)",
+                (cursor.lastrowid, raw_record_number(briefed_work_block)),
+            )
+        for quoted in entry.quoted_mistakes:
+            connection.execute(
+                "INSERT INTO quoted_mistakes (entry_id, raw_record_id, version) VALUES (?, ?, ?)",
+                (cursor.lastrowid, raw_record_number(quoted.mistake), quoted.version),
+            )
 
 
 # ---------------------------------------------------------------------------
@@ -562,8 +591,8 @@ def read_entries_overlapping(timeline_file: Path, started_at: datetime, ended_at
     connection = open_to_read(timeline_file)
     try:
         rows = connection.execute(
-            "SELECT entries.started_at, duration_seconds, source, kind, actor, raw_records.kept_in, raw_records.path, "
-            "position, source_application, "
+            "SELECT entries.id, entries.started_at, duration_seconds, source, kind, actor, raw_records.kept_in, "
+            "raw_records.path, position, source_application, "
             "line_type, label_rule, tool, application, category, outcome, in_subagent, "
             "content_block, memory_access, purpose, about.kept_in, about.path FROM entries "
             "JOIN raw_records ON raw_records.id = entries.raw_record_id "
@@ -572,10 +601,12 @@ def read_entries_overlapping(timeline_file: Path, started_at: datetime, ended_at
             "WHERE entries.started_at < ? AND entries.ended_at >= ? ORDER BY entries.started_at, entries.id",
             (format_time(ended_at + timedelta(seconds=1)), format_time(started_at)),
         ).fetchall()
+        briefed_work_blocks = read_briefed_work_blocks(connection)
+        quoted_mistakes = read_quoted_mistakes(connection)
     finally:
         connection.close()
     entries = []
-    for row in rows:
+    for entry_number, *row in rows:
         about_work_block = None
         if row[19] is not None:
             about_work_block = RawRecordPointer(row[19], PurePosixPath(row[20]))
@@ -600,6 +631,33 @@ def read_entries_overlapping(timeline_file: Path, started_at: datetime, ended_at
                 memory_access=row[17],
                 purpose=row[18],
                 work_block=about_work_block,
+                briefed_work_blocks=tuple(briefed_work_blocks.get(entry_number, [])),
+                quoted_mistakes=tuple(quoted_mistakes.get(entry_number, [])),
             )
         )
     return entries
+
+
+def read_briefed_work_blocks(connection: sqlite3.Connection) -> dict[int, list[RawRecordPointer]]:
+    """The pointers to the work blocks each agent briefing quoted from, by the entry's row, in the briefing's order."""
+    found: dict[int, list[RawRecordPointer]] = {}
+    rows = connection.execute(
+        "SELECT entry_id, kept_in, path FROM briefed_work_blocks "
+        "JOIN raw_records ON raw_records.id = briefed_work_blocks.raw_record_id ORDER BY briefed_work_blocks.id"
+    )
+    for entry_number, kept_in, path in rows:
+        found.setdefault(entry_number, []).append(RawRecordPointer(kept_in, PurePosixPath(path)))
+    return found
+
+
+def read_quoted_mistakes(connection: sqlite3.Connection) -> dict[int, list[QuotedMistakePointer]]:
+    """The mistakes each agent briefing quoted, with the version quoted, by the entry's row, in the briefing's order."""
+    found: dict[int, list[QuotedMistakePointer]] = {}
+    rows = connection.execute(
+        "SELECT entry_id, kept_in, path, version FROM quoted_mistakes "
+        "JOIN raw_records ON raw_records.id = quoted_mistakes.raw_record_id ORDER BY quoted_mistakes.id"
+    )
+    for entry_number, kept_in, path, version in rows:
+        mistake = RawRecordPointer(kept_in, PurePosixPath(path))
+        found.setdefault(entry_number, []).append(QuotedMistakePointer(mistake, version))
+    return found

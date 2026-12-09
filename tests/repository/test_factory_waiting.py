@@ -287,3 +287,71 @@ def test_loudest_shows_everything_when_there_are_fewer_than_the_count() -> None:
 
     assert len(shown) == 1
     assert rest == []
+
+
+MERGED_INTO_REASON = "cannot merge: it now holds work its author's verdict did not cover, merged into its branch by x"
+
+
+def a_pull_request_sent_back_for_merged_in_work(
+    workspace: FactoryWorkspace, head: str = "newhead", reason: str = MERGED_INTO_REASON
+) -> None:
+    """Pull request 7 as the factory leaves it after the merged-into send-back (goodall-81b)."""
+    workspace.add_issue(
+        "goodall-aaa", assignee="capture", status="open", external_ref=f"{URL}7", labels=["ready-for-agent"],
+        metadata={"factory_unmergeable_sent_for": head},
+    )  # fmt: skip
+    workspace.add_pull_request(
+        7, files=["src/goodall/capture/hook.py"], headRefName="factory/goodall-aaa", baseRefName="main",
+        headRefOid=head, mergeable="MERGEABLE",
+        statusCheckRollup=[{"__typename": "CheckRun", "name": "gates", "status": "COMPLETED", "conclusion": "SUCCESS"}],
+        commits=[{"committedDate": "2020-01-01T00:00:00Z"}],
+    )  # fmt: skip
+    workspace.add_log_entry(
+        kind="send_back", pull_request=f"{URL}7", issue_id="goodall-aaa", seat="capture",
+        feedback=[reason], decided_at="2026-12-08T11:00:00Z",
+    )  # fmt: skip
+
+
+def test_a_pull_request_sent_back_for_merged_in_work_is_listed_under_its_seat(workspace: FactoryWorkspace) -> None:
+    a_pull_request_sent_back_for_merged_in_work(workspace)
+
+    item = item_about(waiting(workspace), f"{URL}7")
+
+    assert item["kind"] == "waits_on_seat"
+    assert item["waiting_on"] == "capture"
+
+
+def test_a_fresh_author_verdict_on_the_head_ends_the_listing(workspace: FactoryWorkspace) -> None:
+    a_pull_request_sent_back_for_merged_in_work(workspace)
+    workspace.add_log_entry(
+        kind="verdict", pull_request=f"{URL}7", issue_id="goodall-aaa", seat="capture", role="author",
+        verdict="yes", confidence=0.9, reason="Fine.", assumptions=[], head="newhead",
+        decided_at="2026-12-08T12:00:00Z",
+    )  # fmt: skip
+
+    assert all(f"{URL}7" not in item["what"] or item["kind"] != "waits_on_seat" for item in waiting(workspace))
+
+
+def test_a_moved_head_ends_the_listing(workspace: FactoryWorkspace) -> None:
+    a_pull_request_sent_back_for_merged_in_work(workspace)
+    workspace.add_pull_request(7, files=[], headRefOid="fixedhead", headRefName="factory/goodall-aaa")
+
+    assert all(item["kind"] != "waits_on_seat" for item in waiting(workspace))
+
+
+def test_a_send_back_for_another_reason_is_not_listed_once_the_problem_is_gone(workspace: FactoryWorkspace) -> None:
+    a_pull_request_sent_back_for_merged_in_work(workspace, reason="cannot merge: it conflicts with main")
+
+    assert all(item["kind"] != "waits_on_seat" for item in waiting(workspace))
+
+
+def test_listing_a_pull_request_sent_back_for_merged_in_work_makes_no_more_gh_calls(
+    workspace: FactoryWorkspace,
+) -> None:
+    a_pull_request_sent_back_for_merged_in_work(workspace, reason="cannot merge: it conflicts with main")
+    waiting(workspace)
+    calls_for_a_pull_request_not_listed = len(workspace.gh_calls())
+    a_pull_request_sent_back_for_merged_in_work(workspace)
+    waiting(workspace)
+
+    assert len(workspace.gh_calls()) == 2 * calls_for_a_pull_request_not_listed

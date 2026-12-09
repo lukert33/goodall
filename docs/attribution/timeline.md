@@ -1,4 +1,4 @@
-# The timeline: rules version 13, schema version 6
+# The timeline: rules version 14, schema version 7
 
 The timeline is a derived record, one for each eval, that lists in time order
 what happened: what the person did in each application, what they asked an
@@ -32,7 +32,9 @@ list is left out and the build says so. Three things follow from it:
   not from a list. For a Claude session it holds the project folder's name,
   which Claude Code makes from the folder the agent ran in. For ActivityWatch
   it holds the Mac's hostname. For a record in the record repo it holds the
-  record's id, which holds the contributor's id.
+  record's id, which holds the contributor's id. The one other text is the
+  commit id of a mistake an agent briefing quoted (`quoted_mistakes`), which
+  is checked to be a full git commit id.
 - **The timeline is never shared as it is.** It is close to shareable, and a
   release (ADR 0017) still drops the pointers, replaces ids and coarsens times.
 
@@ -224,7 +226,7 @@ fails, names the address, and leaves the last good timeline in place.
 | `source` | `claude`, `codex`, `activitywatch`, `record_repo`, or (from version 13) `goodall` for goodall's own record of something it did itself |
 | `source_application` | `claude_desktop_code_tab`, `claude_code_terminal`, `claude_code_sdk`, `codex_exec`, `codex_tui`, `codex_desktop` or `other_source_application`; empty when the record does not say |
 | `actor` | `human`, `ai` or `harness`; empty when no rule could say |
-| `kind` | A human action's kind (`docs/attribution/human-action-categories.md`), or `tool_call`, `tool_result`, `message_text`, `thinking`, `entry`, `unfamiliar_entry`, `note`, `goodall_started_session` (from version 13) (a Codex prompt is `typed_prompt`, or `sdk_prompt` when the sender is undecided) |
+| `kind` | A human action's kind (`docs/attribution/human-action-categories.md`), or `tool_call`, `tool_result`, `message_text`, `thinking`, `entry`, `unfamiliar_entry`, `note`, `goodall_started_session` (from version 13), `agent_briefing` (from version 14) (a Codex prompt is `typed_prompt`, or `sdk_prompt` when the sender is undecided) |
 | `line_type` | For a Claude transcript line, its type as Claude Code writes it (`user`, `assistant`, `system` and so on) |
 | `label_rule` | For a transcript line, the name of the rule that gave its actor label (`docs/attribution/actor-label-rules.md`) |
 | `tool` | A tool goodall lists (the Codex tools listed are `exec`, `spawn_agent` and `wait_agent`), `mcp_tool` or `other_tool` |
@@ -237,6 +239,30 @@ fails, names the address, and leaves the last good timeline in place.
 | `in_subagent` | 1 for a line of a Claude subagent's transcript, or of a Codex rollout whose own `session_meta` says an agent started it (Codex rule 8); otherwise 0 |
 | `raw_record_id`, `position` | The pointer: the raw record, and the place in it. A transcript line's number, counting from 1; an event's place in its file's list, counting from 0; empty for a record that is one file |
 | `content_block` | For an entry made from one content block of a transcript line (a `tool_call`, `tool_result`, `message_text` or `thinking`, or a human action a rule read from one tool result, such as a `tool_call_rejection`), the block's place in the line's `message.content` list, counting from 0 as Claude Code numbered it. Empty for anything else: a human action read from the line as a whole (a prompt, a marker, a permission decision), a whole line, a line whose content is text, an ActivityWatch event, a record in the record repo |
+
+**`briefed_work_blocks`**: new in schema version 7. For an `agent_briefing`
+entry, one row for each work block whose marked mistakes it quoted, in the
+order its record names them.
+
+| column | holds |
+|---|---|
+| `id` | A number |
+| `entry_id` | The `entries` row of the briefing |
+| `raw_record_id` | The pointer to the work block's record in the record repo (`work-blocks/<id>.json`). The file name is the work block's id. The work block need not be in the timeline, and its record need not be there yet |
+
+**`quoted_mistakes`**: new in schema version 7. For an `agent_briefing`
+entry, one row for each marked mistake it quoted, in the order it quoted them.
+
+| column | holds |
+|---|---|
+| `id` | A number |
+| `entry_id` | The `entries` row of the briefing |
+| `raw_record_id` | The pointer to the mistake's record in the record repo (`mistakes/<id>.md`). The file name is the mistake's id |
+| `version` | The full git commit id of the version of the mistake quoted. Its words at that commit are what the briefing gave |
+
+`goodall timeline --json` gives these as each entry's
+`briefed_work_block_ids` (a list of work block ids) and `quoted_mistakes`
+(a list of `mistake_id` and `version`), both empty for every other entry.
 
 Which work block an entry belongs to is not stored. An entry with a duration
 can lie across two work blocks, so belonging is a question of overlap:
@@ -466,6 +492,26 @@ them (ADR 0029). Goodall reads each of those as a note and never rewrites it
    for a session that never ran still makes an entry: capture has no
    transcript to check it against. The metadata export leaves this entry out
    (`docs/export/metadata-export.md`).
+4. New in version 14. An agent briefing goodall wrote
+   (`goodall briefing write`, `docs/capture/agent-briefings.md`) is one
+   entry, read from its record in `agent-briefings/`: kind `agent_briefing`,
+   source `record_repo`, actor `human`, at `written_at`, with no duration.
+   Its actor is `human` for the reason a note's is: the command refuses to
+   run inside Claude Code. It names the work blocks the briefing quoted from
+   (`briefed_work_blocks`) and each mistake it quoted with the version quoted
+   (`quoted_mistakes`), as pointers to their records, and points at the
+   briefing's record. Never in the entry: the briefing's text, which quotes
+   the mistakes' prose, and `written_to`, the path the file went to, which
+   may hold the Mac account's name. A record naming a work block id or a
+   mistake id that is not a record id, or a version that is not a full
+   commit id, is a problem and no entry: the ids become pointers, and a
+   record changed by hand could name any path. What it cannot know: whether
+   the person gave the file to an agent, which agent, or whether the file
+   was changed after goodall wrote it. The metadata export keeps the entry
+   like a note's, with its time, kind and actor and none of its pointers,
+   so no id of a work block, mistake or briefing
+   (`docs/export/metadata-export.md`). The Scout export does not read the
+   timeline, and reads no briefing record (Beads `goodall-d3gd`).
 
 ## A preview timeline
 
