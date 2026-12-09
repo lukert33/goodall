@@ -97,7 +97,8 @@ work. It goes away when you open the menu.
   a gray line saying "A mistake form is open in your browser.", and a
   mistake form, a note form and the settings page can be open at once.
   Whenever a mistake the form saved is not marked, a notification,
-  "Mistake not saved", says why.
+  "Mistake not saved", says why. An edit saved from the work block page that
+  is not applied gets "Edit not saved", which names that page's own buttons.
 - **Work blocks…** opens the **work block page** in your browser: a list of
   your latest work blocks that have ended, and for the one you pick what you
   asked, what your agents did and who did it, in time order, with your notes
