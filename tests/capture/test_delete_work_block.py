@@ -380,6 +380,37 @@ def test_a_transcript_shared_with_another_work_block_is_deleted_whole_and_that_w
     assert tombstone["other_work_block_ids_that_lost_transcripts"] == [afternoon_id]
 
 
+def test_planning_a_deletion_reads_each_copied_transcript_once_however_many_work_blocks_it_is_checked_against(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    eval_account = make_eval_account(tmp_path)
+    record_a_morning_work_block(eval_account, monkeypatch)
+    run_goodall(eval_account, monkeypatch, ["start"], AFTERNOON_START)
+    run_goodall(eval_account, monkeypatch, ["stop"], AFTERNOON_END)
+    evening_start = AFTERNOON_END + timedelta(hours=2)
+    run_goodall(eval_account, monkeypatch, ["start"], evening_start)
+    write_claude_session(eval_account, KEPT_SESSION, [evening_start + timedelta(minutes=5)])
+    run_goodall(eval_account, monkeypatch, ["stop"], evening_start + timedelta(hours=1))
+    evening_id = work_block_ids(eval_account)[2]
+    # The evening's transcript was last changed after every work block began, so each one has to ask about it.
+    transcript_opens = []
+    real_open = os.open
+
+    def counting_open(path: str | os.PathLike[str], flags: int, *arguments: int) -> int:
+        if str(path).endswith(f"{KEPT_SESSION}.jsonl"):
+            transcript_opens.append(str(path))
+        return real_open(path, flags, *arguments)
+
+    monkeypatch.setattr(os, "open", counting_open)
+
+    preview = run_goodall(
+        eval_account, monkeypatch, ["delete", evening_id, "--json"], evening_start + timedelta(hours=2)
+    )
+
+    assert preview.exit_code == 0, preview.everything_printed
+    assert len(transcript_opens) == 1, transcript_opens
+
+
 def test_a_deleted_transcript_is_not_copied_again_when_a_later_work_block_ends(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -74,7 +74,7 @@ from pathlib import Path
 from goodall.capture import agent_session_copies, records, telemetry_capture, telemetry_receipts, work_blocks
 from goodall.capture.fixblock import read_work_block_fixes, sorted_json_files
 from goodall.capture.mistake_command import failures_as_json, read_mistake_file
-from goodall.capture.source_applications import AgentSession, AppFamily
+from goodall.capture.source_applications import AgentSession, AppFamily, reading_each_record_file_once
 from goodall.capture.verbatim_copies import describe_error
 from goodall.capture.work_block_commands import Clock, describe_moment
 from goodall.capture.work_block_deletion import ids_named_in_record
@@ -205,7 +205,8 @@ def run_logs(terminal: Terminal, clock: Clock, request: LogsRequest) -> int:
     eval_reading = find_eval_to_read()
     if isinstance(eval_reading, list):
         return report_failures(terminal, request, eval_reading, exit_codes.ERROR)
-    listed, warnings = read_work_blocks(eval_reading, clock(), request.work_block_id)
+    with reading_each_record_file_once():
+        listed, warnings = read_work_blocks(eval_reading, clock(), request.work_block_id)
 
     if request.work_block_id is None:
         if request.as_json:
@@ -275,9 +276,12 @@ def read_work_blocks(
 
     With `only_work_block_id`, every work block is still read (its
     workstream needs every fix, and a note may name any), but agent
-    sessions and telemetry are matched and counted for that one alone:
-    matching reads every copied agent session once per work block, which
-    is slow in a long eval.
+    sessions and telemetry are matched and counted for that one alone.
+    Matching asks of every copied agent session whether it has a record
+    inside each work block; run_logs wraps this in
+    reading_each_record_file_once, so each record file is read once in a
+    run however many work blocks there are, and the list is not slow in a
+    long eval.
     """
     warnings = list(eval_to_read.warnings)
     record_repo = eval_to_read.record_repo
