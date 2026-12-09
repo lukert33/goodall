@@ -320,9 +320,21 @@ def held_lock(log_directory: Path, lock_name: str, what_waits: str) -> Iterator[
     naming `what_waits`, after LOCK_WAIT.
     """
     lock_folder = make_folders(log_directory, [SYNC_FOLDER_NAME, LOCKS_FOLDER_NAME])
-    descriptor = os.open(lock_folder / f"{lock_name}.lock", os.O_WRONLY | os.O_CREAT, FILE_PERMISSIONS)
+    with held_lock_file(lock_folder / f"{lock_name}.lock", what_waits, LOCK_WAIT):
+        yield
+
+
+@contextmanager
+def held_lock_file(lock_file: Path, what_waits: str, wait: timedelta) -> Iterator[None]:
+    """Hold an advisory `flock` on `lock_file`, creating it if need be, waiting up to `wait` for whoever holds it.
+
+    The system releases the lock when the process ends, so a killed goodall
+    never leaves it held. Raises TimeoutError, naming `what_waits`, after
+    `wait`, and OSError when the file cannot be opened.
+    """
+    descriptor = os.open(lock_file, os.O_WRONLY | os.O_CREAT, FILE_PERMISSIONS)
     try:
-        give_up_at = time.monotonic() + LOCK_WAIT.total_seconds()
+        give_up_at = time.monotonic() + wait.total_seconds()
         while True:
             try:
                 fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)

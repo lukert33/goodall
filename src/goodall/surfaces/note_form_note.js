@@ -1,7 +1,9 @@
 // The note form's portable part: the note, the checks on it, and the file it
 // becomes. goodall.surfaces.note_form copies this file, unchanged, into the form it
 // writes, after page_toml.js (whose tomlString and tomlMultilineString it
-// uses) and ahead of the form's own script.
+// uses) and page_secrets.js (whose looksLikeASecret it uses), and ahead of
+// the form's own script. There is no email check: a note's prose may hold
+// an email address (ADR 0031).
 //
 // Why it is a file of its own: nothing here touches the page (no document,
 // no window), so tests/surfaces/test_note_form_script.py can run these functions
@@ -16,18 +18,6 @@
 // learn of it only from a notification. Goodall's own checks are the ones
 // that count. When a rule changes there, change it here too; the tests say
 // so if the two disagree on the samples.
-
-// goodall.capture.records.SECRET_PATTERNS, which goodall uses to keep secrets out of
-// every record, a note's prose included. There is no email check: a note's
-// prose may hold an email address (ADR 0031).
-var SECRET_PATTERNS = [
-  /sk-[A-Za-z0-9_-]{20,}/,
-  /(ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{30,}/,
-  /github_pat_[A-Za-z0-9_]{20,}/,
-  /AKIA[0-9A-Z]{16}/,
-  /xox[abprs]-[A-Za-z0-9-]{10,}/,
-  /-----BEGIN [A-Z ]*PRIVATE KEY-----/
-];
 
 // What a datetime-local box holds: a date and a time on this Mac's clock,
 // with no zone, such as 2026-12-01T14:05, sometimes with seconds.
@@ -107,15 +97,6 @@ function problemsIn(state, maximumCharacters) {
     problems.moment = "The moment cannot be later than when you opened this form, " + localFieldValue(state.openedAt).replace("T", " ") + ".";
   }
   return problems;
-}
-
-function looksLikeASecret(text) {
-  for (var index = 0; index < SECRET_PATTERNS.length; index++) {
-    if (SECRET_PATTERNS[index].test(text)) {
-      return true;
-    }
-  }
-  return false;
 }
 
 // `moment` in UTC to the second, as goodall reads it: 2026-12-01T14:05:37Z.

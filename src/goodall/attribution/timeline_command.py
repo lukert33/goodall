@@ -400,6 +400,9 @@ def describe_what(entry: TimelineEntry) -> str:
     for value in [entry.tool, entry.application, entry.outcome]:
         if value is not None:
             words.append(value)
+    if entry.memory_access is not None:
+        # `memory_read` rather than `read`, which beside a tool's name would not say what was read.
+        words.append(f"memory_{entry.memory_access}")
     if entry.in_subagent:
         words.append("in_subagent")
     if entry.duration_seconds is not None:
@@ -471,6 +474,7 @@ def entry_as_json(entry: TimelineEntry) -> dict[str, object]:
         "application": entry.application,
         "category": entry.category,
         "outcome": entry.outcome,
+        "memory_access": entry.memory_access,
         "in_subagent": entry.in_subagent,
         "raw_record": {
             "kept_in": entry.raw_record.kept_in,

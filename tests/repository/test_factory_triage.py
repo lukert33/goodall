@@ -207,6 +207,26 @@ def test_triaged_split_closes_the_original_and_names_the_children(workspace: Fac
     assert entry["children"] == ["goodall-part-one", "goodall-part-two"]
 
 
+def test_triaged_split_closes_the_original_even_when_the_children_were_filed_under_it(
+    workspace: FactoryWorkspace,
+) -> None:
+    add_triage_issue(workspace, "goodall-vague", "capture")
+    workspace.add_issue("goodall-part-one", labels=["needs-agent-triage"], parent="goodall-vague")
+    workspace.add_issue("goodall-part-two", labels=["needs-agent-triage"], parent="goodall-vague")
+    start_and_take(workspace, "capture", "goodall-vague")
+
+    result = triaged(
+        workspace,
+        "capture",
+        "goodall-vague",
+        write_triage_file(workspace, outcome="split", children=["goodall-part-one", "goodall-part-two"]),
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert workspace.issue("goodall-vague")["status"] == "closed"
+    assert [e for e in workspace.log_entries() if e.get("kind") == "seat_triage"]
+
+
 def test_triaged_split_needs_children_that_exist(workspace: FactoryWorkspace) -> None:
     add_triage_issue(workspace, "goodall-vague", "capture")
     start_and_take(workspace, "capture", "goodall-vague")

@@ -253,6 +253,42 @@ def test_start_begins_a_work_block_on_the_main_workstream_and_status_then_report
     assert "since Mon 16 Nov 2026, 09:30 GMT" in status.everything_printed
 
 
+def test_status_still_reports_the_active_work_block_when_the_unrecorded_folder_cannot_be_read(
+    eval_account: EvalAccount,
+) -> None:
+    run_goodall(eval_account, ["start"])
+    unrecorded_folder = eval_account.log_directory / "work-blocks" / "unrecorded"
+    unrecorded_folder.mkdir(exist_ok=True)
+    unrecorded_folder.chmod(0o000)
+    try:
+        eval_account.clock.advance(timedelta(minutes=20))
+        status = run_goodall(eval_account, ["status"])
+    finally:
+        unrecorded_folder.chmod(0o700)
+
+    assert status.exit_code == exit_codes.SUCCESS, status.standard_error
+    assert "A work block is active on research" in status.everything_printed
+
+
+def test_read_marker_counts_the_work_block_as_running_when_its_unrecorded_record_cannot_be_looked_for(
+    eval_account: EvalAccount,
+) -> None:
+    # The marker is what says a work block is running; the unrecorded record
+    # only shows that the marker's removal was interrupted. When that cannot
+    # be checked, the marker stands, and reading it never raises.
+    run_goodall(eval_account, ["start"])
+    unrecorded_folder = eval_account.log_directory / "work-blocks" / "unrecorded"
+    unrecorded_folder.mkdir(exist_ok=True)
+    unrecorded_folder.chmod(0o000)
+    try:
+        marker = work_blocks.read_marker(eval_account.log_directory)
+    finally:
+        unrecorded_folder.chmod(0o700)
+
+    assert isinstance(marker, work_blocks.RunningWorkBlock)
+    assert marker.record.workstream == "research"
+
+
 def test_start_while_a_work_block_is_active_changes_nothing_says_which_and_exits_0(
     eval_account: EvalAccount,
 ) -> None:

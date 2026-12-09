@@ -22,6 +22,7 @@ import pytest
 from factory_workspace import FACTORY_COMMAND, FactoryWorkspace
 
 sys.path.insert(0, str(FACTORY_COMMAND.parent))
+import factory_changes  # noqa: E402
 import factory_history  # noqa: E402
 
 
@@ -241,3 +242,23 @@ def test_two_starts_at_once_start_one_run_and_keep_its_start_time(workspace: Fac
     assert sum("already running" in page for page in pages) == 1
     run_file = workspace.working_directory / ".git" / "goodall-factory" / "run.json"
     assert json.loads(run_file.read_text())["started_at"].endswith("Z")
+
+
+def test_closing_the_server_stops_its_change_watcher(
+    workspace: FactoryWorkspace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A watcher left running keeps starting `bd` in the next test's home folder (goodall-1z00)."""
+    watchers: list[factory_changes.ChangeWatcher] = []
+    original_start = factory_changes.ChangeWatcher.start
+
+    def remember_and_start(self: factory_changes.ChangeWatcher) -> None:
+        watchers.append(self)
+        original_start(self)
+
+    monkeypatch.setattr(factory_changes.ChangeWatcher, "start", remember_and_start)
+    running = factory_history.make_factory_server(0)
+
+    running.server_close()
+
+    assert len(watchers) == 1
+    assert watchers[0].stopped.is_set()

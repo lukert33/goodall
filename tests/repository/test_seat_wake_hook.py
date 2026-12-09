@@ -107,3 +107,35 @@ def test_unreadable_input_still_gives_the_roster(tmp_path: Path) -> None:
 
     assert completed.returncode == 0, completed.stderr
     assert "- capture" in context_for_agent(json.loads(completed.stdout))
+
+
+def load_module(name: str, path: Path) -> object:
+    import importlib.util
+
+    specification = importlib.util.spec_from_file_location(name, path)
+    assert specification is not None and specification.loader is not None
+    module = importlib.util.module_from_spec(specification)
+    # A @dataclass looks its module up in sys.modules while it is defined.
+    sys.modules[name] = module
+    specification.loader.exec_module(module)
+    return module
+
+
+def test_hook_waits_longer_than_one_beads_call_and_claude_code_waits_longer_than_the_hook() -> None:
+    # On 2026-12-09 a busy Beads database made one call take over 45 seconds;
+    # the hook gave up first and two factory sessions started with no seat and
+    # did nothing. Each layer must outwait the one it calls.
+    hook = load_module("seat_wake_hook", HOOK_SCRIPT)
+    seat_command = load_module("seat_command", SEAT_COMMAND)
+    settings = json.loads((REPOSITORY_ROOT / ".claude" / "settings.json").read_text())
+    session_start_timeouts = []
+    for group in settings["hooks"]["SessionStart"]:
+        for hook_entry in group["hooks"]:
+            if "seat_wake.py" in hook_entry["command"]:
+                session_start_timeouts.append(hook_entry["timeout"])
+    assert session_start_timeouts, "settings.json should run seat_wake.py at SessionStart"
+    hook_timeout = hook.SEAT_COMMAND_TIMEOUT_SECONDS  # type: ignore[attr-defined]
+    beads_timeout = seat_command.BEADS_TIMEOUT_SECONDS  # type: ignore[attr-defined]
+    assert hook_timeout > beads_timeout
+    for claude_code_timeout in session_start_timeouts:
+        assert claude_code_timeout > hook_timeout

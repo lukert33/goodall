@@ -339,6 +339,28 @@ When a work block ends, goodall copies ActivityWatch's data into the
 (`docs/attribution/activitywatch-rules.md`, "Copies in the log directory"). **Not yet
 confirmed against a real ActivityWatch:** Part 6 checks it.
 
+### Adding ActivityWatch to an eval account later, or removing it
+
+`goodall activitywatch add` and `goodall activitywatch remove` (both take
+`--json`, ask nothing and can be run again) change an eval account that is
+already set up. By hand, in the eval account:
+
+- [ ] **Add.** Install ActivityWatch 0.14.3 into `/Applications` if it is not
+      there. Make Part 3's settings: `port = "5610"` (or the port already in
+      local settings) under `[server]` in both settings files. Set
+      `activitywatch = true` in the record repo's `eval.toml` and commit it
+      alone (`git commit eval.toml`). Run `goodall onboard` again with the
+      answers file, which writes the LaunchAgent, starts ActivityWatch and
+      records its port and identifier; or open ActivityWatch by hand and
+      copy the two settings in as Part 3 describes.
+- [ ] **Remove.** Quit ActivityWatch from its menu bar icon. Then
+      `launchctl bootout gui/$(id -u)/io.github.lukert33.goodall.activitywatch`
+      and `rm -f ~/Library/LaunchAgents/io.github.lukert33.goodall.activitywatch.plist`.
+      Set `activitywatch = false` in `eval.toml` and commit it alone. Leave
+      `~/Library/Application Support/activitywatch`, the application and
+      local settings as they are: what ActivityWatch recorded is kept.
+      Adding it again finds the same port.
+
 ## Part 4: Check what setup made
 
 The first sign-in setup did what [answers-file.md](answers-file.md), "What
@@ -474,6 +496,14 @@ no new file in the record repo's `notes/` folder.
       tab once it is recorded. A form closed
       without saving keeps **Add note…** gray until its wait runs out, up
       to an hour; until then, write notes with `goodall annotate`.
+- [ ] Inside a work block started from the menu, choose **Mark mistake…**.
+      The mistake form opens with the text box ready for typing and, under
+      it, the moment you chose the item. Wait a minute, type `Rehearsal: a
+      made-up mistake from the form.` and press **Save mistake**. Within a
+      few seconds `goodall-mistake.toml` should be gone from `~/Downloads`,
+      and `goodall mistake list` should show the mistake, marked at the
+      moment you chose the item (not when you saved), naming the work block,
+      with its impact, who made it and where it was caught unknown.
 - [ ] Inside a work block started from the menu, also try `goodall annotate`
       twice in Terminal: once about now, and once about a moment a few
       minutes earlier, with `--at`:

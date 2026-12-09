@@ -45,6 +45,7 @@ import json
 
 import factory_feedback
 import factory_log
+import factory_review
 import factory_runner
 import seat
 
@@ -53,7 +54,7 @@ CONFLICTING = "CONFLICTING"
 FAILED_CONCLUSIONS = ["FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE"]
 FAILED_STATES = ["FAILURE", "ERROR"]
 MOST_SECONDS_BEFORE_NO_GATE_IS_ABSENT = 600
-FIELDS = "number,url,state,isDraft,headRefName,baseRefName,headRefOid,mergeable,statusCheckRollup,commits"
+FIELDS = "number,url,state,isDraft,headRefName,baseRefName,headRefOid,mergeable,statusCheckRollup,commits,updatedAt"
 
 
 def gate_state(rollup: list[dict[str, object]], head_committed_at: str) -> str:
@@ -80,10 +81,18 @@ def gate_state(rollup: list[dict[str, object]], head_committed_at: str) -> str:
 
 
 def head_committed_at(pull_request: dict[str, object]) -> str:
+    """When the head could have started its checks: the later of its commit time and the pull request's last update.
+
+    The trap (goodall-h4r5): a seat commits, runs the long test suite, then pushes, so the commit's own date can
+    be far older than the push. GitHub's `updatedAt` moves on a push (and on any comment, which only delays the
+    send-back), and both are UTC times in the same format, so the later one is found by comparing the text.
+    """
+    committed = ""
     commits = pull_request.get("commits")
     if isinstance(commits, list) and commits and isinstance(commits[-1], dict):
-        return str(commits[-1].get("committedDate") or "")
-    return ""
+        committed = str(commits[-1].get("committedDate") or "")
+    updated = str(pull_request.get("updatedAt") or "")
+    return max(committed, updated)
 
 
 def problem_with(pull_request: dict[str, object]) -> str:
@@ -105,9 +114,13 @@ def problem_with(pull_request: dict[str, object]) -> str:
 
 def seats_by_pull_request() -> dict[str, str]:
     """The seat that wrote each pull request, by its address. Open issues count: a sent-back one is open."""
-    output = seat.bd_or_problem(["list", "--json", "--limit", "0"])
+    return seats_by_pull_request_from(json.loads(seat.bd_or_problem(["list", "--json", "--limit", "0"])))
+
+
+def seats_by_pull_request_from(issues: list[dict[str, object]]) -> dict[str, str]:
+    """The same, from issues a view has read already, so a redraw asks Beads no more (goodall-g6t.1)."""
     found: dict[str, str] = {}
-    for issue in json.loads(output):
+    for issue in issues:
         reference = str(issue.get("external_ref") or "")
         if "/pull/" in reference and issue.get("assignee") in seat.SEAT_KEYS and issue.get("status") != "closed":
             found[reference] = str(issue["assignee"])
@@ -166,6 +179,7 @@ def send_back(
             f"{factory_feedback.BRANCH_KEY}={pull_request.get('headRefName')}",
         ]
     )
+    ended_round = factory_review.round_before_a_send_back(pull_request_url)
     factory_log.add_entry(
         {
             "kind": "send_back",
@@ -178,6 +192,7 @@ def send_back(
         },
         f"{pull_request_url}: sent back to the {seat_key} seat because {problem}.",
     )
+    factory_review.close_requests_of_ended_round(pull_request_url, ended_round)
     report.changed_beads = True
     report.lines.append(f"{seat_key}: {issue_id} sent back because {pull_request_url} cannot merge: {problem}.")
 

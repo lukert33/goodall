@@ -378,7 +378,7 @@ def test_goodall_analyze_document_fidelity_finds_each_delegated_edit_with_its_pr
     document = analyze.json_document()
     assert document["layer"] == "document_fidelity"
     assert document["kind"] == "factual"
-    assert document["rules_version"] == "4"
+    assert document["rules_version"] == "5"
     counts = document["counts"]
     assert isinstance(counts, dict)
     # The sufficiency counts come after these; their own tests read them.
@@ -491,6 +491,38 @@ def test_goodall_analyze_document_fidelity_finds_each_delegated_edit_with_its_pr
     ]
     # The raw records, the timeline and the record repo are as they were.
     assert fingerprint(eval_account.log_directory, leave_out=eval_account.analyses_folder) == log_directory_before
+
+
+@pytest.mark.parametrize(
+    ("first_prompt_change", "prompt_kind"),
+    [
+        ({"textNotTyped": True}, "relayed_prompt"),
+        (
+            {"message": {"role": "user", "content": "<pasted_content id='1'>SYNTHETIC</pasted_content> fix it"}},
+            "wrapped_prompt",
+        ),
+    ],
+)
+def test_a_relayed_or_wrapped_prompt_is_an_edits_instruction(
+    eval_account: EvalAccount, first_prompt_change: dict[str, object], prompt_kind: str
+) -> None:
+    # The attribution rules tell these apart from a typed prompt, but each
+    # still reached the agent from the person, so an edit after it was
+    # made on its instruction.
+    lines = session_lines()
+    lines[0] = {**lines[0], **first_prompt_change}
+    run_a_work_block(eval_account, lines)
+
+    analyze = run_goodall(["analyze", "document_fidelity", "--json"], ANALYZED_AT)
+
+    assert analyze.exit_code == exit_codes.SUCCESS, analyze.everything_printed
+    output = Path(str(analyze.json_document()["output"]))
+    first_edit = read_rows(output, "delegated_edits")[0]
+    assert (first_edit["prompt_position"], first_edit["prompt_kind"], first_edit["instruction_found"]) == (
+        1,
+        prompt_kind,
+        1,
+    )
 
 
 def test_the_document_fidelity_database_holds_no_text_a_person_or_a_website_wrote(eval_account: EvalAccount) -> None:
@@ -1001,7 +1033,7 @@ def test_goodall_analyze_document_fidelity_prints_a_headline_built_from_the_coun
     )
     assert "1 Bash call" in printed
     assert "1 agent tool call was outside every work block" in printed
-    assert "rules version 4" in printed
+    assert "rules version 5" in printed
     for private_text in PRIVATE_TEXTS:
         assert private_text not in analyze.everything_printed
 

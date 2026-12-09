@@ -11,7 +11,7 @@ import pytest
 
 from goodall.command_line import cli
 from goodall.core.fake_runner import FakeRunner
-from goodall.surfaces import menu_bar_icon, note_form, notifications
+from goodall.surfaces import menu_bar_icon, mistake_form, note_form, notifications
 
 REPOSITORY_ROOT = Path(__file__).parent.parent.parent
 
@@ -167,3 +167,24 @@ def test_a_note_not_saved_says_why_and_what_to_do_without_saying_eval(failure_ki
 
 def test_the_reasons_a_note_is_kept_waiting_for_are_exactly_those_the_form_can_fix() -> None:
     assert sorted(notifications.NOTE_REFUSAL_REASONS) == sorted(note_form.FIXABLE_ON_THE_FORM)
+
+
+@pytest.mark.parametrize(
+    "failure_kind",
+    [*notifications.MISTAKE_REFUSAL_REASONS, "mistake_file_unreadable", "mistake_not_marked", "eval_config_unreadable"],
+)
+def test_a_mistake_not_saved_says_why_and_what_to_do_without_saying_eval(failure_kind: str) -> None:
+    notification = notifications.mistake_not_saved(failure_kind)
+
+    assert notification.title == "Mistake not saved"
+    if failure_kind in notifications.MISTAKE_REFUSAL_REASONS:
+        assert notification.body.startswith(notifications.MISTAKE_REFUSAL_REASONS[failure_kind])
+        assert "press Save mistake again" in notification.body
+    else:
+        assert notifications.MENU_BAR_ICON_LOG in notification.body
+        assert "goodall mistake mark --page" in notification.body
+    assert "eval" not in (notification.title + notification.body).lower()
+
+
+def test_the_reasons_a_mistake_is_kept_waiting_for_are_exactly_those_the_form_can_fix() -> None:
+    assert sorted(notifications.MISTAKE_REFUSAL_REASONS) == sorted(mistake_form.FIXABLE_ON_THE_FORM)

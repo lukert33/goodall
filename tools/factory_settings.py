@@ -6,9 +6,11 @@ owner (AGENTS.md, "Git"). The list of files that wait is by path, so these
 values live in one file of their own: a change to this file is a change of
 setting, and a change to the runner, the router or the agent module is not.
 
-Who reads it. `tools/factory_runner.py`, `tools/factory_router.py` and
-`tools/factory_agent.py`, which import these names. Tests change a setting
-by patching the name in the module that uses it.
+Who reads it. `tools/factory_runner.py`, `tools/factory_router.py`,
+`tools/factory_agent.py` and `tools/factory_review.py`, which import these
+names. Tests change a setting by patching the name in the module that uses
+it, or, for a test that runs the factory as its own process, through the
+test workspace's `setting_changes`.
 
 Design decisions a reader would otherwise have to reverse-engineer:
 
@@ -29,7 +31,15 @@ PERMISSION_MODE = "auto"
 # that kind. A seat in SEAT_MODELS gets its own; every other seat gets the default. A session the owner
 # opens by hand is not affected: it runs on the model the owner picked.
 SEAT_MODEL_DEFAULT = "opus"
-SEAT_MODELS: dict[str, str] = {"capture": "fable"}
+# 2026-12-08, the owner asked to stretch the night's usage: the seats whose queues hold the backfill
+# demo's work (capture, analysis, attribution-and-export) keep opus, and the rest run on sonnet. Capture
+# moved down from fable for the same reason. Put a seat back on the default by taking it out of the table.
+SEAT_MODELS: dict[str, str] = {
+    "capture": "opus",
+    "foundations": "sonnet",
+    "outreach": "sonnet",
+    "setup-and-surfaces": "sonnet",
+}
 
 # The model that makes the factory's judgments (the router's, the triage's). An alias, so that it follows
 # Claude Code to the newest model of that name.
@@ -48,3 +58,11 @@ LABELS_THE_ROUTER_MAY_APPLY = {
     "needs-agent-triage": "you cannot tell which of the others applies, or it needs elaborating first, "
     "or it waits on a decision that a seat should prepare",
 }
+
+# Whether the seats' peer reviews of the merge rule's shadow period (ADR 0035) are paused. The owner decided
+# on 2026-12-08 that, for now, a pull request merges on green CI and a review by the owner's coordinating
+# session, because the peer reviews were taking most of the seats' time. While this is True, an author's
+# verdict is still posted and logged, but no seat is asked to review: `verdict` and `review` file no review
+# request, and a seat is told to open its pull request, link it, and go on to its next issue. To turn the
+# peer reviews back on, set it to False.
+PEER_REVIEWS_PAUSED = True

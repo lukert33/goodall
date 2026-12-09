@@ -17,6 +17,7 @@ them may reach the timeline, in any column, or the terminal.
 import io
 import json
 import os
+import shutil
 import sqlite3
 import stat
 import subprocess
@@ -315,12 +316,22 @@ def write_older_intervention(
     )
 
 
-def run_a_work_block(eval_account: EvalAccount) -> GoodallRun:
-    """Start a work block, leave behind what an hour of choosing a domain name would, and stop it."""
+def run_a_work_block(eval_account: EvalAccount, also_kept_in: str | None = None) -> GoodallRun:
+    """Start a work block, leave behind what an hour of choosing a domain name would, and stop it.
+
+    `also_kept_in`, when given, is a second project folder that Claude Code
+    keeps the same session's transcript in, as it sometimes does.
+    """
     start = run_goodall(["start"], BLOCK_START)
     assert start.exit_code == 0, start.standard_error
     # 09:35:00 to 09:36:10: the Claude session.
     write_claude_session(eval_account, BLOCK_START + timedelta(minutes=5))
+    if also_kept_in is not None:
+        second_transcript = (
+            eval_account.claude_config_directory / "projects" / also_kept_in / eval_account.transcript.name
+        )
+        second_transcript.parent.mkdir(parents=True)
+        shutil.copy2(eval_account.transcript, second_transcript)
     # The person was at the keyboard throughout, in the agent's application
     # until 09:40, then in a browser and in an application goodall has no name for.
     write_activitywatch_copy(
@@ -406,6 +417,37 @@ def test_goodall_timeline_shows_the_work_block_just_stopped_in_time_order_with_n
     assert_nothing_private_in(timeline.everything_printed)
 
 
+def test_a_claude_session_kept_in_two_project_folders_is_in_the_timeline_once_from_the_first_by_path(
+    eval_account: EvalAccount,
+) -> None:
+    # Claude Code sometimes keeps one session's transcript under two project
+    # folders. Both are copied, verbatim, and each entry is counted once.
+    run_a_work_block(eval_account, also_kept_in=f"{PROJECT_FOLDER_NAME}-moved")
+
+    timeline_run = run_goodall(["timeline"], BLOCK_END + timedelta(minutes=1))
+
+    assert timeline_run.exit_code == 0, timeline_run.standard_error
+    claude_rows = [row for row in rows_shown(timeline_run) if row.endswith("claude_desktop_code_tab")]
+    assert claude_rows == [
+        "human typed_prompt claude_desktop_code_tab",
+        "ai thinking claude_desktop_code_tab",
+        "ai tool_call WebSearch claude_desktop_code_tab",
+        "harness tool_result WebSearch ok claude_desktop_code_tab",
+        "ai tool_call mcp_tool claude_desktop_code_tab",
+        "harness tool_result mcp_tool error claude_desktop_code_tab",
+        "ai message_text claude_desktop_code_tab",
+    ]
+    # The copy kept is the one first by path, compared folder by folder.
+    connection = sqlite3.connect(eval_account.timeline_file)
+    try:
+        transcript_paths = sorted(
+            path for (path,) in connection.execute("SELECT path FROM raw_records WHERE path LIKE 'transcripts/%'")
+        )
+    finally:
+        connection.close()
+    assert transcript_paths == [f"transcripts/{PROJECT_FOLDER_NAME}/{CLAUDE_SESSION}.jsonl"]
+
+
 def test_goodall_stop_builds_the_timeline_as_one_file_only_this_macos_user_account_can_read(
     eval_account: EvalAccount,
 ) -> None:
@@ -471,6 +513,7 @@ ALLOWED_VALUES: dict[tuple[str, str], str | tuple[str, ...]] = {
     ("entries", "application"): timeline_entries.APPLICATIONS,
     ("entries", "category"): timeline_entries.CATEGORIES,
     ("entries", "outcome"): timeline_entries.OUTCOMES,
+    ("entries", "memory_access"): timeline_entries.MEMORY_ACCESSES,
     ("entries", "in_subagent"): NUMBERS,
     ("entries", "raw_record_id"): NUMBERS,
     ("entries", "position"): NUMBERS,
@@ -638,11 +681,11 @@ def test_goodall_timeline_json_has_a_stable_shape_with_the_rule_versions_used(ev
     assert sorted(document) == ["entries", "entries_not_shown", "failures", "rule_versions", "warnings", "work_block"]
     assert document["entries_not_shown"] == 1
     assert document["rule_versions"] == {
-        "schema_version": "4",
+        "schema_version": "5",
         "timeline_rules_version": timeline_entries.TIMELINE_RULES_VERSION,
-        "actor_label_rules_version": "3",
-        "codex_actor_label_rules_version": "2",
-        "human_action_rules_version": "4",
+        "actor_label_rules_version": "4",
+        "codex_actor_label_rules_version": "3",
+        "human_action_rules_version": "6",
         "activitywatch_rules_version": "1",
     }
     work_block = document["work_block"]
@@ -665,6 +708,7 @@ def test_goodall_timeline_json_has_a_stable_shape_with_the_rule_versions_used(ev
         "application": None,
         "category": "directed_the_agent",
         "outcome": None,
+        "memory_access": None,
         "in_subagent": False,
         "raw_record": {
             "kept_in": "log_directory",
@@ -1367,3 +1411,122 @@ def test_a_scratch_folder_that_cannot_be_removed_is_a_warning_that_says_where_it
     warnings = document["warnings"]
     assert [warning["kind"] for warning in warnings] == ["timeline_scratch_folder_left"]
     assert str(scratch_folder) in warnings[0]["what_happened"]
+
+
+# ---------------------------------------------------------------------------
+# Reads and changes of a Claude agent session's memory
+
+
+# Claude Code keeps a project's agent memory in its config folder, under
+# `projects/<project folder>/memory/`. The paths are private text: the
+# timeline says that memory was read or changed, never which file.
+MEMORY_FOLDER = f"/Users/ada/.claude/projects/{PROJECT_FOLDER_NAME}/memory"
+MEMORY_FILE = f"{MEMORY_FOLDER}/SYNTHETIC-feedback.md"
+NEW_MEMORY_FILE = f"{MEMORY_FOLDER}/SYNTHETIC-project.md"
+MEMORY_INDEX = f"{MEMORY_FOLDER}/MEMORY.md"
+
+
+def tool_call_and_result(
+    call_id: str, tool_name: str, tool_input: dict[str, object]
+) -> tuple[dict[str, object], dict[str, object]]:
+    """A tool the model asked for, on one line, and what came back, on the next."""
+    call = assistant_line(f"a-{call_id}", {"type": "tool_use", "id": call_id, "name": tool_name, "input": tool_input})
+    result = tool_result_line(
+        f"u-{call_id}", {"type": "tool_result", "tool_use_id": call_id, "content": "SYNTHETIC tool output"}
+    )
+    return call, result
+
+
+def run_a_work_block_with_memory(eval_account: EvalAccount) -> None:
+    """Start a work block in which the agent reads, writes and edits its memory and reads one ordinary file; stop it.
+
+    Lines 1 and 2 read a memory file, 3 and 4 write a new one, 5 and 6 edit
+    the memory index, and 7 and 8 read an ordinary file.
+    """
+    assert run_goodall(["start"], BLOCK_START).exit_code == 0
+    asked_at = BLOCK_START + timedelta(minutes=5)
+    shared = {"sessionId": CLAUDE_SESSION, "entrypoint": "cli", "version": "2.1.274"}
+    pairs = [
+        tool_call_and_result("toolu_m1", "Read", {"file_path": MEMORY_FILE}),
+        tool_call_and_result("toolu_m2", "Write", {"file_path": NEW_MEMORY_FILE, "content": "SYNTHETIC memory"}),
+        tool_call_and_result(
+            "toolu_m3", "Edit", {"file_path": MEMORY_INDEX, "old_string": "SYNTHETIC", "new_string": "SYNTHETIC two"}
+        ),
+        tool_call_and_result("toolu_m4", "Read", {"file_path": FILE_PATH}),
+    ]
+    lines: list[dict[str, object]] = []
+    for call, result in pairs:
+        lines.append(call)
+        lines.append(result)
+    timed_lines = []
+    for number, line in enumerate(lines):
+        timed_lines.append({**shared, **line, "timestamp": claude_timestamp(asked_at + timedelta(seconds=10 * number))})
+    write_transcript(eval_account, timed_lines, asked_at + timedelta(seconds=10 * (len(lines) - 1)))
+    stop = run_goodall(["stop"], BLOCK_END)
+    assert stop.exit_code == 0, stop.everything_printed
+    assert "WARN" not in stop.standard_error, stop.standard_error
+
+
+def test_goodall_timeline_marks_each_read_write_and_edit_of_agent_memory_on_its_tool_call_and_result(
+    eval_account: EvalAccount,
+) -> None:
+    run_a_work_block_with_memory(eval_account)
+
+    run = run_goodall(["timeline", "--json"], BLOCK_END + timedelta(minutes=1))
+
+    assert run.exit_code == 0, run.everything_printed
+    entries = json.loads(run.standard_output)["entries"]
+    marked = []
+    for entry in entries:
+        marked.append((entry["raw_record"]["position"], entry["kind"], entry["tool"], entry["memory_access"]))
+    assert marked == [
+        (1, "tool_call", "Read", "read"),
+        (2, "tool_result", "Read", "read"),
+        (3, "tool_call", "Write", "write"),
+        (4, "tool_result", "Write", "write"),
+        (5, "tool_call", "Edit", "edit"),
+        (6, "tool_result", "Edit", "edit"),
+        (7, "tool_call", "Read", None),
+        (8, "tool_result", "Read", None),
+    ]
+    assert_nothing_private_in(run.everything_printed)
+
+
+def test_goodall_timeline_shows_agent_memory_accesses_in_its_rows(eval_account: EvalAccount) -> None:
+    run_a_work_block_with_memory(eval_account)
+
+    run = run_goodall(["timeline"], BLOCK_END + timedelta(minutes=1))
+
+    assert run.exit_code == 0, run.everything_printed
+    assert rows_shown(run) == [
+        "ai tool_call Read memory_read claude_code_terminal",
+        "harness tool_result Read ok memory_read claude_code_terminal",
+        "ai tool_call Write memory_write claude_code_terminal",
+        "harness tool_result Write ok memory_write claude_code_terminal",
+        "ai tool_call Edit memory_edit claude_code_terminal",
+        "harness tool_result Edit ok memory_edit claude_code_terminal",
+        "ai tool_call Read claude_code_terminal",
+        "harness tool_result Read ok claude_code_terminal",
+    ]
+    assert_nothing_private_in(run.everything_printed)
+
+
+def test_marking_agent_memory_moves_no_entrys_event_address_and_changes_nothing_else_about_it(
+    eval_account: EvalAccount, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run_a_work_block_with_memory(eval_account)
+    with_the_rule = entries_by_event_address(timeline_as_json(["--all"], BLOCK_END + timedelta(minutes=1)))
+
+    # Rules from before memory was marked: no path is a memory path.
+    monkeypatch.setattr(timeline_claude, "is_memory_path", lambda path: False)
+    without_the_rule = entries_by_event_address(
+        timeline_as_json(["--all", "--rebuild"], BLOCK_END + timedelta(minutes=2))
+    )
+
+    assert set(with_the_rule) == set(without_the_rule)
+    marked_count = 0
+    for address, entry in with_the_rule.items():
+        if entry["memory_access"] is not None:
+            marked_count += 1
+        assert {**entry, "memory_access": None} == without_the_rule[address]
+    assert marked_count == 6

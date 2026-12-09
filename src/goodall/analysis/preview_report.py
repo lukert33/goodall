@@ -1,0 +1,503 @@
+"""A preview report of the Claude Code history on this Mac, read in place: what `goodall report` shows.
+
+The backfill demo (Beads epic goodall-1wj) lets a person see what their
+earlier work with Claude Code would give before any eval copies it. This
+module chooses the sessions, builds a preview timeline from them
+(goodall.attribution.timeline_preview), and counts what it holds into four
+sections, in the order the report shows them:
+
+1. Coverage: the range asked and the range found, how many sessions were
+   found, how many the desktop app knows of whose transcript is gone, and
+   which sources are not read at all.
+2. By repository: for each repository, its sessions (interactive or
+   headless), the days with a record, and the hours with agent activity.
+3. Steer: the person's actions by provisional category, and the prompts
+   split four ways by who sent them.
+4. Oversight moments: each interruption, rejected tool call, answered
+   question, plan approval and permission-mode change, with the file and
+   line it came from.
+
+Who calls it: goodall.analysis.report_command. The rules are written out in
+docs/analysis/preview-report.md; change both together and raise
+REPORT_RULES_VERSION.
+
+Decisions a reader would otherwise reverse-engineer:
+
+- Nothing in Claude Code's folders is written or changed. The preview
+  timeline is written to a temporary folder, which is removed before the
+  report is returned: every pointer leads into the projects folder, so
+  nothing in the timeline file is needed afterwards.
+- The report holds only counts, times, repository folders, and the file
+  and line of each oversight moment. No text a person or a model wrote is
+  read into it; the one look at a transcript beyond the timeline asks only
+  whether three top-level keys are on a line (count_unusual_deliveries).
+- The sessions are chosen by goodall.capture.backfill_inventory, from the
+  same flags `goodall backfill --dry-run` takes, so the two commands list
+  the same sessions (Beads issue goodall-1wj.12). Sessions, their kinds,
+  days and first and last records, and the sessions whose transcript is
+  gone, are the inventory's counts; the preview timeline adds what only it
+  can say: hours with agent activity, steer and oversight. Its entries are
+  kept when they began inside the range, which is the inventory's rule for
+  a record.
+- Hours with agent activity are when records were written, joined across
+  gaps of up to 15 minutes. They are not how long anyone worked, and the
+  report never says they are.
+- There is no single share of the work for the person or the agents. Each
+  line counts one kind of record.
+- The steer rules are expected to change after the authorship spike of
+  8 December 2026, so they are kept together in `count_steer` and its
+  tables.
+"""
+
+import json
+import tempfile
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+from goodall.analysis.desktop_session_markers import read_sessions_started_by_another
+from goodall.attribution import timeline, timeline_preview
+from goodall.attribution.human_activity import INTERRUPTION_MERGE_WINDOW_SECONDS, category_of
+from goodall.attribution.timeline_entries import TimelineEntry
+from goodall.capture import backfill_inventory
+from goodall.capture.backfill_inventory import RepositoryHistory, Selection
+from goodall.core.runner import Runner
+
+# The version of the rules in this module and in docs/analysis/preview-report.md.
+REPORT_RULES_VERSION = "2"
+
+# Records further apart than this are not joined into one stretch of agent activity.
+ACTIVITY_GAP = timedelta(minutes=15)
+
+# What the report does not read, by a fixed name each, in the order it lists them.
+SOURCES_NOT_READ = {
+    "claude_code_cloud_sessions": "Claude Code sessions run in the cloud",
+    "cowork": "Cowork",
+    "claude_chat": "Claude chats",
+    "codex": "Codex",
+    "antigravity": "Antigravity",
+}
+
+# The human action kinds that are a prompt the transcript marks as the person's.
+PERSON_PROMPT_KINDS = ("typed_prompt", "relayed_prompt", "wrapped_prompt", "queued_prompt", "blocked_prompt")
+# A prompt sent through the SDK: from a program, whoever wrote it.
+PROGRAM_PROMPT_KINDS = ("sdk_prompt",)
+# The actor label rules of a line another agent sent into the session. A
+# subagent's instructions from its own main agent are left out: they are
+# the session talking to itself, not a sender from outside it.
+AGENT_MESSAGE_RULES = ("another_agent_sent_message", "agent_started_side_session")
+# The kinds of entry that stand for a whole transcript line, not a tool result or a piece of one.
+WHOLE_LINE_KINDS = ("entry", "unfamiliar_entry")
+# The top-level keys that mark a prompt marked as the person's as having
+# come by an unusual path. Only whether a key is there is read.
+UNUSUAL_DELIVERY_KEYS = ("sentAtMs", "queueSkipSlashCommands", "textNotTyped")
+
+# The actor label rule of a line a fork copied from its parent (docs/attribution/actor-label-rules.md, rule 0).
+COPIED_ENTRY_RULE = "entry_copied_from_another_session"
+
+# The human action kinds shown as oversight moments, in the order the report lists them.
+OVERSIGHT_KINDS = ("interruption", "tool_call_rejection", "question_answer", "plan_approval", "permission_mode_change")
+
+# Interruption records in one session this close together are one act.
+INTERRUPTION_MERGE_WINDOW = timedelta(seconds=INTERRUPTION_MERGE_WINDOW_SECONDS)
+
+# The four lines of the steer section's prompts, by their key in --json.
+TYPED_BY_THE_PERSON = "typed_in_sessions_the_person_started"
+TYPED_IN_A_SESSION_ANOTHER_STARTED = "marked_typed_in_sessions_another_agent_or_the_app_started"
+SENT_BY_ANOTHER = "sent_by_another_agent_or_a_program"
+UNDECIDED = "undecided"
+
+
+@dataclass(frozen=True)
+class SessionKey:
+    """A Claude session, by its project folder's name and its id, as its transcript's path names them."""
+
+    project: str
+    session_id: str
+
+
+@dataclass
+class RepositorySummary:
+    """One repository's line in the report. `repository` is None for the sessions goodall could not place."""
+
+    repository: Path | None
+    sessions: int = 0
+    interactive_sessions: int = 0
+    headless_sessions: int = 0
+    other_sessions: int = 0
+    active_days: int = 0
+    seconds_with_agent_activity: float = 0.0
+    first_record_at: datetime | None = None
+    last_record_at: datetime | None = None
+    sessions_known_to_be_gone: int = 0
+
+
+@dataclass(frozen=True)
+class OversightMoment:
+    """One moment of oversight: its kind, when, and the transcript file and line it came from."""
+
+    kind: str
+    at: datetime
+    file: Path
+    line: int | None
+
+
+@dataclass
+class Steer:
+    """The steer section: the person's actions by provisional category, and the prompts by who sent them."""
+
+    actions_by_category: dict[str, int] = field(default_factory=dict)
+    prompts: dict[str, int] = field(default_factory=dict)
+    sessions_with_desktop_metadata: int = 0
+    prompts_marked_human_with_unusual_delivery: int = 0
+
+
+@dataclass
+class PreviewReport:
+    """Everything the report shows. `problems` are sentences naming files, never what is in them."""
+
+    started_at: datetime | None
+    ended_at: datetime
+    first_record_at: datetime | None = None
+    last_record_at: datetime | None = None
+    sessions_found: int = 0
+    sessions_known_to_be_gone: int = 0
+    unattributed_sessions_left_out: int = 0
+    unmatched_folders: list[Path] = field(default_factory=list)
+    repositories: list[RepositorySummary] = field(default_factory=list)
+    steer: Steer = field(default_factory=Steer)
+    oversight: list[OversightMoment] = field(default_factory=list)
+    timeline_rules_version: str | None = None
+    built: bool = True
+    problems: list[str] = field(default_factory=list)
+
+
+# The earliest moment a report reads from when the person names no start.
+EARLIEST = datetime(1970, 1, 1, tzinfo=UTC)
+# The latest moment a report reads to when the person names no end.
+LATEST = datetime(9000, 1, 1, tzinfo=UTC)
+
+
+def build_report(
+    selection: Selection,
+    include_unattributed: bool,
+    runner: Runner,
+    projects_folder: Path,
+    desktop_folder: Path,
+    now: datetime,
+) -> PreviewReport:
+    """Choose the sessions, build their preview timeline in a temporary folder, and count it into a report.
+
+    `selection` comes from goodall.capture.backfill_command.selection_from_flags,
+    and `include_unattributed` adds the sessions goodall could not place in
+    a repository, as `--include-unattributed` does for the backfill. An open
+    end of the range reads to the first record there is, or to `now`. When
+    the preview timeline cannot be built, `built` is false and `problems`
+    says why. Git is asked only through `runner`.
+    """
+    range_start = selection.started_at if selection.started_at is not None else EARLIEST
+    if selection.ended_before is None:
+        # The inventory has no upper end then, so neither does the timeline: a
+        # session still writing as the report runs is counted whole by both.
+        range_end = LATEST
+        report = PreviewReport(started_at=selection.started_at, ended_at=now)
+    else:
+        # The timeline counts the whole of its last second; the inventory's range ends just before `ended_before`.
+        range_end = selection.ended_before - timedelta(seconds=1)
+        report = PreviewReport(started_at=selection.started_at, ended_at=range_end)
+    inventory = backfill_inventory.find_history(selection, runner, projects_folder, desktop_folder)
+    report.problems.extend(inventory.problems)
+    report.unmatched_folders = list(inventory.unmatched_folders)
+    if not include_unattributed:
+        report.unattributed_sessions_left_out = len(inventory.unattributed.sessions)
+
+    histories = inventory.listed_histories(include_unattributed)
+    repository_of_session: dict[SessionKey, Path | None] = {}
+    chosen_files = []
+    for history in histories:
+        for found_session in history.sessions:
+            repository_of_session[key_of_transcript(projects_folder, found_session.transcript)] = history.repository
+            chosen_files.append(found_session.transcript)
+
+    entries: list[TimelineEntry] = []
+    if chosen_files:
+        with tempfile.TemporaryDirectory(prefix="goodall-preview-") as temporary_folder:
+            build = timeline_preview.build_preview_timeline(
+                projects_folder, chosen_files, range_start, range_end, Path(temporary_folder), now
+            )
+            report.problems.extend(build.problems)
+            if not build.built:
+                report.built = False
+                return report
+            entries = timeline.read_entries_overlapping(build.timeline_file, range_start, range_end)
+            report.timeline_rules_version = timeline.read_metadata(build.timeline_file).get("rules_version")
+
+    entries_by_session: dict[SessionKey, list[TimelineEntry]] = {}
+    for session_key in repository_of_session:
+        entries_by_session[session_key] = []
+    for entry in entries:
+        # A fork's transcript begins with copies of its parent's lines, at
+        # the parent's times. The parent's own transcript counts them, and
+        # the inventory passes them over by the same rule.
+        if entry.label_rule == COPIED_ENTRY_RULE:
+            continue
+        # An entry that began before the range and runs into it is not a record inside it.
+        if not selection.holds(entry.started_at):
+            continue
+        session_key = key_of_entry(entry)
+        if session_key in entries_by_session:
+            entries_by_session[session_key].append(entry)
+
+    for history in histories:
+        repository_entries = []
+        for session_key, session_entries in entries_by_session.items():
+            if repository_of_session[session_key] == history.repository:
+                repository_entries.extend(session_entries)
+        summary = summary_of(history, repository_entries)
+        report.repositories.append(summary)
+        report.sessions_found += summary.sessions
+        report.sessions_known_to_be_gone += summary.sessions_known_to_be_gone
+        for record_at in (summary.first_record_at, summary.last_record_at):
+            if record_at is None:
+                continue
+            if report.first_record_at is None or record_at < report.first_record_at:
+                report.first_record_at = record_at
+            if report.last_record_at is None or record_at > report.last_record_at:
+                report.last_record_at = record_at
+
+    started_by_another = read_sessions_started_by_another(desktop_folder, report.problems)
+    report.steer = count_steer(projects_folder, entries_by_session, started_by_another)
+    in_own_sessions = []
+    for session_entries in entries_by_session.values():
+        in_own_sessions.extend(session_entries)
+    report.oversight = oversight_moments(projects_folder, in_own_sessions)
+    interruptions = 0
+    for moment in report.oversight:
+        if moment.kind == "interruption":
+            interruptions += 1
+    if interruptions:
+        report.steer.actions_by_category[category_of("interruption")] = interruptions
+    return report
+
+
+def key_of_transcript(projects_folder: Path, transcript: Path) -> SessionKey:
+    """The session a session's own transcript, `<project>/<session id>.jsonl`, belongs to."""
+    relative = transcript.relative_to(projects_folder)
+    return SessionKey(relative.parts[0], relative.parts[1].removesuffix(".jsonl"))
+
+
+def key_of_entry(entry: TimelineEntry) -> SessionKey:
+    """The session an entry's transcript belongs to: a subagent's is under `<project>/<session id>/subagents/`."""
+    parts = entry.raw_record.path.parts
+    return SessionKey(parts[0], parts[1].removesuffix(".jsonl"))
+
+
+def summary_of(history: RepositoryHistory, repository_entries: list[TimelineEntry]) -> RepositorySummary:
+    """One repository's line: the inventory's counts, and the hours with agent activity its timeline entries give."""
+    moments = []
+    for entry in repository_entries:
+        moments.append(entry.started_at)
+    return RepositorySummary(
+        repository=history.repository,
+        sessions=len(history.sessions),
+        interactive_sessions=history.interactive_session_count(),
+        headless_sessions=history.headless_session_count(),
+        other_sessions=history.other_session_count(),
+        active_days=len(history.active_days()),
+        seconds_with_agent_activity=seconds_with_activity(moments),
+        first_record_at=history.first_record_at(),
+        last_record_at=history.last_record_at(),
+        sessions_known_to_be_gone=len(history.gone_sessions),
+    )
+
+
+def seconds_with_activity(moments: Sequence[datetime]) -> float:
+    """The union of the stretches between records no more than ACTIVITY_GAP apart, in seconds.
+
+    A record alone, with no other within the gap on either side, adds
+    nothing: one moment is not a stretch of time.
+    """
+    ordered = sorted(moments)
+    total = 0.0
+    for earlier, later in zip(ordered, ordered[1:], strict=False):
+        gap = later - earlier
+        if gap <= ACTIVITY_GAP:
+            total += gap.total_seconds()
+    return total
+
+
+def count_steer(
+    projects_folder: Path,
+    entries_by_session: dict[SessionKey, list[TimelineEntry]],
+    started_by_another: dict[str, bool],
+) -> Steer:
+    """The steer section: the person's actions by category, and each prompt on one of four lines.
+
+    1. Typed in a session the person started: a prompt the transcript marks
+       as the person's, in a session no desktop file marks as started by
+       another (a session with no file counts here).
+    2. Marked as typed, in a session another agent or the app started.
+    3. Sent by another agent or a program: an SDK prompt, or a line whose
+       actor label rule says another agent sent it.
+    4. Undecided: a user line no rule could give an actor.
+    """
+    steer = Steer(
+        prompts={TYPED_BY_THE_PERSON: 0, TYPED_IN_A_SESSION_ANOTHER_STARTED: 0, SENT_BY_ANOTHER: 0, UNDECIDED: 0}
+    )
+    person_prompt_lines: dict[Path, list[int]] = {}
+    for session, session_entries in entries_by_session.items():
+        if session.session_id in started_by_another:
+            steer.sessions_with_desktop_metadata += 1
+        session_started_by_another = started_by_another.get(session.session_id, False)
+        counted_lines = set()
+        for entry in session_entries:
+            # Interruptions are counted from the oversight moments, where
+            # the records of one act are merged (build_report).
+            if entry.actor == "human" and entry.category is not None and entry.kind != "interruption":
+                steer.actions_by_category[entry.category] = steer.actions_by_category.get(entry.category, 0) + 1
+            line = (entry.raw_record.path, entry.position)
+            if entry.kind in PERSON_PROMPT_KINDS:
+                if session_started_by_another:
+                    steer.prompts[TYPED_IN_A_SESSION_ANOTHER_STARTED] += 1
+                else:
+                    steer.prompts[TYPED_BY_THE_PERSON] += 1
+                if entry.position is not None:
+                    person_prompt_lines.setdefault(Path(entry.raw_record.path), []).append(entry.position)
+            elif entry.kind in PROGRAM_PROMPT_KINDS:
+                steer.prompts[SENT_BY_ANOTHER] += 1
+            elif entry.label_rule in AGENT_MESSAGE_RULES and line not in counted_lines:
+                counted_lines.add(line)
+                steer.prompts[SENT_BY_ANOTHER] += 1
+            elif (
+                entry.kind in WHOLE_LINE_KINDS
+                and entry.line_type == "user"
+                and entry.actor is None
+                and line not in counted_lines
+            ):
+                counted_lines.add(line)
+                steer.prompts[UNDECIDED] += 1
+    steer.prompts_marked_human_with_unusual_delivery = count_unusual_deliveries(projects_folder, person_prompt_lines)
+    return steer
+
+
+def count_unusual_deliveries(projects_folder: Path, lines_by_file: dict[Path, list[int]]) -> int:
+    """How many of the given transcript lines have one of UNUSUAL_DELIVERY_KEYS at their top level.
+
+    `lines_by_file` holds line numbers, counting from 1, for each
+    transcript's path inside `projects_folder`. Only whether a key is
+    there is read; a file that cannot be read adds nothing.
+    """
+    count = 0
+    for relative_path, line_numbers in lines_by_file.items():
+        wanted = set(line_numbers)
+        try:
+            with (projects_folder / relative_path).open(encoding="utf-8", errors="replace") as lines:
+                for line_number, line in enumerate(lines, start=1):
+                    if line_number not in wanted:
+                        continue
+                    try:
+                        record = json.loads(line)
+                    except (ValueError, RecursionError):
+                        continue
+                    if not isinstance(record, dict):
+                        continue
+                    for key in UNUSUAL_DELIVERY_KEYS:
+                        if key in record:
+                            count += 1
+                            break
+        except OSError:
+            continue
+    return count
+
+
+def oversight_moments(projects_folder: Path, entries: Sequence[TimelineEntry]) -> list[OversightMoment]:
+    """Every oversight moment, oldest first, each pointing at its transcript file and line.
+
+    Interruption records of one session no more than
+    INTERRUPTION_MERGE_WINDOW apart are one moment, pointing at the first.
+    """
+    ordered = sorted(entries, key=lambda entry: entry.started_at)
+    moments: list[OversightMoment] = []
+    last_interruption_of_session: dict[SessionKey, datetime] = {}
+    for entry in ordered:
+        if entry.kind not in OVERSIGHT_KINDS:
+            continue
+        if entry.kind == "interruption":
+            # One press of Escape can write two records a moment apart; they
+            # are one act, as goodall.attribution.human_activity counts them.
+            session = key_of_entry(entry)
+            earlier = last_interruption_of_session.get(session)
+            last_interruption_of_session[session] = entry.started_at
+            if earlier is not None and entry.started_at - earlier <= INTERRUPTION_MERGE_WINDOW:
+                continue
+        moments.append(
+            OversightMoment(entry.kind, entry.started_at, projects_folder / entry.raw_record.path, entry.position)
+        )
+    moments.sort(key=lambda moment: (moment.at, OVERSIGHT_KINDS.index(moment.kind)))
+    return moments
+
+
+def format_moment(moment: datetime | None) -> str | None:
+    """A moment for --json: UTC to the second, ending in Z; None stays None."""
+    if moment is None:
+        return None
+    return moment.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def repository_as_json(summary: RepositorySummary) -> dict[str, object]:
+    return {
+        "repository": str(summary.repository) if summary.repository is not None else None,
+        "sessions": summary.sessions,
+        "interactive_sessions": summary.interactive_sessions,
+        "headless_sessions": summary.headless_sessions,
+        "other_sessions": summary.other_sessions,
+        "active_days": summary.active_days,
+        "hours_with_agent_activity": round(summary.seconds_with_agent_activity / 3600, 2),
+        "first_record_at": format_moment(summary.first_record_at),
+        "last_record_at": format_moment(summary.last_record_at),
+        "sessions_known_to_be_gone": summary.sessions_known_to_be_gone,
+    }
+
+
+def report_as_json(report: PreviewReport, since: str | None, until: str | None) -> dict[str, object]:
+    """The report as one JSON document, in the stable shape docs/analysis/preview-report.md gives."""
+    repositories = []
+    for summary in report.repositories:
+        repositories.append(repository_as_json(summary))
+    oversight = []
+    for moment in report.oversight:
+        oversight.append(
+            {"kind": moment.kind, "at": format_moment(moment.at), "file": str(moment.file), "line": moment.line}
+        )
+    return {
+        "preview": True,
+        "report_rules_version": REPORT_RULES_VERSION,
+        "timeline_rules_version": report.timeline_rules_version,
+        "coverage": {
+            "range_asked": {
+                "since": since,
+                "until": until,
+                "started_at": format_moment(report.started_at),
+                "ended_at": format_moment(report.ended_at),
+            },
+            "range_found": {
+                "first_record_at": format_moment(report.first_record_at),
+                "last_record_at": format_moment(report.last_record_at),
+            },
+            "sessions_found": report.sessions_found,
+            "sessions_known_to_be_gone": report.sessions_known_to_be_gone,
+            "unattributed_sessions_left_out": report.unattributed_sessions_left_out,
+            "unmatched_folders": [str(folder) for folder in report.unmatched_folders],
+            "sources_not_read": list(SOURCES_NOT_READ),
+        },
+        "repositories": repositories,
+        "steer": {
+            "actions_by_category": report.steer.actions_by_category,
+            "prompts": report.steer.prompts,
+            "sessions_with_desktop_metadata": report.steer.sessions_with_desktop_metadata,
+            "prompts_marked_human_with_unusual_delivery": report.steer.prompts_marked_human_with_unusual_delivery,
+        },
+        "oversight": oversight,
+        "problems": report.problems,
+    }
