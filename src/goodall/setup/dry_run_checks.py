@@ -49,9 +49,10 @@ from goodall.capture import (
     telemetry_capture,
     telemetry_receipts,
 )
-from goodall.capture.logs_command import count_telemetry, read_record_file
+from goodall.capture.logs_command import count_telemetry
 from goodall.capture.record_repo import file_versions, run_git
 from goodall.capture.source_applications import AppFamily
+from goodall.capture.work_block_records import read_record_file
 from goodall.core.folders import describe_folder_problem, log_directory_unreachable_failure
 from goodall.core.terminal import Failure
 from goodall.setup.checks import (

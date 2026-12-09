@@ -58,7 +58,7 @@ from pathlib import Path
 from goodall.capture import records, work_blocks
 from goodall.capture.record_repo import check_record, find_eval_for_this_account, write_record
 from goodall.capture.work_block_commands import Clock, describe_moment
-from goodall.capture.work_block_deletion import read_deleted_work_block
+from goodall.capture.work_block_records import read_deleted_work_block, read_work_block_fixes, sorted_json_files
 from goodall.core import exit_codes
 from goodall.core.caller import was_started_by_claude_code
 from goodall.core.eval_config import EvalForThisAccount
@@ -257,19 +257,6 @@ def read_work_block_record(record_repo: Path, work_block_id: str) -> records.Wor
     return record
 
 
-def read_work_block_fixes(record_repo: Path) -> list[records.WorkBlockFix]:
-    """Every work block fix in the record repo that goodall can read; one it cannot is skipped."""
-    fixes = []
-    for fix_file in sorted_json_files(record_repo / records.WORK_BLOCK_FIXES_FOLDER):
-        try:
-            fix = records.parse_work_block_fix(fix_file.read_text(encoding="utf-8")).record
-        except (OSError, UnicodeDecodeError):
-            continue
-        if fix is not None:
-            fixes.append(fix)
-    return fixes
-
-
 def work_blocks_waiting_for_workstream(eval_for_this_account: EvalForThisAccount) -> list[records.WorkBlockRecord]:
     """This account's work blocks in the record repo that still count towards `unknown`, oldest first.
 
@@ -298,14 +285,6 @@ def work_blocks_waiting_for_workstream(eval_for_this_account: EvalForThisAccount
         if workstreams[record.id] == records.UNKNOWN_WORKSTREAM:
             waiting.append(record)
     return waiting
-
-
-def sorted_json_files(folder: Path) -> list[Path]:
-    """The .json files in `folder`, in name order (so in time order); none when it cannot be read."""
-    try:
-        return sorted(folder.glob("*.json"))
-    except OSError:
-        return []
 
 
 # ---------------------------------------------------------------------------

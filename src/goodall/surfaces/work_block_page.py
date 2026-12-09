@@ -66,7 +66,7 @@ from goodall.attribution import timeline, timeline_command, work_block_summary
 from goodall.capture import records, work_blocks
 from goodall.capture.verbatim_copies import make_folders
 from goodall.capture.work_block_commands import find_eval_for_work_blocks
-from goodall.capture.work_block_deletion import read_deleted_work_block
+from goodall.capture.work_block_records import read_deleted_work_block
 from goodall.core import exit_codes
 from goodall.core.caller import was_started_by_claude_code
 from goodall.core.derived_folders import TIMELINE_FOLDER_NAME, WORK_BLOCK_PAGE_FOLDER_NAME

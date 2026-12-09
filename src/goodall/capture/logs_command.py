@@ -72,12 +72,12 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from goodall.capture import agent_session_copies, records, telemetry_capture, telemetry_receipts, work_blocks
-from goodall.capture.fixblock import read_work_block_fixes, sorted_json_files
 from goodall.capture.mistake_command import failures_as_json, read_mistake_file
 from goodall.capture.source_applications import AgentSession, AppFamily, reading_each_record_file_once
 from goodall.capture.verbatim_copies import describe_error
 from goodall.capture.work_block_commands import Clock, describe_duration, describe_moment
 from goodall.capture.work_block_deletion import ids_named_in_record
+from goodall.capture.work_block_records import read_record_file, read_work_block_fixes, sorted_json_files
 from goodall.core import exit_codes
 from goodall.core.eval_config import EvalForThisAccount, read_eval_for_this_account
 from goodall.core.eval_finder import find_settings_with_record_repo
@@ -397,29 +397,6 @@ def warn_about_unparsed_fixes(record_repo: Path, fixes: list[records.WorkBlockFi
     for fix_file in sorted_json_files(record_repo / records.WORK_BLOCK_FIXES_FOLDER):
         if fix_file.stem not in parsed_ids:
             warnings.append(record_unreadable_failure(fix_file))
-
-
-def read_record_file(record_file: Path) -> records.WorkBlockRecord | records.DeletedWorkBlock | None:
-    """A work block record, or a deleted work block, from its file; None when goodall cannot read it as either.
-
-    The id inside must be the file's name, as goodall writes it. Only an
-    ended work block's record is written to a file (the record repo, or the
-    log directory while it waits), so one with no end is not readable as a
-    record, as goodall.capture.work_block_deletion.find_work_block also decides.
-    """
-    try:
-        text = record_file.read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError):
-        return None
-    if records.json_record_type(text) == records.DELETED_WORK_BLOCK_RECORD_TYPE:
-        deleted = records.parse_deleted_work_block(text).record
-        if deleted is None or deleted.id != record_file.stem:
-            return None
-        return deleted
-    record = records.parse_work_block_record(text).record
-    if record is None or record.id != record_file.stem or record.ended_at is None or record.end_state is None:
-        return None
-    return record
 
 
 def add_work_blocks_in_log_directory(

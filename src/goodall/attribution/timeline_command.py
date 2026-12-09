@@ -81,7 +81,7 @@ from goodall.capture.work_block_commands import (
     describe_moment,
     find_eval_for_work_blocks,
 )
-from goodall.capture.work_block_deletion import read_deleted_work_block
+from goodall.capture.work_block_records import read_deleted_work_block
 from goodall.core import exit_codes
 from goodall.core.eval_config import EvalForThisAccount
 from goodall.core.runner import Runner

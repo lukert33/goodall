@@ -142,7 +142,8 @@ Decisions a reader would otherwise reverse-engineer:
   asked for one (goodall.attribution.timeline.is_current, which capture does not import), so nothing is lost. A
   timeline built again while the deletion was under way could still hold
   the work block; the commands that take a work block's id ask
-  `read_deleted_work_block` first, so they never show it.
+  goodall.capture.work_block_records.read_deleted_work_block first, so they
+  never show it.
 """
 
 import dataclasses
@@ -310,28 +311,6 @@ def find_work_block(record_repo: Path, log_directory: Path, work_block_id: str) 
             return FoundWorkBlock(work_block=WorkBlockToDelete(record, record_file, None))
         return FoundWorkBlock(work_block=WorkBlockToDelete(record, None, waiting_file))
     return FoundWorkBlock()
-
-
-def read_deleted_work_block(record_repo: Path, work_block_id: str) -> records.DeletedWorkBlock | None:
-    """The deleted work block with this id in the record repo, or None when the id names no deleted work block.
-
-    For the commands that take a work block's id (`goodall timeline`,
-    `goodall fixblock`), so that they can say the work block was deleted
-    instead of saying they cannot find it. `work_block_id` has already
-    matched records.RECORD_ID_PATTERN, so it cannot name a file outside the
-    work-blocks folder.
-    """
-    record_file = record_repo / records.WORK_BLOCKS_FOLDER / f"{work_block_id}.json"
-    try:
-        text = record_file.read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError):
-        return None
-    if records.json_record_type(text) != records.DELETED_WORK_BLOCK_RECORD_TYPE:
-        return None
-    deleted = records.parse_deleted_work_block(text).record
-    if deleted is None or deleted.id != work_block_id:
-        return None
-    return deleted
 
 
 def is_active(log_directory: Path, work_block_id: str) -> bool:
