@@ -61,6 +61,7 @@ from goodall.core import exit_codes
 from goodall.core.runner import RealRunner, Runner
 from goodall.core.terminal import Failure, Terminal
 from goodall.export.scout_export import run_export_scout
+from goodall.setup.activitywatch_command import run_activitywatch_add, run_activitywatch_remove
 from goodall.setup.doctor import run_doctor
 from goodall.setup.onboard import run_onboard
 from goodall.setup.sign_in import run_sign_in
@@ -213,6 +214,30 @@ def build_parser() -> argparse.ArgumentParser:
     delete.add_argument("--delete-captured-data", action="store_true", help="Really delete; without it, nothing is.")
     delete.add_argument("--json", action="store_true", help="Print the result as one JSON document on standard output.")
     delete.set_defaults(command_name="delete")
+
+    # goodall activitywatch (goodall.setup.activitywatch_command): add ActivityWatch to this eval account, or remove it.
+    activitywatch = commands.add_parser(
+        "activitywatch",
+        help="Add ActivityWatch to this eval account after setup, or take it out again.",
+        description=(
+            "Change whether this eval includes ActivityWatch once it is set up. Both subcommands can be run "
+            "again safely; remove keeps everything ActivityWatch recorded."
+        ),
+    )
+    activitywatch.set_defaults(group_parser=activitywatch)
+    activitywatch_commands = activitywatch.add_subparsers(
+        title="activitywatch commands", metavar="<activitywatch command>"
+    )
+    activitywatch_add = activitywatch_commands.add_parser(
+        "add", help="Include ActivityWatch: install it if missing, give it its port, start it, record the choice."
+    )
+    activitywatch_add.add_argument("--json", action="store_true", help="Print the result as one JSON document.")
+    activitywatch_add.set_defaults(command_name="activitywatch add")
+    activitywatch_remove = activitywatch_commands.add_parser(
+        "remove", help="Leave ActivityWatch out: stop it, stop it starting at sign-in, record the choice."
+    )
+    activitywatch_remove.add_argument("--json", action="store_true", help="Print the result as one JSON document.")
+    activitywatch_remove.set_defaults(command_name="activitywatch remove")
 
     status = commands.add_parser("status", help="Show whether a work block is active.")
     status.add_argument(
@@ -661,6 +686,10 @@ def main(
         return run_delete(
             terminal, runner, clock, arguments.work_block_id, arguments.delete_captured_data, arguments.json
         )
+    if command_name == "activitywatch add":
+        return run_activitywatch_add(terminal, runner, clock, arguments.json)
+    if command_name == "activitywatch remove":
+        return run_activitywatch_remove(terminal, runner, clock, arguments.json)
     if command_name == "doctor":
         return run_doctor(terminal, runner, clock, as_json=arguments.json)
     if command_name == "annotate":
