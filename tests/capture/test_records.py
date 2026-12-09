@@ -747,6 +747,65 @@ def test_a_teardown_naming_something_goodall_never_installs_is_invalid() -> None
     assert problem.field == "removed"
 
 
+def test_a_teardown_records_each_account_step_as_confirmed_skipped_or_not_built() -> None:
+    teardown = records.build_teardown(
+        contributor_id=ADA,
+        removed_at=LATER,
+        removed=["env_file"],
+        left_in_place=[],
+        account_steps=[
+            records.AccountStep("final_export", "not_built"),
+            records.AccountStep("revoke_secrets", "confirmed"),
+            records.AccountStep("close_paid_accounts", "skipped"),
+        ],
+        suffix="5e6f7a8b",
+    )
+
+    text = records.render_record(teardown)
+    parsed = records.parse_teardown(text)
+
+    assert parsed.problems == []
+    assert parsed.record == teardown
+    assert json.loads(text)["account_steps"] == [
+        {"step": "final_export", "outcome": "not_built"},
+        {"step": "revoke_secrets", "outcome": "confirmed"},
+        {"step": "close_paid_accounts", "outcome": "skipped"},
+    ]
+    assert records.validate_record(teardown) == []
+
+
+def test_a_teardown_file_with_no_account_steps_is_read_as_having_none() -> None:
+    teardown = records.build_teardown(
+        contributor_id=ADA, removed_at=LATER, removed=["env_file"], left_in_place=[], suffix="5e6f7a8b"
+    )
+    earlier = json.loads(records.render_record(teardown))
+    del earlier["account_steps"]
+
+    parsed = records.parse_teardown(json.dumps(earlier))
+
+    assert parsed.problems == []
+    assert parsed.record is not None
+    assert parsed.record.account_steps == ()
+
+
+def test_a_teardown_with_an_unknown_account_step_or_outcome_is_invalid() -> None:
+    teardown = records.build_teardown(
+        contributor_id=ADA,
+        removed_at=LATER,
+        removed=["env_file"],
+        left_in_place=[],
+        account_steps=[
+            records.AccountStep("sell_the_laptop", "confirmed"),
+            records.AccountStep("final_export", "done"),
+        ],
+        suffix="5e6f7a8b",
+    )
+
+    problems = records.validate_record(teardown)
+
+    assert [problem.field for problem in problems] == ["account_steps.step", "account_steps.outcome"]
+
+
 def test_a_teardown_written_by_a_newer_goodall_is_refused() -> None:
     teardown = records.build_teardown(
         contributor_id=ADA, removed_at=LATER, removed=["env_file"], left_in_place=[], suffix="5e6f7a8b"

@@ -66,9 +66,14 @@ Decisions a reader would otherwise reverse-engineer:
   goodall up again from the staged answers
   (`keep_marker_while_first_sign_in_setup_is_staged`).
 - The steps of winding an eval down that are the person's own are listed,
-  and none is done: a final export (not built yet), revoking tokens and
-  API keys, closing paid accounts and deleting the eval account. Goodall
-  does not guide or confirm them yet.
+  and goodall does none of them: a final export (not built yet), revoking
+  tokens and API keys, closing paid accounts and deleting the eval account.
+  With `--account-steps` (and `--remove-setup`), once everything is removed
+  goodall opens a page (goodall.surfaces.teardown_steps_page) where the
+  person confirms or skips each, never in the terminal (ADR 0030), and the
+  outcomes go into the teardown record. The final export is recorded as
+  `not_built`. If no choices arrive, that is a warning and teardown still
+  exits 0: what was removed stays removed and the steps stay by hand.
 - The teardown record is written last, so it can say everything this run
   removed, using what local settings said before they were removed. It
   names what was removed by fixed words, never a path, because a path
@@ -113,11 +118,12 @@ from goodall.setup.onboard import goodall_commands_in, without_goodall_hooks, wr
 from goodall.setup.program_checks import ACCOUNT_GROUPS_COMMAND, ADMINISTRATOR_GROUPS
 from goodall.setup.secrets_checks import ENV_FILE_NAME
 from goodall.setup.sign_in import FIRST_SIGN_IN_DONE_FILE_NAME, SIGN_IN_LOG_IN_HOME
-from goodall.surfaces import menu_bar_icon
+from goodall.surfaces import menu_bar_icon, teardown_steps_page
 
 # The flag that makes teardown remove anything, and the one that adds goodall itself.
 CONFIRMING_FLAG = "--remove-setup"
 INCLUDE_INSTALLED_FLAG = "--include-installed-goodall"
+ACCOUNT_STEPS_FLAG = "--account-steps"
 
 SUDO = "/usr/bin/sudo"
 REMOVE = "/bin/rm"
@@ -278,6 +284,7 @@ class TeardownReport:
     include_installed_goodall: bool
     plan: TeardownPlan = field(default_factory=TeardownPlan)
     done_ids: list[str] = field(default_factory=list)
+    account_steps: list[records.AccountStep] | None = None
     record: RecordWriteOutcome | None = None
     warnings: list[Failure] = field(default_factory=list)
     failures: list[Failure] = field(default_factory=list)
@@ -299,6 +306,11 @@ class TeardownReport:
         confirm = None
         if self.outcome != NOTHING_TO_REMOVE:
             confirm = confirm_command(self.include_installed_goodall)
+        account_steps = None
+        if self.account_steps is not None:
+            account_steps = []
+            for account_step in self.account_steps:
+                account_steps.append({"step": account_step.step, "outcome": account_step.outcome})
         warnings = []
         for warning in [*self.plan.warnings, *self.warnings]:
             warnings.append(warning.as_json())
@@ -313,6 +325,7 @@ class TeardownReport:
             "left_in_place": list(self.plan.left_in_place),
             "kept": kept,
             "by_hand": by_hand,
+            "account_steps": account_steps,
             "record": record,
             "warnings": warnings,
             "failures": failures,
@@ -327,8 +340,17 @@ def run_teardown(
     remove: bool,
     include_installed_goodall: bool,
     as_json: bool,
+    account_steps: bool = False,
 ) -> int:
-    """Plan, show, and with `remove` make the removals and record them; return the exit code."""
+    """Plan, show, and with `remove` make the removals and record them; return the exit code.
+
+    With `account_steps`, once everything is removed, the person confirms or
+    skips each step that is their own on a page, and the outcomes go into
+    the teardown record.
+    """
+    if account_steps and not remove:
+        terminal.show_failures([account_steps_need_removal_failure()])
+        return exit_codes.USAGE_ERROR
     planning = plan_teardown(runner, include_installed_goodall)
     if isinstance(planning, list):
         report = TeardownReport(not remove, REJECTED, include_installed_goodall, failures=planning)
@@ -361,6 +383,8 @@ def run_teardown(
     report = TeardownReport(False, REMOVED, include_installed_goodall, plan, done_ids, failures=failures)
     if failures:
         report.outcome = STOPPED
+    elif account_steps:
+        confirm_account_steps(report, stop_terminal, runner)
     record_teardown(report, runner, clock)
     show_report(terminal, report, as_json)
     if failures:
@@ -794,6 +818,21 @@ def remove_folder_if_empty(folder: Path) -> None:
         pass
 
 
+def confirm_account_steps(report: TeardownReport, terminal: Terminal, runner: Runner) -> None:
+    """Take the person through the steps that are their own, on a page; note the outcomes in `report`.
+
+    Everything goodall removes is already removed, so this only adds to what
+    teardown did: when no choices arrive, that is a warning and the steps
+    stay by hand, and teardown still succeeds.
+    """
+    page_steps = []
+    for step in report.plan.by_hand:
+        page_steps.append(teardown_steps_page.PageStep(step.id, step.what, built=step.id != "final_export"))
+    report.account_steps = teardown_steps_page.ask(terminal, runner, page_steps)
+    if report.account_steps is None:
+        report.warnings.append(account_steps_not_confirmed_warning())
+
+
 def record_teardown(report: TeardownReport, runner: Runner, clock: Clock) -> None:
     """Commit a teardown record to the record repo, as the last step, when this run removed any file.
 
@@ -816,7 +855,9 @@ def record_teardown(report: TeardownReport, runner: Runner, clock: Clock) -> Non
     for item_id in records.TEARDOWN_ITEMS:
         if item_id in report.plan.left_in_place:
             left_in_place.append(item_id)
-    teardown = records.build_teardown(local_settings.contributor, clock(), removed, left_in_place)
+    teardown = records.build_teardown(
+        local_settings.contributor, clock(), removed, left_in_place, report.account_steps or ()
+    )
     report.record = write_record(runner, record_repo, teardown)
     if not report.record.committed:
         report.warnings.extend(report.record.failures)
@@ -883,7 +924,10 @@ def show_report(terminal: Terminal, report: TeardownReport, as_json: bool) -> No
         terminal.show_paragraph(f"Stopped after {len(report.done_ids)} of the {len(report.plan.removals)} above.")
     show_record(terminal, report)
     show_kept(terminal, report.plan.kept)
-    show_by_hand(terminal, report.plan.by_hand)
+    if report.account_steps is None:
+        show_by_hand(terminal, report.plan.by_hand)
+    else:
+        show_account_steps(terminal, report.plan.by_hand, report.account_steps)
     terminal.show_warnings([*report.plan.warnings, *report.warnings])
     terminal.show_failures(report.failures)
     if report.outcome == PLANNED:
@@ -921,6 +965,25 @@ def show_by_hand(terminal: Terminal, by_hand: list[ByHandStep]) -> None:
     for number, step in enumerate(by_hand, start=1):
         facts.append((f"{number}.", step.what))
     terminal.show_facts(facts)
+
+
+def show_account_steps(terminal: Terminal, by_hand: list[ByHandStep], outcomes: list[records.AccountStep]) -> None:
+    """How each step that is the person's own ended; the ones not done stay listed as theirs to do."""
+    words = {"confirmed": "you did this", "skipped": "skipped", "not_built": "not built yet"}
+    terminal.show_paragraph("The steps that are yours, as you chose them on the page:")
+    facts = []
+    still_yours = []
+    for number, step in enumerate(by_hand, start=1):
+        outcome = "skipped"
+        for account_step in outcomes:
+            if account_step.step == step.id:
+                outcome = account_step.outcome
+        facts.append((f"{number}.", f"{words[outcome]}: {step.what}"))
+        if outcome != "confirmed":
+            still_yours.append(step.id)
+    terminal.show_facts(facts)
+    if still_yours:
+        terminal.show_paragraph("Goodall does none of these. The ones not marked as done are still yours to do.")
 
 
 # ---------------------------------------------------------------------------
@@ -988,4 +1051,31 @@ def stopped_failure(removal: Removal, problem: str) -> Failure:
             "Fix what is named above, then run the same command again: it removes only what is still there. If "
             "you mistyped a password, just run it again."
         ),
+    )
+
+
+def account_steps_need_removal_failure() -> Failure:
+    """The usage failure for --account-steps without --remove-setup."""
+    return Failure(
+        kind="teardown_account_steps_need_removal",
+        what_happened=f"{ACCOUNT_STEPS_FLAG} was given without {CONFIRMING_FLAG}. Nothing was changed.",
+        why=(
+            "The page that confirms the steps that are yours comes after goodall has removed what it installed, so "
+            "it only makes sense with the removal."
+        ),
+        what_to_do_next=f"Add {CONFIRMING_FLAG}, or leave {ACCOUNT_STEPS_FLAG} off to see the plan.",
+        commands_to_try=(f"goodall teardown {CONFIRMING_FLAG} {ACCOUNT_STEPS_FLAG}",),
+    )
+
+
+def account_steps_not_confirmed_warning() -> Failure:
+    """The warning when the page's choices did not arrive: what teardown removed stays removed."""
+    return Failure(
+        kind="teardown_account_steps_not_confirmed",
+        what_happened=(
+            "No choices arrived from the teardown steps page, so the steps that are yours are not in the teardown "
+            "record. Everything goodall removes is removed."
+        ),
+        why="Goodall can learn of your choices only from the file the page saves.",
+        what_to_do_next="Do the steps listed above by hand. The record repo is unchanged by this.",
     )

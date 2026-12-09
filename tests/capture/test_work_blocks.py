@@ -1425,6 +1425,40 @@ def test_fixblock_for_a_work_block_whose_record_is_still_waiting_on_this_mac_say
     assert fix_files(eval_account) == []
 
 
+def test_inside_claude_code_fixblock_refuses_and_records_nothing(
+    eval_account: EvalAccount, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    work_block_id = record_work_block_with_unknown_workstream(eval_account)
+    commits_before = eval_account.commit_subjects()
+    monkeypatch.setenv("CLAUDECODE", "1")
+
+    fixblock = run_goodall(eval_account, ["fixblock", work_block_id, "--workstream", "engineering"])
+
+    assert fixblock.exit_code == exit_codes.ERROR
+    assert "was not recorded" in fixblock.standard_error
+    assert "from inside Claude" in fixblock.standard_error
+    assert "Terminal app" in fixblock.standard_error
+    assert "do not try again" in fixblock.standard_error
+    assert fix_files(eval_account) == []
+    assert eval_account.commit_subjects() == commits_before
+    assert git(eval_account.record_repo, "status", "--porcelain") == ""
+
+
+def test_inside_claude_code_fixblock_refuses_before_checking_what_was_typed_or_reading_settings(
+    eval_account: EvalAccount, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CLAUDECODE", "1")
+    (eval_account.config_directory / "local-settings.toml").unlink()
+
+    fixblock = run_goodall(eval_account, ["fixblock", "my-Secret-thing", "--workstream", "Reserch"])
+
+    assert fixblock.exit_code == exit_codes.ERROR
+    assert "from inside Claude" in fixblock.standard_error
+    assert "local-settings" not in fixblock.everything_printed
+    assert "my-Secret-thing" not in fixblock.everything_printed
+    assert "Reserch" not in fixblock.everything_printed
+
+
 def test_fixblock_whose_fix_cannot_be_committed_exits_1_and_leaves_no_file(eval_account: EvalAccount) -> None:
     work_block_id = record_work_block_with_unknown_workstream(eval_account)
     git(eval_account.record_repo, "config", "--unset", "user.email")

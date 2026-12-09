@@ -236,9 +236,11 @@ workstream, with one command per workstream, ready to copy:
 goodall fixblock 20261116T093000Z-ada-lovelace-7f3a9c2e --workstream research
 ```
 
-Run the one that names the workstream the block was for. The record is
-never changed (records are never rewritten); goodall writes a small
-**work block fix** beside it in the record repo, naming the block and the
+Run the one that names the workstream the block was for, yourself in the
+Terminal app: like `goodall annotate`, it refuses to run from inside Claude
+Code, because which workstream your work was for is your own account. The
+record is never changed (records are never rewritten); goodall writes a
+small **work block fix** beside it in the record repo, naming the block and the
 workstream, and analysis reads the two together. You can also use
 `goodall fixblock` on a block recorded on the wrong workstream, and you can
 fix a block again: every fix is kept, and the latest one counts. The
