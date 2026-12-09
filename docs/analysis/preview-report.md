@@ -29,6 +29,9 @@ goodall report --since 2026-11-24 --json
   title.
 - Git, through the runner, to say which repository each session's or
   thread's folder belongs to (`goodall.capture.session_repositories`).
+- Goodall's local settings, for the log directory alone, and the records
+  in its `goodall-started-sessions/` folder, which name the agent sessions
+  goodall started itself (rule 4).
 
 Nothing in any of these is written or changed. No transcript is copied. It
 needs no eval.
@@ -58,7 +61,7 @@ error (exit 2). A range with no
 session or thread is not an error: the report says so and exits 0. Exit 1 means the
 preview timeline could not be built.
 
-## The rules, version 3
+## The rules, version 4
 
 `REPORT_RULES_VERSION` in `goodall.analysis.preview_report`. Change this
 page in the same edit as a rule, and raise the version.
@@ -90,6 +93,25 @@ page in the same edit as a rule, and raise the version.
    these: the inventory reads no `originator` from a rollout, and Codex
    writes nothing like `entrypoint`. A Codex subagent's rollout is a thread
    of its own, so it counts as one.
+
+   Goodall's own sessions are in none of these. Goodall starts Claude Code
+   sessions of its own (ADR 0038), such as the one that writes a work
+   block summary, and they sit in the projects folder beside the
+   person's, headless. The inventory leaves out every session goodall's
+   records in the log directory name, and counts it in
+   `goodall_started_sessions_left_out`, unless one of its records in the
+   range names `cli` or `claude-desktop`: then a person resumed it, and it
+   is counted whole, as theirs, as a work block's copying keeps it.
+   Goodall's record holds no end time, so the session is not split. A
+   Codex thread the records name is left out the same way
+   (`goodall_started_codex_threads_left_out`), resumed or not, since a
+   thread has no entrypoint. With no local settings nothing is left out,
+   since goodall has started nothing; settings with something wrong in
+   them, a log directory that is not there, or records it cannot read are
+   a line in `problems`, and what it could not read is not left out. The
+   rules are the backfill's ([its page](../capture/backfill.md), "Sessions
+   goodall started itself"). Version 3 counted goodall's own sessions as
+   the person's.
 5. **One line per repository.** A repository's Claude sessions and Codex
    threads share one line, and so do the unattributed ones when
    `--include-unattributed` is given. A repository with only Codex
@@ -170,7 +192,7 @@ request (goodall-1wj.5); the text says only what the records mark.
 ```json
 {
   "preview": true,
-  "report_rules_version": "3",
+  "report_rules_version": "4",
   "timeline_rules_version": "12",
   "coverage": {
     "range_asked": {"since": "2026-11-29", "until": "2026-12-07",
@@ -182,6 +204,8 @@ request (goodall-1wj.5); the text says only what the records mark.
     "codex_threads_found": 2,
     "codex_threads_unreadable": 1,
     "unattributed_codex_threads_left_out": 1,
+    "goodall_started_sessions_left_out": 0,
+    "goodall_started_codex_threads_left_out": 0,
     "unmatched_folders": [],
     "sources_not_read": ["claude_code_cloud_sessions", "cowork", "claude_chat", "antigravity"]
   },
@@ -219,7 +243,9 @@ compressed rollout file could place in the range. `unmatched_folders`
 names each `--repo` or `--exclude` folder that covered no session or
 thread in the range. Version 3 added the three `codex_` keys of
 `coverage` and each repository's `codex_threads`, and took `codex` out of
-`sources_not_read`. When the
+`sources_not_read`. `goodall_started_sessions_left_out` and
+`goodall_started_codex_threads_left_out` count what was left out as
+goodall's own (rule 4); version 4 added them. When the
 preview could not be built, the document is `{"preview": true, "failures":
 [...], "problems": [...]}` and the exit code is 1.
 
