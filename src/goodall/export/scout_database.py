@@ -120,7 +120,8 @@ async def build_database_async(
     finished: list[Transcript] = []
     for transcript in scout_transcripts:
         events_to_add = placed_events.get(transcript.transcript_id, [])
-        finished.append(with_goodall_additions(transcript, additions, events_to_add, summary))
+        layer_counts = additions.analysis_layers.counts_for(raw_path_of(transcript, transcripts_folder.parent))
+        finished.append(with_goodall_additions(transcript, additions, events_to_add, layer_counts, summary))
         summary.claude_code_transcripts += 1
 
     unplaced_by_work_block, unplaced_outside = unplaced_session_events(scout_transcripts, additions)
@@ -185,6 +186,22 @@ def raw_file_of(transcript: Transcript, import_folder: Path, transcripts_folder:
         return transcripts_folder / read_file.relative_to(import_folder)
     except ValueError:
         return None
+
+
+def raw_path_of(transcript: Transcript, log_directory: Path) -> str:
+    """The raw copy a transcript was made from, relative to the log directory, as a layer's `path` column holds it.
+
+    Empty when the transcript's `source_uri` names no file in the log
+    directory; no layer's row then points into it.
+    """
+    source_uri = transcript.source_uri
+    if not isinstance(source_uri, str) or not source_uri.startswith("file://"):
+        return ""
+    raw_file = Path(source_uri.removeprefix("file://").partition("#")[0])
+    try:
+        return raw_file.relative_to(log_directory).as_posix()
+    except ValueError:
+        return ""
 
 
 async def as_async(transcripts: Iterable[Transcript]) -> AsyncIterator[Transcript]:
@@ -285,13 +302,20 @@ def unplaced_session_events(
 
 
 def with_goodall_additions(
-    transcript: Transcript, additions: ScoutAdditions, events_to_add: list[AddedEvent], summary: DatabaseSummary
+    transcript: Transcript,
+    additions: ScoutAdditions,
+    events_to_add: list[AddedEvent],
+    layer_counts: dict[str, int],
+    summary: DatabaseSummary,
 ) -> Transcript:
     """Return a Scout transcript with goodall's events merged in and its metadata added.
 
     goodall's metadata describes the whole Claude session, so every part of
     a session split by /clear carries the same values; with several merged
-    sessions, the first one's.
+    sessions, the first one's. `layer_counts` are the analysis layers'
+    counts for the raw copy the transcript was made from
+    (goodall.export.analysis_layer_reading), so every part of one file
+    carries that file's counts too.
     """
     metadata = dict(transcript.metadata)
     for session_id in sessions_of(transcript):
@@ -299,6 +323,7 @@ def with_goodall_additions(
         if session is not None:
             metadata.update(session.metadata)
             break
+    metadata.update(layer_counts)
     events = merge_events(transcript.events, events_to_add, summary)
     return transcript.model_copy(update={"metadata": metadata, "events": events})
 

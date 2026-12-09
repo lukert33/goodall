@@ -94,11 +94,12 @@ from goodall.attribution.human_activity import (
 from goodall.capture import records
 from goodall.capture.claude_family import TRANSCRIPTS_FOLDER_NAME
 from goodall.core.terminal import Failure
+from goodall.export.analysis_layer_reading import AnalysisLayersReading, read_analysis_layers
 
 # Raise this whenever the mapping below changes (which record becomes which
 # event, or which metadata key means what), so a database says which mapping
 # made it.
-EXPORT_RULES_VERSION = "5"
+EXPORT_RULES_VERSION = "6"
 
 # What `goodall_note_prose` says on every note's event: its prose is not in
 # the export (ADR 0031). A redaction policy may later add other values.
@@ -191,6 +192,8 @@ class ScoutAdditions:
     `kept_elsewhere` names, by path, each copied transcript holding entries
     that a transcript first by path keeps, and which lines those are; a
     transcript with none is not in it.
+    `analysis_layers` are the factual analysis layers the export carries,
+    and the ones it leaves out (goodall.export.analysis_layer_reading).
     `warnings` name every record or transcript that could not be read; the
     export goes on without it and says so.
     """
@@ -201,6 +204,7 @@ class ScoutAdditions:
     record_counts: dict[str, int]
     rules_versions: dict[str, str]
     kept_elsewhere: dict[Path, KeptElsewhere] = field(default_factory=dict)
+    analysis_layers: AnalysisLayersReading = field(default_factory=AnalysisLayersReading)
     warnings: list[Failure] = field(default_factory=list)
 
 
@@ -217,9 +221,10 @@ def gather_additions(record_repo: Path, log_directory: Path, eval_name: str) -> 
     """Read goodall's records and derive human actions and labels, for the Scout export.
 
     This is the module's entry point. It reads the record repo's record
-    folders and the transcript files under `<log directory>/transcripts`;
-    nothing else in the log directory, so earlier copies in
-    `superseded-transcripts/` never count twice. It writes nothing.
+    folders, the transcript files under `<log directory>/transcripts` and
+    the analysis layers' databases in `analyses/`; nothing else in the
+    log directory, so earlier copies in `superseded-transcripts/` never
+    count twice. It writes nothing.
     """
     warnings: list[Failure] = []
     work_blocks = read_records(record_repo, records.WORK_BLOCKS_FOLDER, "*.json", records.parse_work_block_record)
@@ -281,6 +286,8 @@ def gather_additions(record_repo: Path, log_directory: Path, eval_name: str) -> 
         if note.work_block_id not in work_block_ids:
             outside_notes.append(note)
     outside = outside_work_blocks_transcript(outside_notes, eval_name, versions)
+    analysis_layers = read_analysis_layers(log_directory)
+    warnings.extend(analysis_layers.warnings)
 
     return ScoutAdditions(
         claude_sessions=claude_sessions,
@@ -292,6 +299,7 @@ def gather_additions(record_repo: Path, log_directory: Path, eval_name: str) -> 
         },
         rules_versions=versions,
         kept_elsewhere=kept_elsewhere,
+        analysis_layers=analysis_layers,
         warnings=warnings,
     )
 

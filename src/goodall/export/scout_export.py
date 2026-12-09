@@ -46,6 +46,7 @@ from goodall.core.eval_config import read_eval_config
 from goodall.core.folders import describe_folder_problem, record_repo_missing_failure, where_goodall_looked
 from goodall.core.local_settings import LocalSettings, read_local_settings
 from goodall.core.terminal import Failure, Terminal
+from goodall.export.analysis_layer_reading import SKIPPED_JUDGMENTAL
 from goodall.export.scout_additions import gather_additions, rules_versions
 
 # Where the database goes unless --output says otherwise, inside the log directory
@@ -72,6 +73,8 @@ class ExportResult:
     records: dict[str, int] = field(default_factory=dict)
     events_added: dict[str, int] = field(default_factory=dict)
     versions: dict[str, str] = field(default_factory=dict)
+    analysis_layers: list[dict[str, Any]] = field(default_factory=list)
+    analysis_layers_skipped: list[dict[str, str]] = field(default_factory=list)
     warnings: list[Failure] = field(default_factory=list)
     failures: list[Failure] = field(default_factory=list)
 
@@ -128,7 +131,7 @@ def export_scout(output: Path | None) -> ExportResult:
             shutil.rmtree(building)
         summary = scout_database.build_database(log_directory / TRANSCRIPTS_FOLDER_NAME, building, additions)
         versions = scout_database.package_versions()
-        write_marker(building, additions.rules_versions, versions)
+        write_marker(building, additions.rules_versions, versions, additions.analysis_layers.stamp())
         if database.exists():
             shutil.rmtree(database)
         building.rename(database)
@@ -153,6 +156,8 @@ def export_scout(output: Path | None) -> ExportResult:
     result.records = additions.record_counts
     result.events_added = summary.events_added
     result.versions = versions
+    result.analysis_layers = additions.analysis_layers.stamp()
+    result.analysis_layers_skipped = additions.analysis_layers.skipped_as_json()
     return result
 
 
@@ -191,13 +196,23 @@ def check_destination(database: Path, log_directory: Path) -> Failure | None:
     return None
 
 
-def write_marker(database: Path, versions_of_rules: dict[str, str], versions_of_packages: dict[str, str]) -> None:
-    """Leave the file that says goodall built this database, and with which rules and packages."""
+def write_marker(
+    database: Path,
+    versions_of_rules: dict[str, str],
+    versions_of_packages: dict[str, str],
+    analysis_layers: list[dict[str, Any]],
+) -> None:
+    """Leave the file that says goodall built this database, and with which rules, packages and analysis layers.
+
+    `analysis_layers` is the stamp of every factual analysis layer the
+    database carries (ADR 0017), empty when none has been built.
+    """
     marker = {
         "built_by": "goodall export scout",
         "built_at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "rules_versions": versions_of_rules,
         "versions": versions_of_packages,
+        "analysis_layers": analysis_layers,
         "note": "Derived data: goodall export scout deletes and rebuilds this folder each time.",
     }
     (database / EXPORT_MARKER_FILE_NAME).write_text(json.dumps(marker, indent=2) + "\n", encoding="utf-8")
@@ -341,6 +356,8 @@ def show_result(terminal: Terminal, result: ExportResult, as_json: bool) -> None
                 "events_added": result.events_added,
                 "rules_versions": rules_versions(),
                 "versions": result.versions,
+                "analysis_layers": result.analysis_layers,
+                "analysis_layers_skipped": result.analysis_layers_skipped,
                 "warnings": warning_documents,
                 "failures": failure_documents,
             }
@@ -356,8 +373,11 @@ def show_result(terminal: Terminal, result: ExportResult, as_json: bool) -> None
             ("Work blocks", str(result.records["work_blocks"])),
             ("Notes", str(result.records["notes"])),
             ("Events goodall added", describe_events(result.events_added)),
+            ("Analysis layers", describe_analysis_layers(result.analysis_layers)),
         ]
     )
+    for skipped in result.analysis_layers_skipped:
+        terminal.show_paragraph(describe_skipped_layer(skipped))
     terminal.show_paragraph(
         "The database holds the full text of your Claude Code conversations: prompts, replies and what tools "
         "returned. Goodall redacts nothing yet; it leaves out only the words of your notes. The database stays "
@@ -376,4 +396,27 @@ def describe_events(events_added: dict[str, int]) -> str:
     return (
         f"{events_added['approval']} approval, {events_added['info']} info, {events_added['input']} input, "
         f"{events_added['interrupt']} interrupt"
+    )
+
+
+def describe_analysis_layers(analysis_layers: list[dict[str, Any]]) -> str:
+    """Name the analysis layers the database carries, with their rules versions, or say there are none."""
+    if not analysis_layers:
+        return "none built"
+    names = []
+    for layer in analysis_layers:
+        names.append(f"{layer['layer']} (rules version {layer['rules_version']})")
+    return ", ".join(names)
+
+
+def describe_skipped_layer(skipped: dict[str, str]) -> str:
+    """Say why an analysis layer found in the log directory is not in the database."""
+    name = skipped["layer"]
+    if skipped["reason"] == SKIPPED_JUDGMENTAL:
+        return (
+            f"The analysis layer {name} is judgmental, so the database does not carry it: whether a judgmental "
+            "layer may be exported has not been decided yet. Its runs stay where they are."
+        )
+    return (
+        f"The analysis layer {name} could not be read, so the database does not carry it. The warning below says more."
     )
