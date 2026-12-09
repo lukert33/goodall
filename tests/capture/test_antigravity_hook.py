@@ -157,7 +157,9 @@ def test_a_prompt_with_no_work_block_is_refused_before_the_model_is_called(tmp_p
     completed = run_hook(eval_account.config_directory, ["PreInvocation"], prompt_input())
 
     message = refusal_message(answer(completed))
-    assert "goodall start" in message
+    # The menu bar icon first, since a dedicated eval account may have no
+    # shell set up for goodall; the command second.
+    assert message.index("Record work block") < message.index("goodall start")
     # Antigravity keeps a refused prompt in the conversation, and Gemini
     # reads it with the next prompt that goes through, so the person is told.
     assert "new conversation" in message

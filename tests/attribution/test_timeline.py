@@ -703,7 +703,7 @@ def test_goodall_timeline_json_has_a_stable_shape_with_the_rule_versions_used(ev
         "schema_version": "7",
         "timeline_rules_version": timeline_entries.TIMELINE_RULES_VERSION,
         "actor_label_rules_version": "4",
-        "codex_actor_label_rules_version": "5",
+        "codex_actor_label_rules_version": "6",
         "human_action_rules_version": "6",
         "activitywatch_rules_version": "1",
     }
@@ -1328,6 +1328,46 @@ def test_goodall_timeline_shows_a_codex_compaction_once_and_not_the_history_it_r
     # The prompt is in the timeline once, though the compaction carries a copy of it.
     prompts = [entry for entry in entries if entry["kind"] == "sdk_prompt"]
     assert len(prompts) == 1
+    assert "Fixture" not in timeline.everything_printed
+
+
+def test_goodall_timeline_counts_history_replayed_into_a_codex_subagent_once_as_the_harness(
+    eval_account: EvalAccount, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rollout_name = "rollout-2026-11-16T09-35-00-019ae5b2-7c41-7d83-9f0a-3b1c2d4e5f60.jsonl"
+    fixture = (
+        Path(__file__).parent.parent / "fixtures" / "codex_rollouts" / "subagent_thread_with_replayed_history.jsonl"
+    )
+    home = tmp_path / "home"
+    rollout = home / ".codex" / "sessions" / "2026" / "11" / "16" / rollout_name
+    rollout.parent.mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.delenv("CODEX_HOME", raising=False)
+    assert run_goodall(["start"], BLOCK_START).exit_code == 0
+    rollout.write_bytes(fixture.read_bytes())
+    last_written = (BLOCK_START + timedelta(minutes=6)).timestamp()
+    os.utime(rollout, (last_written, last_written))
+    assert run_goodall(["stop"], BLOCK_END).exit_code == 0
+
+    timeline = run_goodall(["timeline", "--all", "--json"], BLOCK_END + timedelta(minutes=1))
+
+    assert timeline.exit_code == 0, timeline.standard_error
+    document = json.loads(timeline.standard_output)
+    assert document["rule_versions"]["codex_actor_label_rules_version"] == "6"
+    replayed = []
+    for entry in document["entries"]:
+        if entry["label_rule"] == "codex_replayed_from_parent":
+            replayed.append((entry["raw_record"]["position"], entry["actor"], entry["kind"], entry["in_subagent"]))
+    assert replayed == [
+        (4, "harness", "entry", True),
+        (5, "harness", "entry", True),
+        (6, "harness", "message_text", True),
+        (7, "harness", "tool_call", True),
+        (9, "harness", "entry", True),
+    ]
+    # The prompt the person typed in the parent is not a prompt again here.
+    prompt_kinds = {"typed_prompt", "sdk_prompt"}
+    assert [entry for entry in document["entries"] if entry["kind"] in prompt_kinds] == []
     assert "Fixture" not in timeline.everything_printed
 
 

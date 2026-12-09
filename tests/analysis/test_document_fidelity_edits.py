@@ -145,7 +145,7 @@ def analyze(log_directory: Path, tmp_path: Path) -> tuple[dict[str, int], list[d
     assert built.built, built.problems
     output_file = tmp_path / "document_fidelity.sqlite3"
     output_file.unlink(missing_ok=True)
-    counts = document_fidelity.build(LayerInputs(built.timeline_file, {}, log_directory, output_file))
+    counts = document_fidelity.build(LayerInputs(built.timeline_file, {}, log_directory, record_repo, output_file))
     connection = sqlite3.connect(output_file)
     connection.row_factory = sqlite3.Row
     try:

@@ -57,6 +57,9 @@ class LayerInputs:
       name. For a judgmental lower layer, its latest run.
     - `log_directory`: the eval's log directory, to read raw records from.
       Nothing in it may be changed; the layer writes only `output_file`.
+    - `record_repo`: the eval's record repo, to read the records a person
+      wrote there, such as marked mistakes. Nothing in it may be changed
+      either.
     - `output_file`: the layer's own database. It already exists and holds
       the `metadata` table, which goodall writes; the layer adds its own
       tables. It is a temporary file until the build returns, so a build
@@ -66,6 +69,7 @@ class LayerInputs:
     timeline_file: Path
     dependency_files: dict[str, Path]
     log_directory: Path
+    record_repo: Path
     output_file: Path
 
 

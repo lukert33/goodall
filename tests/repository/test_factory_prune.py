@@ -136,6 +136,33 @@ def test_prune_keeps_the_worktree_of_an_issue_a_live_session_took(workspace: Fac
     assert "session" in result.stdout
 
 
+def test_prune_keeps_a_fresh_worktree_of_an_issue_still_in_progress(workspace: FactoryWorkspace) -> None:
+    """goodall-jlnn: a worktree `take` just made has no commits, so its commit is on main and it is clean.
+
+    Only the in-flight record kept it, and a take the record does not name lost the folder and its branch.
+    """
+    worktree = make_issue_worktree(workspace, "goodall-fresh")
+    workspace.add_issue("goodall-fresh", status="in_progress", assignee="capture")
+
+    result = workspace.factory("prune", "--yes")
+
+    assert result.returncode == 0, result.stderr
+    assert worktree.exists()
+    assert "goodall-fresh" in result.stdout
+    assert "in progress" in result.stdout
+
+
+def test_prune_keeps_a_numbered_attempts_worktree_of_an_issue_in_progress(workspace: FactoryWorkspace) -> None:
+    worktree = worktree_of(workspace, "goodall-fresh-2")
+    workspace.git("worktree", "add", "-b", "factory/goodall-fresh-2", str(worktree), "origin/main")
+    workspace.add_issue("goodall-fresh", status="in_progress", assignee="capture")
+
+    result = workspace.factory("prune", "--yes")
+
+    assert result.returncode == 0, result.stderr
+    assert worktree.exists()
+
+
 def test_prune_keeps_the_folder_a_live_session_started_in(workspace: FactoryWorkspace) -> None:
     worktree = workspace.working_directory / ".claude" / "worktrees" / "factory-session-capture-abcdef12"
     workspace.git("worktree", "add", "--detach", str(worktree), "origin/main")

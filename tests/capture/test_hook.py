@@ -130,7 +130,7 @@ def test_a_prompt_during_a_work_block_goes_through_and_links_the_claude_session(
     assert heartbeat_sessions(eval_account.log_directory, work_block) == [CLAUDE_SESSION]
 
 
-def test_a_prompt_with_no_work_block_is_refused_with_the_command_to_run(tmp_path: Path) -> None:
+def test_a_prompt_with_no_work_block_is_refused_naming_the_menu_bar_icon_then_the_command(tmp_path: Path) -> None:
     eval_account = make_eval_account(tmp_path)
 
     completed = run_hook(eval_account.config_directory, ["UserPromptSubmit"], prompt_input())
@@ -141,7 +141,8 @@ def test_a_prompt_with_no_work_block_is_refused_with_the_command_to_run(tmp_path
     assert completed.stdout == ""
     assert completed.stderr == (
         "Goodall is not recording, so this prompt was not sent. "
-        "Open a terminal, run goodall start, then send your prompt again.\n"
+        "Choose Record work block from goodall's menu bar icon, or run goodall start in Terminal, "
+        "then send your prompt again.\n"
     )
 
 
@@ -160,7 +161,8 @@ def test_a_prompt_while_recording_is_paused_is_refused_and_told_how_to_record_ag
     assert completed.stdout == ""
     assert completed.stderr == (
         "Goodall is paused, so it is not recording and this prompt was not sent. "
-        "Open a terminal, run goodall start to record again, then send your prompt again.\n"
+        "To record again, choose Record work block from goodall's menu bar icon, or run goodall start in Terminal, "
+        "then send your prompt again.\n"
     )
 
 
@@ -414,7 +416,8 @@ def test_in_dedicated_account_mode_a_prompt_while_paused_is_refused_with_the_pau
     assert completed.stdout == ""
     assert completed.stderr == (
         "Goodall is paused, so it is not recording and this prompt was not sent. "
-        "Open a terminal, run goodall start to record again, then send your prompt again.\n"
+        "To record again, choose Record work block from goodall's menu bar icon, or run goodall start in Terminal, "
+        "then send your prompt again.\n"
     )
 
 

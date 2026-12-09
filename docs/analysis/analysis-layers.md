@@ -7,7 +7,9 @@ their event address, and never changes what it reads: the raw records, the
 record repo, the timeline and other layers' databases stay as they are.
 
 The first layer built is `document_fidelity`
-(`docs/analysis/analysis-layers/document_fidelity.md`). The first judgmental
+(`docs/analysis/analysis-layers/document_fidelity.md`). `where_caught`
+(`docs/analysis/analysis-layers/where_caught.md`) puts where each marked
+mistake was caught, as the person said, beside the timeline. The first judgmental
 one is `work_block_summary`, the model-written part of a work block summary
 (`docs/analysis/analysis-layers/work_block_summary.md`): it is about one work
 block, is asked for with `goodall analyze work_block_summary --work-block
@@ -153,8 +155,9 @@ timeline's `id`, which every rebuild renumbers.
    ```
 
    `inputs` holds the timeline's path, each lower layer's database path by
-   name, the log directory (for reading raw records, never for writing) and
-   `output_file`, the layer's database. `open_database` opens `output_file`
+   name, the log directory (for reading raw records, never for writing), the
+   record repo (for reading what a person wrote there, such as marked
+   mistakes, never for writing) and `output_file`, the layer's database. `open_database` opens `output_file`
    with the timeline and every lower layer attached read-only, so a write to
    what the layer reads fails. The function returns counts worth reporting,
    or an empty dictionary. Anything it raises is reported by the kind of

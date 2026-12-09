@@ -12,7 +12,10 @@ tick` and `run` call it once a pass in which an agent session ended.
 A worktree is removed only when ALL of these hold; each skip names its reason:
 
 1. It is not in use: no seat's in-flight session started in it or took the
-   issue it was made for, and no seat is held from it.
+   issue it was made for, no seat is held from it, and the issue it was made
+   for is not in progress in Beads (goodall-jlnn: a worktree `take` just made
+   has no commits, so its commit is already on origin's main and it is clean;
+   only this rule stopped a prune from removing it with its branch).
 2. Its work is safe elsewhere. Either its commits are already on origin's
    main (the owner merges with merge commits, so a merged branch is an
    ancestor of main), or its pull request merged and everything on its
@@ -111,7 +114,33 @@ def folders_in_use() -> dict[Path, str]:
             name = worktree.folder.name
             if name == f"{PREFIX}{issue_id}" or name.startswith(f"{PREFIX}{issue_id}-"):
                 in_use[worktree.folder] = f"the {seat_key} seat's agent session took {issue_id}"
+    # The in-flight record can miss a take (a session it does not name), and a fresh worktree looks
+    # finished to every later rule, so an issue still in progress keeps its worktrees too. When
+    # Beads cannot say, keep every attempt's worktree: a kept folder costs disk, a removed one work.
+    in_progress = issues_in_progress()
+    for worktree in worktrees_of_the_factory():
+        name = worktree.folder.name
+        if name.startswith(SESSION_PREFIX) or worktree.folder in in_use:
+            continue
+        if in_progress is None:
+            in_use[worktree.folder] = "Beads could not say whether its issue is in progress"
+            continue
+        for issue_id in in_progress:
+            if name == f"{PREFIX}{issue_id}" or name.startswith(f"{PREFIX}{issue_id}-"):
+                in_use[worktree.folder] = f"its issue {issue_id} is in progress"
     return in_use
+
+
+def issues_in_progress() -> set[str] | None:
+    """The ids of the issues in progress, or None when Beads would not answer."""
+    succeeded, output, _complaint = seat.run_bd(["list", "--status", "in_progress", "--json", "--limit", "0"])
+    if not succeeded:
+        return None
+    try:
+        issues = json.loads(output or "[]")
+    except json.JSONDecodeError:
+        return None
+    return {str(issue.get("id")) for issue in issues}
 
 
 def branches_of_merged_pull_requests() -> set[str]:

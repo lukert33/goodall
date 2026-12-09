@@ -114,19 +114,20 @@ JWT_PART = r"[A-Za-z0-9_\-]"
 KEY_FORMATS = [
     # Anthropic API keys and admin keys: sk-ant-api03-..., sk-ant-admin01-...
     KeyFormat("an Anthropic API key", "Anthropic", re.compile(KEY_START + r"sk-ant-[A-Za-z0-9_\-]{20,}")),
-    # OpenAI project, service account and admin keys.
-    KeyFormat("an OpenAI API key", "OpenAI", re.compile(KEY_START + r"sk-(?:proj|svcacct|admin)-[A-Za-z0-9_\-]{20,}")),
-    # OpenAI's older keys: sk- and a long run of letters and digits, no dashes.
-    KeyFormat("an OpenAI API key", "OpenAI", re.compile(KEY_START + r"sk-[A-Za-z0-9]{32,}")),
+    # OpenAI keys of every generation: sk-proj-, sk-svcacct-, sk-admin- and the
+    # older plain sk- ones. One broad shape, because every one is sk- and 20 or
+    # more key characters, and the list that guards records once refused all of
+    # them (sk-ant- is caught first, above).
+    KeyFormat("an OpenAI API key", "OpenAI", re.compile(KEY_START + r"sk-[A-Za-z0-9_\-]{20,}")),
     # GitHub personal, OAuth, user-to-server, server-to-server and refresh tokens.
     KeyFormat("a GitHub token", "GitHub", re.compile(KEY_START + r"gh[pousr]_[A-Za-z0-9]{30,}")),
     # GitHub fine-grained personal access tokens.
-    KeyFormat("a GitHub token", "GitHub", re.compile(KEY_START + r"github_pat_[A-Za-z0-9_]{22,}")),
+    KeyFormat("a GitHub token", "GitHub", re.compile(KEY_START + r"github_pat_[A-Za-z0-9_]{20,}")),
     # AWS access key ids, long-term (AKIA) and temporary (ASIA): exactly 16
     # capital letters or digits after the prefix.
     KeyFormat("an AWS access key id", "AWS", re.compile(KEY_START + r"(?:AKIA|ASIA)[A-Z0-9]{16}(?![A-Za-z0-9])")),
-    # Slack bot, user and app tokens.
-    KeyFormat("a Slack token", "Slack", re.compile(KEY_START + r"xox[bpa]-[A-Za-z0-9\-]{20,}")),
+    # Slack bot, user, app, refresh and legacy tokens.
+    KeyFormat("a Slack token", "Slack", re.compile(KEY_START + r"xox[abprs]-[A-Za-z0-9\-]{10,}")),
     # Google API keys: AIza and exactly 35 more characters.
     KeyFormat("a Google API key", "Google", re.compile(KEY_START + r"AIza[A-Za-z0-9_\-]{35}(?![A-Za-z0-9_\-])")),
     # 1Password service account tokens, which run to hundreds of characters.
