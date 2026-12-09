@@ -128,7 +128,7 @@ def no_known_clone(monkeypatch: pytest.MonkeyPatch) -> None:
 def receiver_listens_on_any_free_port(monkeypatch: pytest.MonkeyPatch) -> None:
     """Have `goodall start` ask for any free port, not goodall's fixed one, so no test depends on one port being free.
 
-    The fixed port is what Claude Code's settings name (ADR 0040); a test of
+    The fixed port is what Claude Code's settings name (ADR 0041); a test of
     that sets it back itself.
     """
     monkeypatch.setattr(work_block_commands, "FIXED_TELEMETRY_PORT", telemetry_receivers.ANY_FREE_PORT)

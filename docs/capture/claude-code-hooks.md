@@ -303,7 +303,7 @@ value of your own for one of these names is replaced, and the plan says so):
 }
 ```
 
-The port is fixed (ADR 0040) because the settings are read when a Claude
+The port is fixed (ADR 0041) because the settings are read when a Claude
 Code session starts, and `goodall start` starts every work block's receiver
 on that port. Start a new Claude Code session after onboarding: one already
 running keeps the settings it started with. `goodall doctor` warns, naming

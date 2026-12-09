@@ -150,7 +150,7 @@ def run_start(
     already active shows none, because nothing started.
 
     `telemetry_port` is the port the person asked the receiver to listen
-    on, or None for goodall's fixed port (ADR 0040; before it, any free port, owner decision Q24). A receiver that
+    on, or None for goodall's fixed port (ADR 0041; before it, any free port, owner decision Q24). A receiver that
     does not start is a warning, not a failure: the work block has started
     and its agent sessions are copied when it ends (ADR 0002 calls the
     transcripts the record of last resort), and refusing to record at all
@@ -305,7 +305,7 @@ MAXIMUM_PORT = 65535
 
 
 def port_or_fixed(telemetry_port: int | None) -> int:
-    """The port asked for, or goodall's fixed port, the one Claude Code's settings name (ADR 0040)."""
+    """The port asked for, or goodall's fixed port, the one Claude Code's settings name (ADR 0041)."""
     if telemetry_port is None:
         return FIXED_TELEMETRY_PORT
     return telemetry_port
