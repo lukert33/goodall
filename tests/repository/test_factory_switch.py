@@ -19,7 +19,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from factory_workspace import FACTORY_COMMAND, FactoryWorkspace
+from factory_workspace import FACTORY_COMMAND, FactoryWorkspace, wait_for_the_servers_background_reads
 
 sys.path.insert(0, str(FACTORY_COMMAND.parent))
 import factory_changes  # noqa: E402
@@ -46,6 +46,7 @@ def server(workspace: FactoryWorkspace) -> Iterator[object]:
     yield running
     running.shutdown()
     running.server_close()
+    wait_for_the_servers_background_reads()
 
 
 def own_origin(server: object) -> str:
@@ -259,6 +260,7 @@ def test_closing_the_server_stops_its_change_watcher(
     running = factory_history.make_factory_server(0)
 
     running.server_close()
+    wait_for_the_servers_background_reads()
 
     assert len(watchers) == 1
     assert watchers[0].stopped.is_set()

@@ -36,8 +36,20 @@ Goodall is also told it cannot tell which folder it was installed from.
 For real it can (goodall.setup.every_account_install), and in a developer's
 checkout the answer is the checkout itself, whose build script no test
 may run. A test of the administrator install hands it a made-up clone.
+
+A stub `bd` is first on PATH for every test, so a `bd` that something starts
+by accident never reaches the real Beads and never writes `.beads` or `.config`
+into a test's home folder (goodall-fyth). The stub logs its arguments, working
+directory and the running test, and exits 1. A test that calls `bd` on purpose
+through PATH marks itself `@pytest.mark.calls_bd`; any other test that reached
+the stub fails at teardown, naming the call. A test that fakes `bd` another
+way (its own folder on PATH, or a monkeypatched `seat.run_bd_process`) never
+reaches the stub. This file is shared by every seat's tests.
 """
 
+import os
+import stat
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -109,3 +121,36 @@ def isolated_homebrew(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pyt
 def no_known_clone(monkeypatch: pytest.MonkeyPatch) -> None:
     """Have goodall find no clone it was installed from, so no test builds or installs from the real checkout."""
     monkeypatch.setattr(every_account_install, "folder_goodall_was_installed_from", lambda: None)
+
+
+STUB_BD_SCRIPT = """#!/bin/sh
+# Logs one line per call and exits 1. Never touches HOME.
+printf '%s\\t%s\\t%s\\n' "$*" "$PWD" "$PYTEST_CURRENT_TEST" >> "$GOODALL_STUB_BD_LOG"
+exit 1
+"""
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    config.addinivalue_line("markers", "calls_bd: the test starts `bd` through PATH on purpose and may reach the stub")
+
+
+@pytest.fixture(autouse=True)
+def stub_bd(
+    request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[None]:
+    stub_folder = Path(tmp_path_factory.mktemp("stub-bd"))
+    log_path = stub_folder / "calls.log"
+    stub_path = stub_folder / "bd"
+    stub_path.write_text(STUB_BD_SCRIPT)
+    stub_path.chmod(stub_path.stat().st_mode | stat.S_IXUSR)
+    monkeypatch.setenv("GOODALL_STUB_BD_LOG", str(log_path))
+    monkeypatch.setenv("PATH", str(stub_folder) + os.pathsep + os.environ.get("PATH", ""))
+    yield
+    if log_path.exists() and request.node.get_closest_marker("calls_bd") is None:
+        pytest.fail(
+            "A real `bd` was started through PATH by this test or a thread it left running "
+            "(path, working directory, test running at the time):\n"
+            + log_path.read_text()
+            + "Fake `bd` (monkeypatch seat.run_bd_process), or mark the test @pytest.mark.calls_bd.",
+            pytrace=False,
+        )
