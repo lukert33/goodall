@@ -414,6 +414,10 @@ set up for it. Goodall does not stop a Codex prompt sent while it is not
 recording, and that work is not in the record. Codex agent sessions, which
 Codex calls threads, are copied when a work block ends.
 
+`goodall timeline` asked about a running work block also copies them, for
+that moment only, into a scratch folder it deletes afterward
+([claude-code-hooks.md](../capture/claude-code-hooks.md)).
+
 ## Part 6: Check recording
 
 From here on, start, pause and stop work blocks **only from the menu bar
@@ -814,6 +818,12 @@ the icon, or run `goodall status`, when unsure.
 | Codex (the ChatGPT app and `codex`) | Yes: threads copied when a work block ends ([source-applications.md](../capture/source-applications.md)). No prompt gate (goodall-fs9.46). In the timeline. Not yet tried with the desktop window (goodall-fs9.43) |
 | ActivityWatch (apps, windows, page addresses) | Yes, copied when a work block ends, if the eval config says `activitywatch = true`. Not yet confirmed on a real eval account. The timeline lists the copies |
 | Notes (`goodall annotate`) | Yes |
+
+"Copied when a work block ends" is when the log directory's own copies are
+made. `goodall timeline` asked about a running work block also copies agent
+sessions and fetches ActivityWatch's window activity, for that moment only,
+into a scratch folder in the log directory that it deletes afterward
+([claude-code-hooks.md](../capture/claude-code-hooks.md)).
 
 `goodall timeline` shows a work block in time order (`docs/attribution/timeline.md`);
 it has not been run in a real eval account yet, and neither has `goodall
