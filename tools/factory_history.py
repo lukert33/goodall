@@ -49,7 +49,8 @@ Design decisions a reader would otherwise have to reverse-engineer:
   live on every request, because it costs nothing and a start or stop changes it.
 - The page is pushed to, not reloaded (goodall-g6t.3). One `ChangeWatcher`
   (`factory_changes`) asks for a read when Beads or the factory's files change,
-  and every 30 seconds, however many tabs are open. Each tab opens one server-sent
+  and every 30 seconds, however many tabs are open, and the snapshot it reads comes through
+  the file every factory view shares (`factory_shared_snapshot`, goodall-055d). Each tab opens one server-sent
   event stream at /events, which sends the whole `live` box of the page after each
   read, and the page script swaps it in unless the owner is part way through a
   form. A request no longer starts a read. The stream obeys the same Host and Origin
@@ -65,6 +66,7 @@ Design decisions a reader would otherwise have to reverse-engineer:
 from __future__ import annotations
 
 import calendar
+import functools
 import html
 import json
 import sys
@@ -84,6 +86,7 @@ import factory_owner
 import factory_refresher
 import factory_runner
 import factory_settings_view
+import factory_shared_snapshot
 import factory_snapshot
 import seat
 
@@ -1025,13 +1028,19 @@ def activity_in_html(data: PageData | None, now: float) -> str:
     return page
 
 
-def read_page_data() -> PageData:
+def read_page_data(signature: Callable[[], object] | None = None) -> PageData:
     """Read what the page shows. Beads is read once, in one snapshot (goodall-g6t.1).
+
+    The server passes the factory's `signature` (`factory_changes`), and the snapshot then comes through
+    the file every view shares (`factory_shared_snapshot`, goodall-055d). With none it is read here and now.
 
     Raises a problem when Beads cannot be read. What waits on the owner also asks GitHub; when that
     cannot be gathered the history is still worth showing, without it.
     """
-    snapshot = factory_snapshot.take()
+    if signature is None:
+        snapshot = factory_snapshot.take()
+    else:
+        snapshot = factory_shared_snapshot.take(factory_runner.factory_folder(), signature).snapshot
     waiting: list[factory_owner.WaitingItem] | None
     try:
         waiting = factory_owner.gather_and_save(snapshot).items
@@ -1307,8 +1316,11 @@ def make_factory_server(port: int) -> ThreadingHTTPServer:
     time the owner opens it (goodall-g6t.2). One `ChangeWatcher` decides when to read again, for every
     page open against this server (goodall-g6t.3).
     """
-    refresher = factory_refresher.Refresher(read_page_data, (seat.SeatProblem, factory_runner.RunnerProblem))
-    changes = factory_changes.ChangeWatcher(refresher, factory_changes.signature_of_the_factory())
+    signature = factory_changes.signature_of_the_factory()
+    refresher = factory_refresher.Refresher(
+        functools.partial(read_page_data, signature), (seat.SeatProblem, factory_runner.RunnerProblem)
+    )
+    changes = factory_changes.ChangeWatcher(refresher, signature)
     changes.start()
 
     def history_page(query: dict[str, str]) -> str:
