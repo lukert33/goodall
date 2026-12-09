@@ -35,7 +35,7 @@ And a seat's agent session that the factory started (ADR 0036):
     python3 tools/factory.py triaged <issue> --seat <key> --file <file>
 
 `start` begins a run and `stop` ends it. `status` says what each seat is
-doing. `looked` tells the factory the owner has looked at a seat it was
+doing, and names two open pull requests that add the same ADR number. `looked` tells the factory the owner has looked at a seat it was
 skipping, and `ask-handoff` asks the session the factory started in a seat
 to hand off. `route` makes one pass of the router alone, and `tick` makes one
 whole pass by hand: send back or queue the feedback on pull requests, route,
@@ -82,6 +82,7 @@ import sys
 import time
 from pathlib import Path
 
+import factory_adr_numbers
 import factory_calibration
 import factory_feedback
 import factory_history
@@ -379,10 +380,14 @@ def run_loop(seconds_between_passes: int) -> int:
 
 def run_status(parsed: argparse.Namespace) -> int:
     current = factory_runner.status()
+    clashes = factory_adr_numbers.clashes()
     if parsed.json:
+        current["adr_number_clashes"] = clashes
         print(json.dumps(current))
     else:
         print(factory_runner.status_in_words(current))
+        if clashes:
+            print("\nTwo open pull requests add the same ADR number:\n" + factory_adr_numbers.in_words(clashes))
     return 0
 
 
