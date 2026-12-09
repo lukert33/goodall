@@ -11,7 +11,8 @@ nothing.
 Who calls it: `goodall backfill --dry-run` (goodall.capture.backfill_command),
 which prints it, and `goodall report` (goodall.analysis.preview_report),
 which chooses sessions with the same flags and reads each listed session's
-`transcript`, walking the repository groups itself. It
+`transcript`. Both take the groups to work on from
+`Inventory.listed_histories`. It
 lives in `capture/`, so it imports only the standard library, and reaches
 git only through the runner (AGENTS.md, invariants 7 and 9).
 
@@ -223,14 +224,19 @@ class Inventory:
     problems: list[str] = field(default_factory=list)
     unmatched_folders: list[Path] = field(default_factory=list)
 
-    def chosen_sessions(self, include_unattributed: bool) -> list[FoundSession]:
-        """The sessions a command given the same flags works on: each repository's, then the unattributed if asked."""
-        sessions: list[FoundSession] = []
-        for history in self.repositories:
-            sessions.extend(history.sessions)
-        if include_unattributed:
-            sessions.extend(self.unattributed.sessions)
-        return sessions
+    def listed_histories(self, include_unattributed: bool) -> list[RepositoryHistory]:
+        """The groups a command given the same flags works on: each repository, then the unattributed group.
+
+        The unattributed group comes last, and only when `--include-unattributed`
+        was given and it holds a session or a gone session. `goodall backfill
+        --dry-run` lists these groups and `goodall report` reads their sessions,
+        so both use this one rule.
+        """
+        listed = list(self.repositories)
+        unattributed = self.unattributed
+        if include_unattributed and (unattributed.sessions or unattributed.gone_sessions):
+            listed.append(unattributed)
+        return listed
 
 
 def find_history(selection: Selection, runner: Runner, projects_folder: Path, desktop_sessions: Path) -> Inventory:

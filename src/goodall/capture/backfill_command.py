@@ -191,7 +191,7 @@ def folders_typed(folders: Sequence[str]) -> list[Path]:
 
 def show_inventory(terminal: Terminal, request: BackfillRequest, inventory: Inventory) -> None:
     """Print the inventory for a person: what this is, each repository, then the coverage."""
-    listed = listed_histories(request, inventory)
+    listed = inventory.listed_histories(request.include_unattributed)
     terminal.show_paragraph(
         "Claude Code sessions on this Mac, by repository, read where Claude Code keeps them. "
         "Nothing was copied and nothing was written."
@@ -215,15 +215,6 @@ def show_inventory(terminal: Terminal, request: BackfillRequest, inventory: Inve
             "Add --include-unattributed to list such sessions as one group."
         )
     terminal.show_paragraph(coverage_paragraph(request, listed))
-
-
-def listed_histories(request: BackfillRequest, inventory: Inventory) -> list[RepositoryHistory]:
-    """The repositories to show, and after them the unattributed group when it was asked for and holds anything."""
-    listed = list(inventory.repositories)
-    unattributed = inventory.unattributed
-    if request.include_unattributed and (unattributed.sessions or unattributed.gone_sessions):
-        listed.append(unattributed)
-    return listed
 
 
 def facts_about(history: RepositoryHistory) -> list[tuple[str, str]]:
@@ -318,7 +309,7 @@ def problems_warning(problems: list[str]) -> Failure:
 
 def document(request: BackfillRequest, selection: Selection, inventory: Inventory) -> dict[str, object]:
     """The inventory as the `--json` document (docs/capture/backfill.md)."""
-    listed = listed_histories(request, inventory)
+    listed = inventory.listed_histories(request.include_unattributed)
     session_count = 0
     first_moments = []
     last_moments = []

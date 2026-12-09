@@ -41,7 +41,10 @@ import sys
 from pathlib import Path
 
 SEAT_COMMAND = Path(__file__).resolve().parent.parent.parent / "tools" / "seat.py"
-SEAT_COMMAND_TIMEOUT_SECONDS = 45
+# Longer than one Beads call in tools/seat.py (BEADS_TIMEOUT_SECONDS), so a
+# busy Beads database slows a session's start instead of leaving it with no
+# seat; .claude/settings.json gives the hook longer still. A test holds both.
+SEAT_COMMAND_TIMEOUT_SECONDS = 150
 
 # Used only when Claude Code sends no session id, which it always should.
 SESSION_ID_WHEN_NONE_IS_GIVEN = "no-session-id"
