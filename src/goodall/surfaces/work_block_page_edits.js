@@ -89,6 +89,34 @@ function problemsInWords(words, maximumCharacters) {
   return problems;
 }
 
+// What goodall.core.local_settings.REMOTE_MODEL_PATTERN accepts: it starts with a letter or digit,
+// so Claude Code never reads a model's name as a flag.
+var REMOTE_MODEL_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._\[\]-]{0,99}$/;
+
+// What is wrong with a model's name typed to turn on summaries written by a model; "" when it is usable.
+function problemInModelName(name) {
+  var trimmed = name.trim();
+  if (trimmed === "") {
+    return "Name the model Claude Code should use, such as sonnet.";
+  }
+  if (!REMOTE_MODEL_PATTERN.test(trimmed)) {
+    return "A model's name uses letters, digits, dots, dashes and underscores, such as sonnet, with no spaces.";
+  }
+  return "";
+}
+
+// The words that label a model-written summary: which model wrote it, and when. `asked` is the name
+// the person gave; Claude Code's own report of the models used may differ (an alias such as sonnet
+// names different models over time), so both are shown.
+function modelSummaryLabel(summary, formatMoment) {
+  var used = summary.models_used.length > 0 ? summary.models_used.join(", ") : "a model Claude Code did not name";
+  var words = "Written by " + used;
+  if (summary.model_asked && summary.models_used.join(", ") !== summary.model_asked) {
+    words += " (asked for " + summary.model_asked + ")";
+  }
+  return words + ", " + formatMoment(summary.written_at);
+}
+
 // A value of impact, made by or caught, in words: "harm_beyond_the_project" is "harm beyond the project".
 function valueWords(value) {
   return String(value).split("_").join(" ");
@@ -128,7 +156,7 @@ function versionWords(version, formatMoment) {
 
 // The text of the file an edit hands the browser to save. goodall.surfaces.retrospective reads it;
 // docs/surfaces/work-block-page.md describes it.
-//   `edit.action`: "mark", "change" or "restore".
+//   `edit.action`: "mark", "change", "restore" or "summarize" (ask a model for a summary of `edit.work_block_id`).
 //   `edit.mistake_id`: for a change or a restore. `edit.version`: for a restore.
 //   `edit.text`: for a mark. `edit.changes`: for a change, the object changedFields returns.
 function editFileText(edit, oneTimeCode, schemaVersion) {
@@ -137,6 +165,14 @@ function editFileText(edit, oneTimeCode, schemaVersion) {
   lines.push("schema_version = " + schemaVersion);
   lines.push("one_time_code = " + tomlString(oneTimeCode));
   lines.push("action = " + tomlString(edit.action));
+  if (edit.action === "summarize") {
+    // `edit.work_block_id`; `edit.remote_model` only when the person turns use of a remote model provider on.
+    lines.push("work_block_id = " + tomlString(edit.work_block_id));
+    if (edit.remote_model) {
+      lines.push("remote_model = " + tomlString(edit.remote_model));
+    }
+    return lines.join("\n") + "\n";
+  }
   if (edit.action === "mark") {
     lines.push("text = " + tomlMultilineString(edit.text));
   } else {

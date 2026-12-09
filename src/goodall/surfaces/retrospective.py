@@ -58,7 +58,7 @@ from goodall.capture.record_repo import file_text_at_version, file_versions
 from goodall.core import exit_codes
 from goodall.core.runner import Runner
 from goodall.core.terminal import Failure, Terminal
-from goodall.surfaces import notifications, pages
+from goodall.surfaces import notifications, pages, summary_request
 from goodall.surfaces.pages import as_written_for_people
 
 # The name the page asks the browser to save an edit under, and every name a
@@ -72,7 +72,7 @@ EDIT_FILE_SCHEMA_VERSION = 1
 # How many of the latest marked mistakes the page holds, each with its versions, so the page stays small.
 MAXIMUM_MISTAKES = 100
 
-ACTIONS = ("mark", "change", "restore")
+ACTIONS = ("mark", "change", "restore", "summarize")
 
 # The kinds of failure the person can put right on the page, which is still open.
 # What the person can put right on the page and save again. Any other refusal
@@ -143,14 +143,25 @@ def apply_saved_files(
     watch: pages.DownloadsWatch,
     one_time_code: str,
     page_changed: Callable[[], None],
+    summary_asked: Callable[[summary_request.SummaryAsked], None],
 ) -> None:
-    """Apply each new saved file with this page's code; `page_changed` writes the page again after each success."""
+    """Apply each new saved file with this page's code; `page_changed` writes the page again after each success.
+
+    A file that asks for a model-written summary hands `summary_asked` the
+    request: it takes long, and writes the page again itself when it is done.
+    """
     for saved_file in watch.new_files():
         reading = read_edit_file(saved_file, one_time_code)
         if reading is None:
             continue
         if isinstance(reading, Failure):
             refuse(terminal, runner, saved_file, [reading])
+            continue
+        if isinstance(reading, summary_request.SummaryAsked):
+            # Removed first: it holds no words of the person's, and the wait for the model is long.
+            remove_saved_file(terminal, saved_file, "the request is being carried out")
+            summary_asked(reading)
+            page_changed()
             continue
         result = apply_edit(runner, clock, reading)
         if result.exit_code == exit_codes.SUCCESS:
@@ -225,7 +236,7 @@ def remove_saved_file(terminal: Terminal, saved_file: Path, because: str) -> Non
     terminal.show_paragraph(f"Goodall removed {saved_file}, which the work blocks page saved: {because}.")
 
 
-def read_edit_file(saved_file: Path, one_time_code: str) -> PageEdit | Failure | None:
+def read_edit_file(saved_file: Path, one_time_code: str) -> PageEdit | summary_request.SummaryAsked | Failure | None:
     """Read a file the page may have saved: the edit, why goodall cannot use it, or None when it is not this page's.
 
     None covers a file a browser is still writing (not yet whole TOML) and
@@ -241,7 +252,9 @@ def read_edit_file(saved_file: Path, one_time_code: str) -> PageEdit | Failure |
         return edit_file_unreadable_failure(saved_file, "its schema_version is not 1")
     action = table.get("action")
     if action not in ACTIONS:
-        return edit_file_unreadable_failure(saved_file, "its action is not mark, change or restore")
+        return edit_file_unreadable_failure(saved_file, "its action is not mark, change, restore or summarize")
+    if action == "summarize":
+        return read_summary_request(saved_file, table)
     mistake_id = optional_text(table, "mistake_id")
     version = optional_text(table, "version")
     text = optional_text(table, "text")
@@ -274,6 +287,17 @@ def read_edit_file(saved_file: Path, one_time_code: str) -> PageEdit | Failure |
         untraced=table.get("set_mistake_origin") is True and not mistake_origin,
     )
     return PageEdit(action, as_text(mistake_id), as_text(text), changes, as_text(version))
+
+
+def read_summary_request(saved_file: Path, table: dict[str, object]) -> summary_request.SummaryAsked | Failure:
+    """The request for a model-written summary: the work block, and the model to turn use of a provider on with."""
+    work_block_id = table.get("work_block_id")
+    if not isinstance(work_block_id, str) or not records.RECORD_ID_PATTERN.fullmatch(work_block_id):
+        return edit_file_unreadable_failure(saved_file, "it names no work block")
+    remote_model = table.get("remote_model")
+    if remote_model is not None and not isinstance(remote_model, str):
+        return edit_file_unreadable_failure(saved_file, "remote_model is not text")
+    return summary_request.SummaryAsked(work_block_id, remote_model)
 
 
 def optional_text(table: dict[str, object], key: str) -> str | None | bool:
@@ -330,6 +354,7 @@ def wait_for_edits(
     watch: pages.DownloadsWatch,
     one_time_code: str,
     page_changed: Callable[[], None],
+    summary_asked: Callable[[summary_request.SummaryAsked], None],
 ) -> int:
     """Apply each edit the page saves until the wait runs out or the person presses Control-C; 0 either way."""
 
@@ -337,7 +362,7 @@ def wait_for_edits(
     next_reminder = pages.REMINDER_SECONDS
     try:
         while waited_seconds < pages.WAIT_LIMIT_SECONDS:
-            apply_saved_files(terminal, runner, clock, watch, one_time_code, page_changed)
+            apply_saved_files(terminal, runner, clock, watch, one_time_code, page_changed, summary_asked)
             pages.pause(pages.POLL_SECONDS)
             waited_seconds += pages.POLL_SECONDS
             if next_reminder <= waited_seconds < pages.WAIT_LIMIT_SECONDS:

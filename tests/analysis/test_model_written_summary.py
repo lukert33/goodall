@@ -14,7 +14,7 @@ import json
 import os
 import sqlite3
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path, PurePosixPath
 
@@ -25,9 +25,10 @@ from goodall.attribution import work_block_summary
 from goodall.attribution.timeline_entries import RawRecordPointer, TimelineEntry
 from goodall.command_line import cli
 from goodall.core import exit_codes
-from goodall.core.fake_runner import FakeRunner, ScriptedAnswer
+from goodall.core.fake_runner import FakeRunner
 from goodall.core.runner import Command, CommandOutcome, CommandResult
 from goodall.core.terminal import Terminal
+from pretend_claude import MODEL, MODEL_USED, SUMMARY_TEXT, PretendClaude, argument_after
 from work_block_account import (
     MISTAKE_TEXT,
     NOTE_TEXT,
@@ -40,9 +41,6 @@ from work_block_account import (
 
 STARTED_AT = datetime(2026, 12, 7, 9, 30, 0, tzinfo=UTC)
 NOW = datetime(2026, 12, 8, 12, 0, 0, tzinfo=UTC)
-MODEL = "sonnet"
-MODEL_USED = "claude-sonnet-5-5"
-SUMMARY_TEXT = "Ada asked for a watering schedule; the agent added one and a test, and one test run failed."
 
 TOOLS_OFF = [
     "--tools",
@@ -57,32 +55,6 @@ TOOLS_OFF = [
 ]
 
 
-@dataclass
-class PretendClaude:
-    """The person's Claude Code, as the fake runner plays it: what it was given, and what it says back."""
-
-    summary: str = SUMMARY_TEXT
-    exit_code: int = 0
-    is_error: bool = False
-    commands: list[Command] = field(default_factory=list)
-
-    def respond(self, command: Command) -> ScriptedAnswer:
-        self.commands.append(command)
-        session_id = argument_after(command.arguments, "--session-id")
-        write_headless_transcript(session_id, command.standard_input or "", self.summary)
-        result = {
-            "type": "result",
-            "subtype": "error_during_execution" if self.is_error else "success",
-            "is_error": self.is_error,
-            "result": self.summary,
-            "session_id": session_id,
-            "modelUsage": {MODEL_USED: {"inputTokens": 1200, "outputTokens": 80}},
-        }
-        return ScriptedAnswer(
-            outcome=CommandOutcome.COMPLETED, exit_code=self.exit_code, standard_output=json.dumps(result)
-        )
-
-
 @dataclass(frozen=True)
 class GoodallRun:
     exit_code: int
@@ -93,34 +65,6 @@ class GoodallRun:
     @property
     def everything_printed(self) -> str:
         return self.standard_output + "\n" + self.standard_error
-
-
-def argument_after(arguments: list[str], flag: str) -> str:
-    return arguments[arguments.index(flag) + 1]
-
-
-def write_headless_transcript(session_id: str, prompt: str, summary: str) -> None:
-    """Write the session file Claude Code would, where CLAUDE_CONFIG_DIR says (tests/conftest.py points it away)."""
-    projects = Path(os.environ["CLAUDE_CONFIG_DIR"]) / "projects" / "-private-tmp-goodall-summary"
-    projects.mkdir(parents=True, exist_ok=True)
-    timestamp = "2026-12-08T12:00:01.000Z"
-    lines = [
-        {
-            "type": "user",
-            "entrypoint": "sdk-cli",
-            "sessionId": session_id,
-            "timestamp": timestamp,
-            "message": {"role": "user", "content": prompt},
-        },
-        {
-            "type": "assistant",
-            "entrypoint": "sdk-cli",
-            "sessionId": session_id,
-            "timestamp": timestamp,
-            "message": {"role": "assistant", "content": [{"type": "text", "text": summary}]},
-        },
-    ]
-    (projects / f"{session_id}.jsonl").write_text("".join(json.dumps(line) + "\n" for line in lines))
 
 
 def run_goodall(arguments: list[str], claude: PretendClaude, now: datetime = NOW) -> GoodallRun:

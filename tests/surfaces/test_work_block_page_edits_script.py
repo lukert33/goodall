@@ -18,7 +18,7 @@ import pytest
 
 from goodall.capture import records
 from goodall.core.terminal import Failure
-from goodall.surfaces import pages, retrospective
+from goodall.surfaces import pages, retrospective, summary_request
 
 CODE = "0123456789abcdef"
 
@@ -93,7 +93,7 @@ def draft_like(mistake: dict[str, Any], **changed: Any) -> dict[str, Any]:
     return draft
 
 
-def read_back(tmp_path: Path, text: str) -> retrospective.PageEdit | Failure | None:
+def read_back(tmp_path: Path, text: str) -> retrospective.PageEdit | summary_request.SummaryAsked | Failure | None:
     saved = tmp_path / "goodall-mistake-edit.toml"
     saved.write_text(text)
     return retrospective.read_edit_file(saved, CODE)
@@ -158,6 +158,18 @@ def test_a_mark_and_a_restore_goodall_reads_back(driver_script: Path, tmp_path: 
 
     assert isinstance(mark, retrospective.PageEdit) and mark.text == "It broke."
     assert isinstance(restore, retrospective.PageEdit) and restore.version == "a" * 40
+
+
+def test_a_request_for_a_model_written_summary_goodall_reads_back(driver_script: Path, tmp_path: Path) -> None:
+    work_block_id = "20261207T093000Z-ada-lovelace-7f3a9c2e"
+    turn_on = {"action": "summarize", "work_block_id": work_block_id, "remote_model": "sonnet"}
+    just_ask = {"action": "summarize", "work_block_id": work_block_id}
+
+    first = read_back(tmp_path, ask(driver_script, "file", edit=turn_on, code=CODE, schema_version=1))
+    second = read_back(tmp_path, ask(driver_script, "file", edit=just_ask, code=CODE, schema_version=1))
+
+    assert first == summary_request.SummaryAsked(work_block_id, "sonnet")
+    assert second == summary_request.SummaryAsked(work_block_id, None)
 
 
 def test_the_page_finds_the_problems_goodall_would(driver_script: Path) -> None:

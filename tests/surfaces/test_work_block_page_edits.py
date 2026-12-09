@@ -82,7 +82,11 @@ class Session:
         self.standard_output = io.StringIO()
         self.standard_error = io.StringIO()
 
-    def run(self, saves: list[Callable[[dict[str, Any]], list[str] | None]]) -> int:
+    def run(
+        self,
+        saves: list[Callable[[dict[str, Any]], list[str] | None]],
+        other_programs: dict[str, Callable[[Command], ScriptedAnswer]] | None = None,
+    ) -> int:
         queue = list(saves)
         code_holder: list[str] = []
 
@@ -121,6 +125,8 @@ class Session:
         runner = FakeRunner()
         runner.answer_with("open", open_page)
         runner.answer_with(helper, notify)
+        for program, answer in (other_programs or {}).items():
+            runner.answer_with(program, answer)
         return cli.main(["summary"], terminal=terminal, runner=runner, clock=lambda: NOW)
 
     def final_document(self) -> dict[str, Any]:
