@@ -164,6 +164,8 @@ LOOP_TMUX_SESSION = "goodall-factory"
 COMMAND = "python3 tools/factory.py"
 COMMAND_TIMEOUT_SECONDS = 120
 MARKER_TIME = re.compile(r"at=(\S+)")
+# The longest last result the factory copies into a note it writes for a session that left none.
+LAST_RESULT_LIMIT = 2000
 
 # What a seat can be doing, as `status` reports it.
 WORKING = "working"  # the factory's agent session is running
@@ -204,9 +206,16 @@ IN_FLIGHT_KEYS = [
     "factory_issue",
     "factory_model",
     "factory_restart_of",
+    "factory_restart_reason",
 ]
 # What a session that ended with no handoff note leaves for the session started in its place.
+# `factory_restart_reason` is not here: it waits with them, but is also copied into the session's own
+# record (IN_FLIGHT_KEYS), and clearing it at the start would clear that copy.
 RESTART_KEYS = ["factory_restart_after", "factory_restart_taken"]
+# What `factory_restart_reason` holds when the session ended on an API error, and what an issue carries
+# (`API_RETRY_KEY`, the dead session's id) from then until the session started in its place takes it again.
+API_ERROR_REASON = "api_error"
+API_RETRY_KEY = "factory_api_retry_of"
 
 
 class RunnerProblem(Exception):
@@ -224,6 +233,7 @@ class InFlight:
     handoff_asked: str  # who asked it to hand off (one of the ASKED_ values), or "" when nobody has
     last_asked_at: str  # when it was asked once more, after six hours, or "" when it has not been
     restart_of: str = ""  # the session that ended with no handoff note, when this one was started in its place
+    restart_reason: str = ""  # API_ERROR_REASON when that session ended on an API error, else ""
 
 
 @dataclass
@@ -361,6 +371,7 @@ def in_flight_for(metadata: dict[str, str]) -> InFlight | None:
         handoff_asked=metadata.get("factory_handoff_asked", ""),
         last_asked_at=metadata.get("factory_last_handoff_asked_at", ""),
         restart_of=metadata.get("factory_restart_of", ""),
+        restart_reason=metadata.get("factory_restart_reason", ""),
     )
 
 
@@ -383,6 +394,37 @@ def model_reported_by(session: str) -> str:
             continue  # `2>&1` can put a warning that is not JSON in the file
         if isinstance(message, dict) and message.get("type") == "system" and message.get("subtype") == "init":
             return str(message.get("model") or "")
+    return ""
+
+
+def ended_on_an_api_error(session: str) -> str:
+    """Why a session's output says it ended on an API error, or "" when it did not (or cannot be told).
+
+    Claude Code's print mode ends the output with a `result` line. A session the service cut off (a usage
+    limit, an overload) has `terminal_reason` "api_error" there, and one that was killed has no result line
+    at all. Neither says anything about the issue the session was on, so neither should count against it
+    (goodall-1dw5). An output file that is not there, or is empty, says nothing: the factory could not have
+    started the session, so it is not guessed to have failed.
+    """
+    output_file = factory_folder() / "sessions" / f"{session}.output.jsonl"
+    try:
+        lines = output_file.read_text().splitlines()
+    except OSError:
+        return ""
+    if not any(line.strip() for line in lines):
+        return ""
+    result_line: dict[str, object] | None = None
+    for line in lines:
+        try:
+            message = json.loads(line)
+        except json.JSONDecodeError:
+            continue  # `2>&1` can put a warning that is not JSON in the file
+        if isinstance(message, dict) and message.get("type") == "result":
+            result_line = message
+    if result_line is None:
+        return "its output has no result line"
+    if result_line.get("terminal_reason") == "api_error":
+        return "its output ends on an API error"
     return ""
 
 
@@ -633,6 +675,96 @@ def has_loose_work(folder: Path) -> bool:
     return succeeded and bool(output)
 
 
+def commits_not_pushed(folder: Path) -> list[str]:
+    """One line for each commit in a worktree that is on no pushed branch. Read-only; [] when git fails."""
+    succeeded, branch, _complaint = run_program(["git", "rev-parse", "--abbrev-ref", "HEAD"], folder=folder)
+    compare_with = "origin/main"
+    if succeeded and branch != "HEAD":
+        pushed, _output, _complaint = run_program(
+            ["git", "rev-parse", "--verify", "--quiet", f"refs/remotes/origin/{branch}"], folder=folder
+        )
+        if pushed:
+            compare_with = f"origin/{branch}"
+    succeeded, output, _complaint = run_program(["git", "log", "--oneline", f"{compare_with}..HEAD"], folder=folder)
+    if not succeeded:
+        return []
+    return output.splitlines()
+
+
+def last_result_of_session(session: str) -> str:
+    """The text of the last `result` line in a session's output, trimmed; "" when there is none."""
+    output_file = factory_folder() / "sessions" / f"{session}.output.jsonl"
+    try:
+        lines = output_file.read_text().splitlines()
+    except OSError:
+        return ""
+    for line in reversed(lines):
+        try:
+            message = json.loads(line)
+        except json.JSONDecodeError:
+            continue  # `2>&1` can put a warning that is not JSON in the file
+        if isinstance(message, dict) and message.get("type") == "result":
+            text = str(message.get("result") or "").strip()
+            if len(text) > LAST_RESULT_LIMIT:
+                text = text[:LAST_RESULT_LIMIT] + " [trimmed]"
+            return text
+    return ""
+
+
+def worktree_lines(folder: Path) -> list[str]:
+    """What git shows of one worktree, as note lines. Read-only: it commits and pushes nothing."""
+    lines = [f"### {folder}"]
+    succeeded, branch, _complaint = run_program(["git", "rev-parse", "--abbrev-ref", "HEAD"], folder=folder)
+    lines.append(f"- Branch: {branch if succeeded and branch != 'HEAD' else 'none (detached)'}")
+    unpushed = commits_not_pushed(folder)
+    if unpushed:
+        lines.append("- Commits not pushed:")
+        lines += [f"  - {commit}" for commit in unpushed]
+    else:
+        lines.append("- Commits not pushed: none")
+    succeeded, status, _complaint = run_program(["git", "status", "--porcelain"], folder=folder)
+    if succeeded and status:
+        lines.append("- Files not committed:")
+        lines += [f"  - {changed}" for changed in status.splitlines()]
+    else:
+        lines.append("- Files not committed: none")
+    return lines
+
+
+def factory_note(seat_key: str, in_flight: InFlight, was_stopped: bool) -> str:
+    """The note the factory writes on a seat's issue for a session that ended without one (goodall-aorv).
+
+    Its first line is a seat marker (`seat.FACTORY_NOTE`), so the seat still counts as given up with no note
+    and `wake` shows the body as the latest note. Everything in it is read from git, Beads and the session's
+    output; the work itself is never committed or pushed.
+    """
+    ended_how = "was stopped by the factory" if was_stopped else "ended"
+    lines = [
+        f"{seat.MARKER_PREFIX} {seat.FACTORY_NOTE} session={in_flight.session} at={seat.now_in_utc()} how={seat.ENDED}",
+        f"This note was written by the factory, not by the agent session: session {in_flight.session} "
+        f"{ended_how} without a handoff note. It shows what git and Beads said afterward. Nothing was "
+        "committed or pushed for it.",
+        "",
+        "## Worktrees the session touched",
+    ]
+    folders = [
+        folder for folder in worktrees_of_session(seat_key, in_flight.session, in_flight.taken) if folder.is_dir()
+    ]
+    if not folders:
+        lines.append("None of its worktrees exist any more.")
+    for folder in folders:
+        lines += worktree_lines(folder)
+    lines += ["", "## Issues it took"]
+    if not in_flight.taken:
+        lines.append("None.")
+    for issue_id in in_flight.taken:
+        issue = show_issue(issue_id)
+        lines.append(f"- {issue_id} ({issue.get('title', '')}): {issue.get('status', 'unknown')}")
+    result = last_result_of_session(in_flight.session)
+    lines += ["", "## The session's last result", result or "None was recorded."]
+    return "\n".join(lines) + "\n"
+
+
 def find_loose_work(seat_key: str, in_flight: InFlight) -> list[str]:
     """The worktrees of an ended session, and of one before it that is still loose, that hold loose work."""
     candidates = [str(folder) for folder in worktrees_of_session(seat_key, in_flight.session, in_flight.taken)]
@@ -678,6 +810,9 @@ def settle(seat_key: str, in_flight: InFlight, report: PassReport) -> bool:
         seat.MARKER_PREFIX
     )
 
+    if not left_a_handoff_note:
+        add_comment(seat.issue_id_for(seat_key), factory_note(seat_key, in_flight, was_stopped))
+
     arguments = ["update", seat.issue_id_for(seat_key)]
     for key in IN_FLIGHT_KEYS:
         arguments += ["--unset-metadata", key]
@@ -699,11 +834,15 @@ def settle(seat_key: str, in_flight: InFlight, report: PassReport) -> bool:
         model=model,
     )
     to_start_again = not left_a_handoff_note and not was_stopped and not in_flight.restart_of
+    # A session cut off by the service says nothing about its issues. It is started again once without
+    # counting an attempt; a second one in a row is settled as usual, so a service that stays down parks
+    # nothing for ever (goodall-1dw5).
+    api_trouble = ended_on_an_api_error(in_flight.session) if to_start_again else ""
+    restart_values = {"factory_restart_after": in_flight.session, "factory_restart_taken": ",".join(in_flight.taken)}
+    if api_trouble:
+        restart_values["factory_restart_reason"] = API_ERROR_REASON
     if to_start_again:
-        set_seat_metadata(
-            seat_key,
-            {"factory_restart_after": in_flight.session, "factory_restart_taken": ",".join(in_flight.taken)},
-        )
+        set_seat_metadata(seat_key, restart_values)
     elif not left_a_handoff_note:
         record(
             "seat_skipped",
@@ -717,6 +856,18 @@ def settle(seat_key: str, in_flight: InFlight, report: PassReport) -> bool:
         report.lines.append(
             f"{seat_key}: its agent session was still running after six hours, did not hand off when asked "
             f"once more, and was stopped. It left no handoff note, {until_you_have_looked}"
+        )
+    elif api_trouble:
+        record(
+            "session_retried_for_api_error",
+            f"The {seat_key} seat's agent session ended on an API error ({api_trouble}). No attempt is counted, "
+            "and the seat will be started once more.",
+            seat=seat_key,
+            session=in_flight.session,
+        )
+        report.lines.append(
+            f"{seat_key}: its agent session ended on an API error ({api_trouble}), so no attempt is counted and "
+            "the seat will be started once more. If that one ends on an API error too, the attempt counts as usual."
         )
     elif to_start_again:
         report.lines.append(
@@ -746,7 +897,7 @@ def settle(seat_key: str, in_flight: InFlight, report: PassReport) -> bool:
         )
 
     for issue_id in in_flight.taken:
-        settle_issue(seat_key, in_flight.session, issue_id, was_stopped, report)
+        settle_issue(seat_key, in_flight.session, issue_id, was_stopped, report, api_trouble)
     return False
 
 
@@ -800,11 +951,22 @@ def nothing_changed_since_its_session_took_nothing(metadata: dict[str, str], que
     return newest_commit_on_origins_main() in ["", metadata.get("factory_declined_main", "")]
 
 
-def settle_issue(seat_key: str, session: str, issue_id: str, session_was_stopped: bool, report: PassReport) -> None:
-    """Say whether the session finished one issue it took, and count a failed attempt if it did not."""
+def settle_issue(
+    seat_key: str,
+    session: str,
+    issue_id: str,
+    session_was_stopped: bool,
+    report: PassReport,
+    api_trouble: str = "",
+) -> None:
+    """Say whether the session finished one issue it took, and count a failed attempt if it did not.
+
+    `api_trouble` is set when the session was cut off by the service: an issue it did not finish is then
+    put back without an attempt counted.
+    """
     issue = show_issue(issue_id)
     if metadata_of(issue).get(TAKEN_FOR_KEY) == TRIAGE:
-        settle_triage(seat_key, session, issue, session_was_stopped, report)
+        settle_triage(seat_key, session, issue, session_was_stopped, report, api_trouble)
         return
     is_a_review = REVIEW in labels_of(issue)
     # A review is done when its verdict is given, which closes the request. Building is done
@@ -824,6 +986,9 @@ def settle_issue(seat_key: str, session: str, issue_id: str, session_was_stopped
         )
         return
 
+    if api_trouble:
+        give_back_unfinished_issue(seat_key, session, issue, "factory_attempts", api_trouble, report)
+        return
     if session_was_stopped:
         failure = "its agent session was stopped after six hours"
     elif is_a_review:
@@ -855,8 +1020,50 @@ def settle_issue(seat_key: str, session: str, issue_id: str, session_was_stopped
     report.lines.append(f"{seat_key}: attempt {attempts} at {issue_id} failed ({failure}). It will be tried once more.")
 
 
+def give_back_unfinished_issue(
+    seat_key: str, session: str, issue: dict[str, object], attempts_key: str, api_trouble: str, report: PassReport
+) -> None:
+    """Put an issue back in the queue, with the attempt its session used not counted, because of an API error.
+
+    The issue is marked (`API_RETRY_KEY`) so that `take` reuses the worktree the attempt made: the attempt
+    number goes back down, so a fresh worktree would be named the same as the one that is there.
+    """
+    issue_id = str(issue.get("id"))
+    attempts = attempts_so_far(issue, attempts_key)
+    arguments = [
+        "update",
+        issue_id,
+        "--set-metadata",
+        f"{attempts_key}={max(attempts - 1, 0)}",
+        "--set-metadata",
+        f"{API_RETRY_KEY}={session}",
+    ]
+    if issue.get("status") == "in_progress":
+        arguments += ["--status", "open"]
+    seat.bd_or_problem(arguments)
+    record(
+        "issue_settled",
+        f"{issue_id}: the {seat_key} seat's attempt {attempts} ended on an API error and is not counted.",
+        seat=seat_key,
+        session=session,
+        issue_id=issue_id,
+        attempt=attempts,
+        outcome="retried",
+        reason=api_trouble,
+    )
+    report.lines.append(
+        f"{seat_key}: attempt {attempts} at {issue_id} ended on an API error, so it is not counted. "
+        "It will be tried again."
+    )
+
+
 def settle_triage(
-    seat_key: str, session: str, issue: dict[str, object], session_was_stopped: bool, report: PassReport
+    seat_key: str,
+    session: str,
+    issue: dict[str, object],
+    session_was_stopped: bool,
+    report: PassReport,
+    api_trouble: str = "",
 ) -> None:
     """Say whether the session triaged an issue it took for triage (ADR 0037).
 
@@ -877,6 +1084,9 @@ def settle_triage(
             attempt=attempts,
             outcome="succeeded",
         )
+        return
+    if api_trouble:
+        give_back_unfinished_issue(seat_key, session, issue, TRIAGE_ATTEMPTS_KEY, api_trouble, report)
         return
 
     failure = "its agent session was stopped after six hours" if session_was_stopped else "it ended without triaging it"
@@ -971,7 +1181,7 @@ def model_for(seat_key: str) -> str:
     return factory_settings.SEAT_MODELS.get(seat_key, factory_settings.SEAT_MODEL_DEFAULT)
 
 
-def restart_part(seat_key: str, dead_session: str, taken: list[str]) -> str:
+def restart_part(seat_key: str, dead_session: str, taken: list[str], restart_reason: str = "") -> str:
     """What a session started in place of one that left no handoff note is told about that one."""
     sessions_folder = factory_folder() / "sessions"
     session_worktree = worktrees_folder() / f"factory-session-{seat_key}-{dead_session[:8]}"
@@ -991,15 +1201,28 @@ def restart_part(seat_key: str, dead_session: str, taken: list[str]) -> str:
         suffix = "" if attempt <= 1 else f"-{attempt}"
         lines.append(f"- {issue_id}, which it took: {worktrees_folder() / f'factory-{issue_id}{suffix}'}")
     lines.append("")
-    lines.append(
-        "Each issue it took and did not finish counts as a failed attempt, and an issue that fails twice is "
-        "parked for the owner. If this session also ends with no handoff note, the seat is skipped until "
-        "the owner looks, so hand off before you stop."
-    )
+    if restart_reason == API_ERROR_REASON:
+        lines.append(
+            "That session was cut off by an API error, so the attempt it used is not counted, and `take` gives "
+            "you the same worktree back. If this session also ends on an API error, the attempt counts as "
+            "usual and the seat is skipped until the owner looks, so hand off before you stop."
+        )
+    else:
+        lines.append(
+            "Each issue it took and did not finish counts as a failed attempt, and an issue that fails twice is "
+            "parked for the owner. If this session also ends with no handoff note, the seat is skipped until "
+            "the owner looks, so hand off before you stop."
+        )
     return "\n".join(lines)
 
 
-def session_task(seat_key: str, session: str, restart_after: str = "", restart_taken: list[str] | None = None) -> str:
+def session_task(
+    seat_key: str,
+    session: str,
+    restart_after: str = "",
+    restart_taken: list[str] | None = None,
+    restart_reason: str = "",
+) -> str:
     """What the agent session is told. This is its whole first prompt.
 
     `restart_after` is the session that ended with no handoff note, when this one is started in its place.
@@ -1011,7 +1234,7 @@ def session_task(seat_key: str, session: str, restart_after: str = "", restart_t
         f"will answer a question.\n\nYou hold the {seat_key} seat. This agent session's id is {session}."
     )
     if restart_after:
-        parts.append(restart_part(seat_key, restart_after, restart_taken or []))
+        parts.append(restart_part(seat_key, restart_after, restart_taken or [], restart_reason))
     parts.append("Work your seat's queue. How much of it you do in this session, and how you do it, is your judgment.")
     parts.append(
         f"1. Ask what is next: `{next_command(seat_key, session)}`. It shows your queue, most urgent first, "
@@ -1155,14 +1378,17 @@ def take(seat_key: str, session: str, issue_id: str) -> str:
         return take_for_triage(seat_key, session, issue, in_flight)
     attempt = attempts_so_far(issue) + 1
     branch_to_change = metadata_of(issue).get(SEND_BACK_BRANCH_KEY, "")
+    retrying_after_api_error = API_RETRY_KEY in metadata_of(issue)
     try:
-        worktree, branch = make_worktree(issue_id, attempt, branch_to_change)
+        worktree, branch = make_worktree(issue_id, attempt, branch_to_change, retrying_after_api_error)
     except RunnerProblem as problem:
         raise RunnerProblem(
             f"{issue_id} was not taken: {problem}. Take another issue, or hand off and say so in your note."
         ) from problem
 
     stamps = ["--set-metadata", f"factory_attempts={attempt}", "--set-metadata", f"{TAKEN_FOR_KEY}={BUILD}"]
+    if retrying_after_api_error:
+        stamps += ["--unset-metadata", API_RETRY_KEY]
     if "factory_feedback_seen_at" not in metadata_of(issue):
         # Feedback on the pull request this session opens is looked for from now on (`factory_feedback.py`).
         stamps += ["--set-metadata", f"factory_feedback_seen_at={seat.now_in_utc()}"]
@@ -1394,19 +1620,27 @@ def seat_comments_on(issue_id: str) -> list[str]:
 # --- Worktrees -----------------------------------------------------------------
 
 
-def make_worktree(issue_id: str, attempt: int, branch_to_change: str = "") -> tuple[Path, str]:
+def make_worktree(
+    issue_id: str, attempt: int, branch_to_change: str = "", reuse_existing: bool = False
+) -> tuple[Path, str]:
     """Make a worktree and a branch for one attempt at an issue. Returns (folder, branch).
 
     The branch is cut from origin's main, or, for an issue sent back for feedback, from the tip of the
     pull request's own branch (`branch_to_change`). The new local branch is named for the attempt, so it
     never collides with the earlier attempt's worktree, which still has the pull request's branch checked
     out; the session pushes it back to the pull request's branch.
+
+    `reuse_existing` is for an attempt that ended on an API error and was not counted: it is made again
+    under the same number, so its worktree is there already, with whatever the first try left in it.
     """
     checkout = main_checkout()
     suffix = "" if attempt == 1 else f"-{attempt}"
     worktree = worktrees_folder() / f"factory-{issue_id}{suffix}"
     branch = f"factory/{issue_id}{suffix}"
     start_point = f"origin/{branch_to_change}" if branch_to_change else "origin/main"
+
+    if reuse_existing and worktree.is_dir():
+        return worktree, branch
 
     fetched, _output, complaint = run_program(["git", "fetch", "origin", branch_to_change or "main"], folder=checkout)
     if not fetched:
@@ -1461,7 +1695,8 @@ def start_session(seat_key: str, queue: list[dict[str, object]], report: PassRep
     metadata = seat_metadata(seat_key)
     restart_after = metadata.get("factory_restart_after", "")
     restart_taken = [issue_id for issue_id in metadata.get("factory_restart_taken", "").split(",") if issue_id]
-    task_file.write_text(session_task(seat_key, session, restart_after, restart_taken))
+    restart_reason = metadata.get("factory_restart_reason", "")
+    task_file.write_text(session_task(seat_key, session, restart_after, restart_taken, restart_reason))
 
     shell_command = (
         f"env GOODALL_SEAT={seat_key} claude -p --model {model_for(seat_key)} "
@@ -1481,6 +1716,8 @@ def start_session(seat_key: str, queue: list[dict[str, object]], report: PassRep
     }
     if restart_after:
         in_flight_values["factory_restart_of"] = restart_after
+        if metadata.get("factory_restart_reason"):
+            in_flight_values["factory_restart_reason"] = metadata["factory_restart_reason"]
     try:
         set_seat_metadata(seat_key, in_flight_values)
     except seat.SeatProblem as problem:
@@ -1747,6 +1984,10 @@ def status(snapshot: factory_snapshot.Snapshot | None = None) -> dict[str, objec
                 "started_by_factory": in_flight is not None,
                 "started_at": started_at,
                 "attempts": attempts,
+                # Whether the session running is a second try, started because the last one ended on an API
+                # error and was not counted (goodall-1dw5).
+                "retried_after_api_error": bool(in_flight and in_flight.restart_reason == API_ERROR_REASON)
+                or metadata.get("factory_restart_reason") == API_ERROR_REASON,
                 # What the session reports it runs. "" is not known: nothing reported yet, or the factory did
                 # not start the session.
                 "model": model,
@@ -1828,6 +2069,10 @@ def status_in_words(current: dict[str, object]) -> str:
             )
         else:
             detail = "free"
+        if one_seat["retried_after_api_error"]:
+            detail += (
+                ". Its last agent session ended on an API error, so it is being tried again without counting an attempt"
+            )
         loose_work = one_seat["loose_work"]
         assert isinstance(loose_work, list)
         if loose_work:

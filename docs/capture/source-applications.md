@@ -233,9 +233,14 @@ was read in Codex's source instead, is in Beads memory
 - **The model's reasoning.** A `reasoning` record holds `encrypted_content`
   and a `summary`, and the summary was empty in every record seen. The
   reasoning itself cannot be read from the record.
-- **A compressed file goodall can read.** Python before 3.14 cannot read
-  zstd with the standard library (`goodall-fs9.44`). So a compressed
-  rollout file never shows that a thread belongs to a work block.
+- **A compressed file, on Python before 3.14.** Python reads zstd with
+  the standard library only from 3.14 (`compression.zstd`), goodall
+  requires 3.12, and it adds no package for this (`goodall-fs9.44`).
+  Where the Python goodall runs on has that module, a compressed rollout
+  file is read and dated by its records, as an uncompressed one is, and
+  its copy is still the compressed file, byte for byte. Where it does not,
+  or where a compressed file cannot be decompressed (cut short or
+  damaged), that file never shows that a thread belongs to a work block.
   - Last changed before the work block began, the file holds nothing from
     it, and is left out.
   - Last changed since, goodall cannot tell. If no other file of the
@@ -245,10 +250,10 @@ was read in Codex's source instead, is in Beads memory
     something touched or restored the file. Goodall does not trust the
     file's time alone, because copying on it could record work done
     outside a work block.
-  - A thread that has a record inside the work block in an uncompressed
-    file is copied whole, its compressed files included.
-  - Among the copies, `goodall delete` passes over a compressed file when
-    it works out which work blocks a thread belongs to.
+  - A thread that has a record inside the work block in a file goodall
+    can read is copied whole, its compressed files included.
+  - Among the copies, `goodall delete` passes over a compressed file it
+    cannot read when it works out which work blocks a thread belongs to.
 - **A thread kept in two Codex folders, twice.** When `CODEX_HOME` and
   `~/.codex` both hold a thread, goodall copies it from the folder where
   it was changed last.

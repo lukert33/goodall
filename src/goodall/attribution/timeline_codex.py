@@ -42,8 +42,14 @@ How a rollout record becomes entries:
    command failed.
 6. A thread copied before and after it was archived has the same file in
    `sessions/` and in `archived_sessions/`. Only the archived one is read.
-7. A compressed file (`.jsonl.zst`) is not read, because Python before 3.14
-   cannot, and one problem says how many were passed over (goodall-fs9.44).
+7. A compressed file (`.jsonl.zst`) is read as the same file uncompressed
+   would be, and its lines numbered alike, with the standard library's
+   `compression.zstd`. Python before 3.14 does not have it: there each
+   compressed file is passed over, and one problem says how many. A
+   compressed file that cannot be decompressed (cut short, or damaged)
+   gives no entries, and a problem. A rollout kept both plain and
+   compressed is read once, from the plain file, so its event addresses do
+   not depend on the Python; rule 6 then picks the folder.
 8. A rollout's origin (its application, and whether an agent started it) is
    read from its own `session_meta`, the first in the file; later ones are
    passed over. A subagent's rollout holds its own `session_meta` first and
@@ -69,8 +75,7 @@ user message whether its text begins as injected text does. No text of a
 prompt, a reply or a tool's input or output is kept, or shown in a problem.
 """
 
-import json
-from collections.abc import Collection
+from collections.abc import Collection, Iterable
 from datetime import datetime
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -99,6 +104,7 @@ from goodall.attribution.timeline_entries import (
     listed_originator,
     listed_tool,
 )
+from goodall.attribution.transcript_lines import UnreadableLine, numbered_records, numbered_records_of_byte_lines
 from goodall.capture import codex_family
 from goodall.capture.source_applications import zoned_time
 from goodall.capture.verbatim_copies import describe_error
@@ -151,6 +157,8 @@ def entries_from_codex_folder(
         place = "in the log directory"
         files_described = f"copied Codex rollout files {place}"
         file_described = "A copied Codex rollout file"
+    # None on a Python before 3.14, which cannot read a compressed file (rule 7).
+    can_decompress = codex_family.standard_library_zstd() is not None
     try:
         rollouts_by_thread, notes = codex_family.list_rollouts(codex_folder)
     except OSError as error:
@@ -163,12 +171,17 @@ def entries_from_codex_folder(
         if thread_ids is not None and thread_id not in thread_ids:
             continue
         for relative_path in files_to_read(relative_paths):
-            if relative_path.name.endswith(codex_family.COMPRESSED_SUFFIX):
+            if relative_path.name.endswith(codex_family.COMPRESSED_SUFFIX) and not can_decompress:
                 compressed_count += 1
                 continue
             raw_record = RawRecordPointer(kept_in, path_inside / relative_path.as_posix())
             try:
                 gathered.add(entries_from_rollout(codex_folder / relative_path, raw_record))
+            except codex_family.CannotDecompressRollout:
+                # Its message names the file, and so the thread: say only what happened.
+                gathered.problems.append(
+                    f"{file_described} is compressed, and cut short or damaged: it gives no entries."
+                )
             except OSError as error:
                 gathered.problems.append(f"{file_described}: {describe_error(error)}.")
     if compressed_count > 0:
@@ -180,24 +193,61 @@ def entries_from_codex_folder(
 
 
 def files_to_read(relative_paths: list[Path]) -> list[Path]:
-    """One thread's rollout files, with a file that is also in `archived_sessions/` taken only from there (rule 6)."""
-    archived_names = set()
+    """One thread's rollout files, each rollout taken from one of its copies only (rules 6 and 7).
+
+    A rollout may be kept as up to four files: plain or compressed, in
+    `sessions/` or in `archived_sessions/`. Reading two of them would count
+    every line twice under two addresses, so one is chosen. A plain file is
+    chosen over a compressed one, so a rollout's event addresses (ADR 0026)
+    stay the same on every Python and after Codex compresses it, and a
+    damaged compressed file never hides a good plain one. The trap: a plain
+    copy made before the rollout stopped changing misses the lines written
+    after it, which only the compressed file holds. Then the archived file
+    is chosen over the one in `sessions/`.
+    """
+    copies_by_rollout: dict[str, list[Path]] = {}
     for path in relative_paths:
-        if path.parts[0] == "archived_sessions":
-            archived_names.add(path.name)
+        rollout_name = path.name.removesuffix(codex_family.COMPRESSED_SUFFIX)
+        copies_by_rollout.setdefault(rollout_name, []).append(path)
     kept = []
-    for path in relative_paths:
-        if path.parts[0] == "sessions" and path.name in archived_names:
-            continue
-        kept.append(path)
+    for copies in copies_by_rollout.values():
+        compressed = []
+        plain = []
+        for path in copies:
+            if path.name.endswith(codex_family.COMPRESSED_SUFFIX):
+                compressed.append(path)
+            else:
+                plain.append(path)
+        if plain:
+            candidates = plain
+        else:
+            candidates = compressed
+        archived = []
+        for path in candidates:
+            if path.parts[0] == "archived_sessions":
+                archived.append(path)
+        kept.append((archived or candidates)[0])
     return kept
 
 
 def entries_from_rollout(rollout_file: Path, raw_record: RawRecordPointer) -> SourceEntries:
-    """The entries from one rollout file, each pointing at `raw_record`. Raises OSError when it cannot be read.
+    """The entries from one rollout file, plain or compressed, each pointing at `raw_record`.
 
-    The file is only opened for reading.
+    Raises OSError when it cannot be read, and its subclass
+    codex_family.CannotDecompressRollout when it is compressed and cannot be
+    decompressed, or this Python cannot decompress it (rule 7). The file is
+    only opened for reading, and a compressed one is decompressed in memory.
     """
+    if not rollout_file.name.endswith(codex_family.COMPRESSED_SUFFIX):
+        return entries_from_records(numbered_records(rollout_file), raw_record)
+    with codex_family.compressed_rollout_lines(rollout_file) as byte_lines:
+        return entries_from_records(numbered_records_of_byte_lines(byte_lines), raw_record)
+
+
+def entries_from_records(
+    records: Iterable[tuple[int, dict[str, Any] | UnreadableLine]], raw_record: RawRecordPointer
+) -> SourceEntries:
+    """The entries from one rollout file's numbered records, each pointing at `raw_record`."""
     gathered = SourceEntries()
     origin = ThreadOrigin()
     source_application: str | None = None
@@ -205,46 +255,41 @@ def entries_from_rollout(rollout_file: Path, raw_record: RawRecordPointer) -> So
     own_session_meta_read = False
     # The name of each tool the model called, by the id its output names.
     tool_names_by_call_id: dict[str, str] = {}
-    with rollout_file.open(encoding="utf-8", errors="replace") as lines:
-        for line_number, line in enumerate(lines, start=1):
-            if line.strip() == "":
-                continue
-            try:
-                record = json.loads(line)
-            except (ValueError, RecursionError):
-                gathered.without_a_time += 1
-                continue
-            started_at = zoned_time(record, "timestamp")
-            if started_at is None:
-                gathered.without_a_time += 1
-                continue
-            payload = record.get("payload")
-            if not isinstance(payload, dict):
-                payload = {}
-            if record.get("type") == "session_meta":
-                if not own_session_meta_read:
-                    origin = thread_origin(payload)
-                    source_application = listed_originator(payload.get("originator"))
-                    own_session_meta_read = True
-            elif record.get("type") == "compacted":
-                replayed = is_replayed_from_parent(record, origin)
-                gathered.entries.append(
-                    compaction_entry(started_at, origin, replayed, source_application, raw_record, line_number)
+    for line_number, record in records:
+        if isinstance(record, UnreadableLine):
+            gathered.without_a_time += 1
+            continue
+        started_at = zoned_time(record, "timestamp")
+        if started_at is None:
+            gathered.without_a_time += 1
+            continue
+        payload = record.get("payload")
+        if not isinstance(payload, dict):
+            payload = {}
+        if record.get("type") == "session_meta":
+            if not own_session_meta_read:
+                origin = thread_origin(payload)
+                source_application = listed_originator(payload.get("originator"))
+                own_session_meta_read = True
+        elif record.get("type") == "compacted":
+            replayed = is_replayed_from_parent(record, origin)
+            gathered.entries.append(
+                compaction_entry(started_at, origin, replayed, source_application, raw_record, line_number)
+            )
+        elif record.get("type") == "response_item":
+            replayed = is_replayed_from_parent(record, origin)
+            gathered.entries.extend(
+                entries_from_item(
+                    payload,
+                    started_at,
+                    origin,
+                    replayed,
+                    source_application,
+                    tool_names_by_call_id,
+                    raw_record,
+                    line_number,
                 )
-            elif record.get("type") == "response_item":
-                replayed = is_replayed_from_parent(record, origin)
-                gathered.entries.extend(
-                    entries_from_item(
-                        payload,
-                        started_at,
-                        origin,
-                        replayed,
-                        source_application,
-                        tool_names_by_call_id,
-                        raw_record,
-                        line_number,
-                    )
-                )
+            )
     return gathered
 
 

@@ -664,6 +664,56 @@ def test_the_page_shows_a_problem_for_a_model_goodall_would_refuse(driver_script
         assert "Claude Code" in problems["remote_model.model"] or "model" in problems["remote_model.model"]
 
 
+def test_a_page_leaves_the_time_limit_out_until_the_person_gives_a_length(driver_script: Path, tmp_path: Path) -> None:
+    left_out = run_page_script(driver_script, fresh_page_document(), new_eval_changes(tmp_path), "answers")
+    ninety = run_page_script(
+        driver_script,
+        fresh_page_document(),
+        [*new_eval_changes(tmp_path), ["work_block.time_limit_minutes", "90"]],
+        "answers",
+    )
+    off = run_page_script(
+        driver_script,
+        fresh_page_document(),
+        [*new_eval_changes(tmp_path), ["work_block.time_limit_minutes", "0"]],
+        "answers",
+    )
+
+    assert "[work_block]" not in left_out
+    assert read_back(left_out, tmp_path).work_block_time_limit_minutes is None
+    assert read_back(ninety, tmp_path).work_block_time_limit_minutes == 90
+    assert read_back(off, tmp_path).work_block_time_limit_minutes == 0
+
+
+def test_a_page_started_from_a_time_limit_already_set_shows_it_and_saves_it_again(
+    driver_script: Path, tmp_path: Path
+) -> None:
+    starting = setup_page.StartingAnswers(work_block_time_limit_minutes=45)
+    document = json.loads(json.dumps(setup_page.page_document(starting, CODE, "Setting up")))
+    document["answers"]["contributor"]["id"] = "ada-lovelace"
+
+    assert document["answers"]["work_block"] == {"time_limit_minutes": "45"}
+    changes = [change for change in new_eval_changes(tmp_path) if change[0] != "work_block.time_limit_minutes"]
+    text = run_page_script(driver_script, document, changes, "answers")
+
+    assert read_back(text, tmp_path).work_block_time_limit_minutes == 45
+
+
+def test_the_page_shows_a_problem_for_a_time_limit_goodall_would_refuse(driver_script: Path, tmp_path: Path) -> None:
+    for length in ["10", "1441", "-5", "two hours", "1.5"]:
+        changes = [*new_eval_changes(tmp_path), ["work_block.time_limit_minutes", length]]
+
+        problems = json.loads(run_page_script(driver_script, fresh_page_document(), changes, "problems"))
+
+        assert "work_block.time_limit_minutes" in problems, length
+    for length in ["", "0", "15", "120", "1440"]:
+        changes = [*new_eval_changes(tmp_path), ["work_block.time_limit_minutes", length]]
+
+        problems = json.loads(run_page_script(driver_script, fresh_page_document(), changes, "problems"))
+
+        assert "work_block.time_limit_minutes" not in problems, length
+
+
 def test_the_page_document_carries_the_kind_of_account_goodall_found() -> None:
     starting = setup_page.StartingAnswers(account_kind="administrator")
 

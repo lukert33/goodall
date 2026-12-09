@@ -242,6 +242,13 @@ function remoteModelItemBody() {
     '<div class="note"><strong>What is sent:</strong> the words of every agent conversation in that work block, whichever company\'s agent it was with, and the notes you wrote. The company that runs this model therefore sees what you asked your other agents too. Window activity goes only as counts and application names, never titles or web addresses. Marked mistakes are not sent. <strong>What is not sent:</strong> anything from a work block you did not ask about. The summary is kept on this Mac, labeled with the model that wrote it, and is never part of an export.</div>';
 }
 
+// How long a work block may run before goodall ends it, in minutes. Empty is left out of the answers file.
+function timeLimitItemBody() {
+  var standing = state.account_mode === "dedicated" ? "off" : "120 minutes";
+  return textField("work_block.time_limit_minutes", "Longest a work block may run, in minutes",
+    "Goodall ends the work block when the time is up, so one you forgot to end does not run overnight. From 15 to 1440 minutes (a day); 0 turns the time limit off. Left empty, it is " + standing + " in this setup.", "120");
+}
+
 function evalItemBody() {
   var html = textField("new_eval.name", "Project name", "A short name used in file names and reports.", "book-venture") +
     textField("new_eval.description", "What the work is", "One sentence, shown beside the project's name. It goes in a file that is made to be published, so no email addresses.", "Building a product to first recurring revenue with AI agents.") +
@@ -339,6 +346,7 @@ function itemSummary(id) {
   if (id === "who") return state.contributor.id ? state.contributor.id + " · " + state.contributor.main_workstream : "";
   if (id === "where") return state.folders.record_repo && state.folders.log_directory ? state.folders.record_repo + " · " + state.folders.log_directory : "";
   if (id === "remote_model") return state.remote_model.use ? "on, " + state.remote_model.model : "off";
+  if (id === "time_limit") return state.work_block.time_limit_minutes.trim() === "0" ? "off" : state.work_block.time_limit_minutes.trim() ? state.work_block.time_limit_minutes.trim() + " minutes" : "";
   if (id === "secrets") return state.uses_api_keys ? "API keys, by reference" : "no API keys";
   return "";
 }
@@ -351,6 +359,7 @@ var ITEM_PLACES = {
   who: ["contributor.display_name", "contributor.id", "contributor.main_workstream"],
   where: ["folders.record_repo", "folders.log_directory"],
   remote_model: ["remote_model.model"],
+  time_limit: ["work_block.time_limit_minutes"],
   secrets: ["secret_references."]
 };
 
@@ -502,6 +511,7 @@ function render() {
     answerItems += checklistItem("where", "Where the record is on this Mac", whereItemBody);
   }
   answerItems += checklistItem("remote_model", "Model-written summaries", remoteModelItemBody);
+  answerItems += checklistItem("time_limit", "Time limit for a work block", timeLimitItemBody);
   if (state.settings_run) {
     // Setup does not ask about API keys (goodall-ayy.38); they are added here, later.
     answerItems += checklistItem("secrets", "API keys", secretsItemBody);

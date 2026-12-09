@@ -41,11 +41,13 @@ Design decisions a reader would otherwise reverse-engineer:
   changes between versions, and a silent gap would undercount the person.
 """
 
-import json
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Literal
+
+from goodall.attribution.transcript_lines import UnreadableLine, numbered_lines, numbered_records, record_of_line
+from goodall.capture.claude_family import is_copied_from_another_session
 
 # Raise this whenever a detection rule changes, so derived records say which
 # rules produced them (ADR 0004).
@@ -698,77 +700,62 @@ def parse_human_actions(transcript_path: Path) -> ParseResult:
     result = ParseResult(actions=[], unfamiliar_entries=[])
     memory = TranscriptMemory()
     own_session_id = own_session_of(transcript_path)
-    with transcript_path.open(encoding="utf-8", errors="replace") as transcript_file:
-        for line_number, line in enumerate(transcript_file, start=1):
-            if line.strip() == "":
-                continue
-            try:
-                entry = json.loads(line)
-            except json.JSONDecodeError:
-                result.unfamiliar_entries.append(UnfamiliarEntry(line_number, None, "line is not valid JSON"))
-                continue
-            # Python's JSON reader raises RecursionError, not JSONDecodeError, on a
-            # line nested thousands deep: such a line cannot be read either.
-            except RecursionError:
-                result.unfamiliar_entries.append(
-                    UnfamiliarEntry(line_number, None, "line is JSON nested too deep to read")
-                )
-                continue
-            if not isinstance(entry, dict):
-                result.unfamiliar_entries.append(UnfamiliarEntry(line_number, None, "line is JSON but not an object"))
-                continue
-            counted_identity = identity_counted_here(entry, own_session_id)
-            if counted_identity is not None:
-                result.counted_entries_by_line[line_number] = counted_identity
-            entry_id = entry.get("uuid") if isinstance(entry.get("uuid"), str) else None
-            entry_type = entry.get("type")
-            if not isinstance(entry_type, str):
-                result.unfamiliar_entries.append(UnfamiliarEntry(line_number, entry_id, "entry has no type"))
-                continue
-            if entry_type not in markers.known_entry_types:
-                reason = f"unknown entry type {entry_type[:60]!r}"
-                result.unfamiliar_entries.append(UnfamiliarEntry(line_number, entry_id, reason))
-                continue
-            place = place_of_entry(entry, line_number, transcript_path)
-            # Tool calls and queued prompts are remembered from a copy too,
-            # since this session's own entries may answer them.
-            if entry_type == "assistant":
-                remember_tool_calls(entry, memory)
-                continue
-            if entry_type == "queue-operation":
-                remember_queued_prompt(entry, memory)
-                continue
-            if is_copied_from_another_session(entry, own_session_id):
-                continue
-            if entry_type == "system":
-                blocked_prompt = blocked_prompt_from_hook_warning(entry, place, markers, memory)
-                if blocked_prompt is not None:
-                    result.actions.append(blocked_prompt)
-                continue
-            if entry_type == "attachment":
-                queued_prompt = queued_prompt_from_attachment(entry, place, markers)
-                if queued_prompt is not None:
-                    result.actions.append(queued_prompt)
-                continue
-            if entry_type != "user":
-                continue
-            # A user entry means the queued prompt, if any, was delivered.
-            memory.undelivered_prompt = None
-            user_content = read_user_content(entry, markers)
-            for reason in user_content.unfamiliar_reasons:
-                result.unfamiliar_entries.append(UnfamiliarEntry(line_number, entry_id, reason))
-            link_shell_command_output(entry, place, user_content.text, result.actions, memory, markers)
-            actions = actions_from_user_entry(entry, place, user_content, markers, memory)
-            for action in actions:
-                if isinstance(action, TypedPrompt):
-                    mode_change = permission_mode_change_between_prompts(entry, place, memory)
-                    if mode_change is not None:
-                        result.actions.append(mode_change)
-                if isinstance(action, ToolCallRejection) and action.entry_id is not None:
-                    memory.rejection_entry_ids.add(action.entry_id)
-                if isinstance(action, ShellCommand) and action.entry_id is not None and action.output_entry_id is None:
-                    memory.shell_command_positions[action.entry_id] = len(result.actions)
-                result.actions.append(action)
+    for line_number, entry in numbered_records(transcript_path):
+        if isinstance(entry, UnreadableLine):
+            result.unfamiliar_entries.append(UnfamiliarEntry(line_number, None, entry.reason))
+            continue
+        counted_identity = identity_counted_here(entry, own_session_id)
+        if counted_identity is not None:
+            result.counted_entries_by_line[line_number] = counted_identity
+        entry_id = entry.get("uuid") if isinstance(entry.get("uuid"), str) else None
+        entry_type = entry.get("type")
+        if not isinstance(entry_type, str):
+            result.unfamiliar_entries.append(UnfamiliarEntry(line_number, entry_id, "entry has no type"))
+            continue
+        if entry_type not in markers.known_entry_types:
+            reason = f"unknown entry type {entry_type[:60]!r}"
+            result.unfamiliar_entries.append(UnfamiliarEntry(line_number, entry_id, reason))
+            continue
+        place = place_of_entry(entry, line_number, transcript_path)
+        # Tool calls and queued prompts are remembered from a copy too,
+        # since this session's own entries may answer them.
+        if entry_type == "assistant":
+            remember_tool_calls(entry, memory)
+            continue
+        if entry_type == "queue-operation":
+            remember_queued_prompt(entry, memory)
+            continue
+        if is_copied_from_another_session(entry, own_session_id):
+            continue
+        if entry_type == "system":
+            blocked_prompt = blocked_prompt_from_hook_warning(entry, place, markers, memory)
+            if blocked_prompt is not None:
+                result.actions.append(blocked_prompt)
+            continue
+        if entry_type == "attachment":
+            queued_prompt = queued_prompt_from_attachment(entry, place, markers)
+            if queued_prompt is not None:
+                result.actions.append(queued_prompt)
+            continue
+        if entry_type != "user":
+            continue
+        # A user entry means the queued prompt, if any, was delivered.
+        memory.undelivered_prompt = None
+        user_content = read_user_content(entry, markers)
+        for reason in user_content.unfamiliar_reasons:
+            result.unfamiliar_entries.append(UnfamiliarEntry(line_number, entry_id, reason))
+        link_shell_command_output(entry, place, user_content.text, result.actions, memory, markers)
+        actions = actions_from_user_entry(entry, place, user_content, markers, memory)
+        for action in actions:
+            if isinstance(action, TypedPrompt):
+                mode_change = permission_mode_change_between_prompts(entry, place, memory)
+                if mode_change is not None:
+                    result.actions.append(mode_change)
+            if isinstance(action, ToolCallRejection) and action.entry_id is not None:
+                memory.rejection_entry_ids.add(action.entry_id)
+            if isinstance(action, ShellCommand) and action.entry_id is not None and action.output_entry_id is None:
+                memory.shell_command_positions[action.entry_id] = len(result.actions)
+            result.actions.append(action)
     return result
 
 
@@ -789,32 +776,14 @@ def own_session_of(transcript_path: Path) -> str | None:
         candidate = transcript_path.stem
     if candidate == "":
         return None
-    with transcript_path.open(encoding="utf-8", errors="replace") as transcript_file:
-        for line in transcript_file:
-            # A cheap test first, so only lines that may name it are parsed.
-            if candidate not in line:
-                continue
-            try:
-                entry = json.loads(line)
-            except (json.JSONDecodeError, RecursionError):
-                # RecursionError: a line nested thousands deep cannot be read either.
-                continue
-            if isinstance(entry, dict) and entry.get("sessionId") == candidate:
-                return candidate
+    for _, line in numbered_lines(transcript_path):
+        # A cheap test first, so only lines that may name it are parsed.
+        if candidate not in line:
+            continue
+        entry = record_of_line(line)
+        if not isinstance(entry, UnreadableLine) and entry.get("sessionId") == candidate:
+            return candidate
     return None
-
-
-def is_copied_from_another_session(entry: dict[str, Any], own_session_id: str | None) -> bool:
-    """Rule: an entry naming a session other than its transcript's own is a copy, counted where it was written.
-
-    A forked or side session's transcript begins with copies of its parent's
-    entries, uuid and all, each still naming the parent's session. Counting
-    them again would count the parent's prompts twice.
-    """
-    if own_session_id is None:
-        return False
-    session_id = entry.get("sessionId")
-    return isinstance(session_id, str) and session_id != own_session_id
 
 
 def identity_counted_here(entry: dict[str, Any], own_session_id: str | None) -> EntryIdentity | None:

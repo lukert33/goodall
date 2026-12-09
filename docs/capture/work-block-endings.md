@@ -290,7 +290,8 @@ work.
 Not built yet: the warning a few minutes before the deadline, with a
 **Keep recording** button, and the menu bar icon checking the time limit
 every minute, so that the stop happens on time rather than at the next
-goodall command (goodall-fs9.30.1, goodall-fs9.30.2 and goodall-fs9.30.3).
+goodall command (goodall-fs9.30.1 and goodall-fs9.30.2). The setup page and
+the answers file set the length ([work_block] `time_limit_minutes`).
 
 ## The idle limit
 
