@@ -16,7 +16,9 @@ How it works, all inside one scratch folder,
    now is copied into the scratch folder, in the same layout the log
    directory's copies have (goodall.capture.agent_session_copies does the
    same when a work block ends, into the log directory itself). An agent
-   session a person deleted (`goodall delete`) is never copied.
+   session a person deleted (`goodall delete`) is never copied. A
+   session goodall started itself is passed over, and its record is
+   copied instead (see below).
 2. For an eval that includes ActivityWatch, its events since its last copy
    taken before the work block started are copied into the scratch folder
    too (goodall.capture.activitywatch_copies.take_copy).
@@ -59,6 +61,23 @@ Decisions a reader would otherwise reverse-engineer:
   work block does (goodall.capture.source_applications), but here the
   agent's files are copied a moment after `now`, so a line written in
   that second would show something that happened after the moment asked.
+- A session goodall started itself (goodall.capture.goodall_started_sessions)
+  is shown as it will be once the work block ends: its record in
+  `goodall-started-sessions/` is copied into the scratch folder, so it is
+  one `goodall_started_session` entry, and its transcript is not copied,
+  because what goodall gave the model is not the person's work. As
+  capture does when the work block ends, a session is goodall's only when
+  its transcript opens as goodall's own run does
+  (claude_family.opens_as_goodall_run); one that does not is copied as the
+  person's, and noted as not matching in the scratch folder only, so its
+  record makes no entry. Writing that note in the log directory is
+  capture's, when the work block ends. Capture's own notes of records not
+  borne out are copied too. One a person went on to work in during the
+  work block is still passed over: once the work block ends it is copied
+  apart from `transcripts/`, which the timeline does not read.
+- While the work block runs, a `goodall_started_session` entry's work
+  block is none, even when its record names the running one: the timeline
+  points only at ended work blocks.
 - A problem with ActivityWatch or with one agent session is a warning,
   and the rest is still shown, as when a work block ends.
 """
@@ -71,8 +90,20 @@ from pathlib import Path
 
 from goodall.attribution import timeline
 from goodall.attribution.timeline_entries import TimelineEntry
-from goodall.capture import activitywatch_copies, agent_session_copies, work_blocks
-from goodall.capture.verbatim_copies import describe_error, describe_skipped, held_lock, make_folders
+from goodall.capture import (
+    activitywatch_copies,
+    agent_session_copies,
+    claude_family,
+    goodall_started_sessions,
+    work_blocks,
+)
+from goodall.capture.verbatim_copies import (
+    SYNC_FOLDER_NAME,
+    describe_error,
+    describe_skipped,
+    held_lock,
+    make_folders,
+)
 from goodall.core.derived_folders import TIMELINE_FOLDER_NAME
 from goodall.core.eval_config import EvalForThisAccount, activitywatch_is_used
 from goodall.core.runner import Runner
@@ -151,6 +182,7 @@ def build_in_scratch_folder(
     started_at = running.record.started_at
 
     copy_problems = copy_agent_sessions(log_directory, scratch_folder, started_at, now)
+    copy_problems.extend(copy_goodall_started_records(log_directory, scratch_folder))
     if copy_problems:
         result.warnings.append(agent_sessions_left_out_failure(copy_problems))
     activitywatch_problem = copy_activitywatch(runner, eval_reading, scratch_folder, started_at, now)
@@ -191,7 +223,10 @@ def copy_agent_sessions(log_directory: Path, scratch_folder: Path, started_at: d
 
     Agent sessions are found as goodall.capture.agent_session_copies finds
     them, which reads what hooks remembered in the log directory; only the
-    copies go to the scratch folder. Returns a plain sentence for each one
+    copies go to the scratch folder. A session goodall started itself is
+    passed over when its transcript bears its record out, and otherwise
+    copied as the person's and noted as not matching in the scratch folder
+    (module docstring). Returns a plain sentence for each one
     that could not be copied, or not whole. When the list of deleted agent
     sessions cannot be read, nothing is copied, because showing what a
     person deleted is worse than showing nothing.
@@ -204,6 +239,9 @@ def copy_agent_sessions(log_directory: Path, scratch_folder: Path, started_at: d
             "than show one that was deleted."
         )
         return problems
+    goodall_started = set()
+    for session in goodall_started_sessions.read_goodall_started_sessions(log_directory):
+        goodall_started.add((session.app_family, session.agent_session_id))
     for app_family in agent_session_copies.APP_FAMILIES:
         found = app_family.find_agent_sessions(log_directory)
         problems.extend(found.problems)
@@ -211,9 +249,18 @@ def copy_agent_sessions(log_directory: Path, scratch_folder: Path, started_at: d
             if (app_family.name, agent_session.id) in deleted:
                 continue
             described = f"{app_family.name} agent session {agent_session.id}"
+            record_not_borne_out = False
+            if (app_family.name, agent_session.id) in goodall_started:
+                if app_family.name == claude_family.APP_FAMILY.name and claude_family.opens_as_goodall_run(
+                    agent_session
+                ):
+                    continue
+                record_not_borne_out = True
             try:
                 if not app_family.has_record_inside(agent_session, started_at, now):
                     continue
+                if record_not_borne_out:
+                    goodall_started_sessions.note_not_matching(scratch_folder, agent_session.id, now)
                 copying = app_family.copy_agent_session(agent_session, scratch_folder, now)
             except OSError as error:
                 problems.append(f"{described}: {describe_error(error)}.")
@@ -221,6 +268,55 @@ def copy_agent_sessions(log_directory: Path, scratch_folder: Path, started_at: d
             if copying.skipped:
                 problems.append(f"{described}: {describe_skipped(copying.skipped)}.")
     return problems
+
+
+def copy_goodall_started_records(log_directory: Path, scratch_folder: Path) -> list[str]:
+    """Copy the records of sessions goodall started, and capture's notes of those not borne out, to the scratch folder.
+
+    The timeline makes one entry from each record
+    (goodall.attribution.timeline_records) and none from a record with a
+    note. Every record is copied, not only the running work block's: they
+    are small, and only the entries inside the work block are read.
+    Returns a plain sentence for a folder that could not be copied. When
+    the notes cannot be copied, no record is either, so that a record
+    capture found not borne out is never shown as goodall's.
+    """
+    problems: list[str] = []
+    try:
+        copy_json_files(
+            log_directory, scratch_folder, [SYNC_FOLDER_NAME, goodall_started_sessions.NOT_MATCHING_FOLDER_NAME]
+        )
+    except OSError as error:
+        problems.append(
+            f"The notes of sessions goodall started whose records were not borne out: {describe_error(error)}, so "
+            "no session goodall started is shown."
+        )
+        return problems
+    try:
+        copy_json_files(log_directory, scratch_folder, [goodall_started_sessions.FOLDER_NAME])
+    except OSError as error:
+        problems.append(f"The records of sessions goodall started: {describe_error(error)}.")
+    return problems
+
+
+def copy_json_files(log_directory: Path, scratch_folder: Path, folder_names: list[str]) -> None:
+    """Copy the `.json` files of one folder of the log directory to the same place in the scratch folder.
+
+    A folder that is not there has nothing to copy. A file already in the
+    scratch folder (a note copy_agent_sessions wrote) is kept. Raises
+    OSError.
+    """
+    folder = log_directory.joinpath(*folder_names)
+    if not folder.is_dir():
+        return
+    scratch_copy_folder = make_folders(scratch_folder, folder_names)
+    for path in sorted(folder.iterdir()):
+        if path.suffix != ".json" or not path.is_file() or path.is_symlink():
+            continue
+        destination = scratch_copy_folder / path.name
+        if destination.exists():
+            continue
+        shutil.copyfile(path, destination)
 
 
 def copy_activitywatch(

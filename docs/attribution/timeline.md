@@ -90,7 +90,10 @@ the copies made when one ends. To show the work block still running,
 
 1. Every agent session with a record between the work block's start and the
    moment asked is copied into the scratch folder, in the log directory's
-   layout. One a person deleted is not.
+   layout. One a person deleted is not. Nor is a session goodall started
+   itself: the records in `goodall-started-sessions/` are copied instead,
+   with capture's notes of records not borne out, so each is one
+   `goodall_started_session` entry, as once the work block ends.
 2. For an eval that includes ActivityWatch, its events since its last copy
    taken before the work block began are fetched into the scratch folder.
 3. A timeline is built there from those copies and the record repo, by the
@@ -112,6 +115,12 @@ What this cannot know, or changes:
   entry's address names the copy it came from, which is thrown away, so it
   changes when the work block ends. An analysis layer keeps no address read
   from a running work block.
+- A session goodall started is goodall's only when its transcript opens as
+  goodall's own run does, as when the work block ends. One that does not is
+  shown as the person's and its record makes no entry; capture notes it in
+  the log directory only when the work block ends. While the work block
+  runs, a `goodall_started_session` entry names no work block, even the
+  running one its record names: the timeline points only at ended ones.
 - What an agent or ActivityWatch has not yet written to disk is not shown.
 - When ActivityWatch does not answer, or an agent session cannot be read,
   the rest is shown with a warning.
