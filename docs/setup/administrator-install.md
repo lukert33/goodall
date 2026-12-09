@@ -125,7 +125,7 @@ the account it runs in. Before changing anything it checks:
 - no account has the name: not in `/usr/bin/dscl . -list /Users` (which only
   reads), and no home folder `/Users/<name>` left by a deleted account.
 
-Then it shows the plan and every command, and runs them in this order,
+Then it shows the table of changes and every command, and runs them in this order,
 each with `sudo` and the terminal handed over to it, so macOS asks for the
 passwords and goodall never sees one. One command is the exception, and
 comes first when it is planned at all: installing ActivityWatch, below. With `name = "goodall-eval"`, run
@@ -142,10 +142,14 @@ afterwards:
 /usr/bin/sudo /usr/sbin/sysadminctl -addUser goodall-eval -password - -adminUser goodall-administrator -adminPassword -
 ```
 
+Only `--plan` adds a paragraph of details for each change (who owns it, its
+permissions); a run that makes the changes shows the table and the commands,
+so what is printed after you save your settings stays short.
+
 After the plan and before the first command, goodall says what the
 `Password:` prompt is. `sudo` itself prints only that one word. Goodall
 says that macOS is asking, for the password you sign in to this Mac with,
-and that goodall does not see it. The terminal never asks a question
+and that goodall never sees a password. The terminal never asks a question
 (invariant 9), so that prompt is where you agree to the plan.
 
 What goodall says about stopping depends on the first command:
@@ -157,16 +161,15 @@ What goodall says about stopping depends on the first command:
   names the step and says its changes stay in place.
 - `sudo` asks nothing for a few minutes after a password was typed in the
   same Terminal window. Goodall says that the commands then start at once.
-- When `Password:` appears again later, some minutes have passed. Stopping
-  then leaves in place the changes already made.
+- When `Password:` appears again later, stopping then leaves in place the
+  changes already made.
 
 Each change is then named as a numbered step, `Step 3 of 7: First-run
 script.`, before its commands run, so whatever a command prints or asks
 has a heading. The last step says that macOS asks for two passwords: the
 one you sign in to this Mac with, and a new one for the new account. It
 says to choose one you use nowhere else and can type at the sign-in
-screen, to save it in your password manager, and that an administrator
-can set a new one in System Settings, Users & Groups. What the two
+screen, and to save it in your password manager. What the two
 prompts print, and in which order, is not known until the hand test.
 
 
