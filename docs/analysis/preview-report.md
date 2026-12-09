@@ -160,8 +160,10 @@ page in the same edit as a rule, and raise the version.
       from a script or a person, and one whose `originator` goodall has
       not met or whose rollout file holds no `session_meta`.
    Between the agents of one Codex run, nothing is counted: a Codex
-   `sdk_prompt` in a thread an agent started (its instructions, and any
-   history replayed into it from its parent) and a `codex_agent_message`.
+   `sdk_prompt` in a thread an agent started (its instructions) and a
+   `codex_agent_message`. History replayed into a subagent from its
+   parent is no prompt at all: it is labeled `codex_replayed_from_parent`
+   (timeline Codex rule 11), and its prompts are counted in the parent.
    They are the run talking to itself, as a Claude subagent's
    instructions are.
    A footnote counts the prompts on lines 1 and 2 whose transcript line has

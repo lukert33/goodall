@@ -277,7 +277,7 @@ waiting for evidence" in [human-action-rules.md](human-action-rules.md).
   not say who typed. It is the person at this eval account, with no claim
   that it is the contributor who usually uses it.
 
-## The Codex family (rules version 5)
+## The Codex family (rules version 6)
 
 Codex's rollout files get actor labels from their own short list of rules,
 `CODEX_ACTOR_LABEL_RULES` in `src/goodall/attribution/actor_labels_codex.py`,
@@ -293,6 +293,16 @@ subagent's prompts after the parent's record could be labeled `human`.
 Version 3 reads only the first, and also counts a `source` that names a
 subagent.
 
+0. `codex_replayed_from_parent`: new in version 6. Any `response_item` or
+   `compacted` record whose top-level `ordinal` is below the
+   `subagent_history_start_ordinal` in its rollout's own `session_meta`:
+   the parent's history, replayed into a subagent's rollout when it was
+   spawned. `harness`, whatever the record is, so a prompt the person typed
+   in the parent, and the model's work there, are counted once, in the
+   parent's rollout. It matches the Claude family's rule 0
+   (`entry_copied_from_another_session`). Timeline rule 11 for the Codex
+   family (`docs/attribution/timeline.md`) says how the start is found and
+   what it cannot know.
 1. `codex_developer_message`: role `developer`, or `additional_tools`. `harness`.
 2. `codex_injected_context`: a user message whose every text begins with
    `# AGENTS.md instructions` or `<environment_context>`. `harness`.
@@ -335,5 +345,8 @@ What these cannot know:
 - **What started a compaction.** The `compacted` record does not say
   whether a person asked for it or Codex compacted on its own, so
   `codex_compaction` has no `initiated_by`, unlike Claude's rules.
+- **What a replayed record was in the parent.** `codex_replayed_from_parent`
+  does not say whether the original was the person's prompt or the model's:
+  that is decided in the parent's rollout, which may not have been copied.
 - **Which agent sent an agent message.** Only that another agent did: its
   `author` path is neither read nor kept.
