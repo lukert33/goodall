@@ -443,3 +443,20 @@ def test_discarding_a_stream_with_no_file_underneath_does_nothing() -> None:
     terminal = Terminal(standard_output=io.StringIO(), standard_error=io.StringIO())
 
     terminal.discard_closed_output()
+
+
+def test_check_report_shows_skipped_checks_waiting_for_the_same_check_as_one_line() -> None:
+    results = [
+        CheckResult(id="a", group="One", status=CheckStatus.FAIL, summary="A works"),
+        CheckResult(id="b", group="One", status=CheckStatus.SKIP, summary="B works", waiting_for="a"),
+        CheckResult(id="c", group="Two", status=CheckStatus.SKIP, summary="C works", waiting_for="a"),
+    ]
+    standard_output = io.StringIO()
+    terminal = Terminal(standard_output=standard_output, standard_error=io.StringIO())
+
+    terminal.show_check_report(results)
+
+    assert standard_output.getvalue() == (
+        "One\n  FAIL        A works\n\n  skip        2 checks, waiting for: A works\n\n"
+        "0 passed, 0 warned, 1 failed, 2 skipped, 0 unverified\n"
+    )

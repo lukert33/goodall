@@ -529,6 +529,9 @@ class Terminal:
         failed or warning check, and each note, so one check's text is never
         read as the next check's; skipped checks stay one under another,
         since several usually wait for the same failure.
+
+        More than one skipped check waiting for the same check become one
+        line with a count, after the groups.
         """
         self.start_output_block()
 
@@ -539,9 +542,24 @@ class Terminal:
             if result.group not in group_names:
                 group_names.append(result.group)
 
+        # Skipped checks that wait for the same failed check are shown as
+        # one line with a count, after the groups, so a missing setup is one
+        # failure and one line, not a screen of "skip" (goodall-ayy.29).
+        # Trap: a lone skipped check keeps its place and its own line.
+        skipped_counts: dict[str, int] = {}
+        for result in results:
+            if result.waiting_for is not None:
+                skipped_counts[result.waiting_for] = skipped_counts.get(result.waiting_for, 0) + 1
+        collapsed_ids = [waiting_for for waiting_for, count in skipped_counts.items() if count > 1]
+
         group_blocks = []
         for group_name in group_names:
-            group_results = [result for result in results if result.group == group_name]
+            group_results = []
+            for result in results:
+                if result.group == group_name and result.waiting_for not in collapsed_ids:
+                    group_results.append(result)
+            if not group_results:
+                continue
             heading = group_name
             if self.output_color:
                 heading = BOLD + group_name + RESET
@@ -553,6 +571,14 @@ class Terminal:
                 if has_text_beneath and not is_last_in_group:
                     group_text += "\n"
             group_blocks.append(group_text)
+
+        for waiting_for in collapsed_ids:
+            waited_for_summary = summaries_by_id.get(waiting_for, waiting_for)
+            skipped_text = f"{skipped_counts[waiting_for]} checks, waiting for: {waited_for_summary}"
+            word = STATUS_WORDS[CheckStatus.SKIP]
+            status_column = CHECK_INDENT + word.ljust(len(CHECK_DETAIL_INDENT) - len(CHECK_INDENT))
+            wrapped_skipped = self.wrap(skipped_text, self.output_width, CHECK_DETAIL_INDENT)
+            group_blocks.append(status_column + wrapped_skipped[len(CHECK_DETAIL_INDENT) :] + "\n")
 
         counts = count_checks(results)
         # Unverified comes last, so a script that reads the first four
