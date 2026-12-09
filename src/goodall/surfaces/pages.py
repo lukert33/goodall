@@ -27,6 +27,10 @@ from here. It is also the one page
 that must outlast its command, so it is kept in the log directory and not
 in `private_page_folder`.
 
+A fifth page, the teardown steps page (goodall.surfaces.teardown_steps_page, for
+`goodall teardown --account-steps`), asks the person to confirm or skip each step
+of winding an eval down that is their own, and is built like the note form.
+
 Decisions a reader would otherwise reverse-engineer:
 
 - Where the page is written. In a new folder made by `tempfile.mkdtemp`,

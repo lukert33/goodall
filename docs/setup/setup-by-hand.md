@@ -115,6 +115,17 @@ Antigravity or Codex sign-ins.
       and in System Settings, Privacy & Security, Accessibility, select
       ActivityWatch and remove it with the minus button.
 
+- [ ] **The steps that are yours** (a final export, revoking the tokens and
+      API keys the eval used, closing paid accounts) are not done by
+      goodall. `goodall teardown --remove-setup --account-steps` removes
+      what goodall installed, then opens a page where you choose, for each
+      step, "I did this" or "Skip this", and writes your choices into the
+      teardown record in the record repo. The final export is not built
+      yet, and the page says so: copy the record repo and the log directory
+      somewhere safe by hand. If you skip the flag, or no choices arrive,
+      the same steps are printed for you to do by hand, and the record has
+      no account steps.
+
 - [ ] **An old eval account** can be deleted in System Settings, Users &
       Groups, which also deletes its home folder. A fresh account is
       cleaner than reusing one: ActivityWatch's first copy into a new eval

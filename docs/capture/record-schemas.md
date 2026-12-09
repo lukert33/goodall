@@ -238,6 +238,13 @@ the record repo as its last step. A run that removes nothing writes none.
 | `removed_at` | yes | When teardown ran. |
 | `removed` | yes | What this run removed, in the order it removed them: names from the list below. |
 | `left_in_place` | yes | What it found and did not remove, `[]` if nothing: the administrator install's files when teardown ran in an account that is not an administrator, and `installed_goodall` and `menu_bar_icon_application` unless the administrator asked for them. |
+| `account_steps` | no | How each step of winding an eval down that is the person's own ended, when `goodall teardown --remove-setup --account-steps` took them through the steps, `[]` when it did not. Each is `{"step": ..., "outcome": ...}`. A file without the key is read as `[]`. |
+
+The account steps are `final_export`, `revoke_secrets`, `close_paid_accounts`
+and `delete_eval_account`. An outcome is `confirmed` (the person said they
+did it), `skipped` (they chose not to, or not yet) or `not_built` (goodall
+has nothing to offer for it yet: today, the final export). Goodall cannot
+check that a person did what they confirmed.
 
 The names are `activitywatch_agent`, `claude_code_hooks`, `antigravity_hooks`,
 `first_sign_in_marker`, `env_file`, `local_settings`, `first_run_agent`,
@@ -268,6 +275,24 @@ teardown holds no path, because a path names the macOS user account.
     "staged_answers",
     "first_run_script",
     "staging_folder"
+  ],
+  "account_steps": [
+    {
+      "step": "final_export",
+      "outcome": "not_built"
+    },
+    {
+      "step": "revoke_secrets",
+      "outcome": "confirmed"
+    },
+    {
+      "step": "close_paid_accounts",
+      "outcome": "skipped"
+    },
+    {
+      "step": "delete_eval_account",
+      "outcome": "skipped"
+    }
   ]
 }
 ```

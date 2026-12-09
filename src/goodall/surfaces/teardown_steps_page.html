@@ -1,0 +1,125 @@
+<!doctype html>
+<!--
+The goodall teardown steps page (ADR 0030). goodall.surfaces.teardown_steps_page
+writes a copy of this file for each run of `goodall teardown --remove-setup
+--account-steps`, filling in its marked places: the look goodall's pages
+share (page_style.css and page_masthead.html, through goodall.surfaces.pages),
+one row for each step, the page's document (the one-time code and the
+steps), and the portable part of the script, page_toml.js and
+teardown_steps_page.js.
+
+Nothing is listening behind the page and it loads nothing: its one way out
+is the file the Save button hands the browser to save, which the waiting
+command picks up from the Downloads folder. The rows are written here, in
+Python, with their text escaped, so a screen reader reads the HTML as it is
+and tests/surfaces/test_teardown_steps_page.py can check every field's name
+without a browser.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'">
+<title>goodall: finish winding down</title>
+<style>
+/*GOODALL_PAGE_STYLE*/
+  /* What only this page uses. */
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 20px 20px; margin-bottom: 16px; }
+  .steps { list-style: none; margin: 0; padding: 0; }
+  .steps li { border-bottom: 1px solid var(--line); padding: 14px 0; }
+  .steps fieldset { border: none; margin: 0; padding: 0; }
+  .steps legend { padding: 0; font-weight: 600; margin-bottom: 4px; }
+  .steps .what { display: block; margin-bottom: 8px; }
+  .steps .choice { display: inline-flex; gap: 6px; align-items: center; margin-right: 18px; cursor: pointer; }
+  .steps .not-built { color: var(--muted); }
+  .about h2 { font-size: 1.05rem; margin: 0 0 .5rem; }
+  .about li { margin-bottom: .35rem; }
+</style>
+</head>
+<body>
+<!--GOODALL_MASTHEAD-->
+
+<noscript><div class="noscript"><p>This page needs JavaScript to save your choices. Turn JavaScript on for local files. The steps below are yours to do by hand either way.</p></div></noscript>
+
+<main class="wrap">
+  <h1>Finish winding down this eval</h1>
+  <p class="muted">Goodall has removed what it installed. These steps are yours: goodall cannot do them or check them. For each, say you did it, or skip it. Goodall writes what you chose into the eval's record.</p>
+
+  <div class="card">
+    <ul class="steps">
+<!--GOODALL_STEP_ROWS-->
+    </ul>
+    <div class="problem" id="steps-problem" role="alert"></div>
+    <button type="button" class="finish-button" id="save-steps">Save my choices</button>
+    <div class="handed" id="saved" role="status" aria-live="polite" hidden></div>
+  </div>
+
+  <section class="about" aria-labelledby="about-heading">
+    <h2 id="about-heading">Good to know</h2>
+    <ul class="plain small">
+      <li>Skipping a step is fine, and is written down as skipped. It stays yours to do.</li>
+      <li>When you press Save, your browser saves a small file as <code data-fill="file_name"></code> in <code data-fill="downloads_folder"></code>. Within a second or two goodall records your choices and you can close this tab. The file holds no secrets and no private writing.</li>
+      <li>The first time, your browser may ask whether this page may download a file. Allow it.</li>
+    </ul>
+  </section>
+</main>
+
+<script type="application/json" id="goodall-teardown-steps">GOODALL_TEARDOWN_STEPS</script>
+<script>
+/*GOODALL_PORTABLE_PART*/
+</script>
+<script>
+// The page itself: it gathers the choices and calls the portable part above.
+var starting = JSON.parse(document.getElementById("goodall-teardown-steps").textContent);
+var savedCount = 0;
+
+function currentChoices() {
+  var choices = {};
+  var boxes = document.querySelectorAll("input[type=radio]:checked");
+  for (var index = 0; index < boxes.length; index++) {
+    choices[boxes[index].name] = boxes[index].value;
+  }
+  return choices;
+}
+
+function saveSteps() {
+  var choices = currentChoices();
+  var missing = stepsWithoutAChoice(starting.steps, choices);
+  var problem = document.getElementById("steps-problem");
+  if (missing.length > 0) {
+    problem.textContent = "Choose “I did this” or “Skip this” for every step above.";
+    document.querySelector("input[name=" + missing[0] + "]").focus();
+    return;
+  }
+  problem.textContent = "";
+  var text = stepsFileText(starting.steps, choices, starting.one_time_code, starting.file_schema_version);
+  var blob = new Blob([text], { type: "text/plain;charset=utf-8" });
+  var link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = starting.file_name;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  setTimeout(function () { URL.revokeObjectURL(link.href); }, 60000);
+  savedCount += 1;
+  var saved = document.getElementById("saved");
+  saved.hidden = false;
+  saved.textContent = "Your browser has saved your choices as " + starting.file_name + " in " + starting.downloads_folder +
+    ". Goodall records them within a second or two. You can close this tab." +
+    (savedCount > 1 ? " (Saved " + savedCount + " times.)" : "");
+}
+
+var fills = document.querySelectorAll("[data-fill]");
+for (var fillIndex = 0; fillIndex < fills.length; fillIndex++) {
+  fills[fillIndex].textContent = starting[fills[fillIndex].getAttribute("data-fill")];
+}
+
+document.addEventListener("click", function (event) {
+  var target = event.target.closest("button");
+  if (target && target.id === "save-steps") {
+    saveSteps();
+  }
+});
+</script>
+</body>
+</html>
