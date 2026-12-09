@@ -463,7 +463,8 @@ no new file in the record repo's `notes/` folder.
       still copied.
 - [ ] Check that the log directory's `transcripts/` folder holds a copy of
       each session, and that the record repo's `work-blocks/` folder holds
-      one new file.
+      one new file. `goodall dry-run` checks these for you: see
+      "Checking a work block with `goodall dry-run`" below.
 - [ ] If the eval uses Antigravity, record one more work block from the menu
       and send a prompt in a **new** Antigravity conversation (a refused
       prompt stays in its conversation, and the model reads it with the
@@ -844,7 +845,33 @@ sessions and fetches ActivityWatch's window activity, for that moment only,
 into a scratch folder in the log directory that it deletes afterward
 ([claude-code-hooks.md](../capture/claude-code-hooks.md)).
 
+### Checking a work block with `goodall dry-run`
+
+After a real work block has ended, run `goodall dry-run` in the eval
+account. It looks at the last finished work block and prints one line per
+piece, `pass`, `FAIL` or `skip`, with what to do next under each failure.
+It starts no work block, uses no model and writes nothing, so it is safe to
+run at any time. Record a short real work block first (`goodall start`, a
+minute of work in Claude Code, `goodall stop`).
+
+| Line | It passes when |
+|---|---|
+| A finished work block is on record to check | A work block has ended in this eval (a deleted one does not count) |
+| Its record is committed in the record repo | `work-blocks/<id>.json` is in the record repo and git has it committed |
+| No agent session copy is waiting to be made | Nothing is left under `transcript-sync/work-blocks-to-copy/` |
+| One line per app family (Claude, Antigravity, Codex) | Every agent session of that family with a record inside the work block has a copy in the log directory. A family with none passes, with a note saying so. A session you deleted with `goodall delete`, and one goodall started itself, is not expected |
+| Telemetry that arrived has a sound receipt log | The receipt log names every telemetry line stored. A work block with no telemetry passes, with a note saying so |
+
+A note is not required: notes are optional. A line that fails makes the
+lines that need it `skip`, so one broken piece shows as one failure.
+`goodall dry-run --json` prints the same results as one JSON document, and
+the exit code is `1` when any line failed, otherwise `0`. By hand, the same
+checks are: look in the record repo's `work-blocks/` folder and run `git
+log` on the file; look for files in the log directory's
+`transcript-sync/work-blocks-to-copy/`; look in `transcripts/` for each
+session; and, for telemetry, run `goodall logs <work block id>`.
+
 `goodall timeline` shows a work block in time order (`docs/attribution/timeline.md`);
 it has not been run in a real eval account yet, and neither has `goodall
-analyze document_fidelity` (`docs/analysis/analysis-layers.md`). There is no `goodall
-dry-run`.
+analyze document_fidelity` (`docs/analysis/analysis-layers.md`). Run `goodall
+dry-run` after your first real work block (above).

@@ -48,6 +48,7 @@ from goodall.core.local_settings import LocalSettings
 from goodall.core.runner import Runner
 from goodall.core.terminal import CheckResult, CheckStatus, Failure
 from goodall.setup.env_files import EnvEntry
+from goodall.setup.last_work_block import LastWorkBlock
 
 
 @dataclass
@@ -80,6 +81,8 @@ class CheckContext:
       lists to its type (`currentwindow`, `afkstatus`, ...), once the
       ActivityWatch checks have asked for the list. Bucket ids carry the
       Mac's hostname, so they are only ever used to ask for more, never shown.
+    - `last_work_block` is the last finished work block, once `goodall
+      dry-run`'s first check has found one (goodall.setup.dry_run_checks).
     """
 
     runner: Runner
@@ -91,6 +94,7 @@ class CheckContext:
     shared_env_file_entries: list[EnvEntry] | None = None
     hook_goodall_programs: dict[str, list[str]] | None = None
     activitywatch_buckets: dict[str, str] | None = None
+    last_work_block: LastWorkBlock | None = None
 
 
 @dataclass(frozen=True)
