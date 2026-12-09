@@ -48,7 +48,7 @@ from goodall.attribution.human_actions import claude_code_markers
 from goodall.attribution.human_activity import PROVISIONAL_CATEGORIES, UNCATEGORIZED
 
 # The version of the rules that decide what a timeline entry holds.
-TIMELINE_RULES_VERSION = "7"
+TIMELINE_RULES_VERSION = "8"
 
 # Where a raw record is kept: the log directory (copies of each source
 # application's files, and of ActivityWatch's data), the record repo (what
@@ -281,7 +281,8 @@ class TimelineEntry:
     - The rest say more where the kind has more to say, and are None
       otherwise: the source application, the type of transcript line, the
       rule that gave the actor label, the tool, the application in front,
-      the human action's category, and the outcome. `in_subagent` is true for a line of a subagent's transcript.
+      the human action's category, and the outcome. `in_subagent` is true for a line of a subagent's transcript
+      or of a Codex rollout an agent started.
     """
 
     started_at: datetime
