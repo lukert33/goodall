@@ -48,6 +48,18 @@ def add_queued_issue(workspace: FactoryWorkspace, issue_id: str, seat_key: str, 
     workspace.add_issue(issue_id, assignee=seat_key, labels=["ready-for-agent"], **fields)
 
 
+def add_blocked_issue(workspace: FactoryWorkspace, issue_id: str, seat_key: str, blocked_by: str) -> None:
+    """A queued issue that depends on an open one. The stand-in `bd ready` leaves out a status `blocked`."""
+    workspace.add_issue(blocked_by)
+    workspace.add_issue(
+        issue_id,
+        assignee=seat_key,
+        labels=["ready-for-agent"],
+        status="blocked",
+        dependencies=[{"issue_id": issue_id, "depends_on_id": blocked_by, "type": "blocks"}],
+    )
+
+
 def factory_folder(workspace: FactoryWorkspace) -> Path:
     """Where the runner keeps its own files: inside the repository's `.git`, shared by every worktree."""
     return workspace.working_directory / ".git" / "goodall-factory"
@@ -619,6 +631,36 @@ def test_status_says_when_a_seat_waits_because_its_session_declined_the_queue(wo
     assert seats["capture"]["state"] == "waiting"
 
 
+def test_a_seat_whose_queue_holds_only_blocked_issues_is_not_started(workspace: FactoryWorkspace) -> None:
+    add_blocked_issue(workspace, "goodall-aaa", "capture", blocked_by="goodall-open")
+
+    workspace.factory("tick")
+
+    assert "goodall-capture" not in workspace.tmux_sessions()
+
+
+def test_status_says_which_open_issues_block_a_seat_with_nothing_ready(workspace: FactoryWorkspace) -> None:
+    add_blocked_issue(workspace, "goodall-aaa", "capture", blocked_by="goodall-open")
+
+    in_words = workspace.factory("status")
+    as_json = json.loads(workspace.factory("status", "--json").stdout)
+
+    assert "0 in its queue, all blocked by goodall-open" in in_words.stdout
+    seats = {seat["seat"]: seat for seat in as_json["seats"]}
+    assert seats["capture"]["blocked_by"] == ["goodall-open"]
+    assert seats["analysis"]["blocked_by"] == []
+
+
+def test_status_ignores_a_blocker_that_is_closed(workspace: FactoryWorkspace) -> None:
+    add_blocked_issue(workspace, "goodall-aaa", "capture", blocked_by="goodall-done")
+    workspace.update_issue("goodall-done", status="closed")
+
+    as_json = json.loads(workspace.factory("status", "--json").stdout)
+
+    seats = {seat["seat"]: seat for seat in as_json["seats"]}
+    assert seats["capture"]["blocked_by"] == []
+
+
 def test_a_seat_whose_session_took_an_issue_is_started_again_at_once(workspace: FactoryWorkspace) -> None:
     add_queued_issue(workspace, "goodall-aaa", "capture", priority=1)
     add_queued_issue(workspace, "goodall-bbb", "capture", priority=2)
@@ -1017,6 +1059,7 @@ def test_status_says_what_each_seat_is_doing(workspace: FactoryWorkspace) -> Non
         "handoff_asked": "",
         "tmux_session": "goodall-capture",
         "queue_length": 1,
+        "blocked_by": [],
         "queue": [{"issue_id": "goodall-ccc", "issue_title": "The title of goodall-ccc"}],
         "held_since": seats["capture"]["held_since"],
         "held_worktree": seats["capture"]["held_worktree"],
