@@ -1037,10 +1037,15 @@ def read_page_data(signature: Callable[[], object] | None = None) -> PageData:
     Raises a problem when Beads cannot be read. What waits on the owner also asks GitHub; when that
     cannot be gathered the history is still worth showing, without it.
     """
-    if signature is None:
+    snapshot: factory_snapshot.Snapshot | None = None
+    if signature is not None:
+        # Outside a repository there is no factory folder to share through, and the page still works.
+        try:
+            snapshot = factory_shared_snapshot.take(factory_runner.factory_folder(), signature).snapshot
+        except factory_runner.RunnerProblem:
+            snapshot = None
+    if snapshot is None:
         snapshot = factory_snapshot.take()
-    else:
-        snapshot = factory_shared_snapshot.take(factory_runner.factory_folder(), signature).snapshot
     waiting: list[factory_owner.WaitingItem] | None
     try:
         waiting = factory_owner.gather_and_save(snapshot).items
