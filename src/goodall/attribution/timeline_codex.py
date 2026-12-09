@@ -13,19 +13,21 @@ How a rollout record becomes entries:
 
 1. A line with no time (its top-level `timestamp`) or that is not JSON is in
    no entry, and is counted.
-2. Only `response_item` records give entries. The same turn is also in the
-   file as `event_msg` records (`item_completed`), which the application
-   showed; reading both would count every turn twice. Every other record
-   type (`session_meta`, `turn_context`, `token_usage_record`,
-   `world_state`, `event_msg`) is in no entry, and is not counted: they are
-   bookkeeping. `session_meta` is read for how the thread was started.
+2. Only `response_item` and `compacted` records give entries. The same
+   turn is also in the file as `event_msg` records (`item_completed`), which
+   the application showed; reading both would count every turn twice. Every
+   other record type (`session_meta`, `turn_context`, `token_usage_record`,
+   `world_state`, `event_msg`, `inter_agent_communication_metadata`) is in
+   no entry, and is not counted: they are bookkeeping. `session_meta` is
+   read for how the thread was started.
 3. A `response_item` gives, by its `payload.type`: a user message, one entry
    (the person's `typed_prompt`, a `sdk_prompt` whose actor is undecided, or
    an `entry` for injected context); an assistant message, one
    `message_text` for each `output_text` item; `reasoning`, one `thinking`;
    `custom_tool_call`, one `tool_call`; `custom_tool_call_output`, one
-   `tool_result`; a developer message or `additional_tools`, one `entry`; any
-   other type, one `unfamiliar_entry` with no actor.
+   `tool_result`; a developer message or `additional_tools`, one `entry`;
+   `agent_message` (another agent of the run writing to this thread), one
+   `entry` by `ai`; any other type, one `unfamiliar_entry` with no actor.
 4. An entry made from one item of a message's `content` list holds its
    place in the list, counting from 0, in `content_block`. Its position is
    the line's number, counting from 1.
@@ -45,6 +47,10 @@ How a rollout record becomes entries:
    is `in_subagent` (ThreadOrigin.started_by_agent). History replayed into a
    subagent's rollout from its parent is still read and counted, so it is
    in the timeline twice (goodall-ukif decides how to treat it).
+10. A `compacted` record is one `entry` by `ai`: Codex replaced the
+    thread's history with a model's summary. Nothing inside it is read: its
+    `replacement_history` and `retained_context` repeat messages already in
+    the file, which would count them twice, and the summary is encrypted.
 
 What is read and what is kept: the time, the type of each record and
 item, the roles, a tool's name (kept only when goodall lists it), and for a
@@ -57,7 +63,12 @@ from datetime import datetime
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from goodall.attribution.actor_labels_codex import ThreadOrigin, label_response_item, thread_origin
+from goodall.attribution.actor_labels_codex import (
+    ThreadOrigin,
+    label_response_item,
+    labeled,
+    thread_origin,
+)
 from goodall.attribution.human_activity import category_of
 from goodall.attribution.timeline_entries import (
     IN_LOG_DIRECTORY,
@@ -163,6 +174,10 @@ def entries_from_rollout(log_directory: Path, copied_path: Path) -> SourceEntrie
                     origin = thread_origin(payload)
                     source_application = listed_originator(payload.get("originator"))
                     own_session_meta_read = True
+            elif record.get("type") == "compacted":
+                gathered.entries.append(
+                    compaction_entry(started_at, origin, source_application, raw_record, line_number)
+                )
             elif record.get("type") == "response_item":
                 gathered.entries.extend(
                     entries_from_item(
@@ -170,6 +185,32 @@ def entries_from_rollout(log_directory: Path, copied_path: Path) -> SourceEntrie
                     )
                 )
     return gathered
+
+
+def compaction_entry(
+    started_at: datetime,
+    origin: ThreadOrigin,
+    source_application: str | None,
+    raw_record: RawRecordPointer,
+    line_number: int,
+) -> TimelineEntry:
+    """The one entry a `compacted` record gives, by rule 10; nothing inside the record is read."""
+    label = labeled("codex_compaction")
+    return TimelineEntry(
+        started_at=started_at,
+        duration_seconds=None,
+        source=SOURCE_CODEX,
+        kind=KIND_ENTRY,
+        actor=label.actor_label,
+        raw_record=raw_record,
+        position=line_number,
+        content_block=None,
+        source_application=source_application,
+        label_rule=label.rule_name,
+        tool=None,
+        category=None,
+        in_subagent=origin.started_by_agent,
+    )
 
 
 def entries_from_item(

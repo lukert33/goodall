@@ -671,7 +671,7 @@ def test_goodall_timeline_json_has_a_stable_shape_with_the_rule_versions_used(ev
         "schema_version": "5",
         "timeline_rules_version": timeline_entries.TIMELINE_RULES_VERSION,
         "actor_label_rules_version": "4",
-        "codex_actor_label_rules_version": "3",
+        "codex_actor_label_rules_version": "4",
         "human_action_rules_version": "6",
         "activitywatch_rules_version": "1",
     }
@@ -1118,6 +1118,38 @@ def test_goodall_timeline_shows_a_codex_thread_copied_in_the_work_block_with_who
         "ai message_text codex_tui",
         "ai message_text codex_tui",
     ]
+    assert "Fixture" not in timeline.everything_printed
+
+
+def test_goodall_timeline_shows_a_codex_compaction_once_and_not_the_history_it_replaced(
+    eval_account: EvalAccount, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rollout_name = "rollout-2026-11-16T09-35-00-019ae5b2-7c41-7d83-9f0a-3b1c2d4e5f60.jsonl"
+    fixture = Path(__file__).parent.parent / "fixtures" / "codex_rollouts" / "compacted_thread.jsonl"
+    home = tmp_path / "home"
+    rollout = home / ".codex" / "sessions" / "2026" / "11" / "16" / rollout_name
+    rollout.parent.mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.delenv("CODEX_HOME", raising=False)
+    assert run_goodall(["start"], BLOCK_START).exit_code == 0
+    rollout.write_bytes(fixture.read_bytes())
+    last_written = (BLOCK_START + timedelta(minutes=6)).timestamp()
+    os.utime(rollout, (last_written, last_written))
+    assert run_goodall(["stop"], BLOCK_END).exit_code == 0
+
+    # A compaction is an `entry`, which `goodall timeline` shows only with --all.
+    timeline = run_goodall(["timeline", "--all", "--json"], BLOCK_END + timedelta(minutes=1))
+
+    assert timeline.exit_code == 0, timeline.standard_error
+    entries = json.loads(timeline.standard_output)["entries"]
+    compactions = [entry for entry in entries if entry["label_rule"] == "codex_compaction"]
+    compaction_rows = []
+    for compaction in compactions:
+        compaction_rows.append((compaction["actor"], compaction["kind"], compaction["raw_record"]["position"]))
+    assert compaction_rows == [("ai", "entry", 10)]
+    # The prompt is in the timeline once, though the compaction carries a copy of it.
+    prompts = [entry for entry in entries if entry["kind"] == "sdk_prompt"]
+    assert len(prompts) == 1
     assert "Fixture" not in timeline.everything_printed
 
 

@@ -1,4 +1,4 @@
-# The timeline: rules version 9, schema version 5
+# The timeline: rules version 10, schema version 5
 
 The timeline is a derived record, one for each eval, that lists in time order
 what happened: what the person did in each application, what they asked an
@@ -279,17 +279,22 @@ Who each entry is by is decided by the rules in `actor-label-rules.md`,
 
 1. A line with no time (its top-level `timestamp`), or that is not JSON, is in
    no entry and is counted in `records_without_a_time`.
-2. Only `response_item` records give entries. Each turn is in the file twice,
-   as `response_item` and as `event_msg` (`item_completed`); reading both
-   would count it twice. Every other record type is bookkeeping and is in no
-   entry (and not counted).
+2. Only `response_item` records, and from version 10 `compacted` records
+   (rule 10), give entries. Each turn is in the file twice, as
+   `response_item` and as `event_msg` (`item_completed`); reading both
+   would count it twice. Every other record type is bookkeeping and is in
+   no entry (and not counted), `inter_agent_communication_metadata`
+   included: it says only whether the `agent_message` after it starts a
+   turn.
 3. A user message is one entry: `typed_prompt` by `human`, `sdk_prompt` with no
    actor, or `entry` by `harness` for injected context. An assistant message
    is one `message_text` for each `output_text` item. `reasoning` is one
    `thinking`; `custom_tool_call` one `tool_call`; `custom_tool_call_output`
    one `tool_result` (given its call's tool by `call_id`); a developer
-   message or `additional_tools` one `entry`; any other type one
-   `unfamiliar_entry` with no actor.
+   message or `additional_tools` one `entry`; from version 10,
+   `agent_message` (a message another agent of the same run sent this
+   thread) one `entry` by `ai`; any other type one `unfamiliar_entry` with
+   no actor.
 4. An entry made from one item of a message's `content` list holds the
    item's place, counting from 0, in `content_block`. The position is the
    line's number, counting from 1.
@@ -312,6 +317,26 @@ Who each entry is by is decided by the rules in `actor-label-rules.md`,
    as `{"subagent": {"thread_spawn": ...}}`, or a string beginning
    `subagent`). Codex keeps no subagents folder, so this is the only place
    it says so.
+10. New in version 10. A `compacted` record is one `entry` by `ai`: the
+    moment Codex replaced the thread's history with a model's summary.
+    Nothing inside it is read. Its `replacement_history` and
+    `retained_context` hold copies of messages already in the file, which
+    would count them twice, and the summary itself is encrypted. Like
+    every `entry`, it is shown by `goodall timeline` only with `--all`.
+
+What these rules cannot know about a compaction and an agent message:
+
+- **What started a compaction.** Claude Code's record says whether the
+  person asked (`/compact`) or Claude Code did it on its own; Codex's
+  `compacted` record does not. Its `resume_metadata.turn_attribution.turn_trigger`
+  names what started the turn, not the compaction.
+- **Which agent wrote an agent message.** Its `author` and `recipient` are
+  agent paths (`/root`, `/root/<name>`). Goodall does not keep them, so an
+  entry says that another agent wrote to this thread, not which one. Each
+  message is in the receiving thread's rollout; what the sender did to
+  send it is a `function_call` in its own rollout, which is still an
+  `unfamiliar_entry` until `goodall-6neb` ("Give Codex's function_call
+  and function_call_output response items a rule") gives it one.
 
 A reverted thread's second rollout file is read like any other. Whether it
 repeats the first file's records has not been seen, so its entries may be
