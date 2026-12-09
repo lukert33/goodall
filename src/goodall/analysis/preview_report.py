@@ -250,8 +250,11 @@ def build_report(
     chosen_files = []
     for history in histories:
         for found_session in history.sessions:
-            repository_of_key[key_of_transcript(projects_folder, found_session.transcript)] = history.repository
-            chosen_files.append(found_session.transcript)
+            # A session Claude Code keeps in more than one project folder has
+            # a transcript in each; the timeline counts an entry kept in both once.
+            for transcript in found_session.transcripts:
+                repository_of_key[key_of_transcript(projects_folder, transcript)] = history.repository
+                chosen_files.append(transcript)
     threads_by_folder: dict[Path, list[str]] = {}
     for thread_history in thread_histories:
         for thread in thread_history.threads:

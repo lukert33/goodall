@@ -417,6 +417,34 @@ def test_a_fork_is_not_found_in_a_range_that_holds_only_the_lines_it_copied(hist
     assert fifth_day["coverage"]["sessions_found"] == 1
 
 
+def test_a_session_kept_in_two_project_folders_is_read_from_both(history: SyntheticHistory) -> None:
+    # Claude Code sometimes keeps one session's transcript under two project
+    # folders. This copy, in a folder after the original's by path, holds
+    # the same work a day later, as entries of its own (goodall-638z).
+    original = history.sessions["second_repository"].transcript
+    assert original is not None
+    lines = []
+    for line in original.read_text(encoding="utf-8").splitlines():
+        record = json.loads(line)
+        record["uuid"] = "resumed-" + record["uuid"]
+        if record["parentUuid"] is not None:
+            record["parentUuid"] = "resumed-" + record["parentUuid"]
+        moment = datetime.fromisoformat(record["timestamp"].replace("Z", "+00:00")) + timedelta(days=1)
+        record["timestamp"] = moment.strftime("%Y-%m-%dT%H:%M:%S.000Z")
+        lines.append(json.dumps(record))
+    copy = history.claude_config_folder / "projects" / "-z-later-folder" / original.name
+    copy.parent.mkdir(parents=True)
+    copy.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    document = report_document(WHOLE_HISTORY)
+
+    library = repository_named(document, history.home / "work" / "example-library")
+    assert library["sessions"] == 1
+    assert library["active_days"] == 2
+    # The copy's prompt is read as well as the original's.
+    assert document["steer"]["prompts"]["typed_in_sessions_the_person_started"] == 8
+
+
 def test_repo_given_a_worktree_keeps_only_the_sessions_that_worked_there(history: SyntheticHistory) -> None:
     # The backfill's rule: only a repository's main checkout stands for all of it.
     worktree = history.sessions["first_worktree"].cwd
