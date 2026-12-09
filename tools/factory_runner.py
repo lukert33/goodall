@@ -1192,6 +1192,7 @@ def steps_for(
             "seat's latest handoff note before you start, and look for the earlier attempt's branch on origin."
         )
     and_then = f"When it is done, ask what is next: `{next_command(seat_key, session)}`."
+    parts.append(comment_marker_note(seat_key))
     # While the owner has paused the peer reviews, a seat gives no verdict and asks for no review, so
     # each list of steps is one step shorter.
     last_step = 4 if factory_settings.PEER_REVIEWS_PAUSED else 5
@@ -1238,6 +1239,17 @@ def steps_for(
     )
     parts.append(cannot_finish)
     return "\n\n".join(parts) + "\n"
+
+
+def comment_marker_note(seat_key: str) -> str:
+    """What every session is told about any comment it posts on a pull request (goodall-cgly)."""
+    return (
+        "Every comment on a pull request has the owner's login, so the factory reads a comment as the owner's "
+        "unless it is marked as an agent's. Any comment you post there, a review summary or a note included, "
+        f"begins with the line `**Reply from the {seat_key} seat:**` or ends with the line "
+        f"`Seat: <your name> ({seat_key})` on its own. One without either sends the pull request back to its "
+        "author."
+    )
 
 
 def send_back_steps(seat_key: str, issue: dict[str, object], branch_to_change: str, and_then: str) -> str:
