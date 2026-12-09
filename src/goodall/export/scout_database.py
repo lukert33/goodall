@@ -18,7 +18,12 @@ Design decisions a reader would otherwise reverse-engineer:
   made from it (goodall.export.scout_import_folder) when one session's
   transcript is kept under two project folders: then the lines whose entry
   the transcript first by path keeps are left out of the other (human-action
-  rule 0b). Given no path it would read the person's own Claude Code folder
+  rule 0b). That folder holds transcript text, so it is made in the
+  account's own temporary folder (mode 700 on macOS), never in or beside
+  the export: a process killed before deleting it leaves the text where only
+  this account can read it, not beside an export the person may share, and
+  beside a redacted export as unredacted text. Given no path the importer
+  would read the person's own Claude Code folder
   in their home folder. `superseded-transcripts/` sits beside it and is
   never read (ADR 0015).
 - Each Scout transcript's `source_uri` names the raw copy it was made from,
@@ -39,7 +44,7 @@ Design decisions a reader would otherwise reverse-engineer:
 """
 
 import asyncio
-import shutil
+import tempfile
 from collections.abc import AsyncIterator, Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -66,8 +71,9 @@ from goodall.export.scout_import_folder import write_import_folder
 # The source type of goodall's own transcripts, beside Scout's "claude_code".
 GOODALL_SOURCE_TYPE = "goodall"
 
-# The folder, inside the new database's, that Scout's importer reads when
-# lines have to be left out; it is deleted before the database is written.
+# The folder Scout's importer reads when lines have to be left out. It is
+# made in the account's own temporary folder, never beside the export, and
+# deleted before the database is written.
 IMPORT_FOLDER_NAME = "goodall-import-transcripts"
 
 # The time given to an event when neither it nor its transcript has one.
@@ -105,13 +111,11 @@ async def build_database_async(
     summary = DatabaseSummary()
     imported = []
     if transcripts_folder.is_dir():
-        staging_folder = database_folder / IMPORT_FOLDER_NAME
-        try:
+        with tempfile.TemporaryDirectory(prefix="goodall-scout-import-") as staging_parent:
+            staging_folder = Path(staging_parent).resolve() / IMPORT_FOLDER_NAME
             import_folder = write_import_folder(transcripts_folder, additions.kept_elsewhere, staging_folder)
             async for transcript in claude_code(path=str(import_folder)):
                 imported.append(transcript)
-        finally:
-            shutil.rmtree(staging_folder, ignore_errors=True)
         scout_transcripts = as_made_from_raw_copies(imported, import_folder, transcripts_folder)
     else:
         scout_transcripts = []
