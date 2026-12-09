@@ -36,13 +36,23 @@ Decisions a reader would otherwise reverse-engineer:
 - A user message made only of text the application injects (INJECTED_TEXT_STARTS)
   is the harness. The field `metadata.client_authored` is not used: it was
   false on every record seen, typed prompts included.
+- A subagent's rollout begins with a replay of its parent's history,
+  stamped at the moment of the fork, and its own `session_meta` names the
+  record where the subagent's own work begins
+  (`subagent_history_start_ordinal`). Every record before it is labeled
+  `codex_replayed_from_parent`, `harness`, ahead of every other rule, so
+  the person's prompts and the model's work in the parent are counted once,
+  in the parent's rollout: the Claude family's rule 0 does the same for a
+  forked session's copies. The start is compared with each record's
+  top-level `ordinal`, never its line: a forked rollout's ordinals can begin
+  above 0 (seen 2026-12-09). A record with no ordinal is not marked.
 - Text is read to decide, and none of it is kept or returned.
 """
 
 from dataclasses import dataclass
 from typing import Any
 
-CODEX_ACTOR_LABEL_RULES_VERSION = "5"
+CODEX_ACTOR_LABEL_RULES_VERSION = "6"
 
 # `session_meta.originator` values whose user messages a person types.
 # `codex-tui` was seen in an earlier hand test. `Codex Desktop` (the ChatGPT
@@ -70,6 +80,11 @@ class CodexRule:
 
 
 CODEX_ACTOR_LABEL_RULES: tuple[CodexRule, ...] = (
+    CodexRule(
+        "codex_replayed_from_parent",
+        "A record before the hand-over a subagent's own `session_meta` names: its parent's history, replayed.",
+        "harness",
+    ),
     CodexRule(
         "codex_developer_message",
         "A message or tool list with the role `developer` is the application's own instructions.",
@@ -106,10 +121,16 @@ RULES_BY_NAME = {rule.name: rule for rule in CODEX_ACTOR_LABEL_RULES}
 
 @dataclass(frozen=True)
 class ThreadOrigin:
-    """What a thread's own `session_meta` says about how it was started; empty when none was read."""
+    """What a thread's own `session_meta` says about how it was started; empty when none was read.
+
+    `history_start_ordinal` is the `ordinal` of the first record that is
+    the thread's own, when its history begins with a replay of its
+    parent's; None when the `session_meta` names none.
+    """
 
     originator: str | None = None
     started_by_agent: bool = False
+    history_start_ordinal: int | None = None
 
     def prompts_are_typed(self) -> bool:
         """Whether a user message here is known to be typed by a person."""
@@ -131,7 +152,21 @@ def thread_origin(session_meta_payload: dict[str, Any]) -> ThreadOrigin:
         started_by_agent = True
     if isinstance(source, str) and source.startswith(SUBAGENT_THREAD_SOURCE):
         started_by_agent = True
-    return ThreadOrigin(originator if isinstance(originator, str) else None, started_by_agent)
+    history_start_ordinal = session_meta_payload.get("subagent_history_start_ordinal")
+    # JSON's true is a Python int too, and is not an ordinal.
+    if not isinstance(history_start_ordinal, int) or isinstance(history_start_ordinal, bool):
+        history_start_ordinal = None
+    return ThreadOrigin(originator if isinstance(originator, str) else None, started_by_agent, history_start_ordinal)
+
+
+def is_replayed_from_parent(record: dict[str, Any], origin: ThreadOrigin) -> bool:
+    """Whether a record comes before the hand-over its thread's own `session_meta` names, by its top-level `ordinal`."""
+    ordinal = record.get("ordinal")
+    if origin.history_start_ordinal is None:
+        return False
+    if not isinstance(ordinal, int) or isinstance(ordinal, bool):
+        return False
+    return ordinal < origin.history_start_ordinal
 
 
 @dataclass(frozen=True)

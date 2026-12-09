@@ -552,6 +552,19 @@ def ask_for_reviews(pull_request: PullRequest, issue: dict[str, object], dry_run
 
     waiting = paths_that_wait_for_the_owner(pull_request.files)
     if waiting:
+        # New commits end the round here too, though no seat is asked: the author's earlier verdict and the
+        # recorded outcome are about code that has changed, and without a new round `verdict` refuses the
+        # author a second one (goodall-9sy).
+        round_note = ""
+        if has_new_commits(pull_request):
+            if dry_run:
+                prefix += "New commits would start a new round. "
+            else:
+                start_new_round(pull_request, issue_id)
+                round_note = (
+                    f" This is review round {review_round(pull_request)}: the branch changed, so the "
+                    f"{author_seat} seat should give a fresh verdict."
+                )
         reasons = [f"It changes {path}, which always waits for the owner." for path in waiting]
         if not dry_run and not outcome_was_recorded(pull_request):
             comment_on_pull_request(
@@ -560,8 +573,10 @@ def ask_for_reviews(pull_request: PullRequest, issue: dict[str, object], dry_run
                 "review it:\n\n" + "\n".join(f"- {reason}" for reason in reasons) + "\n",
             )
             record_outcome(pull_request, issue_id, WAITS_FOR_OWNER, reasons)
-        return f"{prefix}{pull_request.url} always waits for the owner, so no seat is asked to review it. " + " ".join(
-            reasons
+        return (
+            f"{prefix}{pull_request.url} always waits for the owner, so no seat is asked to review it. "
+            + " ".join(reasons)
+            + round_note
         )
 
     new_round_note = ""

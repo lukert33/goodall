@@ -15,6 +15,10 @@ field needs in order to write a layer of their own.
 
 ## Standing duties
 
+- The words goodall's own commands print in the Terminal are this seat's
+  for the commands it owns, and follow `storytelling-context.md` in the
+  strategy briefs. When this seat changes a message it checks the words
+  against that brief and `GLOSSARY.md`.
 - Every layer's rules carry a version, and its doc changes in the same edit
   as the rule.
 - Keep a layer something a newcomer can add: the page that walks through

@@ -74,7 +74,7 @@ goes through goodall.setup.answers_file and goodall.setup.onboard.
 
 import shlex
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
 
@@ -90,7 +90,7 @@ from goodall.core.local_settings import (
 from goodall.core.runner import Runner
 from goodall.core.terminal import Failure, Terminal
 from goodall.setup import administrator_install, system_places
-from goodall.setup.administrator_install import InstallReport
+from goodall.setup.administrator_install import InstallReport, account_kind
 from goodall.setup.answers_file import FORMAT_DOCUMENT, NEW_EVAL, read_answers_file
 from goodall.setup.claude_code_checks import (
     claude_user_settings_file,
@@ -167,6 +167,9 @@ class StartingAnswers:
     # workstreams to the eval already on this Mac, and says how it ends
     # without a terminal in view (goodall.surfaces.settings_command).
     settings_run: bool = False
+    # "administrator", "standard" or "unknown": which kind of account the page is opened from, so it can
+    # start on the choice that fits (goodall-ayy.26). "unknown", the default, leaves the question open.
+    account_kind: str = "unknown"
 
 
 def starting_answers_from_this_account() -> StartingAnswers:
@@ -263,6 +266,7 @@ def page_document(starting: StartingAnswers, one_time_code: str, page_title: str
         "this_account_name": system_places.current_account_name(),
         "known_workstreams": list(starting.known_workstreams),
         "settings_run": starting.settings_run,
+        "account_kind": starting.account_kind,
         "answers": {
             "account_mode": starting.account_mode,
             "eval": starting.eval_choice,
@@ -335,7 +339,8 @@ def run_setup_page_onboarding(
     if as_json:
         terminal.show_failures([json_needs_answers_failure()])
         return exit_codes.USAGE_ERROR
-    return ask_on_setup_page(terminal, runner, clock, starting_answers_from_this_account(), plan_only=plan_only)
+    starting = replace(starting_answers_from_this_account(), account_kind=account_kind(runner))
+    return ask_on_setup_page(terminal, runner, clock, starting, plan_only=plan_only)
 
 
 def ask_on_setup_page(
