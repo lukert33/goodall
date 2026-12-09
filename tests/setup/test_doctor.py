@@ -414,81 +414,12 @@ Settings
               administrator account, to set up the account you are signed in to,
               or to try goodall out in an account you also use for other things.
 
-  skip        Local settings are valid
-              Waiting for: Local settings are found
-  skip        The record repo folder exists
-              Waiting for: Local settings are found
-  skip        The log directory can be written to
-              Waiting for: Local settings are found
-  skip        Spotlight does not list files in the log directory
-              Waiting for: Local settings are found
-  skip        The eval config is found and valid
-              Waiting for: Local settings are found
-  skip        This eval account's contributor is in the roster
-              Waiting for: Local settings are found
-  skip        The main workstream is one of the eval's workstreams
-              Waiting for: Local settings are found
-  skip        ActivityWatch's port and identifier are recorded, if the eval
-              includes it
-              Waiting for: Local settings are found
-
 Tools
   pass        git is installed
-  skip        The secrets manager's command is installed
-              Waiting for: Local settings are found
 
 Eval account
   pass        This macOS user account is a standard account, not an
               administrator
-
-Record repo
-  skip        The record repo folder is a git repository
-              Waiting for: Local settings are found
-  skip        The record repo stays on this Mac
-              Waiting for: Local settings are found
-
-Secrets
-  skip        The env file holds only secret references
-              Waiting for: Local settings are found
-  skip        Only this macOS user account can read the env file
-              Waiting for: Local settings are found
-  skip        The shared env file holds no secrets
-              Waiting for: Local settings are found
-  skip        No variable is set in both the env file and the shared env file
-              Waiting for: Local settings are found
-  skip        The secrets manager is signed in
-              Waiting for: Local settings are found
-  skip        Each secret reference points at an item that exists
-              Waiting for: Local settings are found
-  skip        Each secret reference names a field that exists
-              Waiting for: Local settings are found
-
-Claude Code
-  skip        Claude Code's user settings run goodall's hooks
-              Waiting for: Local settings are found
-  skip        The goodall that the hooks run starts
-              Waiting for: Local settings are found
-
-Antigravity
-  skip        Antigravity runs goodall's hooks
-              Waiting for: Local settings are found
-
-Telemetry
-  skip        The telemetry receiver is running for the active work block
-              Waiting for: Local settings are found
-
-ActivityWatch
-  skip        ActivityWatch answers and is this eval account's copy
-              Waiting for: Local settings are found
-  skip        ActivityWatch has a window bucket and an AFK bucket
-              Waiting for: Local settings are found
-  skip        ActivityWatch's AFK bucket was updated in the last 10 minutes
-              Waiting for: Local settings are found
-  skip        No ActivityWatch browser watcher is installed
-              Waiting for: Local settings are found
-  skip        ActivityWatch is started at sign-in, and again after a crash, by
-              goodall's LaunchAgent alone
-              Waiting for: Local settings are found
 
 First sign-in
   pass        goodall is installed for every account, and only root can change
@@ -514,6 +445,8 @@ First sign-in
               No first sign-in setup is installed on this Mac, so there is
               nothing to check: this account was set up by hand, or the
               administrator install has not been run.
+
+  skip        27 checks, waiting for: Local settings are found
 
 6 passed, 0 warned, 1 failed, 27 skipped, 0 unverified
 """
@@ -661,7 +594,7 @@ def test_invalid_local_settings_fail_once_and_name_every_problem(healthy_account
     assert "have no contributor" in standard_output
     assert "favorite_color" in standard_output
     assert standard_output.count("        Next: ") == 2
-    assert "Waiting for: Local settings are valid" in standard_output
+    assert "  skip        26 checks, waiting for: Local settings are valid\n" in standard_output
     assert standard_output.endswith("7 passed, 0 warned, 1 failed, 26 skipped, 0 unverified\n")
 
 
@@ -1155,6 +1088,21 @@ def test_an_administrator_account_fails_with_why_a_standard_account_is_required(
     assert "safe to hand to an agent" not in report_text
     assert "cannot reach other accounts' files" not in report_text
     assert standard_output.endswith("32 passed, 0 warned, 1 failed, 0 skipped, 1 unverified\n")
+
+
+def test_an_administrator_account_with_no_setup_is_pointed_at_onboard_to_create_a_standard_account(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("GOODALL_CONFIG_DIR", str(tmp_path / "no-settings-here"))
+    runner = healthy_runner()
+    runner.answer(ACCOUNT_GROUPS_COMMAND, standard_output=ADMINISTRATOR_ACCOUNT_GROUPS)
+
+    _, standard_output, _ = run_goodall(["doctor"], runner)
+
+    report_text = " ".join(standard_output.split())
+    assert "goodall onboard" in report_text.split("is an administrator")[1]
+    assert "Create it for me" in report_text
+    assert "create a new standard account for this eval" not in report_text
 
 
 @pytest.mark.parametrize(
