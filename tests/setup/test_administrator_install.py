@@ -394,7 +394,7 @@ def test_every_planned_change_and_command_is_shown_before_the_first_privileged_c
     assert shown_first is not None
     for command in run.privileged_commands:
         assert command.as_typed in shown_first
-    assert "Goodall sees neither" in " ".join(shown_first.split())
+    assert "never sees a password" in " ".join(shown_first.split())
 
 
 def test_the_plan_shows_every_privileged_command_and_runs_none(tmp_path: Path, ready_mac: Mac) -> None:
@@ -1207,7 +1207,7 @@ def test_before_the_first_command_the_screen_says_nothing_has_changed_yet_and_ho
     before = " ".join(ready_mac.screen_before_first_privileged_command.split())
     assert "Nothing has changed yet" in before
     assert "the password you sign in to this Mac with" in before
-    assert "goodall does not see it" in before
+    assert "never sees a password" in before
     assert "press Control-C at that prompt. Nothing will have changed." in before
     # sudo asks nothing for a few minutes after a password was typed in the same window.
     assert "If macOS does not ask" in before
@@ -1252,8 +1252,7 @@ def test_each_change_is_named_on_the_screen_as_a_numbered_step_before_its_comman
     assert "SIGN-IN password: the one you sign in to this Mac with" in last_words
     assert f"NEW password: a new one that you choose for {EVAL_ACCOUNT_NAME}" in last_words
     assert "Never type your sign-in password as the new one" in last_words
-    assert "one you can type" in last_words
-    assert "you can set a new one from this account" in last_words
+    assert "can type at the Mac's sign-in screen" in last_words
 
 
 def test_json_output_has_no_step_lines(tmp_path: Path, ready_mac: Mac) -> None:
