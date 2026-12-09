@@ -92,6 +92,10 @@ MARKER_PREFIX = "[seat]"
 ENDED = "ended"
 RELEASED = "released"
 MARKER_SESSION = re.compile(r"session=(\S+)")
+# What the factory writes in place of a handoff note when a session ends without one. Its first line is a
+# marker too (so the seat still counts as having been given up with no note), and its body is what a
+# waking session reads as the latest note.
+FACTORY_NOTE = "factory-note"
 # Beads keeps its database behind one lock, so with six seats, their tests and the factory's loop all
 # calling `bd`, a read can wait 20 seconds or more for its turn while using no time of its own
 # (2026-12-08). A limit of 30 failed most of the loop's passes; 120 lets a busy read finish.
@@ -434,6 +438,10 @@ def latest_handoff_note(comments: list[str]) -> tuple[str, bool]:
     for comment in comments:
         if comment.startswith(MARKER_PREFIX):
             ended_without_a_note = True
+            first_line = comment.splitlines()[0]
+            if f"{MARKER_PREFIX} {FACTORY_NOTE} " in first_line:
+                # Shown like a note, but it was not written by the session, so the seat stays marked.
+                note = comment
         else:
             note = comment
             ended_without_a_note = False

@@ -221,6 +221,24 @@ def test_waking_shows_only_the_latest_handoff_note(workspace: Workspace) -> None
     assert "half written" not in result.stdout
 
 
+def test_a_note_the_factory_wrote_is_shown_on_waking_with_the_warning_that_the_session_left_none(
+    workspace: Workspace,
+) -> None:
+    workspace.wake("capture", "session-one")
+    workspace.seat("release", "capture")
+    workspace.add_comment(
+        "capture",
+        "[seat] factory-note session=session-one at=2026-12-09T10:00:00Z how=ended\n"
+        "This note was written by the factory.\nBranch: factory/goodall-aaa",
+    )
+
+    result = workspace.wake("capture", "session-two")
+
+    assert "written by the factory" in result.stdout
+    assert "Branch: factory/goodall-aaa" in result.stdout
+    assert "ended without a handoff note" in result.stdout
+
+
 def test_waking_lists_the_seats_issues_in_progress(workspace: Workspace) -> None:
     workspace.wake("analysis", "session-zero")
     workspace.add_issue(

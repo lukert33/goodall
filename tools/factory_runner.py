@@ -164,6 +164,8 @@ LOOP_TMUX_SESSION = "goodall-factory"
 COMMAND = "python3 tools/factory.py"
 COMMAND_TIMEOUT_SECONDS = 120
 MARKER_TIME = re.compile(r"at=(\S+)")
+# The longest last result the factory copies into a note it writes for a session that left none.
+LAST_RESULT_LIMIT = 2000
 
 # What a seat can be doing, as `status` reports it.
 WORKING = "working"  # the factory's agent session is running
@@ -633,6 +635,96 @@ def has_loose_work(folder: Path) -> bool:
     return succeeded and bool(output)
 
 
+def commits_not_pushed(folder: Path) -> list[str]:
+    """One line for each commit in a worktree that is on no pushed branch. Read-only; [] when git fails."""
+    succeeded, branch, _complaint = run_program(["git", "rev-parse", "--abbrev-ref", "HEAD"], folder=folder)
+    compare_with = "origin/main"
+    if succeeded and branch != "HEAD":
+        pushed, _output, _complaint = run_program(
+            ["git", "rev-parse", "--verify", "--quiet", f"refs/remotes/origin/{branch}"], folder=folder
+        )
+        if pushed:
+            compare_with = f"origin/{branch}"
+    succeeded, output, _complaint = run_program(["git", "log", "--oneline", f"{compare_with}..HEAD"], folder=folder)
+    if not succeeded:
+        return []
+    return output.splitlines()
+
+
+def last_result_of_session(session: str) -> str:
+    """The text of the last `result` line in a session's output, trimmed; "" when there is none."""
+    output_file = factory_folder() / "sessions" / f"{session}.output.jsonl"
+    try:
+        lines = output_file.read_text().splitlines()
+    except OSError:
+        return ""
+    for line in reversed(lines):
+        try:
+            message = json.loads(line)
+        except json.JSONDecodeError:
+            continue  # `2>&1` can put a warning that is not JSON in the file
+        if isinstance(message, dict) and message.get("type") == "result":
+            text = str(message.get("result") or "").strip()
+            if len(text) > LAST_RESULT_LIMIT:
+                text = text[:LAST_RESULT_LIMIT] + " [trimmed]"
+            return text
+    return ""
+
+
+def worktree_lines(folder: Path) -> list[str]:
+    """What git shows of one worktree, as note lines. Read-only: it commits and pushes nothing."""
+    lines = [f"### {folder}"]
+    succeeded, branch, _complaint = run_program(["git", "rev-parse", "--abbrev-ref", "HEAD"], folder=folder)
+    lines.append(f"- Branch: {branch if succeeded and branch != 'HEAD' else 'none (detached)'}")
+    unpushed = commits_not_pushed(folder)
+    if unpushed:
+        lines.append("- Commits not pushed:")
+        lines += [f"  - {commit}" for commit in unpushed]
+    else:
+        lines.append("- Commits not pushed: none")
+    succeeded, status, _complaint = run_program(["git", "status", "--porcelain"], folder=folder)
+    if succeeded and status:
+        lines.append("- Files not committed:")
+        lines += [f"  - {changed}" for changed in status.splitlines()]
+    else:
+        lines.append("- Files not committed: none")
+    return lines
+
+
+def factory_note(seat_key: str, in_flight: InFlight, was_stopped: bool) -> str:
+    """The note the factory writes on a seat's issue for a session that ended without one (goodall-aorv).
+
+    Its first line is a seat marker (`seat.FACTORY_NOTE`), so the seat still counts as given up with no note
+    and `wake` shows the body as the latest note. Everything in it is read from git, Beads and the session's
+    output; the work itself is never committed or pushed.
+    """
+    ended_how = "was stopped by the factory" if was_stopped else "ended"
+    lines = [
+        f"{seat.MARKER_PREFIX} {seat.FACTORY_NOTE} session={in_flight.session} at={seat.now_in_utc()} how={seat.ENDED}",
+        f"This note was written by the factory, not by the agent session: session {in_flight.session} "
+        f"{ended_how} without a handoff note. It shows what git and Beads said afterward. Nothing was "
+        "committed or pushed for it.",
+        "",
+        "## Worktrees the session touched",
+    ]
+    folders = [
+        folder for folder in worktrees_of_session(seat_key, in_flight.session, in_flight.taken) if folder.is_dir()
+    ]
+    if not folders:
+        lines.append("None of its worktrees exist any more.")
+    for folder in folders:
+        lines += worktree_lines(folder)
+    lines += ["", "## Issues it took"]
+    if not in_flight.taken:
+        lines.append("None.")
+    for issue_id in in_flight.taken:
+        issue = show_issue(issue_id)
+        lines.append(f"- {issue_id} ({issue.get('title', '')}): {issue.get('status', 'unknown')}")
+    result = last_result_of_session(in_flight.session)
+    lines += ["", "## The session's last result", result or "None was recorded."]
+    return "\n".join(lines) + "\n"
+
+
 def find_loose_work(seat_key: str, in_flight: InFlight) -> list[str]:
     """The worktrees of an ended session, and of one before it that is still loose, that hold loose work."""
     candidates = [str(folder) for folder in worktrees_of_session(seat_key, in_flight.session, in_flight.taken)]
@@ -677,6 +769,9 @@ def settle(seat_key: str, in_flight: InFlight, report: PassReport) -> bool:
     left_a_handoff_note = bool(comments_since_it_started) and not comments_since_it_started[-1].startswith(
         seat.MARKER_PREFIX
     )
+
+    if not left_a_handoff_note:
+        add_comment(seat.issue_id_for(seat_key), factory_note(seat_key, in_flight, was_stopped))
 
     arguments = ["update", seat.issue_id_for(seat_key)]
     for key in IN_FLIGHT_KEYS:
