@@ -116,22 +116,32 @@ page in the same edit as a rule, and raise the version.
       another. A session with no desktop file (every terminal session)
       counts here, and the report says how many sessions had a file. A
       Codex `typed_prompt` counts here too: the Codex actor label rules
-      mark one only in a thread an interactive `originator` wrote and no
-      agent started, and the desktop app keeps no file about a thread.
+      mark one only in a thread an interactive `originator` (`codex-tui`
+      or `Codex Desktop`) wrote and no agent started, and the Claude
+      desktop app keeps no file about a thread.
    2. *Marked as the person's, in a session another agent or the app
       started* (`marked_typed_in_sessions_another_agent_or_the_app_started`): the
       same kinds, in a session whose desktop file has a `spawnedFrom` or
       `remoteControlSpawn` object, or `steeredByRemoteClient` true. Trap:
       `spawnedFrom` is also written for a fork the person made; version 2
       counts that here too.
-   3. *Sent by another agent or a program*: an `sdk_prompt` (for Codex, a
-      prompt in a `codex exec` thread or one an agent started), or a line
-      whose actor label rule is `another_agent_sent_message`,
-      `agent_started_side_session` or `codex_agent_message`. A main agent's instructions to its own
+   3. *Sent by another agent or a program*: a Claude `sdk_prompt`, or a
+      line whose actor label rule is `another_agent_sent_message` or
+      `agent_started_side_session`. A main agent's instructions to its own
       subagent (`agent_instructed_subagent`) are not counted: they are the
       session talking to itself.
-   4. *Sender undecided*: a whole `user` line (an `entry` or
-      `unfamiliar_entry`, not a tool result) no actor label rule decided.
+   4. *Sender undecided*: a whole Claude `user` line (an `entry` or
+      `unfamiliar_entry`, not a tool result) no actor label rule decided,
+      or a Codex `sdk_prompt` in a thread no agent started. The Codex
+      actor label rules give that kind to every user message they cannot
+      say a person typed: a `codex exec` thread's, whose prompt may come
+      from a script or a person, and one whose `originator` goodall has
+      not met or whose rollout file holds no `session_meta`.
+   Between the agents of one Codex run, nothing is counted: a Codex
+   `sdk_prompt` in a thread an agent started (its instructions, and any
+   history replayed into it from its parent) and a `codex_agent_message`.
+   They are the run talking to itself, as a Claude subagent's
+   instructions are.
    A footnote counts the prompts on lines 1 and 2 whose transcript line has
    `sentAtMs`, `queueSkipSlashCommands` or `textNotTyped` at its top level.
    Only whether the key is there is read, and only in Claude Code's

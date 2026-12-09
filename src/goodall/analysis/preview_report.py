@@ -97,7 +97,7 @@ PROGRAM_PROMPT_KINDS = ("sdk_prompt",)
 # The actor label rules of a line another agent sent into the session or
 # thread. A subagent's instructions from its own main agent are left out:
 # they are the session talking to itself, not a sender from outside it.
-AGENT_MESSAGE_RULES = ("another_agent_sent_message", "agent_started_side_session", "codex_agent_message")
+AGENT_MESSAGE_RULES = ("another_agent_sent_message", "agent_started_side_session")
 # The kinds of entry that stand for a whole transcript line, not a tool result or a piece of one.
 WHOLE_LINE_KINDS = ("entry", "unfamiliar_entry")
 # The top-level keys that mark a prompt marked as the person's as having
@@ -332,8 +332,9 @@ def preview_entries(
     build_preview_timeline reads one Codex folder, so each Codex folder that
     holds a chosen thread gets a timeline of its own, and the Claude
     sessions are read with the first. Each is built in a temporary folder
-    that is removed before this returns. Problems are added to the report's,
-    each once: a later build can repeat one about the projects folder.
+    that is removed before this returns. A later build's problems name its
+    Codex folder, and one it repeats word for word (about the projects
+    folder, which every build lists) is added once.
     """
     codex_folders: list[Path | None] = [*threads_by_folder]
     if not codex_folders:
@@ -356,8 +357,12 @@ def preview_entries(
                 codex_threads=codex_threads,
             )
             for problem in build.problems:
-                if problem not in report.problems:
-                    report.problems.append(problem)
+                if problem in report.problems:
+                    continue
+                if place > 0:
+                    # Codex's problems say "Codex's own folder" without naming it.
+                    problem = f"In the Codex folder {codex_folder}: {problem}"
+                report.problems.append(problem)
             if not build.built:
                 return None
             entries.extend(timeline.read_entries_overlapping(build.timeline_file, range_start, range_end))
@@ -463,9 +468,12 @@ def count_steer(
        another (a session with no file counts here, and so does every Codex
        thread: the desktop app keeps no file about one).
     2. Marked as typed, in a session another agent or the app started.
-    3. Sent by another agent or a program: an SDK prompt, or a line whose
-       actor label rule says another agent sent it.
-    4. Undecided: a user line no rule could give an actor.
+    3. Sent by another agent or a program: a Claude SDK prompt, or a line
+       whose actor label rule says another agent sent it.
+    4. Undecided: a Claude user line no rule could give an actor, or a
+       Codex prompt with no actor outside a thread an agent started.
+    Messages between the agents of one Codex run (`codex_agent_message`)
+    are not counted, as a Claude subagent's instructions are not.
     """
     steer = Steer(
         prompts={TYPED_BY_THE_PERSON: 0, TYPED_IN_A_SESSION_ANOTHER_STARTED: 0, SENT_BY_ANOTHER: 0, UNDECIDED: 0}
@@ -492,6 +500,15 @@ def count_steer(
                 # The unusual delivery keys are Claude Code's; a rollout has none.
                 if isinstance(key, SessionKey) and entry.position is not None:
                     person_prompt_lines.setdefault(Path(entry.raw_record.path), []).append(entry.position)
+            elif isinstance(key, ThreadKey) and entry.kind in PROGRAM_PROMPT_KINDS:
+                # A Codex prompt with no actor: in a thread an agent started
+                # it is the run talking to itself, as a Claude subagent's
+                # instructions are, and is not counted; anywhere else Codex
+                # does not say who sent it (`codex exec` takes a person's
+                # prompt too, and an originator goodall has not met may be
+                # a person's), so its sender is undecided.
+                if not entry.in_subagent:
+                    steer.prompts[UNDECIDED] += 1
             elif entry.kind in PROGRAM_PROMPT_KINDS:
                 steer.prompts[SENT_BY_ANOTHER] += 1
             elif entry.label_rule in AGENT_MESSAGE_RULES and line not in counted_lines:

@@ -155,8 +155,8 @@ def show_coverage(terminal: Terminal, report: PreviewReport, since: str | None, 
             ),
             ("Codex threads found", str(report.codex_threads_found)),
             (
-                "Codex threads not read",
-                f"{report.codex_threads_unreadable} (compressed by Codex; goodall cannot read them yet)",
+                "Codex, unreadable",
+                f"{report.codex_threads_unreadable} threads (compressed by Codex; goodall cannot read them yet)",
             ),
             ("Not read", ", ".join(preview_report.SOURCES_NOT_READ.values())),
         ]
@@ -172,10 +172,9 @@ def show_coverage(terminal: Terminal, report: PreviewReport, since: str | None, 
         )
     if report.unattributed_sessions_left_out or report.unattributed_codex_threads_left_out:
         terminal.show_paragraph(
-            "Sessions and threads not counted, because goodall could not name their repository: "
-            f"{report.unattributed_sessions_left_out} Claude Code sessions and "
-            f"{report.unattributed_codex_threads_left_out} Codex threads. Add --include-unattributed to count them "
-            "as one group."
+            "Not counted, because goodall could not name their repository: Claude Code sessions, "
+            f"{report.unattributed_sessions_left_out}; Codex threads, {report.unattributed_codex_threads_left_out}. "
+            "Add --include-unattributed to count them as one group."
         )
     terminal.show_paragraph(
         "Claude Code removes old transcripts by its own retention setting, so the range found can start later "
@@ -229,7 +228,7 @@ def show_repositories(terminal: Terminal, report: PreviewReport) -> None:
 
 def show_steer(terminal: Terminal, report: PreviewReport) -> None:
     steer = report.steer
-    terminal.show_paragraph("Steer: the person's actions in the transcripts, by provisional category")
+    terminal.show_paragraph("Steer: the person's actions in the transcripts and rollout files, by provisional category")
     category_facts = []
     for category in sorted(steer.actions_by_category):
         category_facts.append((category.replace("_", " "), str(steer.actions_by_category[category])))
@@ -243,8 +242,10 @@ def show_steer(terminal: Terminal, report: PreviewReport) -> None:
     terminal.show_paragraph(
         f"The desktop app's session file was found for {steer.sessions_with_desktop_metadata} of "
         f"{report.sessions_found} sessions. A session with none, such as one started in a terminal, has "
-        "nothing to mark it as started by another, so its prompts are on the first line. So are the prompts "
-        "Codex marks as typed: the desktop app keeps no file about a Codex thread."
+        "nothing to mark it as started by another, so its prompts are on the first line. So are the Codex "
+        "prompts goodall marks as the person's, from a thread Codex's terminal interface or desktop app wrote; the "
+        "Claude desktop app keeps no file about a Codex thread. A Codex prompt whose sender its thread does not "
+        "say is undecided, and messages between the agents of one Codex run are not counted."
     )
     if steer.prompts_marked_human_with_unusual_delivery:
         terminal.show_paragraph(

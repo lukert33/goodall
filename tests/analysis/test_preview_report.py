@@ -554,12 +554,32 @@ def test_codex_prompts_join_the_steer_lines_by_who_the_rollout_says_sent_them(hi
     steer = report_document(WHOLE_HISTORY)["steer"]
 
     typed_before = before["prompts"][preview_report.TYPED_BY_THE_PERSON]
-    sent_before = before["prompts"][preview_report.SENT_BY_ANOTHER]
+    undecided_before = before["prompts"][preview_report.UNDECIDED]
+    # The tui thread's prompt is marked as the person's.
     assert steer["prompts"][preview_report.TYPED_BY_THE_PERSON] == typed_before + 1
-    assert steer["prompts"][preview_report.SENT_BY_ANOTHER] == sent_before + 1
-    assert steer["prompts"][preview_report.UNDECIDED] == before["prompts"][preview_report.UNDECIDED]
+    # `codex exec` takes a prompt from a script or a person, so the exec thread's is undecided.
+    assert steer["prompts"][preview_report.UNDECIDED] == undecided_before + 1
+    assert steer["prompts"][preview_report.SENT_BY_ANOTHER] == before["prompts"][preview_report.SENT_BY_ANOTHER]
     assert steer["prompts_marked_human_with_unusual_delivery"] == before["prompts_marked_human_with_unusual_delivery"]
-    assert steer["actions_by_category"] != before["actions_by_category"]
+    directed_before = before["actions_by_category"].get("directed_the_agent", 0)
+    assert steer["actions_by_category"]["directed_the_agent"] == directed_before + 1
+
+
+def test_prompts_between_the_agents_of_one_codex_run_are_not_counted(history: SyntheticHistory) -> None:
+    before = report_document(WHOLE_HISTORY)["steer"]["prompts"]
+    app_folder = history.home / "work" / "example-app"
+    place_codex_thread(history.codex_home, "subagent_thread.jsonl", TUI_THREAD, "2026-12-03", app_folder)
+    place_codex_thread(history.codex_home, "agent_message_thread.jsonl", EXEC_THREAD, "2026-12-03", app_folder)
+
+    document = report_document(WHOLE_HISTORY)
+
+    assert repository_named(document, app_folder)["codex_threads"] == 2
+    prompts = document["steer"]["prompts"]
+    # The agent message thread was started by `codex exec`, whose one prompt is undecided; the
+    # message another agent sent it, and every prompt of the subagent's thread, are not counted.
+    assert prompts[preview_report.UNDECIDED] == before[preview_report.UNDECIDED] + 1
+    for line in (preview_report.TYPED_BY_THE_PERSON, preview_report.SENT_BY_ANOTHER):
+        assert prompts[line] == before[line]
 
 
 def test_a_codex_thread_reported_holds_no_text_and_its_folder_is_left_unchanged(history: SyntheticHistory) -> None:
@@ -580,6 +600,7 @@ def test_a_codex_thread_reported_holds_no_text_and_its_folder_is_left_unchanged(
 def test_codex_threads_in_two_codex_folders_are_each_read_from_their_own(
     history: SyntheticHistory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    claude_only = report_document(["--since", "2026-12-02", "--until", "2026-12-04"])["steer"]["prompts"]
     other_codex_home = history.home / "other-codex"
     monkeypatch.setenv("CODEX_HOME", str(other_codex_home))
     place_codex_thread(
@@ -589,11 +610,11 @@ def test_codex_threads_in_two_codex_folders_are_each_read_from_their_own(
         other_codex_home, "exec_thread.jsonl", EXEC_THREAD, "2026-12-04", history.home / "work" / "example-app"
     )
 
-    document = report_document(["--since", "2026-12-03", "--until", "2026-12-04"])
+    # The range holds the main checkout's last Claude day too, so reading Claude twice would show.
+    document = report_document(["--since", "2026-12-02", "--until", "2026-12-04"])
 
     app = repository_named(document, history.home / "work" / "example-app")
-    assert app["codex_threads"] == 2
-    assert app["active_days"] == 2
+    assert (app["sessions"], app["codex_threads"], app["active_days"]) == (1, 2, 3)
     prompts = document["steer"]["prompts"]
-    assert prompts[preview_report.TYPED_BY_THE_PERSON] == 1
-    assert prompts[preview_report.SENT_BY_ANOTHER] == 1
+    assert prompts[preview_report.TYPED_BY_THE_PERSON] == claude_only[preview_report.TYPED_BY_THE_PERSON] + 1
+    assert prompts[preview_report.UNDECIDED] == claude_only[preview_report.UNDECIDED] + 1
