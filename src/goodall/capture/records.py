@@ -129,6 +129,14 @@ TEARDOWN_ITEMS = (
     "menu_bar_icon_application",
 )
 
+# The steps of winding an eval down that are the person's own, which
+# `goodall teardown --account-steps` takes the person through on a page
+# (goodall.surfaces.teardown_steps_page), and how each can end: the person
+# confirmed they did it, skipped it, or goodall has nothing to offer for it
+# yet (the final export). A teardown record names only these.
+ACCOUNT_STEP_IDS = ("final_export", "revoke_secrets", "close_paid_accounts", "delete_eval_account")
+ACCOUNT_STEP_OUTCOMES = ("confirmed", "skipped", "not_built")
+
 # Every folder that holds notes. New notes go in `notes/`; the other two
 # hold journal entries and interventions written before notes replaced them
 # (ADR 0029), which `parse_note` reads as notes and nothing rewrites.
@@ -352,6 +360,14 @@ class DeletedWorkBlock:
 
 
 @dataclass(frozen=True)
+class AccountStep:
+    """How one account step ended: `step` is from ACCOUNT_STEP_IDS, `outcome` from ACCOUNT_STEP_OUTCOMES."""
+
+    step: str
+    outcome: str
+
+
+@dataclass(frozen=True)
 class Teardown:
     """What `goodall teardown` removed from one macOS user account, and from the Mac, and when.
 
@@ -363,6 +379,11 @@ class Teardown:
     administrator asked. Neither ever names the record repo or the log
     directory, which teardown never touches. It holds no path, because a
     path names the account, and records are meant to be published.
+
+    `account_steps` says how each step that is the person's own ended, when
+    the run took them through those steps; it is empty when it did not, and
+    in a file written before it existed, which is read as empty (a new key
+    that only adds, so the schema version stays 2).
     """
 
     schema_version: int
@@ -371,6 +392,7 @@ class Teardown:
     removed_at: datetime
     removed: tuple[str, ...]
     left_in_place: tuple[str, ...]
+    account_steps: tuple[AccountStep, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -617,6 +639,7 @@ def build_teardown(
     removed_at: datetime,
     removed: Collection[str],
     left_in_place: Collection[str],
+    account_steps: Collection[AccountStep] = (),
     suffix: str | None = None,
 ) -> Teardown:
     """Build the record of one teardown, giving it an id from the time it ran."""
@@ -628,6 +651,7 @@ def build_teardown(
         removed_at=removed_at,
         removed=tuple(removed),
         left_in_place=tuple(left_in_place),
+        account_steps=tuple(account_steps),
     )
 
 
@@ -785,6 +809,7 @@ def _render_teardown(record: Teardown) -> str:
         "removed_at": _format_timestamp(record.removed_at),
         "removed": list(record.removed),
         "left_in_place": list(record.left_in_place),
+        "account_steps": [{"step": step.step, "outcome": step.outcome} for step in record.account_steps],
     }
     return json.dumps(values, indent=2, ensure_ascii=False) + "\n"
 
@@ -1274,7 +1299,17 @@ def parse_teardown(text: str) -> ParseResult[Teardown]:
     removed_at = reader.timestamp("removed_at")
     removed = reader.text_list("removed")
     left_in_place = reader.text_list("left_in_place")
+    step_tables = reader.optional_table_list("account_steps")
     reader.report_unknown_keys()
+
+    account_steps: list[AccountStep] = []
+    for table_number, table in enumerate(step_tables):
+        step_reader = _FieldReader(table, problems, prefix=f"account_steps[{table_number}].")
+        step = step_reader.text("step")
+        outcome = step_reader.text("outcome")
+        step_reader.report_unknown_keys()
+        if step is not None and outcome is not None:
+            account_steps.append(AccountStep(step, outcome))
 
     if None in [schema_version, record_id, contributor_id, removed_at, removed, left_in_place]:
         return ParseResult(record=None, problems=problems)
@@ -1288,6 +1323,7 @@ def parse_teardown(text: str) -> ParseResult[Teardown]:
         removed_at=removed_at,
         removed=tuple(removed),
         left_in_place=tuple(left_in_place),
+        account_steps=tuple(account_steps),
     )
     return ParseResult(record=teardown, problems=problems)
 
@@ -1680,6 +1716,9 @@ def validate_record(
             checker.one_of("removed", item, TEARDOWN_ITEMS)
         for item in record.left_in_place:
             checker.one_of("left_in_place", item, TEARDOWN_ITEMS)
+        for account_step in record.account_steps:
+            checker.one_of("account_steps.step", account_step.step, ACCOUNT_STEP_IDS)
+            checker.one_of("account_steps.outcome", account_step.outcome, ACCOUNT_STEP_OUTCOMES)
     else:
         _validate_note(checker, record)
     return checker.problems

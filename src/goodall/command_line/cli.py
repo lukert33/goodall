@@ -692,6 +692,15 @@ def build_parser() -> argparse.ArgumentParser:
             "icon from /Applications, which every account on this Mac uses."
         ),
     )
+    teardown.add_argument(
+        "--account-steps",
+        action="store_true",
+        help=(
+            "With --remove-setup, once everything is removed, open a page where you confirm or skip each step that "
+            "is yours (revoking tokens and API keys, closing paid accounts, deleting the eval account), and record "
+            "what you chose. The final export is not built yet and says so."
+        ),
+    )
     teardown.add_argument("--json", action="store_true", help="Print the result as one JSON document.")
     teardown.set_defaults(command_name="teardown")
 
@@ -982,6 +991,7 @@ def main(
             remove=arguments.remove_setup,
             include_installed_goodall=arguments.include_installed_goodall,
             as_json=arguments.json,
+            account_steps=arguments.account_steps,
         )
 
     return run_stub(command_name, terminal)
