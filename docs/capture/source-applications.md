@@ -365,6 +365,16 @@ Left in place, and said so in the output with a next step:
   interventions written before notes replaced them): they are the person's
   own writing. A note is never edited: to correct the record, add a new
   note with `goodall annotate`.
+- **Agent briefing records** (`agent-briefings/`,
+  `docs/capture/agent-briefings.md`) whose `work_block_ids` names the work
+  block, because each quotes its marked mistakes. A briefing records what
+  your agents were told (ADR 0039), and the mistakes it quotes stay in the
+  record repo too, so deleting it would lose that record and leave the text.
+  The output counts them, in `--json` as the kind `agent_briefings_left`.
+  The file each was written to (its `written_to`), outside the record repo,
+  and whatever your agents did with it are left as well. A person who wants
+  one gone deletes its record, and that file, by hand; its text stays in
+  the record repo's git history.
 
 It refuses the active work block (stop it first), and deletes nothing when
 it cannot read everything it needs to tell what belongs to the work block,

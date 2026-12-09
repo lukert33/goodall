@@ -59,6 +59,18 @@ Its body is the file's text, byte for byte. When a mistake changes later,
 the record still holds the words the briefing gave; write a new briefing to
 give the new ones.
 
+## When a work block is deleted
+
+`goodall delete` keeps every agent briefing record that quotes the deleted
+work block's mistakes, and says how many in its preview and when it runs
+(in `--json`, the left-in-place kind `agent_briefings_left`), as it does
+for the notes and marked mistakes it keeps. A briefing records what your
+agents were told, and the mistakes it quotes stay too
+(`docs/capture/source-applications.md`, "Deleting what one work block
+captured"). The file it was written to, and whatever your agents did with
+it, are left as they are. To remove a briefing, delete its record and that
+file yourself and commit; its text stays in the record repo's git history.
+
 ## What it refuses
 
 Every refusal writes nothing and records nothing, and says what to do next.

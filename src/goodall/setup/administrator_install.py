@@ -222,7 +222,7 @@ def administrator_install_report(
     with tempfile.TemporaryDirectory(prefix="goodall-administrator-install-") as source_folder:
         changes = plan_changes(runner, answers, Path(source_folder), account_exists)
         if not as_json:
-            show_plan(terminal, answers, changes)
+            show_plan(terminal, answers, changes, plan_only=plan_only)
         changes_to_make = []
         for change in changes:
             if change.action != UNCHANGED:
@@ -756,8 +756,15 @@ def folder_in_place(runner: Runner, folder: Path) -> bool:
 # Showing what is planned and what happened.
 
 
-def show_plan(terminal: Terminal, answers: Answers, changes: list[PrivilegedChange]) -> None:
-    """The whole plan, then every command goodall will run, before any of them runs."""
+def show_plan(terminal: Terminal, answers: Answers, changes: list[PrivilegedChange], *, plan_only: bool) -> None:
+    """The table of changes, then every command goodall will run, before any of them runs.
+
+    The paragraph of details for each change (who owns a file, its
+    permissions) is shown only for `--plan`, where a person reads before
+    deciding. When the changes are about to be made, the owner found it a
+    wall of text (goodall-8lj): the table and the commands already say what
+    will happen, and the next thing the person does is type a password.
+    """
     assert answers.eval_account is not None
     terminal.show_paragraph(
         f"Administrator install from the answers file {answers.answers_file}: goodall installs what is missing "
@@ -770,16 +777,14 @@ def show_plan(terminal: Terminal, answers: Answers, changes: list[PrivilegedChan
     terminal.show_rows(["Change", "What", "Path"], rows)
     commands = []
     for change in changes:
-        if change.details:
+        if change.details and plan_only:
             terminal.show_paragraph(f"{change.what}: " + "; ".join(change.details) + ".")
         for command in change.commands:
             commands.append(command.as_typed)
     if commands:
         terminal.show_paragraph(
-            "Goodall runs these commands, in this order, each with the terminal handed over to it. macOS asks for "
-            "the password you sign in to this Mac with, and at the last step for a new password for the new "
-            "account. Goodall sees neither. Two commands use the network, when they are listed: uv downloads the "
-            "Python and the packages goodall needs, and Homebrew downloads ActivityWatch."
+            "Goodall runs these commands in this order, and never sees a password. Two use the network, when "
+            "listed: uv downloads Python and goodall's packages, and Homebrew downloads ActivityWatch."
         )
         terminal.show_commands(tuple(commands), label_word="Runs")
 
@@ -800,25 +805,21 @@ def show_before_first_command(terminal: Terminal, changes_to_make: list[Privileg
     password was typed in the same Terminal window, which is said too.
     """
     words = (
-        "Nothing has changed yet. Goodall now runs the commands listed above. When the word Password: appears "
-        "below, that is macOS asking for the password you sign in to this Mac with. Type it and press Return. "
-        "Nothing shows as you type, and goodall does not see it."
+        "Nothing has changed yet. When the word Password: appears below, type the password you sign in to this "
+        "Mac with and press Return. Nothing shows as you type."
     )
     if first_command_asks_for_a_password(changes_to_make):
         words += (
             " To stop instead, press Control-C at that prompt. Nothing will have changed. If macOS does not ask, "
-            "it still remembers a password typed in this Terminal window in the last few minutes, and the "
-            "commands start at once."
+            "it remembers a password typed in this Terminal window in the last few minutes, and the commands "
+            "start at once."
         )
     else:
         words += (
             f" The first step, {changes_to_make[0].what}, starts without a password, so it makes its changes "
             "before macOS asks. To stop, press Control-C. The changes made by then stay in place."
         )
-    words += (
-        " If Password: appears again later, some minutes have passed and macOS is asking again. Stopping then "
-        "leaves in place the changes already made."
-    )
+    words += " If Password: appears again later, stopping then leaves in place the changes already made."
     terminal.show_paragraph(words)
 
 
@@ -846,10 +847,8 @@ def show_step(
         ]
     )
     terminal.show_paragraph(
-        "Choose a new password you use nowhere else. You will type it at the Mac's sign-in screen, so "
-        "choose one you can type, such as four random words. Save it in your password manager. Goodall "
-        "does not see it. If you lose it, you can set a new one from this account in System Settings, "
-        "Users & Groups."
+        "Choose a new password you use nowhere else and can type at the Mac's sign-in screen, such as four "
+        "random words. Save it in your password manager."
     )
 
 

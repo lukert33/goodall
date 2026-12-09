@@ -20,6 +20,9 @@ Design decisions a reader would otherwise have to reverse-engineer:
   runs in a thread of its own: an error left to escape would end that thread silently, and the view
   would wait for a read that never ends. The kinds the caller names are shown in their own words;
   any other is shown with its type, since it is a bug to fix.
+- `read_at_of` lets a value say when its data was really read. A view that took its snapshot from the file
+  other views share (`factory_shared_snapshot`) was handed data read some seconds ago, and its age line
+  and STALE marker must count from then, not from when this view got it.
 - It runs under the Mac's own `python3`, as every factory tool does, so it
   uses `Generic` and `TypeVar` rather than the newer type parameter syntax.
 - The reading thread is a daemon. When the owner presses Ctrl-C the program ends at once, without
@@ -52,9 +55,15 @@ class Latest(Generic[Value]):  # noqa: UP046 - the Mac's own python3 has no type
 class Refresher(Generic[Value]):  # noqa: UP046 - as for Latest
     """Runs `read` in a background thread when asked, and keeps the last value it gave."""
 
-    def __init__(self, read: Callable[[], Value], expected_problems: tuple[type[Exception], ...]) -> None:
+    def __init__(
+        self,
+        read: Callable[[], Value],
+        expected_problems: tuple[type[Exception], ...],
+        read_at_of: Callable[[Value], float | None] | None = None,
+    ) -> None:
         self.read = read
         self.expected_problems = expected_problems
+        self.read_at_of = read_at_of
         self.state: Latest[Value] = Latest()
         self.changed = threading.Condition()
 
@@ -95,6 +104,8 @@ class Refresher(Generic[Value]):  # noqa: UP046 - as for Latest
             else:
                 self.state.value = value
                 self.state.read_at = time.time()
+                if self.read_at_of is not None and value is not None:
+                    self.state.read_at = self.read_at_of(value) or self.state.read_at
                 self.state.failure = ""
                 self.state.failed_at = None
             self.state.reads_finished += 1
