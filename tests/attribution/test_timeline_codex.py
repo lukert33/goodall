@@ -489,44 +489,12 @@ def test_with_zstd_a_damaged_compressed_rollout_is_a_problem_without_its_name_an
     assert THREAD not in gathered.problems[0]
 
 
-@pytest.mark.usefixtures("with_zstd_stand_in")
-def test_with_zstd_a_rollout_kept_both_plain_and_compressed_is_read_once_from_the_compressed_file(
-    log_directory: Path,
+@pytest.mark.parametrize("zstd_fixture", ["with_zstd_stand_in", "without_zstd"])
+def test_a_rollout_kept_both_plain_and_compressed_is_read_once_from_the_plain_file_on_every_python(
+    log_directory: Path, zstd_fixture: str, request: pytest.FixtureRequest
 ) -> None:
-    # Codex compresses a rollout only once it has stopped changing, so the
-    # compressed file holds the whole thread; a plain copy may be older.
-    place(log_directory, "exec_thread.jsonl")
-    place_compressed(log_directory, gzip.compress((FIXTURES / "exec_thread.jsonl").read_bytes()))
-
-    gathered = timeline_codex.entries_from_rollouts(log_directory)
-
-    assert gathered.problems == []
-    assert len(gathered.entries) == 11
-    assert {entry.raw_record.path.name for entry in gathered.entries} == {ROLLOUT_NAME + ".zst"}
-
-
-@pytest.mark.usefixtures("with_zstd_stand_in")
-def test_with_zstd_a_rollout_plain_in_sessions_and_compressed_in_the_archive_is_read_once_from_the_archive(
-    log_directory: Path,
-) -> None:
-    place(log_directory, "exec_thread.jsonl")
-    archived = log_directory / ARCHIVE_FOLDER / (ROLLOUT_NAME + codex_family.COMPRESSED_SUFFIX)
-    archived.parent.mkdir(parents=True)
-    archived.write_bytes(gzip.compress((FIXTURES / "exec_thread.jsonl").read_bytes()))
-
-    gathered = timeline_codex.entries_from_rollouts(log_directory)
-
-    assert gathered.problems == []
-    assert {entry.raw_record.path.as_posix() for entry in gathered.entries} == {
-        (ARCHIVE_FOLDER / (ROLLOUT_NAME + ".zst")).as_posix()
-    }
-    assert len(gathered.entries) == 11
-
-
-@pytest.mark.usefixtures("without_zstd")
-def test_without_zstd_a_rollout_kept_both_plain_and_compressed_is_read_from_the_plain_file_and_no_problem_said(
-    log_directory: Path,
-) -> None:
+    # Its event addresses then stay the same after Codex compresses it.
+    request.getfixturevalue(zstd_fixture)
     place(log_directory, "exec_thread.jsonl")
     place_compressed(log_directory, gzip.compress((FIXTURES / "exec_thread.jsonl").read_bytes()))
 
@@ -535,6 +503,36 @@ def test_without_zstd_a_rollout_kept_both_plain_and_compressed_is_read_from_the_
     assert gathered.problems == []
     assert len(gathered.entries) == 11
     assert {entry.raw_record.path.name for entry in gathered.entries} == {ROLLOUT_NAME}
+
+
+@pytest.mark.usefixtures("with_zstd_stand_in")
+def test_a_damaged_compressed_copy_does_not_hide_a_whole_plain_copy_of_the_same_rollout(log_directory: Path) -> None:
+    place(log_directory, "exec_thread.jsonl")
+    place_compressed(log_directory, gzip.compress((FIXTURES / "exec_thread.jsonl").read_bytes())[:40])
+
+    gathered = timeline_codex.entries_from_rollouts(log_directory)
+
+    assert gathered.problems == []
+    assert len(gathered.entries) == 11
+
+
+@pytest.mark.usefixtures("with_zstd_stand_in")
+def test_a_rollout_compressed_in_the_archive_and_in_no_other_copy_is_read_from_the_archive(
+    log_directory: Path,
+) -> None:
+    compressed = gzip.compress((FIXTURES / "exec_thread.jsonl").read_bytes())
+    place_compressed(log_directory, compressed)
+    archived = log_directory / ARCHIVE_FOLDER / (ROLLOUT_NAME + codex_family.COMPRESSED_SUFFIX)
+    archived.parent.mkdir(parents=True)
+    archived.write_bytes(compressed)
+
+    gathered = timeline_codex.entries_from_rollouts(log_directory)
+
+    assert gathered.problems == []
+    assert {entry.raw_record.path.as_posix() for entry in gathered.entries} == {
+        (ARCHIVE_FOLDER / (ROLLOUT_NAME + ".zst")).as_posix()
+    }
+    assert len(gathered.entries) == 11
 
 
 @pytest.mark.usefixtures("with_zstd_stand_in")

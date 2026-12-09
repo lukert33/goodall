@@ -48,8 +48,8 @@ How a rollout record becomes entries:
    compressed file is passed over, and one problem says how many. A
    compressed file that cannot be decompressed (cut short, or damaged)
    gives no entries, and a problem. A rollout kept both plain and
-   compressed is read once, from the compressed file where this Python can
-   read it and from the plain one elsewhere; rule 6 then picks the folder.
+   compressed is read once, from the plain file, so its event addresses do
+   not depend on the Python; rule 6 then picks the folder.
 8. A rollout's origin (its application, and whether an agent started it) is
    read from its own `session_meta`, the first in the file; later ones are
    passed over. A subagent's rollout holds its own `session_meta` first and
@@ -170,7 +170,7 @@ def entries_from_codex_folder(
     for thread_id, relative_paths in rollouts_by_thread.items():
         if thread_ids is not None and thread_id not in thread_ids:
             continue
-        for relative_path in files_to_read(relative_paths, can_decompress):
+        for relative_path in files_to_read(relative_paths):
             if relative_path.name.endswith(codex_family.COMPRESSED_SUFFIX) and not can_decompress:
                 compressed_count += 1
                 continue
@@ -192,18 +192,18 @@ def entries_from_codex_folder(
     return gathered
 
 
-def files_to_read(relative_paths: list[Path], can_decompress: bool) -> list[Path]:
+def files_to_read(relative_paths: list[Path]) -> list[Path]:
     """One thread's rollout files, each rollout taken from one of its copies only (rules 6 and 7).
 
     A rollout may be kept as up to four files: plain or compressed, in
     `sessions/` or in `archived_sessions/`. Reading two of them would count
-    every line twice under two addresses, so one is chosen. A compressed
-    file is chosen over a plain one when this Python can read it, because
-    Codex compresses a rollout only once it has stopped changing, while a
-    plain copy may have been made before that. Then the archived file is
-    chosen over the one in `sessions/`. A compressed file this Python cannot
-    read is returned only when its rollout has no plain file, so that the
-    caller can count it as passed over.
+    every line twice under two addresses, so one is chosen. A plain file is
+    chosen over a compressed one, so a rollout's event addresses (ADR 0026)
+    stay the same on every Python and after Codex compresses it, and a
+    damaged compressed file never hides a good plain one. The trap: a plain
+    copy made before the rollout stopped changing misses the lines written
+    after it, which only the compressed file holds. Then the archived file
+    is chosen over the one in `sessions/`.
     """
     copies_by_rollout: dict[str, list[Path]] = {}
     for path in relative_paths:
@@ -218,10 +218,10 @@ def files_to_read(relative_paths: list[Path], can_decompress: bool) -> list[Path
                 compressed.append(path)
             else:
                 plain.append(path)
-        if compressed and (can_decompress or not plain):
-            candidates = compressed
-        else:
+        if plain:
             candidates = plain
+        else:
+            candidates = compressed
         archived = []
         for path in candidates:
             if path.parts[0] == "archived_sessions":

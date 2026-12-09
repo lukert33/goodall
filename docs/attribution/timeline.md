@@ -445,10 +445,11 @@ Who each entry is by is decided by the rules in `actor-label-rules.md`,
    (a changed byte inside the data, with no checksum to catch it) can give
    wrong or missing entries and no problem. A rollout kept both plain and
    compressed (Codex compressed it after goodall copied it plain) is read
-   once: from the compressed file where Python can read it, because Codex
-   compresses a rollout only once it has stopped changing, and from the
-   plain one elsewhere. Rule 6 then picks `archived_sessions/` over
-   `sessions/`.
+   once, from the plain file, on every Python: its event addresses stay the
+   same after Codex compresses it, and a damaged compressed file does not
+   hide a good plain one. What this cannot know: lines Codex wrote after
+   goodall's last plain copy are only in the compressed file, and are left
+   out. Rule 6 then picks `archived_sessions/` over `sessions/`.
 8. New in version 8. A rollout's origin, its application and whether an
    agent started it, comes from its own `session_meta`: the first one in
    the file. Later `session_meta` records are passed over. A subagent's
