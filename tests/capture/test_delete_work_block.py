@@ -144,10 +144,18 @@ def write_session_file(path: Path, contents: bytes, last_written_at: datetime) -
 def write_claude_session(
     eval_account: EvalAccount, claude_session: str, moments: list[datetime], entrypoint: str | None = None
 ) -> Path:
-    """Write one Claude session's transcript, a tool result and file-edit backups; return the transcript."""
+    """Write one Claude session's transcript, a tool result and file-edit backups; return the transcript.
+
+    `entrypoint` goes on the opening record only: a session goodall started
+    opens headless ("sdk-cli"), and a person who resumes it later writes
+    records of their own.
+    """
     contents = b""
-    for moment in moments:
-        contents += record_line(claude_session, moment, entrypoint)
+    for index, moment in enumerate(moments):
+        if index == 0:
+            contents += record_line(claude_session, moment, entrypoint)
+        else:
+            contents += record_line(claude_session, moment)
     transcript = eval_account.projects_folder / PROJECT_FOLDER_NAME / f"{claude_session}.jsonl"
     write_session_file(transcript, contents, moments[-1])
     tool_result = eval_account.projects_folder / PROJECT_FOLDER_NAME / claude_session / "tool-results" / "a.txt"
@@ -1284,7 +1292,9 @@ def record_an_afternoon_work_block_resuming(
     """
     ids_before = work_block_ids(eval_account)
     run_goodall(eval_account, monkeypatch, ["start"], AFTERNOON_START)
-    write_claude_session(eval_account, claude_session, [earlier_moment, AFTERNOON_START + timedelta(minutes=5)])
+    write_claude_session(
+        eval_account, claude_session, [earlier_moment, AFTERNOON_START + timedelta(minutes=5)], "sdk-cli"
+    )
     run_hook(eval_account, monkeypatch, claude_session, AFTERNOON_START + timedelta(minutes=6))
     stop = run_goodall(eval_account, monkeypatch, ["stop"], AFTERNOON_END)
     assert stop.exit_code == 0, stop.everything_printed
@@ -1383,6 +1393,7 @@ def test_a_session_goodall_started_and_resumed_in_two_work_blocks_is_deleted_who
             AFTERNOON_START + timedelta(minutes=5),
             evening_start + timedelta(minutes=5),
         ],
+        "sdk-cli",
     )
     run_hook(eval_account, monkeypatch, about_none, evening_start + timedelta(minutes=6))
     run_goodall(eval_account, monkeypatch, ["stop"], evening_start + timedelta(hours=1))
