@@ -20,7 +20,7 @@ from pathlib import Path
 
 import pytest
 
-from goodall.capture import agent_session_copies, hook, records
+from goodall.capture import agent_session_copies, goodall_started_sessions, hook, records
 from goodall.command_line import cli
 from goodall.core import derived_folders
 from goodall.core.fake_runner import FakeRunner, PretendProgram
@@ -116,14 +116,21 @@ def make_eval_account(tmp_path: Path, account_mode: str | None = None) -> EvalAc
     return eval_account
 
 
-def record_line(claude_session: str, moment: datetime) -> bytes:
-    """One transcript record as the Claude family writes it: one JSON object on a line, with a `timestamp`."""
-    record = {
+def record_line(claude_session: str, moment: datetime, entrypoint: str | None = None) -> bytes:
+    """One transcript record as the Claude family writes it: one JSON object on a line, with a `timestamp`.
+
+    `entrypoint` says which program wrote it: "sdk-cli" is Claude Code run
+    headless, as goodall runs the sessions it starts, and copying checks
+    for it before keeping a session apart as goodall's.
+    """
+    record: dict[str, object] = {
         "type": "user",
         "sessionId": claude_session,
         "timestamp": moment.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.000Z"),
         "message": {"content": "synthetic"},
     }
+    if entrypoint is not None:
+        record["entrypoint"] = entrypoint
     return json.dumps(record).encode("utf-8") + b"\n"
 
 
@@ -134,11 +141,13 @@ def write_session_file(path: Path, contents: bytes, last_written_at: datetime) -
     os.utime(path, (last_written_at.timestamp(), last_written_at.timestamp()))
 
 
-def write_claude_session(eval_account: EvalAccount, claude_session: str, moments: list[datetime]) -> Path:
+def write_claude_session(
+    eval_account: EvalAccount, claude_session: str, moments: list[datetime], entrypoint: str | None = None
+) -> Path:
     """Write one Claude session's transcript, a tool result and file-edit backups; return the transcript."""
     contents = b""
     for moment in moments:
-        contents += record_line(claude_session, moment)
+        contents += record_line(claude_session, moment, entrypoint)
     transcript = eval_account.projects_folder / PROJECT_FOLDER_NAME / f"{claude_session}.jsonl"
     write_session_file(transcript, contents, moments[-1])
     tool_result = eval_account.projects_folder / PROJECT_FOLDER_NAME / claude_session / "tool-results" / "a.txt"
@@ -338,6 +347,7 @@ def test_without_the_flag_json_describes_what_would_be_deleted_in_a_stable_shape
         "confirm_command",
         "deleted",
         "failures",
+        "goodall_started_sessions",
         "kinds",
         "left_in_place",
         "other_work_block_ids_that_lost_transcripts",
@@ -1259,3 +1269,172 @@ def test_a_compressed_copy_does_not_stop_either_of_two_work_blocks_from_being_de
 
     assert delete_afternoon.exit_code == 0, delete_afternoon.everything_printed
     assert files_under(eval_account.log_directory / "codex") == []
+
+
+# ---------------------------------------------------------------------------
+# Sessions goodall started about a work block (goodall.capture.goodall_started_sessions)
+
+ANOTHER_WORK_BLOCK_ID = "20261116T140000Z-ada-lovelace-7f3a9c2e"
+
+
+def goodall_started_copies(eval_account: EvalAccount) -> Path:
+    """Where goodall copies the sessions it started, apart from the work blocks' copies."""
+    return eval_account.log_directory / "goodall-started-session-copies"
+
+
+def start_summary_session(
+    eval_account: EvalAccount,
+    monkeypatch: pytest.MonkeyPatch,
+    about: str | None,
+    moment: datetime,
+    copy: bool = True,
+) -> str:
+    """As a model-written summary would: goodall starts a Claude session about a work block, which writes a transcript.
+
+    With `copy`, goodall then copies it, as what started it does once it
+    ends; without, its note says it is still to be copied. Returns its id.
+    """
+    use_eval_account(eval_account, monkeypatch)
+    started = goodall_started_sessions.start_goodall_session(
+        eval_account.log_directory, moment, "work_block_summary", about
+    )
+    write_claude_session(eval_account, started.agent_session_id, [moment + timedelta(seconds=5)], "sdk-cli")
+    if copy:
+        copied = agent_session_copies.copy_goodall_started_session(
+            eval_account.log_directory, started.agent_session_id, moment + timedelta(minutes=1)
+        )
+        assert copied.problems == []
+    return started.agent_session_id
+
+
+def test_deleting_a_work_block_deletes_the_copies_of_the_sessions_goodall_started_about_it_and_keeps_their_records(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    eval_account = make_eval_account(tmp_path)
+    work_block_id = record_a_morning_work_block(eval_account, monkeypatch)
+    about_it = start_summary_session(eval_account, monkeypatch, work_block_id, MORNING_END + timedelta(minutes=10))
+    about_another = start_summary_session(
+        eval_account, monkeypatch, ANOTHER_WORK_BLOCK_ID, MORNING_END + timedelta(minutes=20)
+    )
+    about_none = start_summary_session(eval_account, monkeypatch, None, MORNING_END + timedelta(minutes=30))
+    # An earlier copy of it, kept aside when goodall copied it again.
+    superseded = (
+        goodall_started_copies(eval_account)
+        / "superseded-transcripts"
+        / "20261116T110000.000000Z"
+        / PROJECT_FOLDER_NAME
+        / f"{about_it}.jsonl"
+    )
+    superseded.parent.mkdir(parents=True)
+    superseded.write_bytes(record_line(about_it, MORNING_END + timedelta(minutes=10)))
+
+    delete = run_goodall(
+        eval_account, monkeypatch, ["delete", work_block_id, "--delete-captured-data", "--json"], AFTERNOON_START
+    )
+
+    assert delete.exit_code == 0, delete.everything_printed
+    left = files_under(goodall_started_copies(eval_account))
+    assert left != []
+    for relative_path in left:
+        assert about_it not in relative_path
+    assert any(about_another in relative_path for relative_path in left)
+    assert any(about_none in relative_path for relative_path in left)
+    document = json.loads(delete.standard_output)
+    assert document["goodall_started_sessions"] == [{"app_family": "Claude", "id": about_it}]
+    assert {"kind": "goodall_started_session_copies", "files": 4, "rebuild_command": None} in document["kinds"]
+    # Claude Code still holds it, so it is never copied again.
+    assert agent_session_copies.read_deleted_agent_sessions(eval_account.log_directory) == {
+        ("Claude", DELETED_SESSION),
+        ("Claude", about_it),
+    }
+    # Its record stays, so a session still running is still known as goodall's.
+    assert (eval_account.log_directory / "goodall-started-sessions" / f"{about_it}.json").is_file()
+
+
+def test_the_preview_names_the_sessions_goodall_started_about_the_work_block(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    eval_account = make_eval_account(tmp_path)
+    work_block_id = record_a_morning_work_block(eval_account, monkeypatch)
+    start_summary_session(eval_account, monkeypatch, work_block_id, MORNING_END + timedelta(minutes=10))
+
+    preview = run_goodall(eval_account, monkeypatch, ["delete", work_block_id], AFTERNOON_START)
+
+    assert preview.exit_code == 0
+    assert "Sessions goodall started 1 (3 files)" in preview.everything_printed
+    assert "for these 2 agent session(s)" in preview.everything_printed
+
+
+def test_a_session_goodall_started_about_the_work_block_and_still_to_copy_is_never_copied(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    eval_account = make_eval_account(tmp_path)
+    work_block_id = record_a_morning_work_block(eval_account, monkeypatch)
+    about_it = start_summary_session(
+        eval_account, monkeypatch, work_block_id, MORNING_END + timedelta(minutes=10), copy=False
+    )
+    to_copy_note = goodall_started_sessions.to_copy_note(eval_account.log_directory, about_it)
+    assert to_copy_note.is_file()
+
+    delete = run_goodall(
+        eval_account, monkeypatch, ["delete", work_block_id, "--delete-captured-data"], AFTERNOON_START
+    )
+
+    assert delete.exit_code == 0, delete.everything_printed
+    assert not to_copy_note.exists()
+    # Should the session put its note back, the note is used up and nothing is copied.
+    to_copy_note.write_text((eval_account.log_directory / "goodall-started-sessions" / f"{about_it}.json").read_text())
+    later = agent_session_copies.copy_ended_work_blocks(eval_account.log_directory, AFTERNOON_END + timedelta(hours=1))
+    assert later.problems == []
+    assert files_under(goodall_started_copies(eval_account)) == []
+    assert not to_copy_note.exists()
+
+
+def test_a_session_goodall_started_about_another_block_inside_this_ones_time_is_left_while_its_copy_waits(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A summary of another work block, run during this one: while this work
+    # block's copy is still waiting, goodall looks through Claude Code's own
+    # folder for sessions inside its time, and must pass over goodall's.
+    eval_account = make_eval_account(tmp_path)
+    work_block_id = record_a_morning_work_block(eval_account, monkeypatch)
+    about_another = start_summary_session(
+        eval_account, monkeypatch, ANOTHER_WORK_BLOCK_ID, MORNING_START + timedelta(minutes=20)
+    )
+    about_none = start_summary_session(eval_account, monkeypatch, None, MORNING_START + timedelta(minutes=30))
+    copies_before = files_under(goodall_started_copies(eval_account))
+    shutil.rmtree(eval_account.copied_transcripts)
+    agent_session_copies.note_work_block_to_copy(eval_account.log_directory, work_block_id, MORNING_START, MORNING_END)
+
+    delete = run_goodall(
+        eval_account, monkeypatch, ["delete", work_block_id, "--delete-captured-data", "--json"], AFTERNOON_START
+    )
+
+    assert delete.exit_code == 0, delete.everything_printed
+    assert agent_session_copies.read_deleted_agent_sessions(eval_account.log_directory) == {("Claude", DELETED_SESSION)}
+    assert files_under(goodall_started_copies(eval_account)) == copies_before
+    document = json.loads(delete.standard_output)
+    assert document["agent_sessions"] == [{"app_family": "Claude", "id": DELETED_SESSION}]
+    assert document["goodall_started_sessions"] == []
+    assert about_another not in delete.standard_output
+    assert about_none not in delete.standard_output
+
+
+def test_a_record_of_a_session_goodall_started_that_cannot_be_read_stops_the_deletion(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    eval_account = make_eval_account(tmp_path)
+    work_block_id = record_a_morning_work_block(eval_account, monkeypatch)
+    start_summary_session(eval_account, monkeypatch, work_block_id, MORNING_END + timedelta(minutes=10))
+    unreadable = eval_account.log_directory / "goodall-started-sessions" / f"{KEPT_SESSION}.json"
+    unreadable.write_text("not a record\n")
+    log_files_before = files_under(eval_account.log_directory)
+
+    delete = run_goodall(
+        eval_account, monkeypatch, ["delete", work_block_id, "--delete-captured-data"], AFTERNOON_START
+    )
+
+    assert delete.exit_code == 1
+    assert "Nothing was deleted" in delete.everything_printed
+    assert KEPT_SESSION in delete.everything_printed
+    assert files_under(eval_account.log_directory) == log_files_before

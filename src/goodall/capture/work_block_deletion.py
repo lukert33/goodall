@@ -21,7 +21,23 @@ what belongs to the work block, and how goodall can tell:
   named, because a transcript is never cut. Each is also put on the list of
   agent sessions never to be copied again (goodall.capture.agent_session_copies),
   because the application still holds it and goodall never touches the
-  application's own files.
+  application's own files. A session goodall started itself is never one
+  of them, even when it ran inside the work block: it is not the person's
+  work, and may be about another work block.
+- Sessions goodall started about the work block
+  (goodall.capture.goodall_started_sessions), such as a summary of it.
+  Goodall's record of each names the work block it is about, so every
+  record is read, and each naming this work block is taken; one about no
+  work block or another one is left, whenever it ran. Each loses every
+  copy in `goodall-started-session-copies/`, earlier copies kept aside
+  included, and its note that it is still to be copied, and is put on the
+  never-copy list like the agent sessions above, so a note the hook puts
+  back while it still runs is used up without copying anything. Its
+  record stays (the owner may reverse this): without it a session still
+  running would no longer be known as goodall's, so its next prompt would
+  be refused, or leave heartbeats and be taken for the person's work, and
+  a work block's copying, which reads the records to leave goodall's
+  sessions out, would copy it into `transcripts/`.
 - Telemetry: the whole folder `telemetry/<work block id>/`, which only that
   work block's receiver wrote to, its receipt log included.
 - Heartbeats, and goodall's own bookkeeping about the work block: its file
@@ -107,11 +123,11 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
-from goodall.capture import agent_session_copies, records, telemetry_capture, work_blocks
+from goodall.capture import agent_session_copies, goodall_started_sessions, records, telemetry_capture, work_blocks
 from goodall.capture.activitywatch_copies import COPIES_FOLDER_NAME as ACTIVITYWATCH_COPIES_FOLDER_NAME
 from goodall.capture.antigravity_family import APP_FAMILY as ANTIGRAVITY_APP_FAMILY
 from goodall.capture.claude_family import APP_FAMILY as CLAUDE_APP_FAMILY
-from goodall.capture.claude_family import earlier_shared_copies
+from goodall.capture.claude_family import copied_places, earlier_shared_copies
 from goodall.capture.record_repo import RecordWriteOutcome, replace_with_deleted_work_block
 from goodall.capture.source_applications import AgentSession, AppFamily
 from goodall.capture.verbatim_copies import LinkedFolder, describe_error, held_lock, linked_folder_above
@@ -128,6 +144,7 @@ from goodall.core.terminal import Failure
 # The kinds of thing deleted, each a fixed word for `--json`, with how a
 # person reads it.
 AGENT_SESSION_COPIES = "agent_session_copies"
+GOODALL_STARTED_SESSION_COPIES = "goodall_started_session_copies"
 TELEMETRY = "telemetry"
 HEARTBEATS = "heartbeats"
 BOOKKEEPING = "bookkeeping"
@@ -138,6 +155,7 @@ ANALYSIS_LAYERS = "analysis_layers"
 WORK_BLOCK_FIXES = "work_block_fixes"
 KIND_LABELS = {
     AGENT_SESSION_COPIES: "Agent sessions",
+    GOODALL_STARTED_SESSION_COPIES: "Sessions goodall started",
     TELEMETRY: "Telemetry",
     HEARTBEATS: "Heartbeats",
     BOOKKEEPING: "Bookkeeping",
@@ -210,6 +228,7 @@ class DeletionPlan:
 
     work_block: WorkBlockToDelete
     agent_sessions: list[AgentSessionToDelete] = field(default_factory=list)
+    goodall_started_sessions: list[AgentSessionToDelete] = field(default_factory=list)
     kinds: list[KindToDelete] = field(default_factory=list)
     fix_files: list[Path] = field(default_factory=list)
     other_work_block_ids_that_lost_transcripts: list[str] = field(default_factory=list)
@@ -304,6 +323,11 @@ def plan_deletion(record_repo: Path, log_directory: Path, work_block: WorkBlockT
     for agent_session in plan.agent_sessions:
         session_places.extend(agent_session.places)
     add_kind(plan, AGENT_SESSION_COPIES, session_places)
+    plan_goodall_started_sessions(plan, log_directory)
+    goodall_started_places = []
+    for agent_session in plan.goodall_started_sessions:
+        goodall_started_places.extend(agent_session.places)
+    add_kind(plan, GOODALL_STARTED_SESSION_COPIES, goodall_started_places)
 
     telemetry_files = telemetry_capture.TelemetryFiles(log_directory, work_block.id)
     add_kind(plan, TELEMETRY, [telemetry_files.telemetry_directory])
@@ -313,6 +337,8 @@ def plan_deletion(record_repo: Path, log_directory: Path, work_block: WorkBlockT
         telemetry_files.receiver_down_notes,
         agent_session_copies.note_file(log_directory, work_block.id),
     ]
+    for agent_session in plan.goodall_started_sessions:
+        bookkeeping.append(goodall_started_sessions.to_copy_note(log_directory, agent_session.id))
     pause = work_blocks.read_pause(log_directory)
     if pause is not None and pause.work_block_id == work_block.id:
         # The pause names this work block. A pause for another work block,
@@ -375,6 +401,17 @@ def plan_agent_sessions(plan: DeletionPlan, record_repo: Path, log_directory: Pa
     record = plan.work_block.record
     assert record.ended_at is not None
     copy_still_waiting = agent_session_copies.note_file(log_directory, record.id).exists()
+    # Goodall's own sessions are never a work block's, whenever they ran: a
+    # summary of another work block may have run inside this one. Those
+    # about this work block are found by plan_goodall_started_sessions.
+    goodall_started: set[str] = set()
+    if copy_still_waiting:
+        try:
+            for session in goodall_started_sessions.read_goodall_started_sessions(log_directory):
+                goodall_started.add(session.agent_session_id)
+        except OSError as error:
+            # plan_goodall_started_sessions names the folder as a problem too.
+            plan.problems.append(f"The records of the sessions goodall started: {describe_error(error)}.")
     found_by_family: dict[str, dict[str, AgentSession | None]] = {}
     for app_family in agent_session_copies.APP_FAMILIES:
         found: dict[str, AgentSession | None] = {}
@@ -384,7 +421,11 @@ def plan_agent_sessions(plan: DeletionPlan, record_repo: Path, log_directory: Pa
         if copy_still_waiting:
             originals = app_family.find_agent_sessions(log_directory)
             plan.problems.extend(originals.problems)
-            add_sessions_inside(plan, app_family, originals.agent_sessions, record, found)
+            not_goodalls = []
+            for original in originals.agent_sessions:
+                if original.id not in goodall_started:
+                    not_goodalls.append(original)
+            add_sessions_inside(plan, app_family, not_goodalls, record, found)
         # The agent sessions the work block's heartbeats named, whose copies
         # may not hold a record inside it (a copy that failed).
         for agent_session_id in ids_named_in_record(app_family, record):
@@ -408,6 +449,45 @@ def plan_agent_sessions(plan: DeletionPlan, record_repo: Path, log_directory: Pa
                 if shares_agent_session(plan, app_family, agent_session_id, agent_session, other):
                     lost.add(other.id)
     plan.other_work_block_ids_that_lost_transcripts = sorted(lost)
+
+
+def plan_goodall_started_sessions(plan: DeletionPlan, log_directory: Path) -> None:
+    """Find the sessions goodall started about the work block, and their copies, from goodall's record of each.
+
+    Only a record naming this work block counts: one about none or about
+    another work block is left, even when it ran inside this one. Every
+    record is read, and one that cannot be read is a problem, since it may
+    be about this work block.
+    """
+    folder = log_directory / goodall_started_sessions.FOLDER_NAME
+    try:
+        paths = sorted(folder.iterdir())
+    except FileNotFoundError:
+        return
+    except OSError as error:
+        plan.problems.append(f"The records of the sessions goodall started, in {folder}: {describe_error(error)}.")
+        return
+    copies_root = log_directory / goodall_started_sessions.COPIES_FOLDER_NAME
+    for path in paths:
+        if path.suffix != ".json":
+            continue
+        session = goodall_started_sessions.read_record(path)
+        if session is None or path.stem != session.agent_session_id:
+            plan.problems.append(
+                f"The record of a session goodall started, {path}, cannot be read, so goodall cannot tell which "
+                "work block it is about."
+            )
+            continue
+        if session.work_block_id != plan.work_block.id:
+            continue
+        try:
+            places = copied_places(copies_root, session.agent_session_id)
+        except OSError as error:
+            plan.problems.append(
+                f"The copies of the session goodall started, {session.agent_session_id}: {describe_error(error)}."
+            )
+            places = []
+        plan.goodall_started_sessions.append(AgentSessionToDelete(CLAUDE_APP_FAMILY, session.agent_session_id, places))
 
 
 def add_sessions_inside(
@@ -635,15 +715,18 @@ def mistakes_naming(record_repo: Path, work_block_id: str) -> int:
 def what_is_left_in_place(plan: DeletionPlan, record_repo: Path, log_directory: Path) -> list[Failure]:
     """A warning for each thing of the work block's that `goodall delete` leaves, saying why and what to do."""
     left = []
+    # The sessions goodall started are held by their application too.
+    every_session = plan.agent_sessions + plan.goodall_started_sessions
     families_with_sessions: list[AppFamily] = []
-    for agent_session in plan.agent_sessions:
+    for agent_session in every_session:
         if agent_session.app_family not in families_with_sessions:
             families_with_sessions.append(agent_session.app_family)
     for app_family in families_with_sessions:
-        session_count = 0
-        for agent_session in plan.agent_sessions:
+        session_ids = set()
+        for agent_session in every_session:
             if agent_session.app_family is app_family:
-                session_count += 1
+                session_ids.add(agent_session.id)
+        session_count = len(session_ids)
         left.append(application_keeps_its_own_failure(app_family, session_count))
     try:
         earlier_copies = earlier_shared_copies(log_directory)
@@ -835,7 +918,7 @@ def carry_out(
             log_directory, agent_session_copies.COPYING_LOCK_NAME, "another goodall command copying agent sessions"
         ):
             deleted_sessions = []
-            for agent_session in plan.agent_sessions:
+            for agent_session in plan.agent_sessions + plan.goodall_started_sessions:
                 deleted_sessions.append((agent_session.app_family.name, agent_session.id))
             if deleted_sessions:
                 agent_session_copies.note_agent_sessions_deleted(log_directory, deleted_sessions)
