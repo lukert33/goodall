@@ -324,6 +324,22 @@ def check_ready(runner: Runner, answers: Answers) -> list[Failure]:
     return failures
 
 
+def account_kind(runner: Runner) -> str:
+    """ "administrator" or "standard" for the account goodall runs in, "unknown" when it cannot ask.
+
+    The setup page starts from this (goodall.surfaces.setup_page), so a person
+    in an administrator account is not offered "I already made it" as if it
+    were a neutral choice. "unknown" makes the page ask, as it did before.
+    """
+    result = runner.run(Command(ACCOUNT_GROUPS_COMMAND))
+    if not result.succeeded:
+        return "unknown"
+    for group_name in result.standard_output.split():
+        if group_name in ADMINISTRATOR_GROUPS:
+            return "administrator"
+    return "standard"
+
+
 def check_administrator(runner: Runner) -> Failure | None:
     """None when this account is an administrator account, else the failure saying where to run the install."""
     result = runner.run(Command(ACCOUNT_GROUPS_COMMAND))

@@ -280,6 +280,7 @@ def onboard_through_the_page(driver_script: Path, changes: list[list[Any]]) -> t
     standard_error = io.StringIO()
     runner = FakeRunner(installed_programs=["goodall"])
     script_listing(runner)
+    runner.answer(["/usr/bin/id", "-Gn"], standard_output="staff everyone\n")
     runner.answer_with("open", press_finish_setup)
     exit_code = cli.main(
         ["onboard"], terminal=Terminal(standard_output, standard_error), runner=runner, clock=lambda: NOW
@@ -661,3 +662,42 @@ def test_the_page_shows_a_problem_for_a_model_goodall_would_refuse(driver_script
 
         assert "remote_model.model" in problems, model
         assert "Claude Code" in problems["remote_model.model"] or "model" in problems["remote_model.model"]
+
+
+def test_the_page_document_carries_the_kind_of_account_goodall_found() -> None:
+    starting = setup_page.StartingAnswers(account_kind="administrator")
+
+    document = setup_page.page_document(starting, CODE, "Setting up")
+
+    assert document["account_kind"] == "administrator"
+
+
+def test_an_administrator_account_starts_with_create_it_for_me_chosen(driver_script: Path) -> None:
+    document = fresh_page_document()
+    document["account_kind"] = "administrator"
+
+    problems = json.loads(run_page_script(driver_script, document, [], "problems"))
+
+    # The choice is already made, so only the account's name is asked for.
+    assert "eval_account.choice" not in problems
+    assert "eval_account.name" in problems
+
+
+def test_a_standard_account_starts_with_i_already_made_it_chosen(driver_script: Path, tmp_path: Path) -> None:
+    document = fresh_page_document()
+    document["account_kind"] = "standard"
+    changes = [change for change in new_eval_changes(tmp_path) if change[0] != "eval_account.choice"]
+
+    text = run_page_script(driver_script, document, changes, "answers")
+
+    assert "[eval_account]" not in text
+    assert read_back(text, tmp_path).eval_account is None
+
+
+def test_an_account_of_unknown_kind_still_asks_which_one(driver_script: Path) -> None:
+    document = fresh_page_document()
+    document["account_kind"] = "unknown"
+
+    problems = json.loads(run_page_script(driver_script, document, [], "problems"))
+
+    assert "eval_account.choice" in problems

@@ -219,7 +219,13 @@ holds the page to it.
   account**. "Create it for me", with the new account's short name, is
   for a page opened from an administrator account; "I already made it, and
   am signed in to it" is for a page opened from an eval account made by
-  hand. See below.
+  hand. Goodall asks which kind of account it is running in (`id -Gn`, as
+  the administrator install does) and writes it into the page's starting
+  answers: an administrator account starts on "Create it for me", a standard
+  account on "I already made it", and the page says why. The other choice
+  stays possible but shows a note, and so does "Try it out" in an
+  administrator account (as `goodall doctor` warns, ADR 0021). When goodall
+  cannot tell, the page asks, as it did before. See below.
 - For a new eval: its name, a one-sentence description, its workstreams,
   its construct, and, in an eval account, whether it includes
   ActivityWatch. It does not ask which repositories the work is in:
