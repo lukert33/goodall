@@ -82,6 +82,51 @@ In `goodall timeline`'s rows the same mark shows as `memory_read`,
 `ai tool_call Read memory_read claude_code_terminal`; `--json` gives it as
 each entry's `memory_access`.
 
+## What the timeline leaves out
+
+A timeline holds only what goodall recorded, so work in an application
+whose agent sessions goodall does not copy, or does not yet turn into
+entries, would look like no work at all. `goodall timeline` names each such
+application it has evidence of, as a warning below the rows (`WARN`) and in
+the `warnings` of `--json`, for the work block it shows, ended or running
+(`src/goodall/attribution/timeline_gaps.py`). Nothing in the timeline file
+changes.
+
+1. **An application in front with no agent session from it**
+   (`application_in_front_without_agent_session`). ActivityWatch saw it in
+   front during the work block, and no entry in the work block came from
+   its agent sessions:
+
+   | Application in front | Entries that count as from it |
+   |---|---|
+   | `Claude` | Claude entries from the Code tab (`claude_desktop_code_tab`) |
+   | `ChatGPT` | Codex entries from the ChatGPT app (`codex_desktop`) |
+   | `Codex` | Codex entries from `codex_desktop` or an originator goodall does not list (`other_source_application`) |
+
+   The warning gives how long it was in front, cut to the work block, in
+   whole minutes, or "under a minute". That time includes any time the
+   person was away from the keyboard with the application still in front.
+2. **Antigravity** (`agent_sessions_not_in_timeline`). Goodall copies its
+   agent sessions when the work block ends but builds no entries from them
+   yet (Beads `goodall-fs9.36`), so it is named whenever ActivityWatch saw it in front,
+   or its hooks sent a heartbeat naming a conversation during the work
+   block, with how long and how many conversations.
+
+What these cannot know:
+
+- **What was done in the application.** Being in front is not working with
+  an agent: the person may only have read a past conversation. The warning
+  says only what was recorded and asks for a note if work was done there.
+- **Work in an application that was never in front.** Without
+  ActivityWatch, or for an application it never saw in front, rule 1 says
+  nothing.
+- **A captured application that also held uncaptured work.** One Code tab
+  entry in the work block is enough for the Claude app to go unnamed, even
+  if most of the time in front was in Cowork.
+- **Other applications.** Only the applications in the table, and
+  Antigravity, are named. A coding agent in an IDE such as Cursor, and a
+  browser tab with a chat, are not.
+
 ## A work block still running
 
 The eval's timeline holds only ended work blocks, because it is built from
@@ -597,7 +642,7 @@ range of time and a folder to write in.
   was recorded and whether it is intact, and for printing a raw record
   (`goodall logs --raw`); `goodall timeline` is for what happened, in order.
 - Telemetry. It is copied, and is in no entry.
-- Any source application but the Claude family and the Codex family (`docs/capture/source-applications.md`); Antigravity is not read yet.
+- Any source application but the Claude family and the Codex family (`docs/capture/source-applications.md`); Antigravity's agent sessions are copied but not read into the timeline yet. `goodall timeline` says so when Antigravity was used in the work block it shows ("What the timeline leaves out").
 - Codex human actions beyond a prompt (an interruption is a `turn_aborted` `event_msg`, and approvals are not seen in any record read).
 - Which thread started a Codex subagent, or forked a thread (Codex rule 11).
 - Searching text, redaction, a release, and `goodall export scout` built from

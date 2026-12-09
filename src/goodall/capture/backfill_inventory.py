@@ -11,7 +11,7 @@ nothing.
 Who calls it: `goodall backfill --dry-run` (goodall.capture.backfill_command),
 which prints it, and `goodall report` (goodall.analysis.preview_report),
 which chooses sessions with the same flags and reads each listed session's
-`transcript`. Both take the groups to work on from
+`transcripts`. Both take the groups to work on from
 `Inventory.listed_histories`. It
 lives in `capture/`, so it imports only the standard library, and reaches
 git only through the runner (AGENTS.md, invariants 7 and 9).
@@ -82,9 +82,20 @@ Decisions a reader would otherwise reverse-engineer:
   thread has no entrypoint to tell a resumed one by. Each is counted only
   when the folders asked for choose it. The inventory reads no settings:
   that is the caller's, so a person can run it before goodall is set up.
-- The same session id in two project folders (a session resumed from
-  another folder) is listed once for each, because each has a transcript
-  of its own.
+- Claude Code sometimes keeps one session's transcript under two project
+  folders, both files named for the session (a session resumed from
+  another folder, say). A session id is listed once however many project
+  folders hold it, because GLOSSARY.md names a Claude session by its id
+  (Beads issue goodall-638z). Only the copies with a record inside the
+  range are joined: a copy with none adds nothing to what is listed. The
+  joined session's times, days and interactive record are of every copy;
+  its entrypoint, folder and repository are of the copy in the first
+  project folder by path, compared folder by folder, the copy the timeline
+  counts a shared entry from (goodall.attribution.human_actions,
+  first_transcript_of_each_entry, which capture/ may not import). So
+  --repo and --exclude match that copy's folder alone. `transcripts` keeps
+  every joined copy's path, so a command that reads the listed sessions
+  reads them all.
 - Nothing here raises for a file it cannot read: it becomes one of the
   inventory's `problems`, which name files and never what is in them.
 
@@ -178,10 +189,15 @@ class FoundSession:
     """One Claude session with a record inside the range.
 
     - `transcript` is the session's own transcript,
-      `<projects folder>/<project>/<session id>.jsonl`.
+      `<projects folder>/<project>/<session id>.jsonl`. When Claude Code
+      keeps it in more than one project folder, this is the copy in the
+      first folder by path, and `transcripts` names every copy with a
+      record inside the range, that one first.
     - `cwd` is the folder it worked in, and `repository` that folder's
       repository; None when goodall could not say (`how_found` says why).
-    - `entrypoint` is the first one its records name; None when none does.
+      Both are of the copy `transcript` names.
+    - `entrypoint` is the first one its records name, in the copy
+      `transcript` names; None when none does.
     - `has_interactive_record` is True when any of its records inside the
       range names an interactive entrypoint: a person worked in it.
     - The times and `active_days` are of its records inside the range,
@@ -198,6 +214,15 @@ class FoundSession:
     repository: Path | None = None
     how_found: HowFound = HowFound.UNATTRIBUTED
     has_interactive_record: bool = False
+    transcripts: list[Path] = field(default_factory=list)
+
+    def __post_init__(self) -> None:
+        # A session read from one project folder has one copy, its own transcript.
+        if not self.transcripts:
+            self.transcripts = [self.transcript]
+
+    def is_in_more_than_one_project_folder(self) -> bool:
+        return len(self.transcripts) > 1
 
 
 @dataclass
@@ -252,6 +277,13 @@ class RepositoryHistory:
 
     def other_session_count(self) -> int:
         return len(self.sessions) - self.interactive_session_count() - self.headless_session_count()
+
+    def sessions_in_more_than_one_project_folder_count(self) -> int:
+        count = 0
+        for session in self.sessions:
+            if session.is_in_more_than_one_project_folder():
+                count += 1
+        return count
 
 
 @dataclass
@@ -507,10 +539,12 @@ def sessions_in_range(
 ) -> tuple[list[FoundSession], set[str]]:
     """Every session in the projects folder with a record inside the range, and the id of every session there at all.
 
-    The ids are of every session, in range or not, so a session the desktop
-    app names can be told from one whose transcript is gone.
+    A session kept in more than one project folder is one FoundSession,
+    joined from its copies in range (merged_session). The ids are of every
+    session, in range or not, so a session the desktop app names can be
+    told from one whose transcript is gone.
     """
-    sessions: list[FoundSession] = []
+    copies_by_id: dict[str, list[FoundSession]] = {}
     every_session_id: set[str] = set()
     for project_folder in folders_in(projects_folder, problems):
         try:
@@ -520,10 +554,47 @@ def sessions_in_range(
             continue
         for session_id in session_ids:
             every_session_id.add(session_id)
-            session = read_session(project_folder, session_id, selection, problems)
-            if session is not None:
-                sessions.append(session)
+            copy = read_session(project_folder, session_id, selection, problems)
+            if copy is not None:
+                copies_by_id.setdefault(session_id, []).append(copy)
+    sessions: list[FoundSession] = []
+    for copies in copies_by_id.values():
+        sessions.append(merged_session(copies))
     return sessions, every_session_id
+
+
+def merged_session(copies: list[FoundSession]) -> FoundSession:
+    """One session from the copies of it that Claude Code keeps in different project folders.
+
+    The copy in the first project folder by path decides the entrypoint and
+    the folder; the times, days and interactive record are of every copy
+    (see the top of this file). Paths are compared folder by folder, as the
+    timeline compares them, not as one string: as a string `/a/b-c` comes
+    before `/a/b/c`, because `-` sorts before `/`, but folder by folder `b`
+    comes before `b-c`. Called before any repository is found, so the
+    repository is found from the chosen copy's folder alone.
+    """
+    by_path = sorted(copies, key=lambda copy: copy.transcript.parts)
+    first_copy = by_path[0]
+    session = FoundSession(
+        id=first_copy.id,
+        transcript=first_copy.transcript,
+        first_record_at=first_copy.first_record_at,
+        last_record_at=first_copy.last_record_at,
+        active_days=set(),
+        entrypoint=first_copy.entrypoint,
+        cwd=first_copy.cwd,
+    )
+    # Filled from every copy below, the first copy's own included.
+    session.transcripts = []
+    for copy in by_path:
+        session.first_record_at = min(session.first_record_at, copy.first_record_at)
+        session.last_record_at = max(session.last_record_at, copy.last_record_at)
+        session.active_days.update(copy.active_days)
+        if copy.has_interactive_record:
+            session.has_interactive_record = True
+        session.transcripts.extend(copy.transcripts)
+    return session
 
 
 def folders_in(folder: Path, problems: list[str]) -> list[Path]:
