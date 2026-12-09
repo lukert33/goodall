@@ -66,7 +66,7 @@ def test_a_new_person_reads_what_goodall_does_and_never_does_before_any_question
     # Raw records stay local and the record repo is never pushed (invariants 1 and 6). Goodall makes no
     # network calls of its own (invariant 9), but two setup commands download software, so the page says so.
     assert "The record stays on this Mac" in promises
-    assert "Goodall uploads nothing and sends the record nowhere" in promises
+    assert "Goodall uploads nothing, and the record goes nowhere, with one exception" in promises
     assert "some commands download software" in promises
     assert "Your agents still talk to their AI providers" in promises
     # Secrets stay in the secrets manager, and sudo asks for passwords itself (invariant 4, ADR 0022).
