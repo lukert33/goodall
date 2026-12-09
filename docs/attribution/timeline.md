@@ -1,4 +1,4 @@
-# The timeline: rules version 7, schema version 4
+# The timeline: rules version 8, schema version 4
 
 The timeline is a derived record, one for each eval, that lists in time order
 what happened: what the person did in each application, what they asked an
@@ -170,7 +170,7 @@ fails, names the address, and leaves the last good timeline in place.
 | `application` | An application goodall lists, or `other_application` |
 | `category` | A human action's provisional category (`docs/attribution/human-action-categories.md`) |
 | `outcome` | `ok` or `error` for a tool result |
-| `in_subagent` | 1 for a line of a subagent's transcript, otherwise 0 |
+| `in_subagent` | 1 for a line of a Claude subagent's transcript, or of a Codex rollout whose own `session_meta` says an agent started it (Codex rule 8); otherwise 0 |
 | `raw_record_id`, `position` | The pointer: the raw record, and the place in it. A transcript line's number, counting from 1; an event's place in its file's list, counting from 0; empty for a record that is one file |
 | `content_block` | For an entry made from one content block of a transcript line (a `tool_call`, `tool_result`, `message_text` or `thinking`, or a human action a rule read from one tool result, such as a `tool_call_rejection`), the block's place in the line's `message.content` list, counting from 0 as Claude Code numbered it. Empty for anything else: a human action read from the line as a whole (a prompt, a marker, a permission decision), a whole line, a line whose content is text, an ActivityWatch event, a record in the record repo |
 
@@ -250,6 +250,19 @@ Who each entry is by is decided by the rules in `actor-label-rules.md`,
    and after it was archived) is read only from `archived_sessions/`.
 7. A compressed file (`.jsonl.zst`) is not read, because Python before 3.14
    cannot, and each build says how many were passed over (`goodall-fs9.44`).
+8. New in version 8. A rollout's origin, its application and whether an
+   agent started it, comes from its own `session_meta`: the first one in
+   the file. Later `session_meta` records are passed over. A subagent's
+   rollout holds its own `session_meta` first and then its parent's, so
+   reading the last one, as version 7 did, gave the subagent's lines its
+   parent's origin, and could label the prompts another agent sent it as
+   the person's.
+9. New in version 8. Every entry of a rollout whose own `session_meta` says
+   an agent started it is `in_subagent`: its `thread_source` is `subagent`,
+   or its `source` names a subagent (an object with a `subagent` key, such
+   as `{"subagent": {"thread_spawn": ...}}`, or a string beginning
+   `subagent`). Codex keeps no subagents folder, so this is the only place
+   it says so.
 
 A reverted thread's second rollout file is read like any other. Whether it
 repeats the first file's records has not been seen, so its entries may be
@@ -323,6 +336,12 @@ to write in.
 - Telemetry. It is copied, and is in no entry.
 - Any source application but the Claude family and the Codex family (`docs/capture/source-applications.md`); Antigravity is not read yet.
 - Codex human actions beyond a prompt (an interruption is a `turn_aborted` `event_msg`, and approvals are not seen in any record read).
+- History replayed at the start of a Codex subagent's rollout. A subagent's
+  rollout can begin with records copied from its parent's thread; they are
+  read and counted like the rest, so that history is in the timeline twice,
+  once in each rollout, and the copy is `in_subagent`. Beads issue
+  `goodall-ukif` decides how to treat it. Which thread started a subagent is
+  not kept either.
 - Searching text, redaction, a release, and `goodall export scout` built from
   the timeline.
 
