@@ -34,6 +34,7 @@ work. It goes away when you open the menu.
 | **Stop recording** | `goodall stop` |
 | **Add note…** | `goodall annotate --page` |
 | **Mark mistake…** | `goodall mistake mark --page` |
+| **Work blocks…** | `goodall summary` |
 | **Settings…** | `goodall settings` |
 | **Quit goodall** | `goodall stop` if goodall is recording or paused, then the icon leaves |
 
@@ -41,12 +42,13 @@ work. It goes away when you open the menu.
   is recording, or record while a work block is already active.
 - While a command runs, the first line says what it is doing ("Preparing to
   record…", "Pausing…", "Stopping…") and every item is gray, so a second
-  click starts nothing. **Add note…**, **Mark mistake…** and **Settings…**
-  are the exceptions, below. An open menu changes to the new state as soon as goodall has said
+  click starts nothing. **Add note…**, **Mark mistake…**, **Work blocks…**
+  and **Settings…** are the exceptions, below. An open menu changes to the new state as soon as goodall has said
   what the command changed.
 - The menu never asks a question, and it never opens a window or a dialog.
   The three items that need answers each open one of goodall's own pages in
-  your browser instead (ADR 0030).
+  your browser instead (ADR 0030), and **Work blocks…** opens a fourth page,
+  which asks nothing.
 - **Quit goodall** stops any recording cleanly, exactly as **Stop recording**
   would, and then removes the icon. If stopping fails the icon stays, because
   goodall would still be recording with nothing on screen to say so. The
@@ -96,6 +98,19 @@ work. It goes away when you open the menu.
   mistake form, a note form and the settings page can be open at once.
   Whenever a mistake the form saved is not marked, a notification,
   "Mistake not saved", says why.
+- **Work blocks…** opens the **work block page** in your browser: a list of
+  your latest work blocks that have ended, and for the one you pick what you
+  asked, what your agents did and who did it, in time order, with your notes
+  and marked mistakes ([work-block-page.md](work-block-page.md)). It is
+  offered whenever goodall is set up in this account. The page asks nothing
+  and waits for nothing, so the command ends by itself once the page is
+  open; but goodall builds the page first, which takes a few seconds for a
+  long record. It does not hold the menu meanwhile, as **Settings…** does
+  not: only **Work blocks…** is gray, under a gray line saying "The work
+  blocks page is opening.", so a second click opens no second page. If it
+  does not work (nothing has ended yet, for one), the menu says so as for
+  any command, and `goodall summary` in Terminal gives the reason and the
+  next step.
 
 ### When a command does not work
 
@@ -172,7 +187,7 @@ The document is printed either way.
     {"name": "research", "main": true},
     {"name": "engineering", "main": false}
   ],
-  "enabled": {"record_work_block": false, "pause": true, "stop_recording": true, "add_note": true, "mark_mistake": true},
+  "enabled": {"record_work_block": false, "pause": true, "stop_recording": true, "add_note": true, "mark_mistake": true, "work_blocks": true},
   "setup": {"usable": true, "reason": null},
   "watch_folder": "/Volumes/EvalLogs/goodall-pilot/work-blocks",
   "ask_notification_permission": true
@@ -188,7 +203,7 @@ The document is printed either way.
 | `work_block` | While recording: the active work block's `id`, `workstream` and `started_at` (UTC). Otherwise `null`. |
 | `paused_work_block` | While paused: the paused work block's `id`, `workstream` and `paused_at` (UTC). Otherwise `null`. |
 | `workstreams` | Every workstream in the eval config, as `name` and `main`. The contributor's main workstream is first and is the only one with `main` true. Empty when setup is not usable. |
-| `enabled` | Which menu items make sense now: `record_work_block`, `pause`, `stop_recording`, `add_note`, `mark_mistake`. `add_note` and `mark_mistake` are true whenever setup is usable, recording or not. All false when setup is not usable. |
+| `enabled` | Which menu items make sense now: `record_work_block`, `pause`, `stop_recording`, `add_note`, `mark_mistake`, `work_blocks`. `add_note`, `mark_mistake` and `work_blocks` are true whenever setup is usable, recording or not. All false when setup is not usable. |
 | `setup` | `usable` is false when goodall cannot record in this account at all, for example with no local settings or an unreachable log directory. `reason` is then one sentence for a person, which points at `goodall status`; otherwise `null`. |
 | `watch_folder` | The folder whose changes mean "ask again": the one holding `active-work-block.json` and `pause.json`, or, before the first work block has made that folder, the log directory it will appear in. `null` when setup is not usable. |
 | `ask_notification_permission` | `true` when setup is usable, `false` otherwise. The first time the helper reads `true` in a run, it asks macOS whether goodall may show notifications (see "Notifications" below). |

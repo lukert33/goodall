@@ -13,6 +13,12 @@ from pathlib import Path
 # The timeline's folder, inside the log directory.
 TIMELINE_FOLDER_NAME = "timeline"
 
+# The folder of the work block page (`goodall summary`), inside the timeline's
+# folder. It holds prompts and replies read from the raw records, so it goes
+# where the timeline goes: `goodall delete` removes the timeline's folder
+# whole, and the page with it.
+WORK_BLOCK_PAGE_FOLDER_NAME = "work-block-page"
+
 # The Scout export's default folder, inside the log directory, and the file
 # whose presence says goodall made the folder (so it is never one of a
 # person's own).

@@ -41,7 +41,8 @@ what belongs to the work block, and how goodall can tell:
   is derived from every transcript too: it holds the work block's row, its
   entries, and a pointer naming each transcript. It is deleted whole, to be
   built again without the work block by `goodall timeline` or the next
-  `goodall stop`.
+  `goodall stop`. The work block page (`goodall summary`) is kept inside it
+  (goodall.core.derived_folders), so the prompts and replies it holds go too.
 - Each factual analysis layer's database (ADR 0026): the file
   `analyses/<name>/<name>.sqlite3` in the log directory, and any
   temporary file an interrupted build left beside it (its name starts with
