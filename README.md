@@ -188,6 +188,23 @@ to record:
   copies each conversation with an agent that you used during it, whole,
   including any part from before the work block.
 
+### Installing a tool in the eval account
+
+The eval account is not an administrator on purpose, so `sudo` there ends
+with "is not in the sudoers file", and Homebrew refuses to run under `sudo`
+in any account. Homebrew belongs to the administrator account, and
+`/opt/homebrew/bin` can be run from every account, so in the eval account's
+Terminal ask the administrator account to install for you:
+
+```
+su - <administrator account name> -c "/opt/homebrew/bin/brew install <tool>"
+```
+
+It asks for the administrator's password, which goodall does not see. If
+Terminal cannot find a tool Homebrew installed, run it by its full path,
+such as `/opt/homebrew/bin/gh`. Goodall does not record or run these
+installs.
+
 A few steps are yours, such as signing in to Claude and allowing macOS
 permissions. Goodall tells you each one when it comes up, and
 `goodall doctor` checks the result.
