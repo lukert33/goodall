@@ -188,3 +188,20 @@ def test_a_mistake_not_saved_says_why_and_what_to_do_without_saying_eval(failure
 
 def test_the_reasons_a_mistake_is_kept_waiting_for_are_exactly_those_the_form_can_fix() -> None:
     assert sorted(notifications.MISTAKE_REFUSAL_REASONS) == sorted(mistake_form.FIXABLE_ON_THE_FORM)
+
+
+@pytest.mark.parametrize(
+    "failure_kind", [*notifications.MISTAKE_REFUSAL_REASONS, "mistake_nothing_to_change", "mistake_not_found"]
+)
+def test_an_edit_not_saved_names_the_work_block_pages_own_buttons(failure_kind: str) -> None:
+    notification = notifications.page_edit_not_saved(failure_kind)
+
+    assert notification.title == "Edit not saved"
+    assert "work blocks page" in notification.body
+    assert "Save mistake" not in notification.body
+    assert "goodall mistake mark" not in notification.body
+    if failure_kind in notifications.PAGE_EDIT_REFUSAL_REASONS:
+        assert "Mark mistake or Save changes" in notification.body
+    else:
+        assert "still holds your words" in notification.body
+    assert "eval" not in (notification.title + notification.body).lower()

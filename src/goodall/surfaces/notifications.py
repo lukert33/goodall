@@ -170,6 +170,17 @@ MISTAKE_FAILURE_REASONS = {
     "mistake_file_unreadable": "goodall could not read the file the mistake form saved.",
 }
 
+PAGE_EDIT_NOT_SAVED = "Edit not saved"
+
+# Why an edit from the work blocks page was not saved, for the failures the
+# person can put right on the page and save again
+# (goodall.surfaces.retrospective.FIXABLE_ON_THE_PAGE). It adds "nothing to
+# change" to the mistake form's reasons, since a change can be empty.
+PAGE_EDIT_REFUSAL_REASONS = {
+    **MISTAKE_REFUSAL_REASONS,
+    "mistake_nothing_to_change": "It changes nothing.",
+}
+
 # Where the menu bar icon writes what a command that failed printed
 # (menu-bar-icon/main.swift, docs/surfaces/menu-bar-icon.md).
 MENU_BAR_ICON_LOG = "~/Library/Logs/goodall/menu-bar-icon.log"
@@ -314,6 +325,31 @@ def mistake_not_saved(failure_kind: str) -> Notification:
         )
     return Notification(
         MISTAKE_NOT_SAVED, f"{reason} Change it on the form, which is still open, and press Save mistake again."
+    )
+
+
+def page_edit_not_saved(failure_kind: str) -> Notification:
+    """The notification for an edit from the work blocks page that goodall did not save, whatever stopped it.
+
+    The page has its own buttons (Mark mistake, Save changes) and a change
+    or a restore is not a mark, so it cannot reuse `mistake_not_saved`,
+    whose words are for the mistake form. goodall keeps waiting for the
+    page's next save either way; a failure the person cannot fix on the page
+    says so, and where its full message is: the Terminal running
+    `goodall summary`, where it is printed.
+    """
+    reason = PAGE_EDIT_REFUSAL_REASONS.get(failure_kind)
+    if reason is None:
+        failure_reason = MISTAKE_FAILURE_REASONS.get(failure_kind, NOTE_FAILURE_REASON_OTHERWISE)
+        return Notification(
+            PAGE_EDIT_NOT_SAVED,
+            f"{failure_reason} The work blocks page still holds your words. The full message is in the Terminal "
+            "window running goodall summary.",
+        )
+    return Notification(
+        PAGE_EDIT_NOT_SAVED,
+        f"{reason} Change it on the work blocks page, which is still open, and press Mark mistake or Save changes "
+        "again.",
     )
 
 
