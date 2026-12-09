@@ -103,9 +103,6 @@ class KeyFormat:
 # No letter or digit straight before a key's prefix.
 KEY_START = r"(?<![A-Za-z0-9])"
 
-# Longest header and payload of a JSON Web Token that is still recognized.
-JWT_HEADER_LONGEST = 512
-JWT_PAYLOAD_LONGEST = 8192
 JWT_PART = r"[A-Za-z0-9_\-]"
 
 # The key formats goodall recognizes, checked in this order, so a more
@@ -137,18 +134,21 @@ KEY_FORMATS = [
     # The first line of a PEM private key, of any type (RSA, EC, OPENSSH, ...).
     KeyFormat("a private key", "whoever issued it", re.compile(r"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----")),
     # JSON Web Tokens: three base64url parts joined by dots, the first a
-    # JSON object, so it starts eyJ. The header and payload parts are capped
-    # and possessive: in a long run of "eyJ_eyJ_..." every eyJ is a start the
-    # engine tries, and an uncapped part scans to the end of the run each
-    # time, so the time grew with the square of the run's length. A real
-    # header is tens of characters and a payload a few hundred; the caps
-    # leave room for a header carrying a certificate chain.
+    # JSON object, so it starts eyJ. A plain pattern restarts at every eyJ in
+    # a long run of "eyJ_eyJ_..." and scans to the end of the run each time,
+    # so its time grew with the square of the run's length. This one starts
+    # only where a run of token characters starts, skips (atomically) to the
+    # first eyJ that may begin a token, and reads the rest of the run once.
+    # The first such eyJ gives the longest header, so if any start in the run
+    # works that one does: it finds exactly what the plain pattern found,
+    # with no limit on a part's length. The match begins at the run's start,
+    # which is fine because callers only ask whether there is one.
     KeyFormat(
         "a JSON Web Token",
         "whoever issued it",
         re.compile(
-            KEY_START
-            + rf"eyJ{JWT_PART}{{10,{JWT_HEADER_LONGEST}}}+\.{JWT_PART}{{10,{JWT_PAYLOAD_LONGEST}}}+\.{JWT_PART}{{10,}}"
+            rf"(?<!{JWT_PART})(?>(?:(?!(?<![A-Za-z0-9])eyJ){JWT_PART})*)"
+            rf"eyJ{JWT_PART}{{10,}}+\.{JWT_PART}{{10,}}+\.{JWT_PART}{{10,}}"
         ),
     ),
 ]
