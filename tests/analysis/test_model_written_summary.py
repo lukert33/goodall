@@ -553,3 +553,52 @@ def test_an_answer_with_no_model_usage_names_no_models() -> None:
 
     assert answer is not None
     assert answer.models_used == []
+
+
+# ---------------------------------------------------------------------------
+# Deleting the work block a summary is about (ADRs 0021 and 0026)
+
+
+def test_deleting_a_work_block_deletes_its_kept_summaries_and_lists_them_while_another_blocks_summary_stays(
+    account: Account, work_block_id: str
+) -> None:
+    other_work_block_id = write_work_block(account, STARTED_AT + timedelta(hours=3))
+    turn_on_remote_model(account)
+    assert ask(account, work_block_id, PretendClaude(summary="The first summary.")).exit_code == exit_codes.SUCCESS
+    later = NOW + timedelta(minutes=5)
+    assert (
+        ask(account, work_block_id, PretendClaude(summary="The second summary."), later).exit_code == exit_codes.SUCCESS
+    )
+    even_later = NOW + timedelta(minutes=10)
+    assert ask(account, other_work_block_id, PretendClaude(), even_later).exit_code == exit_codes.SUCCESS
+    [first_run, second_run, other_run] = summary_runs(account)
+
+    delete = run_goodall(
+        ["delete", work_block_id, "--delete-captured-data", "--json"], PretendClaude(), NOW + timedelta(hours=1)
+    )
+
+    assert delete.exit_code == exit_codes.SUCCESS, delete.everything_printed
+    assert summary_runs(account) == [other_run]
+    assert (other_run / "summary.md").read_text(encoding="utf-8") == SUMMARY_TEXT
+    document = json.loads(delete.standard_output)
+    assert {"kind": "judgmental_analysis_runs", "files": 4, "rebuild_command": None} in document["kinds"]
+    [left_run] = [
+        failure for failure in document["left_in_place"] if failure["kind"] == "judgmental_analysis_runs_left"
+    ]
+    assert "1 run(s)" in left_run["what_happened"]
+    assert first_run.name not in delete.everything_printed
+    assert second_run.name not in delete.everything_printed
+
+
+def test_the_preview_of_a_deletion_names_the_summaries_it_would_delete_and_deletes_nothing(
+    account: Account, work_block_id: str
+) -> None:
+    turn_on_remote_model(account)
+    assert ask(account, work_block_id, PretendClaude()).exit_code == exit_codes.SUCCESS
+
+    preview = run_goodall(["delete", work_block_id], PretendClaude(), NOW + timedelta(hours=1))
+
+    assert preview.exit_code == exit_codes.SUCCESS, preview.everything_printed
+    assert len(summary_runs(account)) == 1
+    assert "Judgmental analysis runs" in preview.everything_printed
+    assert "judgmental analysis layers" not in preview.everything_printed
