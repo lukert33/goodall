@@ -21,6 +21,7 @@ Each work block has a state:
 | --- | --- |
 | `active` | Recording now. |
 | `overdue` | Nobody stopped it and it has been idle past the idle limit. `goodall status` closes it at its last heartbeat (`docs/capture/work-block-endings.md`); `goodall logs` leaves it as it is. |
+| `past_time_limit` | It has reached its time limit's deadline. `goodall status` ends it at the deadline (`docs/capture/work-block-endings.md`, "The time limit"); `goodall logs` leaves it as it is. |
 | `waiting` | It has ended, and its record is still in the log directory. `goodall status` writes it into the record repo. |
 | `ended` | Its record is in the record repo. |
 | `deleted` | What it captured was deleted with `goodall delete`. Only its id, who asked and when are left. |

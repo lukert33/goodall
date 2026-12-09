@@ -18,6 +18,7 @@ is active while nothing can be written.
         active-work-block.json      the marker: present exactly while a work block runs
         pause.json                  the pause: present while recording is paused, naming the paused work block
         heartbeats/<id>.jsonl       one line per heartbeat of that work block
+        time-limit-extensions/<id>.jsonl   one line each time the person kept recording past the time limit
         unrecorded/<id>.json        an ended work block's record, until it is in the record repo
         damaged-markers/...         markers goodall could not read, moved aside and kept
 
@@ -46,6 +47,18 @@ Decisions a reader would otherwise reverse-engineer (all PROVISIONAL):
   the end state `inferred` (goodall.capture.work_block_commands). A heartbeat never
   extends an overdue work block, so a hook firing the next morning cannot
   stretch a forgotten work block over the night.
+- A work block may have a time limit (ADR 0021, goodall-fs9.30), written
+  into the marker as `time_limit_minutes` when it starts. Its deadline is
+  its start plus the limit, and each time the person chose to keep
+  recording adds the limit again. Those choices go to a file of their own,
+  one line each, because the marker is never rewritten. At its deadline a
+  work block is no longer active, exactly as an overdue one is not, and
+  the next settling ends it at the deadline with the end state
+  `timed_out`. When it was also left idle before its deadline, the earlier
+  end wins: it is closed at its last heartbeat as `inferred`
+  (`RunningWorkBlock.self_ending`). Which of the two a block left idle gets
+  can depend on when settling runs: idle limit and time limit are counted
+  from different moments.
 - An ended work block's record is first saved in `unrecorded/`, and only
   then is the marker removed, so the work is never lost if the record repo
   cannot take it yet. A marker whose work block already has an unrecorded
@@ -88,6 +101,7 @@ PAUSE_FILE_NAME = "pause.json"
 # a version 1 pause, which an older goodall may have left (ADR 0028).
 PAUSE_SCHEMA_VERSION = 2
 HEARTBEATS_FOLDER_NAME = "heartbeats"
+TIME_LIMIT_EXTENSIONS_FOLDER_NAME = "time-limit-extensions"
 UNRECORDED_FOLDER_NAME = "unrecorded"
 DAMAGED_MARKERS_FOLDER_NAME = "damaged-markers"
 
@@ -137,8 +151,19 @@ class WorkBlockFiles:
     def heartbeat_file(self, work_block_id: str) -> Path:
         return self.heartbeats_folder / f"{work_block_id}.jsonl"
 
+    def time_limit_extensions_file(self, work_block_id: str) -> Path:
+        return self.folder / TIME_LIMIT_EXTENSIONS_FOLDER_NAME / f"{work_block_id}.jsonl"
+
     def unrecorded_file(self, work_block_id: str) -> Path:
         return self.unrecorded_folder / f"{work_block_id}.json"
+
+
+@dataclass(frozen=True)
+class SelfEnding:
+    """How goodall ends a work block nobody stopped: when, and with which end state."""
+
+    ended_at: datetime
+    end_state: str
 
 
 @dataclass(frozen=True)
@@ -148,18 +173,53 @@ class RunningWorkBlock:
     `record` is the work block record as it stands while running (no end
     yet). `last_heartbeat_at` is the latest moment there is evidence it was
     active: its last heartbeat, or its start when it has none.
+    `time_limit_extended_at` holds each moment the person chose to keep
+    recording past the time limit, oldest first; empty when there were none.
     """
 
     record: records.WorkBlockRecord
     last_heartbeat_at: datetime
+    time_limit_extended_at: tuple[datetime, ...] = ()
 
     @property
     def id(self) -> str:
         return self.record.id
 
+    @property
+    def deadline(self) -> datetime | None:
+        """When its time limit ends it: the start plus the limit once, and once more per extension; None without one."""
+        if self.record.time_limit_minutes is None:
+            return None
+        periods = 1 + len(self.time_limit_extended_at)
+        return self.record.started_at + timedelta(minutes=self.record.time_limit_minutes * periods)
+
     def is_overdue(self, now: datetime) -> bool:
         """True when nobody has been seen working in it for longer than IDLE_LIMIT."""
         return now - self.last_heartbeat_at > IDLE_LIMIT
+
+    def is_past_deadline(self, now: datetime) -> bool:
+        """True when it has a time limit and its deadline has come."""
+        deadline = self.deadline
+        return deadline is not None and now >= deadline
+
+    def is_over(self, now: datetime) -> bool:
+        """True when it is no longer active, though its marker is still in place: overdue, or past its deadline."""
+        return self.self_ending(now) is not None
+
+    def self_ending(self, now: datetime) -> SelfEnding | None:
+        """How the next settling will end it, or None while it is still active.
+
+        Overdue before its deadline (or with no time limit), it ends at its
+        last heartbeat as `inferred`; past its deadline otherwise, it ends at
+        the deadline as `timed_out`. Of the two, the earlier end wins, so
+        idle time is never counted as work.
+        """
+        deadline = self.deadline
+        if self.is_overdue(now) and (deadline is None or self.last_heartbeat_at < deadline):
+            return SelfEnding(ended_at=self.last_heartbeat_at, end_state="inferred")
+        if deadline is not None and now >= deadline:
+            return SelfEnding(ended_at=deadline, end_state=records.TIMED_OUT_END_STATE)
+        return None
 
 
 @dataclass(frozen=True)
@@ -211,7 +271,35 @@ def read_marker(log_directory: Path) -> RunningWorkBlock | DamagedMarker | None:
     if already_ended:
         return None
     last_heartbeat_at = read_last_heartbeat_at(files.heartbeat_file(running_record.id), running_record.started_at)
-    return RunningWorkBlock(record=running_record, last_heartbeat_at=last_heartbeat_at)
+    time_limit_extended_at: tuple[datetime, ...] = ()
+    if running_record.time_limit_minutes is not None:
+        time_limit_extended_at = read_time_limit_extensions(
+            files.time_limit_extensions_file(running_record.id), running_record.started_at
+        )
+    return RunningWorkBlock(
+        record=running_record, last_heartbeat_at=last_heartbeat_at, time_limit_extended_at=time_limit_extended_at
+    )
+
+
+def read_time_limit_extensions(extensions_file: Path, started_at: datetime) -> tuple[datetime, ...]:
+    """Each moment the person kept recording past the time limit, oldest first; empty when there is no file.
+
+    A line goodall cannot read, or one before the work block started, is
+    skipped rather than counted: an extension keeps recording going, so
+    counting one that is not really there would record work without the
+    person's renewed consent. The file holds a line per extension, so it
+    stays small and is read whole, even on the hook path.
+    """
+    try:
+        text = extensions_file.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return ()
+    moments = []
+    for line in text.splitlines():
+        moment, _ = parse_heartbeat_line(line)
+        if moment is not None and moment >= started_at:
+            moments.append(moment)
+    return tuple(sorted(moments))
 
 
 def damaged_marker(marker: Path, marker_text: str) -> DamagedMarker:
@@ -254,14 +342,16 @@ def active_work_block(log_directory: Path, now: datetime) -> RunningWorkBlock | 
     """The work block active now, or None: what the prompt gate asks before every prompt.
 
     None when there is no marker, when the marker is damaged, when the log
-    directory cannot be reached, and when the work block is overdue (no
-    heartbeat for longer than IDLE_LIMIT). Cheap: it reads the marker and the
-    end of one heartbeat file, and never runs a program.
+    directory cannot be reached, when the work block is overdue (no
+    heartbeat for longer than IDLE_LIMIT), and when it has reached its time
+    limit's deadline. Cheap: it reads the marker, the end of one heartbeat
+    file and, for a work block with a time limit, its short extensions
+    file, and never runs a program.
     """
     marker = read_marker(log_directory)
     if not isinstance(marker, RunningWorkBlock):
         return None
-    if marker.is_overdue(now):
+    if marker.is_over(now):
         return None
     return marker
 

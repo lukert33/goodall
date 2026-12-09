@@ -2236,3 +2236,164 @@ def test_a_record_repo_with_a_remote_set_by_hand_is_committed_to_and_never_pushe
     # Two notes, a work block record and a fix: each a local commit.
     assert len(eval_account.commit_subjects()) == commits_before + 4
     assert git(remote, "log", "--format=%s", "main").splitlines() == ["Start the record repo"]
+
+
+# ---------------------------------------------------------------------------
+# A work block's time limit (goodall-fs9.30, ADR 0021)
+# ---------------------------------------------------------------------------
+
+
+def set_time_limit(eval_account: EvalAccount, minutes: int) -> None:
+    """Add `work_block_time_limit_minutes` to the account's local settings."""
+    with (eval_account.config_directory / "local-settings.toml").open("a") as settings_file:
+        settings_file.write(f"work_block_time_limit_minutes = {minutes}\n")
+
+
+def keep_recording_at(eval_account: EvalAccount, work_block_id: str, moment: datetime) -> None:
+    """Leave an extension as `goodall keep-recording` (goodall-fs9.30.1) will: one line in the extensions file."""
+    extensions_file = work_blocks.WorkBlockFiles(eval_account.log_directory).time_limit_extensions_file(work_block_id)
+    extensions_file.parent.mkdir(parents=True, exist_ok=True)
+    with extensions_file.open("a") as opened_file:
+        opened_file.write(json.dumps({"at": work_blocks.format_timestamp(moment)}) + "\n")
+
+
+def heartbeat_every_ten_minutes(eval_account: EvalAccount, until: datetime) -> None:
+    """Someone works in the active work block, leaving a heartbeat every ten minutes up to `until`."""
+    moment = eval_account.clock.now
+    while moment <= until:
+        work_blocks.record_heartbeat(eval_account.log_directory, moment)
+        moment += timedelta(minutes=10)
+    eval_account.clock.now = until
+
+
+def test_a_work_block_in_mixed_account_mode_starts_with_a_two_hour_time_limit(eval_account: EvalAccount) -> None:
+    use_mixed_account_mode(eval_account)
+
+    run_goodall(eval_account, ["start"])
+
+    assert json.loads(marker_file(eval_account).read_text())["time_limit_minutes"] == 120
+
+
+def test_a_work_block_in_dedicated_account_mode_has_no_time_limit_unless_local_settings_give_one(
+    eval_account: EvalAccount,
+) -> None:
+    run_goodall(eval_account, ["start"])
+    run_goodall(eval_account, ["stop"])
+    set_time_limit(eval_account, 45)
+    run_goodall(eval_account, ["start"])
+
+    assert json.loads(marker_file(eval_account).read_text())["time_limit_minutes"] == 45
+    [record] = eval_account.work_block_records()
+    assert "time_limit_minutes" not in record
+
+
+def test_a_work_block_still_worked_in_at_its_time_limit_is_ended_at_its_deadline_as_timed_out(
+    eval_account: EvalAccount,
+) -> None:
+    use_mixed_account_mode(eval_account)
+    run_goodall(eval_account, ["start"])
+    heartbeat_every_ten_minutes(eval_account, MONDAY_MORNING + timedelta(hours=2, minutes=20))
+
+    status = run_goodall(eval_account, ["status"])
+
+    assert "reached its time limit of 2 h" in status.everything_printed
+    assert "could not show a notification that recording stopped" in status.everything_printed
+    [record] = eval_account.work_block_records()
+    assert record["end_state"] == "timed_out"
+    assert record["ended_at"] == "2026-11-16T11:30:00Z"
+    assert record["time_limit_minutes"] == 120
+    assert "time_limit_extended_at" not in record
+    assert not marker_file(eval_account).exists()
+
+
+def test_once_past_its_deadline_a_work_block_is_no_longer_active_and_a_heartbeat_does_not_extend_it(
+    eval_account: EvalAccount,
+) -> None:
+    set_time_limit(eval_account, 60)
+    run_goodall(eval_account, ["start"])
+    deadline = MONDAY_MORNING + timedelta(hours=1)
+
+    assert work_blocks.active_work_block(eval_account.log_directory, deadline - timedelta(seconds=1)) is not None
+    assert work_blocks.active_work_block(eval_account.log_directory, deadline) is None
+    assert work_blocks.record_heartbeat(eval_account.log_directory, deadline + timedelta(minutes=1)) is None
+
+
+def test_each_time_the_person_keeps_recording_the_deadline_moves_by_the_limit_and_the_record_lists_it(
+    eval_account: EvalAccount,
+) -> None:
+    set_time_limit(eval_account, 60)
+    run_goodall(eval_account, ["start"])
+    [running] = [work_blocks.read_marker(eval_account.log_directory)]
+    assert isinstance(running, work_blocks.RunningWorkBlock)
+    keep_recording_at(eval_account, running.id, MONDAY_MORNING + timedelta(minutes=55))
+    keep_recording_at(eval_account, running.id, MONDAY_MORNING + timedelta(minutes=115))
+    heartbeat_every_ten_minutes(eval_account, MONDAY_MORNING + timedelta(hours=2, minutes=50))
+    assert work_blocks.active_work_block(eval_account.log_directory, eval_account.clock.now) is not None
+    eval_account.clock.now = MONDAY_MORNING + timedelta(hours=3, minutes=5)
+
+    run_goodall(eval_account, ["status"])
+
+    [record] = eval_account.work_block_records()
+    assert record["end_state"] == "timed_out"
+    assert record["ended_at"] == "2026-11-16T12:30:00Z"
+    assert record["time_limit_extended_at"] == ["2026-11-16T10:25:00Z", "2026-11-16T11:25:00Z"]
+
+
+def test_a_work_block_stopped_before_its_deadline_records_its_limit_and_extensions_and_ends_clean(
+    eval_account: EvalAccount,
+) -> None:
+    set_time_limit(eval_account, 60)
+    run_goodall(eval_account, ["start"])
+    running = work_blocks.read_marker(eval_account.log_directory)
+    assert isinstance(running, work_blocks.RunningWorkBlock)
+    keep_recording_at(eval_account, running.id, MONDAY_MORNING + timedelta(minutes=55))
+    eval_account.clock.now = MONDAY_MORNING + timedelta(minutes=90)
+
+    run_goodall(eval_account, ["stop"])
+
+    [record] = eval_account.work_block_records()
+    assert record["end_state"] == "clean"
+    assert record["time_limit_minutes"] == 60
+    assert record["time_limit_extended_at"] == ["2026-11-16T10:25:00Z"]
+
+
+def test_a_work_block_left_idle_well_before_its_deadline_is_closed_at_its_last_heartbeat_as_inferred(
+    eval_account: EvalAccount,
+) -> None:
+    use_mixed_account_mode(eval_account)
+    run_goodall(eval_account, ["start"])
+    heartbeat_every_ten_minutes(eval_account, MONDAY_MORNING + timedelta(minutes=20))
+    eval_account.clock.now = MONDAY_MORNING + timedelta(hours=5)
+
+    run_goodall(eval_account, ["status"])
+
+    [record] = eval_account.work_block_records()
+    assert record["end_state"] == "inferred"
+    assert record["ended_at"] == "2026-11-16T09:50:00Z"
+
+
+def test_pause_after_the_deadline_ends_the_timed_out_work_block_and_pauses_on_it(eval_account: EvalAccount) -> None:
+    set_time_limit(eval_account, 60)
+    run_goodall(eval_account, ["start"])
+    eval_account.clock.now = MONDAY_MORNING + timedelta(minutes=70)
+
+    pause = run_goodall(eval_account, ["pause"])
+
+    assert pause.exit_code == exit_codes.SUCCESS, pause.everything_printed
+    [record] = eval_account.work_block_records()
+    assert record["end_state"] == "timed_out"
+    paused = work_blocks.read_pause(eval_account.log_directory)
+    assert paused is not None and paused.work_block_id == record["id"]
+
+
+def test_stop_after_the_deadline_says_the_work_block_reached_its_time_limit(eval_account: EvalAccount) -> None:
+    set_time_limit(eval_account, 60)
+    run_goodall(eval_account, ["start"])
+    eval_account.clock.now = MONDAY_MORNING + timedelta(minutes=70)
+
+    stop = run_goodall(eval_account, ["stop"])
+
+    assert stop.exit_code == exit_codes.SUCCESS, stop.everything_printed
+    assert "reached its time limit of 1 h" in stop.everything_printed
+    [record] = eval_account.work_block_records()
+    assert record["end_state"] == "timed_out"

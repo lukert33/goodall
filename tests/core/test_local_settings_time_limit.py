@@ -46,9 +46,7 @@ def test_zero_turns_the_time_limit_off_in_a_mixed_account() -> None:
 
 @pytest.mark.parametrize("value", [-5, 7, 1441, "120", True, 1.5])
 def test_a_time_limit_that_is_not_0_or_15_to_1440_minutes_is_refused_without_quoting_it(value: object) -> None:
-    problems = local_settings.check_settings_table(
-        SETTINGS_FILE, {**REQUIRED, "work_block_time_limit_minutes": value}
-    )
+    problems = local_settings.check_settings_table(SETTINGS_FILE, {**REQUIRED, "work_block_time_limit_minutes": value})
 
     assert isinstance(problems, list)
     [problem] = problems

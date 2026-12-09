@@ -21,7 +21,14 @@ from pathlib import Path
 
 import pytest
 
-from goodall.capture import agent_session_copies, goodall_started_sessions, hook, records, work_block_deletion
+from goodall.capture import (
+    agent_session_copies,
+    goodall_started_sessions,
+    hook,
+    records,
+    work_block_deletion,
+    work_blocks,
+)
 from goodall.command_line import cli
 from goodall.core import derived_folders
 from goodall.core.fake_runner import FakeRunner, PretendProgram
@@ -1870,3 +1877,21 @@ def test_the_plan_does_not_name_a_work_block_that_goodalls_own_run_fell_inside(
     # And deleting the morning leaves it, though it has a record inside the morning.
     assert morning_plan.goodall_started_sessions == []
     assert [session.id for session in morning_plan.agent_sessions] == [DELETED_SESSION]
+
+
+def test_deleting_a_work_block_removes_its_time_limit_extensions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # goodall keep-recording (goodall-fs9.30.1) leaves one line per extension of the time limit.
+    eval_account = make_eval_account(tmp_path)
+    work_block_id = record_a_morning_work_block(eval_account, monkeypatch)
+    extensions_file = work_blocks.WorkBlockFiles(eval_account.log_directory).time_limit_extensions_file(work_block_id)
+    extensions_file.parent.mkdir(parents=True, exist_ok=True)
+    extensions_file.write_text('{"at": "2026-11-16T10:25:00Z"}\n')
+
+    delete = run_goodall(
+        eval_account, monkeypatch, ["delete", work_block_id, "--delete-captured-data"], AFTERNOON_START
+    )
+
+    assert delete.exit_code == 0, delete.everything_printed
+    assert not extensions_file.exists()
