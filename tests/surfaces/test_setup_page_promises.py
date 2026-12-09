@@ -172,3 +172,12 @@ def test_the_record_stays_on_this_mac_promise_names_the_one_exception_and_that_i
     assert "to the company that runs the model you name" in promises
     # Goodall itself still uploads nothing (ADR 0011).
     assert "Goodall uploads nothing" in promises
+
+
+def test_the_eval_account_choice_does_not_promise_that_signing_out_stops_recording(tmp_path: Path) -> None:
+    # Nothing runs at sign-out yet (docs/setup/administrator-install.md, "Signing out"): the work block
+    # closes by the three-hour idle rule, so the page must not say signing out stops it (goodall-ayy.31).
+    html = drawing_named(tmp_path, "a new eval in an eval account, no step open")
+
+    assert "signing out stops" not in html
+    assert "closes the work block after three hours" in html
