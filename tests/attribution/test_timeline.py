@@ -1437,6 +1437,94 @@ def test_an_agent_session_a_person_deleted_is_not_shown_in_the_running_work_bloc
     assert document["entries"] == []
 
 
+def write_goodall_run_transcript(eval_account: EvalAccount, first_at: datetime) -> None:
+    """Write the transcript of a session goodall started: one headless prompt, then a reply with no tool used."""
+    shared = {"sessionId": GOODALL_SESSION, "entrypoint": "sdk-cli", "cwd": FILE_PATH, "version": "2.1.274"}
+    lines: list[dict[str, object]] = [
+        {**shared, "type": "user", "uuid": "g-1", "message": {"role": "user", "content": PROMPT_TEXT}},
+        {**shared, **assistant_line("g-2", {"type": "text", "text": REPLY_TEXT})},
+    ]
+    for number, line in enumerate(lines):
+        line["timestamp"] = claude_timestamp(first_at + timedelta(seconds=10 * number))
+    transcript = eval_account.transcript.with_name(f"{GOODALL_SESSION}.jsonl")
+    transcript.parent.mkdir(parents=True, exist_ok=True)
+    transcript.write_text("".join(json.dumps(line) + "\n" for line in lines))
+    last_written_at = first_at + timedelta(seconds=10)
+    os.utime(transcript, (last_written_at.timestamp(), last_written_at.timestamp()))
+
+
+def test_a_session_goodall_started_during_the_running_work_block_is_shown_as_goodalls_and_changes_nothing(
+    eval_account: EvalAccount,
+) -> None:
+    assert run_goodall(["start"], BLOCK_START).exit_code == 0
+    write_goodall_started_record(eval_account, BLOCK_START + timedelta(minutes=5), None)
+    write_goodall_run_transcript(eval_account, BLOCK_START + timedelta(minutes=5))
+    log_directory_before = files_and_contents(eval_account.log_directory)
+
+    timeline_run = run_goodall(["timeline"], BLOCK_START + timedelta(minutes=12))
+    document = timeline_as_json([], BLOCK_START + timedelta(minutes=12))
+
+    assert timeline_run.exit_code == 0, timeline_run.everything_printed
+    # Only the mark: what goodall gave the model is not the person's work, as once the work block ends.
+    assert rows_shown(timeline_run) == ["harness goodall_started_session work_block_summary goodall"]
+    entries = document["entries"]
+    assert isinstance(entries, list)
+    [entry] = entries
+    assert entry["raw_record"] == {
+        "kept_in": "log_directory",
+        "path": f"goodall-started-sessions/{GOODALL_SESSION}.json",
+        "position": None,
+        "content_block": None,
+    }
+    assert_nothing_private_in(timeline_run.everything_printed)
+    assert files_and_contents(eval_account.log_directory) == log_directory_before
+
+
+def test_a_record_its_transcript_does_not_bear_out_shows_the_session_as_the_persons_while_running(
+    eval_account: EvalAccount,
+) -> None:
+    assert run_goodall(["start"], BLOCK_START).exit_code == 0
+    # A record naming the person's own session, which opens in the desktop app with tools used.
+    folder = eval_account.log_directory / "goodall-started-sessions"
+    folder.mkdir()
+    values = {
+        "schema_version": 1,
+        "app_family": "Claude",
+        "agent_session_id": CLAUDE_SESSION,
+        "started_at": "2026-11-16T09:35:00Z",
+        "purpose": "work_block_summary",
+        "work_block_id": None,
+    }
+    (folder / f"{CLAUDE_SESSION}.json").write_text(json.dumps(values) + "\n")
+    write_claude_session(eval_account, BLOCK_START + timedelta(minutes=5))
+    log_directory_before = files_and_contents(eval_account.log_directory)
+
+    document = timeline_as_json([], BLOCK_START + timedelta(minutes=12))
+
+    entries = document["entries"]
+    assert isinstance(entries, list)
+    kinds = [entry["kind"] for entry in entries]
+    assert "goodall_started_session" not in kinds
+    assert len(entries) == 7
+    # The note that the record is not borne out is capture's to write, when the work block ends.
+    assert files_and_contents(eval_account.log_directory) == log_directory_before
+
+
+def test_a_record_capture_noted_as_not_matching_makes_no_entry_in_the_running_work_block(
+    eval_account: EvalAccount,
+) -> None:
+    assert run_goodall(["start"], BLOCK_START).exit_code == 0
+    write_goodall_started_record(eval_account, BLOCK_START + timedelta(minutes=5), None)
+    notes = eval_account.log_directory / "transcript-sync" / "goodall-started-sessions-not-matching"
+    notes.mkdir(parents=True)
+    note = {"schema_version": 1, "agent_session_id": GOODALL_SESSION, "noticed_at": "2026-11-16T09:36:00Z"}
+    (notes / f"{GOODALL_SESSION}.json").write_text(json.dumps(note) + "\n")
+
+    document = timeline_as_json([], BLOCK_START + timedelta(minutes=12))
+
+    assert document["entries"] == []
+
+
 def test_a_scratch_folder_left_by_a_goodall_that_was_killed_is_removed_by_the_next(eval_account: EvalAccount) -> None:
     assert run_goodall(["start"], BLOCK_START).exit_code == 0
     left_behind = eval_account.log_directory / "timeline" / "active-work-block" / "transcripts" / "stale.jsonl"
