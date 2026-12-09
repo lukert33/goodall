@@ -411,6 +411,18 @@ def test_the_plan_shows_every_privileged_command_and_runs_none(tmp_path: Path, r
     assert not (system_places.USERS_FOLDER / EVAL_ACCOUNT_NAME).exists()
 
 
+def test_the_plan_says_the_install_is_untried_and_the_done_message_does_not(tmp_path: Path, ready_mac: Mac) -> None:
+    answers_file = write_answers(tmp_path)
+
+    plan_run = run_goodall(["onboard", "--answers", str(answers_file), "--plan"], ready_mac)
+    applied_run = run_goodall(["onboard", "--answers", str(answers_file)], ready_mac)
+
+    assert "not yet been tried on a real Mac" in " ".join(plan_run.screen.split())
+    assert "Done." in applied_run.screen
+    done_words = applied_run.screen[applied_run.screen.index("Done.") :]
+    assert "real Mac" not in done_words
+
+
 def test_an_existing_account_name_is_refused_with_a_next_step_and_nothing_is_run(
     tmp_path: Path, ready_mac: Mac
 ) -> None:

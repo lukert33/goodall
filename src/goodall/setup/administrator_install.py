@@ -762,7 +762,8 @@ def show_plan(terminal: Terminal, answers: Answers, changes: list[PrivilegedChan
     terminal.show_paragraph(
         f"Administrator install from the answers file {answers.answers_file}: goodall installs what is missing "
         f"for every account on this Mac, stages first sign-in setup for the eval account "
-        f"{answers.eval_account.name} and creates that account. Nothing is set up in this account."
+        f"{answers.eval_account.name} and creates that account. Nothing is set up in this account. This install has "
+        f"not yet been tried on a real Mac: {INSTALL_DOCUMENT} lists what to check."
     )
     rows = []
     for change in changes:
@@ -874,7 +875,7 @@ def show_report(terminal: Terminal, report: InstallReport, account_name: str, as
         terminal.show_paragraph(
             f"Done. Next: sign out of this account and sign in as {account_name} with the password you chose. "
             "macOS shows its own setup screens first; after them goodall sets up the account by itself and "
-            f"starts recording. This has not yet been tried on a real Mac: {INSTALL_DOCUMENT} lists what to check."
+            "starts recording."
         )
     elif report.outcome == "stopped":
         terminal.show_paragraph(
