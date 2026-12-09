@@ -1,0 +1,318 @@
+{
+  "goodall": {
+    "exit_code": 2,
+    "output": "usage: goodall [-h] [--version] <command> ...\n\nRecord what a human and their AI agents each did during an open-world eval.\n\noptions:\n  -h, --help       show this help message and exit\n  --version        show program's version number and exit\n\ncommands:\n  <command>\n    onboard        Set up this macOS user account for an eval, on a setup page in your browser.\n    doctor         Check this account and eval setup without changing anything.\n    start          Begin a work block, which opens the prompt gate.\n    stop           End the current work block, which closes the prompt gate.\n    pause          End the current work block, meaning to continue: the next goodall start names\n                   it.\n    fixblock       Say which workstream a work block was really for.\n    delete         Delete what one work block recorded. Shows what it would delete unless\n                   --delete-captured-data is given.\n    activitywatch  Add ActivityWatch to this eval account after setup, or take it out again.\n    status         Show whether a work block is active.\n    icon-state     Show what the menu bar icon shows, changing nothing (called by the icon, every\n                   minute).\n    settings       Open the setup page with your current answers, to change them or add a\n                   workstream.\n    annotate       Write a note for the record: your own account of a moment in the work.\n    mistake        Mark a mistake for the record, and change it later as you learn more.\n    briefing       Write your marked mistakes into a file for your agents, and record that you\n                   did.\n    timeline       Show one work block in time order: who did what, when, with no private text.\n                   One still running is shown up to the moment you ask.\n    summary        Open a page in your browser that lists your work blocks and shows what was\n                   asked and done in each.\n    analyze        Run one analysis layer over the eval's timeline, into a database of its own.\n    report         Show a preview report of the Claude Code and Codex history on this Mac, read in\n                   place, copying nothing.\n    hook           Handle a Claude Code hook event (called by Claude Code, not by people).\n    sign-in        Set up the eval account at its first sign-in, then start recording (run at\n                   sign-in, not by people).\n    sync           Not built yet. Copy what ended work blocks left in each application that is not\n                   yet in the log directory.\n    logs           List this eval's work blocks and what each recorded, show one, or print one raw\n                   record. Changes nothing.\n    export         Export the record for analysis.\n    backfill       With --dry-run, list the agent history already on this Mac, by repository,\n                   copying nothing and writing nothing. Copying it into an eval is not built yet.\n    dry-run        Check that the last finished work block recorded everything it should have,\n                   changing nothing.\n    teardown       Remove what goodall installed or added, never the records. Only shows how\n                   without --remove-setup.\n    release        Not built yet. Prepare the record repo for publication.\n"
+  },
+  "goodall --help": {
+    "exit_code": 0,
+    "output": "usage: goodall [-h] [--version] <command> ...\n\nRecord what a human and their AI agents each did during an open-world eval.\n\noptions:\n  -h, --help       show this help message and exit\n  --version        show program's version number and exit\n\ncommands:\n  <command>\n    onboard        Set up this macOS user account for an eval, on a setup page in your browser.\n    doctor         Check this account and eval setup without changing anything.\n    start          Begin a work block, which opens the prompt gate.\n    stop           End the current work block, which closes the prompt gate.\n    pause          End the current work block, meaning to continue: the next goodall start names\n                   it.\n    fixblock       Say which workstream a work block was really for.\n    delete         Delete what one work block recorded. Shows what it would delete unless\n                   --delete-captured-data is given.\n    activitywatch  Add ActivityWatch to this eval account after setup, or take it out again.\n    status         Show whether a work block is active.\n    icon-state     Show what the menu bar icon shows, changing nothing (called by the icon, every\n                   minute).\n    settings       Open the setup page with your current answers, to change them or add a\n                   workstream.\n    annotate       Write a note for the record: your own account of a moment in the work.\n    mistake        Mark a mistake for the record, and change it later as you learn more.\n    briefing       Write your marked mistakes into a file for your agents, and record that you\n                   did.\n    timeline       Show one work block in time order: who did what, when, with no private text.\n                   One still running is shown up to the moment you ask.\n    summary        Open a page in your browser that lists your work blocks and shows what was\n                   asked and done in each.\n    analyze        Run one analysis layer over the eval's timeline, into a database of its own.\n    report         Show a preview report of the Claude Code and Codex history on this Mac, read in\n                   place, copying nothing.\n    hook           Handle a Claude Code hook event (called by Claude Code, not by people).\n    sign-in        Set up the eval account at its first sign-in, then start recording (run at\n                   sign-in, not by people).\n    sync           Not built yet. Copy what ended work blocks left in each application that is not\n                   yet in the log directory.\n    logs           List this eval's work blocks and what each recorded, show one, or print one raw\n                   record. Changes nothing.\n    export         Export the record for analysis.\n    backfill       With --dry-run, list the agent history already on this Mac, by repository,\n                   copying nothing and writing nothing. Copying it into an eval is not built yet.\n    dry-run        Check that the last finished work block recorded everything it should have,\n                   changing nothing.\n    teardown       Remove what goodall installed or added, never the records. Only shows how\n                   without --remove-setup.\n    release        Not built yet. Prepare the record repo for publication.\n"
+  },
+  "goodall --no-such-flag": {
+    "exit_code": 2,
+    "output": "FAIL  1 argument was not recognized\n\nWhy   The command line did not match what goodall expects.\n\nNext  Check what you typed against the help. Quote any path that contains\n      blanks.\n\nTry   goodall --help\n"
+  },
+  "goodall activitywatch": {
+    "exit_code": 2,
+    "output": "usage: goodall activitywatch [-h] <activitywatch command> ...\n\nChange whether this eval includes ActivityWatch once it is set up. Both subcommands can be run\nagain safely; remove keeps everything ActivityWatch recorded.\n\noptions:\n  -h, --help            show this help message and exit\n\nactivitywatch commands:\n  <activitywatch command>\n    add                 Include ActivityWatch: install it if missing, give it its port, start it,\n                        record the choice.\n    remove              Leave ActivityWatch out: stop it, stop it starting at sign-in, record the\n                        choice.\n"
+  },
+  "goodall activitywatch --help": {
+    "exit_code": 0,
+    "output": "usage: goodall activitywatch [-h] <activitywatch command> ...\n\nChange whether this eval includes ActivityWatch once it is set up. Both subcommands can be run\nagain safely; remove keeps everything ActivityWatch recorded.\n\noptions:\n  -h, --help            show this help message and exit\n\nactivitywatch commands:\n  <activitywatch command>\n    add                 Include ActivityWatch: install it if missing, give it its port, start it,\n                        record the choice.\n    remove              Leave ActivityWatch out: stop it, stop it starting at sign-in, record the\n                        choice.\n"
+  },
+  "goodall activitywatch add --help": {
+    "exit_code": 0,
+    "output": "usage: goodall activitywatch add [-h] [--json]\n\noptions:\n  -h, --help  show this help message and exit\n  --json      Print the result as one JSON document.\n"
+  },
+  "goodall activitywatch add --no-such-flag": {
+    "exit_code": 2,
+    "output": "FAIL  1 argument was not recognized\n\nWhy   The command line did not match what goodall expects.\n\nNext  Check what you typed against the help. Quote any path that contains\n      blanks.\n\nTry   goodall --help\n"
+  },
+  "goodall activitywatch remove --help": {
+    "exit_code": 0,
+    "output": "usage: goodall activitywatch remove [-h] [--json]\n\noptions:\n  -h, --help  show this help message and exit\n  --json      Print the result as one JSON document.\n"
+  },
+  "goodall activitywatch remove --no-such-flag": {
+    "exit_code": 2,
+    "output": "FAIL  1 argument was not recognized\n\nWhy   The command line did not match what goodall expects.\n\nNext  Check what you typed against the help. Quote any path that contains\n      blanks.\n\nTry   goodall --help\n"
+  },
+  "goodall analyze --help": {
+    "exit_code": 0,
+    "output": "usage: goodall analyze [-h] [--json] [--work-block <work block id>] <layer>\n\nRun one analysis layer over the eval's timeline, into a database of its own under analyses/ in the\nlog directory, changing nothing it reads (docs/analysis/analysis-layers.md).\n\npositional arguments:\n  <layer>               The analysis layer's name, such as document_fidelity.\n\noptions:\n  -h, --help            show this help message and exit\n  --json                Print what was built as one JSON document.\n  --work-block <work block id>\n                        For work_block_summary only: the work block a model you named in\n                        remote_model is to summarize (docs/analysis/analysis-\n                        layers/work_block_summary.md).\n"
+  },
+  "goodall analyze --no-such-flag": {
+    "exit_code": 2,
+    "output": "FAIL  the following arguments are required: <layer>\n\nWhy   The command line did not match what goodall expects.\n\nNext  Check what you typed against the help. Quote any path that contains\n      blanks.\n\nTry   goodall --help\n"
+  },
+  "goodall annotate --help": {
+    "exit_code": 0,
+    "output": "usage: goodall annotate [-h] [--file <path>] [--at <time>] [--json] [--page] [text]\n\nWrite a note: your own prose about the work, tied to one moment on the timeline. The moment is now, unless --at names an earlier one. Say what happened and who proposed or decided what: for example each time you step in for or over an agent, and at each decision. Run it yourself in the Terminal app: it refuses to run from inside Claude Code, because a note is your own account.\n\nA note is never edited: to correct the record, add a new note with goodall annotate.\n\npositional arguments:\n  text           What happened, and who proposed or decided what. Leave it out to pipe the text\n                 in.\n\noptions:\n  -h, --help     show this help message and exit\n  --file <path>  Read the text from this plain text file, for a note written in TextEdit or\n                 another editor.\n  --at <time>    The moment the note is about, if not just now, on this Mac's clock: a time such\n                 as 14:05 (the most recent 14:05), or a date and time such as '2026-11-16 14:05'.\n                 Never later than now.\n  --json         Print the result as one JSON document on standard output, for agents and scripts.\n  --page         Write the note on a note form in your browser instead, as the menu bar icon's Add\n                 note\u2026 does: goodall waits for the form's Save note, then records the note\n                 (docs/surfaces/note-form.md). Takes no text.\n\nexamples:\n  goodall annotate \"The agent proposed Postgres; I agreed after reading its comparison.\"\n  pbpaste | goodall annotate              (several lines, copied first)\n  goodall annotate --file ~/Desktop/note.txt\n  goodall annotate --at 14:05 \"I stopped the agent deleting a failing test.\"\n  goodall annotate --page                 (a note form in your browser, as Add note\u2026 opens)\n"
+  },
+  "goodall annotate --no-such-flag": {
+    "exit_code": 2,
+    "output": "FAIL  1 argument was not recognized\n\nWhy   The command line did not match what goodall expects.\n\nNext  Check what you typed against the help. Quote any path that contains\n      blanks.\n\nTry   goodall --help\n"
+  },
+  "goodall backfill --help": {
+    "exit_code": 0,
+    "output": "usage: goodall backfill [-h] [--dry-run] [--since <YYYY-MM-DD>] [--until <YYYY-MM-DD>]\n                        [--repo <folder>] [--exclude <folder>] [--include-unattributed] [--json]\n\noptions:\n  -h, --help            show this help message and exit\n  --dry-run             List what is here and change nothing. The only way to run this command\n                        today.\n  --since <YYYY-MM-DD>  Only sessions with a record on or after this day, in this Mac's local\n                        time.\n  --until <YYYY-MM-DD>  Only sessions with a record on or before this day, in this Mac's local\n                        time.\n  --repo <folder>       Only this repository, with every worktree of it and everything that worked\n                        inside its folder. May be given more than once. A folder that is not a\n                        repository's main checkout stands for the sessions that worked in it or\n                        inside it.\n  --exclude <folder>    Leave this repository or folder out, chosen as --repo chooses. May be\n                        given more than once.\n  --include-unattributed\n                        Also list, as one group with no folder named, the sessions and Codex\n                        threads whose repository goodall could not name. Without it they are only\n                        counted.\n  --json                Print the result as one JSON document on standard output, for agents and\n                        scripts.\n"
+  },
+  "goodall backfill --no-such-flag": {
+    "exit_code": 2,
+    "output": "FAIL  1 argument was not recognized\n\nWhy   The command line did not match what goodall expects.\n\nNext  Check what you typed against the help. Quote any path that contains\n      blanks.\n\nTry   goodall --help\n"
+  },
+  "goodall briefing": {
+    "exit_code": 2,
+    "output": "usage: goodall briefing [-h] <briefing command> ...\n\nAn agent briefing is a file goodall writes where you choose, for you to give your agents. It\nquotes your marked mistakes word for word, as last saved, and goodall records each briefing it\nwrites, with its exact text, in the record repo. Run it yourself in the Terminal app: it refuses\nto run from inside Claude Code.\n\noptions:\n  -h, --help          show this help message and exit\n\nbriefing commands:\n  <briefing command>\n    write             Write an agent briefing of the marked mistakes to a file.\n"
+  },
+  "goodall briefing --help": {
+    "exit_code": 0,
+    "output": "usage: goodall briefing [-h] <briefing command> ...\n\nAn agent briefing is a file goodall writes where you choose, for you to give your agents. It\nquotes your marked mistakes word for word, as last saved, and goodall records each briefing it\nwrites, with its exact text, in the record repo. Run it yourself in the Terminal app: it refuses\nto run from inside Claude Code.\n\noptions:\n  -h, --help          show this help message and exit\n\nbriefing commands:\n  <briefing command>\n    write             Write an agent briefing of the marked mistakes to a file.\n"
+  },
+  "goodall briefing write --help": {
+    "exit_code": 0,
+    "output": "usage: goodall briefing write [-h] --to <file> [--work-block <work block id>] [--replace] [--json]\n\noptions:\n  -h, --help            show this help message and exit\n  --to <file>           The file to write, outside the record repo. A file already there is\n                        refused, unless --replace.\n  --work-block <work block id>\n                        Quote only the mistakes marked in this work block. Give it once for each;\n                        leave it out for all.\n  --replace             Write over the file if it is already there.\n  --json                Print the result as one JSON document on standard output, for agents and\n                        scripts.\n\nexamples:\n  goodall briefing write --to ~/Documents/agent-briefing.md\n  goodall briefing write --to briefing.md --work-block 20261116T093000Z-ada-lovelace-7f3a9c2e\n  goodall briefing write --to ~/Documents/agent-briefing.md --replace\n"
+  },
+  "goodall briefing write --no-such-flag": {
+    "exit_code": 2,
+    "output": "FAIL  the following arguments are required: --to\n\nWhy   The command line did not match what goodall expects.\n\nNext  Check what you typed against the help. Quote any path that contains\n      blanks.\n\nTry   goodall --help\n"
+  },
+  "goodall delete --help": {
+    "exit_code": 0,
+    "output": "usage: goodall delete [-h] [--delete-captured-data] [--json] [<work block id>]\n\npositional arguments:\n  <work block id>       The id of the work block.\n\noptions:\n  -h, --help            show this help message and exit\n  --delete-captured-data\n                        Really delete; without it, nothing is.\n  --json                Print the result as one JSON document on standard output.\n"
+  },
+  "goodall delete --no-such-flag": {
+    "exit_code": 2,
+    "output": "FAIL  1 argument was not recognized\n\nWhy   The command line did not match what goodall expects.\n\nNext  Check what you typed against the help. Quote any path that contains\n      blanks.\n\nTry   goodall --help\n"
+  },
+  "goodall doctor --help": {
+    "exit_code": 0,
+    "output": "usage: goodall doctor [-h] [--json]\n\noptions:\n  -h, --help  show this help message and exit\n  --json      Print the results as one JSON document on standard output, for agents and scripts.\n"
+  },
+  "goodall doctor --no-such-flag": {
+    "exit_code": 2,
+    "output": "FAIL  1 argument was not recognized\n\nWhy   The command line did not match what goodall expects.\n\nNext  Check what you typed against the help. Quote any path that contains\n      blanks.\n\nTry   goodall --help\n"
+  },
+  "goodall dry-run --help": {
+    "exit_code": 0,
+    "output": "usage: goodall dry-run [-h] [--json]\n\nCheck the last finished work block: its record is committed in the record repo, no copy of its\nagent sessions is waiting, each app family's agent sessions in it have copies, and any telemetry\nthat arrived has a sound receipt log. Start and stop a short real work block first: this starts\nnothing and writes nothing. A note is not required. Exit 1 when a line fails.\n\noptions:\n  -h, --help  show this help message and exit\n  --json      Print the results as one JSON document on standard output, for agents and scripts.\n"
+  },
+  "goodall dry-run --no-such-flag": {
+    "exit_code": 2,
+    "output": "FAIL  1 argument was not recognized\n\nWhy   The command line did not match what goodall expects.\n\nNext  Check what you typed against the help. Quote any path that contains\n      blanks.\n\nTry   goodall --help\n"
+  },
+  "goodall export": {
+    "exit_code": 2,
+    "output": "usage: goodall export [-h] <export command> ...\n\noptions:\n  -h, --help        show this help message and exit\n\nexport commands:\n  <export command>\n    scout           Build an Inspect Scout database from the raw record.\n    metadata        Write a copy of a timeline to share, holding no text you or your agents wrote.\n"
+  },
+  "goodall export --help": {
+    "exit_code": 0,
+    "output": "usage: goodall export [-h] <export command> ...\n\noptions:\n  -h, --help        show this help message and exit\n\nexport commands:\n  <export command>\n    scout           Build an Inspect Scout database from the raw record.\n    metadata        Write a copy of a timeline to share, holding no text you or your agents wrote.\n"
+  },
+  "goodall export metadata --help": {
+    "exit_code": 0,
+    "output": "usage: goodall export metadata [-h] [--since <YYYY-MM-DD>] [--repo <folder>] [--output <folder>]\n                               [--json]\n\nWrite a copy of a timeline that holds only times, durations and words from goodall's fixed lists:\nno prompt, reply, tool output, note, title, address or path. With --since or --repo it is a\npreview of Claude Code's history on this Mac, read in place; otherwise it is this eval's timeline.\nThe folder's README.md says what is in it and what it can still reveal.\n\noptions:\n  -h, --help            show this help message and exit\n  --since <YYYY-MM-DD>  Preview Claude Code's history from the start of this day, in this Mac's\n                        time zone.\n  --repo <folder>       Preview only the sessions that worked in this git repository. Give it more\n                        than once for more.\n  --output <folder>     Where to write the export: a new or empty folder, or one an earlier export\n                        made. Required for a preview; for an eval it defaults to exports/metadata\n                        in the log directory.\n  --json                Print the result as one JSON document on standard output, for agents and\n                        scripts.\n"
+  },
+  "goodall export metadata --no-such-flag": {
+    "exit_code": 2,
+    "output": "FAIL  1 argument was not recognized\n\nWhy   The command line did not match what goodall expects.\n\nNext  Check what you typed against the help. Quote any path that contains\n      blanks.\n\nTry   goodall --help\n"
+  },
+  "goodall export scout --help": {
+    "exit_code": 0,
+    "output": "usage: goodall export scout [-h] [--output <folder>] [--redact] [--json]\n\nBuild an Inspect Scout database of this eval: the Claude Code transcripts in the log directory,\nimported by Scout's own importer, with goodall's work blocks, notes, human actions and actor\nlabels added. The database is derived data: each export rebuilds it. Needs goodall's optional\nscout extra (inspect-ai and inspect-scout).\n\noptions:\n  -h, --help         show this help message and exit\n  --output <folder>  Where to put the database. Defaults to exports/scout in the log directory, or\n                     exports/scout-redacted with --redact.\n  --redact           Build a separate database in which text matching redaction policy version 0\n                     is replaced by placeholders: secrets, email addresses, phone numbers, card\n                     numbers, IP addresses, the path and query of URLs, the user name in home\n                     folder paths, and the terms in redaction-terms.txt in the record repo. It\n                     matches patterns only and misses names and context, so read the database\n                     before sharing it.\n  --json             Print the result as one JSON document on standard output, for agents and\n                     scripts.\n"
+  },
+  "goodall export scout --no-such-flag": {
+    "exit_code": 2,
+    "output": "FAIL  1 argument was not recognized\n\nWhy   The command line did not match what goodall expects.\n\nNext  Check what you typed against the help. Quote any path that contains\n      blanks.\n\nTry   goodall --help\n"
+  },
+  "goodall fixblock --help": {
+    "exit_code": 0,
+    "output": "usage: goodall fixblock [-h] [--workstream <name>] [<work block id>]\n\nRecord which workstream one work block was for, in a work block fix kept beside its record. The record itself is never changed. Use it for a work block recorded with the workstream unknown (goodall status lists each one with the command to run), or one recorded on the wrong workstream. Fixing a work block again is allowed: the latest fix counts, and every fix is kept. Run it yourself in the Terminal app: it refuses to run from inside Claude Code, because which workstream your work was for is your own account.\n\npositional arguments:\n  <work block id>      The id of the work block, such as goodall status shows it.\n\noptions:\n  -h, --help           show this help message and exit\n  --workstream <name>  The workstream the work block was for: one of the workstreams in eval.toml,\n                       never unknown.\n\nexample:\n  goodall fixblock 20261116T093000Z-ada-lovelace-7f3a9c2e --workstream research\n\ngoodall status shows each of your work blocks waiting for its workstream, with the command to copy.\n"
+  },
+  "goodall fixblock --no-such-flag": {
+    "exit_code": 2,
+    "output": "FAIL  1 argument was not recognized\n\nWhy   The command line did not match what goodall expects.\n\nNext  Check what you typed against the help. Quote any path that contains\n      blanks.\n\nTry   goodall --help\n"
+  },
+  "goodall hook --help": {
+    "exit_code": 0,
+    "output": "usage: goodall hook [-h] [event_words ...]\n\npositional arguments:\n  event_words  The Claude Code hook event, for example UserPromptSubmit, or antigravity and an\n               Antigravity hook event.\n\noptions:\n  -h, --help   show this help message and exit\n"
+  },
+  "goodall hook --no-such-flag": {
+    "exit_code": 2,
+    "output": "FAIL  1 argument was not recognized\n\nWhy   The command line did not match what goodall expects.\n\nNext  Check what you typed against the help. Quote any path that contains\n      blanks.\n\nTry   goodall --help\n"
+  },
+  "goodall icon-state --help": {
+    "exit_code": 0,
+    "output": "usage: goodall icon-state [-h] [--json]\n\nPrint whether goodall is recording, paused or not recording, and what the menu bar icon's menu\noffers. Unlike goodall status it only reads: it never ends a work block, commits or copies\nanything. The menu bar icon runs it with --json.\n\noptions:\n  -h, --help  show this help message and exit\n  --json      Print the result as one JSON document on standard output, which is what the menu bar\n              icon reads.\n"
+  },
+  "goodall icon-state --no-such-flag": {
+    "exit_code": 2,
+    "output": "FAIL  1 argument was not recognized\n\nWhy   The command line did not match what goodall expects.\n\nNext  Check what you typed against the help. Quote any path that contains\n      blanks.\n\nTry   goodall --help\n"
+  },
+  "goodall logs --help": {
+    "exit_code": 0,
+    "output": "usage: goodall logs [-h] [--raw <path>] [--json] [<work block id>]\n\nWith no id, list this eval's work blocks, newest first, with how many raw records each has. With a\nwork block's id, show its record, fixes, notes and mistakes, and the path and line count of each\nof its raw records, never their contents. With --raw, print one file in the log directory byte for\nbyte.\n\npositional arguments:\n  <work block id>  The id of one work block to show.\n\noptions:\n  -h, --help       show this help message and exit\n  --raw <path>     Print this one file in the log directory, byte for byte: its path relative to\n                   the log directory.\n  --json           Print the list, or the one work block, as one JSON document on standard output.\n"
+  },
+  "goodall logs --no-such-flag": {
+    "exit_code": 2,
+    "output": "FAIL  1 argument was not recognized\n\nWhy   The command line did not match what goodall expects.\n\nNext  Check what you typed against the help. Quote any path that contains\n      blanks.\n\nTry   goodall --help\n"
+  },
+  "goodall mistake": {
+    "exit_code": 2,
+    "output": "usage: goodall mistake [-h] <mistake command> ...\n\nA marked mistake is your own account of something that went wrong: a file in the record repo you\nmay change, each save a commit, the first version always kept. Mark one with a few words as it\nhappens; set its impact, who made it, where it was caught, where it was made and why, later. Run\nit yourself in the Terminal app: marking and changing refuse to run from inside Claude Code.\n\noptions:\n  -h, --help         show this help message and exit\n\nmistake commands:\n  <mistake command>\n    mark             Mark a mistake with a few words about what went wrong.\n    change           Change a marked mistake: its words, impact, who made it, where it was caught,\n                     origin or postmortem.\n    versions         List the saved versions of a marked mistake.\n    restore          Put an earlier version of a marked mistake back, as a new version.\n    show             Show a marked mistake as it now stands.\n    list             List the marked mistakes in the record repo.\n"
+  },
+  "goodall mistake --help": {
+    "exit_code": 0,
+    "output": "usage: goodall mistake [-h] <mistake command> ...\n\nA marked mistake is your own account of something that went wrong: a file in the record repo you\nmay change, each save a commit, the first version always kept. Mark one with a few words as it\nhappens; set its impact, who made it, where it was caught, where it was made and why, later. Run\nit yourself in the Terminal app: marking and changing refuse to run from inside Claude Code.\n\noptions:\n  -h, --help         show this help message and exit\n\nmistake commands:\n  <mistake command>\n    mark             Mark a mistake with a few words about what went wrong.\n    change           Change a marked mistake: its words, impact, who made it, where it was caught,\n                     origin or postmortem.\n    versions         List the saved versions of a marked mistake.\n    restore          Put an earlier version of a marked mistake back, as a new version.\n    show             Show a marked mistake as it now stands.\n    list             List the marked mistakes in the record repo.\n"
+  },
+  "goodall mistake change --help": {
+    "exit_code": 0,
+    "output": "usage: goodall mistake change [-h] [--text TEXT] [--postmortem-summary <text>]\n                              [--impact {quick_fix,costly_fix,project_damage,harm_beyond_the_project,unknown}]\n                              [--made-by {agent,human,hybrid,unknown}]\n                              [--caught {at_review,downstream,unknown}] [--origin <event address>]\n                              [--untraced] [--json]\n                              <mistake id>\n\npositional arguments:\n  <mistake id>          The id of the mistake, as goodall mistake list shows it.\n\noptions:\n  -h, --help            show this help message and exit\n  --text TEXT           New words for what went wrong, in place of the old.\n  --postmortem-summary <text>\n                        Why it happened, looking back, such as a five whys. \"\" removes it.\n  --impact {quick_fix,costly_fix,project_damage,harm_beyond_the_project,unknown}\n                        What the mistake cost, as you judge it.\n  --made-by {agent,human,hybrid,unknown}\n                        Who made the mistake.\n  --caught {at_review,downstream,unknown}\n                        Where the mistake was caught.\n  --origin <event address>\n                        An event the mistake was made at, as JSON with kept_in, path, position,\n                        content_block and kind, copied from goodall timeline --json. Give it once\n                        for each event; together they replace the origin.\n  --untraced            Say where the mistake was made is not known.\n  --json                Print the result as one JSON document on standard output, for agents and\n                        scripts.\n\nexamples:\n  goodall mistake change 20261116T093000Z-ada-lovelace-7f3a9c2e --impact costly_fix --made-by hybrid\n  goodall mistake change 20261116T093000Z-ada-lovelace-7f3a9c2e --caught downstream --postmortem-summary \"...\"\n  goodall mistake change 20261116T093000Z-ada-lovelace-7f3a9c2e --origin '{\"kept_in\": \"...\", \"path\": \"...\"}'\n"
+  },
+  "goodall mistake change --no-such-flag": {
+    "exit_code": 2,
+    "output": "FAIL  the following arguments are required: <mistake id>\n\nWhy   The command line did not match what goodall expects.\n\nNext  Check what you typed against the help. Quote any path that contains\n      blanks.\n\nTry   goodall --help\n"
+  },
+  "goodall mistake list --help": {
+    "exit_code": 0,
+    "output": "usage: goodall mistake list [-h] [--json]\n\noptions:\n  -h, --help  show this help message and exit\n  --json      Print the result as one JSON document on standard output, for agents and scripts.\n"
+  },
+  "goodall mistake list --no-such-flag": {
+    "exit_code": 2,
+    "output": "FAIL  1 argument was not recognized\n\nWhy   The command line did not match what goodall expects.\n\nNext  Check what you typed against the help. Quote any path that contains\n      blanks.\n\nTry   goodall --help\n"
+  },
+  "goodall mistake mark --help": {
+    "exit_code": 0,
+    "output": "usage: goodall mistake mark [-h] [--json] [--page] [text]\n\npositional arguments:\n  text        What went wrong, in your words. Leave it out to pipe the text in.\n\noptions:\n  -h, --help  show this help message and exit\n  --json      Print the result as one JSON document on standard output, for agents and scripts.\n  --page      Say what went wrong on a mistake form in your browser instead, as the menu bar\n              icon's Mark mistake\u2026 does: the mistake is marked at the moment you ran this, once\n              the form's Save mistake is pressed (docs/surfaces/mistake-form.md). Takes no text.\n\nexamples:\n  goodall mistake mark \"The agent pushed to main without asking.\"\n  pbpaste | goodall mistake mark\n  goodall mistake mark --page             (a mistake form in your browser, as Mark mistake\u2026 opens)\n"
+  },
+  "goodall mistake mark --no-such-flag": {
+    "exit_code": 2,
+    "output": "FAIL  1 argument was not recognized\n\nWhy   The command line did not match what goodall expects.\n\nNext  Check what you typed against the help. Quote any path that contains\n      blanks.\n\nTry   goodall --help\n"
+  },
+  "goodall mistake restore --help": {
+    "exit_code": 0,
+    "output": "usage: goodall mistake restore [-h] [--json] <mistake id> <version>\n\npositional arguments:\n  <mistake id>  The id of the mistake.\n  <version>     The version, as goodall mistake versions shows it.\n\noptions:\n  -h, --help    show this help message and exit\n  --json        Print the result as one JSON document on standard output, for agents and scripts.\n"
+  },
+  "goodall mistake restore --no-such-flag": {
+    "exit_code": 2,
+    "output": "FAIL  the following arguments are required: <mistake id>, <version>\n\nWhy   The command line did not match what goodall expects.\n\nNext  Check what you typed against the help. Quote any path that contains\n      blanks.\n\nTry   goodall --help\n"
+  },
+  "goodall mistake show --help": {
+    "exit_code": 0,
+    "output": "usage: goodall mistake show [-h] [--json] <mistake id>\n\npositional arguments:\n  <mistake id>  The id of the mistake.\n\noptions:\n  -h, --help    show this help message and exit\n  --json        Print the result as one JSON document on standard output, for agents and scripts.\n"
+  },
+  "goodall mistake show --no-such-flag": {
+    "exit_code": 2,
+    "output": "FAIL  the following arguments are required: <mistake id>\n\nWhy   The command line did not match what goodall expects.\n\nNext  Check what you typed against the help. Quote any path that contains\n      blanks.\n\nTry   goodall --help\n"
+  },
+  "goodall mistake versions --help": {
+    "exit_code": 0,
+    "output": "usage: goodall mistake versions [-h] [--json] <mistake id>\n\npositional arguments:\n  <mistake id>  The id of the mistake.\n\noptions:\n  -h, --help    show this help message and exit\n  --json        Print the result as one JSON document on standard output, for agents and scripts.\n"
+  },
+  "goodall mistake versions --no-such-flag": {
+    "exit_code": 2,
+    "output": "FAIL  the following arguments are required: <mistake id>\n\nWhy   The command line did not match what goodall expects.\n\nNext  Check what you typed against the help. Quote any path that contains\n      blanks.\n\nTry   goodall --help\n"
+  },
+  "goodall onboard --help": {
+    "exit_code": 0,
+    "output": "usage: goodall onboard [-h] [--answers <file>] [--plan] [--json]\n\nSet up this macOS user account for an eval: the record repo, the log directory, local settings,\nthe env file and the Claude Code hooks. Goodall opens a setup page in your browser with the\nquestions and waits here for the answers file its Finish setup button saves (docs/surfaces/setup-\npage.md); with --answers it sets up from an answers file you wrote instead (docs/setup/answers-\nfile.md). Goodall shows every change before it makes any, and running it again with the same\nanswers changes nothing.\n\noptions:\n  -h, --help        show this help message and exit\n  --answers <file>  Set up from this answers file instead of the setup page. Supplying it is the\n                    go-ahead: goodall asks nothing.\n  --plan            Show every change the answers call for, and make none of them.\n  --json            Print the result as one JSON document on standard output, for agents and\n                    scripts.\n"
+  },
+  "goodall onboard --no-such-flag": {
+    "exit_code": 2,
+    "output": "FAIL  1 argument was not recognized\n\nWhy   The command line did not match what goodall expects.\n\nNext  Check what you typed against the help. Quote any path that contains\n      blanks.\n\nTry   goodall --help\n"
+  },
+  "goodall pause --help": {
+    "exit_code": 0,
+    "output": "usage: goodall pause [-h] [--background <reason>]\n\nEnd the current work block and remember that recording is paused. While paused goodall is not\nrecording, and the prompt gate is closed (in mixed account mode it stays off). goodall start then\nbegins a new work block whose record names the paused one, on the same workstream unless\n--workstream names another. goodall stop clears the pause instead.\n\noptions:\n  -h, --help            show this help message and exit\n  --background <reason>\n                        Say that this work block is being paused by something other than you, one\n                        of script, so goodall shows a notification saying so. Leave it out when\n                        you run the command yourself.\n"
+  },
+  "goodall pause --no-such-flag": {
+    "exit_code": 2,
+    "output": "FAIL  1 argument was not recognized\n\nWhy   The command line did not match what goodall expects.\n\nNext  Check what you typed against the help. Quote any path that contains\n      blanks.\n\nTry   goodall --help\n"
+  },
+  "goodall release --help": {
+    "exit_code": 0,
+    "output": "usage: goodall release [-h]\n\noptions:\n  -h, --help  show this help message and exit\n"
+  },
+  "goodall release --no-such-flag": {
+    "exit_code": 2,
+    "output": "FAIL  1 argument was not recognized\n\nWhy   The command line did not match what goodall expects.\n\nNext  Check what you typed against the help. Quote any path that contains\n      blanks.\n\nTry   goodall --help\n"
+  },
+  "goodall report --help": {
+    "exit_code": 0,
+    "output": "usage: goodall report [-h] [--since <YYYY-MM-DD>] [--until <YYYY-MM-DD>] [--repo <folder>]\n                      [--exclude <folder>] [--include-unattributed] [--json]\n\nShow a preview report of the Claude Code and Codex history on this Mac: coverage, sessions,\nthreads and days by repository, the person's actions by kind, and oversight moments with the file\nand line of each. It reads Claude Code's and Codex's own folders without changing them, copies no\ntranscript, shows no prompt or reply, and needs no eval (docs/analysis/preview-report.md).\n\noptions:\n  -h, --help            show this help message and exit\n  --since <YYYY-MM-DD>  Only sessions with a record on or after this day, in this Mac's local\n                        time.\n  --until <YYYY-MM-DD>  Only sessions with a record on or before this day, in this Mac's local\n                        time.\n  --repo <folder>       Only this repository, with every worktree of it and everything that worked\n                        inside its folder. May be given more than once. A folder that is not a\n                        repository's main checkout stands for the sessions that worked in it or\n                        inside it.\n  --exclude <folder>    Leave this repository or folder out, chosen as --repo chooses. May be\n                        given more than once.\n  --include-unattributed\n                        Also count sessions goodall could not place in a repository.\n  --json                Print the report as one JSON document.\n"
+  },
+  "goodall report --no-such-flag": {
+    "exit_code": 2,
+    "output": "FAIL  1 argument was not recognized\n\nWhy   The command line did not match what goodall expects.\n\nNext  Check what you typed against the help. Quote any path that contains\n      blanks.\n\nTry   goodall --help\n"
+  },
+  "goodall settings --help": {
+    "exit_code": 0,
+    "output": "usage: goodall settings [-h] [--plan]\n\nOpen the setup page in your browser with this macOS user account's current answers filled in, wait\nfor the answers file its Save settings button saves, and apply what changed (docs/surfaces/setup-\npage.md). The one thing it can change in the eval config is its list of workstreams, by adding to\nit.\n\noptions:\n  -h, --help  show this help message and exit\n  --plan      Show every change the answers call for, and make none of them.\n"
+  },
+  "goodall settings --no-such-flag": {
+    "exit_code": 2,
+    "output": "FAIL  1 argument was not recognized\n\nWhy   The command line did not match what goodall expects.\n\nNext  Check what you typed against the help. Quote any path that contains\n      blanks.\n\nTry   goodall --help\n"
+  },
+  "goodall sign-in --help": {
+    "exit_code": 0,
+    "output": "usage: goodall sign-in [-h]\n\nRun by the first-run script that the administrator install puts in place, at every sign-in to\nevery account on this Mac. In any account but the eval account it does nothing. In the eval\naccount it finishes setting the account up the first time, from the answers file the administrator\ninstall staged, and at every sign-in starts a work block on your main workstream, with a\nnotification, unless one is active or local settings say start_at_sign_in = false.\n\noptions:\n  -h, --help  show this help message and exit\n"
+  },
+  "goodall sign-in --no-such-flag": {
+    "exit_code": 2,
+    "output": "FAIL  1 argument was not recognized\n\nWhy   The command line did not match what goodall expects.\n\nNext  Check what you typed against the help. Quote any path that contains\n      blanks.\n\nTry   goodall --help\n"
+  },
+  "goodall start --help": {
+    "exit_code": 0,
+    "output": "usage: goodall start [-h] [--workstream <name>] [--telemetry-port <port>] [--background <reason>]\n\nBegin a work block, which opens the prompt gate. If the eval includes ActivityWatch, goodall first\nchecks that this account's ActivityWatch answers on its port, and opens it if nothing does. A work\nblock starts even when ActivityWatch cannot be started; a warning then says why.\n\noptions:\n  -h, --help            show this help message and exit\n  --workstream <name>   The workstream this work block is for. Defaults to your main workstream\n                        from local settings.\n  --telemetry-port <port>\n                        The port goodall's telemetry receiver listens on, which Claude Code's\n                        OTEL_EXPORTER_OTLP_ENDPOINT must name. Defaults to a free port, which\n                        goodall shows.\n  --background <reason>\n                        Say that this work block is being started by something other than you, one\n                        of script, sign-in, so goodall shows a notification saying so. Leave it\n                        out when you run the command yourself.\n"
+  },
+  "goodall start --no-such-flag": {
+    "exit_code": 2,
+    "output": "FAIL  1 argument was not recognized\n\nWhy   The command line did not match what goodall expects.\n\nNext  Check what you typed against the help. Quote any path that contains\n      blanks.\n\nTry   goodall --help\n"
+  },
+  "goodall status --help": {
+    "exit_code": 0,
+    "output": "usage: goodall status [-h] [--json]\n\noptions:\n  -h, --help  show this help message and exit\n  --json      Print the result as one JSON document on standard output, for agents and scripts.\n"
+  },
+  "goodall status --no-such-flag": {
+    "exit_code": 2,
+    "output": "FAIL  1 argument was not recognized\n\nWhy   The command line did not match what goodall expects.\n\nNext  Check what you typed against the help. Quote any path that contains\n      blanks.\n\nTry   goodall --help\n"
+  },
+  "goodall stop --help": {
+    "exit_code": 0,
+    "output": "usage: goodall stop [-h] [--background <reason>]\n\noptions:\n  -h, --help            show this help message and exit\n  --background <reason>\n                        Say that this work block is being stopped by something other than you, one\n                        of script, sign-out, so goodall shows a notification saying so. Leave it\n                        out when you run the command yourself.\n"
+  },
+  "goodall stop --no-such-flag": {
+    "exit_code": 2,
+    "output": "FAIL  1 argument was not recognized\n\nWhy   The command line did not match what goodall expects.\n\nNext  Check what you typed against the help. Quote any path that contains\n      blanks.\n\nTry   goodall --help\n"
+  },
+  "goodall summary --help": {
+    "exit_code": 0,
+    "output": "usage: goodall summary [-h] [<work block id>]\n\nWrite the work block page and open it in your browser: a list of your latest work blocks that have ended, and for the one you pick, in time order, what you asked, what your agents did, and the notes and mistakes you marked, with the words of each prompt and reply. The page holds private words, so goodall keeps it where only your macOS user account can read it, and prints none of them here. The command then waits, up to an hour, for the page's saved edits to your marked mistakes, and applies each one. From inside Claude Code it refuses. It is what the menu bar icon's Work blocks\u2026 runs (docs/surfaces/work-block-page.md).\n\npositional arguments:\n  <work block id>  The id of the work block to show first, as goodall stop shows it. Leave it out\n                   for the latest that ended.\n\noptions:\n  -h, --help       show this help message and exit\n\nexamples:\n  goodall summary                  (the page, with your latest work block open)\n  goodall summary 20261116T093000Z-ada-lovelace-7f3a9c2e   (the page, with that work block open)\n"
+  },
+  "goodall summary --no-such-flag": {
+    "exit_code": 2,
+    "output": "FAIL  1 argument was not recognized\n\nWhy   The command line did not match what goodall expects.\n\nNext  Check what you typed against the help. Quote any path that contains\n      blanks.\n\nTry   goodall --help\n"
+  },
+  "goodall sync --help": {
+    "exit_code": 0,
+    "output": "usage: goodall sync [-h]\n\noptions:\n  -h, --help  show this help message and exit\n"
+  },
+  "goodall sync --no-such-flag": {
+    "exit_code": 2,
+    "output": "FAIL  1 argument was not recognized\n\nWhy   The command line did not match what goodall expects.\n\nNext  Check what you typed against the help. Quote any path that contains\n      blanks.\n\nTry   goodall --help\n"
+  },
+  "goodall teardown --help": {
+    "exit_code": 0,
+    "output": "usage: goodall teardown [-h] [--remove-setup] [--include-installed-goodall] [--account-steps]\n                        [--json]\n\nRemove what goodall installed or added for an eval: in this account, recording (ended as goodall\nstop ends it), the menu bar icon, goodall's Claude Code and Antigravity hooks, its local settings\nand env file; from an administrator account, also what the administrator install staged. The\nrecord repo, the log directory and ActivityWatch's data are never touched. Without --remove-setup\nit shows every step and command and changes nothing.\n\noptions:\n  -h, --help            show this help message and exit\n  --remove-setup        Really remove what the plan shows; without it, nothing is.\n  --include-installed-goodall\n                        From an administrator account, also remove goodall itself from\n                        /usr/local/goodall and the menu bar icon from /Applications, which every\n                        account on this Mac uses.\n  --account-steps       With --remove-setup, once everything is removed, open a page where you\n                        confirm or skip each step that is yours (revoking tokens and API keys,\n                        closing paid accounts, deleting the eval account), and record what you\n                        chose. The final export is not built yet and says so.\n  --json                Print the result as one JSON document.\n"
+  },
+  "goodall teardown --no-such-flag": {
+    "exit_code": 2,
+    "output": "FAIL  1 argument was not recognized\n\nWhy   The command line did not match what goodall expects.\n\nNext  Check what you typed against the help. Quote any path that contains\n      blanks.\n\nTry   goodall --help\n"
+  },
+  "goodall timeline --help": {
+    "exit_code": 0,
+    "output": "usage: goodall timeline [-h] [--rebuild] [--all] [--pointers] [--json] [<work block id>]\n\npositional arguments:\n  <work block id>  The id of the work block to show, as goodall stop and goodall timeline show it.\n                   Leave it out for the one running, or else the last one that ended.\n\noptions:\n  -h, --help       show this help message and exit\n  --rebuild        Build the timeline again from the raw records before showing it. A running work\n                   block always is.\n  --all            Show bookkeeping entries too.\n  --pointers       Show where each entry is in a raw record: the file and the line.\n  --json           Print the entries as one JSON document.\n"
+  },
+  "goodall timeline --no-such-flag": {
+    "exit_code": 2,
+    "output": "FAIL  1 argument was not recognized\n\nWhy   The command line did not match what goodall expects.\n\nNext  Check what you typed against the help. Quote any path that contains\n      blanks.\n\nTry   goodall --help\n"
+  }
+}
