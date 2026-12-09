@@ -80,8 +80,9 @@ from goodall.capture.work_block_commands import Clock, describe_moment
 from goodall.capture.work_block_deletion import ids_named_in_record
 from goodall.core import exit_codes
 from goodall.core.eval_config import EvalForThisAccount, read_eval_for_this_account
-from goodall.core.folders import describe_folder_problem, record_repo_missing_failure, where_goodall_looked
-from goodall.core.local_settings import LocalSettings, read_local_settings
+from goodall.core.eval_finder import find_settings_with_record_repo
+from goodall.core.folders import describe_folder_problem, where_goodall_looked
+from goodall.core.local_settings import LocalSettings
 from goodall.core.terminal import Failure, Terminal
 
 # What a listed work block is, one fixed word each, as `state` in --json.
@@ -245,13 +246,10 @@ def find_eval_to_read() -> EvalToRead | list[Failure]:
     in it. A log directory that cannot be reached is only a warning: the
     record repo can still be listed.
     """
-    settings_reading = read_local_settings()
+    settings_reading = find_settings_with_record_repo()
     if isinstance(settings_reading, list):
         return settings_reading
     settings = settings_reading
-    record_repo_problem = describe_folder_problem(settings.record_repo.path, needs_writing=False)
-    if record_repo_problem is not None:
-        return [record_repo_missing_failure(settings, record_repo_problem)]
     eval_reading = read_eval_for_this_account(settings)
     if isinstance(eval_reading, list):
         return eval_reading
