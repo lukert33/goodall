@@ -329,6 +329,23 @@ def test_a_fresh_round_of_reviews_can_be_asked_for_and_given_after_a_send_back(w
     assert again.returncode == 0, again.stderr
 
 
+def test_a_send_back_closes_the_review_requests_of_the_round_it_ends(workspace: FactoryWorkspace) -> None:
+    """goodall-jep: an open request of an ended round could never give a verdict, and was still queued."""
+    verdict_file = workspace.base_directory / "verdict.json"
+    verdict_file.write_text(json.dumps({"verdict": "yes", "confidence": 0.9, "reason": "Fine.", "assumptions": []}))
+    workspace.factory("verdict", "7", "--seat", "capture", "--file", str(verdict_file))
+    open_before = [
+        issue_id for issue_id in review_requests(workspace) if workspace.issue(issue_id)["status"] != "closed"
+    ]
+    assert len(open_before) == 2
+    workspace.add_pull_request_comment(7, "Please rename the flag.", LATER)
+
+    workspace.factory("tick")
+
+    for issue_id in open_before:
+        assert workspace.issue(issue_id)["status"] == "closed"
+
+
 # --- A verdict that waits for the owner ----------------------------------------------
 
 
@@ -431,3 +448,25 @@ def test_a_verdict_from_another_account_does_not_label_the_issue_needs_human_inp
     workspace.factory("tick")
 
     assert "needs-human-input" not in workspace.labels("goodall-aaa")
+
+
+MOST_BD_PROCESSES_FOR_ONE_TICK = 40
+
+
+def test_one_tick_starts_few_bd_processes(workspace: FactoryWorkspace) -> None:
+    """A pass reads each seat's record and queue once, not ten times (goodall-fogy)."""
+    workspace.add_pull_request_comment(7, NO_VERDICT, LATER)
+    # A running factory finds every seat's issue already made.
+    for seat_key in ["analysis", "attribution-and-export", "capture", "foundations", "outreach", "setup-and-surfaces"]:
+        workspace.add_issue(f"goodall-seat-{seat_key}", title=f"The {seat_key} seat (not yet named)", status="deferred")
+    workspace.add_log_entry(
+        kind="event", event="issue_taken", run=SEEN, at=SEEN, seat="capture", issue_id="goodall-aaa", attempt=1
+    )
+    workspace.forget_bd_calls()
+
+    result = workspace.factory("tick")
+
+    assert result.returncode == 0, result.stderr
+    calls = workspace.bd_calls()
+    names = "\n".join(" ".join(call[:2]) for call in calls)
+    assert len(calls) < MOST_BD_PROCESSES_FOR_ONE_TICK, names

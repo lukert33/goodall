@@ -246,6 +246,7 @@ def put_back_in_the_queue(
         ]
     )
     record_owner_comments_queued(pull_request, feedback, issue_id, seat_key)
+    ended_round = factory_review.round_before_a_send_back(pull_request_url)
     factory_log.add_entry(
         {
             "kind": "send_back",
@@ -258,6 +259,7 @@ def put_back_in_the_queue(
         },
         f"{pull_request_url}: sent back to the {seat_key} seat for {len(feedback)} piece(s) of feedback.",
     )
+    factory_review.close_requests_of_ended_round(pull_request_url, ended_round)
     report.changed_beads = True
     report.lines.append(
         f"{seat_key}: {issue_id} sent back for {len(feedback)} piece(s) of feedback on {pull_request_url}. "

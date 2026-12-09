@@ -114,9 +114,13 @@ def write_made_up_history(runner: Runner, home: Path) -> tuple[Path, Path]:
     make_git_repository(runner, shown_repository)
     make_git_repository(runner, left_out_repository)
     now = datetime.now(UTC).replace(microsecond=0)
+    # Made-up ids in the shape of Claude Code's own: goodall passes over a file not named by one.
     for days_ago in [1, 3, 6, 10]:
-        write_transcript(config_folder, shown_repository, f"demo-app-{days_ago}", now - timedelta(days=days_ago))
-    write_transcript(config_folder, left_out_repository, "demo-notes-2", now - timedelta(days=2))
+        session_id = f"00000000-0000-4000-8000-{days_ago:012d}"
+        write_transcript(config_folder, shown_repository, session_id, now - timedelta(days=days_ago))
+    write_transcript(
+        config_folder, left_out_repository, "00000000-0000-4000-8000-000000000002", now - timedelta(days=2)
+    )
     return shown_repository, left_out_repository
 
 

@@ -44,6 +44,13 @@ The structure scan found that about a third of subagent entries carry a
 `sessionId` different from their folder's session, for reasons not yet known;
 those are never merged with their main session.
 
+## An entry kept in two transcripts is counted once
+
+When Claude Code keeps one session's transcript under two project folders,
+`human_actions_in_time_range` gives each entry's actions once, from the
+transcript first by path (human-action rule 0b in
+[human-action-rules.md](human-action-rules.md)).
+
 ## Sources
 
 | source | module | rules |

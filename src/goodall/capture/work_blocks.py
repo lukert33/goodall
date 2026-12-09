@@ -199,7 +199,16 @@ def read_marker(log_directory: Path) -> RunningWorkBlock | DamagedMarker | None:
     if running_record.ended_at is not None or running_record.end_state is not None:
         return damaged_marker(files.marker, marker_text)
 
-    if files.unrecorded_file(running_record.id).exists():
+    # Trap: Path.exists() raises PermissionError (Python 3.12) when the
+    # unrecorded folder cannot be searched. The marker is what says the work
+    # block is running; an unrecorded record only shows that the marker's
+    # removal was interrupted. So when that cannot be checked, the marker
+    # stands, and whatever reads the folder next reports the problem.
+    try:
+        already_ended = files.unrecorded_file(running_record.id).exists()
+    except OSError:
+        already_ended = False
+    if already_ended:
         return None
     last_heartbeat_at = read_last_heartbeat_at(files.heartbeat_file(running_record.id), running_record.started_at)
     return RunningWorkBlock(record=running_record, last_heartbeat_at=last_heartbeat_at)

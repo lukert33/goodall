@@ -505,6 +505,18 @@ def test_a_session_that_comes_back_to_a_seat_someone_else_now_holds_is_shown_the
     assert "This one holds none yet" in result.stdout
 
 
+def test_the_start_text_says_running_factory_or_seat_commands_for_the_owner_takes_no_seat(
+    workspace: Workspace,
+) -> None:
+    result = workspace.seat("session-start", "--session", "session-one")
+
+    assert result.returncode == 0, result.stderr
+    assert "`factory.py` or `seat.py` for the owner" in result.stdout
+    assert "takes no seat" in result.stdout
+    assert "about to change the repository" in result.stdout
+    assert "When the person's first prompt arrives" not in result.stdout
+
+
 def test_a_session_does_not_get_back_a_seat_the_owner_released_by_hand(workspace: Workspace) -> None:
     workspace.wake("capture", "session-one")
     workspace.seat("release", "capture")

@@ -11,8 +11,8 @@ codes goodall.surfaces.notifications expects).
 
 The last test builds the real helper with `menu-bar-icon/build.sh` into
 tmp_path. It is skipped where there is no Swift compiler, which includes
-the Linux runners CI uses; CI's separate Mac job runs the same build script
-instead (.github/workflows/quality-gates.yml). It proves
+the Linux runners CI uses; CI's separate Mac workflow runs the same build script
+instead (.github/workflows/menu-bar-icon.yml). It proves
 the source compiles and the application is whole and signed. It starts the
 helper it built only once, in notify mode with a wrong argument, which
 exits at once without drawing an icon or showing a notification.

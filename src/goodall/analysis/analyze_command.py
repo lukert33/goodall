@@ -63,10 +63,8 @@ from goodall.capture.verbatim_copies import (
 )
 from goodall.capture.work_block_commands import Clock, describe_moment, find_eval_for_work_blocks
 from goodall.core import exit_codes
+from goodall.core.derived_folders import ANALYSES_FOLDER_NAME
 from goodall.core.terminal import Failure, Terminal
-
-# Where every layer's output is, inside the log directory.
-ANALYSES_FOLDER_NAME = "analyses"
 
 # The `metadata` table every layer's database holds, shaped as the
 # timeline's is. goodall writes it; the layer adds its own tables.

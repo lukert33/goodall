@@ -53,6 +53,13 @@ Design decisions a reader would otherwise reverse-engineer:
 - Values that are the same for every transcript of the eval, such as the
   rule versions, are repeated on each one, because Scout filters
   transcripts by their own metadata columns.
+- Claude Code sometimes keeps one session's transcript under two project
+  folders. Every transcript is read before any is described, so that an
+  entry kept in two of them is counted once, in the one first by path
+  (human-action rule 0b, `is_counted_in_another_transcript`). What the other
+  file keeps of it is in `ScoutAdditions.kept_elsewhere`, so that
+  goodall.export.scout_import_folder can leave the same lines out of what
+  Scout's importer reads, and goodall's counts and Scout's transcripts agree.
 """
 
 import hashlib
@@ -68,11 +75,14 @@ from goodall.attribution.human_actions import (
 )
 from goodall.attribution.human_actions import (
     Interruption,
+    ParseResult,
     PermissionPromptDismissal,
     PlanApproval,
     QuestionAnswer,
     ToolCallApproval,
     ToolCallRejection,
+    first_transcript_of_each_entry,
+    is_counted_in_another_transcript,
     parse_human_actions,
 )
 from goodall.attribution.human_activity import (
@@ -88,7 +98,7 @@ from goodall.core.terminal import Failure
 # Raise this whenever the mapping below changes (which record becomes which
 # event, or which metadata key means what), so a database says which mapping
 # made it.
-EXPORT_RULES_VERSION = "4"
+EXPORT_RULES_VERSION = "5"
 
 # What `goodall_note_prose` says on every note's event: its prose is not in
 # the export (ADR 0031). A redaction policy may later add other values.
@@ -155,11 +165,32 @@ class ClaudeSessionAdditions:
     work_blocks: list[str]
 
 
+@dataclass(frozen=True)
+class KeptElsewhere:
+    """The lines of one copied transcript whose entries another transcript keeps (human-action rule 0b).
+
+    `line_numbers` are the lines, counted as goodall's parsers count them,
+    whose entry a transcript first by path also holds. `whole_file` is true
+    when that is every entry the file counts: the file then gives the export
+    nothing at all, not even its lines that hold no entry of their own.
+    """
+
+    line_numbers: frozenset[int]
+    whole_file: bool
+
+    def leaves_out(self, line_number: int) -> bool:
+        """Whether the export leaves this line of the file out."""
+        return self.whole_file or line_number in self.line_numbers
+
+
 @dataclass
 class ScoutAdditions:
     """Everything this module gathered, ready for goodall.export.scout_database.
 
     `record_counts` counts the records that could be read, by kind.
+    `kept_elsewhere` names, by path, each copied transcript holding entries
+    that a transcript first by path keeps, and which lines those are; a
+    transcript with none is not in it.
     `warnings` name every record or transcript that could not be read; the
     export goes on without it and says so.
     """
@@ -169,6 +200,7 @@ class ScoutAdditions:
     outside_work_blocks: GoodallTranscript
     record_counts: dict[str, int]
     rules_versions: dict[str, str]
+    kept_elsewhere: dict[Path, KeptElsewhere] = field(default_factory=dict)
     warnings: list[Failure] = field(default_factory=list)
 
 
@@ -207,13 +239,23 @@ def gather_additions(record_repo: Path, log_directory: Path, eval_name: str) -> 
         for session_id in work_block.claude_session_ids:
             work_blocks_by_session.setdefault(session_id, []).append(work_block)
 
-    claude_sessions: dict[str, ClaudeSessionAdditions] = {}
+    # Every transcript is read before any session is described, so that an
+    # entry kept in two of them is counted in one (human-action rule 0b).
     transcripts_folder = log_directory / TRANSCRIPTS_FOLDER_NAME
+    session_files_by_id: dict[str, list[Path]] = {}
+    parse_results: dict[Path, ParseResult] = {}
     for session_file in main_session_files(transcripts_folder):
-        session_id = session_file.stem
+        session_files_by_id.setdefault(session_file.stem, []).append(session_file)
+        for transcript_file in [session_file, *subagent_files(session_file)]:
+            parse_results[transcript_file] = parse_human_actions(transcript_file)
+    kept_elsewhere = entries_kept_elsewhere(parse_results)
+
+    claude_sessions: dict[str, ClaudeSessionAdditions] = {}
+    for session_id, session_files in session_files_by_id.items():
         sessions_work_blocks = work_blocks_by_session.get(session_id, [])
         claude_sessions[session_id] = session_additions(
-            session_file,
+            session_id,
+            SessionTranscripts(session_files, parse_results, kept_elsewhere),
             log_directory,
             eval_name,
             sessions_work_blocks,
@@ -249,6 +291,7 @@ def gather_additions(record_repo: Path, log_directory: Path, eval_name: str) -> 
             "notes": len(notes),
         },
         rules_versions=versions,
+        kept_elsewhere=kept_elsewhere,
         warnings=warnings,
     )
 
@@ -327,6 +370,7 @@ def main_session_files(transcripts_folder: Path) -> list[Path]:
 
     Subagent transcripts sit inside the session's own folder and are read
     with their session (see `subagent_files`), not as sessions of their own.
+    One session may have a file in more than one project folder.
     """
     if not transcripts_folder.is_dir():
         return []
@@ -341,29 +385,79 @@ def subagent_files(session_file: Path) -> list[Path]:
     return sorted(subagents_folder.glob("*.jsonl"))
 
 
+def entries_kept_elsewhere(parse_results: dict[Path, ParseResult]) -> dict[Path, KeptElsewhere]:
+    """Say, for each transcript, which of its lines hold an entry a transcript first by path keeps.
+
+    `parse_results` holds every transcript the export reads, main and
+    subagent alike, by path. The choice of transcript is human-action rule
+    0b's (`first_transcript_of_each_entry`, `is_counted_in_another_transcript`),
+    the same one the timeline makes.
+    """
+    counted_entries = []
+    for transcript_file, parse_result in parse_results.items():
+        counted_entries.append((transcript_file, parse_result.counted_entries_by_line.values()))
+    first_transcript_by_entry = first_transcript_of_each_entry(counted_entries)
+
+    kept_elsewhere: dict[Path, KeptElsewhere] = {}
+    for transcript_file, parse_result in parse_results.items():
+        line_numbers = set()
+        for line_number, entry_identity in parse_result.counted_entries_by_line.items():
+            if is_counted_in_another_transcript(entry_identity, transcript_file, first_transcript_by_entry):
+                line_numbers.add(line_number)
+        if line_numbers:
+            whole_file = len(line_numbers) == len(parse_result.counted_entries_by_line)
+            kept_elsewhere[transcript_file] = KeptElsewhere(frozenset(line_numbers), whole_file)
+    return kept_elsewhere
+
+
+@dataclass
+class SessionTranscripts:
+    """One Claude session's own transcript files, one per project folder that keeps it, and what was read from them.
+
+    `parse_results` and `kept_elsewhere` cover every transcript the export
+    reads, by path; `session_files` are this session's own.
+    """
+
+    session_files: list[Path]
+    parse_results: dict[Path, ParseResult]
+    kept_elsewhere: dict[Path, KeptElsewhere]
+
+    def leaves_out(self, transcript_file: Path, line_number: int) -> bool:
+        """Whether a line of one of the transcripts is counted in another transcript instead."""
+        kept = self.kept_elsewhere.get(transcript_file)
+        return kept is not None and kept.leaves_out(line_number)
+
+
 def session_additions(
-    session_file: Path,
+    session_id: str,
+    transcripts: SessionTranscripts,
     log_directory: Path,
     eval_name: str,
     work_blocks: list[records.WorkBlockRecord],
     workstreams: dict[str, str],
     versions: dict[str, str],
 ) -> ClaudeSessionAdditions:
-    """Gather what goodall adds to one Claude session's Scout transcript.
+    """Gather what goodall adds to one Claude session's Scout transcripts.
 
-    Human actions are read from the session's transcript and its subagents'
+    Human actions are read from the session's transcripts and its subagents'
     together, so an interruption written in both counts once
     (`merge_repeated_interruptions`). Actor labels are counted for the
-    session's own transcript only, which is what Scout's transcript shows
-    as its messages.
+    session's own transcripts only, which is what Scout's transcripts show
+    as their messages. A line whose entry another transcript keeps is
+    counted there, not here (`SessionTranscripts.leaves_out`), so a session
+    kept under two project folders is counted once.
     """
-    session_id = session_file.stem
     actions: list[HumanAction] = []
     unfamiliar_entries = 0
-    for transcript_file in [session_file, *subagent_files(session_file)]:
-        parse_result = parse_human_actions(transcript_file)
-        actions.extend(parse_result.actions)
-        unfamiliar_entries += len(parse_result.unfamiliar_entries)
+    for session_file in transcripts.session_files:
+        for transcript_file in [session_file, *subagent_files(session_file)]:
+            parse_result = transcripts.parse_results[transcript_file]
+            for transcript_action in parse_result.actions:
+                if not transcripts.leaves_out(transcript_file, transcript_action.line_number):
+                    actions.append(transcript_action)
+            for unfamiliar_entry in parse_result.unfamiliar_entries:
+                if not transcripts.leaves_out(transcript_file, unfamiliar_entry.line_number):
+                    unfamiliar_entries += 1
     actions = merge_repeated_interruptions(actions)
 
     human_action_events = []
@@ -375,10 +469,16 @@ def session_additions(
         if action.kind == "blocked_prompt":
             refused_prompts += 1
 
-    labeled = label_transcript(session_file)
     entries_by_label = {"human": 0, "ai": 0, "harness": 0}
-    for label in labeled.labels:
-        entries_by_label[label.actor_label] += 1
+    unlabeled_entries = 0
+    for session_file in transcripts.session_files:
+        labeled = label_transcript(session_file)
+        for label in labeled.labels:
+            if not transcripts.leaves_out(session_file, label.line_number):
+                entries_by_label[label.actor_label] += 1
+        for unmatched in labeled.unmatched:
+            if not transcripts.leaves_out(session_file, unmatched.line_number):
+                unlabeled_entries += 1
 
     work_block_ids = []
     session_workstreams: list[str] = []
@@ -399,7 +499,7 @@ def session_additions(
             "goodall_human_entries": entries_by_label["human"],
             "goodall_ai_entries": entries_by_label["ai"],
             "goodall_harness_entries": entries_by_label["harness"],
-            "goodall_unlabeled_entries": len(labeled.unmatched),
+            "goodall_unlabeled_entries": unlabeled_entries,
             "goodall_human_actions": len(actions),
             "goodall_human_actions_by_kind": actions_by_kind,
             "goodall_refused_prompts": refused_prompts,
