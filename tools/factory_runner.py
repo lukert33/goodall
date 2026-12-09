@@ -96,14 +96,15 @@ Design decisions a reader would otherwise have to reverse-engineer:
   handoff note is skipped until the owner runs `looked <seat>`, which
   writes the time on the seat's issue. A later session that leaves no note
   is later than that time, so the seat is skipped again.
-- A print-mode session stays alive while a background command or
-  subagent it started itself is running, and is woken when it finishes.
-  A command a subagent started in the background is not: once that
-  subagent reports, nothing wakes the session for it, so a session that
-  ends its turn to wait on it ends, and the command is killed
-  (goodall-77e, reproduced on 2026-12-07 with `claude -p`). The task
-  therefore tells each session to have its subagents run every command in
-  the foreground, and to wait in the foreground itself.
+- A print-mode session ends when its turn ends, and what it started in the
+  background is killed. It was believed that a session's own background
+  command or subagent would wake it; goodall-nh94 (2026-12-09) showed a
+  session lose a background subagent's work that way, and goodall-77e
+  (2026-12-07, `claude -p`) showed the same for a command a subagent
+  started. The task therefore tells each session never to end a turn while
+  anything of its own runs, to start subagents with
+  `run_in_background: false`, and to have them run every command in the
+  foreground.
 - Standard library only, under whichever `python3` is found, and it calls
   `subprocess` directly (see `tools/seat.py`).
 """
@@ -969,11 +970,12 @@ def session_task(seat_key: str, session: str, restart_after: str = "", restart_t
         "told it. If SendMessage cannot reach it, start another."
     )
     parts.append(
-        "This session ends when you end a turn with nothing of your own running in the background: a "
-        "background command or subagent you started yourself wakes you when it finishes, and nothing else "
-        "does. So wait for anything else in the foreground, with a Bash `until` loop on its output file, "
-        "and never end a turn to wait on a command a subagent started. When it ends, whatever is not "
-        "committed and pushed is left for whoever comes next to find."
+        "This session ends the moment you end a turn, and whatever is running then is killed. Never end a "
+        "turn while a subagent or command of your own is still running (goodall-nh94 lost a subagent's "
+        "work that way). Start each subagent with `run_in_background: false` so its report comes back "
+        "before your turn goes on, and wait for any other command in the foreground, with a Bash `until` "
+        "loop on its output file. When the session ends, whatever is not committed and pushed is left for "
+        "whoever comes next to find."
     )
     parts.append(
         "Take work only with `take`, and only from your queue. Something you notice on the way that is not "
