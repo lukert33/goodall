@@ -179,6 +179,12 @@ def main(arguments: list[str]) -> int:
         assignee = first_option_value(arguments, ["-a"])
         if assignee:
             new_issue["assignee"] = assignee
+        external_reference = first_option_value(arguments, ["--external-ref"])
+        if external_reference:
+            new_issue["external_ref"] = external_reference
+        metadata_text = first_option_value(arguments, ["--metadata"])
+        if metadata_text:
+            new_issue["metadata"] = json.loads(metadata_text)
         issues[issue_id] = new_issue
         comments[issue_id] = []
         print(issue_id)

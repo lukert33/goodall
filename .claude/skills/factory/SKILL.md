@@ -80,6 +80,28 @@ the owner, and pull requests other open work is stacked on or cites as a
 draft. `--json` gives the same list to a program. The history page shows it
 at the top, and each pass of a run notifies the owner once of each new item.
 
+Under what waits on a seat it also lists each comment of the owner's on an
+open pull request, more than half an hour old, that is neither answered nor
+queued on an issue, with its age and why. Each pass queues the owner's
+comments on every open pull request, inline review comments and review
+summaries included: to the seat whose issue holds the pull request, or on a
+new issue for the seat whose charter covers its files.
+
+```bash
+python3 tools/factory.py owner-comments
+```
+
+says where each of the owner's comments stands, and changes nothing.
+
+## Post on a pull request
+
+Every comment an agent posts on a pull request, through this skill or by
+hand, begins with a marker from `AGENT_COMMENT_STARTS` in
+`tools/factory_owner_comments.py`; a reply begins
+`**Reply from the <seat's key> seat:**`, or `**Reply from Claude:**` from a
+session that holds no seat. Every comment has the owner's login, so one
+without a marker is taken for the owner's and queued for a seat.
+
 ## Ask a seat to hand off
 
 ```bash

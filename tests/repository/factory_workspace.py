@@ -372,6 +372,60 @@ class FactoryWorkspace:
         )
         self.gh_state_file.write_text(json.dumps(state))
 
+    def add_review_comment(
+        self,
+        number: int,
+        body: str,
+        created_at: str,
+        path: str = "src/goodall/capture/hook.py",
+        line: int = 3,
+        in_reply_to: int | None = None,
+        login: str = "owner",
+    ) -> int:
+        """Add an inline review comment, as `gh api .../pulls/<number>/comments` shows it. Returns its id.
+
+        `in_reply_to` is the id of the comment that starts the thread, as GitHub gives it on a reply.
+        """
+        state = json.loads(self.gh_state_file.read_text())
+        pull_request = state["pull_requests"][str(number)]
+        comments = pull_request.setdefault("review_comments", [])
+        comment_id = 4000 + len(comments) + 1
+        comments.append(
+            {
+                "id": comment_id,
+                "in_reply_to_id": in_reply_to,
+                "user": {"login": login},
+                "body": body,
+                "created_at": created_at,
+                "html_url": f"https://github.com/example/goodall/pull/{number}#discussion_r{comment_id}",
+                "path": path,
+                "line": line,
+            }
+        )
+        self.gh_state_file.write_text(json.dumps(state))
+        return comment_id
+
+    def add_review(self, number: int, body: str, submitted_at: str, login: str = "owner") -> None:
+        """Add a submitted review, as `gh api .../pulls/<number>/reviews` shows it."""
+        state = json.loads(self.gh_state_file.read_text())
+        pull_request = state["pull_requests"][str(number)]
+        reviews = pull_request.setdefault("reviews", [])
+        review_id = 6000 + len(reviews) + 1
+        reviews.append(
+            {
+                "id": review_id,
+                "user": {"login": login},
+                "body": body,
+                "state": "COMMENTED",
+                "submitted_at": submitted_at,
+                "html_url": f"https://github.com/example/goodall/pull/{number}#pullrequestreview-{review_id}",
+            }
+        )
+        self.gh_state_file.write_text(json.dumps(state))
+
+    def make_gh_api_fail(self) -> None:
+        (self.base_directory / "gh-api-fails").write_text("")
+
     def pull_request(self, number: int) -> dict[str, object]:
         pull_request: dict[str, object] = json.loads(self.gh_state_file.read_text())["pull_requests"][str(number)]
         return pull_request
