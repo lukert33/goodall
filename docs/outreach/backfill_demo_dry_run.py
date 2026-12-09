@@ -8,7 +8,10 @@ the night before and not on camera. It exits 0 when every beat passes and
 
 Who runs it. A person or a scheduled job, from the repository's root:
 
-    uv run python docs/outreach/backfill_demo_dry_run.py
+    uv run --extra scout python docs/outreach/backfill_demo_dry_run.py
+
+The scout extra (inspect-ai and inspect-scout) is for beat 4b, the redacted
+Scout export; without it that beat fails and says so.
 
 Design decisions a reader would otherwise reverse-engineer:
 
@@ -26,8 +29,17 @@ Design decisions a reader would otherwise reverse-engineer:
   delete write_made_up_history.
 - Beats 2 to 4 run commands that are being built while this is written.
   Their flags come from their issues; check them when each merges.
-- Beat 5, the live close from the menu bar icon, is not here: it needs an
-  eval set up and a person at the screen.
+- Beat 4b (D4 in the plan, the stretch beat) exports a redacted Scout
+  database. Unlike the others it needs an eval's record, so
+  write_made_up_eval makes a made-up eval in the same temporary folder and
+  copies the made-up transcripts into its log directory. Redaction matches
+  patterns only and leaves ordinary prose, so the made-up prompts are
+  still in that database on purpose: the beat checks that the export
+  exits 0 and makes its folder, and its printed output for markers, but not
+  the exported files. If the go/no-go on Sat 12 Dec drops redaction from the
+  video, the beat stays here and is only marked as not recorded.
+- The live close from the menu bar icon is not here: it needs an eval set
+  up and a person at the screen.
 - Programs start through goodall's runner (AGENTS.md invariant 9), so it
   runs with goodall installed: `uv run` from the repository does that.
 """
@@ -62,6 +74,8 @@ class Beat:
     must_say: list[str] = field(default_factory=list)
     must_not_say: list[str] = field(default_factory=list)
     exported_folder: Path | None = None  # every file under it is checked for markers
+    must_create: Path | None = None  # a folder the command must have made
+    extra_environment: dict[str, str] = field(default_factory=dict)  # on top of the run's own
 
 
 @dataclass
@@ -124,6 +138,47 @@ def write_made_up_history(runner: Runner, home: Path) -> tuple[Path, Path]:
     return shown_repository, left_out_repository
 
 
+def write_made_up_eval(home: Path) -> None:
+    """A made-up eval: settings, a record repo and a log directory holding copies of the made-up transcripts.
+
+    `goodall export scout` reads an eval's record, not Claude Code's own
+    folder, so the transcripts of write_made_up_history are copied to where
+    transcript sync would have put them. The files and keys follow
+    tests/export/test_export_scout.py.
+    """
+    config_folder = home / "goodall-config"
+    record_repo = home / "evals" / "demo-records"
+    log_directory = home / "eval-logs"
+    for folder in [config_folder, record_repo, log_directory / "transcripts"]:
+        folder.mkdir(parents=True)
+    (config_folder / "local-settings.toml").write_text(
+        "schema_version = 1\n"
+        'contributor = "demo-person"\n'
+        'main_workstream = "research"\n'
+        'record_repo = "~/evals/demo-records"\n'
+        f'log_directory = "{log_directory}"\n'
+        'secrets_manager = "1password"\n'
+    )
+    (record_repo / "eval.toml").write_text(
+        "schema_version = 2\n"
+        'name = "demo-eval"\n'
+        'description = "A made-up eval for the demo dry run."\n'
+        'workstreams = ["research"]\n'
+        "\n"
+        "[[contributors]]\n"
+        'id = "demo-person"\n'
+        'display_name = "Demo Person"\n'
+        "\n"
+        "[[scope]]\n"
+        'repository = "github.com/example/demo-app"\n'
+        'paths = ["**"]\n'
+    )
+    for transcript in sorted((home / ".claude" / "projects").rglob("*.jsonl")):
+        destination = log_directory / "transcripts" / transcript.parent.name / transcript.name
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_bytes(transcript.read_bytes())
+
+
 def beats_of_the_demo(home: Path, shown: Path, left_out: Path, since: str) -> list[Beat]:
     selection = ["--since", since, "--repo", str(shown)]
     export_folder = home / "demo-export"
@@ -155,6 +210,14 @@ def beats_of_the_demo(home: Path, shown: Path, left_out: Path, since: str) -> li
             ["export", "metadata", *selection, "--output", str(export_folder)],
             exported_folder=export_folder,
         ),
+        Beat(
+            "4b. A redacted Scout export (stretch)",
+            'goodall-1wj.9 ("Redact a Scout export with pattern rules, version 0")',
+            ["export", "scout", "--redact"],
+            must_say=["redaction policy version 0"],
+            must_create=home / "eval-logs" / "exports" / "scout-redacted",
+            extra_environment={"GOODALL_CONFIG_DIR": str(home / "goodall-config")},
+        ),
     ]
 
 
@@ -179,7 +242,7 @@ def problems_in_exported_files(folder: Path) -> list[str]:
 def run_beat(runner: Runner, beat: Beat, environment: dict[str, str], working_folder: Path) -> BeatResult:
     command = Command(
         [sys.executable, "-m", "goodall", *beat.arguments],
-        extra_environment=environment,
+        extra_environment={**environment, **beat.extra_environment},
         working_directory=working_folder,
         timeout_seconds=300,
     )
@@ -203,6 +266,8 @@ def run_beat(runner: Runner, beat: Beat, environment: dict[str, str], working_fo
     for unexpected in beat.must_not_say:
         if unexpected in output:
             problems.append(f'its output says "{unexpected}", which was left out')
+    if result.succeeded and beat.must_create is not None and not beat.must_create.is_dir():
+        problems.append(f"it did not make {beat.must_create}")
     if beat.exported_folder is not None and beat.exported_folder.is_dir():
         problems += problems_in_exported_files(beat.exported_folder)
     return BeatResult(beat, problems)
@@ -213,6 +278,7 @@ def main() -> int:
         runner = RealRunner()
         home = Path(temporary).resolve()
         shown, left_out = write_made_up_history(runner, home)
+        write_made_up_eval(home)
         since = (datetime.now() - timedelta(days=DAYS_OF_HISTORY)).strftime("%Y-%m-%d")
         # On top of this script's own environment; goodall reads both to find Claude Code's records.
         environment = {"HOME": str(home), "CLAUDE_CONFIG_DIR": str(home / ".claude")}
@@ -231,7 +297,7 @@ def main() -> int:
     if failed:
         print(f"\n{failed} beat(s) failed. Cut each from the recording, or fix it and run this again.")
         return 1
-    print("\nEvery terminal beat passed. Beat 5, the menu bar icon, is checked by hand.")
+    print("\nEvery terminal beat passed. The menu bar icon beat is checked by hand.")
     return 0
 
 
