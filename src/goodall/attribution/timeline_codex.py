@@ -36,6 +36,15 @@ How a rollout record becomes entries:
    `sessions/` and in `archived_sessions/`. Only the archived one is read.
 7. A compressed file (`.jsonl.zst`) is not read, because Python before 3.14
    cannot, and one problem says how many were passed over (goodall-fs9.44).
+8. A rollout's origin (its application, and whether an agent started it) is
+   read from its own `session_meta`, the first in the file; later ones are
+   passed over. A subagent's rollout holds its own `session_meta` first and
+   then its parent's, so reading the last would give the subagent's lines
+   the parent's origin, and its prompts could be labeled the person's.
+9. Every entry of a rollout whose own `session_meta` says an agent started it
+   is `in_subagent` (ThreadOrigin.started_by_agent). History replayed into a
+   subagent's rollout from its parent is still read and counted, so it is
+   in the timeline twice (goodall-ukif decides how to treat it).
 
 What is read and what is kept: the time, the type of each record and
 item, the roles, a tool's name (kept only when goodall lists it), and for a
@@ -48,7 +57,7 @@ from datetime import datetime
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from goodall.attribution.actor_labels_codex import ThreadOrigin, label_response_item
+from goodall.attribution.actor_labels_codex import ThreadOrigin, label_response_item, thread_origin
 from goodall.attribution.human_activity import category_of
 from goodall.attribution.timeline_entries import (
     IN_LOG_DIRECTORY,
@@ -129,6 +138,8 @@ def entries_from_rollout(log_directory: Path, copied_path: Path) -> SourceEntrie
     gathered = SourceEntries()
     origin = ThreadOrigin()
     source_application: str | None = None
+    # Only the first `session_meta` is the rollout's own (rule 8).
+    own_session_meta_read = False
     # The name of each tool the model called, by the id its output names.
     tool_names_by_call_id: dict[str, str] = {}
     with (log_directory / copied_path).open(encoding="utf-8", errors="replace") as lines:
@@ -148,10 +159,10 @@ def entries_from_rollout(log_directory: Path, copied_path: Path) -> SourceEntrie
             if not isinstance(payload, dict):
                 payload = {}
             if record.get("type") == "session_meta":
-                origin = ThreadOrigin(
-                    string_or_none(payload.get("originator")), string_or_none(payload.get("thread_source"))
-                )
-                source_application = listed_originator(payload.get("originator"))
+                if not own_session_meta_read:
+                    origin = thread_origin(payload)
+                    source_application = listed_originator(payload.get("originator"))
+                    own_session_meta_read = True
             elif record.get("type") == "response_item":
                 gathered.entries.extend(
                     entries_from_item(
@@ -159,13 +170,6 @@ def entries_from_rollout(log_directory: Path, copied_path: Path) -> SourceEntrie
                     )
                 )
     return gathered
-
-
-def string_or_none(value: object) -> str | None:
-    """The value when it is a string; otherwise None."""
-    if isinstance(value, str):
-        return value
-    return None
 
 
 def entries_from_item(
@@ -202,6 +206,7 @@ def entries_from_item(
             label_rule=label.rule_name,
             tool=tool,
             category=category,
+            in_subagent=origin.started_by_agent,
         )
 
     actor = label.actor_label

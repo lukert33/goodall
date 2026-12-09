@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import http.client
 import json
+import re
 import subprocess
 import sys
 import threading
@@ -414,6 +415,10 @@ def test_watch_writes_nothing_while_the_factory_is_still(workspace: FactoryWorks
 
         time.sleep(6)
 
-        assert watching.text() == before
+        # The first line's clock ticks on purpose (goodall-g6t.4), so the screen is redrawn each
+        # few seconds. Every redraw must still show the same body under its "As of" line.
+        bodies = {screen.strip() for screen in re.split(r"^As of [^\n]*\n", watching.text(), flags=re.M)}
+        bodies = {body for body in bodies if body and "Reading Beads" not in body}  # the first frame, before a read
+        assert len(bodies) == 1, before
     finally:
         watching.stop()
