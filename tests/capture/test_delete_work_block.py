@@ -929,6 +929,29 @@ def test_a_scout_export_goodall_made_is_named_with_the_command_that_builds_it_ag
     )["kinds"]
 
 
+def test_a_redacted_scout_export_is_deleted_with_the_work_block_it_holds(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The redacted export holds the work block's conversations with some
+    # text replaced. Left behind, it would keep what the person asked to
+    # have deleted.
+    eval_account = make_eval_account(tmp_path)
+    work_block_id = record_a_morning_work_block(eval_account, monkeypatch)
+    redacted_export_folder = eval_account.log_directory / derived_folders.DEFAULT_REDACTED_EXPORT_FOLDER
+    redacted_export_folder.mkdir(parents=True)
+    (redacted_export_folder / derived_folders.EXPORT_MARKER_FILE_NAME).write_text("{}\n")
+
+    preview = run_goodall(eval_account, monkeypatch, ["delete", work_block_id, "--json"], AFTERNOON_START)
+    run_goodall(eval_account, monkeypatch, ["delete", work_block_id, "--delete-captured-data"], AFTERNOON_START)
+
+    assert {
+        "kind": "redacted_scout_export",
+        "files": 1,
+        "rebuild_command": "goodall export scout --redact",
+    } in json.loads(preview.standard_output)["kinds"]
+    assert not redacted_export_folder.exists()
+
+
 def test_goodall_timeline_says_a_deleted_work_block_was_deleted_and_shows_the_others(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
