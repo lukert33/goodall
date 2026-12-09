@@ -230,7 +230,9 @@ holds the page to it.
   its construct, and, in an eval account, whether it includes
   ActivityWatch. It does not ask which repositories the work is in:
   whatever is cloned or made in the account is recorded.
-- About you: your display name, contributor id and main workstream.
+- About you: your display name, contributor id and main workstream. A new
+  eval starts with three workstreams and the first, engineering, already
+  chosen as yours, so the page does not open with that answer missing.
 - **Model-written summaries** (ADR 0038): whether a model may write a
   summary of a work block when you ask for one, and which model. Off until
   turned on. Its text says what is sent and to whom: the words of every
