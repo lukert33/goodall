@@ -1,13 +1,14 @@
 """Unit tests for goodall.attribution.timeline_records: entries from notes, and the work blocks."""
 
 import dataclasses
+import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
 
 from goodall.attribution import timeline_records
-from goodall.capture import records, work_blocks
+from goodall.capture import goodall_started_sessions, records, work_blocks
 
 NINE = datetime(2026, 11, 16, 9, 0, tzinfo=UTC)
 MACHINE = records.MachineFacts("eval-mac-01", "26.1", "0.0.1", None)
@@ -172,3 +173,84 @@ def test_a_work_block_file_that_is_no_record_at_all_is_still_a_problem(record_re
     assert problems == [
         "The record work-blocks/20261116T100000Z-ada-lovelace-00000000.json in the record repo could not be read."
     ]
+
+
+# ---------------------------------------------------------------------------
+# Sessions goodall started itself (rule 3)
+
+GOODALL_SESSION = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"
+
+
+def write_goodall_started_record(
+    log_directory: Path,
+    agent_session_id: str,
+    started_at: datetime,
+    purpose: str = "work_block_summary",
+    work_block_id: str | None = None,
+) -> str:
+    """Goodall's record in the log directory that it started a session, as start_goodall_session writes it."""
+    folder = log_directory / goodall_started_sessions.FOLDER_NAME
+    folder.mkdir(exist_ok=True)
+    values = {
+        "schema_version": 1,
+        "app_family": "Claude",
+        "agent_session_id": agent_session_id,
+        "started_at": started_at.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "purpose": purpose,
+        "work_block_id": work_block_id,
+    }
+    (folder / f"{agent_session_id}.json").write_text(json.dumps(values) + "\n")
+    return f"goodall-started-sessions/{agent_session_id}.json"
+
+
+def test_a_session_goodall_started_is_one_harness_entry_naming_its_purpose_and_the_work_block_it_is_about(
+    record_repo: Path, log_directory: Path
+) -> None:
+    about = ended_work_block(NINE, 30)
+    write_record(record_repo, about)
+    work_blocks_found = timeline_records.ended_work_blocks(record_repo, log_directory, [])
+    path = write_goodall_started_record(
+        log_directory, GOODALL_SESSION, NINE + timedelta(hours=1), "work_block_summary", about.id
+    )
+
+    gathered = timeline_records.entries_from_goodall_started_sessions(log_directory, work_blocks_found)
+
+    [entry] = gathered.entries
+    assert (entry.started_at, entry.duration_seconds) == (NINE + timedelta(hours=1), None)
+    assert (entry.source, entry.kind, entry.actor) == ("goodall", "goodall_started_session", "harness")
+    assert entry.purpose == "work_block_summary"
+    assert entry.work_block == work_blocks_found[0].raw_record
+    assert (entry.raw_record.kept_in, str(entry.raw_record.path), entry.position) == ("log_directory", path, None)
+    assert gathered.problems == []
+
+
+def test_a_purpose_goodall_does_not_list_is_other_purpose_and_a_work_block_not_in_the_timeline_is_none(
+    log_directory: Path,
+) -> None:
+    write_goodall_started_record(
+        log_directory, GOODALL_SESSION, NINE, "synthetic_purpose", "20261116T090000Z-ada-lovelace-0a1b2c3d"
+    )
+
+    [entry] = timeline_records.entries_from_goodall_started_sessions(log_directory, []).entries
+
+    assert entry.purpose == "other_purpose"
+    assert entry.work_block is None
+
+
+def test_a_record_its_own_session_did_not_bear_out_is_no_entry(log_directory: Path) -> None:
+    # A record capture noted as not matching its transcript may have been
+    # written by hand, so it cannot vouch for itself in the timeline.
+    forged = "2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e"
+    write_goodall_started_record(log_directory, GOODALL_SESSION, NINE)
+    write_goodall_started_record(log_directory, forged, NINE)
+    goodall_started_sessions.note_not_matching(log_directory, forged, NINE + timedelta(hours=1))
+
+    gathered = timeline_records.entries_from_goodall_started_sessions(log_directory, [])
+
+    assert [entry.raw_record.path.stem for entry in gathered.entries] == [GOODALL_SESSION]
+
+
+def test_with_no_session_goodall_started_there_is_no_entry_and_no_problem(log_directory: Path) -> None:
+    gathered = timeline_records.entries_from_goodall_started_sessions(log_directory, [])
+
+    assert (gathered.entries, gathered.problems) == ([], [])

@@ -209,7 +209,7 @@ def refuse(terminal: Terminal, runner: Runner, saved_file: Path, failures: list[
             failure = dataclasses.replace(failure, what_to_do_next=FIX_ON_THE_PAGE, commands_to_try=())
         shown.append(failure)
     terminal.show_failures(shown)
-    warning = notifications.show(runner, notifications.mistake_not_saved(failures[0].kind))
+    warning = notifications.show(runner, notifications.page_edit_not_saved(failures[0].kind))
     if warning is not None:
         terminal.show_warnings([warning])
     remove_saved_file(terminal, saved_file, "the page still holds your words")

@@ -48,7 +48,7 @@ from goodall.attribution.human_actions import claude_code_markers
 from goodall.attribution.human_activity import PROVISIONAL_CATEGORIES, UNCATEGORIZED
 
 # The version of the rules that decide what a timeline entry holds.
-TIMELINE_RULES_VERSION = "12"
+TIMELINE_RULES_VERSION = "13"
 
 # Where a raw record is kept: the log directory (copies of each source
 # application's files, and of ActivityWatch's data), the record repo (what
@@ -62,12 +62,15 @@ IN_CLAUDE_PROJECTS = "claude_projects"
 IN_CODEX_HOME = "codex_home"
 KEPT_IN = (IN_LOG_DIRECTORY, IN_RECORD_REPO, IN_CLAUDE_PROJECTS, IN_CODEX_HOME)
 
-# Which kind of raw record an entry came from.
+# Which kind of raw record an entry came from. `goodall` is goodall's own
+# record, in the log directory, of something it did itself: today, that
+# it started an agent session (ADR 0038).
 SOURCE_CLAUDE = "claude"
 SOURCE_CODEX = "codex"
 SOURCE_ACTIVITYWATCH = "activitywatch"
 SOURCE_RECORD_REPO = "record_repo"
-SOURCES = (SOURCE_CLAUDE, SOURCE_CODEX, SOURCE_ACTIVITYWATCH, SOURCE_RECORD_REPO)
+SOURCE_GOODALL = "goodall"
+SOURCES = (SOURCE_CLAUDE, SOURCE_CODEX, SOURCE_ACTIVITYWATCH, SOURCE_RECORD_REPO, SOURCE_GOODALL)
 
 # Which source application wrote a Claude family record, by the value of
 # its `entrypoint` field (docs/capture/source-applications.md).
@@ -115,9 +118,21 @@ TRANSCRIPT_KINDS = (
 # including a journal entry or intervention written before notes existed.
 KIND_NOTE = "note"
 
+# An agent session goodall started itself, from its record in the log
+# directory (ADR 0038). Its prompt was goodall's, so its actor is `harness`.
+KIND_GOODALL_STARTED_SESSION = "goodall_started_session"
+
 # Every kind of entry. The human action kinds, from transcripts and from
 # ActivityWatch, are the ones goodall already has (docs/attribution/human-action-categories.md).
-KINDS = (*PROVISIONAL_CATEGORIES.keys(), *TRANSCRIPT_KINDS, KIND_NOTE)
+KINDS = (*PROVISIONAL_CATEGORIES.keys(), *TRANSCRIPT_KINDS, KIND_NOTE, KIND_GOODALL_STARTED_SESSION)
+
+# What goodall started a session for, by the purpose its record names
+# (goodall.capture.goodall_started_sessions). A purpose is one word goodall
+# chose, but the record is a file in the log directory that anything in the
+# account could write, so a purpose not here is `other_purpose`.
+KNOWN_PURPOSES = ("work_block_summary",)
+OTHER_PURPOSE = "other_purpose"
+PURPOSES = (*KNOWN_PURPOSES, OTHER_PURPOSE)
 
 # The provisional category of a human action (goodall.attribution.human_activity).
 CATEGORIES = (*sorted(set(PROVISIONAL_CATEGORIES.values())), UNCATEGORIZED)
@@ -295,8 +310,11 @@ class TimelineEntry:
     - The rest say more where the kind has more to say, and are None
       otherwise: the source application, the type of transcript line, the
       rule that gave the actor label, the tool, the application in front,
-      the human action's category, the outcome, and how a tool call and
-      its result touched the agent's memory (`memory_access`).
+      the human action's category, the outcome, how a tool call and
+      its result touched the agent's memory (`memory_access`), and, for a
+      session goodall started, what for (`purpose`) and the pointer to the
+      record of the work block it is about (`work_block`), when that work
+      block is in the timeline.
       `in_subagent` is true for a line of a subagent's transcript or of a
       Codex rollout an agent started.
     """
@@ -318,6 +336,8 @@ class TimelineEntry:
     outcome: str | None = None
     memory_access: str | None = None
     in_subagent: bool = False
+    purpose: str | None = None
+    work_block: RawRecordPointer | None = None
 
 
 def listed_tool(tool_name: str | None) -> str | None:
@@ -336,6 +356,13 @@ def listed_application(application_name: str) -> str:
     if application_name in KNOWN_APPLICATIONS:
         return application_name
     return OTHER_APPLICATION
+
+
+def listed_purpose(purpose: str) -> str:
+    """The word the timeline holds for what goodall started a session for: the purpose if listed, or `other_purpose`."""
+    if purpose in KNOWN_PURPOSES:
+        return purpose
+    return OTHER_PURPOSE
 
 
 def listed_originator(originator: object) -> str | None:
@@ -396,6 +423,7 @@ def entry_problems(entry: TimelineEntry) -> list[str]:
         ("category", entry.category, CATEGORIES, False),
         ("outcome", entry.outcome, OUTCOMES, False),
         ("memory_access", entry.memory_access, MEMORY_ACCESSES, False),
+        ("purpose", entry.purpose, PURPOSES, False),
     ]
     for column, value, allowed_values, required in listed_values:
         if value is None:
