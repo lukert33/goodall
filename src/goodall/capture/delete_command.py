@@ -43,8 +43,10 @@ Decisions a reader would otherwise reverse-engineer:
   its count, and as `rebuild_command` in `--json` (null for a kind that
   cannot be built again). The analysis layers are one kind, whose
   `rebuild_command` is `goodall analyze <name>`; the words name each layer
-  found, so the person knows which names to run. Runs of a judgmental
-  layer are left in place, and said so with a next step.
+  found, so the person knows which names to run. The runs of a judgmental
+  layer about this work block alone are a kind too, counted as runs, with
+  no command: what a model wrote cannot be built again. Every other run is
+  left in place, and said so with a next step.
 - A replacement written but not committed is a warning and exit 0: the
   data is deleted, which is what was asked, and the warning gives the git
   command to finish. One not written at all is exit 1, and running the
@@ -300,6 +302,8 @@ def describe_kind(plan: DeletionPlan, kind: work_block_deletion.KindToDelete) ->
         return f"{len(plan.agent_sessions)} ({files})"
     if kind.kind == work_block_deletion.GOODALL_STARTED_SESSION_COPIES:
         return f"{len(plan.goodall_started_sessions)} ({files})"
+    if kind.kind == work_block_deletion.JUDGMENTAL_ANALYSIS_RUNS:
+        return f"{len(kind.places)} ({files})"
     if kind.kind == work_block_deletion.ANALYSIS_LAYERS:
         commands = []
         for layer_name in plan.analysis_layer_names:
