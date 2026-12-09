@@ -377,9 +377,10 @@ already set up. By hand, in the eval account:
 The first sign-in setup did what [answers-file.md](answers-file.md), "What
 goodall onboard sets up", lists. Check it; change nothing.
 
-- [ ] Run `goodall doctor`. It changes nothing. Every check should pass. One
-      warning is expected today and can be left: there is no shared env file
-      (`.env.shared`) in the record repo. Anything else it reports is a
+- [ ] Run `goodall doctor`. It changes nothing. Every check should pass. An
+      eval that uses no secrets passes the shared env file check with no
+      `.env.shared` in the record repo; one that has an env file warns until
+      the record repo has a `.env.shared`. Anything else it reports is a
       failure of setup: stop there.
 - [ ] In the record repo you named on the setup page, `git log` starts
       with one commit of `eval.toml` and `CONSTRUCT.md`, followed by the
