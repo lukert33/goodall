@@ -84,6 +84,28 @@ keyboard (tests/surfaces/test_work_block_page_accessibility.py checks the names)
     <ol class="rows" id="work-block-rows" aria-labelledby="summary-heading"></ol>
   </section>
 
+  <section class="card" aria-labelledby="model-summary-heading">
+    <h2 id="model-summary-heading">Written by a model</h2>
+    <p class="small muted">The part above is goodall listing what the record holds. This part is words a model wrote from that record when you asked, so check it against the rows above: it can be wrong, and it is never goodall's research output. It is kept on this Mac, labeled with the model that wrote it, and every earlier summary of the work block is kept beside the newest.</p>
+    <p class="small" id="model-summary-none"></p>
+    <div id="model-summary-latest"></div>
+    <details id="model-summary-earlier" hidden>
+      <summary>Earlier summaries of this work block</summary>
+      <div id="model-summary-earlier-list"></div>
+    </details>
+    <p class="small" id="model-summary-state" role="status"></p>
+    <div class="field" id="model-summary-model-field" hidden>
+      <label class="name" for="model-summary-model">Which model</label>
+      <span class="help" id="model-summary-model-help">The name or alias Claude Code knows the model by, such as sonnet.</span>
+      <input type="text" id="model-summary-model" aria-describedby="model-summary-model-help model-summary-model-problem" placeholder="sonnet">
+      <div class="problem" id="model-summary-model-problem"></div>
+    </div>
+    <p><button type="button" class="finish-button" id="ask-model-summary"></button></p>
+    <div class="note small" id="model-summary-sent">
+      <strong>What is sent, and to whom:</strong> goodall starts your own Claude Code, with its tools turned off, and Claude Code sends this work block to the company that runs the model: the words of every agent conversation in it, whichever company's agent it was with, and your notes. That company therefore sees what you asked your other agents too. Window activity goes only as counts and application names, never titles or web addresses. Marked mistakes are not sent. Goodall holds no key of its own and opens no connection itself. Until you turn this on, goodall sends nothing anywhere.
+    </div>
+  </section>
+
   <section class="card" aria-labelledby="mistakes-heading">
     <h2 id="mistakes-heading">Marked mistakes</h2>
     <p class="muted small" id="mistakes-intro">Your own account of what went wrong. At a retrospective, say how bad it was, who made it, where it was caught, and where it began among the entries above. Every save is kept: the first version always holds the moment you marked it and your first words.</p>
@@ -106,6 +128,7 @@ keyboard (tests/surfaces/test_work_block_page_accessibility.py checks the names)
       <li>This page is a file in your log directory that only your macOS user account can read, written again each time you run <code>goodall summary</code> or choose Work blocks… in the menu. It lists up to <span data-fill="maximum_work_blocks"></span> of the latest work blocks. A work block that is still running appears once it has ended.</li>
       <li>Notes and the prompts and replies are never edited here. To correct the record, add a note with <code>goodall annotate</code>.</li>
       <li>When you save a mistake, your browser saves it as <code data-fill="edit_file_name"></code> in <code data-fill="downloads_folder"></code>, and goodall, which stays open in Terminal for up to an hour, records it, deletes that file, and writes this page again. Reload to see the change. The first time, your browser may ask whether this page may download a file: allow it. If goodall is no longer listening, run <code>goodall summary</code> again.</li>
+      <li>A model writes a summary only when you press its button, and what it is sent is written beside that button. Until you turn it on, goodall sends nothing anywhere. Its summary is kept in your log directory, never edited, and left out of exports.</li>
       <li>The page lists up to <span data-fill="maximum_mistakes"></span> of the latest marked mistakes, each with its saved versions.</li>
     </ul>
   </section>
@@ -168,8 +191,52 @@ function drawRow(row) {
   return item;
 }
 
+function drawModelSummary(block) {
+  var latest = document.getElementById("model-summary-latest");
+  var earlierList = document.getElementById("model-summary-earlier-list");
+  latest.textContent = "";
+  earlierList.textContent = "";
+  var summaries = block === null ? [] : block.model_summaries;
+  document.getElementById("model-summary-none").textContent = summaries.length === 0 ? "No model has written a summary of this work block yet." : "";
+  for (var index = 0; index < summaries.length; index++) {
+    var kept = element("div", "model-summary");
+    kept.appendChild(element("p", "small muted", modelSummaryLabel(summaries[index], formatMoment)));
+    kept.appendChild(element("p", "words", summaries[index].text));
+    (index === 0 ? latest : earlierList).appendChild(kept);
+  }
+  document.getElementById("model-summary-earlier").hidden = summaries.length < 2;
+  var isOn = pageDocument.remote_model !== null;
+  document.getElementById("model-summary-model-field").hidden = isOn;
+  document.getElementById("model-summary-state").textContent = isOn
+    ? "Use of a remote model provider is on, with the model " + pageDocument.remote_model + ". Turn it off by removing remote_model from your local settings, or in goodall settings."
+    : "Use of a remote model provider is off, so goodall has sent nothing. Name a model and press the button to turn it on and have it write a summary. It then stays on.";
+  var button = document.getElementById("ask-model-summary");
+  button.textContent = isOn ? "Ask " + pageDocument.remote_model + " for a summary" : "Turn on and write the summary";
+  button.disabled = block === null;
+}
+
+document.getElementById("ask-model-summary").addEventListener("click", function () {
+  var block = workBlockWithId(pageDocument, picker.value);
+  if (block === null) {
+    return;
+  }
+  var edit = { action: "summarize", work_block_id: block.id };
+  if (pageDocument.remote_model === null) {
+    var modelBox = document.getElementById("model-summary-model");
+    var problem = problemInModelName(modelBox.value);
+    document.getElementById("model-summary-model-problem").textContent = problem;
+    if (problem) {
+      modelBox.focus();
+      return;
+    }
+    edit.remote_model = modelBox.value.trim();
+  }
+  saveEdit(edit, "You asked a model for a summary.");
+});
+
 function drawWorkBlock() {
   var block = workBlockWithId(pageDocument, picker.value);
+  drawModelSummary(block);
   drawMistakes(block);
   var list = document.getElementById("work-block-rows");
   list.textContent = "";
@@ -214,10 +281,11 @@ function saveEdit(edit, whatItWas) {
   savedCount += 1;
   var saved = document.getElementById("page-saved");
   saved.hidden = false;
+  var afterwards = edit.action === "summarize"
+    ? ". Goodall, still open in Terminal, now has the model read the work block, which can take a minute or two, and a notification says when it is done. Reload this page then to read the summary. If a notification says goodall could not write it, nothing was kept."
+    : ". Goodall, still open in Terminal, records it within a second or two and writes this page again: reload this page to see it. If a notification says goodall could not record it, change your words and save again.";
   saved.textContent = whatItWas + " Your browser has saved " + pageDocument.edit_file_name + " in " + pageDocument.downloads_folder +
-    ". Goodall, still open in Terminal, records it within a second or two and writes this page again: reload this page to see it. " +
-    "If a notification says goodall could not record it, change your words and save again." +
-    (savedCount > 1 ? " (Saved " + savedCount + " times.)" : "");
+    afterwards + (savedCount > 1 ? " (Saved " + savedCount + " times.)" : "");
 }
 
 function labelled(labelText, control, id) {

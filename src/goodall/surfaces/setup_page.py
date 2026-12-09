@@ -160,6 +160,9 @@ class StartingAnswers:
     secret_references: dict[str, str] = field(default_factory=dict)
     goodall_program: str | None = None
     known_workstreams: list[str] = field(default_factory=list)
+    # The model named for use of a remote model provider (ADR 0038), or None
+    # while it is off, which is what a page for a new setup starts as.
+    remote_model: str | None = None
     # True for `goodall settings`: the page then lets the person add
     # workstreams to the eval already on this Mac, and says how it ends
     # without a terminal in view (goodall.surfaces.settings_command).
@@ -204,6 +207,7 @@ def starting_answers_from_this_account() -> StartingAnswers:
         secret_references=references_in_env_file(location.config_directory / ENV_FILE_NAME, settings.secrets_manager),
         goodall_program=program_the_hooks_run(),
         known_workstreams=known_workstreams,
+        remote_model=settings.remote_model,
     )
 
 
@@ -277,6 +281,7 @@ def page_document(starting: StartingAnswers, one_time_code: str, page_title: str
             "folders": {"record_repo": starting.record_repo, "log_directory": starting.log_directory},
             "secret_references": secret_references,
             "goodall_program": starting.goodall_program,
+            "remote_model": {"use": starting.remote_model is not None, "model": starting.remote_model or ""},
         },
     }
 

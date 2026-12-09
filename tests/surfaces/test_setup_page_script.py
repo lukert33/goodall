@@ -623,3 +623,41 @@ def test_a_refused_administrator_install_keeps_the_page_waiting(
         assert command.arguments[0] != SUDO, command.as_typed
     # Nobody pressed Finish setup again, so the wait ran out.
     assert exit_code == exit_codes.ERROR
+
+
+def test_a_page_saves_use_of_a_remote_model_provider_off_until_the_person_turns_it_on(
+    driver_script: Path, tmp_path: Path
+) -> None:
+    off = run_page_script(driver_script, fresh_page_document(), new_eval_changes(tmp_path), "answers")
+    on = run_page_script(
+        driver_script,
+        fresh_page_document(),
+        [*new_eval_changes(tmp_path), ["remote_model.use", True], ["remote_model.model", "sonnet"]],
+        "answers",
+    )
+
+    off_answer = read_back(off, tmp_path).remote_model
+    on_answer = read_back(on, tmp_path).remote_model
+    assert off_answer is not None and off_answer.use is False
+    assert on_answer is not None and on_answer.use is True and on_answer.model == "sonnet"
+
+
+def test_a_page_started_from_a_model_already_named_shows_it_and_saves_it_again(
+    driver_script: Path, tmp_path: Path
+) -> None:
+    document = settings_page_document(tmp_path)
+    document["answers"]["remote_model"] = {"use": True, "model": "opus"}
+
+    answer = read_back(run_page_script(driver_script, document, [], "answers"), tmp_path).remote_model
+
+    assert answer is not None and answer.use is True and answer.model == "opus"
+
+
+def test_the_page_shows_a_problem_for_a_model_goodall_would_refuse(driver_script: Path, tmp_path: Path) -> None:
+    for model in ["", "--flag", "two words"]:
+        changes = [*new_eval_changes(tmp_path), ["remote_model.use", True], ["remote_model.model", model]]
+
+        problems = json.loads(run_page_script(driver_script, fresh_page_document(), changes, "problems"))
+
+        assert "remote_model.model" in problems, model
+        assert "Claude Code" in problems["remote_model.model"] or "model" in problems["remote_model.model"]

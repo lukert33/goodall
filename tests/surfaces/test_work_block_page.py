@@ -234,3 +234,11 @@ def test_the_page_is_kept_inside_the_timelines_folder_which_goodall_delete_remov
     page = run_goodall(["summary"]).opened_pages[0]
 
     assert page.is_relative_to(account.log_directory / TIMELINE_FOLDER_NAME)
+
+
+def test_the_shared_style_keeps_an_element_hidden_that_the_page_hid() -> None:
+    # The model field is hidden with the hidden attribute while use of a remote model provider is on;
+    # a class that sets display (.field) would show it again without this rule.
+    from goodall.surfaces import pages
+
+    assert "[hidden] { display: none !important; }" in pages.packaged_text("page_style.css")

@@ -52,6 +52,10 @@ var KEY_STARTS = [
 
 // The variable a 1Password service account token is read from. It can never
 // be a reference, so goodall refuses it in the env file.
+// What goodall.core.local_settings.REMOTE_MODEL_PATTERN accepts: it starts with a letter or digit, so
+// Claude Code never reads it as a flag.
+var REMOTE_MODEL_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._\[\]-]{0,99}$/;
+
 var SERVICE_ACCOUNT_TOKEN_VARIABLE = "OP_SERVICE_ACCOUNT_TOKEN";
 
 // The page's working copy of the answers, made from the starting answers
@@ -87,6 +91,8 @@ function startingState(starting) {
     uses_api_keys: references.length > 0,
     secret_references: references,
     goodall_program: answers.goodall_program,
+    // Use of a remote model provider (ADR 0038): off until the person turns it on and names the model.
+    remote_model: { use: answers.remote_model.use === true, model: answers.remote_model.model || "" },
     // Whether goodall creates the eval account: "" until the person
     // answers, then CREATE_EVAL_ACCOUNT or EVAL_ACCOUNT_ALREADY_MADE.
     eval_account: { choice: "", name: "" },
@@ -239,6 +245,14 @@ function problemsIn(state) {
       : "Enter your id as this project's list of contributors has it, such as ada-lovelace.";
   } else if (!isName(contributor.id.trim())) {
     problems["contributor.id"] = "Use lowercase letters, digits and hyphens only, such as ada-lovelace.";
+  }
+  if (state.remote_model.use) {
+    var model = state.remote_model.model.trim();
+    if (!model) {
+      problems["remote_model.model"] = "Name the model Claude Code should use, such as sonnet.";
+    } else if (!REMOTE_MODEL_PATTERN.test(model)) {
+      problems["remote_model.model"] = "A model's name uses letters, digits, dots, dashes and underscores, such as sonnet, with no spaces.";
+    }
   }
   var workstreams = isNewEval ? state.new_eval.workstreams : state.known_workstreams;
   if (!contributor.main_workstream) {
@@ -441,6 +455,16 @@ function answersFileText(state, oneTimeCode) {
     lines.push("");
     lines.push("[claude_code]");
     lines.push("goodall_program = " + tomlString(state.goodall_program));
+  }
+
+  // Always said, so turning it off removes the setting and leaving it as it was changes nothing.
+  lines.push("");
+  lines.push("[remote_model]");
+  if (state.remote_model.use) {
+    lines.push("use = true");
+    lines.push("model = " + tomlString(state.remote_model.model.trim()));
+  } else {
+    lines.push("use = false");
   }
 
   if (createsEvalAccount(state)) {

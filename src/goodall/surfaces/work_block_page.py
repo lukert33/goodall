@@ -61,6 +61,7 @@ from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 
+from goodall.analysis import model_written_summary
 from goodall.attribution import timeline, timeline_command, work_block_summary
 from goodall.capture import records, work_blocks
 from goodall.capture.verbatim_copies import make_folders
@@ -70,9 +71,10 @@ from goodall.core import exit_codes
 from goodall.core.caller import was_started_by_claude_code
 from goodall.core.derived_folders import TIMELINE_FOLDER_NAME, WORK_BLOCK_PAGE_FOLDER_NAME
 from goodall.core.eval_config import EvalForThisAccount
+from goodall.core.local_settings import LocalSettings, read_local_settings
 from goodall.core.runner import Runner
 from goodall.core.terminal import Failure, Terminal
-from goodall.surfaces import pages, retrospective
+from goodall.surfaces import pages, retrospective, summary_request
 
 # The page's own file name, inside its folder.
 PAGE_FILE_NAME = "goodall-work-blocks.html"
@@ -138,7 +140,15 @@ def run_summary(terminal: Terminal, runner: Runner, clock: Callable[[], datetime
     watch = pages.DownloadsWatch(pages.downloads_folder(), retrospective.EDIT_FILE_NAMES, {})
     mistakes = retrospective.mistake_documents(runner, record_repo)
     try:
-        page = write_work_block_page(log_directory, summaries, selected_id, one_time_code, mistakes)
+        page = write_work_block_page(
+            log_directory,
+            summaries,
+            selected_id,
+            one_time_code,
+            mistakes,
+            model_written_summary.read_kept_summaries(log_directory),
+            eval_reading.local_settings.remote_model,
+        )
     except OSError as error:
         terminal.show_failures([page_not_written_failure(log_directory, error)])
         return exit_codes.ERROR
@@ -164,7 +174,10 @@ def run_summary(terminal: Terminal, runner: Runner, clock: Callable[[], datetime
     def page_changed() -> None:
         write_page_again(terminal, runner, eval_reading, timeline_file, one_time_code, selected_id)
 
-    return retrospective.wait_for_edits(terminal, runner, clock, watch, one_time_code, page_changed)
+    def summary_asked(asked: summary_request.SummaryAsked) -> None:
+        summary_request.apply_summary_request(terminal, runner, clock, asked)
+
+    return retrospective.wait_for_edits(terminal, runner, clock, watch, one_time_code, page_changed, summary_asked)
 
 
 def write_page_again(
@@ -185,7 +198,18 @@ def write_page_again(
     try:
         summaries = work_block_summary.summarize_work_blocks(log_directory, record_repo, timeline_file)
         mistakes = retrospective.mistake_documents(runner, record_repo)
-        write_work_block_page(log_directory, summaries, selected_id, one_time_code, mistakes)
+        # Read again: asking for a summary may have turned the setting on since the page was first written.
+        settings = read_local_settings()
+        remote_model = settings.remote_model if isinstance(settings, LocalSettings) else None
+        write_work_block_page(
+            log_directory,
+            summaries,
+            selected_id,
+            one_time_code,
+            mistakes,
+            model_written_summary.read_kept_summaries(log_directory),
+            remote_model,
+        )
     except (OSError, sqlite3.Error) as error:
         terminal.show_warnings([page_not_refreshed_warning(error)])
 
@@ -227,12 +251,32 @@ def page_document(
     selected_id: str,
     one_time_code: str,
     mistakes: list[dict[str, object]],
+    model_summaries: dict[str, list[model_written_summary.KeptSummary]] | None = None,
+    remote_model: str | None = None,
 ) -> dict[str, object]:
-    """Everything the page's script reads when it opens, as one JSON document."""
+    """Everything the page's script reads when it opens, as one JSON document.
+
+    Each work block's document carries its kept model-written summaries,
+    newest first, apart from its factual rows (ADR 0038), and the page
+    carries the model named for use of a remote model provider, None while it
+    is off, so the control can offer to turn it on.
+    """
+    kept = model_summaries or {}
     work_block_documents: list[object] = []
     for summary in summaries:
-        work_block_documents.append(work_block_summary.as_json(summary))
+        document = work_block_summary.as_json(summary)
+        document["model_summaries"] = [
+            {
+                "written_at": one.written_at,
+                "model_asked": one.model_asked,
+                "models_used": one.models_used,
+                "text": one.text,
+            }
+            for one in kept.get(summary.id, [])
+        ]
+        work_block_documents.append(document)
     return {
+        "remote_model": remote_model,
         "work_blocks": work_block_documents,
         "selected_work_block_id": selected_id,
         "maximum_text_characters": work_block_summary.MAXIMUM_TEXT_CHARACTERS,
@@ -254,13 +298,15 @@ def page_text_for(
     selected_id: str,
     one_time_code: str,
     mistakes: list[dict[str, object]],
+    model_summaries: dict[str, list[model_written_summary.KeptSummary]] | None = None,
+    remote_model: str | None = None,
 ) -> str:
     """The whole page for these summaries, with `selected_id` shown first."""
     return pages.filled_page(
         "work_block_page.html",
         {
             DOCUMENT_PLACE: pages.json_for_a_script_element(
-                page_document(summaries, selected_id, one_time_code, mistakes)
+                page_document(summaries, selected_id, one_time_code, mistakes, model_summaries, remote_model)
             ),
             PORTABLE_PART_PLACE: portable_script_text(),
         },
@@ -291,6 +337,8 @@ def write_work_block_page(
     selected_id: str,
     one_time_code: str,
     mistakes: list[dict[str, object]],
+    model_summaries: dict[str, list[model_written_summary.KeptSummary]] | None = None,
+    remote_model: str | None = None,
 ) -> Path:
     """Write the page where it is kept, readable by this account only, and return its path. Raises OSError.
 
@@ -304,7 +352,9 @@ def write_work_block_page(
     if page.is_symlink() or (page.exists() and not stat.S_ISREG(page.stat().st_mode)):
         page.unlink()
     return pages.write_private_page(
-        folder, PAGE_FILE_NAME, page_text_for(summaries, selected_id, one_time_code, mistakes)
+        folder,
+        PAGE_FILE_NAME,
+        page_text_for(summaries, selected_id, one_time_code, mistakes, model_summaries, remote_model),
     )
 
 

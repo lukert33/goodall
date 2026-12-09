@@ -16,14 +16,14 @@ goodall analyze work_block_summary --work-block <work block id>
 goodall analyze work_block_summary --work-block <work block id> --json
 ```
 
-The work block page's control for it is `goodall-k8h.8` ("Use of a remote
-model provider setting, the summary control on the page, and what goodall
-says about privacy"), not built yet.
+The work block page has a control for it ([work-block-page.md](../../surfaces/work-block-page.md)),
+and the setup page a setting that turns it on
+([setup-page.md](../../surfaces/setup-page.md)).
 
 Nothing is sent and nothing is started when:
 
-- use of a remote model provider is off, which it is until local settings
-  name a model (`remote_model = "sonnet"`, say, in
+- use of a remote model provider is off, which it is until the person turns
+  it on, on the setup page or the work block page, or local settings name a model (`remote_model = "sonnet"`, say, in
   `~/.config/goodall/local-settings.toml`);
 - the command was run from inside Claude Code: only the person whose work it
   is asks for their record to go to a model;

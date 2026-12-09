@@ -171,6 +171,8 @@ MISTAKE_FAILURE_REASONS = {
 }
 
 PAGE_EDIT_NOT_SAVED = "Edit not saved"
+SUMMARY_WRITTEN = "Summary written"
+SUMMARY_NOT_WRITTEN = "Summary not written"
 
 # Why an edit from the work blocks page was not saved, for the failures the
 # person can put right on the page and save again
@@ -350,6 +352,29 @@ def page_edit_not_saved(failure_kind: str) -> Notification:
         PAGE_EDIT_NOT_SAVED,
         f"{reason} Change it on the work blocks page, which is still open, and press Mark mistake or Save changes "
         "again.",
+    )
+
+
+def summary_written() -> Notification:
+    """The notification for a model-written summary kept after the work blocks page asked for it.
+
+    The person is looking at the browser while a model reads the work block,
+    which takes a while, so this says when to look again.
+    """
+    return Notification(
+        SUMMARY_WRITTEN, "A model wrote a summary of the work block. Reload the work blocks page to read it."
+    )
+
+
+def summary_not_written(reason: str) -> Notification:
+    """The notification for a summary the work blocks page asked for that goodall did not write.
+
+    `reason` is goodall's own few words (never the model's or the person's),
+    and the full message is in the Terminal window running goodall summary.
+    """
+    return Notification(
+        SUMMARY_NOT_WRITTEN,
+        f"{reason} Nothing was kept. The full message is in the Terminal window running goodall summary.",
     )
 
 

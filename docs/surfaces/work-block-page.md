@@ -49,10 +49,48 @@ the change**. A file from another page is left alone. A mistake you mark
 here is marked at the moment goodall picks the file up.
 
 The file is TOML: `schema_version = 1`, `one_time_code`, `action` (`mark`,
-`change` or `restore`), `mistake_id` and `version` where they apply, and
+`change`, `restore` or `summarize`), `mistake_id` and `version` where they apply, and
 for a change only the fields you changed. A changed origin is
 `set_mistake_origin = true` followed by one `[[mistake_origin]]` table per
 event address; none means untraced.
+
+## The part a model writes (ADR 0038)
+
+Under the factual rows, **Written by a model** shows what a model wrote about
+the work block you chose, labeled with the model (the one Claude Code
+reports using, and the name you asked for when it differs) and when. It is
+set apart from the factual part because the two are different kinds of
+statement: the rows are what goodall can list from the record, and the
+model's words are an aid that can be wrong, never goodall's research output.
+Every earlier summary of the work block is kept and listed under **Earlier
+summaries**; none is ever changed. With no summary yet, the page says so.
+
+The control is shown whether use of a remote model provider is on or off.
+
+- **Off** (the starting state): the button reads **Turn on and write the
+  summary** and asks for the model's name. Pressing it is your word that
+  goodall may do this: it turns the setting on, in local settings as
+  `remote_model`, and writes the summary. The setting **stays on**; turn it
+  off in `goodall settings` or by removing the line.
+- **On**: the button reads **Ask <model> for a summary**.
+
+Beside the button the page says exactly what is sent and to whom: goodall
+starts your own Claude Code, with its tools off, and Claude Code sends the
+work block to the company that runs the model: the words of every agent
+conversation in it, whichever company's agent it was with, and your notes.
+That company therefore sees what you asked your other agents too. Window
+activity goes only as counts and application names, never titles or web
+addresses, and marked mistakes are not sent. Goodall holds no key and opens
+no connection itself. Off, goodall sends nothing anywhere.
+
+Like a mistake's Save, the button makes your browser save
+`goodall-mistake-edit.toml`, here with `action = "summarize"`,
+`work_block_id` and, only when turning the setting on, `remote_model`. The
+waiting `goodall summary` removes the file, has the model write the summary
+(what `goodall analyze work_block_summary --work-block <id>` does, which
+[work_block_summary.md](../analysis/analysis-layers/work_block_summary.md)
+describes), shows a notification when it is done or could not be, and writes
+the page again: reload to read it. The model can take a minute or two.
 
 ## What it shows
 
@@ -90,7 +128,6 @@ event address; none means untraced.
 - **A tool's input or output.** Only the tool's name from goodall's list
   (`other_tool` is "another tool", an MCP tool "an MCP tool"), and whether it
   failed. `goodall timeline --pointers` leads to the raw record.
-- **The part of a summary a remote model writes.** There is none yet (ADR 0038).
 - **The Codex family's own folder, or Claude Code's, read in place.** Only
   copies goodall made in the log directory are read for words; a row that
   points elsewhere says so.

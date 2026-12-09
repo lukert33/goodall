@@ -83,6 +83,7 @@ from goodall.capture.verbatim_copies import FILE_PERMISSIONS
 from goodall.capture.work_block_commands import Clock, describe_moment, find_eval_for_work_blocks
 from goodall.core import exit_codes
 from goodall.core.caller import was_started_by_claude_code
+from goodall.core.derived_folders import ANALYSES_FOLDER_NAME
 from goodall.core.runner import CommandOutcome, CommandResult, Runner
 from goodall.core.terminal import Failure, Terminal
 
@@ -173,6 +174,67 @@ class KeptRun:
     summary_file: Path
     database_file: Path
     counts: dict[str, int]
+
+
+@dataclass(frozen=True)
+class KeptSummary:
+    """One kept summary as the work block page shows it: its words, the models that wrote them, and when."""
+
+    work_block_id: str
+    written_at: str
+    model_asked: str
+    models_used: list[str]
+    text: str
+
+
+def read_kept_summaries(log_directory: Path) -> dict[str, list[KeptSummary]]:
+    """Every kept summary, by work block id, newest first. A run that cannot be read is left out.
+
+    Read by goodall.surfaces.work_block_page, which draws each beside the
+    factual part, labeled with the model. Each run is read in place and
+    changed in no way (ADR 0026): `summary.md` for the words and the run's
+    database for the work block, the model asked and the models used.
+    """
+    layer_folder = log_directory / ANALYSES_FOLDER_NAME / LAYER_NAME
+    found: dict[str, list[KeptSummary]] = {}
+    if not layer_folder.is_dir():
+        return found
+    run_folders = sorted(layer_folder.iterdir(), key=lambda folder: folder.name, reverse=True)
+    for run_folder in run_folders:
+        if run_folder.name.startswith(".") or not run_folder.is_dir():
+            continue
+        kept = read_kept_summary(run_folder)
+        if kept is not None:
+            found.setdefault(kept.work_block_id, []).append(kept)
+    return found
+
+
+def read_kept_summary(run_folder: Path) -> KeptSummary | None:
+    """One run's summary, or None when its files are missing or not what goodall wrote."""
+    database_file = run_folder / f"{LAYER_NAME}.sqlite3"
+    try:
+        text = (run_folder / SUMMARY_FILE_NAME).read_text(encoding="utf-8")
+        connection = sqlite3.connect(f"file:{database_file}?mode=ro", uri=True)
+        try:
+            metadata = dict(connection.execute("SELECT key, value FROM metadata").fetchall())
+        finally:
+            connection.close()
+    except (OSError, UnicodeDecodeError, sqlite3.Error):
+        return None
+    work_block_id = metadata.get("work_block_id")
+    if not work_block_id:
+        return None
+    models_used = []
+    for name in metadata.get("models_used", "").split(","):
+        if name:
+            models_used.append(name)
+    return KeptSummary(
+        work_block_id=work_block_id,
+        written_at=metadata.get("built_at", ""),
+        model_asked=metadata.get("model_asked", ""),
+        models_used=models_used,
+        text=text,
+    )
 
 
 def run_work_block_summary(terminal: Terminal, runner: Runner, clock: Clock, request: SummaryRequest) -> int:

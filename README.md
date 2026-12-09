@@ -119,9 +119,14 @@ trade secrets.
   goodall never pushes
   ([ADR 0023](docs/adr/0023-the-record-repo-is-local-and-never-pushed.md)),
   and goodall itself sends nothing off the Mac. Other programs use the
-  network on its behalf only during setup, to install what you chose: uv
-  downloads what goodall itself needs, and Homebrew downloads ActivityWatch
-  if the eval includes it.
+  network on its behalf in two cases. During setup, to install what you
+  chose: uv downloads what goodall itself needs, and Homebrew downloads
+  ActivityWatch if the eval includes it. And only if you turn on
+  model-written summaries, which are off until you do, when you ask for a
+  summary of a work block: goodall starts your own Claude Code, which sends
+  that work block's conversations and your notes to the company that runs
+  the model you named. The setup page says exactly what is sent
+  ([ADR 0038](docs/adr/0038-goodall-may-send-parts-of-the-record-to-a-remote-model-provider-the-person-chose-by-starting-their-own-agent-program.md)).
 - Sharing is the person's choice, made by building an export. The one
   export today, `goodall export scout`, is a database for Inspect Scout
   that stays on the Mac until the person sends it somewhere. It holds their

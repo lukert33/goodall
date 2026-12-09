@@ -708,3 +708,49 @@ def test_the_plan_leaves_out_what_each_individual_hook_does(tmp_path: Path) -> N
     assert "adds the PostToolUse hook;" in output
     assert "still active" not in output
     assert "belong to the work block" not in output
+
+
+def test_an_answer_that_turns_on_a_remote_model_writes_it_to_local_settings(tmp_path: Path) -> None:
+    extra = '\n[remote_model]\nuse = true\nmodel = "sonnet"\n'
+
+    exit_code, _, errors = run_goodall(
+        ["onboard", "--answers", str(write_answers(tmp_path, answers_text(tmp_path, extra=extra)))]
+    )
+
+    assert exit_code == exit_codes.SUCCESS, errors
+    settings = read_local_settings()
+    assert isinstance(settings, LocalSettings)
+    assert settings.remote_model == "sonnet"
+
+
+def test_an_answer_that_turns_off_a_remote_model_removes_only_its_line(tmp_path: Path) -> None:
+    on = '\n[remote_model]\nuse = true\nmodel = "sonnet"\n'
+    run_goodall(["onboard", "--answers", str(write_answers(tmp_path, answers_text(tmp_path, extra=on)))])
+    settings_file = config_folder() / "local-settings.toml"
+    settings_file.write_text("# My own note.\n" + settings_file.read_text())
+
+    off = "\n[remote_model]\nuse = false\n"
+    exit_code, output, errors = run_goodall(
+        ["onboard", "--answers", str(write_answers(tmp_path, answers_text(tmp_path, extra=off)))]
+    )
+
+    assert exit_code == exit_codes.SUCCESS, errors
+    new_text = settings_file.read_text()
+    assert "remote_model" not in new_text
+    assert new_text.startswith("# My own note.\n")
+    assert "remote_model" in output
+    settings = read_local_settings()
+    assert isinstance(settings, LocalSettings)
+    assert settings.remote_model is None
+
+
+def test_answers_that_do_not_mention_a_remote_model_leave_a_setting_already_on(tmp_path: Path) -> None:
+    on = '\n[remote_model]\nuse = true\nmodel = "sonnet"\n'
+    run_goodall(["onboard", "--answers", str(write_answers(tmp_path, answers_text(tmp_path, extra=on)))])
+
+    exit_code, _, errors = run_goodall(["onboard", "--answers", str(write_answers(tmp_path, answers_text(tmp_path)))])
+
+    assert exit_code == exit_codes.SUCCESS, errors
+    settings = read_local_settings()
+    assert isinstance(settings, LocalSettings)
+    assert settings.remote_model == "sonnet"

@@ -402,3 +402,48 @@ def test_a_new_eval_account_cannot_join_an_existing_eval_on_this_mac() -> None:
 
     assert [failure.kind for failure in failures] == ["answers_eval_account_needs_new_eval"]
     assert 'eval = "new"' in all_text(failures)
+
+
+def test_answers_without_a_remote_model_section_leave_it_alone() -> None:
+    answers = read(NEW_EVAL_ANSWERS)
+
+    assert isinstance(answers, Answers), answers
+    assert answers.remote_model is None
+
+
+def test_a_remote_model_section_turns_use_of_a_remote_model_provider_on_with_a_named_model() -> None:
+    answers = read(NEW_EVAL_ANSWERS + '\n[remote_model]\nuse = true\nmodel = "sonnet"\n')
+
+    assert isinstance(answers, Answers), answers
+    assert answers.remote_model is not None
+    assert answers.remote_model.use is True
+    assert answers.remote_model.model == "sonnet"
+
+
+def test_a_remote_model_section_turns_it_off_without_a_model() -> None:
+    answers = read(NEW_EVAL_ANSWERS + "\n[remote_model]\nuse = false\n")
+
+    assert isinstance(answers, Answers), answers
+    assert answers.remote_model is not None
+    assert answers.remote_model.use is False
+    assert answers.remote_model.model is None
+
+
+def test_turning_a_remote_model_on_without_naming_the_model_is_refused() -> None:
+    failures = failures_of(NEW_EVAL_ANSWERS + "\n[remote_model]\nuse = true\n")
+
+    assert [failure.kind for failure in failures] == ["answers_key_missing"]
+    assert "model" in failures[0].what_happened
+
+
+def test_a_remote_model_name_that_could_be_a_flag_is_refused() -> None:
+    failures = failures_of(NEW_EVAL_ANSWERS + '\n[remote_model]\nuse = true\nmodel = "--dangerously-skip"\n')
+
+    assert [failure.kind for failure in failures] == ["answers_value_invalid"]
+    assert "--dangerously-skip" not in all_text(failures)
+
+
+def test_use_in_the_remote_model_section_must_be_true_or_false() -> None:
+    failures = failures_of(NEW_EVAL_ANSWERS + '\n[remote_model]\nuse = "yes"\n')
+
+    assert [failure.kind for failure in failures] == ["answers_value_invalid"]
