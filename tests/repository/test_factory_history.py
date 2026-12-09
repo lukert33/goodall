@@ -460,3 +460,67 @@ def test_the_page_has_no_fold_when_three_or_fewer_items_wait() -> None:
 
 def test_the_page_says_nothing_waits_on_the_owner_when_nothing_does() -> None:
     assert "Nothing waits on you" in factory_history.waiting_in_html([])
+
+
+def a_run_with_two_seats() -> list[dict[str, object]]:
+    def ended(seat: str, at: str, started_at: str) -> dict[str, object]:
+        return event(
+            "session_ended",
+            at,
+            seat=seat,
+            session="s",
+            started_at=started_at,
+            left_a_handoff_note=True,
+            was_stopped=False,
+        )
+
+    return [
+        event("run_started", RUN),
+        event("session_started", "2026-12-07T09:00:00Z", seat="capture", session="s1"),
+        event("session_started", "2026-12-07T09:10:00Z", seat="analysis", session="s2"),
+        event("issue_settled", "2026-12-07T09:30:00Z", seat="capture", issue_id="a", attempt=1, outcome="succeeded"),
+        ended("capture", "2026-12-07T09:40:00Z", "2026-12-07T09:00:00Z"),
+        event("issue_settled", "2026-12-07T09:50:00Z", seat="analysis", issue_id="b", attempt=1, outcome="failed"),
+        ended("analysis", "2026-12-07T10:00:00Z", "2026-12-07T09:10:00Z"),
+        event("session_started", "2026-12-07T10:30:00Z", seat="capture", session="s3"),
+    ]
+
+
+def test_the_timeline_has_one_lane_per_seat_and_one_labeled_bar_per_session() -> None:
+    (run,) = factory_history.group_into_runs(a_run_with_two_seats())
+
+    svg = factory_history.timeline_in_html(run)
+
+    assert svg.count('class="lane"') == 2
+    assert svg.count('class="session"') == 3
+    # Lanes in the order seats first appear; bars inside a lane in time order.
+    assert svg.index("<title>capture: done") < svg.index("<title>capture: running")
+    assert svg.index("<title>capture: running") < svg.index("<title>analysis: failed")
+    assert "<title>capture: done" in svg
+    assert "<title>analysis: failed" in svg
+    assert "<title>capture: running" in svg
+
+
+def test_the_timeline_never_relies_on_color_alone() -> None:
+    (run,) = factory_history.group_into_runs(a_run_with_two_seats())
+
+    svg = factory_history.timeline_in_html(run)
+
+    assert "<pattern" in svg
+    assert ">failed</text>" in svg
+    assert ">done</text>" in svg
+
+
+def test_a_run_with_no_sessions_has_no_timeline() -> None:
+    (run,) = factory_history.group_into_runs([event("run_started", RUN)])
+
+    assert factory_history.timeline_in_html(run) == ""
+
+
+def test_the_events_under_the_timeline_are_newest_first_with_failures_marked() -> None:
+    page = factory_history.page_in_html(a_run_with_two_seats(), {}, [], [])
+
+    table = page[page.index("<th>When</th>") :]
+    assert table.index("A session started for the capture seat") < table.index("attempt 1 failed")
+    assert table.index("attempt 1 failed") < table.index("The run started")
+    assert page.count('class="failure"') == 1
