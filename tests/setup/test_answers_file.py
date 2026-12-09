@@ -269,6 +269,37 @@ def test_an_existing_eval_s_answers_without_workstreams_leave_them_alone() -> No
     assert answers.existing_workstreams is None
 
 
+def test_an_existing_eval_s_answers_may_choose_activitywatch_either_way() -> None:
+    for choice in [True, False]:
+        text = EXISTING_EVAL_ANSWERS.replace(
+            "[contributor]",
+            f'[existing_eval]\nworkstreams = ["engineering"]\nactivitywatch = {str(choice).lower()}\n\n[contributor]',
+        )
+
+        answers = read(text)
+
+        assert isinstance(answers, Answers), answers
+        assert answers.existing_activitywatch is choice
+
+
+def test_an_existing_eval_s_answers_without_an_activitywatch_choice_leave_it_alone() -> None:
+    answers = read(EXISTING_EVAL_ANSWERS)
+
+    assert isinstance(answers, Answers), answers
+    assert answers.existing_activitywatch is None
+
+
+def test_an_existing_eval_s_activitywatch_choice_must_be_true_or_false() -> None:
+    text = EXISTING_EVAL_ANSWERS.replace(
+        "[contributor]", '[existing_eval]\nworkstreams = ["engineering"]\nactivitywatch = "yes"\n\n[contributor]'
+    )
+
+    failures = failures_of(text)
+
+    assert "existing_eval" in all_text(failures)
+    assert "true or false" in all_text(failures)
+
+
 def test_a_workstream_list_for_a_new_eval_outside_new_eval_is_refused() -> None:
     text = NEW_EVAL_ANSWERS.replace("[contributor]", '[existing_eval]\nworkstreams = ["research"]\n\n[contributor]')
 

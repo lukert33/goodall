@@ -13,11 +13,19 @@ draws once and exits, so a test needs no terminal.
 from __future__ import annotations
 
 import json
+import signal
+import subprocess
+import sys
 import time
 from pathlib import Path
 
 import pytest
-from factory_workspace import FactoryWorkspace
+from factory_workspace import FACTORY_COMMAND, FactoryWorkspace
+
+sys.path.insert(0, str(FACTORY_COMMAND.parent))
+import factory_owner  # noqa: E402
+import factory_refresher  # noqa: E402
+import factory_watch  # noqa: E402
 
 
 @pytest.fixture
@@ -28,6 +36,11 @@ def workspace(tmp_path: Path) -> FactoryWorkspace:
     workspace.install_gh()
     workspace.make_repository()
     return workspace
+
+
+# Starting Python and importing the factory's modules, which the owner's 0.5 seconds does not count:
+# a loaded test machine can take this long before the program's first line runs.
+PYTHON_STARTUP_ALLOWANCE_SECONDS = 0.5
 
 
 def hours_ago(hours: float) -> str:
@@ -107,6 +120,18 @@ def test_ready_issues_not_yet_routed_are_counted(workspace: FactoryWorkspace) ->
     assert "Ready and not yet routed: 2" in screen
 
 
+def test_one_line_counts_the_ready_issues_those_in_a_queue_and_those_waiting_on_the_owner(
+    workspace: FactoryWorkspace,
+) -> None:
+    queue_an_issue(workspace, "goodall-aaa", "capture")
+    workspace.add_issue("goodall-bbb", assignee="capture", labels=["needs-human-hands"])
+    workspace.add_issue("goodall-ccc", labels=[])
+
+    screen = watch_once(workspace)
+
+    assert "3 ready issues: 1 in a queue, 1 waiting on you." in screen
+
+
 def test_failures_in_this_run_are_listed_and_earlier_runs_are_not(workspace: FactoryWorkspace) -> None:
     workspace.start_a_run("2026-12-07T08:00:00Z")
     workspace.add_log_entry(
@@ -177,10 +202,10 @@ def test_nothing_waiting_on_the_owner_is_said_plainly(workspace: FactoryWorkspac
 def test_a_redraw_that_fails_says_so_and_the_view_goes_on(workspace: FactoryWorkspace) -> None:
     workspace.make_bd_fail()
 
-    result = workspace.factory("watch", "--redraws", "2", "--seconds-between-redraws", "0")
+    result = workspace.factory("watch", "--redraws", "2", "--seconds-between-redraws", "1")
 
     assert result.returncode == 0, result.stderr
-    assert result.stdout.count("Could not redraw") == 2
+    assert result.stdout.count("The last read failed") == 2
     assert "Trying again" in result.stdout
 
 
@@ -206,7 +231,7 @@ def owner_list_file(workspace: FactoryWorkspace) -> Path:
     return workspace.working_directory / ".git" / "goodall-factory" / "owner-waiting.json"
 
 
-def test_watch_lists_the_same_items_as_waiting(workspace: FactoryWorkspace) -> None:
+def test_watch_lists_the_loudest_of_the_items_waiting_shows_and_counts_the_rest(workspace: FactoryWorkspace) -> None:
     workspace.add_issue("goodall-ppp", title="A stuck issue", labels=["parked"])
     workspace.add_issue("goodall-qqq", title="A question", labels=["needs-human-input"])
     workspace.add_seat_comment(
@@ -218,9 +243,11 @@ def test_watch_lists_the_same_items_as_waiting(workspace: FactoryWorkspace) -> N
     items = waiting_items(workspace)
 
     assert len(items) == 4
-    for item in items:
+    for item in items[:3]:
         assert item["what"] in screen
         assert item["next_step"] in screen
+    assert items[3]["what"] not in screen
+    assert "+1 more: python3 tools/factory.py waiting" in screen
 
 
 def test_watch_shows_the_list_a_pass_gathered_in_the_last_minute_without_asking_github_again(
@@ -263,3 +290,122 @@ def test_watch_says_when_github_could_not_be_read(workspace: FactoryWorkspace) -
     screen = watch_once(workspace)
 
     assert "GitHub could not be read" in screen
+
+
+# --- Drawn at once, filled in when the read ends (goodall-g6t.2) ----------------------------------
+
+
+def start_watching(workspace: FactoryWorkspace) -> subprocess.Popen[str]:
+    """Start `watch` as the owner does, in a process of its own that goes on until it is stopped."""
+    return subprocess.Popen(
+        [sys.executable, str(FACTORY_COMMAND), "watch"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        cwd=workspace.working_directory,
+        env=workspace.environment(),
+    )
+
+
+def test_watch_draws_its_first_frame_at_once_while_beads_is_slow(workspace: FactoryWorkspace) -> None:
+    workspace.make_bd_slow(10)
+    started = time.monotonic()
+    process = start_watching(workspace)
+    try:
+        assert process.stdout is not None
+        first_line = process.stdout.readline()
+        waited = time.monotonic() - started
+    finally:
+        process.kill()
+        process.wait(timeout=10)
+
+    assert "The factory is not running" in first_line
+    assert waited < 0.5 + PYTHON_STARTUP_ALLOWANCE_SECONDS
+
+
+def test_ctrl_c_stops_watch_within_a_second_even_during_a_read(workspace: FactoryWorkspace) -> None:
+    workspace.make_bd_slow(10)
+    process = start_watching(workspace)
+    assert process.stdout is not None
+    process.stdout.readline()
+
+    process.send_signal(signal.SIGINT)
+    stopped = time.monotonic()
+    try:
+        exit_code = process.wait(timeout=5)
+    finally:
+        process.kill()
+    waited = time.monotonic() - stopped
+
+    assert exit_code == 0
+    assert waited < 1
+
+
+def test_the_first_frame_says_beads_is_being_read_and_the_screen_fills_in_after(
+    workspace: FactoryWorkspace,
+) -> None:
+    queue_an_issue(workspace, "goodall-aaa", "capture", title="Record the thing")
+
+    screen = watch_once(workspace)
+
+    assert screen.index("Reading Beads") < screen.index("goodall-aaa  Record the thing")
+
+
+def test_a_failed_read_keeps_the_last_good_screen_under_a_line_that_says_so(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(factory_watch, "draw", lambda view: f"Seats: {view['seats']}\n")
+    latest = factory_refresher.Latest[dict[str, object]](
+        value={"seats": "as read before"}, read_at=100.0, failure="Beads could not answer.", failed_at=130.0
+    )
+
+    screen = factory_watch.screen_for(latest, first_frame="the frame\n", seconds_between_redraws=5)
+
+    assert screen.index("The last read failed") < screen.index("Seats: as read before")
+    assert "Beads could not answer." in screen
+    assert "Trying again in 5 seconds." in screen
+    assert "the frame" not in screen
+
+
+def test_the_screen_starts_with_when_it_was_read_and_how_long_ago(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(factory_watch, "draw", lambda view: "Seats: fine\n")
+    latest = factory_refresher.Latest[dict[str, object]](value={}, read_at=1000.0)
+
+    screen = factory_watch.screen_for(latest, first_frame="the frame\n", seconds_between_redraws=5, now=1003.0)
+
+    first_line = screen.splitlines()[0]
+    assert first_line == f"As of {factory_watch.clock(1000.0)}, 3 s ago"
+    assert "Seats: fine" in screen
+
+
+def test_the_age_line_changes_look_once_the_data_is_older_than_the_threshold(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(factory_watch, "draw", lambda view: "Seats: last snapshot\n")
+    latest = factory_refresher.Latest[dict[str, object]](value={}, read_at=1000.0)
+
+    fresh = factory_watch.screen_for(latest, first_frame="f\n", seconds_between_redraws=5, now=1010.0)
+    stale = factory_watch.screen_for(latest, first_frame="f\n", seconds_between_redraws=5, now=1040.0)
+
+    assert "STALE" not in fresh.splitlines()[0]
+    assert "40 s ago" in stale.splitlines()[0]
+    assert "STALE" in stale.splitlines()[0]
+    assert "Seats: last snapshot" in stale
+
+
+def a_view_with_waiting(items: list[factory_owner.WaitingItem]) -> dict[str, object]:
+    return {"waiting": factory_owner.WaitingList(items, [], True), "calibration_due": False}
+
+
+def test_the_watch_shows_the_three_loudest_items_then_a_count_of_the_rest() -> None:
+    items = [
+        factory_owner.WaitingItem("c", "cited_draft", "Draft cited.", "bd show c"),
+        factory_owner.WaitingItem("p", "pull_request", "Pull request open.", "gh pr view 1"),
+        factory_owner.WaitingItem("k", "parked", "Issue parked.", "bd show k"),
+        factory_owner.WaitingItem("a", "asks", "Issue asks.", "bd show a"),
+    ]
+
+    lines = factory_watch.waits_on_the_owner(a_view_with_waiting(items))
+
+    assert lines == [
+        "Issue asks. Next: bd show a",
+        "Issue parked. Next: bd show k",
+        "Pull request open. Next: gh pr view 1",
+        "+1 more: python3 tools/factory.py waiting",
+    ]

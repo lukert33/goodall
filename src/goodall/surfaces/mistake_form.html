@@ -1,0 +1,155 @@
+<!doctype html>
+<!--
+The goodall mistake form (ADR 0030, ADR 0039). goodall.surfaces.mistake_form
+writes a copy of this file for each run of `goodall mistake mark --page`,
+which is what the menu bar icon's Mark mistake… runs, filling in its marked
+places: the look goodall's pages share (page_style.css and
+page_masthead.html, through goodall.surfaces.pages), the form's document
+(the one-time code and the moment the form opened), and the portable part
+of the script, page_toml.js, page_secrets.js and mistake_form_mistake.js.
+Nothing is listening behind the form and it loads nothing: its one way out
+is the file the Save mistake button hands the browser to save, which the
+waiting command picks up from the Downloads folder, records, and deletes.
+
+It asks for the person's words only (ADR 0039): the mistake is marked at
+the moment the form opened, which it shows and does not ask. It is written
+for a person in the middle of a task, as the note form is: the text box has
+the focus when the form opens, ⌘+Return saves from anywhere, and the field
+is named for a screen reader by its visible title and help
+(tests/surfaces/test_mistake_form_accessibility.py checks the names).
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'">
+<title>goodall: mark a mistake</title>
+<style>
+/*GOODALL_PAGE_STYLE*/
+  /* What only the mistake form uses. */
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px; margin-bottom: 16px; }
+  textarea#mistake-text { min-height: 180px; }
+  .about h2 { font-size: 1.05rem; margin: 0 0 .5rem; }
+  .about li { margin-bottom: .35rem; }
+</style>
+</head>
+<body>
+<!--GOODALL_MASTHEAD-->
+
+<noscript><div class="noscript"><p>This form needs JavaScript to save the mistake. Turn JavaScript on for local files, or mark it in Terminal instead: <code>goodall mistake mark "What went wrong"</code>.</p></div></noscript>
+
+<main class="wrap">
+  <h1>Mark a mistake</h1>
+  <p class="muted">Your own account of something that went wrong, in a few words. Goodall keeps it in the record on this Mac.</p>
+
+  <div class="card">
+    <div class="field">
+      <label class="name" for="mistake-text" id="mistake-text-name">What went wrong</label>
+      <span class="help" id="mistake-text-help">In your own words. Press ⌘+Return to save.</span>
+      <textarea id="mistake-text" aria-labelledby="mistake-text-name" aria-describedby="mistake-text-help mistake-moment mistake-text-problem" aria-required="true" autofocus></textarea>
+      <div class="problem" id="mistake-text-problem"></div>
+    </div>
+
+    <p class="small muted" id="mistake-moment"></p>
+
+    <button type="button" class="finish-button" id="save-mistake">Save mistake</button>
+    <div class="handed" id="saved" role="status" aria-live="polite" hidden></div>
+  </div>
+
+  <section class="about" aria-labelledby="about-heading">
+    <h2 id="about-heading">Good to know</h2>
+    <ul class="plain small">
+      <li>Who made the mistake, what it cost and where it was caught start as unknown. You can add them later with <code>goodall mistake change</code>, and change your words too: goodall keeps every version, and the first one always holds these words and when you marked it.</li>
+      <li>The first time, your browser may ask whether this page may download a file. Allow it: the downloaded file is how your words reach goodall.</li>
+      <li>When you press Save mistake, your browser saves it as <code data-fill="mistake_file_name"></code> in <code data-fill="downloads_folder"></code>. Within a second or two goodall records it on this Mac and deletes that downloaded file. There is nothing more to do: you can close this tab.</li>
+      <li>If goodall cannot record the mistake, a notification says why. Change your words here and press Save mistake again.</li>
+    </ul>
+  </section>
+</main>
+
+<script type="application/json" id="goodall-mistake-form">GOODALL_MISTAKE_FORM</script>
+<script>
+/*GOODALL_PORTABLE_PART*/
+</script>
+<script>
+// ---------------------------------------------------------------------------
+// The form itself: filling it in and reacting to the person. It only calls
+// the portable part above to decide what is wrong and what to save.
+// ---------------------------------------------------------------------------
+
+var starting = JSON.parse(document.getElementById("goodall-mistake-form").textContent);
+var state = startingMistake(starting);
+var saveTried = false;
+var savedCount = 0;
+
+var textBox = document.getElementById("mistake-text");
+
+// Show the problem. That the box is empty is shown only once the person
+// has tried to save, so an empty box does not scold them as the form opens.
+function showProblems() {
+  var problems = problemsIn(state, starting.maximum_text_characters);
+  var textProblem = problems.text || "";
+  if (!saveTried && state.text.trim() === "") {
+    textProblem = "";
+  }
+  document.getElementById("mistake-text-problem").textContent = textProblem;
+  textBox.setAttribute("aria-invalid", textProblem ? "true" : "false");
+  return problems;
+}
+
+// The form's one way out: it hands the browser one small file to save. The
+// waiting goodall mistake mark --page picks it up from the Downloads folder.
+function saveMistake() {
+  saveTried = true;
+  var problems = showProblems();
+  if (problems.text) {
+    textBox.focus();
+    return;
+  }
+  var text = mistakeFileText(state, starting.one_time_code, starting.mistake_file_schema_version);
+  var blob = new Blob([text], { type: "text/plain;charset=utf-8" });
+  var link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = starting.mistake_file_name;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  setTimeout(function () { URL.revokeObjectURL(link.href); }, 60000);
+  savedCount += 1;
+  var saved = document.getElementById("saved");
+  saved.hidden = false;
+  saved.textContent = "Your browser has saved the mistake as " + starting.mistake_file_name + " in " + starting.downloads_folder +
+    ". Goodall records it within a second or two and deletes that file. You can close this tab. " +
+    "If a notification says goodall could not record it, change your words here and press Save mistake again." +
+    (savedCount > 1 ? " (Saved " + savedCount + " times.)" : "");
+}
+
+var fills = document.querySelectorAll("[data-fill]");
+for (var fillIndex = 0; fillIndex < fills.length; fillIndex++) {
+  fills[fillIndex].textContent = starting[fills[fillIndex].getAttribute("data-fill")];
+}
+document.getElementById("mistake-moment").textContent =
+  "Goodall marks it at " +
+  state.openedAt.toLocaleString(undefined, { weekday: "long", day: "numeric", month: "long", hour: "numeric", minute: "2-digit" }) +
+  ", when you opened this form.";
+
+textBox.addEventListener("input", function () {
+  state.text = textBox.value;
+  showProblems();
+});
+
+document.getElementById("save-mistake").addEventListener("click", saveMistake);
+
+// ⌘+Return (Ctrl+Return elsewhere) saves from anywhere on the form.
+document.addEventListener("keydown", function (event) {
+  if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+    event.preventDefault();
+    saveMistake();
+  }
+});
+
+showProblems();
+textBox.focus();
+</script>
+</body>
+</html>

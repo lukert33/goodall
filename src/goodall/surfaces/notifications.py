@@ -84,7 +84,9 @@ when goodall refuses what the form saved, a notification is the one place
 the person learns that, and why, while the form is still open to correct.
 A typed `goodall annotate --page` shows it too, beside the terminal's own
 message, for the same reason as ActivityWatch's: goodall cannot tell a
-click from a typed command.
+click from a typed command. Two more, "Mistake not saved" and "Mistake not
+committed", do the same for the mistake form behind Mark mistake…
+(goodall.surfaces.mistake_form, `goodall mistake mark --page`).
 
 Everything the person reads is decided here: the title ("Recording
 started", "Recording stopped" or "ActivityWatch is not recording"), and a
@@ -148,6 +150,25 @@ NOTE_FAILURE_REASONS = {
     "note_file_unreadable": "goodall could not read the file the note form saved.",
 }
 NOTE_FAILURE_REASON_OTHERWISE = "goodall could not put it in the record repo."
+
+MISTAKE_NOT_SAVED = "Mistake not saved"
+MISTAKE_NOT_COMMITTED = "Mistake not committed"
+
+# Why the mistake form's mistake was not marked, by the kind of the failure
+# that stopped it, as NOTE_REFUSAL_REASONS does for the note form. Each is a
+# problem the person can fix on the form, which goodall keeps waiting on
+# (goodall.surfaces.mistake_form.FIXABLE_ON_THE_FORM).
+MISTAKE_REFUSAL_REASONS = {
+    "record_refused": "It looks like it holds a secret, such as an API key, and goodall refuses a mistake that does.",
+    "mistake_text_empty": "It has no text.",
+    "mistake_text_too_long": "It is too long.",
+}
+
+# Why, for a failure the person cannot fix on the mistake form. Any kind not
+# listed is a problem with the record repo.
+MISTAKE_FAILURE_REASONS = {
+    "mistake_file_unreadable": "goodall could not read the file the mistake form saved.",
+}
 
 # Where the menu bar icon writes what a command that failed printed
 # (menu-bar-icon/main.swift, docs/surfaces/menu-bar-icon.md).
@@ -273,6 +294,37 @@ def note_not_committed() -> Notification:
     )
 
 
+def mistake_not_saved(failure_kind: str) -> Notification:
+    """The notification for a mistake from the mistake form that goodall did not mark, whatever stopped it.
+
+    The same rule as `note_not_saved`: the kinds in MISTAKE_REFUSAL_REASONS
+    keep goodall waiting for a corrected mistake; any other ends the form's
+    command, so the body says why in a few words and where the full message
+    is. A mistake left in the record repo but not committed has its own
+    notification (`mistake_not_committed`), so the person does not mark it
+    twice.
+    """
+    reason = MISTAKE_REFUSAL_REASONS.get(failure_kind)
+    if reason is None:
+        failure_reason = MISTAKE_FAILURE_REASONS.get(failure_kind, NOTE_FAILURE_REASON_OTHERWISE)
+        return Notification(
+            MISTAKE_NOT_SAVED,
+            f"{failure_reason} Copy your words from the form. The full message is in {MENU_BAR_ICON_LOG}, or run "
+            "goodall mistake mark --page in Terminal to see it.",
+        )
+    return Notification(
+        MISTAKE_NOT_SAVED, f"{reason} Change it on the form, which is still open, and press Save mistake again."
+    )
+
+
+def mistake_not_committed() -> Notification:
+    """The notification for a mistake from the mistake form left in the record repo that git would not commit."""
+    return Notification(
+        MISTAKE_NOT_COMMITTED,
+        "Your mistake is in the record repo, but git would not commit it. Run git status in the record repo to see it.",
+    )
+
+
 def show(runner: Runner, notification: Notification) -> Failure | None:
     """Ask the menu bar icon's helper to show `notification`; a warning when it was not shown, else None."""
     helper = menu_bar_icon.installed_helper()
@@ -302,8 +354,8 @@ def notification_not_shown_failure(notification: Notification, problem: str) -> 
         what_happened=f"goodall could not show a notification that {notification.what_it_said}: {problem}.",
         why=(
             "goodall shows one whenever recording starts or stops without your own command, when ActivityWatch "
-            "is not recording at a start, and when a note from the note form is not saved. This one did not appear. "
-            "Everything else is as this command says."
+            "is not recording at a start, and when a note or a mistake saved on one of its forms is not recorded. "
+            "This one did not appear. Everything else is as this command says."
         ),
         what_to_do_next=(
             "Run goodall status to see whether goodall is recording. If the menu bar icon is not installed, ask "

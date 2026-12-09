@@ -11,8 +11,8 @@ codes goodall.surfaces.notifications expects).
 
 The last test builds the real helper with `menu-bar-icon/build.sh` into
 tmp_path. It is skipped where there is no Swift compiler, which includes
-the Linux runners CI uses; CI's separate Mac job runs the same build script
-instead (.github/workflows/quality-gates.yml). It proves
+the Linux runners CI uses; CI's separate Mac workflow runs the same build script
+instead (.github/workflows/menu-bar-icon.yml). It proves
 the source compiles and the application is whole and signed. It starts the
 helper it built only once, in notify mode with a wrong argument, which
 exits at once without drawing an icon or showing a notification.
@@ -58,7 +58,16 @@ def test_every_goodall_command_the_helper_runs_is_one_the_command_line_has() -> 
     for line in source.splitlines():
         if "// goodall-command:" in line:
             command_names.append(line.split("// goodall-command:")[1].split()[0])
-    assert sorted(command_names) == ["annotate", "icon-state", "pause", "settings", "start", "stop"]
+    assert sorted(command_names) == [
+        "annotate",
+        "icon-state",
+        "mistake",
+        "pause",
+        "settings",
+        "start",
+        "stop",
+        "summary",
+    ]
     parser = cli.build_parser()
     for command_name in command_names:
         # A name the parser does not know makes argparse exit.
@@ -68,6 +77,8 @@ def test_every_goodall_command_the_helper_runs_is_one_the_command_line_has() -> 
             parser.parse_args(["icon-state", "--json"])
         elif command_name == "annotate":
             assert parser.parse_args(["annotate", "--page"]).page is True
+        elif command_name == "mistake":
+            assert parser.parse_args(["mistake", "mark", "--page"]).page is True
         else:
             parser.parse_args([command_name])
 

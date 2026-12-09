@@ -213,13 +213,19 @@ function chipsField(place, name, help, placeholder, problemPlace, lockedCount) {
     '<button class="plain" data-action="add-chip" data-place="' + place + '" aria-describedby="' + id + '-name">Add</button></div>' + problemLine(problemPlace) + "</div>";
 }
 
+// ActivityWatch's checkbox, with what it records. Setup asks it for a new project, and goodall
+// settings for the project already here; both show these same words.
+function activityWatchField() {
+  return checkboxField("new_eval.activitywatch", "Also record which apps and windows are in front, with ActivityWatch",
+    '<a target="_blank" rel="noopener noreferrer" href="https://activitywatch.net/">ActivityWatch</a> records the title and web address of whatever window is in front, and whether you are at the keyboard, for as long as it runs in the account for this project. It does not record what is on a page or your keystrokes, but titles and addresses can include what you typed, such as search words. Private browser windows are recorded like any other. Any other account on this Mac can read what ActivityWatch holds. Pause or Quit goodall in the menu bar does the same to ActivityWatch. Leave this off if you are not sure.');
+}
+
 function evalItemBody() {
   var html = textField("new_eval.name", "Project name", "A short name used in file names and reports.", "book-venture") +
     textField("new_eval.description", "What the work is", "One sentence, shown beside the project's name. It goes in a file that is made to be published, so no email addresses.", "Building a product to first recurring revenue with AI agents.") +
     chipsField("new_eval.workstreams", "Workstreams", "The divisions of the work, used to attribute effort and cost. Lowercase, with hyphens: go-to-market.", "Add a workstream", "new_eval.workstreams");
   if (state.account_mode === "dedicated") {
-    html += checkboxField("new_eval.activitywatch", "Also record which apps and windows are in front, with ActivityWatch",
-      '<a target="_blank" rel="noopener noreferrer" href="https://activitywatch.net/">ActivityWatch</a> records the title and web address of whatever window is in front, and whether you are at the keyboard, for as long as it runs in the account for this project. It does not record what is on a page or your keystrokes, but titles and addresses can include what you typed, such as search words. Private browser windows are recorded like any other. Any other account on this Mac can read what ActivityWatch holds. Pause or Quit goodall in the menu bar does the same to ActivityWatch. Leave this off if you are not sure.');
+    html += activityWatchField();
   }
   return html;
 }
@@ -227,6 +233,15 @@ function evalItemBody() {
 function workstreamsItemBody() {
   return chipsField("known_workstreams", "Workstreams", "The divisions of the work. You can add one; goodall adds it to the project's list and never removes one, because work already recorded names its workstream. Lowercase, with hyphens: go-to-market.",
     "Add a workstream", "known_workstreams", starting.known_workstreams.length);
+}
+
+// ActivityWatch, for the project already here. Its choice is applied by goodall activitywatch add or
+// remove, which only a separate account can have (ADR 0021), so Try it out leaves it out.
+function activityWatchItemBody() {
+  if (state.account_mode !== "dedicated") {
+    return '<p class="small muted">ActivityWatch records everything done in the account it runs in, so it is for a separate account. Choose &ldquo;A separate account&rdquo; above to turn it on.</p>';
+  }
+  return activityWatchField();
 }
 
 function constructItemBody() {
@@ -298,6 +313,7 @@ function itemSummary(id) {
   if (id === "eval") return state.new_eval.name ? state.new_eval.name + " · " + state.new_eval.workstreams.length + " workstreams" : "";
   if (id === "construct") return state.new_eval.construct;
   if (id === "workstreams") return state.known_workstreams.join(", ");
+  if (id === "activitywatch") return state.account_mode !== "dedicated" ? "off" : state.new_eval.activitywatch ? "on" : "off";
   if (id === "who") return state.contributor.id ? state.contributor.id + " · " + state.contributor.main_workstream : "";
   if (id === "where") return state.folders.record_repo && state.folders.log_directory ? state.folders.record_repo + " · " + state.folders.log_directory : "";
   if (id === "secrets") return state.uses_api_keys ? "API keys, by reference" : "no API keys";
@@ -308,6 +324,7 @@ var ITEM_PLACES = {
   eval: ["new_eval.name", "new_eval.description", "new_eval.workstreams"],
   construct: ["new_eval.construct"],
   workstreams: ["known_workstreams"],
+  activitywatch: [],
   who: ["contributor.display_name", "contributor.id", "contributor.main_workstream"],
   where: ["folders.record_repo", "folders.log_directory"],
   secrets: ["secret_references."]
@@ -417,7 +434,7 @@ function promisesBlock() {
   return '<div class="promises"><h2>What goodall does with your work, and what it never does</h2><ul>' +
     "<li><strong>It records during a work block.</strong> A work block is a stretch of work that you start and stop. You do that from goodall's icon, a pair of binoculars in the menu bar at the top of the screen. The icon turns orange while goodall records. In a separate account, which is the first choice below, signing in starts a work block, and a notification says so. If you continue a conversation with an agent during a work block, goodall copies the whole conversation, including the part from before.</li>" +
     "<li><strong>It keeps what you and your agents each did.</strong> Your conversations with agents, copied whole. The telemetry Claude Code sends about each conversation as it runs: events, measurements and timings. The notes you write for the record. And, only if you turn on ActivityWatch, the title and web address of the window in front. ActivityWatch records for as long as it runs in that account, not only during a work block. It is off unless you turn it on, under &ldquo;Name the project&rdquo;.</li>" +
-    "<li><strong>The record stays on this Mac.</strong> Goodall uploads nothing and sends the record nowhere. During setup, some commands download software: uv downloads the Python packages goodall needs, and Homebrew downloads ActivityWatch if you choose it. Terminal lists them first. Your agents still talk to their AI providers as usual. To share a project's record, you make an export yourself. An export holds your Claude Code conversations in full. Goodall redacts nothing yet, so look through an export before you share it.</li>" +
+    "<li><strong>The record stays on this Mac.</strong> Goodall uploads nothing and sends the record nowhere. During setup, some commands download software: uv downloads the Python packages goodall needs, and Homebrew downloads ActivityWatch if you choose it. Terminal lists them first. Your agents still talk to their AI providers as usual. To share a project's record, you make an export yourself. An export holds your Claude Code conversations in full. If you ask for it, goodall replaces text that matches known patterns, such as keys and email addresses. That misses names and anything only context reveals, so look through an export before you share it.</li>" +
     "<li><strong>It never asks you for a password or a key.</strong> macOS asks for passwords itself, and goodall does not see what you type. If you paste a secret into a conversation with an agent, it is in the copy of that conversation.</li>" +
     "<li><strong>You can undo it.</strong> <code>goodall delete</code> removes what one work block recorded. <code>goodall teardown</code> removes goodall. Goodall deletes a record only when you tell it to.</li>" +
     "</ul></div>";
@@ -442,6 +459,7 @@ function render() {
   var answerItems = "";
   if (state.settings_run) {
     answerItems += checklistItem("workstreams", "Workstreams", workstreamsItemBody);
+    answerItems += checklistItem("activitywatch", "ActivityWatch", activityWatchItemBody);
   }
   if (isNewEval) {
     answerItems += checklistItem("eval", "Name the project", evalItemBody) + checklistItem("construct", "What you want to learn", constructItemBody);

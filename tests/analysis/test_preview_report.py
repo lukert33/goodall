@@ -1,0 +1,620 @@
+"""Tests of the preview report: `goodall report` over Claude Code's own history, read in place.
+
+The history is the synthetic one in tests/claude_code_history.py, written
+inside `tmp_path`, with HOME and CLAUDE_CONFIG_DIR pointed there so the real
+home folder is never in reach. Its repositories are real, so real git places
+each session. Local time is UTC for every test, so a date on the command
+line has one meaning.
+
+What the history holds, as the report should see it:
+
+- example-app: the main checkout's session (three days, cli, with an
+  interruption and a rejected tool call), two worktrees' sessions (desktop
+  and SDK), a removed worktree's session (desktop), and a session the
+  desktop app knows of whose transcript is gone.
+- example-library: one session.
+- notes: a folder that is no repository, so its session is unattributed.
+"""
+
+import io
+import json
+import time
+from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
+from pathlib import Path, PurePosixPath
+from typing import Any
+
+import pytest
+
+from claude_code_history import SyntheticHistory, write_synthetic_history
+from goodall.analysis import preview_report
+from goodall.attribution.timeline_entries import IN_CLAUDE_PROJECTS, RawRecordPointer, TimelineEntry
+from goodall.command_line.cli import main
+from goodall.core import exit_codes
+from goodall.core.fake_runner import FakeRunner
+from goodall.core.terminal import Terminal
+
+NOW = datetime(2026, 12, 8, 12, 0, tzinfo=UTC)
+WHOLE_HISTORY = ["--since", "2026-11-29", "--until", "2026-12-07"]
+
+# Made-up texts the synthetic history holds in prompts, replies, tool inputs and tool output.
+TEXTS_IN_THE_HISTORY = (
+    "Please add a greeting function to the example module.",
+    "I added the greeting function.",
+    "Write a long example essay.",
+    "Tidy up the example configuration file.",
+    "config.yml",
+    "Survey the example folder.",
+    "An example message from another session.",
+    "An example session",
+    "write the example twice",
+)
+
+
+@pytest.fixture
+def utc_local_time(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Make this Mac's local time UTC, so a date on the command line has a known meaning."""
+    monkeypatch.setenv("TZ", "UTC")
+    time.tzset()
+    yield
+    monkeypatch.undo()
+    time.tzset()
+
+
+@pytest.fixture
+def history(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, utc_local_time: None) -> SyntheticHistory:
+    written = write_synthetic_history(tmp_path / "home")
+    monkeypatch.setenv("HOME", str(written.home))
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(written.claude_config_folder))
+    return written
+
+
+def run_report(arguments: list[str]) -> tuple[int, str, str]:
+    output = io.StringIO()
+    errors = io.StringIO()
+    exit_code = main(["report", *arguments], terminal=Terminal(output, errors), runner=FakeRunner(), clock=lambda: NOW)
+    return exit_code, output.getvalue(), errors.getvalue()
+
+
+def report_document(arguments: list[str]) -> dict[str, Any]:
+    exit_code, output, errors = run_report([*arguments, "--json"])
+    assert exit_code == exit_codes.SUCCESS, errors
+    document: dict[str, Any] = json.loads(output)
+    return document
+
+
+def repository_named(document: dict[str, Any], folder: Path) -> dict[str, Any]:
+    for repository in document["repositories"]:
+        if repository["repository"] == str(folder):
+            found: dict[str, Any] = repository
+            return found
+    raise AssertionError(f"no repository {folder} in the report")
+
+
+def write_desktop_metadata(history: SyntheticHistory, session_id: str, **fields: object) -> Path:
+    """Another of the desktop app's session files, for a session whose transcript is there."""
+    desktop_file = history.sessions["transcript_missing"].desktop_session_file
+    assert desktop_file is not None
+    metadata_file = desktop_file.parent / f"local_{session_id}.json"
+    metadata_file.write_text(json.dumps({"cliSessionId": session_id, **fields}), encoding="utf-8")
+    return metadata_file
+
+
+def test_the_report_says_preview_and_lists_each_section_in_order(history: SyntheticHistory) -> None:
+    exit_code, output, errors = run_report(WHOLE_HISTORY)
+
+    assert exit_code == exit_codes.SUCCESS, errors
+    assert output.lower().startswith("preview")
+    headings = ["Coverage", "By repository", "Steer", "Oversight moments"]
+    places = [output.index(heading) for heading in headings]
+    assert places == sorted(places)
+    assert str(history.home / "work" / "example-app") in output
+
+
+def test_the_report_holds_no_text_anyone_wrote_and_makes_no_claim_it_may_not(history: SyntheticHistory) -> None:
+    _, output, _ = run_report(WHOLE_HISTORY)
+    _, json_output, _ = run_report([*WHOLE_HISTORY, "--json"])
+
+    for text in TEXTS_IN_THE_HISTORY:
+        assert text not in output
+        assert text not in json_output
+    for words in ("you worked", "mistake", "anonymous", "human share"):
+        assert words not in output.lower()
+        assert words not in json_output.lower()
+
+
+def test_the_report_reads_in_place_and_changes_nothing_in_the_history(history: SyntheticHistory) -> None:
+    before = sorted((path, path.stat().st_mtime_ns, path.stat().st_size) for path in history.home.rglob("*"))
+
+    report_document(WHOLE_HISTORY)
+
+    after = sorted((path, path.stat().st_mtime_ns, path.stat().st_size) for path in history.home.rglob("*"))
+    assert after == before
+
+
+def test_coverage_says_the_range_asked_and_found_and_what_was_not_read(history: SyntheticHistory) -> None:
+    document = report_document(WHOLE_HISTORY)
+
+    assert document["preview"] is True
+    coverage = document["coverage"]
+    assert coverage["range_asked"] == {
+        "since": "2026-11-29",
+        "until": "2026-12-07",
+        "started_at": "2026-11-29T00:00:00Z",
+        "ended_at": "2026-12-07T23:59:59Z",
+    }
+    assert coverage["range_found"]["first_record_at"] == "2026-11-30T09:01:00Z"
+    assert coverage["range_found"]["last_record_at"].startswith("2026-12-02T")
+    assert coverage["sessions_found"] == 5
+    assert coverage["sessions_known_to_be_gone"] == 1
+    assert "antigravity" in coverage["sources_not_read"]
+
+
+def test_each_repository_counts_its_sessions_days_and_hours_with_agent_activity(history: SyntheticHistory) -> None:
+    document = report_document(WHOLE_HISTORY)
+
+    app = repository_named(document, history.home / "work" / "example-app")
+    assert app["sessions"] == 4
+    assert app["interactive_sessions"] == 3
+    assert app["headless_sessions"] == 1
+    assert app["active_days"] == 3
+    assert app["sessions_known_to_be_gone"] == 1
+    assert app["hours_with_agent_activity"] > 0
+    library = repository_named(document, history.home / "work" / "example-library")
+    assert library["sessions"] == 1
+    assert library["active_days"] == 1
+    assert len(document["repositories"]) == 2
+
+
+def test_an_unattributed_session_is_left_out_unless_asked_for(history: SyntheticHistory) -> None:
+    without = report_document(WHOLE_HISTORY)
+    with_unattributed = report_document([*WHOLE_HISTORY, "--include-unattributed"])
+
+    assert None not in [repository["repository"] for repository in without["repositories"]]
+    unattributed = [repository for repository in with_unattributed["repositories"] if repository["repository"] is None]
+    assert len(unattributed) == 1
+    assert unattributed[0]["sessions"] == 1
+
+
+def test_repo_keeps_only_that_repository_and_exclude_leaves_one_out(history: SyntheticHistory) -> None:
+    app_folder = history.home / "work" / "example-app"
+    library_folder = history.home / "work" / "example-library"
+
+    only_app = report_document([*WHOLE_HISTORY, "--repo", str(app_folder)])
+    without_library = report_document([*WHOLE_HISTORY, "--exclude", str(library_folder)])
+
+    assert [repository["repository"] for repository in only_app["repositories"]] == [str(app_folder)]
+    assert only_app["coverage"]["sessions_found"] == 4
+    assert [repository["repository"] for repository in without_library["repositories"]] == [str(app_folder)]
+
+
+def test_since_and_until_keep_only_sessions_with_a_record_in_range(history: SyntheticHistory) -> None:
+    # Only the third day: the main checkout's last day and the library's session.
+    document = report_document(["--since", "2026-12-02", "--until", "2026-12-02"])
+
+    assert document["coverage"]["sessions_found"] == 2
+    app = repository_named(document, history.home / "work" / "example-app")
+    assert app["sessions"] == 1
+    assert app["active_days"] == 1
+
+
+def test_steer_splits_prompts_by_who_sent_them_and_never_gives_one_share(history: SyntheticHistory) -> None:
+    document = report_document(WHOLE_HISTORY)
+
+    steer = document["steer"]
+    assert steer["prompts"] == {
+        "typed_in_sessions_the_person_started": 7,
+        "marked_typed_in_sessions_another_agent_or_the_app_started": 0,
+        "sent_by_another_agent_or_a_program": 1,
+        "undecided": 0,
+    }
+    assert steer["sessions_with_desktop_metadata"] == 0
+    assert steer["prompts_marked_human_with_unusual_delivery"] == 0
+    assert steer["actions_by_category"]["directed_the_agent"] == 7
+    assert steer["actions_by_category"]["stopped_the_agent"] == 1
+    assert steer["actions_by_category"]["approved_or_refused"] == 1
+    assert steer["actions_by_category"]["steered_the_tool"] == 1
+
+
+def test_prompts_in_a_session_the_desktop_app_says_another_agent_started_get_their_own_line(
+    history: SyntheticHistory,
+) -> None:
+    main_checkout = history.sessions["main_checkout"].id
+    write_desktop_metadata(history, main_checkout, spawnedFrom={"sessionId": "an-example-parent"})
+
+    document = report_document(WHOLE_HISTORY)
+
+    prompts = document["steer"]["prompts"]
+    assert prompts["typed_in_sessions_the_person_started"] == 4
+    assert prompts["marked_typed_in_sessions_another_agent_or_the_app_started"] == 3
+    assert document["steer"]["sessions_with_desktop_metadata"] == 1
+
+
+def test_oversight_moments_point_at_their_file_and_line(history: SyntheticHistory) -> None:
+    document = report_document(WHOLE_HISTORY)
+
+    main_transcript = history.sessions["main_checkout"].transcript
+    moments = document["oversight"]
+    assert {"kind": "interruption", "at": moments[0]["at"], "file": str(main_transcript), "line": 7} in moments
+    assert {"kind": "tool_call_rejection", "at": moments[1]["at"], "file": str(main_transcript), "line": 10} in moments
+    assert len(moments) == 2
+    _, output, _ = run_report(WHOLE_HISTORY)
+    assert f"{main_transcript}:7" in output
+
+
+def test_an_empty_range_says_so_and_still_succeeds(history: SyntheticHistory) -> None:
+    exit_code, output, errors = run_report(["--since", "2025-01-01", "--until", "2025-01-02"])
+
+    assert exit_code == exit_codes.SUCCESS, errors
+    assert "No Claude Code session" in output
+
+
+def test_a_since_after_until_is_a_usage_error(history: SyntheticHistory) -> None:
+    exit_code, _, errors = run_report(["--since", "2026-12-07", "--until", "2026-12-01"])
+
+    assert exit_code == exit_codes.USAGE_ERROR
+    assert "--since" in errors
+
+
+def test_a_date_that_is_not_a_date_is_a_usage_error(history: SyntheticHistory) -> None:
+    exit_code, _, _ = run_report(["--since", "last week"])
+    json_exit_code, output, _ = run_report(["--since", "last week", "--json"])
+
+    assert exit_code == exit_codes.USAGE_ERROR
+    assert json_exit_code == exit_codes.USAGE_ERROR
+    assert json.loads(output)["failures"][0]["kind"] == "report_date_invalid"
+
+
+def test_a_since_after_until_keeps_the_reports_own_failure_kind(history: SyntheticHistory) -> None:
+    exit_code, output, _ = run_report(["--since", "2026-12-07", "--until", "2026-12-01", "--json"])
+
+    assert exit_code == exit_codes.USAGE_ERROR
+    assert json.loads(output)["failures"][0]["kind"] == "report_range_backwards"
+
+
+# Unit tests of the pieces.
+
+
+def test_hours_with_agent_activity_join_records_up_to_fifteen_minutes_apart_and_cut_longer_gaps() -> None:
+    start = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
+    moments = [
+        start,
+        start + timedelta(minutes=10),
+        start + timedelta(minutes=25),  # 15 minutes after the one before: joined
+        start + timedelta(hours=2),  # a gap over 15 minutes: cut
+        start + timedelta(hours=2, minutes=30),  # cut again, alone: no time of its own
+    ]
+
+    seconds = preview_report.seconds_with_activity(moments)
+
+    assert seconds == 25 * 60
+
+
+def test_unusual_delivery_reads_only_whether_the_keys_are_there(tmp_path: Path) -> None:
+    transcript = tmp_path / "project" / "session.jsonl"
+    transcript.parent.mkdir()
+    lines = [
+        {"type": "user", "message": {"content": "An example prompt."}},
+        {"type": "user", "sentAtMs": 1, "message": {"content": "An example prompt."}},
+        {"type": "user", "textNotTyped": True, "message": {"content": "An example prompt."}},
+        {"type": "user", "message": {"content": "textNotTyped sentAtMs queueSkipSlashCommands"}},
+    ]
+    transcript.write_text("\n".join(json.dumps(line) for line in lines) + "\n", encoding="utf-8")
+
+    count = preview_report.count_unusual_deliveries(tmp_path, {Path("project/session.jsonl"): [1, 2, 3, 4]})
+
+    assert count == 2
+
+
+def test_a_fork_is_not_found_in_a_range_that_holds_only_the_lines_it_copied(history: SyntheticHistory) -> None:
+    main_transcript = history.sessions["main_checkout"].transcript
+    assert main_transcript is not None
+    copied_lines = main_transcript.read_text(encoding="utf-8").splitlines()[:4]
+    fork_id = "88888888-8888-4888-8888-888888888888"
+    own_line = json.loads(copied_lines[0])
+    own_line.update({"sessionId": fork_id, "uuid": "fork-0001", "timestamp": "2026-12-05T09:00:00.000Z"})
+    fork_transcript = main_transcript.parent / f"{fork_id}.jsonl"
+    fork_transcript.write_text("\n".join([*copied_lines, json.dumps(own_line)]) + "\n", encoding="utf-8")
+
+    first_day = report_document(["--since", "2026-11-30", "--until", "2026-11-30"])
+    fifth_day = report_document(["--since", "2026-12-05", "--until", "2026-12-05"])
+
+    assert first_day["coverage"]["sessions_found"] == 3
+    assert fifth_day["coverage"]["sessions_found"] == 1
+
+
+def test_repo_given_a_worktree_keeps_only_the_sessions_that_worked_there(history: SyntheticHistory) -> None:
+    # The backfill's rule: only a repository's main checkout stands for all of it.
+    worktree = history.sessions["first_worktree"].cwd
+
+    document = report_document([*WHOLE_HISTORY, "--repo", str(worktree)])
+
+    app = repository_named(document, history.home / "work" / "example-app")
+    assert app["sessions"] == 1
+
+
+def backfill_document(arguments: list[str]) -> dict[str, Any]:
+    output = io.StringIO()
+    errors = io.StringIO()
+    terminal = Terminal(output, errors)
+    exit_code = main(["backfill", "--dry-run", "--json", *arguments], terminal=terminal, runner=FakeRunner())
+    assert exit_code == exit_codes.SUCCESS, errors.getvalue()
+    document: dict[str, Any] = json.loads(output.getvalue())
+    return document
+
+
+def sessions_by_repository_in_backfill(document: dict[str, Any]) -> dict[str | None, tuple[int, int, list[str]]]:
+    found: dict[str | None, tuple[int, int, list[str]]] = {}
+    groups = [*document["repositories"]]
+    if document["unattributed"] is not None and (
+        document["unattributed"]["session_count"] or document["unattributed"]["transcript_gone_session_count"]
+    ):
+        groups.append({**document["unattributed"], "repository": None})
+    for group in groups:
+        found[group["repository"]] = (
+            group["session_count"],
+            group["transcript_gone_session_count"],
+            group["active_days"],
+        )
+    return found
+
+
+def sessions_by_repository_in_report(document: dict[str, Any]) -> dict[str | None, tuple[int, int, int]]:
+    found: dict[str | None, tuple[int, int, int]] = {}
+    for repository in document["repositories"]:
+        found[repository["repository"]] = (
+            repository["sessions"],
+            repository["sessions_known_to_be_gone"],
+            repository["active_days"],
+        )
+    return found
+
+
+@pytest.mark.parametrize(
+    "flags",
+    [
+        [],
+        WHOLE_HISTORY,
+        ["--since", "2026-12-02", "--until", "2026-12-02"],
+        ["--since", "2026-12-01"],
+        ["--until", "2026-11-30"],
+        ["--include-unattributed"],
+        ["--repo", "{first_worktree}"],
+        ["--repo", "{work}"],
+        ["--exclude", "{library}"],
+    ],
+)
+def test_the_report_and_the_backfill_list_the_same_sessions_for_the_same_flags(
+    history: SyntheticHistory, flags: list[str]
+) -> None:
+    folders = {
+        "first_worktree": str(history.sessions["first_worktree"].cwd),
+        "work": str(history.home / "work"),
+        "library": str(history.home / "work" / "example-library"),
+    }
+    typed = []
+    for flag in flags:
+        typed.append(flag.format(**folders))
+
+    backfill = sessions_by_repository_in_backfill(backfill_document(typed))
+    report = sessions_by_repository_in_report(report_document(typed))
+
+    assert backfill, "the synthetic history should hold sessions for these flags"
+    assert sorted(backfill, key=str) == sorted(report, key=str)
+    for repository, (sessions, gone, days) in backfill.items():
+        assert report[repository] == (sessions, gone, len(days))
+
+
+def test_the_text_table_has_a_column_for_every_kind_of_session(history: SyntheticHistory) -> None:
+    _, output, _ = run_report(WHOLE_HISTORY)
+
+    for heading in ("Terminal or app", "SDK", "Other"):
+        assert heading in output
+
+
+def test_records_of_one_interruption_written_together_count_as_one_moment() -> None:
+    pointer = RawRecordPointer(IN_CLAUDE_PROJECTS, PurePosixPath("project/session.jsonl"))
+    start = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
+
+    def interruption(at: datetime, line: int) -> TimelineEntry:
+        return TimelineEntry(
+            started_at=at,
+            duration_seconds=None,
+            source="claude",
+            kind="interruption",
+            actor="human",
+            raw_record=pointer,
+            position=line,
+            category="stopped_the_agent",
+        )
+
+    entries = [
+        interruption(start, 7),
+        interruption(start + timedelta(seconds=1), 8),
+        interruption(start + timedelta(minutes=1), 20),
+    ]
+
+    moments = preview_report.oversight_moments(Path("/projects"), entries)
+
+    assert [moment.line for moment in moments] == [7, 20]
+
+
+# Codex threads (goodall-1wj.14). Each is one of the synthetic fixtures in
+# tests/fixtures/codex_rollouts, moved to a day inside WHOLE_HISTORY and
+# into one of the synthetic history's repositories. The tui fixture's
+# thread is a person's (originator codex-tui, one typed prompt); the exec
+# fixture's was started by `codex exec` (one prompt from a script or a
+# person, so its sender is not marked).
+CODEX_FIXTURES = Path(__file__).parent.parent / "fixtures" / "codex_rollouts"
+CODEX_FIXTURE_DAY = "2026-11-16T09:35"
+CODEX_FIXTURE_FOLDER = "/Users/ada/work"
+TUI_THREAD = "019ae5b2-7c41-7d83-9f0a-3b1c2d4e5f60"
+EXEC_THREAD = "019ae5b2-7c41-7d83-9f0a-3b1c2d4e5f61"
+# Made-up texts the Codex fixtures hold in prompts, replies and tool input and output.
+TEXTS_IN_THE_CODEX_FIXTURES = (
+    "Fixture prompt: say hello.",
+    "Fixture commentary.",
+    "Fixture answer, part one.",
+    "echo fixture",
+)
+
+
+def place_codex_thread(codex_home: Path, fixture_name: str, thread_id: str, day: str, working_folder: Path) -> Path:
+    """Write a fixture's rollout into a Codex folder as `thread_id`, on `day` (YYYY-MM-DD), in `working_folder`."""
+    text = (CODEX_FIXTURES / fixture_name).read_text(encoding="utf-8")
+    fixture_thread = None
+    for line in text.splitlines():
+        record = json.loads(line)
+        if record.get("type") == "session_meta":
+            fixture_thread = record["payload"]["id"]
+            break
+    assert fixture_thread is not None
+    text = text.replace(fixture_thread, thread_id)
+    text = text.replace(CODEX_FIXTURE_DAY, f"{day}T09:35")
+    text = text.replace(CODEX_FIXTURE_FOLDER, str(working_folder))
+    year, month, day_of_month = day.split("-")
+    rollout = codex_home / "sessions" / year / month / day_of_month / f"rollout-{day}T09-35-00-{thread_id}.jsonl"
+    rollout.parent.mkdir(parents=True, exist_ok=True)
+    rollout.write_text(text, encoding="utf-8")
+    return rollout
+
+
+def place_codex_threads(history: SyntheticHistory) -> None:
+    """A person's Codex thread in example-app on 3 December, a `codex exec` one in example-library on 4 December."""
+    place_codex_thread(
+        history.codex_home, "tui_thread.jsonl", TUI_THREAD, "2026-12-03", history.home / "work" / "example-app"
+    )
+    place_codex_thread(
+        history.codex_home, "exec_thread.jsonl", EXEC_THREAD, "2026-12-04", history.home / "work" / "example-library"
+    )
+
+
+def test_codex_threads_are_read_and_counted_in_coverage(history: SyntheticHistory) -> None:
+    place_codex_threads(history)
+
+    coverage = report_document(WHOLE_HISTORY)["coverage"]
+
+    assert "codex" not in coverage["sources_not_read"]
+    assert coverage["codex_threads_found"] == 2
+    # The synthetic history's compressed placeholder may hold a record in the range, and cannot be read.
+    assert coverage["codex_threads_unreadable"] == 1
+    # The synthetic history's own plain thread worked in a folder that is no repository.
+    assert coverage["unattributed_codex_threads_left_out"] == 1
+    assert coverage["sessions_found"] == 5
+    assert coverage["range_found"]["last_record_at"].startswith("2026-12-04T09:35")
+
+
+def test_each_repository_counts_its_codex_threads_and_their_days_and_hours(history: SyntheticHistory) -> None:
+    before = report_document(WHOLE_HISTORY)
+    place_codex_threads(history)
+
+    document = report_document(WHOLE_HISTORY)
+
+    app = repository_named(document, history.home / "work" / "example-app")
+    assert app["codex_threads"] == 1
+    assert app["sessions"] == 4
+    assert app["active_days"] == 4
+    assert (
+        app["hours_with_agent_activity"]
+        >= repository_named(before, history.home / "work" / "example-app")["hours_with_agent_activity"]
+    )
+    library = repository_named(document, history.home / "work" / "example-library")
+    assert library["codex_threads"] == 1
+    assert library["active_days"] == 2
+    assert library["last_record_at"].startswith("2026-12-04T09:35")
+
+
+def test_a_codex_thread_in_a_repository_with_no_claude_session_gets_a_line_of_its_own(
+    history: SyntheticHistory,
+) -> None:
+    other_repository = history.home / "work" / "example-app"
+    place_codex_thread(history.codex_home, "tui_thread.jsonl", TUI_THREAD, "2026-12-03", other_repository)
+
+    document = report_document(["--since", "2026-12-03", "--until", "2026-12-03"])
+
+    assert document["coverage"]["sessions_found"] == 0
+    assert document["coverage"]["codex_threads_found"] == 1
+    app = repository_named(document, other_repository)
+    assert (app["sessions"], app["codex_threads"], app["active_days"]) == (0, 1, 1)
+
+
+def test_an_unattributed_codex_thread_is_counted_only_when_asked_for(history: SyntheticHistory) -> None:
+    document = report_document([*WHOLE_HISTORY, "--include-unattributed"])
+
+    unattributed = [repository for repository in document["repositories"] if repository["repository"] is None]
+    assert len(unattributed) == 1
+    assert (unattributed[0]["sessions"], unattributed[0]["codex_threads"]) == (1, 1)
+    assert document["coverage"]["unattributed_codex_threads_left_out"] == 0
+
+
+def test_codex_prompts_join_the_steer_lines_by_who_the_rollout_says_sent_them(history: SyntheticHistory) -> None:
+    before = report_document(WHOLE_HISTORY)["steer"]
+    place_codex_threads(history)
+
+    steer = report_document(WHOLE_HISTORY)["steer"]
+
+    typed_before = before["prompts"][preview_report.TYPED_BY_THE_PERSON]
+    undecided_before = before["prompts"][preview_report.UNDECIDED]
+    # The tui thread's prompt is marked as the person's.
+    assert steer["prompts"][preview_report.TYPED_BY_THE_PERSON] == typed_before + 1
+    # `codex exec` takes a prompt from a script or a person, so the exec thread's is undecided.
+    assert steer["prompts"][preview_report.UNDECIDED] == undecided_before + 1
+    assert steer["prompts"][preview_report.SENT_BY_ANOTHER] == before["prompts"][preview_report.SENT_BY_ANOTHER]
+    assert steer["prompts_marked_human_with_unusual_delivery"] == before["prompts_marked_human_with_unusual_delivery"]
+    directed_before = before["actions_by_category"].get("directed_the_agent", 0)
+    assert steer["actions_by_category"]["directed_the_agent"] == directed_before + 1
+
+
+def test_prompts_between_the_agents_of_one_codex_run_are_not_counted(history: SyntheticHistory) -> None:
+    before = report_document(WHOLE_HISTORY)["steer"]["prompts"]
+    app_folder = history.home / "work" / "example-app"
+    place_codex_thread(history.codex_home, "subagent_thread.jsonl", TUI_THREAD, "2026-12-03", app_folder)
+    place_codex_thread(history.codex_home, "agent_message_thread.jsonl", EXEC_THREAD, "2026-12-03", app_folder)
+
+    document = report_document(WHOLE_HISTORY)
+
+    assert repository_named(document, app_folder)["codex_threads"] == 2
+    prompts = document["steer"]["prompts"]
+    # The agent message thread was started by `codex exec`, whose one prompt is undecided; the
+    # message another agent sent it, and every prompt of the subagent's thread, are not counted.
+    assert prompts[preview_report.UNDECIDED] == before[preview_report.UNDECIDED] + 1
+    for line in (preview_report.TYPED_BY_THE_PERSON, preview_report.SENT_BY_ANOTHER):
+        assert prompts[line] == before[line]
+
+
+def test_a_codex_thread_reported_holds_no_text_and_its_folder_is_left_unchanged(history: SyntheticHistory) -> None:
+    place_codex_threads(history)
+    before = sorted((path, path.stat().st_mtime_ns, path.stat().st_size) for path in history.codex_home.rglob("*"))
+
+    _, output, _ = run_report(WHOLE_HISTORY)
+    _, json_output, _ = run_report([*WHOLE_HISTORY, "--json"])
+
+    after = sorted((path, path.stat().st_mtime_ns, path.stat().st_size) for path in history.codex_home.rglob("*"))
+    assert after == before
+    for text in TEXTS_IN_THE_CODEX_FIXTURES:
+        assert text not in output
+        assert text not in json_output
+    assert "Codex threads" in output
+
+
+def test_codex_threads_in_two_codex_folders_are_each_read_from_their_own(
+    history: SyntheticHistory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    claude_only = report_document(["--since", "2026-12-02", "--until", "2026-12-04"])["steer"]["prompts"]
+    other_codex_home = history.home / "other-codex"
+    monkeypatch.setenv("CODEX_HOME", str(other_codex_home))
+    place_codex_thread(
+        history.codex_home, "tui_thread.jsonl", TUI_THREAD, "2026-12-03", history.home / "work" / "example-app"
+    )
+    place_codex_thread(
+        other_codex_home, "exec_thread.jsonl", EXEC_THREAD, "2026-12-04", history.home / "work" / "example-app"
+    )
+
+    # The range holds the main checkout's last Claude day too, so reading Claude twice would show.
+    document = report_document(["--since", "2026-12-02", "--until", "2026-12-04"])
+
+    app = repository_named(document, history.home / "work" / "example-app")
+    assert (app["sessions"], app["codex_threads"], app["active_days"]) == (1, 2, 3)
+    prompts = document["steer"]["prompts"]
+    assert prompts[preview_report.TYPED_BY_THE_PERSON] == claude_only[preview_report.TYPED_BY_THE_PERSON] + 1
+    assert prompts[preview_report.UNDECIDED] == claude_only[preview_report.UNDECIDED] + 1

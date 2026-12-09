@@ -152,7 +152,10 @@ from goodall.capture.verbatim_copies import list_folders
 EDIT_TOOLS = ("Edit", "MultiEdit", "Write", "NotebookEdit")
 
 # The kinds of human action that are a prompt reaching the agent (rule a).
-PROMPT_KINDS = ("typed_prompt", "queued_prompt")
+# A relayed prompt (text the person passed on rather than typed) and a
+# wrapped prompt (one an app composed around what the person sent) reach
+# the agent from the person as a typed prompt does.
+PROMPT_KINDS = ("typed_prompt", "queued_prompt", "relayed_prompt", "wrapped_prompt")
 
 # Whether the tool reported an error, or never reported at all.
 RESULT_OK = "ok"

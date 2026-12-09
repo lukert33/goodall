@@ -89,7 +89,16 @@ layer's own build runs:
 | `<lower layer>_rules_version` | One for each layer this one reads |
 | `<lower layer>_run` | For a judgmental lower layer, the name of the run read |
 
-An export that includes a layer reads these for its stamp (ADR 0017).
+`goodall export scout` reads these for its stamp (ADR 0017), from the file
+on disk, since the export may not import the analysis code (ADR 0033). So
+this table's keys are a contract the export reads: renaming or removing one
+changes what an export says it was built from. The export also counts the
+rows of every table holding the five event-address columns, by the
+transcript they point into (`docs/export/scout-export.md`, "Analysis
+layers"), so those column names are part of the same contract. The export
+carries a layer only when its name and its tables' names are plain
+lower-case names and its version keys hold plain versions and times, and
+leaves the rest out, so a layer that wants to be exported keeps to that.
 
 The layer adds its own tables. They follow the timeline's column rule (ADR
 0019): numbers, values from fixed lists and event addresses, and nothing a
@@ -186,8 +195,30 @@ someone has checked it against the new rules and raised its pin.
 
 To remove a layer, delete its package and its entry in `LAYERS`.
 
+## When a work block is deleted
+
+`goodall delete <work block id> --delete-captured-data` (ADR 0021) deletes
+each factual layer's database whole: `analyses/<layer>/<layer>.sqlite3`, and
+any temporary file an interrupted build left beside it. That removes every
+row in it that pointed into the deleted raw records (ADR 0026), and nothing
+is lost: `goodall analyze <layer>` builds it again from the records left.
+The preview lists the databases as one kind, "Analysis layers", with that
+command for each layer found; in `--json` the kind is `analysis_layers` and
+its `rebuild_command` is `goodall analyze <name>`.
+
+`goodall delete` finds the layers by looking in `analyses/`, not by reading
+the list of layers, because recording may not depend on the analysis code
+(invariant 8 in `AGENTS.md`). So a `<layer>.sqlite3` directly in its layer's
+folder is taken as a factual layer's database, and a folder inside a layer's
+folder as a judgmental run.
+
+The runs of a judgmental layer are left in place for now, and the output says
+so with a next step. Deleting the runs about a deleted work block is
+`goodall-z5a` ("Deleting a work block leaves behind a model-written summary
+about it").
+
 ## What is not built yet
 
-- `goodall delete --delete-captured-data` does not yet remove a layer's rows
-  that point into the deleted raw records (ADR 0026).
-- No export reads a layer yet.
+- `goodall delete --delete-captured-data` does not yet delete a judgmental
+  layer's runs (`goodall-z5a`).
+- An export carries factual layers only: their stamp and their rows' counts by transcript, not the rows themselves (`docs/export/scout-export.md`, "Analysis layers").

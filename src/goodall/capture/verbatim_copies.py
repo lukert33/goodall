@@ -46,6 +46,12 @@ Decisions a reader would otherwise reverse-engineer:
 - Copies are readable by this macOS user account only (0600, folders
   0700), as goodall.capture.work_blocks does, because session files hold a
   person's prompts.
+- A folder inside the log directory that is a symbolic link is refused
+  (make_folders raises LinkedFolder), at every depth, because copies
+  written through it would land wherever it leads. The log directory
+  itself may be a link: the person chose it. Only something already able
+  to write in the owner-only log directory could put a link there, so this
+  is hardening, not a way in.
 """
 
 import enum
@@ -320,9 +326,21 @@ def held_lock(log_directory: Path, lock_name: str, what_waits: str) -> Iterator[
     naming `what_waits`, after LOCK_WAIT.
     """
     lock_folder = make_folders(log_directory, [SYNC_FOLDER_NAME, LOCKS_FOLDER_NAME])
-    descriptor = os.open(lock_folder / f"{lock_name}.lock", os.O_WRONLY | os.O_CREAT, FILE_PERMISSIONS)
+    with held_lock_file(lock_folder / f"{lock_name}.lock", what_waits, LOCK_WAIT):
+        yield
+
+
+@contextmanager
+def held_lock_file(lock_file: Path, what_waits: str, wait: timedelta) -> Iterator[None]:
+    """Hold an advisory `flock` on `lock_file`, creating it if need be, waiting up to `wait` for whoever holds it.
+
+    The system releases the lock when the process ends, so a killed goodall
+    never leaves it held. Raises TimeoutError, naming `what_waits`, after
+    `wait`, and OSError when the file cannot be opened.
+    """
+    descriptor = os.open(lock_file, os.O_WRONLY | os.O_CREAT, FILE_PERMISSIONS)
     try:
-        give_up_at = time.monotonic() + LOCK_WAIT.total_seconds()
+        give_up_at = time.monotonic() + wait.total_seconds()
         while True:
             try:
                 fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -336,6 +354,18 @@ def held_lock(log_directory: Path, lock_name: str, what_waits: str) -> Iterator[
         os.close(descriptor)
 
 
+class LinkedFolder(OSError):
+    """A folder inside the log directory is a symbolic link, which goodall never writes or deletes through."""
+
+    def __init__(self, folder: Path) -> None:
+        super().__init__(
+            errno.ELOOP,
+            f"{folder} is a symbolic link, and goodall writes and deletes only in real folders of the log directory;"
+            " move what it leads to back into its place, or remove the link",
+            str(folder),
+        )
+
+
 def make_folders(log_directory: Path, folder_names: list[str]) -> Path:
     """Create each of `folder_names` inside the one before, starting in the log directory; return the last.
 
@@ -343,12 +373,34 @@ def make_folders(log_directory: Path, folder_names: list[str]) -> Path:
     folders it creates on the way the default permissions instead. The log
     directory itself is never created: if it is missing (an external drive
     unplugged), this raises rather than make a stray folder in its place.
+
+    Raises LinkedFolder when a folder on the way is a symbolic link:
+    `mkdir(exist_ok=True)` accepts a link to a folder, and whatever was
+    written below it would land wherever the link leads.
     """
     folder = log_directory
     for folder_name in folder_names:
         folder = folder / folder_name
         folder.mkdir(mode=FOLDER_PERMISSIONS, exist_ok=True)
+        if folder.is_symlink():
+            raise LinkedFolder(folder)
     return folder
+
+
+def linked_folder_above(log_directory: Path, place: Path) -> Path | None:
+    """The first folder between the log directory and `place` that is a symbolic link, or None.
+
+    `place` itself is not checked: a link there is removed itself, never
+    followed. A place outside the log directory has nothing to check.
+    """
+    if not place.is_relative_to(log_directory):
+        return None
+    folder = log_directory
+    for folder_name in place.relative_to(log_directory).parent.parts:
+        folder = folder / folder_name
+        if folder.is_symlink():
+            return folder
+    return None
 
 
 def copy_file(mirror: Mirror, log_directory: Path, relative_path: Path, now: datetime) -> FileOutcome:

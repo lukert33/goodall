@@ -3,7 +3,8 @@
 Goodall records what a person and their AI agents each do while working
 together on real tasks, over weeks or months. The record stays on the
 person's Mac. Sharing any of it with researchers is the person's choice,
-made by building an export. Redacted exports are planned and not built yet.
+made by building an export. An export can be redacted by pattern rules
+(version 0), which miss names and context, so the person reads it first.
 
 This version of the repository is written for AI safety and evaluation
 researchers, and for software and product people who already work with
@@ -78,7 +79,7 @@ flowchart LR
         repo --> timeline
         timeline --> layers
     end
-    timeline --> export["Export,<br/>stamped with rule versions<br/>(redaction is planned)"]
+    timeline --> export["Export,<br/>stamped with rule versions<br/>(pattern-based redaction, version 0)"]
     layers --> export
 ```
 
@@ -125,7 +126,9 @@ trade secrets.
   export today, `goodall export scout`, is a database for Inspect Scout
   that stays on the Mac until the person sends it somewhere. It holds their
   Claude Code conversations in full and leaves out the words of their
-  notes. Redaction is not built yet, so read an export before sharing it.
+  notes. `goodall export scout --redact` builds a second one with text that
+  matches known patterns replaced. It misses names and context, so read an
+  export before sharing it.
 - An export is stamped with the version of every rule that produced it, so
   anyone can check whether two exports are comparable
   ([ADR 0017](docs/adr/0017-raw-records-stay-local-and-every-export-carries-its-rule-versions.md)).

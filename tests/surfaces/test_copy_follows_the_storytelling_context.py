@@ -106,9 +106,10 @@ def test_no_message_promises_more_than_goodall_does_today(phrase: str) -> None:
 def test_the_readme_says_what_an_export_holds_today() -> None:
     readme = " ".join((REPOSITORY_FOLDER / "README.md").read_text(encoding="utf-8").split())
 
-    # Redaction is not built (goodall.export), and the Scout export holds Claude Code conversations in full.
+    # The Scout export holds Claude Code conversations in full. Redaction is by pattern, version 0
+    # (goodall.export.redaction), and misses names and context, so the README says to read an export first.
     assert "Only redacted or derived data is shared" not in readme
-    assert "Redaction is not built yet, so read an export before sharing it" in readme
+    assert "It misses names and context, so read an export before sharing it" in readme
     assert "Sharing is the person's choice" in readme
     # ActivityWatch records for as long as it runs, and a continued conversation is copied whole.
     assert "Nothing is recorded outside a work block" not in readme
@@ -123,8 +124,8 @@ def test_the_readme_says_what_an_export_holds_today() -> None:
 def test_help_says_which_commands_are_not_built_yet() -> None:
     command_line = (SOURCE_FOLDER / "command_line" / "cli.py").read_text(encoding="utf-8")
 
-    # sync, logs, dry-run and release only say they are not built (goodall.command_line.cli).
-    assert command_line.count("Not built yet.") == 4
+    # sync, dry-run and release only say they are not built (goodall.command_line.cli).
+    assert command_line.count("Not built yet.") == 3
 
 
 def test_the_export_says_what_it_holds_before_a_person_shares_it() -> None:
@@ -134,5 +135,11 @@ def test_the_export_says_what_it_holds_before_a_person_shares_it() -> None:
 
     # The Scout database holds Claude Code conversations in full; only a note's words are left out (ADR 0031).
     assert "holds the full text of your Claude Code conversations" in export
-    assert "Goodall redacts nothing yet" in export
+    assert "Nothing in it is redacted" in export
     assert "Sharing it is your choice" in export
+    # A redacted export says what redaction is and is not (docs/export/redaction-rules.md).
+    assert "matches patterns only" in export
+    assert "It misses names" in export
+    assert "Read it before you share it" in export
+    for claim in ["privacy-preserving", "anonymized", "anonymous", "safe to share"]:
+        assert claim not in export

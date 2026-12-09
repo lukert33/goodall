@@ -1,0 +1,93 @@
+# Builds the menu bar icon's Swift helper and runs the tests that need macOS
+# (ADR 0024, ADR 0025), only when what they test changes. It was a job of
+# quality-gates.yml; on 2026-12-08 GitHub had no macOS capacity and the job was
+# cancelled while queued on many pull requests that never touched the icon
+# (goodall-lt02). Main has no required checks, so a check that does not run
+# blocks nothing. The security choices in quality-gates.yml apply here too.
+
+name: Menu bar icon
+
+on:
+  pull_request:
+    paths:
+      - "menu-bar-icon/**"
+      - "src/goodall/surfaces/**"
+      - "tests/surfaces/test_menu_bar_icon*.py"
+      - "tests/surfaces/test_setup_page_script.py"
+      - ".github/workflows/menu-bar-icon.yml"
+  push:
+    branches: [main]
+    paths:
+      - "menu-bar-icon/**"
+      - "src/goodall/surfaces/**"
+      - "tests/surfaces/test_menu_bar_icon*.py"
+      - "tests/surfaces/test_setup_page_script.py"
+      - ".github/workflows/menu-bar-icon.yml"
+
+permissions:
+  contents: read
+
+# A new push to the same pull request cancels the run it replaces.
+concurrency:
+  group: menu-bar-icon-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  menu-bar-icon:
+    # Also runs the setup page's script tests, which need macOS's own
+    # JavaScript (osascript) for the same reason.
+    # The menu bar icon's helper is Swift (ADR 0024), which the Linux job above
+    # cannot compile: there its tests are skipped. This job builds it on a Mac,
+    # so a change that breaks the Swift fails the pull request, and runs the
+    # tests that compile its model and check what the menu shows (ADR 0025).
+    # The helper itself is built and never started.
+    #
+    # Each step has its own time limit, a few times its usual length (the
+    # whole job usually takes under two minutes). The job's own limit counts
+    # from when the job is queued, so when macOS runners are scarce a job that
+    # never reached a Mac was cancelled and reported as a failure. The job
+    # limit stays only as a backstop for a runner that hangs before the first
+    # step, where no step's limit applies; it is long enough to wait out a
+    # queue.
+    runs-on: macos-15
+    timeout-minutes: 120
+    steps:
+      - name: Check out the repository
+        timeout-minutes: 5
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build the helper
+        timeout-minutes: 10
+        run: menu-bar-icon/build.sh "$RUNNER_TEMP/menu-bar-icon"
+
+      - name: Check the signature
+        timeout-minutes: 2
+        run: codesign --verify --strict "$RUNNER_TEMP/menu-bar-icon/goodall.app"
+
+      - name: Install uv
+        # As in quality-gates.yml's gates job, but the hash is the PyPI wheel for macOS on
+        # Apple chips. Raise the version and both hashes together.
+        timeout-minutes: 5
+        run: |
+          python3 -m venv "$RUNNER_TEMP/uv-tool"
+          echo "uv==0.13.7 --hash=sha256:f91a229093163eefca89ea1b220a221d64c3beade05d03519a6584d1797a5a5f" > "$RUNNER_TEMP/uv-requirements.txt"
+          "$RUNNER_TEMP/uv-tool/bin/pip" install --require-hashes --only-binary :all: -r "$RUNNER_TEMP/uv-requirements.txt"
+          echo "$RUNNER_TEMP/uv-tool/bin" >> "$GITHUB_PATH"
+
+      - name: Install dependencies from the lockfile
+        # No scout extra: these tests need only goodall itself. uv may fetch
+        # Python 3.12 here, since the Mac runner's own Python can be older.
+        timeout-minutes: 10
+        run: uv sync --locked
+
+      - name: Menu bar icon tests
+        timeout-minutes: 10
+        run: uv run pytest tests/surfaces/test_menu_bar_icon_model.py tests/surfaces/test_menu_bar_icon_helper.py tests/surfaces/test_menu_bar_icon.py
+
+      - name: Setup page script tests
+        # The setup page's script is run with osascript, which only macOS
+        # has, so the Linux job skips these (goodall.surfaces.setup_page).
+        timeout-minutes: 5
+        run: uv run pytest tests/surfaces/test_setup_page_script.py

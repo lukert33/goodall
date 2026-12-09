@@ -49,6 +49,9 @@ SHARDS: dict[str, list[str]] = {
     "factory-send-back": [
         "tests/repository/test_factory_send_back.py",
     ],
+    "factory-owner-comments": [
+        "tests/repository/test_factory_owner_comments.py",
+    ],
     "factory-review": [
         "tests/repository/test_factory_review.py",
         "tests/repository/test_factory_triage.py",
@@ -63,6 +66,32 @@ SHARDS: dict[str, list[str]] = {
         "tests/repository/test_factory_switch.py",
         "tests/repository/test_factory_router.py",
         "tests/repository/test_factory_calibration.py",
+    ],
+    # Taken out of `rest` on 2026-12-09, when it had become the slowest job
+    # (205 seconds; every other shard took under 115). These two took about
+    # 70 and 60 seconds of it.
+    "factory-more": [
+        "tests/repository/test_factory_live.py",
+        "tests/repository/test_factory_activity.py",
+        "tests/repository/test_factory_hold.py",
+        "tests/repository/test_factory_marking.py",
+        "tests/repository/test_factory_models.py",
+        "tests/repository/test_seat_session_end_hook.py",
+        "tests/repository/test_factory_history.py",
+        "tests/repository/test_seat_wake_hook.py",
+        "tests/repository/test_factory_worktree_hook.py",
+    ],
+    "capture-and-export": [
+        "tests/capture/test_agent_session_copies.py",
+        "tests/capture/test_logs.py",
+        "tests/capture/test_delete_work_block.py",
+        "tests/capture/test_hook.py",
+        "tests/capture/test_activitywatch_copies.py",
+        "tests/capture/test_mistake.py",
+        "tests/capture/test_work_blocks.py",
+        "tests/capture/test_telemetry_receiver_accounting.py",
+        "tests/export/test_export_scout.py",
+        "tests/analysis/test_analyze.py",
     ],
 }
 

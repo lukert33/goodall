@@ -160,8 +160,14 @@ def format_moment(moment: datetime) -> str:
 
 
 def portable_script_text() -> str:
-    """The form's portable part, page_toml.js then note_form_note.js, as shipped inside goodall."""
-    return pages.packaged_text("page_toml.js") + "\n" + pages.packaged_text("note_form_note.js")
+    """The form's portable part, page_toml.js, page_secrets.js then note_form_note.js, as shipped inside goodall."""
+    return (
+        pages.packaged_text("page_toml.js")
+        + "\n"
+        + pages.packaged_text("page_secrets.js")
+        + "\n"
+        + pages.packaged_text("note_form_note.js")
+    )
 
 
 def write_note_form(folder: Path, one_time_code: str, opened_at: datetime) -> Path:

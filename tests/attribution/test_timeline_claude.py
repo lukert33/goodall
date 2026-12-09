@@ -5,16 +5,20 @@ with, placed where goodall.capture.claude_family copies a Claude session to.
 """
 
 import json
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import pytest
 
 from goodall.attribution import timeline_claude
-from goodall.attribution.timeline_entries import TimelineEntry
+from goodall.attribution.timeline_entries import IN_CLAUDE_PROJECTS, TimelineEntry
 
 FIXTURES = Path(__file__).parent.parent / "fixtures" / "claude_code_transcripts"
 PROJECT_FOLDER_NAME = "-Users-ada-work"
 CLAUDE_SESSION = "0f6c1d2e-3a4b-4c5d-8e9f-a0b1c2d3e4f5"
+# Made-up Claude sessions for the tests that write their own transcripts.
+SESSION_A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+PARENT_SESSION = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+FORK_SESSION = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
 
 
 @pytest.fixture
@@ -234,3 +238,291 @@ def test_a_transcript_that_cannot_be_read_is_a_problem_naming_the_file_and_the_o
         "Permission denied."
     ]
     assert gathered.entries != []
+
+
+def test_a_prompt_copied_into_a_forked_session_is_one_human_entry_in_the_timeline(log_directory: Path) -> None:
+    parent_session = "1a2b3c4d-0000-4000-8000-000000000001"
+
+    def prompt(entry_id: str, session_id: str, minute: int) -> dict[str, object]:
+        return {
+            "type": "user",
+            "uuid": entry_id,
+            "sessionId": session_id,
+            "timestamp": f"2026-03-11T09:{minute:02d}:00.000Z",
+            "origin": {"kind": "human"},
+            "message": {"role": "user", "content": f"Example prompt {entry_id}."},
+        }
+
+    folder = log_directory / "transcripts" / PROJECT_FOLDER_NAME
+    (folder / f"{parent_session}.jsonl").write_text(json.dumps(prompt("u-1", parent_session, 1)) + "\n")
+    # The fork's file begins with the parent's prompt, copied, then its own.
+    fork_lines = [prompt("u-1", parent_session, 1), prompt("u-2", CLAUDE_SESSION, 2)]
+    (folder / f"{CLAUDE_SESSION}.jsonl").write_text("".join(json.dumps(line) + "\n" for line in fork_lines))
+
+    gathered = timeline_claude.entries_from_transcripts(log_directory)
+
+    human_prompts = []
+    for entry in gathered.entries:
+        if entry.actor == "human":
+            human_prompts.append(entry.kind)
+    assert human_prompts == ["typed_prompt", "typed_prompt"]
+    assert gathered.problems == []
+
+
+def test_a_relayed_prompt_and_a_prompt_an_app_composed_are_the_persons_under_kinds_of_their_own(
+    log_directory: Path,
+) -> None:
+    copy_fixture(log_directory, "relayed_and_side_sessions.jsonl")
+
+    gathered = timeline_claude.entries_from_transcripts(log_directory)
+
+    human_kinds = []
+    for entry in sorted(gathered.entries, key=lambda entry: entry.position or 0):
+        if entry.actor == "human":
+            human_kinds.append(entry.kind)
+    assert human_kinds == [
+        "typed_prompt",
+        "relayed_prompt",
+        "relayed_prompt",
+        "wrapped_prompt",
+        "wrapped_prompt",
+        "wrapped_prompt",
+        "typed_prompt",
+    ]
+    for entry in gathered.entries:
+        if entry.kind in ("relayed_prompt", "wrapped_prompt"):
+            assert entry.category == "directed_the_agent"
+
+
+def test_a_projects_folder_read_in_place_is_pointed_at_as_claude_projects_and_only_chosen_sessions_are_read(
+    tmp_path: Path,
+) -> None:
+    projects_folder = tmp_path / "home" / ".claude" / "projects"
+    chosen = projects_folder / PROJECT_FOLDER_NAME / f"{CLAUDE_SESSION}.jsonl"
+    chosen.parent.mkdir(parents=True)
+    chosen.write_bytes((FIXTURES / "session-u.jsonl").read_bytes())
+    subagent = chosen.with_suffix("") / "subagents" / "agent-example.jsonl"
+    subagent.parent.mkdir(parents=True)
+    subagent.write_bytes((FIXTURES / "session-u" / "subagents" / "agent-example.jsonl").read_bytes())
+    other_session = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"
+    (projects_folder / PROJECT_FOLDER_NAME / f"{other_session}.jsonl").write_bytes(
+        (FIXTURES / "typed_prompts.jsonl").read_bytes()
+    )
+
+    gathered = timeline_claude.entries_from_projects_folder(
+        projects_folder, IN_CLAUDE_PROJECTS, PurePosixPath(), session_files=[chosen]
+    )
+
+    assert gathered.problems == []
+    pointers = {(entry.raw_record.kept_in, str(entry.raw_record.path)) for entry in gathered.entries}
+    assert pointers == {
+        (IN_CLAUDE_PROJECTS, f"{PROJECT_FOLDER_NAME}/{CLAUDE_SESSION}.jsonl"),
+        (IN_CLAUDE_PROJECTS, f"{PROJECT_FOLDER_NAME}/{CLAUDE_SESSION}/subagents/agent-example.jsonl"),
+    }
+
+
+def write_transcript_lines(transcript: Path, lines: list[dict[str, object]]) -> None:
+    """Write made-up entries as one transcript, making its folders."""
+    transcript.parent.mkdir(parents=True, exist_ok=True)
+    transcript.write_text("".join(json.dumps(line) + "\n" for line in lines))
+
+
+def made_up_prompt(entry_id: str, session_id: str, minute: int) -> dict[str, object]:
+    """A made-up prompt the person typed, in the shape Claude Code writes."""
+    return {
+        "type": "user",
+        "uuid": entry_id,
+        "sessionId": session_id,
+        "timestamp": f"2026-03-11T09:{minute:02d}:00.000Z",
+        "origin": {"kind": "human"},
+        "message": {"role": "user", "content": f"Example prompt {entry_id}."},
+    }
+
+
+def test_a_session_kept_in_two_project_folders_gives_each_entry_once_from_the_first_by_path(tmp_path: Path) -> None:
+    projects_folder = tmp_path / "projects"
+    lines = [made_up_prompt("u-1", SESSION_A, 1), made_up_prompt("u-2", SESSION_A, 2)]
+    # The second folder has only the first prompt, so its copy is not the
+    # same file: each entry is kept from the first file that holds it.
+    write_transcript_lines(projects_folder / "-work-b" / f"{SESSION_A}.jsonl", lines)
+    write_transcript_lines(projects_folder / "-work-a" / f"{SESSION_A}.jsonl", lines[:1])
+
+    gathered = timeline_claude.entries_from_projects_folder(projects_folder, IN_CLAUDE_PROJECTS, PurePosixPath())
+
+    assert gathered.problems == []
+    found = []
+    for entry in gathered.entries:
+        found.append((str(entry.raw_record.path), entry.position, entry.kind))
+    assert sorted(found) == [
+        (f"-work-a/{SESSION_A}.jsonl", 1, "typed_prompt"),
+        (f"-work-b/{SESSION_A}.jsonl", 2, "typed_prompt"),
+    ]
+
+
+def test_a_fork_read_before_its_parent_still_leaves_the_parents_prompt_counted_in_the_parent(tmp_path: Path) -> None:
+    # A forked session's copies of its parent's entries name the parent's
+    # session, and are counted in the parent's file (human-action rule 0),
+    # wherever the two files sort.
+    projects_folder = tmp_path / "projects"
+    write_transcript_lines(
+        projects_folder / "-work-b" / f"{PARENT_SESSION}.jsonl", [made_up_prompt("u-1", PARENT_SESSION, 1)]
+    )
+    write_transcript_lines(
+        projects_folder / "-work-a" / f"{FORK_SESSION}.jsonl",
+        [made_up_prompt("u-1", PARENT_SESSION, 1), made_up_prompt("u-2", FORK_SESSION, 2)],
+    )
+
+    gathered = timeline_claude.entries_from_projects_folder(projects_folder, IN_CLAUDE_PROJECTS, PurePosixPath())
+
+    typed_prompts = []
+    for entry in gathered.entries:
+        if entry.kind == "typed_prompt":
+            typed_prompts.append((str(entry.raw_record.path), entry.position))
+    assert sorted(typed_prompts) == [(f"-work-a/{FORK_SESSION}.jsonl", 2), (f"-work-b/{PARENT_SESSION}.jsonl", 1)]
+
+
+# ---------------------------------------------------------------------------
+# Rule 7: reads and changes of agent memory
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/Users/ada/.claude/projects/-Users-ada-work/memory/SYNTHETIC-feedback.md",
+        "/Users/ada/.claude/projects/-Users-ada-work/memory/MEMORY.md",
+        "/Users/ada/.claude/projects/-Users-ada-work/memory/topics/SYNTHETIC.md",
+        "/Users/ada/.claude/projects/-Users-ada-work/MEMORY.md",
+        # Any config folder: CLAUDE_CONFIG_DIR, or another account's home.
+        "/Volumes/elsewhere/claude-config/projects/-Users-ada-work/memory/SYNTHETIC.md",
+        "/Users/grace/.claude/projects/-Users-grace-site/memory/SYNTHETIC.md",
+        "~/.claude/projects/-Users-ada-work/memory/SYNTHETIC.md",
+    ],
+)
+def test_a_file_under_projects_one_folder_memory_or_that_folders_memory_index_is_a_memory_path(path: str) -> None:
+    assert timeline_claude.is_memory_path(path)
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        # A memory folder that is not straight under projects/<one folder>/.
+        "/Users/ada/notes/memory/SYNTHETIC.md",
+        "/Users/ada/.claude/memory/SYNTHETIC.md",
+        "/Users/ada/.claude/projects/a/b/memory/SYNTHETIC.md",
+        # The memory folder itself, with no file in it.
+        "/Users/ada/.claude/projects/-Users-ada-work/memory",
+        # A memory index anywhere else.
+        "/Users/ada/work/MEMORY.md",
+        "/Users/ada/.claude/MEMORY.md",
+        "/Users/ada/.claude/projects/a/b/MEMORY.md",
+        "/Users/ada/.claude/projects/MEMORY.md",
+        # Other files in a project folder.
+        "/Users/ada/.claude/projects/-Users-ada-work/SYNTHETIC.jsonl",
+        "/Users/ada/.claude/projects/-Users-ada-work/memory.md",
+        "",
+    ],
+)
+def test_a_lookalike_path_is_not_a_memory_path(path: str) -> None:
+    assert not timeline_claude.is_memory_path(path)
+
+
+def tool_call_line(entry_id: str, minute: int, tool_name: str, tool_input: object) -> dict[str, object]:
+    """A made-up line on which the model asks for one tool, whose id is the line's own id."""
+    return {
+        "type": "assistant",
+        "uuid": entry_id,
+        "sessionId": CLAUDE_SESSION,
+        "timestamp": f"2026-11-16T09:{minute:02d}:00.000Z",
+        "message": {
+            "role": "assistant",
+            "content": [{"type": "tool_use", "id": entry_id, "name": tool_name, "input": tool_input}],
+        },
+    }
+
+
+def tool_result_line(entry_id: str, minute: int, tool_call_id: str) -> dict[str, object]:
+    """A made-up line holding what came back from the tool call `tool_call_id`."""
+    return {
+        "type": "user",
+        "uuid": entry_id,
+        "sessionId": CLAUDE_SESSION,
+        "timestamp": f"2026-11-16T09:{minute:02d}:30.000Z",
+        "message": {
+            "role": "user",
+            "content": [{"type": "tool_result", "tool_use_id": tool_call_id, "content": "SYNTHETIC"}],
+        },
+    }
+
+
+MEMORY_FOLDER = f"/Users/ada/.claude/projects/{PROJECT_FOLDER_NAME}/memory"
+
+
+def memory_accesses_of(log_directory: Path, calls: list[tuple[str, object]]) -> list[tuple[str, str | None]]:
+    """Write one tool call and its result for each (tool, input), read the timeline's entries, and give each's mark."""
+    lines = []
+    for number, (tool_name, tool_input) in enumerate(calls, start=1):
+        call_id = f"toolu_{number}"
+        lines.append(tool_call_line(call_id, number, tool_name, tool_input))
+        lines.append(tool_result_line(f"u-{number}", number, call_id))
+    write_transcript(log_directory, lines)
+
+    gathered = timeline_claude.entries_from_transcripts(log_directory)
+
+    assert gathered.problems == []
+    marks = []
+    for entry in sorted(gathered.entries, key=lambda entry: entry.position or 0):
+        marks.append((entry.kind, entry.memory_access))
+    return marks
+
+
+def test_multiedit_and_notebookedit_of_a_memory_file_are_edits(log_directory: Path) -> None:
+    marks = memory_accesses_of(
+        log_directory,
+        [
+            ("MultiEdit", {"file_path": f"{MEMORY_FOLDER}/SYNTHETIC.md", "edits": []}),
+            ("NotebookEdit", {"notebook_path": f"{MEMORY_FOLDER}/SYNTHETIC.ipynb", "new_source": "SYNTHETIC"}),
+        ],
+    )
+
+    assert marks == [("tool_call", "edit"), ("tool_result", "edit"), ("tool_call", "edit"), ("tool_result", "edit")]
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/Users/ada/notes/memory/SYNTHETIC.md",
+        f"/Users/ada/.claude/projects/a/{PROJECT_FOLDER_NAME}/memory/SYNTHETIC.md",
+        "/Users/ada/work/MEMORY.md",
+    ],
+)
+def test_a_read_write_or_edit_of_a_lookalike_path_is_not_marked(log_directory: Path, path: str) -> None:
+    marks = memory_accesses_of(
+        log_directory,
+        [
+            ("Read", {"file_path": path}),
+            ("Write", {"file_path": path, "content": "SYNTHETIC"}),
+            ("Edit", {"file_path": path, "old_string": "SYNTHETIC", "new_string": "SYNTHETIC"}),
+        ],
+    )
+
+    assert {memory_access for _, memory_access in marks} == {None}
+
+
+def test_tools_that_are_not_a_read_write_or_edit_of_one_file_are_not_marked_even_on_the_memory_folder(
+    log_directory: Path,
+) -> None:
+    # Known misses, in docs/attribution/timeline.md: a shell command or a
+    # search over the memory folder is not read for paths.
+    marks = memory_accesses_of(
+        log_directory,
+        [
+            ("Bash", {"command": f"cat {MEMORY_FOLDER}/SYNTHETIC.md"}),
+            ("Grep", {"pattern": "SYNTHETIC", "path": MEMORY_FOLDER}),
+            ("Glob", {"pattern": "*.md", "path": MEMORY_FOLDER}),
+            ("mcp__SYNTHETIC__read", {"file_path": f"{MEMORY_FOLDER}/SYNTHETIC.md"}),
+            ("Read", {"file_path": 7}),
+            ("Read", "SYNTHETIC input that is not an object"),
+        ],
+    )
+
+    assert {memory_access for _, memory_access in marks} == {None}

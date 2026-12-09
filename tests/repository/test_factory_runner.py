@@ -150,6 +150,23 @@ def test_a_session_is_told_to_work_its_queue_by_its_own_judgment(workspace: Fact
     assert f"{session}.task.md" in workspace.tmux_sessions()["goodall-capture"]["shell_command"]
 
 
+def test_a_failed_write_of_the_in_flight_record_leaves_no_session_the_factory_does_not_know(
+    workspace: FactoryWorkspace,
+) -> None:
+    add_queued_issue(workspace, "goodall-aaa", "capture")
+    workspace.make_next_bd_update_fail()
+
+    workspace.factory("tick")
+
+    # Either no session was started, or the one that was is recorded, so its `next` and `take` work.
+    started = "goodall-capture" in workspace.tmux_sessions()
+    assert not started or session_in_flight(workspace, "capture")
+    # The next pass starts the seat on its queue.
+    workspace.factory("tick")
+    assert session_in_flight(workspace, "capture")
+    assert ask_what_is_next(workspace, "capture").returncode == 0
+
+
 def test_tick_starts_one_session_for_each_seat_with_work(workspace: FactoryWorkspace) -> None:
     add_queued_issue(workspace, "goodall-aaa", "capture")
     add_queued_issue(workspace, "goodall-bbb", "analysis")
@@ -278,6 +295,35 @@ def test_take_makes_the_issue_the_seats_and_gives_it_a_worktree_cut_from_origin_
     assert "bd update goodall-aaa --external-ref" in result.stdout
     assert "python3 tools/factory.py verdict <the pull request's number> --seat capture --file <file>" in result.stdout
     assert "python3 tools/factory.py next --seat capture" in result.stdout
+
+
+def test_every_take_tells_the_session_how_to_mark_a_comment_it_posts_on_a_pull_request(
+    workspace: FactoryWorkspace,
+) -> None:
+    add_queued_issue(workspace, "goodall-aaa", "capture")
+    add_review_request(workspace, "goodall-review", "capture")
+
+    plain = start_and_take(workspace, "capture", "goodall-aaa")
+    review = take(workspace, "capture", "goodall-review")
+
+    for result in (plain, review):
+        assert "**Reply from the capture seat:**" in result.stdout
+        assert "Seat: <your name> (capture)" in result.stdout
+
+
+def test_while_peer_reviews_are_paused_a_seat_opens_its_pull_request_and_moves_on(
+    workspace: FactoryWorkspace,
+) -> None:
+    workspace.setting_changes["PEER_REVIEWS_PAUSED"] = True
+    add_queued_issue(workspace, "goodall-aaa", "capture")
+
+    result = start_and_take(workspace, "capture", "goodall-aaa")
+
+    assert "bd update goodall-aaa --external-ref" in result.stdout
+    assert "tools/factory.py verdict" not in result.stdout
+    assert "tools/factory.py review" not in result.stdout
+    assert "4. When it is done, ask what is next: `python3 tools/factory.py next --seat capture" in result.stdout
+    assert "go on to step 4" in result.stdout
 
 
 def test_a_session_may_take_a_second_issue(workspace: FactoryWorkspace) -> None:
@@ -919,6 +965,7 @@ def test_status_says_what_each_seat_is_doing(workspace: FactoryWorkspace) -> Non
         "started_at": seats["capture"]["started_at"],
         "attempts": 1,
         "model": "",
+        "session": session_in_flight(workspace, "capture"),
     }
     assert seats["analysis"]["state"] == "held"
     assert seats["analysis"]["queue_length"] == 1

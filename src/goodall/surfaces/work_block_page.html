@@ -1,0 +1,187 @@
+<!doctype html>
+<!--
+The goodall work block page (ADR 0030). goodall.surfaces.work_block_page writes a copy of
+this file each time `goodall summary` runs, which is what the menu bar icon's Work blocks…
+runs, filling in its marked places: the look goodall's pages share (page_style.css and
+page_masthead.html, through goodall.surfaces.pages), the page's document (every work block
+it lists, each with its summary's factual part) and the portable part of the script,
+work_block_page.js. Unlike the forms it holds private words, so goodall writes it into a
+folder only this account can open; nothing is listening behind it, it loads nothing, and it
+saves nothing. Picking a work block redraws the page in the browser, so it needs no server.
+
+Every word from a work block (a prompt, a reply, a note, a mistake, a workstream's name) is
+put into the page with textContent, never as markup: a prompt that holds markup shows as
+text. The picker is a labelled <select>, which every browser and screen reader operates by
+keyboard (tests/surfaces/test_work_block_page_accessibility.py checks the names).
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'">
+<title>goodall: work blocks</title>
+<style>
+/*GOODALL_PAGE_STYLE*/
+  /* What only the work block page uses. */
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px; margin-bottom: 16px; }
+  .facts { margin: 0 0 .5rem; }
+  ol.rows { list-style: none; margin: 16px 0 0; padding: 0; }
+  ol.rows > li { border-top: 1px solid var(--line); padding: 10px 0; }
+  .row-head { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
+  .row-head time { font-family: var(--mono); font-size: .85rem; color: var(--muted); }
+  .actor { font-size: .75rem; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; border-radius: 999px; padding: 1px 8px; border: 1px solid var(--line); }
+  .actor.human { background: var(--canopy); color: var(--forest); }
+  .actor.ai { background: var(--paper-deep); }
+  .actor.harness, .actor.unknown { background: var(--ochre-soft); color: var(--ochre); }
+  .what { font-weight: 600; }
+  .words { white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0 0; padding-left: 12px; border-left: 3px solid var(--line); }
+  li.mistake .words { border-left-color: var(--earth); }
+  li.note .words { border-left-color: var(--ochre); }
+  .row-problem { color: var(--ochre); font-size: .875rem; margin: 4px 0 0; }
+  .tools { margin: 14px 0 0; }
+  .tools input { margin-right: 6px; }
+</style>
+</head>
+<body>
+<!--GOODALL_MASTHEAD-->
+
+<noscript><div class="noscript"><p>This page needs JavaScript to show a work block. Turn JavaScript on for local files, or read one in Terminal instead: <code>goodall timeline</code>.</p></div></noscript>
+
+<main class="wrap">
+  <h1>Work blocks</h1>
+  <p class="muted">What you asked, what your agents did, and the notes and mistakes you marked, one work block at a time. Only you see this page: it holds the words you and your agents wrote.</p>
+
+  <div class="card">
+    <div class="field">
+      <label class="name" for="work-block-picker">Work block</label>
+      <span class="help" id="work-block-picker-help">Newest first. Choose one to read what happened in it.</span>
+      <select id="work-block-picker" aria-describedby="work-block-picker-help work-block-count"></select>
+    </div>
+    <p class="small muted" id="work-block-count"></p>
+  </div>
+
+  <section class="card" aria-labelledby="summary-heading">
+    <h2 id="summary-heading" tabindex="-1">Choose a work block</h2>
+    <p class="facts" id="work-block-held"></p>
+    <p class="small muted" id="work-block-left-out"></p>
+    <p class="small" id="work-block-problems"></p>
+    <p class="tools"><label for="show-tool-runs"><input type="checkbox" id="show-tool-runs" checked>Show the tools the agent used</label></p>
+    <p id="work-block-empty"></p>
+    <ol class="rows" id="work-block-rows" aria-labelledby="summary-heading"></ol>
+  </section>
+
+  <section aria-labelledby="about-heading">
+    <h2 id="about-heading" style="font-size:1.05rem;margin:0 0 .5rem">Good to know</h2>
+    <ul class="plain small">
+      <li>Times are this Mac's local time. Each prompt and reply is cut after <span data-fill="maximum_text_characters"></span> characters, and a tool's own words are never shown. The words are read from the raw records, which goodall keeps unchanged.</li>
+      <li>This page is a file in your log directory that only your macOS user account can read, written again each time you run <code>goodall summary</code> or choose Work blocks… in the menu. It lists up to <span data-fill="maximum_work_blocks"></span> of the latest work blocks. A work block that is still running appears once it has ended.</li>
+      <li>To correct the record, add a note with <code>goodall annotate</code>, or mark a mistake with <code>goodall mistake mark</code>: what is written is never edited here.</li>
+    </ul>
+  </section>
+</main>
+
+<script type="application/json" id="goodall-work-blocks">GOODALL_WORK_BLOCKS</script>
+<script>
+/*GOODALL_PORTABLE_PART*/
+</script>
+<script>
+// ---------------------------------------------------------------------------
+// The page itself: drawing what the portable part chose. Every text from a work
+// block goes in with textContent.
+// ---------------------------------------------------------------------------
+
+var pageDocument = JSON.parse(document.getElementById("goodall-work-blocks").textContent);
+var picker = document.getElementById("work-block-picker");
+var toolRunsBox = document.getElementById("show-tool-runs");
+
+function formatMoment(iso) {
+  return new Date(iso).toLocaleString(undefined, { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+}
+
+function formatClock(iso) {
+  return new Date(iso).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+}
+
+function element(tag, className, text) {
+  var made = document.createElement(tag);
+  if (className) {
+    made.className = className;
+  }
+  if (text !== undefined && text !== null) {
+    made.textContent = text;
+  }
+  return made;
+}
+
+function drawRow(row) {
+  var item = element("li", row.kind);
+  var head = element("div", "row-head");
+  var time = element("time", null, formatClock(row.at));
+  time.setAttribute("datetime", row.at);
+  head.appendChild(time);
+  head.appendChild(element("span", "actor " + row.actor, row.actor));
+  head.appendChild(element("span", "what", row.what + (row.in_subagent ? " (in a subagent)" : "")));
+  item.appendChild(head);
+  if (row.text) {
+    item.appendChild(element("p", "words", row.text));
+    if (row.text_cut) {
+      item.appendChild(element("p", "row-problem", "Cut here: the rest is in the raw record."));
+    }
+  }
+  if (row.detail) {
+    item.appendChild(element("p", "small muted", row.detail));
+  }
+  if (row.problem) {
+    item.appendChild(element("p", "row-problem", row.problem));
+  }
+  return item;
+}
+
+function drawWorkBlock() {
+  var block = workBlockWithId(pageDocument, picker.value);
+  var list = document.getElementById("work-block-rows");
+  list.textContent = "";
+  var heading = document.getElementById("summary-heading");
+  if (block === null) {
+    heading.textContent = "No work block has ended yet";
+    document.getElementById("work-block-held").textContent = "Run goodall start to begin one; it appears here once it has ended.";
+    document.getElementById("work-block-left-out").textContent = "";
+    document.getElementById("work-block-problems").textContent = "";
+    document.getElementById("work-block-empty").textContent = "";
+    return;
+  }
+  heading.textContent = workBlockLabel(block, formatMoment);
+  document.getElementById("work-block-held").textContent = whatItHeld(block);
+  document.getElementById("work-block-left-out").textContent = whatWasLeftOut(block);
+  document.getElementById("work-block-problems").textContent = block.problems.join(" ");
+  document.getElementById("work-block-empty").textContent = emptyWorkBlockWords(block);
+  var shown = rowsToShow(block, toolRunsBox.checked);
+  for (var index = 0; index < shown.length; index++) {
+    list.appendChild(drawRow(shown[index]));
+  }
+}
+
+var fills = document.querySelectorAll("[data-fill]");
+for (var fillIndex = 0; fillIndex < fills.length; fillIndex++) {
+  fills[fillIndex].textContent = pageDocument[fills[fillIndex].getAttribute("data-fill")];
+}
+
+for (var blockIndex = 0; blockIndex < pageDocument.work_blocks.length; blockIndex++) {
+  var block = pageDocument.work_blocks[blockIndex];
+  var option = document.createElement("option");
+  option.value = block.id;
+  option.textContent = workBlockLabel(block, formatMoment);
+  picker.appendChild(option);
+}
+var starting = startingWorkBlockId(pageDocument);
+if (starting !== null) {
+  picker.value = starting;
+}
+document.getElementById("work-block-count").textContent =
+  pageDocument.work_blocks.length + (pageDocument.work_blocks.length === 1 ? " work block" : " work blocks") + " listed.";
+picker.addEventListener("change", drawWorkBlock);
+toolRunsBox.addEventListener("change", drawWorkBlock);
+drawWorkBlock();
+</script>
+</body>
+</html>

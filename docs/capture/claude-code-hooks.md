@@ -48,6 +48,14 @@ what is recorded and what is not. A copy that fails is a warning, and goodall tr
 again each time you run `goodall start`, `goodall stop` or `goodall status`.
 What the copied record is known to lack is in `docs/capture/source-applications.md`.
 
+One exception: `goodall timeline` asked about a work block that is still
+running copies, for that moment only, every agent session with a record
+since the block began (with its Claude file-edit backups), and fetches
+ActivityWatch's window activity, into a scratch folder,
+`timeline/active-work-block/` in the log directory. It builds the timeline
+there and then deletes the folder. The log directory's own copies are left
+untouched; those are still made when the work block ends.
+
 Goodall finds Claude Code's session files wherever Claude Code keeps them,
 with nothing for you to set. The hooks run inside Claude Code, so they know
 where it writes, and every hook but the prompt gate notes that folder in

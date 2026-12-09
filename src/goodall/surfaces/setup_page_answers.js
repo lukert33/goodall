@@ -400,6 +400,11 @@ function answersFileText(state, oneTimeCode) {
     lines.push("");
     lines.push("[existing_eval]");
     lines.push("workstreams = [" + knownWorkstreams.join(", ") + "]");
+    // Goodall runs goodall activitywatch add or remove when this differs from the eval config. A
+    // mixed account records nothing with ActivityWatch (ADR 0021), so it saves no choice.
+    if (state.account_mode === "dedicated") {
+      lines.push("activitywatch = " + (state.new_eval.activitywatch ? "true" : "false"));
+    }
   }
 
   lines.push("");

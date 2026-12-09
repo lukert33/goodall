@@ -1,4 +1,4 @@
-# The `document_fidelity` layer: rules version 4
+# The `document_fidelity` layer: rules version 5
 
 `document_fidelity` is goodall's first analysis layer (ADR 0026,
 `docs/analysis/analysis-layers.md`). It adapts DELEGATE-52 (`docs/research/related-work.md`,
@@ -18,7 +18,8 @@ edits have everything an outcome needs (`analyzable`), and how much of the
 agent's other delegation, such as web research, shell commands and
 subagents, the layer counts but does not tie to an outcome. It also
 describes each edit's before-state by DELEGATE-52's five characteristics,
-and the edited file by its category (rule 6).
+and the edited file by its category (rule 6). Version 5 takes a relayed or
+wrapped prompt as an edit's instruction, as it does a typed one (rule 1).
 
 It is **factual**: two analysts with different theories of good oversight would
 both accept that an edit happened, which prompt came before it, which backup
@@ -87,8 +88,11 @@ into the file's later versions (rule 5), and its document is described
 (rule 6).
 
 1. **Its instruction.** The last entry before it in the same transcript, by
-   line number, whose actor is `human` and whose kind is `typed_prompt` or
-   `queued_prompt`. These are the prompts that reached the agent. A
+   line number, whose actor is `human` and whose kind is `typed_prompt`,
+   `queued_prompt`, `relayed_prompt` or `wrapped_prompt`
+   (`docs/attribution/human-action-rules.md`). These are the prompts that
+   reached the agent from the person, whether typed, passed on or composed
+   around what they sent by an app. A
    `blocked_prompt` never reached it. An `sdk_prompt` has no actor in the
    timeline, because whether the person sent it is undecided, so it is not an
    instruction. Neither is a slash command, an answer to the agent's question
@@ -458,7 +462,7 @@ Not seen: what 1 Bash call changed in files. Seen only as a later backup: 1
 edit was changed later outside the agent. 1 agent tool call was outside every
 work block.
 
-document_fidelity rules version 4. Main limits: ...
+document_fidelity rules version 5. Main limits: ...
 ```
 
 - The share analyzable is `analyzable_edits` over `delegated_edits`. The

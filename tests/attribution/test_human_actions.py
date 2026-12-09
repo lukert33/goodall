@@ -19,6 +19,7 @@ from goodall.attribution.human_actions import (
     PlanApproval,
     QuestionAnswer,
     QueuedPrompt,
+    RelayedPrompt,
     SdkPrompt,
     ShellCommand,
     SlashCommand,
@@ -26,6 +27,7 @@ from goodall.attribution.human_actions import (
     ToolCallRejection,
     TypedPrompt,
     UnfamiliarEntry,
+    WrappedPrompt,
     parse_human_actions,
 )
 
@@ -94,7 +96,7 @@ def test_every_action_says_its_source_the_rule_that_found_it_and_its_file() -> N
         assert action.transcript_path == transcript_path
         # A transcript entry is a moment, not a stretch of time.
         assert action.duration_seconds is None
-    assert result.rules_version == RULES_VERSION == "4"
+    assert result.rules_version == RULES_VERSION == "6"
 
 
 def test_interruptions_say_what_was_interrupted() -> None:
@@ -708,3 +710,126 @@ def test_an_action_read_from_the_line_as_a_whole_has_no_content_block() -> None:
             if getattr(action, "rule", None) == "interruption_from_tool_result":
                 continue
             assert getattr(action, "content_block", None) is None, (fixture, action.kind)
+
+
+def test_a_prompt_relayed_from_elsewhere_and_prompts_an_app_wrapped_are_kinds_of_their_own() -> None:
+    result = parse_human_actions(FIXTURES / "relayed_and_side_sessions.jsonl")
+
+    kinds = []
+    for action in result.actions:
+        kinds.append((action.line_number, action.kind, getattr(action, "wrapper", None)))
+    assert kinds == [
+        (1, "typed_prompt", None),
+        # textNotTyped: the person's words, sent from somewhere other than this prompt box.
+        (2, "relayed_prompt", None),
+        (3, "relayed_prompt", "wake"),
+        # An app composed these around the person's words.
+        (4, "wrapped_prompt", "artifact-view-context"),
+        (5, "wrapped_prompt", "pasted_content"),
+        (6, "wrapped_prompt", "create-pr-command"),
+        # A tag that only begins like a wrapper's is a typed prompt.
+        (7, "typed_prompt", None),
+        # Lines 8 to 10 are an agent and the harness, and lines 11 to 13 bookkeeping.
+    ]
+    assert result.actions[1] == RelayedPrompt(
+        line_number=2,
+        entry_id="u-0002",
+        session_id="session-r",
+        timestamp="2026-03-10T09:02:00.000Z",
+        text="An example prompt relayed from another app.",
+        image_count=0,
+        wrapper=None,
+    )
+    assert result.actions[1].rule == "is_relayed_prompt"
+    assert isinstance(result.actions[3], WrappedPrompt)
+    assert result.actions[3].rule == "is_wrapped_prompt"
+    assert result.unfamiliar_entries == []
+
+
+def write_lines(transcript: Path, lines: list[dict[str, object]]) -> Path:
+    """Write made-up entries as one transcript, making its folders; return its path."""
+    transcript.parent.mkdir(parents=True, exist_ok=True)
+    transcript.write_text("".join(json.dumps(line) + "\n" for line in lines))
+    return transcript
+
+
+def prompt_entry(entry_id: str, session_id: str, minute: int) -> dict[str, object]:
+    """A made-up prompt the person typed, in the shape Claude Code writes."""
+    return {
+        "type": "user",
+        "uuid": entry_id,
+        "sessionId": session_id,
+        "timestamp": f"2026-03-11T09:{minute:02d}:00.000Z",
+        "origin": {"kind": "human"},
+        "message": {"role": "user", "content": f"Example prompt {entry_id}."},
+    }
+
+
+def test_an_entry_copied_from_the_session_a_session_was_forked_from_is_counted_only_where_it_was_written(
+    tmp_path: Path,
+) -> None:
+    # A forked or side session's file starts with copies of its parent's
+    # entries, each still naming the parent's session.
+    parent = write_lines(tmp_path / "project" / "parent-session.jsonl", [prompt_entry("u-1", "parent-session", 1)])
+    fork = write_lines(
+        tmp_path / "project" / "fork-session.jsonl",
+        [prompt_entry("u-1", "parent-session", 1), prompt_entry("u-2", "fork-session", 2)],
+    )
+
+    found = []
+    for transcript in (parent, fork):
+        for action in parse_human_actions(transcript).actions:
+            found.append((transcript.stem, action.entry_id))
+
+    assert found == [("parent-session", "u-1"), ("fork-session", "u-2")]
+    assert parse_human_actions(fork).unfamiliar_entries == []
+
+
+def test_a_parse_names_the_session_and_uuid_of_each_entry_it_counts_and_none_it_takes_for_a_copy(
+    tmp_path: Path,
+) -> None:
+    # Readers of several transcripts use these to count an entry kept in two
+    # files once. Every entry the file counts is named, with or without an
+    # action, and a copy from another session is not.
+    fork = write_lines(
+        tmp_path / "project" / "fork-session.jsonl",
+        [
+            prompt_entry("u-1", "parent-session", 1),
+            prompt_entry("u-2", "fork-session", 2),
+            {"type": "assistant", "uuid": "a-3", "sessionId": "fork-session", "message": {"content": []}},
+            {"type": "user", "sessionId": "fork-session", "message": {"content": "An entry with no uuid."}},
+        ],
+    )
+
+    result = parse_human_actions(fork)
+
+    assert result.counted_entries_by_line == {2: ("fork-session", "u-2"), 3: ("fork-session", "a-3")}
+
+
+def test_a_subagents_transcript_belongs_to_the_session_in_the_folder_above_it(tmp_path: Path) -> None:
+    # Claude Code keeps a subagent's transcript in <session>/subagents/, and
+    # its entries name that session, so none of them is a copy.
+    subagent = write_lines(
+        tmp_path / "project" / "main-session" / "subagents" / "agent-a1.jsonl",
+        [prompt_entry("u-1", "other-session", 1), prompt_entry("u-2", "main-session", 2)],
+    )
+
+    entry_ids = []
+    for action in parse_human_actions(subagent).actions:
+        entry_ids.append(action.entry_id)
+
+    assert entry_ids == ["u-2"]
+
+
+def test_a_transcript_holding_no_entry_of_the_session_its_name_says_keeps_every_entry(tmp_path: Path) -> None:
+    # Claude Code names a transcript for its session. A file named otherwise
+    # gives no way to tell a copy from the original, so nothing is dropped.
+    renamed = write_lines(
+        tmp_path / "renamed.jsonl", [prompt_entry("u-1", "session-a", 1), prompt_entry("u-2", "session-b", 2)]
+    )
+
+    entry_ids = []
+    for action in parse_human_actions(renamed).actions:
+        entry_ids.append(action.entry_id)
+
+    assert entry_ids == ["u-1", "u-2"]
