@@ -158,3 +158,17 @@ def test_try_it_out_says_what_is_copied_from_outside_a_work_block(tmp_path: Path
     assert "whole, including any part from before the work block" in html
     # Goodall no longer copies Claude Code's prompt history (ADR 0034).
     assert "prompt history" not in html
+
+
+def test_the_record_stays_on_this_mac_promise_names_the_one_exception_and_that_it_is_off_until_turned_on(
+    tmp_path: Path,
+) -> None:
+    html = drawing_named(tmp_path, "a new eval in an eval account, no step open")
+
+    promises = html.split('id="stage-how"')[0]
+    # ADR 0038: use of a remote model provider is off until the person turns it on and names the model.
+    assert "one exception that is off until you turn it on" in promises
+    assert "your own Claude Code send that work block" in promises
+    assert "to the company that runs the model you name" in promises
+    # Goodall itself still uploads nothing (ADR 0011).
+    assert "Goodall uploads nothing" in promises

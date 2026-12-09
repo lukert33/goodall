@@ -173,7 +173,11 @@ and what it never does:
   and the title and web address of the window in front only with
   ActivityWatch, which records for as long as it runs.
 - The record stays on this Mac. Setup commands that download software are
-  listed first, and agents still talk to their providers.
+  listed first, and agents still talk to their providers. One exception,
+  off until the person turns it on under "Model-written summaries": when
+  they ask for a summary of a work block, goodall has their own Claude Code
+  send that work block's conversations and notes to the company that runs
+  the model they named (ADR 0038).
   An export holds Claude Code conversations in full. Redaction is by
   pattern, only when asked for, and misses names and context
   (`docs/export/redaction-rules.md`), so the page says to look through an
@@ -221,6 +225,17 @@ holds the page to it.
   ActivityWatch. It does not ask which repositories the work is in:
   whatever is cloned or made in the account is recorded.
 - About you: your display name, contributor id and main workstream.
+- **Model-written summaries** (ADR 0038): whether a model may write a
+  summary of a work block when you ask for one, and which model. Off until
+  turned on. Its text says what is sent and to whom: the words of every
+  agent conversation in the work block, whichever company's agent it was
+  with, and your notes, to the company that runs the model, through your
+  own Claude Code; so that company sees what you asked your other agents
+  too. Window activity goes as counts and application names only. It is
+  saved as `[remote_model]` in the answers file
+  ([answers-file.md](../setup/answers-file.md)) and, in local settings, as
+  `remote_model`. The work blocks page asks the same question when you ask
+  for a summary while it is off.
 - For the eval already on this Mac: where its record repo and log
   directory are.
 

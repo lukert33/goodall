@@ -517,6 +517,16 @@ no new file in the record repo's `notes/` folder.
       In Terminal, `ls -l` on the page
       (`<log directory>/timeline/work-block-page/goodall-work-blocks.html`)
       should show `-rw-------`, and `ls -ld` on its folder `drwx------`.
+- [ ] On that page, under **Written by a model**, check that it says use of a
+      remote model provider is off and that goodall has sent nothing. Type
+      `sonnet` (or a model you have) and press **Turn on and write the
+      summary**. Within a minute or two a notification says the summary is
+      written; reload the page and read it, labeled with the model, apart
+      from the rows. `remote_model = "sonnet"` should now be in
+      `~/.config/goodall/local-settings.toml`, and the page should offer
+      **Ask sonnet for a summary**. `goodall settings` shows the same
+      setting under **Model-written summaries**, where unticking it removes
+      the line.
 - [ ] Inside a work block started from the menu, also try `goodall annotate`
       twice in Terminal: once about now, and once about a moment a few
       minutes earlier, with `--at`:

@@ -173,6 +173,13 @@ device_id = "8d3f2c1e-4b5a-4c6d-9e7f-0a1b2c3d4e5f"
 [claude_code]
 goodall_program = "/Users/ada/.local/bin/goodall"
 
+# Optional: use of a remote model provider (ADR 0038). use = true needs the
+# model Claude Code should use; use = false removes the setting. Left out,
+# the setting stays as it is. The setup page always writes it.
+[remote_model]
+use = true
+model = "sonnet"
+
 # Optional, and only in an administrator account: create the eval account and
 # stage its first sign-in setup (administrator-install.md). Needs
 # account_mode = "dedicated" and eval = "new".
