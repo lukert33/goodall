@@ -109,7 +109,7 @@ def test_a_seat_held_by_a_session_the_factory_did_not_start_says_so(workspace: F
 
     line = row_of(screen, "analysis")
     assert "held" in line
-    assert "not factory-started" in line
+    assert "by the owner" in line
     assert "1 held" in screen
 
 

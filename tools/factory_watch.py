@@ -343,7 +343,7 @@ def seat_table(view: dict[str, object], color: bool) -> list[str]:
         if one_seat["state"] == factory_runner.WORKING and activity is not None:
             last_step = factory_activity.last_step_in_words(activity, now).removeprefix("last: ")
         if one_seat["state"] == factory_runner.HELD and one_seat["held_since"]:
-            last_step = "not factory-started"
+            last_step = "by the owner"
         padded_word = word.ljust(STATE_WIDTH)
         row = gap.join(
             [
