@@ -11,19 +11,19 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+
+from goodall.attribution import timeline, work_block_summary
 from work_block_account import (
     MISTAKE_TEXT,
     NOTE_TEXT,
-    PROMPT_TEXT,
     PROJECT_FOLDER,
+    PROMPT_TEXT,
     REPLY_TEXT,
     SESSION_ID,
     Account,
     make_account,
     write_work_block,
 )
-
-from goodall.attribution import timeline, work_block_summary
 
 STARTED_AT = datetime(2026, 12, 7, 9, 30, 0, tzinfo=UTC)
 LATER_AT = datetime(2026, 12, 7, 14, 0, 0, tzinfo=UTC)
@@ -127,7 +127,9 @@ def test_a_raw_record_that_cannot_be_read_gives_a_row_that_says_so_and_nothing_c
     transcript = account.log_directory / "transcripts" / PROJECT_FOLDER / f"{SESSION_ID}.jsonl"
     transcript.unlink()
 
-    summaries = work_block_summary.summarize_work_blocks(account.log_directory, account.record_repo, build.timeline_file)
+    summaries = work_block_summary.summarize_work_blocks(
+        account.log_directory, account.record_repo, build.timeline_file
+    )
 
     [summary] = summaries
     prompt_rows = [row for row in summary.rows if row.kind == "prompt"]

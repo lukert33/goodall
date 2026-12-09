@@ -106,7 +106,9 @@ def transcript_lines(
     timed: list[dict[str, object]] = [
         {"type": "user", "uuid": "u-1", "origin": {"kind": "human"}, "message": {"role": "user", "content": prompt}},
         assistant("a-2", {"type": "thinking", "thinking": "Private reasoning about beds.", "signature": "x"}),
-        assistant("a-3", {"type": "tool_use", "id": "toolu_1", "name": "Read", "input": {"file_path": "/tmp/beds.txt"}}),
+        assistant(
+            "a-3", {"type": "tool_use", "id": "toolu_1", "name": "Read", "input": {"file_path": "/tmp/beds.txt"}}
+        ),
         user_result("u-4", {"type": "tool_result", "tool_use_id": "toolu_1", "content": "bed list"}),
         assistant("a-5", {"type": "tool_use", "id": "toolu_2", "name": "Bash", "input": {"command": "pytest"}}),
         user_result("u-6", {"type": "tool_result", "tool_use_id": "toolu_2", "content": "1 failed", "is_error": True}),

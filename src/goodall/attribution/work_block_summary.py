@@ -284,7 +284,7 @@ def row_for(entry: TimelineEntry, counts: dict[str, int], left_out: dict[str, in
 
 
 def describe_focus(entry: TimelineEntry) -> str:
-    """"In Safari for 2 min 5 s": where the person was, from goodall's list of application names."""
+    """ "In Safari for 2 min 5 s": where the person was, from goodall's list of application names."""
     if entry.application is None or entry.application == "other_application":
         place = "an application goodall has no name for"
     else:
@@ -348,7 +348,7 @@ def tool_words(tool: str | None) -> str:
 
 
 def join_words(names: list[str]) -> str:
-    """"a", "a and b", "a, b and c"."""
+    """ "a", "a and b", "a, b and c"."""
     if len(names) <= 1:
         return "".join(names)
     return f"{', '.join(names[:-1])} and {names[-1]}"
