@@ -631,6 +631,44 @@ class Terminal:
         """
         self.standard_output.write(json.dumps(document, indent=2) + "\n")
 
+    def write_bytes(self, content: bytes) -> None:
+        """Write `content` to standard output exactly as it is, byte for byte, with nothing added.
+
+        For `goodall logs --raw`, which prints one raw record verbatim, and a
+        raw record need not be valid text. Anything already written as text is
+        flushed first, so the two stay in order. Trap: a stream with no bytes
+        underneath (`io.StringIO`, as some tests use) cannot hold bytes, so
+        there each byte that is not UTF-8 becomes an escaped character
+        (Python's "surrogateescape"), which encodes back to the same bytes.
+        """
+        byte_stream = getattr(self.standard_output, "buffer", None)
+        if byte_stream is None:
+            self.standard_output.write(content.decode("utf-8", errors="surrogateescape"))
+            return
+        self.standard_output.flush()
+        byte_stream.write(content)
+        byte_stream.flush()
+
+    def discard_closed_output(self) -> None:
+        """Send whatever is still to be written to standard output nowhere, once its reader has gone away.
+
+        After `goodall logs --raw FILE | head`, `head` closes the pipe and the
+        next write raises BrokenPipeError. Bytes already buffered would raise
+        again when Python flushes at exit, printing an error the person did
+        nothing to cause, so the stream's file descriptor is pointed at
+        /dev/null instead, as Python's own documentation advises. A stream
+        with no file descriptor (`io.StringIO`) is left as it is.
+        """
+        try:
+            output_descriptor = self.standard_output.fileno()
+        except (OSError, ValueError, io.UnsupportedOperation):
+            return
+        null_descriptor = os.open(os.devnull, os.O_WRONLY)
+        try:
+            os.dup2(null_descriptor, output_descriptor)
+        finally:
+            os.close(null_descriptor)
+
     def labeled_paragraph(self, label: str, text: str, label_color: str) -> str:
         """Wrap `text` with `label` in the left column and the rest indented under it.
 
