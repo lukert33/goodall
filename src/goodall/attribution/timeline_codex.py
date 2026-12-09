@@ -24,8 +24,9 @@ How a rollout record becomes entries:
    (the person's `typed_prompt`, a `sdk_prompt` whose actor is undecided, or
    an `entry` for injected context); an assistant message, one
    `message_text` for each `output_text` item; `reasoning`, one `thinking`;
-   `custom_tool_call`, one `tool_call`; `custom_tool_call_output`, one
-   `tool_result`; a developer message or `additional_tools`, one `entry`;
+   `custom_tool_call` or `function_call`, one `tool_call`;
+   `custom_tool_call_output` or `function_call_output`, one `tool_result`;
+   a developer message or `additional_tools`, one `entry`;
    `agent_message` (another agent of the run writing to this thread), one
    `entry` by `ai`; any other type, one `unfamiliar_entry` with no actor.
 4. An entry made from one item of a message's `content` list holds its
@@ -267,13 +268,13 @@ def entries_from_item(
         return [entry(KIND_ENTRY, actor=actor)]
     if item_type == "reasoning":
         return [entry(KIND_THINKING, actor=actor)]
-    if item_type == "custom_tool_call":
+    if item_type in ("custom_tool_call", "function_call"):
         tool_name = payload.get("name")
         call_id = payload.get("call_id")
         if isinstance(tool_name, str) and isinstance(call_id, str):
             tool_names_by_call_id[call_id] = tool_name
         return [entry(KIND_TOOL_CALL, tool=listed_tool(tool_name if isinstance(tool_name, str) else ""), actor=actor)]
-    if item_type == "custom_tool_call_output":
+    if item_type in ("custom_tool_call_output", "function_call_output"):
         call_id = payload.get("call_id")
         tool_name = tool_names_by_call_id.get(call_id) if isinstance(call_id, str) else None
         return [entry(KIND_TOOL_RESULT, tool=listed_tool(tool_name), actor=actor)]

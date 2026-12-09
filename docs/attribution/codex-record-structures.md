@@ -95,7 +95,27 @@ metadata:
 The parent's copy had `author` `/root/<name>` and `recipient` `/root`: the
 subagent's reply. The subagent's had them the other way round: its task.
 The sending side is a `function_call` response item in the sender's own
-rollout (goodall-6neb).
+rollout, below.
+
+## `function_call` and `function_call_output`
+
+Response items, seen in the same parent and subagent rollouts. Their
+`name`s were `spawn_agent` and `wait_agent`, each with the `namespace`
+`collaboration`. The subagent's rollout also held its parent's
+`spawn_agent` call, replayed from the parent's history.
+
+```
+response_item, payload.type function_call:
+  type, status, id, name, namespace: text
+  arguments: text (a JSON object written as text; it holds the task)
+  call_id: text
+  internal_chat_message_metadata_passthrough: {turn_id: text, create_time: number}
+
+response_item, payload.type function_call_output:
+  type, id, call_id: text
+  output: text
+  internal_chat_message_metadata_passthrough: {turn_id: text, create_time: number}
+```
 
 ## Other record types seen, all bookkeeping
 

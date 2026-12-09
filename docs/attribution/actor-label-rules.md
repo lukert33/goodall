@@ -277,7 +277,7 @@ waiting for evidence" in [human-action-rules.md](human-action-rules.md).
   not say who typed. It is the person at this eval account, with no claim
   that it is the contributor who usually uses it.
 
-## The Codex family (rules version 4)
+## The Codex family (rules version 5)
 
 Codex's rollout files get actor labels from their own short list of rules,
 `CODEX_ACTOR_LABEL_RULES` in `src/goodall/attribution/actor_labels_codex.py`,
@@ -304,7 +304,8 @@ subagent.
 4. `codex_scripted_prompt`: any other user message (`codex_exec`, a subagent,
    or an originator goodall has not met). No actor: whether a person wrote
    it is undecided, as for a Claude SDK prompt.
-5. `codex_model_output`: an assistant message, `reasoning`, `custom_tool_call`. `ai`.
+5. `codex_model_output`: an assistant message, `reasoning`, `custom_tool_call`,
+   and from version 5 `function_call` (such as `spawn_agent`). `ai`.
 6. `codex_agent_message`: new in version 4. An `agent_message`: a message
    another agent of the same run sent this thread, with agent paths as its
    `author` and `recipient`. `ai`.
@@ -312,7 +313,8 @@ subagent.
    `response_item`): Codex replaced the thread's history with a model's
    summary. `ai`, as Claude's compaction summary is: a model chose the
    words.
-8. `codex_tool_output`: `custom_tool_call_output`. `harness`.
+8. `codex_tool_output`: `custom_tool_call_output`, and from version 5
+   `function_call_output`. `harness`.
 9. `codex_unfamiliar_item`: any other `response_item` type. No actor.
 
 What these cannot know:
