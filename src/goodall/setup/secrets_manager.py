@@ -93,9 +93,8 @@ never pass for a reference.
 - Goodall also requires that no part is empty or starts or ends with a
   space, because a stray space is a typo, not a name.
 - Goodall refuses the query parameters 1Password allows after the field
-  (`?attribute=otp`, `?ssh-format=openssh`), because none of the secrets
-  goodall holds references for (model API keys) needs them. Allow them here
-  when one does.
+  (`?attribute=otp`, `?ssh-format=openssh`), because no secret
+  reference goodall reads needs them. Allow them here when one does.
 - The scheme must be written `op://` in lower case, as 1Password writes it.
 
 This module imports only the standard library, because the code that

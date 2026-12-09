@@ -37,10 +37,14 @@ Decisions a reader would otherwise reverse-engineer:
   preview is on standard output, as is `--json`.
 - Nothing read from a raw record is ever shown: only kinds, counts, ids and
   where things are.
-- The Scout export and the timeline are derived from every raw record, so
-  each is deleted whole and listed as a kind, with the command that builds
-  it again: in words beside its count, and as `rebuild_command` in `--json`
-  (null for a kind that cannot be built again).
+- The Scout export, the timeline and each factual analysis layer's
+  database are derived from every raw record, so each is deleted whole and
+  listed as a kind, with the command that builds it again: in words beside
+  its count, and as `rebuild_command` in `--json` (null for a kind that
+  cannot be built again). The analysis layers are one kind, whose
+  `rebuild_command` is `goodall analyze <name>`; the words name each layer
+  found, so the person knows which names to run. Runs of a judgmental
+  layer are left in place, and said so with a next step.
 - A replacement written but not committed is a warning and exit 0: the
   data is deleted, which is what was asked, and the warning gives the git
   command to finish. One not written at all is exit 1, and running the
@@ -52,6 +56,7 @@ from pathlib import Path
 
 from goodall.capture import records, telemetry_capture, work_block_deletion
 from goodall.capture.record_repo import check_record_repo_ready
+from goodall.capture.source_applications import reading_each_record_file_once
 from goodall.capture.work_block_commands import Clock, describe_moment, find_eval_for_work_blocks
 from goodall.capture.work_block_deletion import DeletionPlan
 from goodall.core import exit_codes
@@ -97,7 +102,10 @@ def run_delete(
     if telemetry_capture.receiver_is_listening(log_directory, work_block_id):
         return report.failures([receiver_running_failure(work_block_id)], exit_codes.ERROR)
 
-    plan = work_block_deletion.plan_deletion(record_repo, log_directory, found.work_block, now)
+    # Planning checks every copied agent session against this work block and each other one, so each
+    # record file is read once for the whole plan.
+    with reading_each_record_file_once():
+        plan = work_block_deletion.plan_deletion(record_repo, log_directory, found.work_block, now)
     if plan.problems:
         return report.failures([plan_problems_failure(plan.problems)], exit_codes.ERROR)
     if not confirmed:
@@ -281,8 +289,9 @@ class Report:
 def describe_kind(plan: DeletionPlan, kind: work_block_deletion.KindToDelete) -> str:
     """How much of one kind there is, for a person: `1 (3 files)`, `4 files`, `1 file`.
 
-    A kind derived from every raw record (the Scout export, the timeline)
-    is deleted whole, so the command that builds it again is said with it.
+    A kind derived from every raw record (the Scout export, the timeline,
+    the analysis layers) is deleted whole, so the command that builds it
+    again is said with it: for the analysis layers, once for each layer.
     """
     files = f"{kind.file_count} files"
     if kind.file_count == 1:
@@ -291,6 +300,13 @@ def describe_kind(plan: DeletionPlan, kind: work_block_deletion.KindToDelete) ->
         return f"{len(plan.agent_sessions)} ({files})"
     if kind.kind == work_block_deletion.GOODALL_STARTED_SESSION_COPIES:
         return f"{len(plan.goodall_started_sessions)} ({files})"
+    if kind.kind == work_block_deletion.ANALYSIS_LAYERS:
+        commands = []
+        for layer_name in plan.analysis_layer_names:
+            commands.append(f"goodall analyze {layer_name}")
+        if len(commands) == 1:
+            return f"{files}; build it again with {commands[0]}"
+        return f"{files}; build them again with " + ", ".join(commands)
     rebuild_command = work_block_deletion.REBUILD_COMMANDS.get(kind.kind)
     if rebuild_command is not None:
         return f"{files}; build it again with {rebuild_command}"

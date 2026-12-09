@@ -74,6 +74,8 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -90,7 +92,10 @@ MARKER_PREFIX = "[seat]"
 ENDED = "ended"
 RELEASED = "released"
 MARKER_SESSION = re.compile(r"session=(\S+)")
-BEADS_TIMEOUT_SECONDS = 30
+# Beads keeps its database behind one lock, so with six seats, their tests and the factory's loop all
+# calling `bd`, a read can wait 20 seconds or more for its turn while using no time of its own
+# (2026-12-08). A limit of 30 failed most of the loop's passes; 120 lets a busy read finish.
+BEADS_TIMEOUT_SECONDS = 120
 GIT_TIMEOUT_SECONDS = 30
 # Written under a handoff note by `handoff`, above what git said was left uncommitted or unpushed.
 LOOSE_ENDS_HEADING = "Left as it was at this handoff, as git reported it:"
@@ -133,8 +138,104 @@ def title_before_a_name_is_chosen(seat_key: str) -> str:
     return f"The {seat_key} seat (not yet named)"
 
 
+# While a factory pass runs, `bd show` and `bd ready` answers are kept here (goodall-fogy). None means
+# no pass is running, and nothing is remembered: a long-lived process must never answer from old data.
+_pass_memory: dict[tuple[str, ...], tuple[bool, str, str]] | None = None
+READS_REMEMBERED_IN_A_PASS = ("show", "ready")
+# Reads that change nothing, so they leave the memory as it is. `dolt push` copies the database away.
+READS_NOT_REMEMBERED = ("list", "dolt")
+
+
+@contextmanager
+def reading_once() -> Iterator[None]:
+    """Answer a repeated `bd show` or `bd ready` from memory for the length of one pass.
+
+    One pass reads each seat's record and queue about ten times, each a process of about half a second
+    against the real database. Any other `bd` command empties the memory, so a seat or queue the pass
+    changed is read fresh afterwards. Another process's write during the pass is not seen until the next
+    pass, which reads again.
+    """
+    global _pass_memory
+    _pass_memory = {}
+    try:
+        yield
+    finally:
+        _pass_memory = None
+
+
 def run_bd(arguments: list[str]) -> tuple[bool, str, str]:
     """Run `bd` and return (succeeded, standard output, standard error)."""
+    if _pass_memory is None:
+        return run_bd_process(arguments)
+    if not arguments or arguments[0] not in READS_REMEMBERED_IN_A_PASS:
+        forget_what_a_write_may_change(arguments)
+        return run_bd_process(arguments)
+    key = tuple(arguments)
+    if key not in _pass_memory:
+        result = run_bd_process(arguments)
+        if not result[0]:
+            return result
+        _pass_memory[key] = result
+    return _pass_memory[key]
+
+
+def forget_what_a_write_may_change(arguments: list[str]) -> None:
+    """Drop the remembered reads a `bd` command may have made stale.
+
+    A command that names one issue (`update`, `close`, `comments add`) drops that issue's `show` and
+    every `ready`, whose lists can change with any issue. `create` drops the `ready` lists only: a new
+    issue cannot change an old one's record. Anything else is not understood, so everything goes.
+    """
+    assert _pass_memory is not None
+    command = arguments[0] if arguments else ""
+    if command in READS_NOT_REMEMBERED or (command == "comments" and arguments[1:2] != ["add"]):
+        return
+    if command in ("update", "close", "comments") and len(arguments) > 1:
+        issue_id = (
+            arguments[2] if command == "comments" and arguments[1] == "add" and len(arguments) > 2 else arguments[1]
+        )
+        target_ids = {issue_id}
+    elif command == "create":
+        target_ids = set()
+    else:
+        _pass_memory.clear()
+        return
+    # Metadata is not what makes an issue ready, so writing only metadata leaves the lists as they were,
+    # and the remembered `show` of the issue is patched with the new values instead of read again.
+    only_metadata = command == "update" and all(
+        argument == "--set-metadata" or arguments[index - 1] == "--set-metadata"
+        for index, argument in enumerate(arguments[2:], start=2)
+    )
+    for key in list(_pass_memory):
+        if key[0] == "ready" and not only_metadata:
+            del _pass_memory[key]
+        elif target_ids.intersection(key[1:]):
+            if only_metadata and key[0] == "show" and patch_remembered_metadata(key, arguments[2:]):
+                continue
+            del _pass_memory[key]
+
+
+def patch_remembered_metadata(key: tuple[str, ...], update_arguments: list[str]) -> bool:
+    """Apply `--set-metadata name=value` pairs to a remembered `bd show --json`. False when it cannot."""
+    assert _pass_memory is not None
+    succeeded, output, complaint = _pass_memory[key]
+    try:
+        issues = json.loads(output)
+        metadata = issues[0].setdefault("metadata", {})
+        if metadata is None or not isinstance(metadata, dict):
+            return False
+        for index, argument in enumerate(update_arguments):
+            if argument == "--set-metadata":
+                name, _separator, value = update_arguments[index + 1].partition("=")
+                metadata[name] = value
+    except (ValueError, KeyError, IndexError, AttributeError):
+        return False
+    _pass_memory[key] = (succeeded, json.dumps(issues), complaint)
+    return True
+
+
+def run_bd_process(arguments: list[str]) -> tuple[bool, str, str]:
+    """Start one `bd` process. The only place goodall's tools do."""
     try:
         completed = subprocess.run(
             ["bd", *arguments], capture_output=True, text=True, timeout=BEADS_TIMEOUT_SECONDS, check=False
@@ -170,8 +271,19 @@ def read_seat(seat_key: str) -> Seat:
         create_seat_issue(seat_key)
         output = bd_or_problem(show_arguments)
 
-    issue = json.loads(output)[0]
+    return seat_from_issue(seat_key, json.loads(output)[0])
+
+
+def seat_from_issue(seat_key: str, issue: dict[str, object] | None) -> Seat:
+    """A seat from its Beads issue. No issue yet reads as a free seat with no name.
+
+    Split from `read_seat` so a view that has already read every issue (`factory_snapshot`) does not
+    ask Beads again, and does not make the issue as a side effect of being looked at.
+    """
+    if issue is None:
+        return Seat(key=seat_key, name="", held_session="", held_since="", held_worktree="")
     metadata = issue.get("metadata") or {}
+    assert isinstance(metadata, dict)
     title = str(issue.get("title") or "")
     name = "" if title == title_before_a_name_is_chosen(seat_key) else title
     return Seat(
@@ -667,7 +779,12 @@ def session_start(session: str, seat_key: str, worktree: Path) -> str:
     return (
         "Every agent session that works on goodall holds one seat (ADR 0032). This one holds none yet.\n\n"
         + "\n".join(roster_lines(seats))
-        + "\n\nWhen the person's first prompt arrives, take the seat whose charter covers it: run "
+        + "\n\nTake a seat only when you are about to change the repository: edit a file, commit, or take an "
+        "issue. Running `factory.py` or `seat.py` for the owner, or answering a question, takes no seat, and "
+        "neither does a `/factory` command: the owner uses sessions as an interface to those commands, and a "
+        "session that takes a seat for them can keep it while idle and block the factory's own session. If "
+        "this session already holds a seat only because of such a command, hand it off.\n\n"
+        "When you are about to change the repository, take the seat whose charter covers it: run "
         f"`{COMMAND} wake <key> --session {session}`, say in the first line of your reply which seat you took, "
         "and work from what the command prints. If the person names a seat, take that one. If no charter "
         "covers the request, take foundations and say that a charter may need amending. If the seat is held, "

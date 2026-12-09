@@ -1,7 +1,7 @@
 """Actor labels for the Codex family's rollout files: who produced each response item.
 
 Who calls it: goodall.attribution.timeline_codex, for each `response_item`
-record of a rollout file. goodall.attribution.actor_labels does the same for
+record of a rollout file and for each `compacted` record. goodall.attribution.actor_labels does the same for
 Claude Code transcripts; Codex's records are different enough (no human
 action rules read them yet, and they say little about who typed) that its
 rules have a version of their own, CODEX_ACTOR_LABEL_RULES_VERSION. The
@@ -10,13 +10,25 @@ Codex family"; change both together and raise the version (ADR 0004).
 
 Decisions a reader would otherwise reverse-engineer:
 
-- Only `response_item` records are labeled. Each turn is in the file twice,
-  as `response_item` (what went to the model) and as `event_msg` with
-  `item_completed` (what the application showed), so entries come from the
-  first only.
-- Whether the person typed a prompt is known only for a thread whose
+- Only `response_item` and `compacted` records are labeled. Each turn is
+  in the file twice, as `response_item` (what went to the model) and as
+  `event_msg` with `item_completed` (what the application showed), so
+  entries come from the first only. A `compacted` record is the moment
+  Codex replaced the thread's history with a model's summary; it is labeled
+  as one thing, and the copies of earlier messages it carries are not
+  read, because they are in the file already.
+- An `agent_message` response item is a message another agent of the same
+  run sent this thread (its `author` and `recipient` are agent paths such
+  as `/root/<name>`), so it is `ai`. The `inter_agent_communication_metadata`
+  record just before it says only whether it starts a turn, and is not
+  labeled.
+- Whether the person typed a prompt is known only for a thread whose own
   `session_meta` names an interactive `originator` (INTERACTIVE_ORIGINATORS)
-  and a `thread_source` other than `subagent`. `codex exec` prompts come from
+  and says no agent started it (`ThreadOrigin.started_by_agent`: a
+  `thread_source` of `subagent`, or a `source` naming a subagent). A
+  thread's own `session_meta` is its file's first: a subagent's rollout
+  carries its parent's `session_meta` second, and reading that one would
+  make the subagent's prompts the person's. `codex exec` prompts come from
   a script or a person, and a subagent's prompt comes from another agent;
   both are left without an actor, as Claude's SDK prompts are. An
   `originator` goodall has not met is left without one too, which is the
@@ -30,7 +42,7 @@ Decisions a reader would otherwise reverse-engineer:
 from dataclasses import dataclass
 from typing import Any
 
-CODEX_ACTOR_LABEL_RULES_VERSION = "2"
+CODEX_ACTOR_LABEL_RULES_VERSION = "5"
 
 # `session_meta.originator` values whose user messages a person types.
 # `codex-tui` was seen in an earlier hand test. `Codex Desktop` (the ChatGPT
@@ -39,7 +51,9 @@ CODEX_ACTOR_LABEL_RULES_VERSION = "2"
 # An originator not listed here gets no actor.
 INTERACTIVE_ORIGINATORS = ("codex-tui", "Codex Desktop")
 
-# `session_meta.thread_source` of a thread another agent started.
+# `session_meta.thread_source` of a thread another agent started, and how its
+# `session_meta.source` names one: an object with this key (seen as
+# `{"subagent": {"thread_spawn": {...}}}`) or a string that begins with it.
 SUBAGENT_THREAD_SOURCE = "subagent"
 
 # How the text Codex injects into a user message begins (seen 2026-12-03).
@@ -76,7 +90,13 @@ CODEX_ACTOR_LABEL_RULES: tuple[CodexRule, ...] = (
         "A user message in any other thread: a script, another agent or an application goodall has not met.",
         None,
     ),
-    CodexRule("codex_model_output", "The model's words, reasoning and tool calls.", "ai"),
+    CodexRule("codex_model_output", "The model's words, reasoning and tool calls of either kind.", "ai"),
+    CodexRule("codex_agent_message", "A message another agent of the same run sent this thread.", "ai"),
+    CodexRule(
+        "codex_compaction",
+        "Codex replaced the thread's history with a model's summary; the record does not say what started it.",
+        "ai",
+    ),
     CodexRule("codex_tool_output", "What a tool returned to the model, written by the application.", "harness"),
     CodexRule("codex_unfamiliar_item", "A response item of a type no rule knows.", None),
 )
@@ -86,14 +106,32 @@ RULES_BY_NAME = {rule.name: rule for rule in CODEX_ACTOR_LABEL_RULES}
 
 @dataclass(frozen=True)
 class ThreadOrigin:
-    """What `session_meta` says about how a thread was started; both None when it was not read."""
+    """What a thread's own `session_meta` says about how it was started; empty when none was read."""
 
     originator: str | None = None
-    thread_source: str | None = None
+    started_by_agent: bool = False
 
     def prompts_are_typed(self) -> bool:
         """Whether a user message here is known to be typed by a person."""
-        return self.originator in INTERACTIVE_ORIGINATORS and self.thread_source != SUBAGENT_THREAD_SOURCE
+        return self.originator in INTERACTIVE_ORIGINATORS and not self.started_by_agent
+
+
+def thread_origin(session_meta_payload: dict[str, Any]) -> ThreadOrigin:
+    """How a thread was started, from the payload of its own `session_meta` record.
+
+    An agent started it when `thread_source` is `subagent`, or when `source`
+    names a subagent: an object with a `subagent` key, or a string beginning
+    `subagent`. Codex has written both fields, and either one is enough, so
+    a rollout that drops one of them is still known to be a subagent's.
+    """
+    originator = session_meta_payload.get("originator")
+    started_by_agent = session_meta_payload.get("thread_source") == SUBAGENT_THREAD_SOURCE
+    source = session_meta_payload.get("source")
+    if isinstance(source, dict) and SUBAGENT_THREAD_SOURCE in source:
+        started_by_agent = True
+    if isinstance(source, str) and source.startswith(SUBAGENT_THREAD_SOURCE):
+        started_by_agent = True
+    return ThreadOrigin(originator if isinstance(originator, str) else None, started_by_agent)
 
 
 @dataclass(frozen=True)
@@ -117,9 +155,14 @@ def label_response_item(payload: dict[str, Any], origin: ThreadOrigin) -> CodexL
         return labeled("codex_scripted_prompt")
     if item_type == "message" and payload.get("role") == "assistant":
         return labeled("codex_model_output")
-    if item_type in ("reasoning", "custom_tool_call"):
+    # A `function_call` is the model calling a tool by the general function
+    # interface, such as `spawn_agent` (seen 2026-12-09); `custom_tool_call`
+    # is how `exec` is called.
+    if item_type in ("reasoning", "custom_tool_call", "function_call"):
         return labeled("codex_model_output")
-    if item_type == "custom_tool_call_output":
+    if item_type == "agent_message":
+        return labeled("codex_agent_message")
+    if item_type in ("custom_tool_call_output", "function_call_output"):
         return labeled("codex_tool_output")
     return labeled("codex_unfamiliar_item")
 

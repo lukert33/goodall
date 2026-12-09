@@ -423,6 +423,24 @@ def test_a_copy_that_fails_is_a_warning_at_stop_and_goodall_status_copies_once_t
     assert "agent session" not in second_status.everything_printed
 
 
+def test_a_copies_folder_that_is_a_symbolic_link_is_never_written_through_and_stop_names_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    eval_account = make_eval_account(tmp_path)
+    run_goodall(eval_account, monkeypatch, ["start"], BLOCK_START)
+    write_claude_session(eval_account, CODE_TAB_SESSION, [BLOCK_START + timedelta(minutes=5)], CODE_TAB_ENTRYPOINT)
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    eval_account.copied_transcripts.symlink_to(elsewhere)
+
+    stop = run_goodall(eval_account, monkeypatch, ["stop"], BLOCK_END)
+
+    assert stop.exit_code == 0
+    assert "WARN" in stop.standard_error
+    assert f"{eval_account.copied_transcripts} is a symbolic link" in stop.everything_printed
+    assert files_and_bytes(elsewhere) == {}
+
+
 def test_a_copy_that_fails_appears_in_the_warnings_of_goodall_status_json(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

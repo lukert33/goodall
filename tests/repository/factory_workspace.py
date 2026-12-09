@@ -11,6 +11,9 @@ tests work in a small repository of their own, with a second one beside it
 standing in for GitHub as `origin`.
 
 Each test runs the factory as a separate process, the way the owner does.
+A test that needs one of the owner's settings (`tools/factory_settings.py`)
+to hold another value says so in `setting_changes`: the process then sets
+it before the factory starts, and the file itself is never changed.
 """
 
 from __future__ import annotations
@@ -27,6 +30,22 @@ REPOSITORY_ROOT = Path(__file__).resolve().parent.parent.parent
 FACTORY_COMMAND = REPOSITORY_ROOT / "tools" / "factory.py"
 STAND_INS_DIRECTORY = Path(__file__).resolve().parent
 SYSTEM_PYTHON = Path("/usr/bin/python3")
+
+# Run as `python -c SETTING_CHANGES_PROGRAM <settings as JSON> <factory.py> <arguments>`: set each setting in
+# `factory_settings`, which the other modules read when they need a value, then run the factory as its
+# own `__main__`, with the arguments it would have had.
+SETTING_CHANGES_PROGRAM = """
+import json
+import runpy
+import sys
+factory_command = sys.argv[2]
+sys.path.insert(0, factory_command.rsplit("/", 1)[0])
+import factory_settings
+for name, value in json.loads(sys.argv[1]).items():
+    setattr(factory_settings, name, value)
+sys.argv = sys.argv[2:]
+runpy.run_path(factory_command, run_name="__main__")
+"""
 
 LOG_ISSUE_ID = "goodall-factory"
 
@@ -46,6 +65,10 @@ class FactoryWorkspace:
         self.notifications_file = base_directory / "osascript-calls.jsonl"
         self.state_file = base_directory / "bd-state.json"
         self.state_file.write_text(json.dumps({"issues": {}, "comments": {}}))
+        # What `bd where` points the factory's views at: a Dolt journal whose size changes on every write.
+        journal_folder = base_directory / "beads" / "embeddeddolt" / "fake" / ".dolt" / "noms"
+        journal_folder.mkdir(parents=True)
+        (journal_folder / "journal").symlink_to(self.state_file)
         self.answers_file = base_directory / "claude-answers.json"
         self.answers_file.write_text("{}")
         self.calls_file = base_directory / "claude-calls.jsonl"
@@ -53,6 +76,9 @@ class FactoryWorkspace:
         self.gh_state_file = base_directory / "gh-state.json"
         self.gh_state_file.write_text(json.dumps({"pull_requests": {}, "comments": {}}))
         self.extra_environment: dict[str, str] = {}
+        # The shadow period's tests were written with the seats' peer reviews on. The owner paused them
+        # (PEER_REVIEWS_PAUSED), so these tests turn them back on, and a test of the pause sets it to True.
+        self.setting_changes: dict[str, object] = {"PEER_REVIEWS_PAUSED": False}
         # Where the factory is run from. The runner's tests change it to a repository of their own.
         self.working_directory = base_directory
 
@@ -76,8 +102,11 @@ class FactoryWorkspace:
         return environment
 
     def factory(self, *arguments: str, python: Path = Path(sys.executable)) -> subprocess.CompletedProcess[str]:
+        command = [str(python), str(FACTORY_COMMAND), *arguments]
+        if self.setting_changes:
+            command = [str(python), "-c", SETTING_CHANGES_PROGRAM, json.dumps(self.setting_changes), *command[1:]]
         return subprocess.run(
-            [str(python), str(FACTORY_COMMAND), *arguments],
+            command,
             capture_output=True,
             text=True,
             cwd=self.working_directory,
@@ -152,8 +181,26 @@ class FactoryWorkspace:
     def pushes(self) -> int:
         return len(self.state().get("pushes", {}))
 
+    def bd_calls(self) -> list[list[str]]:
+        """Every call made to the stand-in `bd`, as its arguments, oldest first."""
+        calls_file = self.base_directory / "bd-calls.jsonl"
+        if not calls_file.exists():
+            return []
+        return [json.loads(line) for line in calls_file.read_text().splitlines()]
+
+    def forget_bd_calls(self) -> None:
+        (self.base_directory / "bd-calls.jsonl").unlink(missing_ok=True)
+
     def make_bd_fail(self) -> None:
         (self.base_directory / "bd-fails").write_text("")
+
+    def make_next_bd_update_fail(self) -> None:
+        """Make the next `bd update` fail, as one does when another process holds the database lock."""
+        (self.base_directory / "bd-update-fails-once").write_text("")
+
+    def make_bd_slow(self, seconds: float) -> None:
+        """Make every `bd` call wait this long, as it does while another process holds the database lock."""
+        (self.base_directory / "bd-slow").write_text(str(seconds))
 
     def make_push_fail(self) -> None:
         (self.base_directory / "bd-push-fails").write_text("")
@@ -328,6 +375,60 @@ class FactoryWorkspace:
             }
         )
         self.gh_state_file.write_text(json.dumps(state))
+
+    def add_review_comment(
+        self,
+        number: int,
+        body: str,
+        created_at: str,
+        path: str = "src/goodall/capture/hook.py",
+        line: int = 3,
+        in_reply_to: int | None = None,
+        login: str = "owner",
+    ) -> int:
+        """Add an inline review comment, as `gh api .../pulls/<number>/comments` shows it. Returns its id.
+
+        `in_reply_to` is the id of the comment that starts the thread, as GitHub gives it on a reply.
+        """
+        state = json.loads(self.gh_state_file.read_text())
+        pull_request = state["pull_requests"][str(number)]
+        comments = pull_request.setdefault("review_comments", [])
+        comment_id = 4000 + len(comments) + 1
+        comments.append(
+            {
+                "id": comment_id,
+                "in_reply_to_id": in_reply_to,
+                "user": {"login": login},
+                "body": body,
+                "created_at": created_at,
+                "html_url": f"https://github.com/example/goodall/pull/{number}#discussion_r{comment_id}",
+                "path": path,
+                "line": line,
+            }
+        )
+        self.gh_state_file.write_text(json.dumps(state))
+        return comment_id
+
+    def add_review(self, number: int, body: str, submitted_at: str, login: str = "owner") -> None:
+        """Add a submitted review, as `gh api .../pulls/<number>/reviews` shows it."""
+        state = json.loads(self.gh_state_file.read_text())
+        pull_request = state["pull_requests"][str(number)]
+        reviews = pull_request.setdefault("reviews", [])
+        review_id = 6000 + len(reviews) + 1
+        reviews.append(
+            {
+                "id": review_id,
+                "user": {"login": login},
+                "body": body,
+                "state": "COMMENTED",
+                "submitted_at": submitted_at,
+                "html_url": f"https://github.com/example/goodall/pull/{number}#pullrequestreview-{review_id}",
+            }
+        )
+        self.gh_state_file.write_text(json.dumps(state))
+
+    def make_gh_api_fail(self) -> None:
+        (self.base_directory / "gh-api-fails").write_text("")
 
     def pull_request(self, number: int) -> dict[str, object]:
         pull_request: dict[str, object] = json.loads(self.gh_state_file.read_text())["pull_requests"][str(number)]

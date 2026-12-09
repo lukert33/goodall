@@ -35,6 +35,10 @@ contributor.
     another tool, run `python3 tools/seat.py roster`, then
     `python3 tools/seat.py wake <key> --session <id>` with any text that
     stays the same for the length of your agent session.
+    Take a seat when you are about to change the repository (edit, commit,
+    take an issue), not to run `factory.py` or `seat.py` for the owner or
+    to answer a question: a session used only as an interface to those
+    commands holds no seat, and hands one off if it took one by mistake.
   - Take an issue with `bd update <id> -a <seat's key> -s in_progress`, in
     place of the `--claim` shown in the Beads sections below, so the seat
     is its assignee.
@@ -145,10 +149,11 @@ first.
 9. **One gateway each.** All subprocess calls go through one runner module
    with a fake for tests, and goodall makes no network calls of its own,
    except credential-free requests to a local server on the same Mac
-   (ADR 0011). What an eval recorded reaches a model only when the person
-   asked for it, through an agent program of their own that goodall starts
-   with the runner (ADR 0038). All terminal output goes through one UI module. The terminal never asks a
-   question: goodall asks a person for answers only on its own pages
+   (ADR 0011). What an eval recorded reaches a remotely hosted model only
+   when the person asked for it, through an agent program of their own that
+   goodall starts with the runner (ADR 0038). All terminal output goes
+   through one UI module. The terminal never asks a question: goodall asks a
+   person for answers only on its own pages
    (ADR 0030), and unattended setup reads an answers file. The menu bar icon
    takes commands and shows state; it asks nothing and holds no logic of its
    own (ADR 0024).

@@ -132,6 +132,141 @@ def test_a_prompt_in_a_subagents_thread_has_no_actor(log_directory: Path) -> Non
     assert (prompt.actor, prompt.kind) == (None, "sdk_prompt")
 
 
+def test_every_entry_of_a_subagents_rollout_is_in_a_subagent(log_directory: Path) -> None:
+    place(log_directory, "subagent_thread.jsonl")
+
+    gathered = timeline_codex.entries_from_rollouts(log_directory)
+
+    assert len(gathered.entries) == 8
+    assert {entry.in_subagent for entry in gathered.entries} == {True}
+
+
+def test_no_user_message_after_the_parents_session_meta_in_a_subagents_rollout_is_the_persons(
+    log_directory: Path,
+) -> None:
+    place(log_directory, "subagent_thread.jsonl")
+
+    gathered = timeline_codex.entries_from_rollouts(log_directory)
+
+    prompts = [entry for entry in gathered.entries if entry.position in (7, 13)]
+    assert [(entry.position, entry.actor, entry.kind, entry.label_rule) for entry in prompts] == [
+        (7, None, "sdk_prompt", "codex_scripted_prompt"),
+        (13, None, "sdk_prompt", "codex_scripted_prompt"),
+    ]
+    assert "human" not in {entry.actor for entry in gathered.entries}
+
+
+def test_a_rollout_whose_own_source_names_a_subagent_is_in_a_subagent_without_a_thread_source(
+    log_directory: Path,
+) -> None:
+    rollout = place(log_directory, "subagent_thread.jsonl")
+    rollout.write_text(rollout.read_text().replace(', "thread_source": "subagent"', ""))
+
+    gathered = timeline_codex.entries_from_rollouts(log_directory)
+
+    assert {entry.in_subagent for entry in gathered.entries} == {True}
+    assert "human" not in {entry.actor for entry in gathered.entries}
+
+
+def test_a_rollout_whose_own_source_is_a_subagent_string_is_in_a_subagent(log_directory: Path) -> None:
+    rollout = place(log_directory, "subagent_thread.jsonl")
+    lines = rollout.read_text().splitlines()
+    own_meta = json.loads(lines[0])
+    own_meta["payload"]["source"] = "subagent_thread_spawn"
+    del own_meta["payload"]["thread_source"]
+    rollout.write_text("\n".join([json.dumps(own_meta), *lines[1:]]) + "\n")
+
+    gathered = timeline_codex.entries_from_rollouts(log_directory)
+
+    assert {entry.in_subagent for entry in gathered.entries} == {True}
+
+
+def test_a_main_threads_entries_are_not_in_a_subagent_even_after_a_later_subagent_session_meta(
+    log_directory: Path,
+) -> None:
+    rollout = place(log_directory, "tui_thread.jsonl")
+    lines = rollout.read_text().splitlines()
+    later_meta = json.loads(lines[0])
+    later_meta["payload"]["thread_source"] = "subagent"
+    later_meta["payload"]["source"] = {"subagent": {"thread_spawn": {"depth": 1}}}
+    rollout.write_text("\n".join([lines[0], json.dumps(later_meta), *lines[1:]]) + "\n")
+
+    gathered = timeline_codex.entries_from_rollouts(log_directory)
+
+    assert {entry.in_subagent for entry in gathered.entries} == {False}
+    prompt = [entry for entry in gathered.entries if entry.position == 8][0]
+    assert (prompt.actor, prompt.kind) == ("human", "typed_prompt")
+
+
+def test_a_compaction_is_one_entry_by_the_model_and_the_history_it_replaced_is_not_read_again(
+    log_directory: Path,
+) -> None:
+    place(log_directory, "compacted_thread.jsonl")
+
+    gathered = timeline_codex.entries_from_rollouts(log_directory)
+
+    assert gathered.problems == []
+    assert in_brief(gathered.entries) == [
+        (4, "harness", "entry", None, None),
+        (5, None, "sdk_prompt", None, None),
+        (6, "ai", "thinking", None, None),
+        (7, "ai", "tool_call", "exec", None),
+        (8, "harness", "tool_result", "exec", None),
+        (10, "ai", "entry", None, None),
+        (14, "ai", "message_text", None, 0),
+    ]
+    compaction = [entry for entry in gathered.entries if entry.position == 10][0]
+    assert compaction.label_rule == "codex_compaction"
+
+
+def test_a_message_from_another_agent_is_one_entry_by_an_agent_and_its_metadata_is_in_none(
+    log_directory: Path,
+) -> None:
+    place(log_directory, "agent_message_thread.jsonl")
+
+    gathered = timeline_codex.entries_from_rollouts(log_directory)
+
+    assert gathered.problems == []
+    assert in_brief(gathered.entries) == [
+        (4, None, "sdk_prompt", None, None),
+        (5, "ai", "tool_call", "spawn_agent", None),
+        (6, "harness", "tool_result", "spawn_agent", None),
+        (9, "ai", "entry", None, None),
+        (10, "ai", "message_text", None, 0),
+    ]
+    message = [entry for entry in gathered.entries if entry.position == 9][0]
+    assert message.label_rule == "codex_agent_message"
+
+
+def test_a_function_call_whose_name_goodall_does_not_list_is_an_other_tool_call_by_the_model(
+    log_directory: Path,
+) -> None:
+    rollout = place(log_directory, "agent_message_thread.jsonl")
+    rollout.write_text(rollout.read_text().replace('"spawn_agent"', '"SYNTHETIC_private_tool"'))
+
+    gathered = timeline_codex.entries_from_rollouts(log_directory)
+
+    calls = [entry for entry in gathered.entries if entry.position in (5, 6)]
+    assert [(entry.actor, entry.kind, entry.tool, entry.label_rule) for entry in calls] == [
+        ("ai", "tool_call", "other_tool", "codex_model_output"),
+        ("harness", "tool_result", "other_tool", "codex_tool_output"),
+    ]
+    shown = repr(gathered.entries)
+    for private_text in ("SYNTHETIC_private_tool", "Fixture task", "Fixture spawn result", "collaboration"):
+        assert private_text not in shown
+
+
+def test_no_text_or_agent_path_from_a_compaction_or_an_agent_message_is_in_an_entry(log_directory: Path) -> None:
+    place(log_directory, "compacted_thread.jsonl")
+    place(log_directory, "agent_message_thread.jsonl", name=ROLLOUT_NAME.replace("5f60", "5f61"))
+
+    gathered = timeline_codex.entries_from_rollouts(log_directory)
+
+    shown = repr(gathered.entries) + repr(gathered.problems)
+    for private_text in ("Fixture", "fixture_helper", "/root", "win_1", "fixture-model"):
+        assert private_text not in shown
+
+
 def test_every_entry_passes_the_column_rule_and_points_into_its_copy(log_directory: Path) -> None:
     place(log_directory, "exec_thread.jsonl")
 

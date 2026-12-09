@@ -31,7 +31,8 @@ The document, which is a stable contract with the helper
     work_block          {id, workstream, started_at} while recording, else null
     paused_work_block   {id, workstream, paused_at} while paused, else null
     workstreams         [{name, main}], the contributor's main workstream first
-    enabled             {record_work_block, pause, stop_recording, add_note}: which menu items make sense now
+    enabled             {record_work_block, pause, stop_recording, add_note, mark_mistake, work_blocks}:
+                        which menu items make sense now
     setup               {usable, reason}: reason is null when usable, else a sentence for a person
     watch_folder        the folder whose changes mean "ask again", or null
     ask_notification_permission   true once goodall is set up here: the icon may ask macOS
@@ -44,6 +45,15 @@ Decisions a reader would otherwise reverse-engineer:
   not: a note may be about a moment outside any work block (ADR 0029).
   Adding the key did not raise `schema_version`, which goes up only when a
   key changes meaning or goes away.
+- Mark mistake… (`mark_mistake`) is enabled under the same rule: a mistake
+  may be marked during a work block, which it then names, or outside one,
+  such as at a retrospective (ADR 0039, goodall.capture.mistake_command).
+  Adding it did not raise `schema_version` either.
+- Work blocks… (`work_blocks`) is enabled under the same rule: the page it
+  opens (goodall.surfaces.work_block_page) reads work blocks that have ended,
+  recording or not. Whether there is one yet is not this command's to find
+  out (it reads two small files and builds nothing); `goodall summary` says so
+  when there is none. Adding the key did not raise `schema_version`.
 - Nothing in `status_line` or `setup.reason` says "eval" (ADR 0021): the
   helper shows them as they are. That is why `setup.reason` is one of two
   fixed sentences and not the text of goodall's own failures, which name
@@ -184,6 +194,10 @@ def icon_state_document(eval_for_this_account: EvalForThisAccount, now: datetime
             "stop_recording": state != NOT_RECORDING,
             # A note may be about any moment, in a work block or not.
             "add_note": True,
+            # A mistake may be marked in a work block, which it then names, or outside one.
+            "mark_mistake": True,
+            # The work block page lists work blocks that have ended, whatever is recording now.
+            "work_blocks": True,
         },
         "setup": {"usable": True, "reason": None},
         "watch_folder": str(watch_folder),
@@ -210,7 +224,14 @@ def unusable_document(failures: list[Failure]) -> dict[str, object]:
         "work_block": None,
         "paused_work_block": None,
         "workstreams": [],
-        "enabled": {"record_work_block": False, "pause": False, "stop_recording": False, "add_note": False},
+        "enabled": {
+            "record_work_block": False,
+            "pause": False,
+            "stop_recording": False,
+            "add_note": False,
+            "mark_mistake": False,
+            "work_blocks": False,
+        },
         "setup": {"usable": False, "reason": reason},
         "watch_folder": None,
         "ask_notification_permission": False,

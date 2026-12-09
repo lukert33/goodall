@@ -103,6 +103,8 @@ class KeyFormat:
 # No letter or digit straight before a key's prefix.
 KEY_START = r"(?<![A-Za-z0-9])"
 
+JWT_PART = r"[A-Za-z0-9_\-]"
+
 # The key formats goodall recognizes, checked in this order, so a more
 # specific prefix (sk-ant-) is tried before a general one (sk-). A format
 # belongs here only when its prefix is published or widely documented and
@@ -132,11 +134,22 @@ KEY_FORMATS = [
     # The first line of a PEM private key, of any type (RSA, EC, OPENSSH, ...).
     KeyFormat("a private key", "whoever issued it", re.compile(r"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----")),
     # JSON Web Tokens: three base64url parts joined by dots, the first a
-    # JSON object, so it starts eyJ.
+    # JSON object, so it starts eyJ. A plain pattern restarts at every eyJ in
+    # a long run of "eyJ_eyJ_..." and scans to the end of the run each time,
+    # so its time grew with the square of the run's length. This one starts
+    # only where a run of token characters starts, skips (atomically) to the
+    # first eyJ that may begin a token, and reads the rest of the run once.
+    # The first such eyJ gives the longest header, so if any start in the run
+    # works that one does: it finds exactly what the plain pattern found,
+    # with no limit on a part's length. The match begins at the run's start,
+    # which is fine because callers only ask whether there is one.
     KeyFormat(
         "a JSON Web Token",
         "whoever issued it",
-        re.compile(KEY_START + r"eyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}"),
+        re.compile(
+            rf"(?<!{JWT_PART})(?>(?:(?!(?<![A-Za-z0-9])eyJ){JWT_PART})*)"
+            rf"eyJ{JWT_PART}{{10,}}+\.{JWT_PART}{{10,}}+\.{JWT_PART}{{10,}}"
+        ),
     ),
 ]
 

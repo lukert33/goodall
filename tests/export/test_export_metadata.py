@@ -1,0 +1,532 @@
+"""Tests of `goodall export metadata`: a shareable copy of a timeline that holds no text anyone wrote.
+
+They drive goodall the way a person would, through `cli.main`, on two kinds
+of timeline:
+
+- a preview, built straight from Claude Code's projects folder, here the
+  synthetic history in tests/claude_code_history.py (with HOME and
+  CLAUDE_CONFIG_DIR pointed inside `tmp_path`, so the real home folder is
+  never in reach), and the real runner, because which repository a session
+  worked in is asked of real git;
+- an eval's timeline, after `goodall start` and `goodall stop` with the
+  fake runner.
+
+Every word in every transcript is made up. The export must hold none of it,
+nor any path, project folder name, session id or work block id, and must
+never say "anonymous" (docs/export/metadata-export.md).
+"""
+
+import io
+import json
+import os
+import re
+import subprocess
+import sys
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from pathlib import Path, PurePosixPath
+
+import pytest
+
+from claude_code_history import SyntheticHistory, encoded_project_folder_name, write_synthetic_history
+from goodall.attribution.timeline import VERSIONS
+from goodall.command_line import cli
+from goodall.core import exit_codes
+from goodall.core.fake_runner import FakeRunner, PretendProgram
+from goodall.core.runner import RealRunner
+from goodall.core.terminal import Terminal
+from goodall.export.metadata_export import METADATA_EXPORT_RULES_VERSION, session_transcript_of
+
+NOW = datetime(2026, 12, 8, 12, 0, tzinfo=UTC)
+SINCE = "2026-11-28"
+
+# Made-up texts the synthetic history holds in prompts, replies, tool inputs and tool output.
+TEXTS_IN_THE_HISTORY = (
+    "Please add a greeting function to the example module.",
+    "I added the greeting function.",
+    "Write a long example essay.",
+    "config.yml",
+    "Survey the example folder.",
+    "./example.txt",
+    "An example message from another session.",
+    "example-skill",
+    "example-peer",
+)
+
+# Words an export never says (docs/export/metadata-export.md).
+WORDS_NEVER_SAID = ("anonymous", "you worked")
+
+
+@dataclass(frozen=True)
+class GoodallRun:
+    exit_code: int
+    standard_output: str
+    standard_error: str
+
+
+def run_goodall(arguments: list[str], runner: FakeRunner | RealRunner, now: datetime = NOW) -> GoodallRun:
+    standard_output = io.StringIO()
+    standard_error = io.StringIO()
+    terminal = Terminal(standard_output=standard_output, standard_error=standard_error)
+    exit_code = cli.main(arguments, terminal=terminal, runner=runner, clock=lambda: now)
+    return GoodallRun(exit_code, standard_output.getvalue(), standard_error.getvalue())
+
+
+def everything_written_in(folder: Path) -> str:
+    """Every file under `folder`, as one text."""
+    texts = []
+    for path in sorted(folder.rglob("*")):
+        if path.is_file():
+            texts.append(path.read_bytes().decode("utf-8", errors="replace"))
+    return "\n".join(texts)
+
+
+def exported_timeline(folder: Path) -> dict[str, object]:
+    document: dict[str, object] = json.loads((folder / "timeline.json").read_text())
+    return document
+
+
+def entries_of(document: dict[str, object]) -> list[dict[str, object]]:
+    entries = document["entries"]
+    assert isinstance(entries, list)
+    return entries
+
+
+# ---------------------------------------------------------------------------
+# A preview, from Claude Code's projects folder
+
+
+@pytest.fixture
+def history(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SyntheticHistory:
+    written = write_synthetic_history(tmp_path / "home")
+    monkeypatch.setenv("HOME", str(written.home))
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(written.claude_config_folder))
+    for name in list(os.environ):
+        if name.startswith("GIT_"):
+            monkeypatch.delenv(name)
+    return written
+
+
+def private_values_of(history: SyntheticHistory) -> list[str]:
+    """Everything in the history that is not a time or a word from a fixed list, and must not be exported."""
+    values = [*TEXTS_IN_THE_HISTORY, str(history.home), "example-app", "example-library", "notes"]
+    for session in history.sessions.values():
+        values.append(session.id)
+        values.append(encoded_project_folder_name(session.cwd))
+    return values
+
+
+def test_a_preview_export_holds_only_the_repository_asked_for_and_no_text_anyone_wrote(
+    history: SyntheticHistory, tmp_path: Path
+) -> None:
+    output = tmp_path / "shared"
+    repository = history.sessions["main_checkout"].cwd
+
+    run = run_goodall(
+        ["export", "metadata", "--since", SINCE, "--repo", str(repository), "--output", str(output)], RealRunner()
+    )
+
+    assert run.exit_code == exit_codes.SUCCESS, run.standard_error
+    assert sorted(path.name for path in output.iterdir()) == ["README.md", "goodall-export.json", "timeline.json"]
+    written = everything_written_in(output)
+    for value in private_values_of(history):
+        assert value not in written
+    for words in WORDS_NEVER_SAID:
+        assert words not in written.lower()
+        assert words not in (run.standard_output + run.standard_error).lower()
+    for text in TEXTS_IN_THE_HISTORY:
+        assert text not in run.standard_output + run.standard_error
+
+    document = exported_timeline(output)
+    assert document["made_from"] == "preview"
+    # The main checkout and its three worktrees, the removed one included, are one repository.
+    assert document["projects"] == [{"id": "project-1"}]
+    sessions = document["sessions"]
+    assert isinstance(sessions, list)
+    assert [session["id"] for session in sessions] == ["session-1", "session-2", "session-3", "session-4"]
+    for session in sessions:
+        assert session["project"] == "project-1"
+    assert document["work_blocks"] == []
+    entries = entries_of(document)
+    assert entries
+    for entry in entries:
+        assert entry["project"] == "project-1"
+        assert entry["source"] == "claude"
+        assert entry["work_block"] is None
+
+
+def test_a_preview_export_numbers_projects_and_sessions_by_first_activity_and_keeps_only_listed_values(
+    history: SyntheticHistory, tmp_path: Path
+) -> None:
+    output = tmp_path / "shared"
+
+    run = run_goodall(["export", "metadata", "--since", SINCE, "--output", str(output)], RealRunner())
+
+    assert run.exit_code == exit_codes.SUCCESS, run.standard_error
+    document = exported_timeline(output)
+    # example-app first (30 November), example-library on 2 December; the
+    # folder that is not a repository is in no project.
+    assert document["projects"] == [{"id": "project-1"}, {"id": "project-2"}]
+    sessions = document["sessions"]
+    assert isinstance(sessions, list)
+    projects_of_sessions = [session["project"] for session in sessions]
+    assert projects_of_sessions.count("project-2") == 1
+    assert projects_of_sessions.count(None) == 1
+    first_seen: list[object] = []
+    for entry in entries_of(document):
+        if entry["session"] not in first_seen:
+            first_seen.append(entry["session"])
+    assert first_seen == [session["id"] for session in sessions]
+
+    expected_keys = {
+        "started_at",
+        "duration_seconds",
+        "actor",
+        "kind",
+        "category",
+        "tool",
+        "application",
+        "outcome",
+        "in_subagent",
+        "source",
+        "source_application",
+        "session",
+        "project",
+        "work_block",
+    }
+    subagent_entries = 0
+    for entry in entries_of(document):
+        assert set(entry) == expected_keys
+        started_at = entry["started_at"]
+        assert isinstance(started_at, str)
+        assert re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}Z", started_at)
+        if entry["in_subagent"]:
+            subagent_entries += 1
+    assert subagent_entries > 0
+
+
+def test_a_preview_export_says_every_rule_version_and_what_it_holds(history: SyntheticHistory, tmp_path: Path) -> None:
+    output = tmp_path / "shared"
+
+    run = run_goodall(["export", "metadata", "--since", SINCE, "--output", str(output), "--json"], RealRunner())
+
+    assert run.exit_code == exit_codes.SUCCESS, run.standard_error
+    document = exported_timeline(output)
+    rule_versions = document["rule_versions"]
+    assert isinstance(rule_versions, dict)
+    for name, version in VERSIONS.items():
+        assert rule_versions[name] == version
+    assert rule_versions["metadata_export_rules_version"] == METADATA_EXPORT_RULES_VERSION
+    assert isinstance(document["goodall_version"], str)
+    readme = " ".join((output / "README.md").read_text().split())
+    assert "no text you or your agents wrote" in readme.lower()
+    assert "working habits" in readme
+
+    reported = json.loads(run.standard_output)
+    assert set(reported) == {
+        "exported",
+        "folder",
+        "made_from",
+        "counts",
+        "rule_versions",
+        "warnings",
+        "failures",
+    }
+    assert reported["exported"] is True
+    assert reported["folder"] == str(output)
+    assert reported["counts"]["entries"] == len(entries_of(document))
+
+
+def test_a_preview_export_needs_a_folder_to_write_in(history: SyntheticHistory) -> None:
+    run = run_goodall(["export", "metadata", "--since", SINCE], RealRunner())
+
+    assert run.exit_code == exit_codes.USAGE_ERROR
+    assert "--output" in run.standard_error
+
+
+def test_a_since_that_is_not_a_date_is_a_usage_error(history: SyntheticHistory, tmp_path: Path) -> None:
+    run = run_goodall(["export", "metadata", "--since", "last week", "--output", str(tmp_path / "x")], RealRunner())
+
+    assert run.exit_code == exit_codes.USAGE_ERROR
+
+
+def test_an_export_replaces_its_own_folder_and_refuses_one_goodall_did_not_make(
+    history: SyntheticHistory, tmp_path: Path
+) -> None:
+    output = tmp_path / "shared"
+    arguments = ["export", "metadata", "--since", SINCE, "--output", str(output)]
+    assert run_goodall(arguments, RealRunner()).exit_code == exit_codes.SUCCESS
+    assert run_goodall(arguments, RealRunner()).exit_code == exit_codes.SUCCESS
+
+    someone_elses = tmp_path / "someone-elses"
+    someone_elses.mkdir()
+    (someone_elses / "thesis.txt").write_text("not goodall's")
+    refused = run_goodall(["export", "metadata", "--since", SINCE, "--output", str(someone_elses)], RealRunner())
+
+    assert refused.exit_code == exit_codes.ERROR
+    assert (someone_elses / "thesis.txt").read_text() == "not goodall's"
+    assert sorted(path.name for path in someone_elses.iterdir()) == ["thesis.txt"]
+
+
+def test_a_preview_export_is_never_written_inside_claude_codes_projects_folder(history: SyntheticHistory) -> None:
+    inside = history.projects_folder / "shared"
+
+    run = run_goodall(["export", "metadata", "--since", SINCE, "--output", str(inside)], RealRunner())
+
+    assert run.exit_code == exit_codes.ERROR
+    assert not inside.exists()
+
+
+def test_a_repository_with_no_session_since_the_date_exports_nothing_and_says_so(
+    history: SyntheticHistory, tmp_path: Path
+) -> None:
+    output = tmp_path / "shared"
+    repository = history.sessions["main_checkout"].cwd
+
+    run = run_goodall(
+        ["export", "metadata", "--since", "2026-12-07", "--repo", str(repository), "--output", str(output)],
+        RealRunner(),
+    )
+
+    assert run.exit_code == exit_codes.ERROR
+    assert not output.exists()
+    assert "--since" in run.standard_error
+    for words in WORDS_NEVER_SAID:
+        assert words not in (run.standard_output + run.standard_error).lower()
+
+
+# ---------------------------------------------------------------------------
+# An eval's timeline
+
+BLOCK_START = datetime(2026, 11, 16, 9, 30, tzinfo=UTC)
+BLOCK_END = BLOCK_START + timedelta(hours=1)
+PROMPT_TEXT = "SYNTHETIC-PROMPT find me a short domain name"
+REPLY_TEXT = "SYNTHETIC-REPLY here are three names"
+SESSION_ID = "0f6c1d2e-3a4b-4c5d-8e9f-a0b1c2d3e4f5"
+
+
+def git(working_directory: Path, *arguments: str) -> None:
+    environment = {}
+    for name, value in os.environ.items():
+        if not name.startswith("GIT_"):
+            environment[name] = value
+    subprocess.run(["git", *arguments], cwd=working_directory, env=environment, capture_output=True, check=True)
+
+
+@dataclass(frozen=True)
+class EvalAccount:
+    record_repo: Path
+    log_directory: Path
+    project_folder: Path
+    working_folder: Path
+
+
+@pytest.fixture
+def eval_account(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> EvalAccount:
+    """Local settings, a record repo holding the eval config, a log directory, and a Claude projects folder."""
+    for name in list(os.environ):
+        if name.startswith("GIT_"):
+            monkeypatch.delenv(name)
+    config_directory = tmp_path / "goodall-config"
+    config_directory.mkdir()
+    record_repo = tmp_path / "records"
+    record_repo.mkdir()
+    git(record_repo, "init", "--quiet", "--initial-branch=main")
+    git(record_repo, "config", "user.name", "Ada Lovelace")
+    git(record_repo, "config", "user.email", "ada.lovelace@example.org")
+    (record_repo / "eval.toml").write_text(
+        'schema_version = 2\nname = "goodall-pilot"\ndescription = "A test eval."\n'
+        'workstreams = ["synthetic-workstream"]\n\n'
+        '[[contributors]]\nid = "ada-lovelace"\ndisplay_name = "Ada Lovelace"\n\n'
+        '[[scope]]\nrepository = "github.com/your-org/goodall-pilot-app"\npaths = ["**"]\n'
+    )
+    git(record_repo, "add", "eval.toml")
+    git(record_repo, "commit", "--quiet", "-m", "Start the record repo")
+    log_directory = tmp_path / "logs"
+    log_directory.mkdir()
+    (config_directory / "local-settings.toml").write_text(
+        "schema_version = 1\n"
+        'contributor = "ada-lovelace"\n'
+        'main_workstream = "synthetic-workstream"\n'
+        f'record_repo = "{record_repo}"\n'
+        f'log_directory = "{log_directory}"\n'
+        'secrets_manager = "1password"\n'
+    )
+    working_folder = (tmp_path / "SYNTHETIC-work").resolve()
+    working_folder.mkdir()
+    claude_config_directory = tmp_path / "claude-config"
+    project_folder = claude_config_directory / "projects" / encoded_project_folder_name(working_folder)
+    project_folder.mkdir(parents=True)
+    monkeypatch.setenv("GOODALL_CONFIG_DIR", str(config_directory))
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(claude_config_directory))
+    return EvalAccount(record_repo, log_directory, project_folder, working_folder)
+
+
+def fake_runner() -> FakeRunner:
+    runner = FakeRunner()
+    runner.answer(["claude", "--version"], standard_output="2.1.274 (Claude Code)\n")
+    runner.answer_background(
+        [sys.executable, "-I", "-m", "goodall.capture.telemetry_receiver"],
+        lambda: PretendProgram(ready_line='{"port": 4318}'),
+    )
+    # Which repository the session worked in: its folder is in none.
+    runner.answer(
+        ["git", "rev-parse", "--path-format=absolute", "--git-common-dir"],
+        exit_code=128,
+        standard_error="fatal: not a git repository (or any of the parent directories): .git\n",
+    )
+    return runner
+
+
+def claude_timestamp(moment: datetime) -> str:
+    return moment.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.") + f"{moment.microsecond // 1000:03d}Z"
+
+
+def write_claude_session(eval_account: EvalAccount, first_at: datetime) -> None:
+    """A prompt, a tool call and its result, and a reply, ten seconds apart, where Claude Code writes them."""
+    shared = {"sessionId": SESSION_ID, "entrypoint": "cli", "cwd": str(eval_account.working_folder)}
+    lines: list[dict[str, object]] = [
+        {
+            "type": "user",
+            "uuid": "u-1",
+            "origin": {"kind": "human"},
+            "message": {"role": "user", "content": PROMPT_TEXT},
+        },
+        {
+            "type": "assistant",
+            "uuid": "a-2",
+            "message": {
+                "role": "assistant",
+                "content": [{"type": "tool_use", "id": "toolu_1", "name": "Bash", "input": {"command": "ls"}}],
+            },
+        },
+        {
+            "type": "user",
+            "uuid": "u-3",
+            "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_1", "content": "x"}]},
+        },
+        {
+            "type": "assistant",
+            "uuid": "a-4",
+            "message": {"role": "assistant", "content": [{"type": "text", "text": REPLY_TEXT}]},
+        },
+    ]
+    texts = []
+    for number, line in enumerate(lines):
+        texts.append(
+            json.dumps({**shared, **line, "timestamp": claude_timestamp(first_at + timedelta(seconds=10 * number))})
+        )
+    transcript = eval_account.project_folder / f"{SESSION_ID}.jsonl"
+    transcript.write_text("\n".join(texts) + "\n")
+    last_at = (first_at + timedelta(seconds=30)).timestamp()
+    os.utime(transcript, (last_at, last_at))
+
+
+def test_an_eval_export_goes_to_the_log_directorys_exports_folder_with_its_work_blocks_numbered(
+    eval_account: EvalAccount,
+) -> None:
+    start = run_goodall(["start"], fake_runner(), BLOCK_START)
+    assert start.exit_code == 0, start.standard_error
+    write_claude_session(eval_account, BLOCK_START + timedelta(minutes=5, seconds=7))
+    stop = run_goodall(["stop"], fake_runner(), BLOCK_END)
+    assert stop.exit_code == 0, stop.standard_error
+
+    run = run_goodall(["export", "metadata"], fake_runner(), BLOCK_END + timedelta(minutes=1))
+
+    assert run.exit_code == exit_codes.SUCCESS, run.standard_error
+    output = eval_account.log_directory / "exports" / "metadata"
+    written = everything_written_in(output)
+    for value in ["SYNTHETIC", SESSION_ID, "ada-lovelace", "synthetic-workstream", str(eval_account.log_directory)]:
+        assert value not in written
+    document = exported_timeline(output)
+    assert document["made_from"] == "eval"
+    assert document["work_blocks"] == [
+        {"id": "work-block-1", "started_at": "2026-11-16T09:30Z", "ended_at": "2026-11-16T10:30Z", "end_state": "clean"}
+    ]
+    entries = entries_of(document)
+    assert entries
+    for entry in entries:
+        assert entry["work_block"] == "work-block-1"
+        assert entry["session"] == "session-1"
+        # The working folder is in no repository.
+        assert entry["project"] is None
+    # 09:35:07, :17, :27 and :37 are all cut to 09:35.
+    assert {entry["started_at"] for entry in entries} == {"2026-11-16T09:35Z"}
+
+
+def test_an_eval_export_is_never_written_inside_claude_codes_folder(eval_account: EvalAccount) -> None:
+    start = run_goodall(["start"], fake_runner(), BLOCK_START)
+    assert start.exit_code == 0, start.standard_error
+    write_claude_session(eval_account, BLOCK_START + timedelta(minutes=5))
+    assert run_goodall(["stop"], fake_runner(), BLOCK_END).exit_code == 0
+    inside = eval_account.project_folder.parent / "shared"
+
+    run = run_goodall(["export", "metadata", "--output", str(inside)], fake_runner(), BLOCK_END)
+
+    assert run.exit_code == exit_codes.ERROR
+    assert not inside.exists()
+
+
+# ---------------------------------------------------------------------------
+# The pieces
+
+
+def test_a_repo_given_as_a_worktree_or_a_folder_inside_stands_for_its_repository(
+    history: SyntheticHistory, tmp_path: Path
+) -> None:
+    by_root = tmp_path / "by-root"
+    by_worktree = tmp_path / "by-worktree"
+    repository = history.sessions["main_checkout"].cwd
+    worktree = history.sessions["first_worktree"].cwd
+
+    for output, given in [(by_root, repository), (by_worktree, worktree)]:
+        run = run_goodall(
+            ["export", "metadata", "--since", SINCE, "--repo", str(given), "--output", str(output)], RealRunner()
+        )
+        assert run.exit_code == exit_codes.SUCCESS, run.standard_error
+
+    assert exported_timeline(by_worktree)["sessions"] == exported_timeline(by_root)["sessions"]
+
+
+def test_a_subagents_transcript_at_any_depth_belongs_to_its_session() -> None:
+    expected = PurePosixPath("project/session.jsonl")
+    for path in [
+        "project/session.jsonl",
+        "project/session/subagents/agent-a.jsonl",
+        "project/session/subagents/workflows/w1/agent-a.jsonl",
+    ]:
+        assert session_transcript_of(PurePosixPath(path)) == expected
+    copied = PurePosixPath("transcripts/project/session/subagents/agent-a.jsonl")
+    assert session_transcript_of(copied) == PurePosixPath("transcripts/project/session.jsonl")
+
+
+def test_a_scout_exports_folder_is_not_replaced(history: SyntheticHistory, tmp_path: Path) -> None:
+    scout_folder = tmp_path / "scout"
+    scout_folder.mkdir()
+    (scout_folder / "goodall-export.json").write_text(json.dumps({"built_by": "goodall export scout"}))
+    (scout_folder / "database.parquet").write_text("made up")
+
+    run = run_goodall(["export", "metadata", "--since", SINCE, "--output", str(scout_folder)], RealRunner())
+
+    assert run.exit_code == exit_codes.ERROR
+    assert (scout_folder / "database.parquet").read_text() == "made up"
+
+
+def test_a_transcript_that_cannot_be_read_is_counted_without_naming_its_folder_or_session(
+    history: SyntheticHistory, tmp_path: Path
+) -> None:
+    unreadable = history.sessions["second_repository"].transcript
+    assert unreadable is not None
+    unreadable.chmod(0)
+    try:
+        run = run_goodall(
+            ["export", "metadata", "--since", SINCE, "--output", str(tmp_path / "x"), "--json"], RealRunner()
+        )
+    finally:
+        unreadable.chmod(0o600)
+
+    assert run.exit_code == exit_codes.SUCCESS, run.standard_error
+    reported = json.loads(run.standard_output)
+    assert [warning["kind"] for warning in reported["warnings"]] == ["metadata_export_records_left_out"]
+    assert history.sessions["second_repository"].id not in run.standard_output
+    assert encoded_project_folder_name(history.sessions["second_repository"].cwd) not in run.standard_output

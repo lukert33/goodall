@@ -35,6 +35,11 @@ Design decisions a reader would otherwise have to reverse-engineer:
   never asked about twice.
 - The comment says to merge the base in and never to rebase, because
   another branch may be stacked on this one.
+- A second reason (goodall-81b): a pull request stacked on this one merged into this one's branch after the
+  author's verdict. The verdicts then cover less than the branch holds, so the issue goes back for a new
+  author's verdict, and the description is to name every issue the branch now holds. Only a verdict of the
+  current round whose head differs from the branch's head counts, so a send-back, which ends the round,
+  is never repeated for the same merge. A merge into main or into another branch never triggers it.
 - An issue at its attempts limit is parked, as `factory_feedback` does.
 - Standard library only (it runs under whichever `python3` is found).
 """
@@ -45,6 +50,7 @@ import json
 
 import factory_feedback
 import factory_log
+import factory_review
 import factory_runner
 import seat
 
@@ -53,7 +59,7 @@ CONFLICTING = "CONFLICTING"
 FAILED_CONCLUSIONS = ["FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE"]
 FAILED_STATES = ["FAILURE", "ERROR"]
 MOST_SECONDS_BEFORE_NO_GATE_IS_ABSENT = 600
-FIELDS = "number,url,state,isDraft,headRefName,baseRefName,headRefOid,mergeable,statusCheckRollup,commits"
+FIELDS = "number,url,state,isDraft,headRefName,baseRefName,headRefOid,mergeable,statusCheckRollup,commits,updatedAt"
 
 
 def gate_state(rollup: list[dict[str, object]], head_committed_at: str) -> str:
@@ -80,10 +86,18 @@ def gate_state(rollup: list[dict[str, object]], head_committed_at: str) -> str:
 
 
 def head_committed_at(pull_request: dict[str, object]) -> str:
+    """When the head could have started its checks: the later of its commit time and the pull request's last update.
+
+    The trap (goodall-h4r5): a seat commits, runs the long test suite, then pushes, so the commit's own date can
+    be far older than the push. GitHub's `updatedAt` moves on a push (and on any comment, which only delays the
+    send-back), and both are UTC times in the same format, so the later one is found by comparing the text.
+    """
+    committed = ""
     commits = pull_request.get("commits")
     if isinstance(commits, list) and commits and isinstance(commits[-1], dict):
-        return str(commits[-1].get("committedDate") or "")
-    return ""
+        committed = str(commits[-1].get("committedDate") or "")
+    updated = str(pull_request.get("updatedAt") or "")
+    return max(committed, updated)
 
 
 def problem_with(pull_request: dict[str, object]) -> str:
@@ -103,11 +117,51 @@ def problem_with(pull_request: dict[str, object]) -> str:
     return " and ".join(reasons)
 
 
+def merged_into_branch_after_verdict(pull_request: dict[str, object], merged: list[dict[str, object]]) -> list[str]:
+    """The addresses of pull requests merged into this one's branch after its author's verdict on an older head.
+
+    `merged` is what `gh pr list --base <branch> --state merged` said. Empty when the current round has no
+    author verdict (nothing was covered, and a round that follows a send-back starts fresh) or when the
+    branch is still at the head the verdicts were given on.
+    """
+    url = str(pull_request.get("url"))
+    head = str(pull_request.get("headRefOid") or "")
+    verdict_head = ""
+    verdict_at = ""
+    for entry in factory_review.entries_for(factory_review.PullRequest(0, url, "", False, [])):
+        if entry.get("kind") == "verdict" and entry.get("role") == factory_review.AUTHOR:
+            verdict_head = str(entry.get("head") or "")
+            verdict_at = str(entry.get("decided_at") or "")
+    if not verdict_head or not head or verdict_head == head:
+        return []
+    addresses: list[str] = []
+    for other in merged:
+        # Both times are UTC in the same format, so comparing the text compares the moments.
+        if str(other.get("mergedAt") or "") > verdict_at:
+            addresses.append(str(other.get("url")))
+    return addresses
+
+
+def read_merged_into(branch: str) -> list[dict[str, object]]:
+    """Pull requests whose base was this branch and that have merged. A failed read says nothing, so is empty."""
+    succeeded, output, _complaint = factory_runner.run_program(
+        ["gh", "pr", "list", "--base", branch, "--state", "merged", "--json", "number,url,mergedAt", "--limit", "50"]
+    )
+    if not succeeded:
+        return []
+    found: list[dict[str, object]] = json.loads(output)
+    return found
+
+
 def seats_by_pull_request() -> dict[str, str]:
     """The seat that wrote each pull request, by its address. Open issues count: a sent-back one is open."""
-    output = seat.bd_or_problem(["list", "--json", "--limit", "0"])
+    return seats_by_pull_request_from(json.loads(seat.bd_or_problem(["list", "--json", "--limit", "0"])))
+
+
+def seats_by_pull_request_from(issues: list[dict[str, object]]) -> dict[str, str]:
+    """The same, from issues a view has read already, so a redraw asks Beads no more (goodall-g6t.1)."""
     found: dict[str, str] = {}
-    for issue in json.loads(output):
+    for issue in issues:
         reference = str(issue.get("external_ref") or "")
         if "/pull/" in reference and issue.get("assignee") in seat.SEAT_KEYS and issue.get("status") != "closed":
             found[reference] = str(issue["assignee"])
@@ -132,8 +186,9 @@ def send_back_comment(pull_request_url: str, base: str, problem: str) -> str:
             "The factory put this issue back at the top of its seat's queue. Change the same branch: merge "
             f"`{base}` into it and fix what the merge needs, and never rebase a branch, because another may be "
             "stacked on it. Push, and check that the quality gates pass on the new head. If other work was "
-            "merged into this branch after your verdict, say in the description which issues it now holds, "
-            "and ask the seats for a fresh review.",
+            "merged into this branch after your verdict, name in the description every issue it now holds, "
+            "and treat the description as out of date until it does. Then give a fresh author's verdict with "
+            "`factory.py verdict`, and `factory.py review` starts the new round.",
             "",
         ]
     )
@@ -166,6 +221,7 @@ def send_back(
             f"{factory_feedback.BRANCH_KEY}={pull_request.get('headRefName')}",
         ]
     )
+    ended_round = factory_review.round_before_a_send_back(pull_request_url)
     factory_log.add_entry(
         {
             "kind": "send_back",
@@ -178,6 +234,7 @@ def send_back(
         },
         f"{pull_request_url}: sent back to the {seat_key} seat because {problem}.",
     )
+    factory_review.close_requests_of_ended_round(pull_request_url, ended_round)
     report.changed_beads = True
     report.lines.append(f"{seat_key}: {issue_id} sent back because {pull_request_url} cannot merge: {problem}.")
 
@@ -200,6 +257,15 @@ def send_back_unmergeable() -> factory_runner.PassReport:
             continue
         problem = problem_with(pull_request)
         head = str(pull_request.get("headRefOid") or "")
+        if not problem and head and factory_runner.metadata_of(issue).get(SENT_FOR_KEY) != head:
+            holds = merged_into_branch_after_verdict(
+                pull_request, read_merged_into(str(pull_request.get("headRefName")))
+            )
+            if holds:
+                problem = (
+                    "it now holds work its author's verdict did not cover, merged into its branch by "
+                    + ", ".join(holds)
+                )
         if not problem or not head or factory_runner.metadata_of(issue).get(SENT_FOR_KEY) == head:
             continue
         if factory_runner.attempts_so_far(issue) >= factory_runner.ATTEMPTS_BEFORE_AN_ISSUE_IS_PARKED:

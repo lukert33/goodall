@@ -1,0 +1,937 @@
+"""`goodall export metadata`: a copy of a timeline to share, holding no text anyone wrote.
+
+Called by goodall.command_line.cli. It applies ADR 0017's release steps to
+a timeline (goodall.attribution.timeline) and writes the result to a
+folder: `timeline.json`, a `README.md` saying what is in it and what is
+not, and the `goodall-export.json` file by which goodall knows the folder
+is its own. The rules are in docs/export/metadata-export.md; change both
+together and raise METADATA_EXPORT_RULES_VERSION.
+
+It works on two kinds of timeline:
+
+- a preview, when `--since` or `--repo` is given: built straight from
+  Claude Code's projects folder, read in place, into a temporary folder
+  that is deleted afterwards (goodall.attribution.timeline_preview). Only
+  the sessions that worked in a repository given with `--repo` are read,
+  or every session when none is given, and only what happened since the
+  start of the `--since` day, in this Mac's time zone. `--output` is
+  required, because there is no eval to hold a default.
+- this account's eval's timeline otherwise, built again first when it is
+  missing or was built by other rules, as `goodall timeline` does. The
+  default folder is `exports/metadata` in the log directory.
+
+What it does to each entry (the release steps):
+
+1. Every pointer into a raw record is dropped: its path, its line and its
+   content block.
+2. Each work block, session and repository gets an id that means
+   something only inside this export: `work-block-1`, `session-1`,
+   `project-1`, numbered in the order their first entry happened.
+3. Every time is cut to the minute, in UTC; a duration is rounded to the
+   second.
+4. What is kept: time, duration, actor, kind, category, tool,
+   application, outcome, in_subagent, source and source application, each
+   a value from a fixed list (goodall.attribution.timeline_entries). Each
+   is checked against its list again before anything is written
+   (exported_entry_problems), so a mistake in a rule refuses the export
+   rather than leaking.
+
+Decisions a reader would otherwise reverse-engineer:
+
+- A session is a Claude session's transcript with its subagents'
+  transcripts, or a Codex rollout file. ActivityWatch's events and notes
+  belong to no session.
+- A session's repository is the one goodall.capture.session_repositories
+  places its transcript in, asked of git through the runner. A Codex
+  session, a session in a folder that is in no repository, and one goodall
+  cannot place are in no project: a wrong project is worse than none.
+- The export is written in a folder beside the destination and swapped in
+  when complete, and goodall replaces only a folder it made itself, as
+  goodall export scout does (goodall.export.scout_export).
+- The README never calls the export "anonymous". What it holds can still
+  show when and how long a person worked, and it says so
+  (docs/strategy-briefs/human-maintained/storytelling-context.md: every
+  claim exactly true today).
+"""
+
+import json
+import shutil
+import sqlite3
+import tempfile
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+from datetime import UTC, date, datetime
+from pathlib import Path, PurePosixPath
+
+import goodall
+from goodall.attribution import timeline, timeline_preview
+from goodall.attribution.timeline_claude import SUBAGENTS_FOLDER_NAME
+from goodall.attribution.timeline_entries import (
+    ACTORS,
+    APPLICATIONS,
+    CATEGORIES,
+    IN_CLAUDE_PROJECTS,
+    IN_LOG_DIRECTORY,
+    KINDS,
+    OUTCOMES,
+    SOURCE_APPLICATIONS,
+    SOURCE_CLAUDE,
+    SOURCE_CODEX,
+    SOURCES,
+    TOOLS,
+    TimelineEntry,
+    TimelineWorkBlock,
+)
+from goodall.capture import claude_family
+from goodall.capture.records import END_STATES
+from goodall.capture.session_repositories import RepositoryFinder, repositories_of_sessions
+from goodall.capture.work_block_commands import Clock, find_eval_for_work_blocks
+from goodall.core import exit_codes
+from goodall.core.derived_folders import EXPORT_MARKER_FILE_NAME
+from goodall.core.local_settings import read_local_settings
+from goodall.core.runner import Runner
+from goodall.core.terminal import Failure, Terminal
+
+# The version of the rules in docs/export/metadata-export.md: what an entry
+# keeps, how ids are given and how times are cut.
+METADATA_EXPORT_RULES_VERSION = "1"
+
+# The files an export folder holds.
+TIMELINE_FILE_NAME = "timeline.json"
+README_FILE_NAME = "README.md"
+
+# Where an eval's export goes unless --output says otherwise, inside the log directory.
+DEFAULT_EVAL_EXPORT_FOLDER = Path("exports") / "metadata"
+
+# The suffixes of the folder an export is built in, and of the one an
+# earlier export is moved to while the new one is moved in, beside the destination.
+BUILDING_SUFFIX = ".goodall-building"
+SET_ASIDE_SUFFIX = ".goodall-earlier"
+
+# What made the folder, in timeline.json and in the marker file.
+MADE_BY = "goodall export metadata"
+
+# What `made_from` says.
+MADE_FROM_PREVIEW = "preview"
+MADE_FROM_EVAL = "eval"
+
+# The earliest moment a preview with no --since starts from, and the latest an eval's entries are read to.
+EARLIEST = datetime(1970, 1, 1, tzinfo=UTC)
+LATEST = datetime(9000, 1, 1, tzinfo=UTC)
+
+
+@dataclass(frozen=True)
+class MetadataExportRequest:
+    """What the person asked `goodall export metadata` for.
+
+    `repositories` are the folders given with --repo, as typed: they may
+    be relative, start with `~`, or be a folder inside a repository.
+    """
+
+    since: date | None
+    repositories: list[Path]
+    output: Path | None
+    as_json: bool
+
+    @property
+    def is_preview(self) -> bool:
+        """True when the person asked for a preview of Claude Code's history rather than this eval's timeline."""
+        return self.since is not None or len(self.repositories) > 0
+
+
+@dataclass
+class MetadataExportResult:
+    """What one run did, for both text and JSON output."""
+
+    folder: Path | None = None
+    made_from: str | None = None
+    counts: dict[str, int] = field(default_factory=dict)
+    warnings: list[Failure] = field(default_factory=list)
+    failures: list[Failure] = field(default_factory=list)
+    exit_code: int = exit_codes.SUCCESS
+
+
+@dataclass
+class TimelineRead:
+    """A timeline read back, with what is needed to place each entry in a session and a project.
+
+    - `repository_of_transcript` is keyed by a Claude session's own
+      transcript, by the same path its entries' pointers use.
+    - `problems` are the build's sentences about records it could not
+      read. They name project folders and session ids, so they are counted
+      and never shown (records_left_out_warning).
+    """
+
+    made_from: str
+    entries: list[TimelineEntry]
+    work_blocks: list[TimelineWorkBlock]
+    rule_versions: dict[str, str]
+    repository_of_transcript: dict[PurePosixPath, Path | None]
+    problems: list[str]
+
+
+@dataclass
+class ReleasedTimeline:
+    """What timeline.json holds: facts about the export, then its work blocks, projects, sessions and entries."""
+
+    about: dict[str, object]
+    work_blocks: list[dict[str, object]]
+    projects: list[dict[str, object]]
+    sessions: list[dict[str, object]]
+    entries: list[dict[str, object]]
+
+    def as_json(self) -> dict[str, object]:
+        """timeline.json's whole document."""
+        document = dict(self.about)
+        document["work_blocks"] = self.work_blocks
+        document["projects"] = self.projects
+        document["sessions"] = self.sessions
+        document["entries"] = self.entries
+        return document
+
+
+def run_export_metadata(terminal: Terminal, runner: Runner, clock: Clock, request: MetadataExportRequest) -> int:
+    """Run `goodall export metadata`, show the result, and return the exit code."""
+    result = export_metadata(runner, clock, request)
+    show_result(terminal, result, request.as_json)
+    return result.exit_code
+
+
+def export_metadata(runner: Runner, clock: Clock, request: MetadataExportRequest) -> MetadataExportResult:
+    """Read the timeline asked for, release it, and write the export folder. Never raises for a problem on the disk."""
+    result = MetadataExportResult()
+    if request.is_preview:
+        if request.output is None:
+            result.failures.append(output_missing_failure())
+            result.exit_code = exit_codes.USAGE_ERROR
+            return result
+        destination = Path(request.output).expanduser().absolute()
+        failure = checked_destination(destination, log_directory_of_this_account())
+        if failure is not None:
+            return failed(result, failure)
+        reading = read_preview(runner, clock, request, claude_family.claude_projects_folder())
+    else:
+        eval_reading = find_eval_for_work_blocks()
+        if isinstance(eval_reading, list):
+            result.failures.extend(eval_reading)
+            result.exit_code = exit_codes.ERROR
+            return result
+        log_directory = eval_reading.local_settings.log_directory.path
+        destination = log_directory / DEFAULT_EVAL_EXPORT_FOLDER
+        if request.output is not None:
+            destination = Path(request.output).expanduser().absolute()
+        failure = checked_destination(destination, log_directory)
+        if failure is not None:
+            return failed(result, failure)
+        reading = read_eval(runner, clock, eval_reading.local_settings.record_repo.path, log_directory)
+    if isinstance(reading, Failure):
+        return failed(result, reading)
+    if reading.problems:
+        result.warnings.append(records_left_out_warning(len(reading.problems), reading.made_from))
+    if not reading.entries:
+        return failed(result, nothing_to_export_failure(request))
+
+    released = released_timeline(reading, clock())
+    problems = released_problems(released)
+    if problems:
+        return failed(result, release_refused_failure(problems))
+    try:
+        write_export_folder(destination, released)
+    except OSError as error:
+        return failed(result, export_not_written_failure(destination, error))
+    result.folder = destination
+    result.made_from = reading.made_from
+    result.counts = {
+        "entries": len(released.entries),
+        "sessions": len(released.sessions),
+        "projects": len(released.projects),
+        "work_blocks": len(released.work_blocks),
+    }
+    return result
+
+
+def failed(result: MetadataExportResult, failure: Failure) -> MetadataExportResult:
+    """`result` with one failure and the error exit code."""
+    result.failures.append(failure)
+    result.exit_code = exit_codes.ERROR
+    return result
+
+
+# ---------------------------------------------------------------------------
+# Reading a timeline
+
+
+def read_preview(
+    runner: Runner, clock: Clock, request: MetadataExportRequest, projects_folder: Path
+) -> TimelineRead | Failure:
+    """Build a preview of the sessions asked for in a temporary folder, and read it back."""
+    session_files = session_files_in(projects_folder)
+    given_folders = []
+    for given in request.repositories:
+        given_folders.append(given.expanduser().resolve())
+    finder = RepositoryFinder(runner, given_folders=given_folders)
+    # A folder given may be a worktree or a folder inside a repository, so
+    # each is asked of git too, and stands for the repository git names.
+    # One git cannot place (it is gone, or in no repository) stands for itself.
+    given_repositories = []
+    for folder, answer in finder.find(given_folders).items():
+        if answer.repository is not None:
+            given_repositories.append(answer.repository)
+        else:
+            given_repositories.append(folder)
+    answers = repositories_of_sessions(finder, session_files)
+    chosen = []
+    repository_of_transcript: dict[PurePosixPath, Path | None] = {}
+    for session_file in session_files:
+        repository = answers[session_file].repository
+        if given_repositories and repository not in given_repositories:
+            continue
+        chosen.append(session_file)
+        repository_of_transcript[PurePosixPath(session_file.relative_to(projects_folder).as_posix())] = repository
+
+    started_at = EARLIEST
+    if request.since is not None:
+        started_at = datetime(request.since.year, request.since.month, request.since.day).astimezone()
+    now = clock()
+    with tempfile.TemporaryDirectory(prefix="goodall-metadata-export-") as temporary:
+        build = timeline_preview.build_preview_timeline(projects_folder, chosen, started_at, now, Path(temporary), now)
+        if not build.built:
+            return timeline_not_built_failure(len(build.problems))
+        try:
+            entries = timeline.read_entries_overlapping(build.timeline_file, started_at, now)
+            metadata = timeline.read_metadata(build.timeline_file)
+        except sqlite3.Error:
+            return timeline_not_built_failure(0)
+    return TimelineRead(
+        made_from=MADE_FROM_PREVIEW,
+        entries=entries,
+        work_blocks=[],
+        rule_versions=rule_versions_from(metadata),
+        repository_of_transcript=repository_of_transcript,
+        problems=build.problems,
+    )
+
+
+def session_files_in(projects_folder: Path) -> list[Path]:
+    """Every Claude session's own transcript in a projects folder: `<project>/<session id>.jsonl`, sorted.
+
+    A session is found by the rule the preview reads by
+    (goodall.capture.claude_family.list_claude_sessions), so the sessions
+    whose repository is asked about are the ones the preview can read.
+    """
+    session_files = []
+    try:
+        project_folders = sorted(projects_folder.iterdir())
+    except OSError:
+        return []
+    for project_folder in project_folders:
+        try:
+            if not project_folder.is_dir():
+                continue
+            for claude_session in claude_family.list_claude_sessions(project_folder):
+                transcript = project_folder / f"{claude_session}.jsonl"
+                if transcript.is_file():
+                    session_files.append(transcript)
+        except OSError:
+            # A project folder this account cannot read: its sessions are
+            # passed over here, and the preview's build says so.
+            continue
+    return session_files
+
+
+def read_eval(runner: Runner, clock: Clock, record_repo: Path, log_directory: Path) -> TimelineRead | Failure:
+    """Read this eval's timeline, building it first when it is missing or was built by other rules."""
+    timeline_file = timeline.timeline_file_in(log_directory)
+    problems: list[str] = []
+    if not timeline.is_current(timeline_file):
+        build = timeline.build_timeline(log_directory, record_repo, clock())
+        if not build.built:
+            return timeline_not_built_failure(len(build.problems))
+        problems = build.problems
+    try:
+        entries = timeline.read_entries_overlapping(timeline_file, EARLIEST, LATEST)
+        work_blocks = timeline.read_work_blocks(timeline_file)
+        metadata = timeline.read_metadata(timeline_file)
+    except sqlite3.Error:
+        return timeline_not_built_failure(0)
+
+    # The Claude sessions' own transcripts the entries point into, to ask
+    # which repository each worked in.
+    transcripts_folder = log_directory
+    session_files: list[Path] = []
+    for entry in entries:
+        if entry.source != SOURCE_CLAUDE or entry.raw_record.kept_in != IN_LOG_DIRECTORY:
+            continue
+        session_file = transcripts_folder / session_transcript_of(entry.raw_record.path)
+        if session_file not in session_files:
+            session_files.append(session_file)
+    answers = repositories_of_sessions(RepositoryFinder(runner), session_files)
+    repository_of_transcript: dict[PurePosixPath, Path | None] = {}
+    for session_file, answer in answers.items():
+        repository_of_transcript[PurePosixPath(session_file.relative_to(transcripts_folder).as_posix())] = (
+            answer.repository
+        )
+    return TimelineRead(
+        made_from=MADE_FROM_EVAL,
+        entries=entries,
+        work_blocks=work_blocks,
+        rule_versions=rule_versions_from(metadata),
+        repository_of_transcript=repository_of_transcript,
+        problems=problems,
+    )
+
+
+def rule_versions_from(metadata: dict[str, str]) -> dict[str, str]:
+    """Every version of the rules that decided what the timeline holds, and this export's own."""
+    rule_versions = {}
+    for name in timeline.VERSIONS:
+        rule_versions[name] = metadata.get(name, "")
+    rule_versions["metadata_export_rules_version"] = METADATA_EXPORT_RULES_VERSION
+    return rule_versions
+
+
+# ---------------------------------------------------------------------------
+# Releasing it
+
+
+def session_transcript_of(path: PurePosixPath) -> PurePosixPath:
+    """A Claude session's own transcript, from the path of it or of one of its subagents' transcripts.
+
+    A subagent's is anywhere under `<project>/<session id>/subagents/`, at
+    any depth, as goodall.attribution.timeline_claude reads them; the
+    session's own is `<project>/<session id>.jsonl` beside that folder. The
+    path may start with the folder the projects folder is in
+    (`transcripts/` in the log directory), so the cut is at the first
+    `subagents` folder that has a session folder and a project above it.
+    """
+    parts = path.parts
+    for index in range(2, len(parts) - 1):
+        if parts[index] == SUBAGENTS_FOLDER_NAME:
+            return PurePosixPath(*parts[: index - 1], parts[index - 1] + ".jsonl")
+    return path
+
+
+def session_key_of(entry: TimelineEntry) -> PurePosixPath | None:
+    """What makes an entry's session one: its Claude session's transcript or its Codex rollout file; None for none."""
+    if entry.source == SOURCE_CLAUDE and entry.raw_record.kept_in in (IN_LOG_DIRECTORY, IN_CLAUDE_PROJECTS):
+        return session_transcript_of(entry.raw_record.path)
+    if entry.source == SOURCE_CODEX:
+        return entry.raw_record.path
+    return None
+
+
+def minute_of(moment: datetime) -> str:
+    """A moment cut to its minute, in UTC: `2026-11-16T09:35Z`."""
+    return moment.astimezone(UTC).strftime("%Y-%m-%dT%H:%MZ")
+
+
+def released_timeline(reading: TimelineRead, now: datetime) -> ReleasedTimeline:
+    """The whole of timeline.json: the entries released, with their sessions, projects and work blocks numbered."""
+    work_block_ids = []
+    work_blocks: list[dict[str, object]] = []
+    for number, work_block in enumerate(reading.work_blocks, start=1):
+        work_block_id = f"work-block-{number}"
+        work_block_ids.append(work_block_id)
+        work_blocks.append(
+            {
+                "id": work_block_id,
+                "started_at": minute_of(work_block.started_at),
+                "ended_at": minute_of(work_block.ended_at),
+                "end_state": work_block.end_state,
+            }
+        )
+
+    # Entries are in time order, so the first time a session or a
+    # repository is met is its first activity.
+    session_ids: dict[PurePosixPath, str] = {}
+    project_ids: dict[Path, str] = {}
+    sessions: list[dict[str, object]] = []
+    projects: list[dict[str, object]] = []
+    entries: list[dict[str, object]] = []
+    for entry in reading.entries:
+        session_id = None
+        project_id = None
+        session_key = session_key_of(entry)
+        if session_key is not None:
+            repository = reading.repository_of_transcript.get(session_key)
+            if repository is not None:
+                if repository not in project_ids:
+                    project_ids[repository] = f"project-{len(project_ids) + 1}"
+                    projects.append({"id": project_ids[repository]})
+                project_id = project_ids[repository]
+            if session_key not in session_ids:
+                session_ids[session_key] = f"session-{len(session_ids) + 1}"
+                sessions.append({"id": session_ids[session_key], "project": project_id})
+            session_id = session_ids[session_key]
+        duration_seconds = None
+        if entry.duration_seconds is not None:
+            duration_seconds = round(entry.duration_seconds)
+        entries.append(
+            {
+                "started_at": minute_of(entry.started_at),
+                "duration_seconds": duration_seconds,
+                "actor": entry.actor,
+                "kind": entry.kind,
+                "category": entry.category,
+                "tool": entry.tool,
+                "application": entry.application,
+                "outcome": entry.outcome,
+                "in_subagent": entry.in_subagent,
+                "source": entry.source,
+                "source_application": entry.source_application,
+                "session": session_id,
+                "project": project_id,
+                "work_block": work_block_holding(entry, reading.work_blocks, work_block_ids),
+            }
+        )
+    about: dict[str, object] = {
+        "format": "goodall metadata export",
+        "made_by": MADE_BY,
+        "made_at": minute_of(now),
+        "made_from": reading.made_from,
+        "goodall_version": goodall.__version__,
+        "rule_versions": reading.rule_versions,
+    }
+    return ReleasedTimeline(about, work_blocks, projects, sessions, entries)
+
+
+def work_block_holding(
+    entry: TimelineEntry, work_blocks: Sequence[TimelineWorkBlock], work_block_ids: Sequence[str]
+) -> str | None:
+    """The export's id of the work block an entry started in, or None when it started in none."""
+    for work_block, work_block_id in zip(work_blocks, work_block_ids, strict=True):
+        if work_block.started_at <= entry.started_at <= work_block.ended_at:
+            return work_block_id
+    return None
+
+
+# Each column an exported entry keeps that is not a time, a number, a
+# true-or-false or an export id, with the values it may hold.
+LISTED_COLUMNS: dict[str, tuple[str, ...]] = {
+    "actor": ACTORS,
+    "kind": KINDS,
+    "category": CATEGORIES,
+    "tool": TOOLS,
+    "application": APPLICATIONS,
+    "outcome": OUTCOMES,
+    "source": SOURCES,
+    "source_application": SOURCE_APPLICATIONS,
+}
+
+
+def exported_entry_problems(entry: dict[str, object]) -> list[str]:
+    """Each column of an exported entry whose value is not on its list; none when it may be written.
+
+    A sentence names the column and never the value. The timeline already
+    checked these, and this checks again because this is the door data
+    leaves by: a rule's mistake must refuse the export, not leak through it.
+    """
+    problems = []
+    for column, allowed_values in LISTED_COLUMNS.items():
+        value = entry[column]
+        if value is not None and value not in allowed_values:
+            problems.append(f"{column} is not on its list")
+    for column in ("session", "project", "work_block"):
+        value = entry[column]
+        if value is not None and not is_export_id(value):
+            problems.append(f"{column} is not an id this export gave")
+    if not isinstance(entry["in_subagent"], bool):
+        problems.append("in_subagent is not true or false")
+    return problems
+
+
+def is_export_id(value: object) -> bool:
+    """True for an id an export gives: `session-3`, `project-1`, `work-block-2`."""
+    if not isinstance(value, str):
+        return False
+    prefix, _, number = value.rpartition("-")
+    return prefix in ("session", "project", "work-block") and number.isdigit()
+
+
+def released_problems(released: ReleasedTimeline) -> list[str]:
+    """Everything in a released timeline that breaks the rules, as sentences that name columns, never values."""
+    problems: set[str] = set()
+    for entry in released.entries:
+        problems.update(exported_entry_problems(entry))
+    for work_block in released.work_blocks:
+        if work_block["end_state"] is not None and work_block["end_state"] not in END_STATES:
+            problems.add("a work block's end_state is not on its list")
+    return sorted(problems)
+
+
+# ---------------------------------------------------------------------------
+# Writing it
+
+
+def log_directory_of_this_account() -> Path | None:
+    """The log directory local settings name, or None when there are none: a preview needs no eval."""
+    settings_reading = read_local_settings()
+    if isinstance(settings_reading, list):
+        return None
+    return settings_reading.log_directory.path
+
+
+def checked_destination(destination: Path, log_directory: Path | None) -> Failure | None:
+    """check_destination, with a folder that cannot be looked at made a failure rather than an error."""
+    try:
+        return check_destination(destination, claude_family.claude_config_folder(), log_directory)
+    except OSError as error:
+        return export_not_written_failure(destination, error)
+
+
+def check_destination(destination: Path, claude_config_folder: Path, log_directory: Path | None) -> Failure | None:
+    """Refuse a destination in Claude Code's folder, among an eval's records, or that goodall did not make.
+
+    Raises OSError when a folder cannot be looked at.
+
+    - `claude_config_folder` is Claude Code's own folder, which holds the
+      projects folder a preview reads: nothing is ever written there, in
+      either mode.
+    - `log_directory` is this account's eval's, when there is one: inside it
+      an export goes only in `exports/`, as goodall export scout's does.
+    - A folder that already holds files is replaced only when an earlier
+      `goodall export metadata` made it. A Scout export's folder has a
+      marker file of the same name, so the marker's `built_by` is read too.
+    """
+    resolved = destination.resolve()
+    resolved_claude_folder = claude_config_folder.resolve()
+    if resolved == resolved_claude_folder or resolved_claude_folder in resolved.parents:
+        return export_folder_inside_claude_folder_failure(destination)
+    if log_directory is not None:
+        resolved_log_directory = log_directory.resolve()
+        exports_folder = (log_directory / DEFAULT_EVAL_EXPORT_FOLDER.parts[0]).resolve()
+        inside_log_directory = resolved == resolved_log_directory or resolved_log_directory in resolved.parents
+        if inside_log_directory and exports_folder not in resolved.parents:
+            return export_folder_among_records_failure(destination)
+    if not destination.exists():
+        return None
+    if not destination.is_dir():
+        return export_folder_not_goodalls_failure(destination, "is a file")
+    if is_an_earlier_metadata_export(destination):
+        return None
+    if any(destination.iterdir()):
+        return export_folder_not_goodalls_failure(destination, "already holds files this command did not put there")
+    return None
+
+
+def is_an_earlier_metadata_export(folder: Path) -> bool:
+    """True when `folder` holds the marker file an earlier `goodall export metadata` left. Raises OSError."""
+    marker_file = folder / EXPORT_MARKER_FILE_NAME
+    if not marker_file.is_file():
+        return False
+    try:
+        marker = json.loads(marker_file.read_text(encoding="utf-8"))
+    except ValueError:
+        return False
+    return isinstance(marker, dict) and marker.get("built_by") == MADE_BY
+
+
+def write_export_folder(destination: Path, released: ReleasedTimeline) -> None:
+    """Write the export in a folder beside `destination`, then swap it in. Raises OSError.
+
+    The earlier export is moved aside before the new one is moved in, and
+    deleted only after, so a failure at any step leaves one whole export at
+    `destination`: the new one, or the earlier one put back.
+    """
+    building = destination.parent / (destination.name + BUILDING_SUFFIX)
+    set_aside = destination.parent / (destination.name + SET_ASIDE_SUFFIX)
+    try:
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        for leftover in [building, set_aside]:
+            if leftover.exists():
+                shutil.rmtree(leftover)
+        building.mkdir()
+        (building / TIMELINE_FILE_NAME).write_text(json.dumps(released.as_json(), indent=2) + "\n", encoding="utf-8")
+        (building / README_FILE_NAME).write_text(readme_text(released.about), encoding="utf-8")
+        marker = {
+            "built_by": MADE_BY,
+            "built_at": released.about["made_at"],
+            "goodall_version": released.about["goodall_version"],
+            "rules_versions": released.about["rule_versions"],
+            "note": "goodall export metadata deletes and rebuilds this folder each time.",
+        }
+        (building / EXPORT_MARKER_FILE_NAME).write_text(json.dumps(marker, indent=2) + "\n", encoding="utf-8")
+        if destination.exists():
+            destination.rename(set_aside)
+        try:
+            building.rename(destination)
+        except OSError:
+            if set_aside.exists() and not destination.exists():
+                set_aside.rename(destination)
+            raise
+    except OSError:
+        shutil.rmtree(building, ignore_errors=True)
+        raise
+    shutil.rmtree(set_aside, ignore_errors=True)
+
+
+def readme_text(about: dict[str, object]) -> str:
+    """The README.md that travels with the export: what is in it, what is not, and what it can still reveal."""
+    rule_versions = about["rule_versions"]
+    assert isinstance(rule_versions, dict)
+    made_from = "an eval's timeline"
+    if about["made_from"] == MADE_FROM_PREVIEW:
+        made_from = "a preview of Claude Code's history on one Mac"
+    version_lines = []
+    for name, version in rule_versions.items():
+        version_lines.append(f"- {name}: {version}")
+    versions_text = "\n".join(version_lines)
+    return f"""# A goodall metadata export
+
+Made by `goodall export metadata`, goodall {about["goodall_version"]}, at {about["made_at"]} (UTC),
+from {made_from}.
+
+It holds no text you or your agents wrote. It is a list of what happened, in time order, as
+goodall's timeline records it, with every pointer back to the records removed.
+
+## What is in it
+
+`timeline.json` holds one entry for each entry in goodall's timeline. A record with no time
+that goodall can read, or that goodall could not read at all, is in no entry. Each entry says:
+
+- when it started, in UTC, cut to the minute, and how long it lasted, to the second;
+- who produced it: `human`, `ai` or `harness`, or nothing when no rule could say;
+- what kind of thing it was, such as a typed prompt, a tool call or a tool's result;
+- where the kind has one: the category of a person's action, the tool used, the application in
+  front, and whether a tool's result was an error;
+- which kind of record it came from and which application wrote it, and whether it happened
+  inside a subagent;
+- which session, project and work block it belongs to, if any.
+
+Each of those values is a time, a number, true or false, or a word from a fixed list in
+goodall's rules. A tool or an application that is not on its list appears as `other_tool` or
+`other_application`, and every tool reached through MCP appears as `mcp_tool`.
+
+Sessions and projects are numbered (`session-1`, `project-1`) in the order their first entry
+happened, and work blocks (`work-block-1`) in the order they started. Those numbers mean
+something only inside this export. A project is one git repository. A session in a folder that
+is in no repository, one goodall could not place, and every Codex session are in no project.
+A session whose folder has since been removed is placed by its path alone, so if that folder
+was a repository of its own inside another, its session is counted in the outer one.
+
+## What is not in it
+
+No prompt, reply, reasoning, tool input or tool output; no note; no window title or page
+address; no file or folder path; no name of a repository, a project folder, a workstream, a
+person or a Mac; and no session id or work block id from the original records.
+
+## What it can still reveal
+
+The times and lengths of activity remain. They show when and how long someone was at work, how
+often they used which tools and applications, and how work was shared with agents. Someone who
+already knows other facts about a person may be able to recognize them, or their working
+habits, from those patterns. Read `timeline.json` before you share it.
+
+## Versions
+
+The rules that decided what each entry holds, by version:
+
+{versions_text}
+"""
+
+
+# ---------------------------------------------------------------------------
+# Failures
+
+
+def output_missing_failure() -> Failure:
+    """The failure for a preview export with no folder to write in."""
+    return Failure(
+        kind="metadata_export_output_missing",
+        what_happened="Nothing was exported, because no folder was named to hold the export.",
+        why=(
+            "With --since or --repo, goodall exports a preview of Claude Code's history on this Mac, which has no "
+            "eval to hold it."
+        ),
+        what_to_do_next="Name a new or empty folder with --output, and run the command again.",
+        commands_to_try=("goodall export metadata --since 2026-12-01 --output ~/goodall-metadata-export",),
+    )
+
+
+def timeline_not_built_failure(problem_count: int) -> Failure:
+    """The failure for a timeline that could not be built or read.
+
+    The build's own sentences are not repeated: they name project folders
+    and session ids, and this command's output is the kind that is pasted
+    beside an export. Only how many there were is said.
+    """
+    return Failure(
+        kind="metadata_export_timeline_unreadable",
+        what_happened=(
+            f"Nothing was exported, because the timeline could not be built or read ({problem_count} problems "
+            "were found while building it)."
+        ),
+        why=(
+            "The export is made from a timeline goodall builds from the records each time. What went wrong is not "
+            "shown here, because it names folders and sessions."
+        ),
+        what_to_do_next=(
+            "For this eval, run goodall timeline --rebuild, which shows what went wrong. For a preview, check that "
+            "this account can read Claude Code's projects folder. Then run the command again."
+        ),
+    )
+
+
+def records_left_out_warning(problem_count: int, made_from: str) -> Failure:
+    """The warning for records the timeline could not read: the export holds everything else.
+
+    Only the count is said, for the reason in timeline_not_built_failure.
+    """
+    what_to_do_next = "Nothing needs doing to share what was exported."
+    if made_from == MADE_FROM_EVAL:
+        what_to_do_next += " To see which records, run goodall timeline --rebuild."
+    return Failure(
+        kind="metadata_export_records_left_out",
+        what_happened=(
+            f"Goodall met {problem_count} problems reading the records, so the export holds no entries from the "
+            "records they are about."
+        ),
+        why="Which records they are is not shown here, because their names hold folder names and session ids.",
+        what_to_do_next=what_to_do_next,
+    )
+
+
+def nothing_to_export_failure(request: MetadataExportRequest) -> Failure:
+    """The failure for a timeline with no entries in what was asked for."""
+    if request.is_preview:
+        reasons = []
+        next_steps = []
+        if request.repositories:
+            reasons.append("only sessions that worked in a repository given with --repo are read")
+            next_steps.append("check that each folder given with --repo is in a git repository Claude Code was used in")
+        if request.since is not None:
+            reasons.append("only what happened since the start of the --since day is kept")
+            next_steps.append("give an earlier date with --since")
+        return Failure(
+            kind="metadata_export_nothing_to_export",
+            what_happened="Nothing was exported, because no Claude Code session matched what was asked for.",
+            why=f"In a preview, {' and '.join(reasons)}.",
+            what_to_do_next=f"To export something, {', or '.join(next_steps)}.",
+        )
+    return Failure(
+        kind="metadata_export_nothing_to_export",
+        what_happened="Nothing was exported, because the eval's timeline holds no entries yet.",
+        why="The timeline is built from what goodall has copied, which it does when a work block ends.",
+        what_to_do_next="Run goodall start, work, and goodall stop, then run goodall export metadata again.",
+    )
+
+
+def release_refused_failure(problems: list[str]) -> Failure:
+    """The failure for an export that would hold a value off its list: nothing is written."""
+    return Failure(
+        kind="metadata_export_refused",
+        what_happened=f"Nothing was exported, because the export would break its own rules ({'; '.join(problems)}).",
+        why="Every value an export holds must come from a fixed list, so that no text anyone wrote can leave this way.",
+        what_to_do_next=(
+            "Report this to whoever looks after goodall, with the sentence above: one of goodall's rules is at fault."
+        ),
+    )
+
+
+def export_folder_inside_claude_folder_failure(destination: Path) -> Failure:
+    """The failure for a destination inside Claude Code's own folder."""
+    return Failure(
+        kind="metadata_export_folder_inside_claude_folder",
+        what_happened=f"goodall did not export to {destination}, because it is inside Claude Code's own folder.",
+        why="That folder holds Claude Code's history, which goodall only reads and never writes in.",
+        what_to_do_next="Choose a folder outside Claude Code's folder with --output, and run the command again.",
+    )
+
+
+def export_folder_among_records_failure(destination: Path) -> Failure:
+    """The failure for a destination in the log directory, outside its exports/ folder."""
+    return Failure(
+        kind="metadata_export_folder_inside_raw_records",
+        what_happened=f"goodall did not export to {destination}, because it is in the log directory, outside exports/.",
+        why="The log directory holds goodall's records, and a reader would take anything else there for one.",
+        what_to_do_next=(
+            "Leave --output out to use exports/metadata in the log directory, or choose a folder elsewhere."
+        ),
+    )
+
+
+def export_folder_not_goodalls_failure(destination: Path, problem: str) -> Failure:
+    """The failure for a destination goodall would have to delete something it did not make to use."""
+    return Failure(
+        kind="metadata_export_folder_not_goodalls",
+        what_happened=f"goodall did not export to {destination}, because it {problem}. Nothing was changed.",
+        why=(
+            "Each export replaces the whole folder, and goodall replaces only a folder it made itself, which it "
+            f"knows by the {EXPORT_MARKER_FILE_NAME} file it leaves inside."
+        ),
+        what_to_do_next="Choose a new or empty folder with --output, and run the command again.",
+    )
+
+
+def export_not_written_failure(destination: Path, error: OSError) -> Failure:
+    """The failure for an export folder that could not be written."""
+    reason = error.strerror or type(error).__name__
+    return Failure(
+        kind="metadata_export_not_written",
+        what_happened=(
+            f"goodall could not write the export to {destination}: {reason}. The last export, if any, is unchanged."
+        ),
+        why="The export is written in a folder beside the destination and then moved into place.",
+        what_to_do_next=(
+            f"Make sure this macOS user account can write to {destination.parent}, or choose another folder with "
+            "--output. Then run the command again."
+        ),
+    )
+
+
+# ---------------------------------------------------------------------------
+# Output
+
+
+def show_result(terminal: Terminal, result: MetadataExportResult, as_json: bool) -> None:
+    """Show `result` as text, or as one JSON document whose keys are always the same."""
+    if as_json:
+        warnings = []
+        for warning in result.warnings:
+            warnings.append(warning.as_json())
+        failures = []
+        for failure in result.failures:
+            failures.append(failure.as_json())
+        folder = None
+        if result.folder is not None:
+            folder = str(result.folder)
+        rule_versions = dict(timeline.VERSIONS)
+        rule_versions["metadata_export_rules_version"] = METADATA_EXPORT_RULES_VERSION
+        terminal.write_json(
+            {
+                "exported": result.folder is not None,
+                "folder": folder,
+                "made_from": result.made_from,
+                "counts": result.counts,
+                "rule_versions": rule_versions,
+                "warnings": warnings,
+                "failures": failures,
+            }
+        )
+        return
+    if result.folder is None:
+        terminal.show_failures(result.failures)
+        # A warning can say why nothing matched, such as a folder that could not be read.
+        terminal.show_warnings(result.warnings)
+        return
+    terminal.show_paragraph(
+        f"Exported a copy of the timeline with no text you or your agents wrote to {result.folder}."
+    )
+    terminal.show_facts(
+        [
+            (
+                "Made from",
+                "a preview of Claude Code's history" if result.made_from == MADE_FROM_PREVIEW else "this eval",
+            ),
+            ("Entries", str(result.counts["entries"])),
+            ("Sessions", str(result.counts["sessions"])),
+            ("Projects", str(result.counts["projects"])),
+            ("Work blocks", str(result.counts["work_blocks"])),
+        ]
+    )
+    terminal.show_paragraph(
+        "It holds only times, durations and words from goodall's fixed lists. Those can still show when and how "
+        "long you were at work. Read README.md and timeline.json in that folder before you share them. Nothing was "
+        "sent anywhere."
+    )
+    terminal.show_warnings(result.warnings)

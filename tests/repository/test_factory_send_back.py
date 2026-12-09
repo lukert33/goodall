@@ -2,7 +2,9 @@
 
 A no verdict from a reviewing seat, or a comment from the owner, on an open
 pull request a seat wrote puts the issue back at the top of that seat's
-queue, so the seat changes the same branch. These tests hold the rules a
+queue, so the seat changes the same branch. The owner's comments on any
+pull request, and the three kinds of comment, are tested in
+`test_factory_owner_comments.py`. These tests hold the rules a
 reader would otherwise have to reverse-engineer: what counts as feedback
 (every comment has the owner's login, so the body tells them apart), that
 the same feedback is sent once, and that an issue that keeps coming back is
@@ -157,8 +159,9 @@ def test_a_comment_from_a_bot_is_not_an_owner_comment(workspace: FactoryWorkspac
     assert not session_started(workspace)
 
 
-def test_feedback_from_before_the_factory_last_looked_is_not_sent_again(workspace: FactoryWorkspace) -> None:
-    workspace.add_pull_request_comment(7, "An old comment.", "2026-12-04T09:00:00Z")
+def test_a_no_verdict_from_before_the_factory_last_looked_is_not_sent_again(workspace: FactoryWorkspace) -> None:
+    """The owner's comments go by whether an issue names them instead (`test_factory_owner_comments.py`)."""
+    workspace.add_pull_request_comment(7, NO_VERDICT, "2026-12-04T09:00:00Z")
 
     workspace.factory("tick")
 
@@ -211,7 +214,9 @@ def test_an_issue_that_keeps_coming_back_is_parked(workspace: FactoryWorkspace) 
     assert "parked" in result.stdout
 
 
-def test_the_first_look_at_a_pull_request_sends_nothing_and_remembers_the_time(workspace: FactoryWorkspace) -> None:
+def test_the_first_look_at_a_pull_request_sends_no_old_verdict_and_remembers_the_time(
+    workspace: FactoryWorkspace,
+) -> None:
     workspace.update_issue("goodall-aaa", metadata={"factory_attempts": "1"})
     workspace.add_pull_request_comment(7, NO_VERDICT, "2020-01-01T00:00:00Z")
 
@@ -245,6 +250,23 @@ def test_the_session_is_told_to_change_the_same_branch_and_reply_to_each_comment
     worktree = workspace.working_directory / ".claude" / "worktrees" / "factory-goodall-aaa-2"
     assert str(worktree) in steps
     assert workspace.git("rev-parse", "HEAD", folder=worktree) == workspace.git("rev-parse", "origin/main")
+
+
+def test_while_peer_reviews_are_paused_a_sent_back_seat_is_not_told_to_ask_for_reviews(
+    workspace: FactoryWorkspace,
+) -> None:
+    workspace.setting_changes["PEER_REVIEWS_PAUSED"] = True
+    workspace.add_pull_request_comment(7, NO_VERDICT, LATER)
+    workspace.factory("tick")
+
+    steps = take_it(workspace).stdout
+
+    assert "git push origin HEAD:factory/goodall-aaa" in steps
+    assert "**Reply from the capture seat:**" in steps
+    assert "python3 tools/factory.py review" not in steps
+    assert "python3 tools/factory.py verdict" not in steps
+    assert "4. When it is done, ask what is next" in steps
+    assert "go on to step 4" in steps
 
 
 def test_a_session_still_running_can_take_back_its_own_issue_when_feedback_arrives(
@@ -305,6 +327,23 @@ def test_a_fresh_round_of_reviews_can_be_asked_for_and_given_after_a_send_back(w
     assert asked.returncode == 0, asked.stderr
     assert len(review_requests(workspace)) == 4
     assert again.returncode == 0, again.stderr
+
+
+def test_a_send_back_closes_the_review_requests_of_the_round_it_ends(workspace: FactoryWorkspace) -> None:
+    """goodall-jep: an open request of an ended round could never give a verdict, and was still queued."""
+    verdict_file = workspace.base_directory / "verdict.json"
+    verdict_file.write_text(json.dumps({"verdict": "yes", "confidence": 0.9, "reason": "Fine.", "assumptions": []}))
+    workspace.factory("verdict", "7", "--seat", "capture", "--file", str(verdict_file))
+    open_before = [
+        issue_id for issue_id in review_requests(workspace) if workspace.issue(issue_id)["status"] != "closed"
+    ]
+    assert len(open_before) == 2
+    workspace.add_pull_request_comment(7, "Please rename the flag.", LATER)
+
+    workspace.factory("tick")
+
+    for issue_id in open_before:
+        assert workspace.issue(issue_id)["status"] == "closed"
 
 
 # --- A verdict that waits for the owner ----------------------------------------------
@@ -389,3 +428,45 @@ def test_a_verdict_posted_by_the_factory_round_trips_through_the_send_back(works
 
     assert workspace.issue("goodall-aaa")["status"] == "in_progress"
     assert "needs-human-input" in workspace.labels("goodall-aaa")
+
+
+def test_a_no_verdict_from_another_account_does_not_send_the_issue_back(workspace: FactoryWorkspace) -> None:
+    """The repository is public: a stranger's comment that begins like a verdict is not one."""
+    workspace.add_pull_request_comment(7, NO_VERDICT, LATER, login="a-stranger")
+
+    workspace.factory("tick")
+
+    assert not session_started(workspace)
+    assert workspace.metadata("goodall-aaa")["factory_attempts"] == "1"
+
+
+def test_a_verdict_from_another_account_does_not_label_the_issue_needs_human_input(
+    workspace: FactoryWorkspace,
+) -> None:
+    workspace.add_pull_request_comment(7, WAITS_FOR_THE_OWNER_VERDICT, LATER, login="a-stranger")
+
+    workspace.factory("tick")
+
+    assert "needs-human-input" not in workspace.labels("goodall-aaa")
+
+
+MOST_BD_PROCESSES_FOR_ONE_TICK = 40
+
+
+def test_one_tick_starts_few_bd_processes(workspace: FactoryWorkspace) -> None:
+    """A pass reads each seat's record and queue once, not ten times (goodall-fogy)."""
+    workspace.add_pull_request_comment(7, NO_VERDICT, LATER)
+    # A running factory finds every seat's issue already made.
+    for seat_key in ["analysis", "attribution-and-export", "capture", "foundations", "outreach", "setup-and-surfaces"]:
+        workspace.add_issue(f"goodall-seat-{seat_key}", title=f"The {seat_key} seat (not yet named)", status="deferred")
+    workspace.add_log_entry(
+        kind="event", event="issue_taken", run=SEEN, at=SEEN, seat="capture", issue_id="goodall-aaa", attempt=1
+    )
+    workspace.forget_bd_calls()
+
+    result = workspace.factory("tick")
+
+    assert result.returncode == 0, result.stderr
+    calls = workspace.bd_calls()
+    names = "\n".join(" ".join(call[:2]) for call in calls)
+    assert len(calls) < MOST_BD_PROCESSES_FOR_ONE_TICK, names

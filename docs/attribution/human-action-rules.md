@@ -1,4 +1,4 @@
-# Human-action rules, version 4
+# Human-action rules, version 6
 
 These are the rules `goodall.attribution.human_actions` uses to find what the person did in
 one Claude Code transcript. Each rule is a function in
@@ -12,8 +12,11 @@ version.
 
 ## What comes back
 
-`parse_human_actions(path)` returns `actions`, in transcript order, and
-`unfamiliar_entries`. Every action has these common fields:
+`parse_human_actions(path)` returns `actions`, in transcript order,
+`unfamiliar_entries`, and `counted_entries_by_line`: the `sessionId` and
+`uuid` of every entry the file counts, by line number, which is every entry
+with both except a copy (rule 0). Readers of several transcripts use it for
+rule 0b. Every action has these common fields:
 
 - `source`: always `claude_code_transcript`.
 - `kind`: one of the kinds below.
@@ -41,6 +44,8 @@ looking at real results, without re-reading transcripts.
 | kind | rule | extra fields |
 |---|---|---|
 | `typed_prompt` | `is_typed_prompt` | `text`, `image_count` |
+| `relayed_prompt` | `is_relayed_prompt` | `text`, `image_count`, `wrapper` (the known prompt wrapper it opens with, or empty) |
+| `wrapped_prompt` | `is_wrapped_prompt` | `text`, `image_count`, `wrapper` |
 | `interruption` | `interruption_from_marker`, `interruption_from_tool_result` | `interrupted` (`"generate"` or `"tool_call"`), `interrupted_tool_call_id` |
 | `tool_call_rejection` | `rejection_from_tool_result`, `rejection_from_permission_decision` | `tool_call_id`, `tool_name`, `decision` (always `"reject"`), `feedback` |
 | `shell_command` | `shell_command_from_bash_input` | `text` (the command as typed), `output_line_number`, `output_entry_id` |
@@ -67,6 +72,41 @@ Human actions are found in entries of type `user`, and in two other places
 described at the end of this list (a queued prompt in an `attachment` entry,
 a blocked prompt in a `system` entry). The action's `rule` is the name of the
 function that applied it.
+
+### Before any rule: each entry is counted once
+
+0. **A copy from another session** (`is_copied_from_another_session`). New
+   in version 5. A forked or side session's transcript begins with copies of
+   its parent's entries, `uuid` and all, each still naming the parent's
+   `sessionId`. An entry naming a session other than its transcript's own
+   gives no action: it is counted in the transcript of the session that
+   wrote it. A transcript's own session (`own_session_of`) is the one its
+   file is named for (`<session id>.jsonl`), or, for a subagent's
+   transcript, the folder above `subagents/`. When no entry in the file
+   names that session (a renamed or hand-made file), nothing is taken for a
+   copy. Tool calls and queued prompts are still remembered from a copy,
+   since the session's own entries may answer them. On one Mac's
+   transcripts in December 2026 this removed about 40% of typed prompts.
+
+0b. **An entry kept in another transcript too**
+   (`is_counted_in_another_transcript`). New in version 6. Claude Code
+   sometimes keeps one session's transcript under two project folders,
+   `<folder A>/<session id>.jsonl` and `<folder B>/<session id>.jsonl`,
+   probably when the session's working folder moves. Both files are named
+   for the session, so rule 0 takes neither for a copy. Where goodall reads
+   several transcripts at once (`human_actions_in_time_range` in
+   `goodall.attribution.human_activity`, the timeline, the backfill's
+   preview timeline, and the Scout export), an entry whose `sessionId` and
+   `uuid` are counted in more than one of them is counted once: in the
+   transcript first
+   by path, compared folder by folder (`first_transcript_of_each_entry`),
+   whatever order the files were given in. The choice goes entry by entry,
+   so a copy that holds only part of the session gives the entries the
+   other file lacks. An entry with no `sessionId` or no `uuid` is never
+   matched with another. One file's own parse cannot see the other file and
+   still counts every entry it holds. On one Mac's transcripts in December
+   2026, about 8,800 `uuid`s matched their own session in more than one
+   file, about 220 of them the person's prompts (counts only).
 
 ### In a `user` entry carrying a tool result
 
@@ -158,9 +198,23 @@ function that applied it.
     prefix in their name.
 11. **Typed prompt** (`is_typed_prompt`). Text that rule 8 allows, unless it
     begins with a harness wrapper tag (`<command-name>`, `<command-message>`,
-    `<local-command-...>`, `<task-notification>`, `<bash-...>`), or there is
+    `<local-command-...>`, `<task-notification>`, `<bash-...>`,
+    `<side-sessions-event>`), or rules 11a or 11b claim it, or there is
     neither text nor an image. `userType` is not used: it is `external` on
     every user entry.
+11a. **Relayed prompt** (`is_relayed_prompt`). New in version 5. A prompt
+    as in rule 11 whose `origin.kind` is `human` and which carries
+    `textNotTyped: true`: the person's, but not typed into this prompt box
+    (sent from another app, or a wake-up the person set). It is a
+    `relayed_prompt`, never a `typed_prompt`. `wrapper` names the known
+    prompt wrapper it opens with, if any (rule 11b).
+11b. **Prompt an app composed** (`is_wrapped_prompt`). New in version 5. A
+    prompt as in rule 11 whose text opens with a known prompt wrapper:
+    `<wake`, `<artifact-view-context`, `<pasted_content` or
+    `<create-pr-command`, the name followed by a space or `>` (some carry
+    attributes). An app wrote the wrapper around, or in place of, what the
+    person typed; the person sent it. `wrapper` is the tag's name. A tag
+    that only begins the same way (`<wakeful>`) is not one.
 12. **Prompt sent through the SDK** (`is_sdk_prompt`). An entry with no
     `origin`, a `turnOrigin` of `sdk`, not meta, not a compaction summary,
     not on a sidechain, and with prompt text as in rule 11: a program sent
@@ -208,7 +262,12 @@ seen there (including `session-owner`, `api-request`, `api-request-blob`,
 `api-request-shape`, `atis-latch`, `cost-state`, `tools-used`, `last-prompt`,
 `attachment`, `bridge-session`, `frame-link`, `pr-link`, `relocated`,
 `worktree-state`, `permission-mode`) is known, and none was reported as
-unfamiliar.
+unfamiliar. Version 5 adds three bookkeeping types seen in December 2026:
+`data-flow-records`, `derived-from` and `data-flow-incomplete`.
+
+A side session's entries (no `origin`, `turnOrigin: host_synthetic`) are not
+the person's and give no action; the actor labels say whose they are
+([actor-label-rules.md](actor-label-rules.md), rule 4b').
 
 ## Counted again elsewhere
 
@@ -233,11 +292,16 @@ the subagent's. Each file's parse keeps its own record; the merged list in
   command, and the boundary's `compactMetadata.trigger` is `manual`.
 - **Editing or rewinding the conversation.** No prompt in the scan shared a
   parent with another user entry, so no rewind was seen; not detected.
-- **Buttons in a desktop app that send a prompt** (seen as a typed prompt
-  beginning with an app-specific tag, such as `<create-pr-command>`). Counted
-  as typed prompts; whether they deserve a kind of their own is open.
 
-## Not detected in version 4
+## Not detected in version 6
+
+- **A copy whose original is not in the record.** Rule 0 reads one file, so
+  a forked session's copied prompts are counted nowhere when the session it
+  was forked from is missing.
+- **One session kept in two project folders, read one file at a time.**
+  Rule 0b counts each entry once wherever several transcripts are read
+  together, the Scout export included. `parse_human_actions` on one of the
+  two files still counts every entry that file holds.
 
 - **Permission approvals before Claude Code 2.1.289**, which wrote no
   `permissionDecision`.

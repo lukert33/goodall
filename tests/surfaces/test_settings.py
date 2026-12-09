@@ -20,6 +20,7 @@ from typing import Any
 
 import pytest
 
+from activitywatch_simulation import SimulatedActivityWatch
 from goodall.command_line import cli
 from goodall.core import exit_codes
 from goodall.core.fake_runner import FakeRunner, ScriptedAnswer
@@ -109,16 +110,28 @@ goodall_program = "{GOODALL_PROGRAM}"
 """
 
 
-def settings_answers(tmp_path: Path, one_time_code: str, workstreams: list[str], main_workstream: str) -> str:
-    """What the page saves in a settings run: the existing eval, with its full workstream list."""
+def settings_answers(
+    tmp_path: Path,
+    one_time_code: str,
+    workstreams: list[str],
+    main_workstream: str,
+    activitywatch: bool | None = None,
+) -> str:
+    """What the page saves in a settings run: the existing eval, with its full workstream list.
+
+    `activitywatch` is the ActivityWatch choice the page saves; None leaves the line out.
+    """
     listed = ", ".join(f'"{name}"' for name in workstreams)
+    activitywatch_line = ""
+    if activitywatch is not None:
+        activitywatch_line = f"\nactivitywatch = {str(activitywatch).lower()}"
     return f"""schema_version = 1
 one_time_code = "{one_time_code}"
 account_mode = "dedicated"
 eval = "existing"
 
 [existing_eval]
-workstreams = [{listed}]
+workstreams = [{listed}]{activitywatch_line}
 
 [contributor]
 id = "ada-lovelace"
@@ -151,13 +164,25 @@ class PersonAtTheBrowser:
         return ScriptedAnswer(outcome=CommandOutcome.COMPLETED, exit_code=0)
 
 
-def run_goodall(arguments: list[str], person: PersonAtTheBrowser | None = None) -> tuple[int, str, str]:
+def run_goodall(
+    arguments: list[str], person: PersonAtTheBrowser | None = None, server: SimulatedActivityWatch | None = None
+) -> tuple[int, str, str]:
+    """Run goodall; `server` is the account's ActivityWatch, which the `activitywatch` commands talk to."""
     standard_output = io.StringIO()
     standard_error = io.StringIO()
     terminal = Terminal(standard_output, standard_error, standard_input=NoKeyboard())
     runner = FakeRunner()
+    if server is not None:
+        server.script(runner)
     if person is not None:
-        runner.answer_with("open", person.open)
+
+        def open_page_or_application(command: Command) -> ScriptedAnswer:
+            # `open` shows the setup page; with a server, it also starts ActivityWatch.
+            if server is not None and not command.arguments[-1].endswith(".html"):
+                return server.open(command)
+            return person.open(command)
+
+        runner.answer_with("open", open_page_or_application)
     exit_code = cli.main(arguments, terminal=terminal, runner=runner, clock=lambda: NOW)
     return exit_code, standard_output.getvalue(), standard_error.getvalue()
 
@@ -179,10 +204,12 @@ def files_under(folder: Path) -> dict[Path, bytes]:
     return files
 
 
-def save_settings_answers(tmp_path: Path, workstreams: list[str], main_workstream: str) -> PersonAtTheBrowser:
+def save_settings_answers(
+    tmp_path: Path, workstreams: list[str], main_workstream: str, activitywatch: bool | None = None
+) -> PersonAtTheBrowser:
     def press_the_one_button(page: Path) -> tuple[str, str]:
         code = starting_answers_in_text(page.read_text())["one_time_code"]
-        return "goodall-answers.toml", settings_answers(tmp_path, code, workstreams, main_workstream)
+        return "goodall-answers.toml", settings_answers(tmp_path, code, workstreams, main_workstream, activitywatch)
 
     return PersonAtTheBrowser(press_the_one_button)
 
@@ -343,3 +370,109 @@ def test_a_workstream_line_goodall_cannot_edit_is_left_alone_with_a_by_hand_step
     assert exit_code == exit_codes.ERROR
     assert "by hand" in one_line(output + errors)
     assert config_file.read_text() == edited
+
+
+# ActivityWatch, chosen after setup (goodall-jc2b): the page saves the choice,
+# and goodall applies it by running `goodall activitywatch add` or `remove`.
+
+
+def this_accounts_activitywatch() -> SimulatedActivityWatch:
+    """ActivityWatch installed in this account, not running, keeping its files in the temporary home folder."""
+    data_folder = Path(os.environ["HOME"]) / "Library" / "Application Support" / "activitywatch"
+    return SimulatedActivityWatch(port=5600, answering=False, data_folder=data_folder)
+
+
+def commit_count(record_repo: Path) -> int:
+    return len(git(record_repo, "log", "--format=%H").split())
+
+
+def eval_config_says_activitywatch(record_repo: Path, wanted: bool) -> bool:
+    return f"activitywatch = {str(wanted).lower()}" in (record_repo / "eval.toml").read_text()
+
+
+def stop_waiting_after_the_page_opens(monkeypatch: pytest.MonkeyPatch) -> None:
+    def control_c(seconds: float) -> None:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(pages, "pause", control_c)
+
+
+def test_choosing_activitywatch_on_the_settings_page_adds_it_to_the_eval(tmp_path: Path) -> None:
+    record_repo = onboard_an_eval(tmp_path)
+    assert not eval_config_says_activitywatch(record_repo, True)
+    commits_before = commit_count(record_repo)
+    person = save_settings_answers(tmp_path, ["engineering", "research"], "research", activitywatch=True)
+
+    exit_code, output, errors = run_goodall(["settings"], person, this_accounts_activitywatch())
+
+    assert exit_code == exit_codes.SUCCESS, errors
+    assert eval_config_says_activitywatch(record_repo, True)
+    assert commit_count(record_repo) == commits_before + 1
+    assert "ActivityWatch" in git(record_repo, "log", "-1", "--format=%s")
+    assert git(record_repo, "status", "--porcelain") == ""
+    assert "goodall activitywatch add" in one_line(output)
+
+
+def test_choosing_no_activitywatch_on_the_settings_page_removes_it_from_the_eval(tmp_path: Path) -> None:
+    record_repo = onboard_an_eval(tmp_path)
+    server = this_accounts_activitywatch()
+    run_goodall(["activitywatch", "add"], server=server)
+    assert eval_config_says_activitywatch(record_repo, True)
+    person = save_settings_answers(tmp_path, ["engineering", "research"], "research", activitywatch=False)
+
+    exit_code, output, errors = run_goodall(["settings"], person, server)
+
+    assert exit_code == exit_codes.SUCCESS, errors
+    assert starting_answers_in_text(person.page_texts[0])["answers"]["new_eval"]["activitywatch"] is True
+    assert eval_config_says_activitywatch(record_repo, False)
+    assert "goodall activitywatch remove" in one_line(output)
+
+
+def test_saving_the_choice_the_eval_already_has_runs_neither_activitywatch_command(tmp_path: Path) -> None:
+    record_repo = onboard_an_eval(tmp_path)
+    commits_before = commit_count(record_repo)
+    person = save_settings_answers(tmp_path, ["engineering", "research"], "research", activitywatch=False)
+
+    exit_code, output, errors = run_goodall(["settings"], person)
+
+    assert exit_code == exit_codes.SUCCESS, errors
+    assert commit_count(record_repo) == commits_before
+    assert "goodall activitywatch" not in one_line(output)
+
+
+def test_plan_says_it_would_add_activitywatch_and_changes_nothing(tmp_path: Path) -> None:
+    record_repo = onboard_an_eval(tmp_path)
+    head_before = git(record_repo, "rev-parse", "HEAD")
+    person = save_settings_answers(tmp_path, ["engineering", "research"], "research", activitywatch=True)
+
+    exit_code, output, errors = run_goodall(["settings", "--plan"], person)
+
+    assert exit_code == exit_codes.SUCCESS, errors
+    assert "goodall activitywatch add" in one_line(output)
+    assert git(record_repo, "rev-parse", "HEAD") == head_before
+    assert eval_config_says_activitywatch(record_repo, False)
+
+
+def test_a_workstream_and_activitywatch_chosen_together_are_both_applied(tmp_path: Path) -> None:
+    record_repo = onboard_an_eval(tmp_path)
+    person = save_settings_answers(tmp_path, ["engineering", "research", "ops"], "research", activitywatch=True)
+
+    exit_code, _, errors = run_goodall(["settings"], person, this_accounts_activitywatch())
+
+    assert exit_code == exit_codes.SUCCESS, errors
+    assert eval_config_says_activitywatch(record_repo, True)
+    assert 'workstreams = ["engineering", "research", "ops"]' in (record_repo / "eval.toml").read_text()
+
+
+def test_the_settings_page_starts_with_the_activitywatch_choice_the_eval_has(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    record_repo = onboard_an_eval(tmp_path)
+    run_goodall(["activitywatch", "add"], server=this_accounts_activitywatch())
+    assert eval_config_says_activitywatch(record_repo, True)
+    person = PersonAtTheBrowser(lambda page: None)
+    stop_waiting_after_the_page_opens(monkeypatch)
+
+    run_goodall(["settings"], person)
+
+    assert starting_answers_in_text(person.page_texts[0])["answers"]["new_eval"]["activitywatch"] is True

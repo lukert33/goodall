@@ -137,7 +137,7 @@ def test_a_past_run_shows_the_settings_it_ran_with_and_what_changed_since(monkey
     recorded["SECONDS_BETWEEN_PASSES"] = 120
 
     page = factory_history.page_in_html([run_started(settings=recorded)], {})
-    run_section = page.split(f"Run started {RUN}")[1]
+    run_section = page.split(f"Run started {factory_history.local_time_of(RUN)}")[1]
 
     assert "differ from now: Time between the loop&#x27;s passes: 2 min (now 1 min)." in run_section
     assert run_section.count("(now") == 1
@@ -154,7 +154,7 @@ def test_a_run_from_before_settings_were_recorded_says_so() -> None:
     entry = factory_log.upgrade_entry({"version": 1, "kind": "event", "event": "run_started", "run": RUN, "at": RUN})
 
     page = factory_history.page_in_html([entry], {})
-    run_section = page.split(f"Run started {RUN}")[1]
+    run_section = page.split(f"Run started {factory_history.local_time_of(RUN)}")[1]
 
     assert "did not record its settings" in run_section
 

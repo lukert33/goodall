@@ -1,13 +1,18 @@
-"""Timeline entries from the Claude family's transcripts, as copied into the log directory.
+"""Timeline entries from the Claude family's transcripts, in a folder laid out like Claude Code's projects folder.
 
-Reads `<log directory>/transcripts/`, the copies goodall.capture.claude_family
-makes: each Claude session's transcript and its subagents' transcripts.
-Nothing else there is read, so earlier copies kept in
-`superseded-transcripts/` never count twice.
+For an eval it reads `<log directory>/transcripts/`, the copies
+goodall.capture.claude_family makes: each Claude session's transcript and
+its subagents' transcripts. Nothing else there is read, so earlier copies
+kept in `superseded-transcripts/` never count twice. For a preview it reads
+Claude Code's own projects folder in place, which has the same layout, and
+may be given the session files to read (entries_from_projects_folder).
+Either way it only reads: nothing in the folder is written or changed.
 
-Who calls it: goodall.attribution.timeline, when it builds the timeline. The rules
-below are numbered in docs/attribution/timeline.md; change both together and raise
-TIMELINE_RULES_VERSION (goodall.attribution.timeline_entries).
+Who calls it: goodall.attribution.timeline, when it builds the eval's
+timeline, and goodall.attribution.timeline_preview, when it builds a
+preview. The rules below are numbered in docs/attribution/timeline.md;
+change both together and raise TIMELINE_RULES_VERSION
+(goodall.attribution.timeline_entries).
 
 How a transcript line becomes entries:
 
@@ -36,21 +41,46 @@ How a transcript line becomes entries:
    a lasting event address (ADR 0026), and two refusals on one line are
    two addresses. A whole line, and a human action read from the line as a
    whole (a prompt, a marker, a permission decision), have none.
+6. A line whose entry is also kept in another transcript read with it, first
+   by path, gives no entry: Claude Code sometimes keeps one session's
+   transcript under two project folders, and each entry is counted once,
+   from the first folder by path (the human-action rule
+   `is_counted_in_another_transcript`).
+7. A tool call that reads or changes one file of the agent's memory
+   (GLOSSARY.md, "Agent memory") is marked with how, in `memory_access`,
+   and so is its result, found by the tool call's id: `read` for Read,
+   `write` for Write, `edit` for Edit, MultiEdit and NotebookEdit. Its
+   input's `file_path` or `notebook_path` is a memory path when it has the
+   folders `projects/<one folder>/memory/` followed by a file, or ends
+   `projects/<one folder>/MEMORY.md` (is_memory_path). The folder above
+   `projects/` is not checked, because the timeline cannot know which
+   config folder a session used. The mark is a new column and not a new
+   kind, because the kind is part of the event address (ADR 0026): an
+   entry marked here keeps the address it had before rule 7.
 
 What is read from a line and what is kept: the time, the type, the
 `entrypoint`, the types of its content blocks, a tool's name (kept only
-when goodall lists it), and whether a result was an error. No text of a
-prompt, a reply, a tool's input or its output is kept, or shown in a
-problem.
+when goodall lists it), whether a result was an error, and whether a tool
+call's file is a memory file. The file's path is read to decide that and
+is never kept. No text of a prompt, a reply, a tool's input or its output
+is kept, or shown in a problem.
 """
 
 import json
+from collections.abc import Collection
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path, PurePosixPath
 from typing import Any
 
 from goodall.attribution.actor_labels import EntryLabel, label_transcript
-from goodall.attribution.human_actions import parse_human_actions
+from goodall.attribution.human_actions import (
+    EntryIdentity,
+    ParseResult,
+    first_transcript_of_each_entry,
+    is_counted_in_another_transcript,
+    parse_human_actions,
+)
 from goodall.attribution.human_activity import HumanAction, category_of
 from goodall.attribution.timeline_entries import (
     IN_LOG_DIRECTORY,
@@ -61,6 +91,9 @@ from goodall.attribution.timeline_entries import (
     KIND_TOOL_RESULT,
     KIND_UNFAMILIAR_ENTRY,
     LINE_TYPES,
+    MEMORY_EDIT,
+    MEMORY_READ,
+    MEMORY_WRITE,
     OUTCOME_ERROR,
     OUTCOME_OK,
     SOURCE_CLAUDE,
@@ -79,6 +112,31 @@ UNDECIDED_ACTION_KIND = "sdk_prompt"
 # The folder, inside a Claude session's own folder, that holds its subagents' transcripts.
 SUBAGENTS_FOLDER_NAME = "subagents"
 
+# Rule 7: the tools that read or change one file, with how each touches it.
+MEMORY_ACCESS_BY_TOOL = {
+    "Read": MEMORY_READ,
+    "Write": MEMORY_WRITE,
+    "Edit": MEMORY_EDIT,
+    "MultiEdit": MEMORY_EDIT,
+    "NotebookEdit": MEMORY_EDIT,
+}
+# The fields of those tools' input that hold the file's path.
+TOOL_INPUT_PATH_FIELDS = ("file_path", "notebook_path")
+# The folders of a memory path, inside Claude Code's config folder:
+# `projects/<project folder>/memory/<file>`, or the older index
+# `projects/<project folder>/MEMORY.md`.
+PROJECTS_FOLDER_NAME = "projects"
+MEMORY_FOLDER_NAME = "memory"
+MEMORY_INDEX_NAME = "MEMORY.md"
+
+
+@dataclass(frozen=True)
+class RememberedToolCall:
+    """What a later line's tool result is given from the tool call it answers: the tool's name, and rule 7's mark."""
+
+    tool_name: str
+    memory_access: str | None
+
 
 def entries_from_transcripts(log_directory: Path) -> SourceEntries:
     """Every entry from every Claude session copied into the log directory, in no particular order.
@@ -86,26 +144,96 @@ def entries_from_transcripts(log_directory: Path) -> SourceEntries:
     Never raises for anything on the disk: a transcript that cannot be read
     becomes a problem naming the file, and the rest are still read.
     """
+    return entries_from_projects_folder(
+        log_directory / claude_family.TRANSCRIPTS_FOLDER_NAME,
+        IN_LOG_DIRECTORY,
+        PurePosixPath(claude_family.TRANSCRIPTS_FOLDER_NAME),
+    )
+
+
+def entries_from_projects_folder(
+    projects_folder: Path,
+    kept_in: str,
+    path_inside: PurePosixPath,
+    session_files: Collection[Path] | None = None,
+) -> SourceEntries:
+    """Every entry from the Claude sessions in a folder laid out like Claude Code's projects folder.
+
+    - `projects_folder` holds one folder for each project, and in each a
+      Claude session's `<session id>.jsonl` and its `<session id>/subagents/`.
+    - `kept_in` and `path_inside` make each entry's pointer: the folder the
+      raw record is kept in, and where `projects_folder` is inside it. A
+      pointer's path is `path_inside` followed by the transcript's path
+      inside `projects_folder`.
+    - `session_files`, when given, are the Claude sessions' own transcripts
+      to read, by their path; every other session is passed over. A chosen
+      session's subagents' transcripts are read with it, because they are
+      part of the same session. None reads every session.
+
+    Never raises for anything on the disk: a transcript that cannot be read
+    becomes a problem naming the file, and the rest are still read.
+    """
     gathered = SourceEntries()
-    transcripts_folder = log_directory / claude_family.TRANSCRIPTS_FOLDER_NAME
+    # Problems say "copied" for the log directory's copies, so a person knows
+    # which of the two folders, with the same layout, a problem is about.
+    copied = "copied " if kept_in == IN_LOG_DIRECTORY else ""
+    chosen_files = None
+    if session_files is not None:
+        chosen_files = set()
+        for session_file in session_files:
+            chosen_files.add(session_file.resolve())
     try:
-        project_folder_names = list_folders(transcripts_folder)
+        project_folder_names = list_folders(projects_folder)
     except OSError as error:
-        gathered.problems.append(f"The copied transcripts in the log directory: {describe_error(error)}.")
+        if copied:
+            gathered.problems.append(f"The copied transcripts in the log directory: {describe_error(error)}.")
+        else:
+            gathered.problems.append(f"Claude Code's projects folder: {describe_error(error)}.")
         return gathered
+    # Every transcript's human actions are read first, so that an entry kept
+    # in two of them can be given to one before any entries are made (rule 6).
+    parsed: list[tuple[Path, RawRecordPointer, bool, ParseResult]] = []
     for project_folder_name in project_folder_names:
-        for relative_path, in_subagent in transcript_files(transcripts_folder, project_folder_name, gathered):
+        for relative_path, in_subagent in transcript_files(projects_folder, project_folder_name, copied, gathered):
+            if chosen_files is not None and session_file_of(projects_folder, relative_path) not in chosen_files:
+                continue
+            raw_record = RawRecordPointer(kept_in, path_inside / relative_path.as_posix())
+            transcript = projects_folder / relative_path
             try:
-                gathered.add(entries_from_transcript(log_directory, relative_path, in_subagent))
+                parsed.append((transcript, raw_record, in_subagent, parse_human_actions(transcript)))
             except OSError as error:
-                gathered.problems.append(f"The copied transcript {relative_path}: {describe_error(error)}.")
+                gathered.problems.append(f"The {copied}transcript {raw_record.path}: {describe_error(error)}.")
+    counted_entries = []
+    for transcript, _, _, parse_result in parsed:
+        counted_entries.append((transcript, parse_result.counted_entries_by_line.values()))
+    first_transcript_by_entry = first_transcript_of_each_entry(counted_entries)
+    for transcript, raw_record, in_subagent, parse_result in parsed:
+        try:
+            gathered.add(
+                entries_from_transcript(transcript, raw_record, in_subagent, parse_result, first_transcript_by_entry)
+            )
+        except OSError as error:
+            gathered.problems.append(f"The {copied}transcript {raw_record.path}: {describe_error(error)}.")
     return gathered
 
 
+def session_file_of(projects_folder: Path, relative_path: Path) -> Path:
+    """The Claude session's own transcript a transcript belongs to: itself, or for a subagent's, its session's.
+
+    A subagent's transcript is under `<project>/<session id>/subagents/`, so
+    its session's transcript is `<project>/<session id>.jsonl`.
+    """
+    project_folder_name = relative_path.parts[0]
+    session_part = relative_path.parts[1]
+    if len(relative_path.parts) > 2:
+        session_part += ".jsonl"
+    return (projects_folder / project_folder_name / session_part).resolve()
+
+
 def transcript_files(
-    transcripts_folder: Path, project_folder_name: str, gathered: SourceEntries
+    projects_folder: Path, project_folder_name: str, copied: str, gathered: SourceEntries
 ) -> list[tuple[Path, bool]]:
-    """The transcripts in one copied project folder, by path inside the log directory, each with whether a subagent's.
+    """The transcripts in one project folder, by path inside `projects_folder`, each with whether a subagent's.
 
     A Claude session's own transcript is `<session id>.jsonl`; its
     subagents' are the `.jsonl` files under `<session id>/subagents/`, at
@@ -113,42 +241,48 @@ def transcript_files(
     transcripts.
     """
     found: list[tuple[Path, bool]] = []
-    copies_folder_name = Path(claude_family.TRANSCRIPTS_FOLDER_NAME)
     try:
-        claude_sessions = claude_family.list_claude_sessions(transcripts_folder / project_folder_name)
+        claude_sessions = claude_family.list_claude_sessions(projects_folder / project_folder_name)
     except OSError as error:
-        gathered.problems.append(f"The copied project folder {project_folder_name}: {describe_error(error)}.")
+        gathered.problems.append(f"The {copied}project folder {project_folder_name}: {describe_error(error)}.")
         return found
     for claude_session in claude_sessions:
         transcript = Path(project_folder_name) / f"{claude_session}.jsonl"
-        if (transcripts_folder / transcript).is_file():
-            found.append((copies_folder_name / transcript, False))
+        if (projects_folder / transcript).is_file():
+            found.append((transcript, False))
         subagents_folder = Path(project_folder_name) / claude_session / SUBAGENTS_FOLDER_NAME
-        subagent_files, _ = list_files_at(transcripts_folder, subagents_folder)
+        subagent_files, _ = list_files_at(projects_folder, subagents_folder)
         for subagent_file in subagent_files:
             if subagent_file.suffix == ".jsonl":
-                found.append((copies_folder_name / subagent_file, True))
+                found.append((subagent_file, True))
     return found
 
 
-def entries_from_transcript(log_directory: Path, relative_path: Path, in_subagent: bool) -> SourceEntries:
-    """The entries from one copied transcript. Raises OSError when it cannot be read.
+def entries_from_transcript(
+    transcript: Path,
+    raw_record: RawRecordPointer,
+    in_subagent: bool,
+    parse_result: ParseResult,
+    first_transcript_by_entry: dict[EntryIdentity, Path],
+) -> SourceEntries:
+    """The entries from one transcript, each pointing at `raw_record`. Raises OSError when it cannot be read.
 
-    The file is read as goodall.attribution.actor_labels reads it, so that the line
-    numbers here, in the labels and in the human actions agree.
+    `parse_result` is the transcript's human actions, and
+    `first_transcript_by_entry` says which transcript keeps an entry found
+    in more than one of those read together (rule 6). The file is read as
+    goodall.attribution.actor_labels reads it, so that the line numbers
+    here, in the labels and in the human actions agree.
     """
-    transcript = log_directory / relative_path
-    raw_record = RawRecordPointer(IN_LOG_DIRECTORY, PurePosixPath(relative_path.as_posix()))
     labels_by_line: dict[int, EntryLabel] = {}
     for label in label_transcript(transcript).labels:
         labels_by_line[label.line_number] = label
     actions_by_line: dict[int, list[HumanAction]] = {}
-    for action in parse_human_actions(transcript).actions:
+    for action in parse_result.actions:
         actions_by_line.setdefault(action.line_number, []).append(action)
 
     gathered = SourceEntries()
-    # The name of each tool the model asked for, by the id its result names.
-    tool_names_by_call_id: dict[str, str] = {}
+    # Each tool call the model made, by the id its result names.
+    tool_calls_by_id: dict[str, RememberedToolCall] = {}
     with transcript.open(encoding="utf-8", errors="replace") as lines:
         for line_number, line in enumerate(lines, start=1):
             if line.strip() == "":
@@ -163,7 +297,12 @@ def entries_from_transcript(log_directory: Path, relative_path: Path, in_subagen
                 gathered.without_a_time += 1
                 continue
             content_blocks = numbered_content_blocks(record)
-            remember_tool_calls(content_blocks, tool_names_by_call_id)
+            # A tool call's name is remembered even from a line counted
+            # elsewhere, because a later line here may hold its result.
+            remember_tool_calls(content_blocks, tool_calls_by_id)
+            entry_identity = parse_result.counted_entries_by_line.get(line_number)
+            if is_counted_in_another_transcript(entry_identity, transcript, first_transcript_by_entry):
+                continue
             gathered.entries.extend(
                 entries_from_line(
                     record,
@@ -171,7 +310,7 @@ def entries_from_transcript(log_directory: Path, relative_path: Path, in_subagen
                     started_at,
                     labels_by_line.get(line_number),
                     actions_by_line.get(line_number, []),
-                    tool_names_by_call_id,
+                    tool_calls_by_id,
                     raw_record,
                     line_number,
                     in_subagent,
@@ -201,14 +340,56 @@ def numbered_content_blocks(record: dict[str, Any]) -> list[tuple[int, dict[str,
 
 
 def remember_tool_calls(
-    content_blocks: list[tuple[int, dict[str, Any]]], tool_names_by_call_id: dict[str, str]
+    content_blocks: list[tuple[int, dict[str, Any]]], tool_calls_by_id: dict[str, RememberedToolCall]
 ) -> None:
-    """Note the name of each tool a line asks for, so the line holding its result can be given the tool."""
+    """Note each tool call a line makes, so the line holding its result can be given its tool and rule 7's mark."""
     for _, block in content_blocks:
         tool_call_id = block.get("id")
         tool_name = block.get("name")
         if block.get("type") == "tool_use" and isinstance(tool_call_id, str) and isinstance(tool_name, str):
-            tool_names_by_call_id[tool_call_id] = tool_name
+            memory_access = memory_access_of(tool_name, block.get("input"))
+            tool_calls_by_id[tool_call_id] = RememberedToolCall(tool_name, memory_access)
+
+
+def memory_access_of(tool_name: object, tool_input: object) -> str | None:
+    """How a tool call touches the agent's memory (rule 7): `read`, `write` or `edit`, or None when it does not.
+
+    Only a tool that reads or changes one named file can be told apart by
+    its input. A shell command or a search over the memory folder is not
+    looked at: docs/attribution/timeline.md lists what this misses.
+    """
+    if not isinstance(tool_name, str):
+        return None
+    access = MEMORY_ACCESS_BY_TOOL.get(tool_name)
+    if access is None or not isinstance(tool_input, dict):
+        return None
+    for path_field in TOOL_INPUT_PATH_FIELDS:
+        path = tool_input.get(path_field)
+        if isinstance(path, str) and is_memory_path(path):
+            return access
+    return None
+
+
+def is_memory_path(path: str) -> bool:
+    """True when a path is one of the agent's memory files, by rule 7's shape, under any folder.
+
+    The shape is `projects/<one folder>/memory/` followed by a file (at any
+    depth), or `projects/<one folder>/MEMORY.md` at the end. Every
+    `projects` folder in the path is tried, since the folders above it are
+    not checked: a folder of the person's own that happens to be laid out
+    the same way is counted too, which docs/attribution/timeline.md says.
+    """
+    parts = PurePosixPath(path).parts
+    for place, part in enumerate(parts):
+        if part != PROJECTS_FOLDER_NAME:
+            continue
+        # after[0] is the project folder's name.
+        after = parts[place + 1 :]
+        if len(after) >= 3 and after[1] == MEMORY_FOLDER_NAME:
+            return True
+        if len(after) == 2 and after[1] == MEMORY_INDEX_NAME:
+            return True
+    return False
 
 
 def entries_from_line(
@@ -217,12 +398,12 @@ def entries_from_line(
     started_at: datetime,
     label: EntryLabel | None,
     actions: list[HumanAction],
-    tool_names_by_call_id: dict[str, str],
+    tool_calls_by_id: dict[str, RememberedToolCall],
     raw_record: RawRecordPointer,
     line_number: int,
     in_subagent: bool,
 ) -> list[TimelineEntry]:
-    """The entries one timed transcript line gives, by rules 2 to 5 in the module docstring."""
+    """The entries one timed transcript line gives, by rules 2 to 5 and 7 in the module docstring."""
     record_type = record.get("type")
     line_type = record_type if record_type in LINE_TYPES else None
     actor = None
@@ -238,6 +419,7 @@ def entries_from_line(
         tool: str | None = None,
         category: str | None = None,
         outcome: str | None = None,
+        memory_access: str | None = None,
     ) -> TimelineEntry:
         """One entry for this line: everything but its kind and what the kind adds is the same for each."""
         return TimelineEntry(
@@ -255,6 +437,7 @@ def entries_from_line(
             tool=tool,
             category=category,
             outcome=outcome,
+            memory_access=memory_access,
             in_subagent=in_subagent,
         )
 
@@ -288,13 +471,28 @@ def entries_from_line(
         if block_type == "tool_use":
             tool_name = block.get("name")
             listed = listed_tool(tool_name if isinstance(tool_name, str) else "")
-            line_entries.append(entry(KIND_TOOL_CALL, actor, content_block=place, tool=listed))
+            memory_access = memory_access_of(tool_name, block.get("input"))
+            line_entries.append(
+                entry(KIND_TOOL_CALL, actor, content_block=place, tool=listed, memory_access=memory_access)
+            )
         elif block_type == "tool_result":
             tool_call_id = block.get("tool_use_id")
-            tool_name = tool_names_by_call_id.get(tool_call_id) if isinstance(tool_call_id, str) else None
+            tool_call = tool_calls_by_id.get(tool_call_id) if isinstance(tool_call_id, str) else None
+            tool_name = None
+            memory_access = None
+            if tool_call is not None:
+                tool_name = tool_call.tool_name
+                memory_access = tool_call.memory_access
             outcome = OUTCOME_ERROR if block.get("is_error") is True else OUTCOME_OK
             line_entries.append(
-                entry(KIND_TOOL_RESULT, actor, content_block=place, tool=listed_tool(tool_name), outcome=outcome)
+                entry(
+                    KIND_TOOL_RESULT,
+                    actor,
+                    content_block=place,
+                    tool=listed_tool(tool_name),
+                    outcome=outcome,
+                    memory_access=memory_access,
+                )
             )
         elif block_type == "text" and record_type == "assistant":
             line_entries.append(entry(KIND_MESSAGE_TEXT, actor, content_block=place))

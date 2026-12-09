@@ -18,7 +18,10 @@ asks through the `/factory` skill (`.claude/skills/factory/SKILL.md`):
     python3 tools/factory.py ask-handoff <seat>
     python3 tools/factory.py route [--dry-run] [--limit N] [--json]
     python3 tools/factory.py view [--port N]
+    python3 tools/factory.py prune [--yes] [--json]
     python3 tools/factory.py tick
+    python3 tools/factory.py hold <issue> [--reason TEXT]
+    python3 tools/factory.py unhold <issue> [--reason TEXT]
     python3 tools/factory.py review <pull request> [--dry-run]
     python3 tools/factory.py verdict <pull request> [--seat <key>] --file <file>
     python3 tools/factory.py calibrate [--agree N ...] [--json] [--all]
@@ -35,8 +38,11 @@ And a seat's agent session that the factory started (ADR 0036):
 doing. `looked` tells the factory the owner has looked at a seat it was
 skipping, and `ask-handoff` asks the session the factory started in a seat
 to hand off. `route` makes one pass of the router alone, and `tick` makes one
-whole pass by hand: route, settle the agent sessions that have ended, and
-start each free seat whose queue is not empty. `next` and `take` are how
+whole pass by hand: send back or queue the feedback on pull requests, route,
+settle the agent sessions that have ended, and start each free seat whose
+queue is not empty. `owner-comments` says where each of the owner's comments
+on an open pull request stands (answered, queued, or neither) and changes
+nothing: it is the dry run of what a pass would queue. `next` and `take` are how
 that seat's session works its queue: `next` shows the queue or says to hand
 off, and `take` makes one issue the session's own. `run` is the loop that `start` puts in a
 tmux session; nobody types it. `review` asks two seats to review a pull
@@ -79,8 +85,11 @@ from pathlib import Path
 import factory_calibration
 import factory_feedback
 import factory_history
+import factory_hold
 import factory_log
 import factory_owner
+import factory_owner_comments
+import factory_prune
 import factory_review
 import factory_router
 import factory_runner
@@ -120,6 +129,12 @@ def parse_arguments(arguments: list[str]) -> argparse.Namespace:
     )
     waiting_parser.add_argument("--json", action="store_true", help="Print the list as JSON.")
 
+    owner_comments_parser = subcommands.add_parser(
+        "owner-comments",
+        help="Say where each of your comments on an open pull request stands, and change nothing.",
+    )
+    owner_comments_parser.add_argument("--json", action="store_true", help="Print the list as JSON.")
+
     looked_parser = subcommands.add_parser("looked", help="Say you have looked at a seat the factory is skipping.")
     looked_parser.add_argument("seat")
 
@@ -147,6 +162,16 @@ def parse_arguments(arguments: list[str]) -> argparse.Namespace:
     triaged_parser.add_argument("--seat", default=seat_from_the_environment, help="Your seat's key.")
     triaged_parser.add_argument("--session", default="", help="This agent session's id.")
     triaged_parser.add_argument("--file", required=True, type=Path, help="The JSON file your triage is in.")
+
+    hold_parser = subcommands.add_parser(
+        "hold", help="Put an issue's pull request on hold: no send-back, review requests or waiting entry."
+    )
+    hold_parser.add_argument("issue")
+    hold_parser.add_argument("--reason", default="the owner asked for it", help="Why, for the comment on the issue.")
+
+    unhold_parser = subcommands.add_parser("unhold", help="Lift the hold on an issue's pull request.")
+    unhold_parser.add_argument("issue")
+    unhold_parser.add_argument("--reason", default="the owner lifted it", help="Why, for the comment on the issue.")
 
     review_parser = subcommands.add_parser("review", help="Ask two seats to review a pull request.")
     review_parser.add_argument("pull_request", help="The pull request's number or address.")
@@ -188,9 +213,20 @@ def parse_arguments(arguments: list[str]) -> argparse.Namespace:
     calibrate_parser.add_argument("--json", action="store_true", help="Print the report as JSON.")
 
     view_parser = subcommands.add_parser("view", help="Serve the factory's history page on this Mac until stopped.")
-    view_parser.add_argument("--port", type=int, default=0, help="The port on 127.0.0.1. Default: any free one.")
+    view_parser.add_argument(
+        "--port",
+        type=int,
+        default=factory_history.DEFAULT_PORT,
+        help=f"The port on 127.0.0.1; 0 picks any free one. Default: {factory_history.DEFAULT_PORT}.",
+    )
 
-    subcommands.add_parser("tick", help="Make one whole pass by hand: route, settle and start.")
+    prune_parser = subcommands.add_parser(
+        "prune", help="Remove the worktrees the factory made, once nothing in them can be lost."
+    )
+    prune_parser.add_argument("--yes", action="store_true", help="Remove them. Without it, only list them.")
+    prune_parser.add_argument("--json", action="store_true", help="Print the report as JSON.")
+
+    subcommands.add_parser("tick", help="Make one whole pass by hand: feedback, route, settle and start.")
 
     run_parser = subcommands.add_parser("run", help="The loop that `start` runs in tmux. Not for typing.")
     run_parser.add_argument("--seconds-between-passes", type=int, default=factory_runner.SECONDS_BETWEEN_PASSES)
@@ -269,19 +305,33 @@ def run_route(parsed: argparse.Namespace) -> int:
 
 
 def run_tick() -> int:
-    """One whole pass: route, then settle and start. Prints what happened."""
-    routing = factory_router.route(dry_run=False, limit=0)
-    if routing.decisions or routing.not_routed:
-        print(routing_report_as_text(routing, dry_run=False))
+    """One whole pass: feedback, route, then settle and start. Prints what happened.
 
+    The feedback comes before the router, which gives a seat to an issue made for the owner's comments
+    on a pull request no seat holds, in the same pass.
+
+    Beads is read once per seat and queue in the pass, not ten times (`seat.reading_once`, goodall-fogy).
+    """
+    with seat.reading_once():
+        return run_tick_reading_once()
+
+
+def run_tick_reading_once() -> int:
     sent_back = factory_feedback.send_back_feedback()
     sent_back_unmergeable = factory_unmergeable.send_back_unmergeable()
     for line in sent_back.lines + sent_back_unmergeable.lines:
         print(line)
+
+    routing = factory_router.route(dry_run=False, limit=0)
+    if routing.decisions or routing.not_routed:
+        print(routing_report_as_text(routing, dry_run=False))
     passed = factory_runner.one_pass()
     passed.changed_beads = passed.changed_beads or sent_back.changed_beads or sent_back_unmergeable.changed_beads
     for line in passed.lines:
         print(line)
+    if passed.a_session_ended:
+        for line in factory_prune.prune_after_a_session_ended():
+            print(line)
     # After the pass, so what it parked or skipped is told in the same minute.
     for line in factory_owner.tell_the_owner_of_what_is_new().lines:
         print(line)
@@ -334,6 +384,20 @@ def run_status(parsed: argparse.Namespace) -> int:
     else:
         print(factory_runner.status_in_words(current))
     return 0
+
+
+def run_owner_comments(parsed: argparse.Namespace) -> int:
+    """Where each of the owner's comments on an open pull request stands. Reads GitHub and Beads, writes nothing."""
+    reading = factory_owner_comments.read_open_pull_requests()
+    states: list[factory_owner_comments.OwnerComment] = []
+    for pull_request in reading.pull_requests or []:
+        states += factory_owner_comments.states_on(pull_request, reading.owner)
+    print(
+        factory_owner_comments.as_json(reading, states)
+        if parsed.json
+        else factory_owner_comments.as_text(reading, states)
+    )
+    return EXIT_ERROR if reading.pull_requests is None else 0
 
 
 def run_looked(seat_key: str) -> int:
@@ -463,6 +527,8 @@ def main(arguments: list[str]) -> int:
         elif parsed.subcommand == "waiting":
             waiting = factory_owner.gather_and_save()
             print(factory_owner.as_json(waiting) if parsed.json else factory_owner.as_text(waiting))
+        elif parsed.subcommand == "owner-comments":
+            return run_owner_comments(parsed)
         elif parsed.subcommand == "looked":
             return run_looked(seat_key)
         elif parsed.subcommand == "ask-handoff":
@@ -473,6 +539,10 @@ def main(arguments: list[str]) -> int:
             return run_take(parsed, seat_key)
         elif parsed.subcommand == "triaged":
             return run_triaged(parsed, seat_key)
+        elif parsed.subcommand == "hold":
+            print(factory_hold.set_hold(parsed.issue, parsed.reason))
+        elif parsed.subcommand == "unhold":
+            print(factory_hold.lift_hold(parsed.issue, parsed.reason))
         elif parsed.subcommand == "review":
             return run_review(parsed)
         elif parsed.subcommand == "verdict":
@@ -481,6 +551,13 @@ def main(arguments: list[str]) -> int:
             return run_calibrate(parsed)
         elif parsed.subcommand == "view":
             print(factory_history.serve(parsed.port))
+        elif parsed.subcommand == "prune":
+            decisions = factory_prune.prune(and_remove=parsed.yes)
+            print(
+                factory_prune.as_json(decisions, parsed.yes)
+                if parsed.json
+                else factory_prune.as_text(decisions, parsed.yes)
+            )
         elif parsed.subcommand == "tick":
             return run_tick()
         elif parsed.subcommand == "run":

@@ -79,6 +79,8 @@ def icon_state_output(
     pause: bool,
     stop_recording: bool,
     add_note: bool = True,
+    mark_mistake: bool = True,
+    work_blocks: bool = True,
 ) -> str:
     """What `goodall icon-state --json` prints, for an account whose eval has two workstreams."""
     document = {
@@ -94,6 +96,8 @@ def icon_state_output(
             "pause": pause,
             "stop_recording": stop_recording,
             "add_note": add_note,
+            "mark_mistake": mark_mistake,
+            "work_blocks": work_blocks,
         },
         "setup": {"usable": True, "reason": None},
         "watch_folder": "/Volumes/EvalLogs/goodall-pilot/work-blocks",
@@ -179,11 +183,20 @@ def test_the_not_recording_menu_offers_every_workstream_with_the_main_one_first_
         "Pause",
         "Stop recording",
         "Add note…",
+        "Mark mistake…",
+        "Work blocks…",
         "",
         "Settings…",
         "Quit goodall",
     ]
-    assert enabled_titles(rendering) == ["Record work block", "Add note…", "Settings…", "Quit goodall"]
+    assert enabled_titles(rendering) == [
+        "Record work block",
+        "Add note…",
+        "Mark mistake…",
+        "Work blocks…",
+        "Settings…",
+        "Quit goodall",
+    ]
     workstream_rows = row(rendering, "Record work block")["submenu"]
     assert workstream_rows == [
         {
@@ -218,8 +231,24 @@ def test_each_look_follows_goodalls_state_and_the_tool_tip_is_the_status_line(dr
 def test_the_items_enabled_are_exactly_the_ones_goodall_enables(driver: Path) -> None:
     recording, paused = run_driver(driver, [answered(RECORDING), answered(PAUSED)])
 
-    assert enabled_titles(recording) == ["Pause", "Stop recording", "Add note…", "Settings…", "Quit goodall"]
-    assert enabled_titles(paused) == ["Record work block", "Stop recording", "Add note…", "Settings…", "Quit goodall"]
+    assert enabled_titles(recording) == [
+        "Pause",
+        "Stop recording",
+        "Add note…",
+        "Mark mistake…",
+        "Work blocks…",
+        "Settings…",
+        "Quit goodall",
+    ]
+    assert enabled_titles(paused) == [
+        "Record work block",
+        "Stop recording",
+        "Add note…",
+        "Mark mistake…",
+        "Work blocks…",
+        "Settings…",
+        "Quit goodall",
+    ]
 
 
 def test_each_menu_item_runs_its_one_goodall_command(driver: Path) -> None:
@@ -229,6 +258,8 @@ def test_each_menu_item_runs_its_one_goodall_command(driver: Path) -> None:
     assert row(rendering, "Stop recording")["arguments"] == ["stop"]
     assert row(rendering, "Settings…")["arguments"] == ["settings"]
     assert row(rendering, "Add note…")["arguments"] == ["annotate", "--page"]
+    assert row(rendering, "Mark mistake…")["arguments"] == ["mistake", "mark", "--page"]
+    assert row(rendering, "Work blocks…")["arguments"] == ["summary"]
 
 
 @pytest.mark.parametrize(
@@ -267,7 +298,14 @@ def test_the_menu_keeps_its_busy_line_until_goodall_says_what_the_command_change
     assert enabled_titles(finished_but_not_answered) == []
     assert settled["rows"][0]["title"] == "Not recording"
     assert settled["running_arguments"] is None
-    assert enabled_titles(settled) == ["Record work block", "Add note…", "Settings…", "Quit goodall"]
+    assert enabled_titles(settled) == [
+        "Record work block",
+        "Add note…",
+        "Mark mistake…",
+        "Work blocks…",
+        "Settings…",
+        "Quit goodall",
+    ]
 
 
 def test_an_answer_that_arrives_while_a_command_runs_does_not_end_the_busy_line(driver: Path) -> None:
@@ -453,7 +491,14 @@ def test_settings_opens_its_page_without_holding_the_menu(driver: Path) -> None:
     _, waiting = run_driver(driver, [answered(RECORDING), chosen("Settings…")])
 
     assert row_titles(waiting)[:2] == ["Recording research since 09:30", SETTINGS_WAITING_LINE]
-    assert enabled_titles(waiting) == ["Pause", "Stop recording", "Add note…", "Quit goodall"]
+    assert enabled_titles(waiting) == [
+        "Pause",
+        "Stop recording",
+        "Add note…",
+        "Mark mistake…",
+        "Work blocks…",
+        "Quit goodall",
+    ]
     assert waiting["running_arguments"] is None
     assert waiting["waiting_arguments"] == [["settings"]]
 
@@ -475,7 +520,13 @@ def test_stop_recording_can_be_chosen_while_the_settings_page_waits(driver: Path
     assert stopping["running_arguments"] == ["stop"]
     assert stopping["waiting_arguments"] == [["settings"]]
     assert row_titles(stopped)[:2] == ["Not recording", SETTINGS_WAITING_LINE]
-    assert enabled_titles(stopped) == ["Record work block", "Add note…", "Quit goodall"]
+    assert enabled_titles(stopped) == [
+        "Record work block",
+        "Add note…",
+        "Mark mistake…",
+        "Work blocks…",
+        "Quit goodall",
+    ]
 
 
 def test_a_second_click_on_settings_is_refused_until_its_page_is_done(driver: Path) -> None:
@@ -554,7 +605,14 @@ def test_add_note_opens_its_form_without_holding_the_menu(driver: Path) -> None:
     _, waiting = run_driver(driver, [answered(RECORDING), chosen("Add note…")])
 
     assert row_titles(waiting)[:2] == ["Recording research since 09:30", NOTE_FORM_WAITING_LINE]
-    assert enabled_titles(waiting) == ["Pause", "Stop recording", "Settings…", "Quit goodall"]
+    assert enabled_titles(waiting) == [
+        "Pause",
+        "Stop recording",
+        "Mark mistake…",
+        "Work blocks…",
+        "Settings…",
+        "Quit goodall",
+    ]
     assert row(waiting, "Add note…")["enabled"] is False
     assert waiting["running_arguments"] is None
     assert waiting["waiting_arguments"] == [["annotate", "--page"]]
@@ -590,9 +648,15 @@ def test_a_note_form_and_the_settings_page_can_both_be_open(driver: Path) -> Non
 
     assert row_titles(both)[:3] == ["Recording research since 09:30", SETTINGS_WAITING_LINE, NOTE_FORM_WAITING_LINE]
     assert both["waiting_arguments"] == [["settings"], ["annotate", "--page"]]
-    assert enabled_titles(stopped) == ["Record work block", "Quit goodall"]
+    assert enabled_titles(stopped) == ["Record work block", "Mark mistake…", "Work blocks…", "Quit goodall"]
     assert row_titles(settings_done)[:2] == ["Not recording", NOTE_FORM_WAITING_LINE]
-    assert enabled_titles(settings_done) == ["Record work block", "Settings…", "Quit goodall"]
+    assert enabled_titles(settings_done) == [
+        "Record work block",
+        "Mark mistake…",
+        "Work blocks…",
+        "Settings…",
+        "Quit goodall",
+    ]
 
 
 def test_a_note_form_whose_wait_ran_out_names_add_note(driver: Path) -> None:
@@ -609,3 +673,168 @@ def test_a_note_form_whose_wait_ran_out_names_add_note(driver: Path) -> None:
         f"Details are in {LOG_PATH_FOR_PEOPLE}",
     ]
     assert row(renderings[-1], "Add note…")["enabled"] is True
+
+
+# Mark mistake… opens the mistake form, and `goodall mistake mark --page`
+# then waits, up to an hour, for the person to press Save mistake (ADR 0030,
+# ADR 0039). It works as Add note… does: it does not hold the menu, only
+# Mark mistake… itself is gray under a line saying a mistake form is open,
+# and goodall enables it whenever it is set up here, recording or not,
+# because a mistake may be marked outside a work block too.
+
+MISTAKE_FORM_WAITING_LINE = "A mistake form is open in your browser."
+
+
+@pytest.mark.parametrize("state", [NOT_RECORDING, RECORDING, PAUSED])
+def test_mark_mistake_is_offered_whether_or_not_goodall_is_recording(driver: Path, state: str) -> None:
+    [rendering] = run_driver(driver, [answered(state)])
+
+    assert row(rendering, "Mark mistake…")["enabled"] is True
+    titles = row_titles(rendering)
+    assert titles.index("Mark mistake…") == titles.index("Add note…") + 1
+    assert titles.index("Mark mistake…") < titles.index("Settings…")
+
+
+def test_mark_mistake_follows_what_goodall_enables(driver: Path) -> None:
+    not_offered = icon_state_output("not_recording", "Not recording", True, False, False, mark_mistake=False)
+
+    [rendering] = run_driver(driver, [answered(not_offered)])
+
+    assert row(rendering, "Mark mistake…")["enabled"] is False
+    assert row(rendering, "Add note…")["enabled"] is True
+
+
+def test_mark_mistake_is_not_offered_when_goodall_is_not_set_up_or_did_not_answer(driver: Path) -> None:
+    standard_output = io.StringIO()
+    terminal = Terminal(standard_output=standard_output, standard_error=io.StringIO())
+    cli.main(["icon-state", "--json"], terminal=terminal, runner=FakeRunner(real_programs=[]))
+
+    not_set_up, no_answer = run_driver(driver, [answered(standard_output.getvalue()), answered("not JSON")])
+
+    assert row(not_set_up, "Mark mistake…")["enabled"] is False
+    assert row(no_answer, "Mark mistake…")["enabled"] is False
+
+
+def test_mark_mistake_opens_its_form_without_holding_the_menu(driver: Path) -> None:
+    opening, waiting = run_driver(driver, [answered(RECORDING), chosen("Mark mistake…")])
+
+    assert row(opening, "Mark mistake…")["arguments"] == ["mistake", "mark", "--page"]
+    assert row_titles(waiting)[:2] == ["Recording research since 09:30", MISTAKE_FORM_WAITING_LINE]
+    assert enabled_titles(waiting) == [
+        "Pause",
+        "Stop recording",
+        "Add note…",
+        "Work blocks…",
+        "Settings…",
+        "Quit goodall",
+    ]
+    assert waiting["running_arguments"] is None
+    assert waiting["waiting_arguments"] == [["mistake", "mark", "--page"]]
+
+
+def test_a_note_form_and_a_mistake_form_can_both_be_open(driver: Path) -> None:
+    renderings = run_driver(
+        driver,
+        [
+            answered(RECORDING),
+            chosen("Add note…"),
+            chosen("Mark mistake…"),
+            finished(0, ["mistake", "mark", "--page"]),
+            answered(RECORDING),
+        ],
+    )
+    both, mistake_done = renderings[2], renderings[4]
+
+    assert row_titles(both)[:3] == ["Recording research since 09:30", NOTE_FORM_WAITING_LINE, MISTAKE_FORM_WAITING_LINE]
+    assert row_titles(mistake_done)[:2] == ["Recording research since 09:30", NOTE_FORM_WAITING_LINE]
+    assert row(mistake_done, "Mark mistake…")["enabled"] is True
+    assert row(mistake_done, "Add note…")["enabled"] is False
+
+
+def test_a_mistake_form_whose_command_failed_names_mark_mistake(driver: Path) -> None:
+    renderings = run_driver(
+        driver,
+        [
+            answered(NOT_RECORDING),
+            chosen("Mark mistake…"),
+            finished(1, ["mistake", "mark", "--page"]),
+            answered(NOT_RECORDING),
+        ],
+    )
+
+    assert row_titles(renderings[-1])[:3] == [
+        "Not recording",
+        '"Mark mistake…" did not work.',
+        f"Details are in {LOG_PATH_FOR_PEOPLE}",
+    ]
+    assert row(renderings[-1], "Mark mistake…")["enabled"] is True
+
+
+# Work blocks… opens goodall's work block page (`goodall summary`). The command
+# stays open while the page can save an edit of a marked mistake, so it is run
+# as Settings… is: the menu stays usable and only the item itself is gray,
+# under a line saying the page is open. Like Mark
+# mistake… it is offered whenever goodall is set up here.
+
+WORK_BLOCKS_WAITING_LINE = "The work blocks page is open in your browser."
+
+
+@pytest.mark.parametrize("state", [NOT_RECORDING, RECORDING, PAUSED])
+def test_work_blocks_is_offered_whether_or_not_goodall_is_recording_and_runs_goodall_summary(
+    driver: Path, state: str
+) -> None:
+    [rendering] = run_driver(driver, [answered(state)])
+
+    assert row(rendering, "Work blocks…")["enabled"] is True
+    assert row(rendering, "Work blocks…")["arguments"] == ["summary"]
+    titles = row_titles(rendering)
+    assert titles.index("Work blocks…") == titles.index("Mark mistake…") + 1
+    assert titles.index("Work blocks…") < titles.index("Settings…")
+
+
+def test_work_blocks_follows_what_goodall_enables(driver: Path) -> None:
+    not_offered = icon_state_output("not_recording", "Not recording", True, False, False, work_blocks=False)
+
+    [rendering] = run_driver(driver, [answered(not_offered)])
+
+    assert row(rendering, "Work blocks…")["enabled"] is False
+    assert row(rendering, "Mark mistake…")["enabled"] is True
+
+
+def test_work_blocks_is_not_offered_when_goodall_is_not_set_up_or_did_not_answer(driver: Path) -> None:
+    standard_output = io.StringIO()
+    terminal = Terminal(standard_output=standard_output, standard_error=io.StringIO())
+    cli.main(["icon-state", "--json"], terminal=terminal, runner=FakeRunner(real_programs=[]))
+
+    not_set_up, no_answer = run_driver(driver, [answered(standard_output.getvalue()), answered("not JSON")])
+
+    assert row(not_set_up, "Work blocks…")["enabled"] is False
+    assert row(no_answer, "Work blocks…")["enabled"] is False
+
+
+def test_work_blocks_does_not_hold_the_menu_while_goodall_builds_the_page_and_is_offered_again_after(
+    driver: Path,
+) -> None:
+    opening, waiting, done = run_driver(driver, [answered(RECORDING), chosen("Work blocks…"), finished(0, ["summary"])])
+
+    assert row_titles(waiting)[:2] == ["Recording research since 09:30", WORK_BLOCKS_WAITING_LINE]
+    assert "Work blocks…" not in enabled_titles(waiting)
+    assert "Stop recording" in enabled_titles(waiting)
+    assert waiting["running_arguments"] is None
+    assert waiting["waiting_arguments"] == [["summary"]]
+    assert row(done, "Work blocks…")["enabled"] is True
+    assert row_titles(done)[0] == "Recording research since 09:30"
+
+
+def test_a_work_blocks_command_that_failed_names_work_blocks(driver: Path) -> None:
+    renderings = run_driver(
+        driver,
+        [answered(NOT_RECORDING), chosen("Work blocks…"), finished(1, ["summary"]), answered(NOT_RECORDING)],
+    )
+
+    assert row_titles(renderings[-1])[:3] == [
+        "Not recording",
+        '"Work blocks…" did not work.',
+        f"Details are in {LOG_PATH_FOR_PEOPLE}",
+    ]
+    assert row(renderings[-1], "Work blocks…")["enabled"] is True

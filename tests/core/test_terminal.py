@@ -8,6 +8,7 @@ produce them too.
 
 import io
 import json
+import os
 import re
 
 import pytest
@@ -400,3 +401,62 @@ def test_rows_line_up_under_their_column_names_and_are_never_wrapped() -> None:
         "09:35:20  ai     tool_call WebSearch\n"
     )
     assert len(a_long_value) > FIXED_WIDTH - 40
+
+
+def test_write_bytes_puts_bytes_on_standard_output_exactly_even_when_they_are_not_text() -> None:
+    output_bytes = io.BytesIO()
+    standard_output = io.TextIOWrapper(output_bytes, encoding="utf-8")
+    terminal = Terminal(standard_output=standard_output, standard_error=io.StringIO())
+
+    terminal.show_paragraph("Before.")
+    terminal.write_bytes(b"\xff\xfe raw\r\n")
+    standard_output.flush()
+
+    assert output_bytes.getvalue() == b"Before.\n\xff\xfe raw\r\n"
+
+
+def test_write_bytes_to_a_stream_without_bytes_keeps_every_byte_as_an_escaped_character() -> None:
+    standard_output = io.StringIO()
+    terminal = Terminal(standard_output=standard_output, standard_error=io.StringIO())
+
+    terminal.write_bytes(b"ok \xff\n")
+
+    assert standard_output.getvalue().encode("utf-8", errors="surrogateescape") == b"ok \xff\n"
+
+
+def test_after_the_reader_of_standard_output_goes_away_discarding_it_lets_goodall_finish_quietly() -> None:
+    read_end, write_end = os.pipe()
+    os.close(read_end)
+    standard_output = io.TextIOWrapper(open(write_end, "wb"), encoding="utf-8")  # noqa: SIM115
+    terminal = Terminal(standard_output=standard_output, standard_error=io.StringIO())
+
+    with pytest.raises(BrokenPipeError):
+        terminal.write_bytes(b"x" * 100_000)
+    terminal.discard_closed_output()
+
+    standard_output.write("more")
+    standard_output.flush()
+    standard_output.close()
+
+
+def test_discarding_a_stream_with_no_file_underneath_does_nothing() -> None:
+    terminal = Terminal(standard_output=io.StringIO(), standard_error=io.StringIO())
+
+    terminal.discard_closed_output()
+
+
+def test_check_report_shows_skipped_checks_waiting_for_the_same_check_as_one_line() -> None:
+    results = [
+        CheckResult(id="a", group="One", status=CheckStatus.FAIL, summary="A works"),
+        CheckResult(id="b", group="One", status=CheckStatus.SKIP, summary="B works", waiting_for="a"),
+        CheckResult(id="c", group="Two", status=CheckStatus.SKIP, summary="C works", waiting_for="a"),
+    ]
+    standard_output = io.StringIO()
+    terminal = Terminal(standard_output=standard_output, standard_error=io.StringIO())
+
+    terminal.show_check_report(results)
+
+    assert standard_output.getvalue() == (
+        "One\n  FAIL        A works\n\n  skip        2 checks, waiting for: A works\n\n"
+        "0 passed, 0 warned, 1 failed, 2 skipped, 0 unverified\n"
+    )

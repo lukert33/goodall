@@ -118,6 +118,21 @@ onboarding otherwise never writes for an existing eval:
 - If the workstreams are not one whole line above the first `[table]` (a
   list spread over several lines, say), goodall leaves the file alone and
   says to add the name by hand.
+- It may **add or remove ActivityWatch** (goodall-jc2b), under its own
+  heading, **ActivityWatch**, in a separate account only: Try it out has
+  no ActivityWatch (ADR 0021). The page shows the same words the setup
+  page shows for the question, what it records and how to pause it, with
+  the checkbox set as the eval config has it. It does not edit the eval
+  config itself. When the saved choice differs from the eval config, goodall,
+  after applying the rest of the answers, runs `goodall activitywatch add`
+  or `goodall activitywatch remove` (`src/goodall/surfaces/settings_activitywatch.py`)
+  and shows what that command shows. A choice that matches the eval config
+  runs nothing, and `goodall settings --plan` says which command it would
+  run and runs none. The commands' own rules hold: one commit touching only
+  `eval.toml`, a refusal when it has uncommitted edits, and `remove` leaves
+  everything ActivityWatch recorded alone. A failed command exits `1` and
+  names the same next step it does when run by hand; running `goodall
+  settings` again is safe.
 - Everything else (local settings, the env file, the hooks) follows the
   answers as `goodall onboard` does, and an unchanged one is reported
   "unchanged". Saving without a change says "Nothing to change". The new
@@ -125,7 +140,10 @@ onboarding otherwise never writes for an existing eval:
 
 The page carries the full list as an `[existing_eval]` section of the
 answers file ([answers-file.md](../setup/answers-file.md)), so the same change works
-from `goodall onboard --answers`.
+from `goodall onboard --answers`. The ActivityWatch choice is saved there too, as
+`activitywatch = true` or `false`, but only `goodall settings` acts on it:
+`goodall onboard --answers` ignores it, so by hand run `goodall activitywatch add`
+or `goodall activitywatch remove`.
 
 **Not set up yet.** `goodall settings` in an account where goodall is not
 set up (no local settings, or an eval config it cannot read) opens nothing,
@@ -156,8 +174,10 @@ and what it never does:
   ActivityWatch, which records for as long as it runs.
 - The record stays on this Mac. Setup commands that download software are
   listed first, and agents still talk to their providers.
-  An export holds Claude Code conversations in full, and nothing is
-  redacted yet, so the page says to look through one before sharing it.
+  An export holds Claude Code conversations in full. Redaction is by
+  pattern, only when asked for, and misses names and context
+  (`docs/export/redaction-rules.md`), so the page says to look through an
+  export before sharing it.
 - It never asks for a password or a key. A secret pasted into a
   conversation is in the copy of that conversation.
 - `goodall delete` and `goodall teardown` undo it.
@@ -224,7 +244,11 @@ itself ([answers-file.md](../setup/answers-file.md), "ActivityWatch"). When
 ActivityWatch is not on the Mac, the administrator install has Homebrew
 install it ([administrator-install.md](../setup/administrator-install.md),
 "Installing ActivityWatch"); its macOS permissions are still granted by the
-person. It does not ask, yet, the mixed account mode timeout.
+person. An eval's choice of ActivityWatch can be changed after setup with
+`goodall activitywatch add` and `goodall activitywatch remove`, which ask
+nothing in the terminal; a choice on the settings page is not built yet
+(goodall-jc2b). It does not ask, yet, the mixed
+account mode timeout.
 
 ### "Create it for me": the eval account that does not exist yet
 

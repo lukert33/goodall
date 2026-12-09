@@ -1,4 +1,4 @@
-# Actor labeling rules, version 3
+# Actor labeling rules, version 4
 
 These are the rules `goodall.attribution.actor_labels` uses to give every entry of one
 Claude Code transcript an actor label: `human` (the person), `ai` (a model) or
@@ -66,15 +66,32 @@ here.
 One entry gets one label: the actor who produced what the entry is for, its
 **primary producer**. When the entry also holds words from another actor, it
 is marked `mixed`. Whether a rule's entries are mixed is fixed by the rule, so
-the list below says it for each. In version 3 the mixed entries are all
-`human`: a typed prompt with harness reminders in front, and the person's
-commands, decisions, refusals and interruptions, which the harness writes up
-in its own tags and fixed words.
+the list below says it for each. In version 4 the mixed entries are all
+`human`: a typed or relayed prompt with harness reminders or an app's
+wrapper around it, and the person's commands, decisions, refusals and
+interruptions, which the harness writes up in its own tags and fixed words.
 
 ## Rules
 
 Applied in order; the first rule that matches decides. Example shapes are
 synthetic and trimmed to the keys the rule looks at.
+
+0. **`entry_copied_from_another_session`** → `harness`, `initiated_by`
+   empty. New in version 4. A forked or side session's transcript begins
+   with copies of its parent's entries, `uuid` and all, each still naming
+   the parent's `sessionId`. Such a copy is labeled here, and whoever wrote
+   the original is labeled in the parent's transcript, so the person's
+   prompts are counted once. A transcript's own session is the one its file
+   is named for (`<session id>.jsonl`), or, for a subagent's transcript,
+   the folder above `subagents/`. When no entry in the file names that
+   session (a renamed file), no entry is taken for a copy. Every entry
+   type, not only prompts, is matched here, so a copy is never counted as
+   what its original was. An entry of a type no rule knows, and a prompt
+   sent through the SDK, are set aside just before this rule; a copied SDK
+   prompt still counts once, because human actions skip copies. Decided by
+   `goodall.attribution.human_actions` (`is_copied_from_another_session`).
+
+   `{"type":"user","sessionId":"<the parent session's id>","uuid":"<the original's uuid>",...}` in `<fork session id>.jsonl`
 
 1. **`person_typed_prompt`** → `human`. The person typed this prompt, and the
    harness added nothing. Decided by `goodall.attribution.human_actions` (typed prompt).
@@ -86,6 +103,18 @@ synthetic and trimmed to the keys the rule looks at.
    in front. The person's words are why the entry exists.
 
    `{"type":"user","message":{"content":[{"type":"text","text":"<system-reminder>...</system-reminder>"},{"type":"text","text":"Make it return a number."}]}}`
+
+2a. **Prompts relayed or composed by an app** → `human`, `initiated_by`
+   `human`. New in version 4. Decided by `goodall.attribution.human_actions`
+   (`relayed_prompt` and `wrapped_prompt`).
+
+   | rule | entry | mixed |
+   |---|---|---|
+   | `person_prompt_relayed` | `origin.kind` `human` and `textNotTyped: true`, with nothing around the text | no |
+   | `person_prompt_relayed_inside_app_text` | as above, inside a known prompt wrapper (`<wake ...>`) or behind reminder blocks | yes |
+   | `person_sent_prompt_an_app_composed` | a prompt from the person opening with `<artifact-view-context`, `<pasted_content`, `<create-pr-command` or `<wake` | yes: the app wrote the wrapper and what it holds |
+
+   `{"type":"user","origin":{"kind":"human"},"textNotTyped":true,"message":{"content":"An example prompt sent from another app."}}`
 
 3. **`person_rejected_tool_call`** → `human`, mixed. The person refused a tool
    call. The harness wrote the result, but the decision, and any feedback, is
@@ -125,6 +154,21 @@ synthetic and trimmed to the keys the rule looks at.
    comes before rule 9. `identity` names the sender when the origin does.
 
    `{"type":"user","isMeta":true,"origin":{"kind":"peer","name":"example-peer"},"message":{"content":"..."}}`
+
+4b'. **Side sessions.** New in version 4. A user entry with no `origin` and
+   a `turnOrigin` of `host_synthetic`, which Claude Code writes for a side
+   session. Only the opening tag is tested; the text is never stored.
+
+   | rule | entry | label | initiated_by |
+   |---|---|---|---|
+   | `harness_reported_side_session_event` | text begins with `<side-sessions-event>` | `harness` | `harness` |
+   | `agent_started_side_session` | any other text that opens with no harness wrapper | `ai` | `ai` |
+
+   The same `<side-sessions-event>` report sent with `turnOrigin: sdk` is
+   the harness's too: since human-action rules version 5 the tag is a
+   harness wrapper, so it is not an SDK prompt and rule 9 labels it.
+
+   `{"type":"user","turnOrigin":"host_synthetic","message":{"content":"<side-sessions-event>...</side-sessions-event>"}}`
 
 4c. **Titles and compaction summaries** → `ai`. **A chosen direction, open
    to revision** like everything about attribution: the label says who chose
@@ -197,7 +241,27 @@ reported as unmatched before any rule is tried, with the reason "prompt sent
 through the SDK: whether that is the person is undecided". See "Undecided,
 waiting for evidence" in [human-action-rules.md](human-action-rules.md).
 
-## Known to be wrong or unknowable in version 3
+## Known to be wrong or unknowable in version 4
+
+- **A copy whose original is missing.** Rule 0 assumes the session a
+  transcript was forked from is in the record too. When it is not (left
+  out of a backfill, or deleted), the person's prompts in the copied part
+  are counted nowhere. The rule cannot tell, since it reads one file.
+- **The same session in two project folders.** When Claude Code keeps one
+  session's transcript under two project folders, both files are named for
+  that session, so rule 0 takes neither for a copy, and each file's labels
+  label every entry it holds: labeling reads one file at a time. Where
+  goodall reads several transcripts together (the timeline, the backfill's
+  preview timeline, `human_actions_in_time_range`), each entry is counted
+  once, from the file first by path: human-action rule 0b
+  ([human-action-rules.md](human-action-rules.md)). That rule leaves one
+  file's labels as they were, so these rules stay at version 4.
+- **Who sent a relayed prompt** (rule 2a). `textNotTyped` says the words
+  were not typed into this prompt box; the origin says the person. Neither
+  says where the words came from, or whether the person wrote them or only
+  sent them on (a wake-up they set earlier, text they pasted).
+- **Who an agent starting a side session is** (rule 4b'). The entry names
+  no agent, so `identity` is empty.
 
 - **`custom-title`** entries are labeled `ai` (rule 4c), but may record a
   name the person typed when renaming a Claude session; the entry does not
@@ -213,27 +277,45 @@ waiting for evidence" in [human-action-rules.md](human-action-rules.md).
   not say who typed. It is the person at this eval account, with no claim
   that it is the contributor who usually uses it.
 
-## The Codex family (rules version 2)
+## The Codex family (rules version 5)
 
 Codex's rollout files get actor labels from their own short list of rules,
 `CODEX_ACTOR_LABEL_RULES` in `src/goodall/attribution/actor_labels_codex.py`,
 version `CODEX_ACTOR_LABEL_RULES_VERSION` (the timeline's
 `codex_actor_label_rules_version`). Change a rule there and here in the same
-commit, and raise that version. They label each `response_item` record; the
-first rule that fits decides.
+commit, and raise that version. They label each `response_item` record, and
+each `compacted` record; the first rule that fits decides.
+
+A thread's own `session_meta` is the first one in its rollout file. A
+subagent's rollout holds its own `session_meta` first and then its
+parent's, whose `thread_source` is `user`; version 2 read the last one, so a
+subagent's prompts after the parent's record could be labeled `human`.
+Version 3 reads only the first, and also counts a `source` that names a
+subagent.
 
 1. `codex_developer_message`: role `developer`, or `additional_tools`. `harness`.
 2. `codex_injected_context`: a user message whose every text begins with
    `# AGENTS.md instructions` or `<environment_context>`. `harness`.
-3. `codex_typed_prompt`: any other user message, in a thread whose
-   `session_meta.originator` is `codex-tui` or `Codex Desktop` and whose `thread_source` is not
-   `subagent`. `human`.
+3. `codex_typed_prompt`: any other user message, in a thread whose own
+   `session_meta` has the `originator` `codex-tui` or `Codex Desktop` and
+   says no agent started it: its `thread_source` is not `subagent`, and its
+   `source` does not name a subagent (an object with a `subagent` key, or a
+   string beginning `subagent`). `human`.
 4. `codex_scripted_prompt`: any other user message (`codex_exec`, a subagent,
    or an originator goodall has not met). No actor: whether a person wrote
    it is undecided, as for a Claude SDK prompt.
-5. `codex_model_output`: an assistant message, `reasoning`, `custom_tool_call`. `ai`.
-6. `codex_tool_output`: `custom_tool_call_output`. `harness`.
-7. `codex_unfamiliar_item`: any other type. No actor.
+5. `codex_model_output`: an assistant message, `reasoning`, `custom_tool_call`,
+   and from version 5 `function_call` (such as `spawn_agent`). `ai`.
+6. `codex_agent_message`: new in version 4. An `agent_message`: a message
+   another agent of the same run sent this thread, with agent paths as its
+   `author` and `recipient`. `ai`.
+7. `codex_compaction`: new in version 4. A `compacted` record (not a
+   `response_item`): Codex replaced the thread's history with a model's
+   summary. `ai`, as Claude's compaction summary is: a model chose the
+   words.
+8. `codex_tool_output`: `custom_tool_call_output`, and from version 5
+   `function_call_output`. `harness`.
+9. `codex_unfamiliar_item`: any other `response_item` type. No actor.
 
 What these cannot know:
 
@@ -250,3 +332,8 @@ What these cannot know:
 - **`metadata.client_authored`** was false on every record, typed prompts
   included, so no rule reads it.
 - **Approvals, refusals and interruptions** are not read yet.
+- **What started a compaction.** The `compacted` record does not say
+  whether a person asked for it or Codex compacted on its own, so
+  `codex_compaction` has no `initiated_by`, unlike Claude's rules.
+- **Which agent sent an agent message.** Only that another agent did: its
+  `author` path is neither read nor kept.

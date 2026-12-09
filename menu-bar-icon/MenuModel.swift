@@ -20,13 +20,15 @@
 //   menuOpened        the person opened the menu
 //
 // Most commands hold the menu: every item is gray until the command ends, so a second
-// click cannot start a second command. Settings… and Add note… do not. Each opens one of
-// goodall's pages in the browser (the setup page, the note form) and then waits, up to an
-// hour, for the person to press its button (ADR 0030); a menu held all that time would
-// leave no way to stop recording. So each waits for the person on its own (a command with
-// a `waitingLine`), the rest of the menu stays usable, a gray line says the page is open,
-// and only that item is gray until its command ends, so a second click opens no second
-// page. The two can wait at once: a note may be written while the settings page is open.
+// click cannot start a second command. Settings…, Add note…, Mark mistake… and Work blocks…
+// do not. Each opens one of goodall's pages in the browser (the setup page, the note form,
+// the mistake form, the work blocks page). The first three then wait, up to an hour, for the
+// person to press the page's button (ADR 0030); a menu held all that time would leave no way
+// to stop recording. The work blocks page waits for nothing, but goodall can take a few
+// seconds to build it. So each waits on its own (a command with a `waitingLine`), the rest
+// of the menu stays usable, a gray line says the page is open (or opening), and only that
+// item is gray until its command ends, so a second click opens no second page. They can wait
+// at once: a mistake may be marked while a note form or the settings page is open.
 //
 // A few Swift words, for reading on:
 //   let / var        a name whose value cannot / can change
@@ -48,6 +50,8 @@ let pauseArguments = ["pause"]  // goodall-command: pause
 let stopArguments = ["stop"]  // goodall-command: stop
 let settingsArguments = ["settings"]  // goodall-command: settings
 let addNoteArguments = ["annotate", "--page"]  // goodall-command: annotate
+let markMistakeArguments = ["mistake", "mark", "--page"]  // goodall-command: mistake
+let workBlocksArguments = ["summary"]  // goodall-command: summary
 
 func recordArguments(workstream: String) -> [String] {
     return ["start", "--workstream", workstream]  // goodall-command: start
@@ -60,16 +64,24 @@ let pauseBusyLine = "Pausing…"
 let stopBusyLine = "Stopping…"
 let settingsBusyLine = "Opening settings…"
 let addNoteBusyLine = "Opening the note form…"
+let markMistakeBusyLine = "Opening the mistake form…"
+let workBlocksBusyLine = "Opening the work blocks page…"
 
 // The gray lines under the status line while a page waits for the person.
 let settingsWaitingLine = "Settings… is open in your browser."
 let noteFormWaitingLine = "A note form is open in your browser."
+let mistakeFormWaitingLine = "A mistake form is open in your browser."
+// Work blocks… stays open while the page can still save an edit of a marked mistake: goodall writes
+// the page, opens it, and listens for what it saves, up to an hour, as the forms do.
+let workBlocksWaitingLine = "The work blocks page is open in your browser."
 
 // The titles of the items that are not one per workstream.
 let recordTitle = "Record work block"
 let pauseTitle = "Pause"
 let stopTitle = "Stop recording"
 let addNoteTitle = "Add note…"
+let markMistakeTitle = "Mark mistake…"
+let workBlocksTitle = "Work blocks…"
 let settingsTitle = "Settings…"
 let quitTitle = "Quit goodall"
 
@@ -104,6 +116,8 @@ struct EnabledItems: Decodable {
     let pause: Bool
     let stopRecording: Bool
     let addNote: Bool
+    let markMistake: Bool
+    let workBlocks: Bool
 }
 
 struct Setup: Decodable {
@@ -131,8 +145,8 @@ struct MenuCommand {
     // The item a failure line names: "Record work block" for a workstream, since the
     // workstreams sit inside it.
     let itemTitle: String
-    // For a command that waits for the person on a page (Settings…, Add note…): the gray
-    // line shown while it waits. nil for a command that holds the menu.
+    // For a command that waits for the person on a page (Settings…, Add note…, Mark
+    // mistake…): the gray line shown while it waits. nil for a command that holds the menu.
     var waitingLine: String? = nil
 
     // False for a command that waits for the person: the menu goes on working while it
@@ -194,8 +208,9 @@ struct MenuModel {
     var runningCommand: MenuCommand? = nil
     var runningCommandHasFinished = false
 
-    // The commands that wait for the person (Settings…, Add note…), in the order they
-    // started. They do not hold the menu, and each leaves this list as soon as it finishes.
+    // The commands that wait for the person (Settings…, Add note…, Mark mistake…), in the
+    // order they started. They do not hold the menu, and each leaves this list as soon as it
+    // finishes.
     var waitingCommands: [WaitingCommand] = []
 
     // The two gray lines shown after a failed command; empty when the last one worked.
@@ -250,8 +265,8 @@ struct MenuModel {
         failureCountWhenRunningStarted = failureCount
     }
 
-    // `command` is the one that ended. Several can be running: Settings… and Add note…,
-    // each waiting for the person, and one that holds the menu.
+    // `command` is the one that ended. Several can be running: Settings…, Add note… and
+    // Mark mistake…, each waiting for the person, and one that holds the menu.
     mutating func commandFinished(_ command: MenuCommand, exitCode: Int32) {
         let failureCountWhenStarted: Int
         if !command.holdsTheMenu {
@@ -381,6 +396,28 @@ struct MenuModel {
         let addNoteEnabled =
             canRunCommands && (iconState?.enabled.addNote ?? false) && !isWaiting(addNoteArguments)
         rows.append(MenuRow(title: addNoteTitle, enabled: addNoteEnabled, command: addNote))
+
+        // goodall enables Mark mistake… under the same rule: a mistake may be marked during a work
+        // block, which it then names, or outside one. The mistake is marked at the moment it is
+        // chosen; the form asks only for the person's words.
+        let markMistake = MenuCommand(
+            arguments: markMistakeArguments, busyLine: markMistakeBusyLine, itemTitle: markMistakeTitle,
+            waitingLine: mistakeFormWaitingLine)
+        let markMistakeEnabled =
+            canRunCommands && (iconState?.enabled.markMistake ?? false) && !isWaiting(markMistakeArguments)
+        rows.append(MenuRow(title: markMistakeTitle, enabled: markMistakeEnabled, command: markMistake))
+
+        // Work blocks… opens goodall's page of work blocks that have ended, whatever is recording
+        // now. Like Settings… it does not hold the menu, so recording can still be stopped while
+        // goodall builds the page, and it is gray meanwhile so a second click opens no second page.
+        // Unlike the three above it ends by itself once the page is open: the person has nothing to
+        // press, so its gray line is shown only while goodall is working.
+        let workBlocks = MenuCommand(
+            arguments: workBlocksArguments, busyLine: workBlocksBusyLine, itemTitle: workBlocksTitle,
+            waitingLine: workBlocksWaitingLine)
+        let workBlocksEnabled =
+            canRunCommands && (iconState?.enabled.workBlocks ?? false) && !isWaiting(workBlocksArguments)
+        rows.append(MenuRow(title: workBlocksTitle, enabled: workBlocksEnabled, command: workBlocks))
 
         rows.append(MenuRow(title: "", enabled: false, isSeparator: true))
 

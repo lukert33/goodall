@@ -24,7 +24,11 @@ Rules this module keeps, and why:
   A program that times out is killed together with everything it started.
 - A program never reads from goodall's standard input: goodall never asks a
   question in the terminal (ADR 0012), and a program waiting for an answer
-  nobody can see would only hang until its timeout.
+  nobody can see would only hang until its timeout. Its standard input is
+  empty, unless the command carries `standard_input`: text goodall hands it
+  through a pipe. That is how a large or private text (a model prompt made
+  of a person's transcripts) reaches a program, because an argument is capped
+  near 1 MB on macOS and shows in every process listing.
 - Secrets reach programs only through the secrets manager (ADR 0010), so a
   `Command` refuses extra environment variables whose names say they hold a
   secret. Nothing can check that an argument is not a secret; never put one
@@ -195,6 +199,10 @@ class Command:
       `extra_environment` is applied afterwards, so it can still set one.
     - `working_directory` is the folder it runs in; None means the folder
       goodall was run from.
+    - `standard_input` is text given to the program on its standard input,
+      then closed; None means the program reads an empty input. Use it, not
+      an argument, for anything large or private. Only `run` honors it: a
+      handed-over or background program has the terminal or an empty input.
     """
 
     arguments: list[str]
@@ -203,6 +211,7 @@ class Command:
     extra_environment: dict[str, str] = field(default_factory=dict)
     working_directory: Path | None = None
     removed_environment_prefixes: list[str] = field(default_factory=list)
+    standard_input: str | None = None
 
     def __post_init__(self) -> None:
         """Refuse an extra environment variable whose name says it holds a secret.
@@ -491,7 +500,7 @@ class RealRunner:
                 command.arguments,
                 cwd=command.working_directory,
                 env=environment,
-                stdin=subprocess.DEVNULL,
+                stdin=subprocess.DEVNULL if command.standard_input is None else subprocess.PIPE,
                 stdout=output_destination,
                 stderr=output_destination,
                 text=True,
@@ -510,7 +519,9 @@ class RealRunner:
             )
 
         try:
-            standard_output, standard_error = process.communicate(timeout=command.timeout_seconds)
+            standard_output, standard_error = process.communicate(
+                input=command.standard_input, timeout=command.timeout_seconds
+            )
         except subprocess.TimeoutExpired:
             kill_process_group(process)
             # Collect what is left, so the killed program does not linger as a zombie.

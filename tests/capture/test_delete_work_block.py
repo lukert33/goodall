@@ -398,6 +398,37 @@ def test_a_transcript_shared_with_another_work_block_is_deleted_whole_and_that_w
     assert tombstone["other_work_block_ids_that_lost_transcripts"] == [afternoon_id]
 
 
+def test_planning_a_deletion_reads_each_copied_transcript_once_however_many_work_blocks_it_is_checked_against(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    eval_account = make_eval_account(tmp_path)
+    record_a_morning_work_block(eval_account, monkeypatch)
+    run_goodall(eval_account, monkeypatch, ["start"], AFTERNOON_START)
+    run_goodall(eval_account, monkeypatch, ["stop"], AFTERNOON_END)
+    evening_start = AFTERNOON_END + timedelta(hours=2)
+    run_goodall(eval_account, monkeypatch, ["start"], evening_start)
+    write_claude_session(eval_account, KEPT_SESSION, [evening_start + timedelta(minutes=5)])
+    run_goodall(eval_account, monkeypatch, ["stop"], evening_start + timedelta(hours=1))
+    evening_id = work_block_ids(eval_account)[2]
+    # The evening's transcript was last changed after every work block began, so each one has to ask about it.
+    transcript_opens = []
+    real_open = os.open
+
+    def counting_open(path: str | os.PathLike[str], flags: int, *arguments: int) -> int:
+        if str(path).endswith(f"{KEPT_SESSION}.jsonl"):
+            transcript_opens.append(str(path))
+        return real_open(path, flags, *arguments)
+
+    monkeypatch.setattr(os, "open", counting_open)
+
+    preview = run_goodall(
+        eval_account, monkeypatch, ["delete", evening_id, "--json"], evening_start + timedelta(hours=2)
+    )
+
+    assert preview.exit_code == 0, preview.everything_printed
+    assert len(transcript_opens) == 1, transcript_opens
+
+
 def test_a_deleted_transcript_is_not_copied_again_when_a_later_work_block_ends(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -577,6 +608,33 @@ def test_fixes_go_with_the_record_and_notes_and_activitywatch_copies_stay_and_ar
     assert git(eval_account.record_repo, "status", "--porcelain") == ""
 
 
+def test_marked_mistakes_naming_the_work_block_stay_and_are_counted_apart_from_notes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    eval_account = make_eval_account(tmp_path)
+    work_block_id = record_a_morning_work_block(eval_account, monkeypatch)
+    mistake = records.build_mistake("ada-lovelace", MORNING_END, "Pushed to main.", work_block_id=work_block_id)
+    mistake_file = eval_account.record_repo / records.relative_path_for(mistake)
+    mistake_file.parent.mkdir()
+    mistake_file.write_text(records.render_record(mistake))
+    git(eval_account.record_repo, "add", ".")
+    git(eval_account.record_repo, "commit", "--quiet", "-m", "Mark a mistake")
+
+    delete = run_goodall(
+        eval_account, monkeypatch, ["delete", work_block_id, "--delete-captured-data", "--json"], AFTERNOON_START
+    )
+
+    assert delete.exit_code == 0, delete.everything_printed
+    assert mistake_file.exists()
+    left_kinds = [left["kind"] for left in json.loads(delete.standard_output)["left_in_place"]]
+    assert "notes_left" not in left_kinds
+    [mistakes_left] = [
+        left for left in json.loads(delete.standard_output)["left_in_place"] if left["kind"] == "mistakes_left"
+    ]
+    assert mistakes_left["what_happened"].startswith("1 marked mistake(s)")
+    assert "goodall mistake" in mistakes_left["what_to_do_next"]
+
+
 def test_a_copy_goodall_cannot_read_stops_the_deletion_before_anything_is_deleted(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -595,6 +653,29 @@ def test_a_copy_goodall_cannot_read_stops_the_deletion_before_anything_is_delete
     assert delete.exit_code == 1
     assert "Nothing was deleted" in delete.everything_printed
     assert files_under(eval_account.log_directory) == log_files_before
+
+
+def test_a_copies_folder_that_is_a_symbolic_link_stops_the_deletion_and_is_named(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    eval_account = make_eval_account(tmp_path)
+    work_block_id = record_a_morning_work_block(eval_account, monkeypatch)
+    # Something able to write in the log directory moved the copies away and left a link in their place.
+    elsewhere = tmp_path / "elsewhere"
+    eval_account.copied_transcripts.rename(elsewhere)
+    eval_account.copied_transcripts.symlink_to(elsewhere)
+    files_elsewhere_before = files_under(elsewhere)
+    assert files_elsewhere_before != []
+
+    delete = run_goodall(
+        eval_account, monkeypatch, ["delete", work_block_id, "--delete-captured-data"], AFTERNOON_START
+    )
+
+    assert delete.exit_code == 1
+    assert "Nothing was deleted" in delete.everything_printed
+    assert f"{eval_account.copied_transcripts} is a symbolic link" in delete.everything_printed
+    assert files_under(elsewhere) == files_elsewhere_before
+    assert eval_account.copied_transcripts.is_symlink()
 
 
 # ---------------------------------------------------------------------------
@@ -866,6 +947,29 @@ def test_a_scout_export_goodall_made_is_named_with_the_command_that_builds_it_ag
     )["kinds"]
 
 
+def test_a_redacted_scout_export_is_deleted_with_the_work_block_it_holds(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The redacted export holds the work block's conversations with some
+    # text replaced. Left behind, it would keep what the person asked to
+    # have deleted.
+    eval_account = make_eval_account(tmp_path)
+    work_block_id = record_a_morning_work_block(eval_account, monkeypatch)
+    redacted_export_folder = eval_account.log_directory / derived_folders.DEFAULT_REDACTED_EXPORT_FOLDER
+    redacted_export_folder.mkdir(parents=True)
+    (redacted_export_folder / derived_folders.EXPORT_MARKER_FILE_NAME).write_text("{}\n")
+
+    preview = run_goodall(eval_account, monkeypatch, ["delete", work_block_id, "--json"], AFTERNOON_START)
+    run_goodall(eval_account, monkeypatch, ["delete", work_block_id, "--delete-captured-data"], AFTERNOON_START)
+
+    assert {
+        "kind": "redacted_scout_export",
+        "files": 1,
+        "rebuild_command": "goodall export scout --redact",
+    } in json.loads(preview.standard_output)["kinds"]
+    assert not redacted_export_folder.exists()
+
+
 def test_goodall_timeline_says_a_deleted_work_block_was_deleted_and_shows_the_others(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -951,6 +1055,94 @@ def test_goodall_fixblock_says_a_deleted_work_block_was_deleted(
     assert f"What work block {work_block_id} captured was deleted" in fixblock.everything_printed
     assert "No work block record with the id" not in fixblock.everything_printed
     assert git(eval_account.record_repo, "rev-list", "--count", "HEAD") == commits_before
+
+
+# ---------------------------------------------------------------------------
+# Analysis layers (ADR 0026), which are derived from every raw record too
+
+
+def analyses_folder(eval_account: EvalAccount) -> Path:
+    return eval_account.log_directory / "analyses"
+
+
+def test_a_factual_analysis_layer_database_is_deleted_whole_and_named_with_the_command_that_builds_it_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    eval_account = make_eval_account(tmp_path)
+    work_block_id = record_a_morning_work_block(eval_account, monkeypatch)
+    analyze = run_goodall(eval_account, monkeypatch, ["analyze", "document_fidelity"], MORNING_END)
+    assert analyze.exit_code == 0, analyze.everything_printed
+    layer_folder = analyses_folder(eval_account) / "document_fidelity"
+    # What a build that was interrupted leaves beside the database.
+    (layer_folder / ".document_fidelity.sqlite3.1a2b3c4d.goodall-tmp").write_bytes(b"synthetic\n")
+    assert files_under(layer_folder) == [".document_fidelity.sqlite3.1a2b3c4d.goodall-tmp", "document_fidelity.sqlite3"]
+
+    preview = run_goodall(eval_account, monkeypatch, ["delete", work_block_id], AFTERNOON_START)
+    preview_as_json = run_goodall(eval_account, monkeypatch, ["delete", work_block_id, "--json"], AFTERNOON_START)
+
+    assert len(files_under(layer_folder)) == 2
+    assert (
+        "Analysis layers 2 files; build it again with goodall analyze document_fidelity" in preview.everything_printed
+    )
+    assert {"kind": "analysis_layers", "files": 2, "rebuild_command": "goodall analyze <name>"} in json.loads(
+        preview_as_json.standard_output
+    )["kinds"]
+
+    delete = run_goodall(
+        eval_account, monkeypatch, ["delete", work_block_id, "--delete-captured-data"], AFTERNOON_START
+    )
+
+    assert delete.exit_code == 0, delete.everything_printed
+    assert files_under(layer_folder) == []
+    assert "Analysis layers 2 files; build it again with goodall analyze document_fidelity" in delete.everything_printed
+
+
+def test_a_judgmental_analysis_layer_run_is_left_in_place_and_said_so_with_a_next_step(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    eval_account = make_eval_account(tmp_path)
+    work_block_id = record_a_morning_work_block(eval_account, monkeypatch)
+    run_file = (
+        analyses_folder(eval_account) / "prompt_judgments" / "20261116T103500.000000Z" / "prompt_judgments.sqlite3"
+    )
+    run_file.parent.mkdir(parents=True)
+    run_file.write_bytes(b"synthetic\n")
+
+    delete = run_goodall(
+        eval_account, monkeypatch, ["delete", work_block_id, "--delete-captured-data", "--json"], AFTERNOON_START
+    )
+
+    assert delete.exit_code == 0, delete.everything_printed
+    assert run_file.is_file()
+    document = json.loads(delete.standard_output)
+    assert document["deleted"] is True
+    [left_run] = [
+        failure for failure in document["left_in_place"] if failure["kind"] == "judgmental_analysis_runs_left"
+    ]
+    assert "prompt_judgments" in left_run["what_happened"]
+    assert "later version of goodall" in left_run["what_to_do_next"]
+    assert "analysis_layers" not in [kind["kind"] for kind in document["kinds"]]
+
+    preview_after = run_goodall(eval_account, monkeypatch, ["delete", work_block_id], AFTERNOON_START)
+    assert "already deleted" in preview_after.everything_printed
+
+
+def test_a_judgmental_run_left_in_place_is_named_in_the_preview_text(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    eval_account = make_eval_account(tmp_path)
+    work_block_id = record_a_morning_work_block(eval_account, monkeypatch)
+    run_file = (
+        analyses_folder(eval_account) / "prompt_judgments" / "20261116T103500.000000Z" / "prompt_judgments.sqlite3"
+    )
+    run_file.parent.mkdir(parents=True)
+    run_file.write_bytes(b"synthetic\n")
+
+    preview = run_goodall(eval_account, monkeypatch, ["delete", work_block_id], AFTERNOON_START)
+
+    assert preview.exit_code == 0
+    assert "1 run(s) of judgmental analysis layers" in preview.everything_printed
+    assert "prompt_judgments" in preview.everything_printed
 
 
 # ---------------------------------------------------------------------------

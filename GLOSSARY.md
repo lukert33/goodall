@@ -110,6 +110,10 @@ _Avoid_: Session (unqualified), run, chat, thread
 An agent session in Claude Code, identified by Claude Code's own session id.
 _Avoid_: Session (unqualified), run, chat
 
+**Agent memory**:
+The notes an agent keeps for itself, across its agent sessions in one project, and reads and changes with its own tools as it works. In the Claude family these are the files Claude Code keeps in `projects/<project folder>/memory/` inside its config folder. The agent writes them for itself: an agent briefing is written by goodall for a person to give their agents, and a handoff note is left by a seat while goodall is being built.
+_Avoid_: Memory (by itself), context, CLAUDE.md (instructions a person writes for the agent), agent briefing, handoff note
+
 **Prompt gate**:
 The check that refuses a prompt to an agent while no work block is active.
 _Avoid_: Session gate, guard, lock
@@ -292,16 +296,16 @@ _Avoid_: Attributed mistake, located mistake
 The account of why a mistake happened, looking back, such as a five whys. Any marked mistake may have one; for an untraced mistake it is the only account of the cause.
 _Avoid_: Cause account, root cause analysis, explanation
 
-**Impact**:
+**Mistake impact**:
 What a marked mistake cost, as the person who marked it judges, as one of four values. **Quick fix**: put right in minutes, with nothing else affected. **Costly fix**: put right, but it took real time or money. **Project damage**: set the project back in a way fixing did not fully undo. **Harm beyond the project**: affected people or things outside it. Unknown until the person says.
-_Avoid_: Severity, priority, seriousness, rework (for a costly fix)
+_Avoid_: Impact (by itself), severity, priority, seriousness, rework (for a costly fix)
 
 **Agent briefing**:
 A file goodall writes for a person to give their agents, holding what the record has to tell them, such as the marked mistakes. Goodall records each one it writes and keeps its exact text, because giving it to an agent steers the work that follows.
 _Avoid_: Mistake briefing, export (it is not prepared for sharing with other people), memory, context file
 
 **Work block summary**:
-Goodall's account of one work block, shown to the person whose work it is. It has two parts: a factual part built from the record each time it is shown, and, when the person has turned model use on, a part written by a model, kept as a judgmental layer's run and labeled with the model that wrote it.
+Goodall's account of one work block, shown to the person whose work it is. It has two parts: a factual part built from the record each time it is shown, and, when the person has turned on use of a remote model provider, a part written by a remotely hosted model, kept as a judgmental layer's run and labeled with the model that wrote it.
 _Avoid_: Report, recap, digest, session summary
 
 **Retrospective**:
