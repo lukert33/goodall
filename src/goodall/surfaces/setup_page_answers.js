@@ -95,7 +95,9 @@ function startingState(starting) {
     remote_model: { use: answers.remote_model.use === true, model: answers.remote_model.model || "" },
     // Whether goodall creates the eval account: "" until the person
     // answers, then CREATE_EVAL_ACCOUNT or EVAL_ACCOUNT_ALREADY_MADE.
-    eval_account: { choice: "", name: "" },
+    eval_account: { choice: startingEvalAccountChoice(starting.account_kind), name: "" },
+    // Which kind of account this page was opened from: "administrator", "standard" or "unknown".
+    account_kind: starting.account_kind || "unknown",
     // This account's own short name, which a new account cannot have.
     this_account_name: starting.this_account_name || "",
     known_workstreams: starting.known_workstreams.slice(),
@@ -105,6 +107,16 @@ function startingState(starting) {
       contributor_id: answers.contributor.id !== ""
     }
   };
+}
+
+// The eval account choice the page starts on: an administrator account
+// cannot be the eval account's own account, so goodall creates one; a
+// standard account is the one the person made. When goodall cannot tell, the
+// person is asked (goodall-ayy.26).
+function startingEvalAccountChoice(accountKind) {
+  if (accountKind === "administrator") return CREATE_EVAL_ACCOUNT;
+  if (accountKind === "standard") return EVAL_ACCOUNT_ALREADY_MADE;
+  return "";
 }
 
 // A contributor id suggested from a display name: "Ada Lovelace" becomes

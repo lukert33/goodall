@@ -18,6 +18,10 @@ form among them; the menu bar icon; notifications.
 
 ## Standing duties
 
+- The words goodall's own commands print in the Terminal are this seat's
+  for the commands it owns, and follow `storytelling-context.md` in the
+  strategy briefs. When this seat changes a message it checks the words
+  against that brief and `GLOSSARY.md`.
 - A pull request that changes what a person sees shows it, with made-up
   values (AGENTS.md, "Git").
 - Every page keeps its accessibility tests passing.

@@ -546,6 +546,29 @@ def test_new_commits_after_the_verdicts_start_a_new_round_of_two_fresh_reviews(w
     assert again.returncode == 0, again.stderr
 
 
+def test_new_commits_on_a_pull_request_that_waits_for_the_owner_let_the_author_give_a_fresh_verdict(
+    workspace: FactoryWorkspace,
+) -> None:
+    waiting_files = ["src/goodall/capture/hook.py", "AGENTS.md"]
+    workspace.add_pull_request(7, files=waiting_files, headRefOid="aaa111")
+    first = workspace.factory("verdict", "7", "--seat", "capture", "--file", write_verdict(workspace))
+    assert first.returncode == 0, first.stderr
+    refused = workspace.factory("verdict", "7", "--seat", "capture", "--file", write_verdict(workspace))
+    assert refused.returncode != 0
+    workspace.add_pull_request(7, files=waiting_files, headRefOid="bbb222")
+
+    result = workspace.factory("review", "7")
+
+    assert result.returncode == 0, result.stderr
+    assert review_issues(workspace) == []
+    kinds = [entry["kind"] for entry in workspace.log_entries()]
+    assert kinds.count("new_round") == 1
+    assert "round 1" in result.stdout
+    again = workspace.factory("verdict", "7", "--seat", "capture", "--file", write_verdict(workspace))
+    assert again.returncode == 0, again.stderr
+    assert [outcome["outcome"] for outcome in outcomes(workspace)].count("waits_for_owner") == 2
+
+
 def test_the_head_each_verdict_was_given_on_is_in_the_log(workspace: FactoryWorkspace) -> None:
     workspace.add_pull_request(7, files=["src/goodall/capture/hook.py"], headRefOid="aaa111")
 

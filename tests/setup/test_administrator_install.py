@@ -1249,8 +1249,9 @@ def test_each_change_is_named_on_the_screen_as_a_numbered_step_before_its_comman
     # and what to do about the new one, including if it is lost.
     last_words = screen_then.split("Step 7 of 7:")[1]
     assert "two passwords" in last_words
-    assert "the password you sign in to this Mac with" in last_words
-    assert f"a new password that you choose for {EVAL_ACCOUNT_NAME}" in last_words
+    assert "SIGN-IN password: the one you sign in to this Mac with" in last_words
+    assert f"NEW password: a new one that you choose for {EVAL_ACCOUNT_NAME}" in last_words
+    assert "Never type your sign-in password as the new one" in last_words
     assert "one you can type" in last_words
     assert "you can set a new one from this account" in last_words
 
@@ -1263,3 +1264,18 @@ def test_json_output_has_no_step_lines(tmp_path: Path, ready_mac: Mac) -> None:
     assert run.exit_code == exit_codes.SUCCESS, run.screen
     assert json.loads(run.output)["outcome"] == "applied"
     assert "Step 1 of" not in run.screen
+
+
+def test_account_kind_tells_an_administrator_from_a_standard_account() -> None:
+    from goodall.setup.administrator_install import account_kind
+
+    administrator = FakeRunner()
+    administrator.answer(GROUPS_COMMAND, standard_output="staff everyone admin\n")
+    standard = FakeRunner()
+    standard.answer(GROUPS_COMMAND, standard_output="staff everyone\n")
+    cannot_tell = FakeRunner()
+    cannot_tell.answer(GROUPS_COMMAND, exit_code=1)
+
+    assert account_kind(administrator) == "administrator"
+    assert account_kind(standard) == "standard"
+    assert account_kind(cannot_tell) == "unknown"

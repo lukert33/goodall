@@ -74,6 +74,7 @@ from typing import Any
 
 from goodall.core.eval_config import UNKNOWN_WORKSTREAM as UNKNOWN_WORKSTREAM
 from goodall.core.local_settings import ACCOUNT_MODES
+from goodall.core.quoting import key_format_in
 
 # The version of the schemas in this file, which goodall writes. A file with
 # a higher number was written by a newer goodall and is refused; one with
@@ -1633,18 +1634,16 @@ CLAUDE_SESSION_ID_PATTERN = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-
 # Scout export leaves a note's prose out until redaction exists.
 EMAIL_PATTERN = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}")
 
-# Shapes of common secret values: model API keys, GitHub, AWS and Slack
-# tokens, private keys. This is a safety net for a value pasted by mistake,
-# not a guarantee; the real protection is that secrets stay in the secrets
-# manager (ADR 0010). A match is reported without repeating the value.
-SECRET_PATTERNS = [
-    re.compile(r"sk-[A-Za-z0-9_-]{20,}"),
-    re.compile(r"(ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{30,}"),
-    re.compile(r"github_pat_[A-Za-z0-9_]{20,}"),
-    re.compile(r"AKIA[0-9A-Z]{16}"),
-    re.compile(r"xox[abprs]-[A-Za-z0-9-]{10,}"),
-    re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),
-]
+
+def looks_like_a_secret(text: str) -> bool:
+    """True when `text` holds a key in a format goodall recognizes (goodall.core.quoting.KEY_FORMATS).
+
+    This is a safety net for a value pasted by mistake, not a guarantee: it
+    refuses the formats on that one list, and a secret in any other shape
+    passes. The real protection is that secrets stay in the secrets manager
+    (ADR 0010). A caller reports a match without repeating the value.
+    """
+    return key_format_in(text) is not None
 
 
 def validate_record(
@@ -1853,14 +1852,13 @@ class _Checker:
 
     def secret_free(self, field: str, value: str, where: str = "") -> bool:
         """Report a secret in `value`; True if there is none. Secrets are refused everywhere (invariant 4)."""
-        for pattern in SECRET_PATTERNS:
-            if pattern.search(value):
-                self.add(
-                    field,
-                    f"{field}{where} looks like it contains a secret (an API key, token or private key). "
-                    "Remove it, and if it was real, revoke it in the service that issued it.",
-                )
-                return False
+        if looks_like_a_secret(value):
+            self.add(
+                field,
+                f"{field}{where} looks like it contains a secret (an API key, token or private key). "
+                "Remove it, and if it was real, revoke it in the service that issued it.",
+            )
+            return False
         return True
 
     def schema_version(self, schema_version: int) -> None:
@@ -1969,14 +1967,13 @@ class _Checker:
         line_number = 0
         for line in text.split("\n"):
             line_number += 1
-            for pattern in SECRET_PATTERNS:
-                if pattern.search(line):
-                    self.add(
-                        field,
-                        f"{name} looks like it contains a secret (an API key, token or private key) on line "
-                        f"{line_number}. Remove it, and if it was real, revoke it in the service that issued it.",
-                    )
-                    return False
+            if looks_like_a_secret(line):
+                self.add(
+                    field,
+                    f"{name} looks like it contains a secret (an API key, token or private key) on line "
+                    f"{line_number}. Remove it, and if it was real, revoke it in the service that issued it.",
+                )
+                return False
         return True
 
     def note_body(self, body: str) -> None:

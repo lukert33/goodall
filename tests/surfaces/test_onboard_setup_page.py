@@ -144,6 +144,7 @@ def run_onboard(person: PersonAtTheBrowser, arguments: list[str] | None = None) 
     terminal = Terminal(standard_output, standard_error, standard_input=NoKeyboard())
     runner = FakeRunner()
     script_listing(runner)
+    runner.answer(["/usr/bin/id", "-Gn"], standard_output="staff everyone\n")
     runner.answer_with("open", person.open)
     exit_code = cli.main(["onboard", *(arguments or [])], terminal=terminal, runner=runner, clock=lambda: NOW)
     return exit_code, standard_output.getvalue(), standard_error.getvalue()
@@ -315,6 +316,7 @@ def test_a_page_the_browser_could_not_open_is_named_so_the_person_can_open_it(tm
     standard_error = io.StringIO()
     runner = FakeRunner()
     script_listing(runner)
+    runner.answer(["/usr/bin/id", "-Gn"], standard_output="staff everyone\n")
     runner.answer_with("open", open_fails)
     exit_code = cli.main(
         ["onboard"], terminal=Terminal(standard_output, standard_error), runner=runner, clock=lambda: NOW
