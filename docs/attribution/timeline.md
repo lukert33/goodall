@@ -1,4 +1,4 @@
-# The timeline: rules version 9, schema version 5
+# The timeline: rules version 12, schema version 5
 
 The timeline is a derived record, one for each eval, that lists in time order
 what happened: what the person did in each application, what they asked an
@@ -38,16 +38,18 @@ list is left out and the build says so. Three things follow from it:
 
 ## Reading it
 
-`goodall timeline` shows the last ended work block: one line for each entry,
-at its time of day, with who did it, what it was and where it came from.
+`goodall timeline` shows the work block running now, or else the last one
+that ended: one line for each entry, at its time of day, with who did it,
+what it was and where it came from. A work block still running is shown as
+it stood when the command started (see "A work block still running" below).
 
 | Option | What it does |
 |---|---|
-| `<work block id>` | Given first, by itself, as for `goodall fixblock`: shows that work block instead of the last. The id is the one `goodall stop` shows. For a deleted work block (`goodall delete`) it says that what the work block captured was deleted, and exits 1. |
+| `<work block id>` | Given first, by itself, as for `goodall fixblock`: shows that work block instead. The id is the one `goodall stop` and `goodall timeline` show; the running work block's id shows it as it stands. A work block nobody stopped, which has had no activity for longer than three hours and is not closed yet, is not shown: it says to run `goodall status`, which closes it, and exits 1, with or without its id. For a deleted work block (`goodall delete`) it says that what the work block captured was deleted, and exits 1. |
 | `--pointers` | Adds where each entry is in a raw record: the folder, the path inside it, the line or the event, and the content block. |
 | `--all` | Shows the bookkeeping lines of a transcript too (kind `entry`). |
-| `--rebuild` | Builds the timeline again from the raw records first. |
-| `--json` | Prints one JSON document with the keys `work_block`, `entries`, `entries_not_shown`, `rule_versions`, `warnings` and `failures`. |
+| `--rebuild` | Builds the timeline again from the raw records first. A running work block's is always built afresh. |
+| `--json` | Prints one JSON document with the keys `work_block`, `entries`, `entries_not_shown`, `rule_versions`, `warnings` and `failures`. `work_block` has `id`, `active`, `started_at`, `ended_at` and `end_state` (both null while it runs), `shown_until_at` (when it ended, or, while it runs, when the command started) and `raw_record`. |
 
 What it prints is only what the timeline holds, so no private text is printed.
 To read the text of an entry, open the file its pointer names: for a
@@ -77,6 +79,44 @@ In `goodall timeline`'s rows the same mark shows as `memory_read`,
 `memory_write` or `memory_edit` after the tool, for example
 `ai tool_call Read memory_read claude_code_terminal`; `--json` gives it as
 each entry's `memory_access`.
+
+## A work block still running
+
+The eval's timeline holds only ended work blocks, because it is built from
+the copies made when one ends. To show the work block still running,
+`goodall timeline` builds a second timeline, for that moment only
+(`src/goodall/attribution/timeline_active.py`), in a scratch folder,
+`timeline/active-work-block/` in the log directory, and deletes it again:
+
+1. Every agent session with a record between the work block's start and the
+   moment asked is copied into the scratch folder, in the log directory's
+   layout. One a person deleted is not.
+2. For an eval that includes ActivityWatch, its events since its last copy
+   taken before the work block began are fetched into the scratch folder.
+3. A timeline is built there from those copies and the record repo, by the
+   rules below, and the entries that overlap the work block up to the
+   moment asked are shown. The moment is exact: an entry that began even a
+   fraction of a second after it is left out, unlike an ended work block,
+   which includes the whole of its last second.
+4. The scratch folder is deleted. When it cannot be, a warning names it,
+   because it holds copies of agent sessions; the next `goodall timeline`,
+   or `goodall delete`, removes it.
+
+What this cannot know, or changes:
+
+- Nothing about the work block changes, and nor do the log directory's
+  copies, the eval's timeline, or what goodall keeps about copies still to
+  be made. Asking does not make a copy that `goodall stop` would not.
+- An agent session's entries have the event addresses they will have once
+  the work block ends, because a transcript only grows. An ActivityWatch
+  entry's address names the copy it came from, which is thrown away, so it
+  changes when the work block ends. An analysis layer keeps no address read
+  from a running work block.
+- What an agent or ActivityWatch has not yet written to disk is not shown.
+- When ActivityWatch does not answer, or an agent session cannot be read,
+  the rest is shown with a warning.
+- With no ActivityWatch copy taken before the work block, the fetch holds
+  all ActivityWatch has, as a first copy does, which can take a while.
 
 ## When it is built
 
@@ -152,7 +192,7 @@ fails, names the address, and leaves the last good timeline in place.
 | column | holds |
 |---|---|
 | `id` | A number |
-| `kept_in` | `log_directory`, `record_repo`, or `claude_projects` for Claude Code's projects folder read in place by a preview timeline |
+| `kept_in` | `log_directory`, `record_repo`, or, read in place by a preview timeline, `claude_projects` for Claude Code's projects folder and (from version 12) `codex_home` for Codex's own folder |
 | `path` | The path inside that folder, with forward slashes. The one text not from a list |
 
 **`work_blocks`**: one row for each ended work block.
@@ -178,7 +218,7 @@ fails, names the address, and leaves the last good timeline in place.
 | `kind` | A human action's kind (`docs/attribution/human-action-categories.md`), or `tool_call`, `tool_result`, `message_text`, `thinking`, `entry`, `unfamiliar_entry`, `note` (a Codex prompt is `typed_prompt`, or `sdk_prompt` when the sender is undecided) |
 | `line_type` | For a Claude transcript line, its type as Claude Code writes it (`user`, `assistant`, `system` and so on) |
 | `label_rule` | For a transcript line, the name of the rule that gave its actor label (`docs/attribution/actor-label-rules.md`) |
-| `tool` | A tool goodall lists (Codex's `exec` is the one Codex tool listed), `mcp_tool` or `other_tool` |
+| `tool` | A tool goodall lists (the Codex tools listed are `exec`, `spawn_agent` and `wait_agent`), `mcp_tool` or `other_tool` |
 | `application` | An application goodall lists, or `other_application` |
 | `category` | A human action's provisional category (`docs/attribution/human-action-categories.md`) |
 | `outcome` | `ok` or `error` for a tool result |
@@ -274,22 +314,31 @@ by the same rules.
 
 Read from `codex/` in the log directory: `sessions/<yyyy>/<mm>/<dd>/` and
 `archived_sessions/`. Earlier copies in `superseded-codex/` are not read.
+A preview timeline (below) reads Codex's own folder in place instead, by
+the same rules.
 Who each entry is by is decided by the rules in `actor-label-rules.md`,
 "The Codex family".
 
 1. A line with no time (its top-level `timestamp`), or that is not JSON, is in
    no entry and is counted in `records_without_a_time`.
-2. Only `response_item` records give entries. Each turn is in the file twice,
-   as `response_item` and as `event_msg` (`item_completed`); reading both
-   would count it twice. Every other record type is bookkeeping and is in no
-   entry (and not counted).
+2. Only `response_item` records, and from version 10 `compacted` records
+   (rule 10), give entries. Each turn is in the file twice, as
+   `response_item` and as `event_msg` (`item_completed`); reading both
+   would count it twice. Every other record type is bookkeeping and is in
+   no entry (and not counted), `inter_agent_communication_metadata`
+   included: it says only whether the `agent_message` after it starts a
+   turn.
 3. A user message is one entry: `typed_prompt` by `human`, `sdk_prompt` with no
    actor, or `entry` by `harness` for injected context. An assistant message
    is one `message_text` for each `output_text` item. `reasoning` is one
    `thinking`; `custom_tool_call` one `tool_call`; `custom_tool_call_output`
-   one `tool_result` (given its call's tool by `call_id`); a developer
-   message or `additional_tools` one `entry`; any other type one
-   `unfamiliar_entry` with no actor.
+   one `tool_result` (given its call's tool by `call_id`); from version 11,
+   `function_call` and `function_call_output` the same, as a tool called
+   through the general function interface (`spawn_agent`, `wait_agent`); a developer
+   message or `additional_tools` one `entry`; from version 10,
+   `agent_message` (a message another agent of the same run sent this
+   thread) one `entry` by `ai`; any other type one `unfamiliar_entry` with
+   no actor.
 4. An entry made from one item of a message's `content` list holds the
    item's place, counting from 0, in `content_block`. The position is the
    line's number, counting from 1.
@@ -312,6 +361,35 @@ Who each entry is by is decided by the rules in `actor-label-rules.md`,
    as `{"subagent": {"thread_spawn": ...}}`, or a string beginning
    `subagent`). Codex keeps no subagents folder, so this is the only place
    it says so.
+10. New in version 10. A `compacted` record is one `entry` by `ai`: the
+    moment Codex replaced the thread's history with a model's summary.
+    Nothing inside it is read. Its `replacement_history` and
+    `retained_context` hold copies of messages already in the file, which
+    would count them twice, and the summary itself is encrypted. Like
+    every `entry`, it is shown by `goodall timeline` only with `--all`.
+
+What these rules cannot know about a compaction and an agent message:
+
+- **What started a compaction.** Claude Code's record says whether the
+  person asked (`/compact`) or Claude Code did it on its own; Codex's
+  `compacted` record does not. Its `resume_metadata.turn_attribution.turn_trigger`
+  names what started the turn, not the compaction.
+- **Which agent wrote an agent message.** Its `author` and `recipient` are
+  agent paths (`/root`, `/root/<name>`). Goodall does not keep them, so an
+  entry says that another agent wrote to this thread, not which one. Each
+  message is in the receiving thread's rollout; what the sender did to
+  send it is a `spawn_agent` `tool_call` in its own rollout (version 11).
+- **A function call's namespace.** A `function_call` names a `namespace`
+  (`collaboration` was seen), which goodall does not read. Only
+  `collaboration` calls were seen. A tool from an MCP server sent this way
+  with a bare name would be `other_tool`, not `mcp_tool`: how Codex names
+  one has not been seen. Older Codex versions sent shell commands
+  (`shell`, `exec_command`) as `function_call` too; those are `other_tool`
+  calls by `ai`. A `wait_agent` result has no `outcome`, as no Codex tool
+  result does.
+- **A spawn replayed into the subagent.** A subagent's rollout repeats its
+  parent's `spawn_agent` call, so it is in the timeline twice, like the
+  rest of the replayed history (`goodall-ukif`).
 
 A reverted thread's second rollout file is read like any other. Whether it
 repeats the first file's records has not been seen, so its entries may be
@@ -349,32 +427,44 @@ them (ADR 0029). Goodall reads each of those as a note and never rewrites it
    intervention's category or decision, which stay in its file.
 2. A work block is not an entry. Each ended one is a row of `work_blocks`,
    including one whose record is still waiting in the log directory. A work
-   block still running is not in the timeline. Neither is a deleted work
+   block still running is not in the eval's timeline (`goodall timeline`
+   shows it from a timeline of its own; see "A work block still running"). Neither is a deleted work
    block (`goodall delete`): its record no longer says when it ran, so it is
    passed over, and that is not a problem to report.
 
 ## A preview timeline
 
 A preview timeline is built straight from Claude Code's projects folder
-(`$CLAUDE_CONFIG_DIR/projects`, or `~/.claude/projects`), read in place with
-nothing copied, for the backfill's preview report. The report calls
+(`$CLAUDE_CONFIG_DIR/projects`, or `~/.claude/projects`) and, from version
+12, Codex's own folder (`$CODEX_HOME`, or `~/.codex`), each read in place
+with nothing copied, for the backfill's preview report. The report calls
 `build_preview_timeline` in `src/goodall/attribution/timeline_preview.py`
-with the Claude sessions' transcripts to read, a range of time and a folder
-to write in.
+with the Claude sessions' transcripts and the Codex threads to read, a
+range of time and a folder to write in.
 
 - It holds what an eval's timeline holds, by the same rules and the same
-  column rule, from Claude sessions only: no Codex, no ActivityWatch, no
-  notes and no `work_blocks` rows.
-- Each pointer's `kept_in` is `claude_projects`, and its path is the
-  transcript's path inside the projects folder,
+  column rule, from Claude sessions and Codex threads only: no
+  ActivityWatch, no notes and no `work_blocks` rows.
+- A Claude entry's pointer has `kept_in` `claude_projects`, and its path is
+  the transcript's path inside the projects folder,
   `<project folder>/<session id>.jsonl`.
-- Only the sessions given are read, each with its subagents. Only the
-  entries any part of which is inside the range are kept, the whole of the
-  range's last second included.
+- A Codex entry's pointer has `kept_in` `codex_home`, and its path is the
+  rollout file's path inside Codex's folder,
+  `sessions/<yyyy>/<mm>/<dd>/rollout-<time>-<thread id>.jsonl` or
+  `archived_sessions/<the same name>`.
+- Only the sessions given are read, each with its subagents, and only the
+  Codex threads given, by id. A compressed rollout file (`.jsonl.zst`) of a
+  thread given is found and not read (Codex rule 7), and one problem says
+  how many there were. Only the entries any part of which is inside the
+  range are kept, the whole of the range's last second included.
 - It is written to `preview/timeline.sqlite3` inside the folder the caller
   names, readable only by this account, so it never replaces an eval's
-  timeline. A folder inside the projects folder is refused: nothing in the
-  folder read is written or changed.
+  timeline. A folder inside the projects folder or Codex's folder is
+  refused: nothing in a folder read is written or changed.
+- What the Codex rules cannot know holds here too. In particular, history
+  replayed into a subagent's rollout from its parent is counted twice
+  (`goodall-ukif`), and a thread goodall itself started is read like the
+  person's (`goodall-oqwk`).
 
 ## Not in this version
 

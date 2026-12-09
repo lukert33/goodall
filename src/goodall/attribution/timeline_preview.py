@@ -1,22 +1,26 @@
-"""A preview timeline: one built straight from Claude Code's projects folder, read in place, with nothing copied.
+"""A preview timeline: one built straight from Claude Code's and Codex's own folders, read in place, nothing copied.
 
 The backfill's preview (Beads epic goodall-1wj) shows a person what their
-Claude Code history on this Mac would give, before any eval copies it. Its
-report calls build_preview_timeline with the session files the backfill
-chose and a range of time, and reads the file it writes with the same
-readers as an eval's timeline (goodall.attribution.timeline).
+Claude Code and Codex history on this Mac would give, before any eval
+copies it. Its report calls build_preview_timeline with the session files
+and Codex threads the backfill chose and a range of time, and reads the
+file it writes with the same readers as an eval's timeline
+(goodall.attribution.timeline).
 
 What it holds is what an eval's timeline holds, by the same rules and the
-same column rule, from Claude sessions only: no Codex, no ActivityWatch, no
-notes and no work blocks, because none of those are read. Each pointer's
-`kept_in` is `claude_projects`, and its path is the transcript's path inside
-the projects folder (docs/attribution/timeline.md).
+same column rule, from Claude sessions and Codex threads only: no
+ActivityWatch, no notes and no work blocks, because none of those are read.
+A Claude entry's pointer has `kept_in` `claude_projects` and the
+transcript's path inside the projects folder; a Codex entry's has
+`codex_home` and the rollout file's path inside Codex's own folder
+(docs/attribution/timeline.md).
 
 Decisions a reader would otherwise reverse-engineer:
 
-- It never writes in the folder it reads. Transcripts are only opened for
-  reading, and a folder to write in that is inside the projects folder is
-  refused, so the history Claude Code keeps is left exactly as it was.
+- It never writes in a folder it reads. Transcripts and rollout files are
+  only opened for reading, and a folder to write in that is inside the
+  projects folder or Codex's folder is refused, so the history each
+  application keeps is left exactly as it was.
 - It never writes over an eval's timeline. The file is
   `preview/timeline.sqlite3` inside the folder the caller names, and an
   eval's is `timeline/timeline.sqlite3`, so even a caller that names the log
@@ -27,17 +31,18 @@ Decisions a reader would otherwise reverse-engineer:
 - Like build_timeline, it never raises: what goes wrong becomes one of the
   result's problems, which name files and never what is in them.
 
-Who calls it: the preview report (`goodall report`, Beads issue
-goodall-1wj.5). Standard library only.
+Who calls it: the preview report (`goodall report`, Beads issues
+goodall-1wj.5 and goodall-1wj.14) and the metadata export's preview.
+Standard library only.
 """
 
 from collections.abc import Collection
 from datetime import datetime, timedelta
 from pathlib import Path, PurePosixPath
 
-from goodall.attribution import timeline, timeline_claude
+from goodall.attribution import timeline, timeline_claude, timeline_codex
 from goodall.attribution.timeline import BuildResult
-from goodall.attribution.timeline_entries import IN_CLAUDE_PROJECTS, TimelineEntry
+from goodall.attribution.timeline_entries import IN_CLAUDE_PROJECTS, IN_CODEX_HOME, TimelineEntry
 from goodall.capture.verbatim_copies import make_folders
 
 # The folder, inside the one the caller names, that holds a preview's timeline.
@@ -56,8 +61,10 @@ def build_preview_timeline(
     ended_at: datetime,
     output_folder: Path,
     now: datetime,
+    codex_folder: Path | None = None,
+    codex_threads: Collection[str] | None = None,
 ) -> BuildResult:
-    """Build a preview timeline from Claude Code's projects folder, read in place, and write it in `output_folder`.
+    """Build a preview timeline from Claude Code's and Codex's folders, read in place, and write it in `output_folder`.
 
     - `projects_folder` is Claude Code's projects folder
       (`$CLAUDE_CONFIG_DIR/projects`, or `~/.claude/projects`). Nothing in it
@@ -68,28 +75,46 @@ def build_preview_timeline(
       every session in the folder.
     - `started_at` and `ended_at`, with a time zone, are the range: only
       entries at least partly inside it are kept.
-    - `output_folder` must exist and be outside `projects_folder`. The
-      timeline is written to `preview/timeline.sqlite3` inside it, readable
-      only by this account, replacing an earlier preview there.
+    - `codex_folder` is Codex's own folder (goodall.capture.codex_family.codex_home:
+      CODEX_HOME, or `~/.codex`). Nothing in it is written or changed. None
+      reads no Codex thread.
+    - `codex_threads` are the ids of the Codex threads to read, such as the
+      ones the backfill chose (Inventory.listed_thread_histories). None
+      reads every thread in `codex_folder`. A compressed rollout file is
+      found but not read, and a problem says how many there were.
+    - `output_folder` must exist and be outside `projects_folder` and
+      `codex_folder`. The timeline is written to `preview/timeline.sqlite3`
+      inside it, readable only by this account, replacing an earlier
+      preview there.
     - `now` is when it was built, kept in the file's `metadata`.
 
     Returns what building did: `timeline_file` is where the file is, `built`
-    whether it was written, and `problems` a sentence for each transcript
-    that could not be read and for anything left out. Read the file with
-    goodall.attribution.timeline.read_entries_overlapping and read_metadata.
+    whether it was written, and `problems` a sentence for each transcript or
+    rollout file that could not be read and for anything left out. Read the
+    file with goodall.attribution.timeline.read_entries_overlapping and
+    read_metadata.
     Never raises.
     """
     result = BuildResult(preview_timeline_file_in(output_folder))
     try:
-        if is_inside(output_folder, projects_folder):
-            result.problems.append(
-                "The preview timeline was not built, because the folder named to hold it is inside the folder it "
-                "reads, and a preview never writes there. Name a folder outside Claude Code's projects folder."
-            )
-            return result
+        folders_read = [projects_folder]
+        if codex_folder is not None:
+            folders_read.append(codex_folder)
+        for folder_read in folders_read:
+            if is_inside(output_folder, folder_read):
+                result.problems.append(
+                    "The preview timeline was not built, because the folder named to hold it is inside a folder it "
+                    "reads, and a preview never writes there. Name a folder outside Claude Code's projects folder "
+                    "and Codex's folder."
+                )
+                return result
         gathered = timeline_claude.entries_from_projects_folder(
             projects_folder, IN_CLAUDE_PROJECTS, PurePosixPath(), session_files
         )
+        if codex_folder is not None:
+            gathered.add(
+                timeline_codex.entries_from_codex_folder(codex_folder, IN_CODEX_HOME, PurePosixPath(), codex_threads)
+            )
         result.problems.extend(gathered.problems)
         in_range = []
         for entry in gathered.entries:
@@ -103,9 +128,10 @@ def build_preview_timeline(
         timeline.write_timeline_file(folder, metadata, [], entries)
     except Exception as error:
         # Every error is caught for the same reason as in build_timeline: the
-        # transcripts may be in shapes nobody has seen, and a report should
-        # say the preview could not be built rather than stop. Only the kind
-        # of error is said, because its message can quote a transcript.
+        # transcripts and rollout files may be in shapes nobody has seen, and
+        # a report should say the preview could not be built rather than
+        # stop. Only the kind of error is said, because its message can
+        # quote a transcript.
         result.problems.append(f"The preview timeline could not be built ({type(error).__name__}).")
         return result
     result.built = True

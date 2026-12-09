@@ -1,0 +1,457 @@
+<!doctype html>
+<!--
+The goodall work block page (ADR 0030). goodall.surfaces.work_block_page writes a copy of
+this file each time `goodall summary` runs, which is what the menu bar icon's Work blocks…
+runs, filling in its marked places: the look goodall's pages share (page_style.css and
+page_masthead.html, through goodall.surfaces.pages), the page's document (every work block
+it lists, each with its summary's factual part) and the portable part of the script,
+work_block_page.js, and the retrospective's, work_block_page_edits.js. Unlike the forms it
+holds private words, so goodall writes it into a folder only this account can open; nothing is
+listening behind it and it loads nothing. Picking a work block redraws the page in the browser,
+so it needs no server. The marked mistakes on it can be edited (ADR 0039): a Save button hands
+the browser one small file, and `goodall summary`, which stays open to listen for it, applies it
+and writes this page again (goodall.surfaces.retrospective). The page keeps no state of its own
+besides the work block shown, which it remembers in its address so a reload comes back to it.
+
+Every word from a work block (a prompt, a reply, a note, a mistake, a workstream's name) is
+put into the page with textContent, never as markup: a prompt that holds markup shows as
+text. The picker is a labelled <select>, which every browser and screen reader operates by
+keyboard (tests/surfaces/test_work_block_page_accessibility.py checks the names).
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'">
+<title>goodall: work blocks</title>
+<style>
+/*GOODALL_PAGE_STYLE*/
+  /* What only the work block page uses. */
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px; margin-bottom: 16px; }
+  .facts { margin: 0 0 .5rem; }
+  ol.rows { list-style: none; margin: 16px 0 0; padding: 0; }
+  ol.rows > li { border-top: 1px solid var(--line); padding: 10px 0; }
+  .row-head { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
+  .row-head time { font-family: var(--mono); font-size: .85rem; color: var(--muted); }
+  .actor { font-size: .75rem; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; border-radius: 999px; padding: 1px 8px; border: 1px solid var(--line); }
+  .actor.human { background: var(--canopy); color: var(--forest); }
+  .actor.ai { background: var(--paper-deep); }
+  .actor.harness, .actor.unknown { background: var(--ochre-soft); color: var(--ochre); }
+  .what { font-weight: 600; }
+  .words { white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0 0; padding-left: 12px; border-left: 3px solid var(--line); }
+  li.mistake .words { border-left-color: var(--earth); }
+  li.note .words { border-left-color: var(--ochre); }
+  .row-problem { color: var(--ochre); font-size: .875rem; margin: 4px 0 0; }
+  .tools { margin: 14px 0 0; }
+  .tools input { margin-right: 6px; }
+  details.mistake { border-top: 1px solid var(--line); padding: 10px 0; }
+  details.mistake > summary { cursor: pointer; font-weight: 600; }
+  details.mistake .editor { margin-top: 12px; }
+  details.versions { margin-top: 12px; }
+  details.versions li { margin-bottom: .5rem; }
+  textarea.mistake-words { min-height: 110px; width: 100%; }
+  ul.origins { margin: 6px 0; padding-left: 20px; }
+  ul.origins li { margin-bottom: 4px; }
+  .saved-note { margin-top: 8px; }
+  .quiet { background: none; border: 1px solid var(--line); border-radius: var(--radius); padding: 4px 10px; cursor: pointer; color: inherit; font: inherit; }
+</style>
+</head>
+<body>
+<!--GOODALL_MASTHEAD-->
+
+<noscript><div class="noscript"><p>This page needs JavaScript to show a work block. Turn JavaScript on for local files, or read one in Terminal instead: <code>goodall timeline</code>.</p></div></noscript>
+
+<main class="wrap">
+  <h1>Work blocks</h1>
+  <p class="muted">What you asked, what your agents did, and the notes and mistakes you marked, one work block at a time. Only you see this page: it holds the words you and your agents wrote.</p>
+
+  <div class="card">
+    <div class="field">
+      <label class="name" for="work-block-picker">Work block</label>
+      <span class="help" id="work-block-picker-help">Newest first. Choose one to read what happened in it.</span>
+      <select id="work-block-picker" aria-describedby="work-block-picker-help work-block-count"></select>
+    </div>
+    <p class="small muted" id="work-block-count"></p>
+  </div>
+
+  <section class="card" aria-labelledby="summary-heading">
+    <h2 id="summary-heading" tabindex="-1">Choose a work block</h2>
+    <p class="facts" id="work-block-held"></p>
+    <p class="small muted" id="work-block-left-out"></p>
+    <p class="small" id="work-block-problems"></p>
+    <p class="tools"><label for="show-tool-runs"><input type="checkbox" id="show-tool-runs" checked>Show the tools the agent used</label></p>
+    <p id="work-block-empty"></p>
+    <ol class="rows" id="work-block-rows" aria-labelledby="summary-heading"></ol>
+  </section>
+
+  <section class="card" aria-labelledby="mistakes-heading">
+    <h2 id="mistakes-heading">Marked mistakes</h2>
+    <p class="muted small" id="mistakes-intro">Your own account of what went wrong. At a retrospective, say how bad it was, who made it, where it was caught, and where it began among the entries above. Every save is kept: the first version always holds the moment you marked it and your first words.</p>
+    <div class="field">
+      <label class="name" for="new-mistake-text">Mark a new mistake</label>
+      <span class="help" id="new-mistake-help">What went wrong, in your own words.</span>
+      <textarea id="new-mistake-text" class="mistake-words" aria-describedby="new-mistake-help new-mistake-problem"></textarea>
+      <div class="problem" id="new-mistake-problem"></div>
+    </div>
+    <p><button type="button" class="finish-button" id="mark-mistake">Mark mistake</button></p>
+    <div class="handed" id="page-saved" role="status" aria-live="polite" hidden></div>
+    <p class="small muted" id="mistake-count"></p>
+    <div id="mistake-list"></div>
+  </section>
+
+  <section aria-labelledby="about-heading">
+    <h2 id="about-heading" style="font-size:1.05rem;margin:0 0 .5rem">Good to know</h2>
+    <ul class="plain small">
+      <li>Times are this Mac's local time. Each prompt and reply is cut after <span data-fill="maximum_text_characters"></span> characters, and a tool's own words are never shown. The words are read from the raw records, which goodall keeps unchanged.</li>
+      <li>This page is a file in your log directory that only your macOS user account can read, written again each time you run <code>goodall summary</code> or choose Work blocks… in the menu. It lists up to <span data-fill="maximum_work_blocks"></span> of the latest work blocks. A work block that is still running appears once it has ended.</li>
+      <li>Notes and the prompts and replies are never edited here. To correct the record, add a note with <code>goodall annotate</code>.</li>
+      <li>When you save a mistake, your browser saves it as <code data-fill="edit_file_name"></code> in <code data-fill="downloads_folder"></code>, and goodall, which stays open in Terminal for up to an hour, records it, deletes that file, and writes this page again. Reload to see the change. The first time, your browser may ask whether this page may download a file: allow it. If goodall is no longer listening, run <code>goodall summary</code> again.</li>
+      <li>The page lists up to <span data-fill="maximum_mistakes"></span> of the latest marked mistakes, each with its saved versions.</li>
+    </ul>
+  </section>
+</main>
+
+<script type="application/json" id="goodall-work-blocks">GOODALL_WORK_BLOCKS</script>
+<script>
+/*GOODALL_PORTABLE_PART*/
+</script>
+<script>
+// ---------------------------------------------------------------------------
+// The page itself: drawing what the portable part chose. Every text from a work
+// block goes in with textContent.
+// ---------------------------------------------------------------------------
+
+var pageDocument = JSON.parse(document.getElementById("goodall-work-blocks").textContent);
+var picker = document.getElementById("work-block-picker");
+var toolRunsBox = document.getElementById("show-tool-runs");
+
+function formatMoment(iso) {
+  return new Date(iso).toLocaleString(undefined, { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+}
+
+function formatClock(iso) {
+  return new Date(iso).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+}
+
+function element(tag, className, text) {
+  var made = document.createElement(tag);
+  if (className) {
+    made.className = className;
+  }
+  if (text !== undefined && text !== null) {
+    made.textContent = text;
+  }
+  return made;
+}
+
+function drawRow(row) {
+  var item = element("li", row.kind);
+  var head = element("div", "row-head");
+  var time = element("time", null, formatClock(row.at));
+  time.setAttribute("datetime", row.at);
+  head.appendChild(time);
+  head.appendChild(element("span", "actor " + row.actor, row.actor));
+  head.appendChild(element("span", "what", row.what + (row.in_subagent ? " (in a subagent)" : "")));
+  item.appendChild(head);
+  if (row.text) {
+    item.appendChild(element("p", "words", row.text));
+    if (row.text_cut) {
+      item.appendChild(element("p", "row-problem", "Cut here: the rest is in the raw record."));
+    }
+  }
+  if (row.detail) {
+    item.appendChild(element("p", "small muted", row.detail));
+  }
+  if (row.problem) {
+    item.appendChild(element("p", "row-problem", row.problem));
+  }
+  return item;
+}
+
+function drawWorkBlock() {
+  var block = workBlockWithId(pageDocument, picker.value);
+  drawMistakes(block);
+  var list = document.getElementById("work-block-rows");
+  list.textContent = "";
+  var heading = document.getElementById("summary-heading");
+  if (block === null) {
+    heading.textContent = "No work block has ended yet";
+    document.getElementById("work-block-held").textContent = "Run goodall start to begin one; it appears here once it has ended.";
+    document.getElementById("work-block-left-out").textContent = "";
+    document.getElementById("work-block-problems").textContent = "";
+    document.getElementById("work-block-empty").textContent = "";
+    return;
+  }
+  heading.textContent = workBlockLabel(block, formatMoment);
+  document.getElementById("work-block-held").textContent = whatItHeld(block);
+  document.getElementById("work-block-left-out").textContent = whatWasLeftOut(block);
+  document.getElementById("work-block-problems").textContent = block.problems.join(" ");
+  document.getElementById("work-block-empty").textContent = emptyWorkBlockWords(block);
+  var shown = rowsToShow(block, toolRunsBox.checked);
+  for (var index = 0; index < shown.length; index++) {
+    list.appendChild(drawRow(shown[index]));
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Marked mistakes: the list, each one's editor, and the Save buttons. The only
+// way out is one small file the browser saves for goodall to find.
+// ---------------------------------------------------------------------------
+
+var savedCount = 0;
+var openMistakes = {};
+
+function saveEdit(edit, whatItWas) {
+  var text = editFileText(edit, pageDocument.one_time_code, pageDocument.edit_file_schema_version);
+  var blob = new Blob([text], { type: "text/plain;charset=utf-8" });
+  var link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = pageDocument.edit_file_name;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  setTimeout(function () { URL.revokeObjectURL(link.href); }, 60000);
+  savedCount += 1;
+  var saved = document.getElementById("page-saved");
+  saved.hidden = false;
+  saved.textContent = whatItWas + " Your browser has saved " + pageDocument.edit_file_name + " in " + pageDocument.downloads_folder +
+    ". Goodall, still open in Terminal, records it within a second or two and writes this page again: reload this page to see it. " +
+    "If a notification says goodall could not record it, change your words and save again." +
+    (savedCount > 1 ? " (Saved " + savedCount + " times.)" : "");
+}
+
+function labelled(labelText, control, id) {
+  var field = element("div", "field");
+  var label = element("label", "name", labelText);
+  label.setAttribute("for", id);
+  field.appendChild(label);
+  control.id = id;
+  field.appendChild(control);
+  return field;
+}
+
+function choiceBox(values, current) {
+  var box = document.createElement("select");
+  for (var index = 0; index < values.length; index++) {
+    var option = document.createElement("option");
+    option.value = values[index];
+    option.textContent = valueWords(values[index]);
+    box.appendChild(option);
+  }
+  box.value = current;
+  return box;
+}
+
+function drawMistake(mistake, block) {
+  var details = element("details", "mistake");
+  details.id = "mistake-" + mistake.id;
+  details.open = openMistakes[mistake.id] === true;
+  details.addEventListener("toggle", function () { openMistakes[mistake.id] = details.open; });
+  var head = element("summary", null, mistakeLabel(mistake, formatMoment));
+  details.appendChild(head);
+  var editor = element("div", "editor");
+  var draft = {
+    text: mistake.text,
+    impact: mistake.impact,
+    made_by: mistake.made_by,
+    caught: mistake.caught,
+    postmortem_summary: summaryWords(mistake),
+    mistake_origin: mistake.mistake_origin.slice()
+  };
+  var key = mistake.id;
+
+  var textBox = element("textarea", "mistake-words");
+  textBox.value = draft.text;
+  textBox.addEventListener("input", function () { draft.text = textBox.value; });
+  editor.appendChild(labelled("What went wrong", textBox, "text-" + key));
+
+  var impactBox = choiceBox(pageDocument.impacts, draft.impact);
+  impactBox.addEventListener("change", function () { draft.impact = impactBox.value; });
+  editor.appendChild(labelled("How bad it was (mistake impact)", impactBox, "impact-" + key));
+  var madeByBox = choiceBox(pageDocument.made_by_values, draft.made_by);
+  madeByBox.addEventListener("change", function () { draft.made_by = madeByBox.value; });
+  editor.appendChild(labelled("Who made it", madeByBox, "made-by-" + key));
+  var caughtBox = choiceBox(pageDocument.caught_values, draft.caught);
+  caughtBox.addEventListener("change", function () { draft.caught = caughtBox.value; });
+  editor.appendChild(labelled("Where it was caught", caughtBox, "caught-" + key));
+
+  var summaryBox = element("textarea", "mistake-words");
+  summaryBox.value = draft.postmortem_summary;
+  summaryBox.addEventListener("input", function () { draft.postmortem_summary = summaryBox.value; });
+  editor.appendChild(labelled("Postmortem summary: why it happened", summaryBox, "summary-" + key));
+
+  // Where it began: entries of the work block shown above, by event address.
+  var origin = element("fieldset", "origin-field");
+  origin.appendChild(element("legend", null, "Where it began (mistake origin)"));
+  var originList = element("ul", "origins");
+  originList.setAttribute("aria-label", "Entries this mistake began at");
+  origin.appendChild(originList);
+  var choices = block === null ? [] : originChoices(block, formatClock);
+  var chooser = document.createElement("select");
+  var placeholder = document.createElement("option");
+  placeholder.value = "";
+  placeholder.textContent = choices.length === 0 ? "No entries to point to in the work block shown" : "Choose an entry of the work block shown…";
+  chooser.appendChild(placeholder);
+  for (var choiceIndex = 0; choiceIndex < choices.length; choiceIndex++) {
+    var option = document.createElement("option");
+    option.value = String(choiceIndex);
+    option.textContent = choices[choiceIndex].label;
+    chooser.appendChild(option);
+  }
+  var addButton = element("button", "quiet", "Add as origin");
+  addButton.type = "button";
+  function drawOrigins() {
+    originList.textContent = "";
+    if (draft.mistake_origin.length === 0) {
+      originList.appendChild(element("li", "muted", "Untraced: no origin chosen. Goodall never guesses one."));
+    }
+    draft.mistake_origin.forEach(function (address, position) {
+      var item = element("li", null, address.path + (address.position === null || address.position === undefined ? "" : ", line " + address.position));
+      var remove = element("button", "quiet", "Remove");
+      remove.type = "button";
+      remove.setAttribute("aria-label", "Remove the origin at " + address.path);
+      remove.addEventListener("click", function () {
+        draft.mistake_origin.splice(position, 1);
+        drawOrigins();
+      });
+      item.appendChild(document.createTextNode(" "));
+      item.appendChild(remove);
+      originList.appendChild(item);
+    });
+  }
+  addButton.addEventListener("click", function () {
+    if (chooser.value === "") {
+      return;
+    }
+    var address = choices[Number(chooser.value)].address;
+    var already = draft.mistake_origin.some(function (existing) { return sameAddress(existing, address); });
+    if (!already) {
+      draft.mistake_origin.push(address);
+    }
+    drawOrigins();
+  });
+  chooser.id = "origin-choice-" + key;
+  var chooserLabel = element("label", "name", "Entry to add");
+  chooserLabel.setAttribute("for", chooser.id);
+  origin.appendChild(chooserLabel);
+  origin.appendChild(chooser);
+  origin.appendChild(document.createTextNode(" "));
+  origin.appendChild(addButton);
+  drawOrigins();
+  editor.appendChild(origin);
+
+  var problem = element("div", "problem");
+  problem.setAttribute("role", "alert");
+  editor.appendChild(problem);
+  var save = element("button", "finish-button", "Save changes");
+  save.type = "button";
+  save.addEventListener("click", function () {
+    var changes = changedFields(mistake, draft);
+    if (!hasChanges(changes)) {
+      problem.textContent = "Nothing is changed yet.";
+      return;
+    }
+    var words = {};
+    if (changes.text !== undefined) { words.text = changes.text; }
+    if (changes.postmortem_summary !== undefined) { words.postmortem_summary = changes.postmortem_summary; }
+    var problems = problemsInWords(words, pageDocument.maximum_text_characters);
+    problem.textContent = problems.text || problems.postmortem_summary || "";
+    if (problem.textContent !== "") {
+      return;
+    }
+    saveEdit({ action: "change", mistake_id: mistake.id, changes: changes }, "You changed the mistake.");
+  });
+  editor.appendChild(save);
+  details.appendChild(editor);
+
+  // Earlier versions: every save is a commit, newest first. The newest is what is shown above.
+  var versions = element("details", "versions");
+  versions.appendChild(element("summary", null, "Saved versions (" + mistake.versions.length + ")"));
+  var versionList = element("ol", "plain small");
+  mistake.versions.forEach(function (version, position) {
+    var item = element("li", null, versionWords(version, formatMoment));
+    if (version.mistake) {
+      item.appendChild(element("p", "words", version.mistake.text));
+      var facts = "Impact: " + valueWords(version.mistake.impact) + ". Made by: " + version.mistake.made_by +
+        ". Caught: " + valueWords(version.mistake.caught) + ". " +
+        (version.mistake.mistake_origin.length === 0 ? "Untraced." : "Traced to " + version.mistake.mistake_origin.length + (version.mistake.mistake_origin.length === 1 ? " entry." : " entries."));
+      item.appendChild(element("p", "small muted", facts));
+      if (version.mistake.postmortem_summary) {
+        item.appendChild(element("p", "words", "Postmortem summary: " + version.mistake.postmortem_summary));
+      }
+    }
+    if (position === 0) {
+      item.appendChild(element("p", "small muted", "This is the latest version."));
+    } else {
+      var restore = element("button", "quiet", "Restore this version");
+      restore.type = "button";
+      restore.setAttribute("aria-label", "Restore the version of " + formatMoment(version.committed_at));
+      restore.addEventListener("click", function () {
+        saveEdit({ action: "restore", mistake_id: mistake.id, version: version.version }, "You asked to restore an earlier version.");
+      });
+      item.appendChild(restore);
+    }
+    versionList.appendChild(item);
+  });
+  versions.appendChild(versionList);
+  details.appendChild(versions);
+  return details;
+}
+
+function drawMistakes(block) {
+  var list = document.getElementById("mistake-list");
+  list.textContent = "";
+  var mistakes = pageDocument.mistakes;
+  document.getElementById("mistake-count").textContent = mistakes.length === 0
+    ? "No mistake is marked yet."
+    : mistakes.length + (mistakes.length === 1 ? " marked mistake, newest first." : " marked mistakes, newest first.") +
+      " Where it began is chosen among the entries of the work block shown above.";
+  for (var index = 0; index < mistakes.length; index++) {
+    list.appendChild(drawMistake(mistakes[index], block));
+  }
+}
+
+var newMistakeBox = document.getElementById("new-mistake-text");
+document.getElementById("mark-mistake").addEventListener("click", function () {
+  var problems = problemsInWords({ text: newMistakeBox.value }, pageDocument.maximum_text_characters);
+  document.getElementById("new-mistake-problem").textContent = problems.text || "";
+  if (problems.text) {
+    newMistakeBox.focus();
+    return;
+  }
+  saveEdit({ action: "mark", text: newMistakeBox.value }, "You marked a mistake.");
+  newMistakeBox.value = "";
+});
+
+var fills = document.querySelectorAll("[data-fill]");
+for (var fillIndex = 0; fillIndex < fills.length; fillIndex++) {
+  fills[fillIndex].textContent = pageDocument[fills[fillIndex].getAttribute("data-fill")];
+}
+
+for (var blockIndex = 0; blockIndex < pageDocument.work_blocks.length; blockIndex++) {
+  var block = pageDocument.work_blocks[blockIndex];
+  var option = document.createElement("option");
+  option.value = block.id;
+  option.textContent = workBlockLabel(block, formatMoment);
+  picker.appendChild(option);
+}
+var fromAddress = decodeURIComponent(window.location.hash.replace(/^#work-block=/, ""));
+var starting = workBlockWithId(pageDocument, fromAddress) !== null ? fromAddress : startingWorkBlockId(pageDocument);
+if (starting !== null) {
+  picker.value = starting;
+}
+document.getElementById("work-block-count").textContent =
+  pageDocument.work_blocks.length + (pageDocument.work_blocks.length === 1 ? " work block" : " work blocks") + " listed.";
+picker.addEventListener("change", function () {
+  try {
+    window.history.replaceState(null, "", "#work-block=" + encodeURIComponent(picker.value));
+  } catch (error) {
+    // A browser that refuses just forgets the choice on reload.
+  }
+  drawWorkBlock();
+});
+toolRunsBox.addEventListener("change", drawWorkBlock);
+drawWorkBlock();
+</script>
+</body>
+</html>

@@ -1,10 +1,15 @@
-"""Timeline entries from the Codex family's rollout files, as copied into the log directory.
+"""Timeline entries from the Codex family's rollout files, as copied into the log directory or read in place.
 
-Reads `<log directory>/codex/`, the copies goodall.capture.codex_family
-makes: `sessions/<yyyy>/<mm>/<dd>/` and the flat `archived_sessions/`.
-Nothing in `superseded-codex/` is read, so earlier copies never count twice.
+Reads a folder laid out like Codex's own: `sessions/<yyyy>/<mm>/<dd>/` and
+the flat `archived_sessions/`. For an eval's timeline that is
+`<log directory>/codex/`, the copies goodall.capture.codex_family makes;
+nothing in `superseded-codex/` is read, so earlier copies never count twice.
+For a preview timeline (goodall.attribution.timeline_preview) it is Codex's
+own folder, read in place and never written, and only the threads the
+backfill chose are read.
 
-Who calls it: goodall.attribution.timeline, when it builds the timeline. The
+Who calls it: goodall.attribution.timeline, when it builds the timeline, and
+goodall.attribution.timeline_preview, when it builds a preview. The
 rules below are numbered in docs/attribution/timeline.md; change both
 together and raise TIMELINE_RULES_VERSION (goodall.attribution.timeline_entries).
 Who an entry is by is decided by goodall.attribution.actor_labels_codex.
@@ -13,19 +18,22 @@ How a rollout record becomes entries:
 
 1. A line with no time (its top-level `timestamp`) or that is not JSON is in
    no entry, and is counted.
-2. Only `response_item` records give entries. The same turn is also in the
-   file as `event_msg` records (`item_completed`), which the application
-   showed; reading both would count every turn twice. Every other record
-   type (`session_meta`, `turn_context`, `token_usage_record`,
-   `world_state`, `event_msg`) is in no entry, and is not counted: they are
-   bookkeeping. `session_meta` is read for how the thread was started.
+2. Only `response_item` and `compacted` records give entries. The same
+   turn is also in the file as `event_msg` records (`item_completed`), which
+   the application showed; reading both would count every turn twice. Every
+   other record type (`session_meta`, `turn_context`, `token_usage_record`,
+   `world_state`, `event_msg`, `inter_agent_communication_metadata`) is in
+   no entry, and is not counted: they are bookkeeping. `session_meta` is
+   read for how the thread was started.
 3. A `response_item` gives, by its `payload.type`: a user message, one entry
    (the person's `typed_prompt`, a `sdk_prompt` whose actor is undecided, or
    an `entry` for injected context); an assistant message, one
    `message_text` for each `output_text` item; `reasoning`, one `thinking`;
-   `custom_tool_call`, one `tool_call`; `custom_tool_call_output`, one
-   `tool_result`; a developer message or `additional_tools`, one `entry`; any
-   other type, one `unfamiliar_entry` with no actor.
+   `custom_tool_call` or `function_call`, one `tool_call`;
+   `custom_tool_call_output` or `function_call_output`, one `tool_result`;
+   a developer message or `additional_tools`, one `entry`;
+   `agent_message` (another agent of the run writing to this thread), one
+   `entry` by `ai`; any other type, one `unfamiliar_entry` with no actor.
 4. An entry made from one item of a message's `content` list holds its
    place in the list, counting from 0, in `content_block`. Its position is
    the line's number, counting from 1.
@@ -45,6 +53,10 @@ How a rollout record becomes entries:
    is `in_subagent` (ThreadOrigin.started_by_agent). History replayed into a
    subagent's rollout from its parent is still read and counted, so it is
    in the timeline twice (goodall-ukif decides how to treat it).
+10. A `compacted` record is one `entry` by `ai`: Codex replaced the
+    thread's history with a model's summary. Nothing inside it is read: its
+    `replacement_history` and `retained_context` repeat messages already in
+    the file, which would count them twice, and the summary is encrypted.
 
 What is read and what is kept: the time, the type of each record and
 item, the roles, a tool's name (kept only when goodall lists it), and for a
@@ -53,13 +65,20 @@ prompt, a reply or a tool's input or output is kept, or shown in a problem.
 """
 
 import json
+from collections.abc import Collection
 from datetime import datetime
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from goodall.attribution.actor_labels_codex import ThreadOrigin, label_response_item, thread_origin
+from goodall.attribution.actor_labels_codex import (
+    ThreadOrigin,
+    label_response_item,
+    labeled,
+    thread_origin,
+)
 from goodall.attribution.human_activity import category_of
 from goodall.attribution.timeline_entries import (
+    IN_CODEX_HOME,
     IN_LOG_DIRECTORY,
     KIND_ENTRY,
     KIND_MESSAGE_TEXT,
@@ -90,29 +109,65 @@ def entries_from_rollouts(log_directory: Path) -> SourceEntries:
     Never raises for anything on the disk: a file that cannot be read
     becomes a problem naming the file's place, and the rest are still read.
     """
+    copies_folder_name = codex_family.COPIES_FOLDER_NAME
+    return entries_from_codex_folder(
+        log_directory / copies_folder_name, IN_LOG_DIRECTORY, PurePosixPath(copies_folder_name)
+    )
+
+
+def entries_from_codex_folder(
+    codex_folder: Path,
+    kept_in: str,
+    path_inside: PurePosixPath,
+    thread_ids: Collection[str] | None = None,
+) -> SourceEntries:
+    """Every entry from the rollout files in a folder laid out like Codex's own, in no particular order.
+
+    - `codex_folder` holds `sessions/` and `archived_sessions/`: Codex's own
+      folder, or the log directory's copy of it. Nothing in it is written.
+    - `kept_in` and `path_inside` make each entry's pointer: the folder the
+      raw record is kept in, and where `codex_folder` is inside it. A
+      pointer's path is `path_inside` followed by the rollout file's path
+      inside `codex_folder`.
+    - `thread_ids`, when given, are the threads to read; every other
+      thread's files are passed over. None reads every thread.
+
+    Never raises for anything on the disk: a file that cannot be read
+    becomes a problem naming the file's place, and the rest are still read.
+    """
     gathered = SourceEntries()
-    copies_folder = log_directory / codex_family.COPIES_FOLDER_NAME
+    # Problems name which of the two folders, with the same layout, they are about.
+    if kept_in == IN_CODEX_HOME:
+        place = "in Codex's own folder"
+        files_described = f"Codex rollout files {place}"
+        file_described = f"A Codex rollout file {place}"
+    else:
+        place = "in the log directory"
+        files_described = f"copied Codex rollout files {place}"
+        file_described = "A copied Codex rollout file"
     try:
-        rollouts_by_thread, notes = codex_family.list_rollouts(copies_folder)
+        rollouts_by_thread, notes = codex_family.list_rollouts(codex_folder)
     except OSError as error:
-        gathered.problems.append(f"The copied Codex rollout files in the log directory: {describe_error(error)}.")
+        gathered.problems.append(f"The {files_described}: {describe_error(error)}.")
         return gathered
     for note in notes:
-        gathered.problems.append(f"The copied Codex rollout files, {note}.")
+        gathered.problems.append(f"The {files_described}, {note}.")
     compressed_count = 0
-    for relative_paths in rollouts_by_thread.values():
+    for thread_id, relative_paths in rollouts_by_thread.items():
+        if thread_ids is not None and thread_id not in thread_ids:
+            continue
         for relative_path in files_to_read(relative_paths):
             if relative_path.name.endswith(codex_family.COMPRESSED_SUFFIX):
                 compressed_count += 1
                 continue
-            copied_path = Path(codex_family.COPIES_FOLDER_NAME) / relative_path
+            raw_record = RawRecordPointer(kept_in, path_inside / relative_path.as_posix())
             try:
-                gathered.add(entries_from_rollout(log_directory, copied_path))
+                gathered.add(entries_from_rollout(codex_folder / relative_path, raw_record))
             except OSError as error:
-                gathered.problems.append(f"A copied Codex rollout file: {describe_error(error)}.")
+                gathered.problems.append(f"{file_described}: {describe_error(error)}.")
     if compressed_count > 0:
         gathered.problems.append(
-            f"{compressed_count} compressed Codex rollout file(s) in the log directory are not in the timeline: "
+            f"{compressed_count} compressed Codex rollout file(s) {place} are not in the timeline: "
             "goodall cannot read them with this Python (goodall-fs9.44)."
         )
     return gathered
@@ -132,9 +187,11 @@ def files_to_read(relative_paths: list[Path]) -> list[Path]:
     return kept
 
 
-def entries_from_rollout(log_directory: Path, copied_path: Path) -> SourceEntries:
-    """The entries from one copied rollout file. Raises OSError when it cannot be read."""
-    raw_record = RawRecordPointer(IN_LOG_DIRECTORY, PurePosixPath(copied_path.as_posix()))
+def entries_from_rollout(rollout_file: Path, raw_record: RawRecordPointer) -> SourceEntries:
+    """The entries from one rollout file, each pointing at `raw_record`. Raises OSError when it cannot be read.
+
+    The file is only opened for reading.
+    """
     gathered = SourceEntries()
     origin = ThreadOrigin()
     source_application: str | None = None
@@ -142,7 +199,7 @@ def entries_from_rollout(log_directory: Path, copied_path: Path) -> SourceEntrie
     own_session_meta_read = False
     # The name of each tool the model called, by the id its output names.
     tool_names_by_call_id: dict[str, str] = {}
-    with (log_directory / copied_path).open(encoding="utf-8", errors="replace") as lines:
+    with rollout_file.open(encoding="utf-8", errors="replace") as lines:
         for line_number, line in enumerate(lines, start=1):
             if line.strip() == "":
                 continue
@@ -163,6 +220,10 @@ def entries_from_rollout(log_directory: Path, copied_path: Path) -> SourceEntrie
                     origin = thread_origin(payload)
                     source_application = listed_originator(payload.get("originator"))
                     own_session_meta_read = True
+            elif record.get("type") == "compacted":
+                gathered.entries.append(
+                    compaction_entry(started_at, origin, source_application, raw_record, line_number)
+                )
             elif record.get("type") == "response_item":
                 gathered.entries.extend(
                     entries_from_item(
@@ -170,6 +231,32 @@ def entries_from_rollout(log_directory: Path, copied_path: Path) -> SourceEntrie
                     )
                 )
     return gathered
+
+
+def compaction_entry(
+    started_at: datetime,
+    origin: ThreadOrigin,
+    source_application: str | None,
+    raw_record: RawRecordPointer,
+    line_number: int,
+) -> TimelineEntry:
+    """The one entry a `compacted` record gives, by rule 10; nothing inside the record is read."""
+    label = labeled("codex_compaction")
+    return TimelineEntry(
+        started_at=started_at,
+        duration_seconds=None,
+        source=SOURCE_CODEX,
+        kind=KIND_ENTRY,
+        actor=label.actor_label,
+        raw_record=raw_record,
+        position=line_number,
+        content_block=None,
+        source_application=source_application,
+        label_rule=label.rule_name,
+        tool=None,
+        category=None,
+        in_subagent=origin.started_by_agent,
+    )
 
 
 def entries_from_item(
@@ -226,13 +313,13 @@ def entries_from_item(
         return [entry(KIND_ENTRY, actor=actor)]
     if item_type == "reasoning":
         return [entry(KIND_THINKING, actor=actor)]
-    if item_type == "custom_tool_call":
+    if item_type in ("custom_tool_call", "function_call"):
         tool_name = payload.get("name")
         call_id = payload.get("call_id")
         if isinstance(tool_name, str) and isinstance(call_id, str):
             tool_names_by_call_id[call_id] = tool_name
         return [entry(KIND_TOOL_CALL, tool=listed_tool(tool_name if isinstance(tool_name, str) else ""), actor=actor)]
-    if item_type == "custom_tool_call_output":
+    if item_type in ("custom_tool_call_output", "function_call_output"):
         call_id = payload.get("call_id")
         tool_name = tool_names_by_call_id.get(call_id) if isinstance(call_id, str) else None
         return [entry(KIND_TOOL_RESULT, tool=listed_tool(tool_name), actor=actor)]

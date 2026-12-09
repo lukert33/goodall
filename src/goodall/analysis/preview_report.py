@@ -1,16 +1,18 @@
-"""A preview report of the Claude Code history on this Mac, read in place: what `goodall report` shows.
+"""A preview report of the Claude Code and Codex history on this Mac, read in place: what `goodall report` shows.
 
 The backfill demo (Beads epic goodall-1wj) lets a person see what their
-earlier work with Claude Code would give before any eval copies it. This
-module chooses the sessions, builds a preview timeline from them
-(goodall.attribution.timeline_preview), and counts what it holds into four
-sections, in the order the report shows them:
+earlier work with Claude Code and Codex would give before any eval copies
+it. This module chooses the Claude sessions and Codex threads, builds a
+preview timeline from them (goodall.attribution.timeline_preview), and
+counts what it holds into four sections, in the order the report shows
+them:
 
-1. Coverage: the range asked and the range found, how many sessions were
-   found, how many the desktop app knows of whose transcript is gone, and
-   which sources are not read at all.
-2. By repository: for each repository, its sessions (interactive or
-   headless), the days with a record, and the hours with agent activity.
+1. Coverage: the range asked and the range found, how many sessions and
+   threads were found, how many the desktop app knows of whose transcript
+   is gone, and which sources are not read at all.
+2. By repository: for each repository, its Claude sessions (interactive or
+   headless) and its Codex threads, the days with a record, and the hours
+   with agent activity.
 3. Steer: the person's actions by provisional category, and the prompts
    split four ways by who sent them.
 4. Oversight moments: each interruption, rejected tool call, answered
@@ -23,17 +25,18 @@ REPORT_RULES_VERSION.
 
 Decisions a reader would otherwise reverse-engineer:
 
-- Nothing in Claude Code's folders is written or changed. The preview
-  timeline is written to a temporary folder, which is removed before the
-  report is returned: every pointer leads into the projects folder, so
-  nothing in the timeline file is needed afterwards.
+- Nothing in Claude Code's or Codex's folders is written or changed. The
+  preview timeline is written to a temporary folder, which is removed
+  before the report is returned: every pointer leads into the projects
+  folder or a Codex folder, so nothing in the timeline file is needed
+  afterwards.
 - The report holds only counts, times, repository folders, and the file
   and line of each oversight moment. No text a person or a model wrote is
   read into it; the one look at a transcript beyond the timeline asks only
   whether three top-level keys are on a line (count_unusual_deliveries).
-- The sessions are chosen by goodall.capture.backfill_inventory, from the
-  same flags `goodall backfill --dry-run` takes, so the two commands list
-  the same sessions (Beads issue goodall-1wj.12). Sessions, their kinds,
+- The sessions and threads are chosen by goodall.capture.backfill_inventory,
+  from the same flags `goodall backfill --dry-run` takes, so the two
+  commands list the same sessions (Beads issue goodall-1wj.12). Sessions, their kinds,
   days and first and last records, and the sessions whose transcript is
   gone, are the inventory's counts; the preview timeline adds what only it
   can say: hours with agent activity, steer and oversight. Its entries are
@@ -44,6 +47,15 @@ Decisions a reader would otherwise reverse-engineer:
   report never says they are.
 - There is no single share of the work for the person or the agents. Each
   line counts one kind of record.
+- A Codex thread is counted on a line of its own in each repository, not
+  split into interactive and headless as a Claude session is: the
+  inventory reads no `originator` from a rollout, and Codex has no field
+  like Claude's `entrypoint` (Beads issue goodall-1wj.14). Its prompts join
+  the steer lines by the Codex actor label rules, and it gives no
+  oversight moment, because no human action rules read Codex yet.
+- A preview timeline reads one Codex folder. A thread kept in a second
+  one (CODEX_HOME set, and `~/.codex` there too) is read in a timeline of
+  its own, and the entries of both are counted together (preview_entries).
 - The steer rules are expected to change after the authorship spike of
   8 December 2026, so they are kept together in `count_steer` and its
   tables.
@@ -59,13 +71,13 @@ from pathlib import Path
 from goodall.analysis.desktop_session_markers import read_sessions_started_by_another
 from goodall.attribution import timeline, timeline_preview
 from goodall.attribution.human_activity import INTERRUPTION_MERGE_WINDOW_SECONDS, category_of
-from goodall.attribution.timeline_entries import TimelineEntry
-from goodall.capture import backfill_inventory
-from goodall.capture.backfill_inventory import RepositoryHistory, Selection
+from goodall.attribution.timeline_entries import IN_CLAUDE_PROJECTS, IN_CODEX_HOME, TimelineEntry
+from goodall.capture import backfill_inventory, codex_family
+from goodall.capture.backfill_inventory import RepositoryHistory, Selection, ThreadHistory
 from goodall.core.runner import Runner
 
 # The version of the rules in this module and in docs/analysis/preview-report.md.
-REPORT_RULES_VERSION = "2"
+REPORT_RULES_VERSION = "3"
 
 # Records further apart than this are not joined into one stretch of agent activity.
 ACTIVITY_GAP = timedelta(minutes=15)
@@ -75,7 +87,6 @@ SOURCES_NOT_READ = {
     "claude_code_cloud_sessions": "Claude Code sessions run in the cloud",
     "cowork": "Cowork",
     "claude_chat": "Claude chats",
-    "codex": "Codex",
     "antigravity": "Antigravity",
 }
 
@@ -83,9 +94,9 @@ SOURCES_NOT_READ = {
 PERSON_PROMPT_KINDS = ("typed_prompt", "relayed_prompt", "wrapped_prompt", "queued_prompt", "blocked_prompt")
 # A prompt sent through the SDK: from a program, whoever wrote it.
 PROGRAM_PROMPT_KINDS = ("sdk_prompt",)
-# The actor label rules of a line another agent sent into the session. A
-# subagent's instructions from its own main agent are left out: they are
-# the session talking to itself, not a sender from outside it.
+# The actor label rules of a line another agent sent into the session or
+# thread. A subagent's instructions from its own main agent are left out:
+# they are the session talking to itself, not a sender from outside it.
 AGENT_MESSAGE_RULES = ("another_agent_sent_message", "agent_started_side_session")
 # The kinds of entry that stand for a whole transcript line, not a tool result or a piece of one.
 WHOLE_LINE_KINDS = ("entry", "unfamiliar_entry")
@@ -117,6 +128,13 @@ class SessionKey:
     session_id: str
 
 
+@dataclass(frozen=True)
+class ThreadKey:
+    """A Codex thread, by its id, as its rollout files' names give it."""
+
+    thread_id: str
+
+
 @dataclass
 class RepositorySummary:
     """One repository's line in the report. `repository` is None for the sessions goodall could not place."""
@@ -126,6 +144,7 @@ class RepositorySummary:
     interactive_sessions: int = 0
     headless_sessions: int = 0
     other_sessions: int = 0
+    codex_threads: int = 0
     active_days: int = 0
     seconds_with_agent_activity: float = 0.0
     first_record_at: datetime | None = None
@@ -164,6 +183,9 @@ class PreviewReport:
     sessions_found: int = 0
     sessions_known_to_be_gone: int = 0
     unattributed_sessions_left_out: int = 0
+    codex_threads_found: int = 0
+    codex_threads_unreadable: int = 0
+    unattributed_codex_threads_left_out: int = 0
     unmatched_folders: list[Path] = field(default_factory=list)
     repositories: list[RepositorySummary] = field(default_factory=list)
     steer: Steer = field(default_factory=Steer)
@@ -187,14 +209,14 @@ def build_report(
     desktop_folder: Path,
     now: datetime,
 ) -> PreviewReport:
-    """Choose the sessions, build their preview timeline in a temporary folder, and count it into a report.
+    """Choose the sessions and threads, build their preview timeline in a temporary folder, and count it into a report.
 
     `selection` comes from goodall.capture.backfill_command.selection_from_flags,
-    and `include_unattributed` adds the sessions goodall could not place in
-    a repository, as `--include-unattributed` does for the backfill. An open
-    end of the range reads to the first record there is, or to `now`. When
-    the preview timeline cannot be built, `built` is false and `problems`
-    says why. Git is asked only through `runner`.
+    and `include_unattributed` adds the sessions and threads goodall could
+    not place in a repository, as `--include-unattributed` does for the
+    backfill. An open end of the range reads to the first record there is,
+    or to `now`. When the preview timeline cannot be built, `built` is
+    false and `problems` says why. Git is asked only through `runner`.
     """
     range_start = selection.started_at if selection.started_at is not None else EARLIEST
     if selection.ended_before is None:
@@ -209,33 +231,39 @@ def build_report(
     inventory = backfill_inventory.find_history(selection, runner, projects_folder, desktop_folder)
     report.problems.extend(inventory.problems)
     report.unmatched_folders = list(inventory.unmatched_folders)
+    report.codex_threads_unreadable = inventory.codex_unreadable_thread_count
     if not include_unattributed:
         report.unattributed_sessions_left_out = len(inventory.unattributed.sessions)
+        report.unattributed_codex_threads_left_out = len(inventory.codex_unattributed.threads)
 
     histories = inventory.listed_histories(include_unattributed)
-    repository_of_session: dict[SessionKey, Path | None] = {}
+    thread_histories = inventory.listed_thread_histories(include_unattributed)
+    repository_of_key: dict[SessionKey | ThreadKey, Path | None] = {}
     chosen_files = []
     for history in histories:
         for found_session in history.sessions:
-            repository_of_session[key_of_transcript(projects_folder, found_session.transcript)] = history.repository
+            repository_of_key[key_of_transcript(projects_folder, found_session.transcript)] = history.repository
             chosen_files.append(found_session.transcript)
+    threads_by_folder: dict[Path, list[str]] = {}
+    for thread_history in thread_histories:
+        for thread in thread_history.threads:
+            repository_of_key[ThreadKey(thread.id)] = thread_history.repository
+            if thread.folder is not None:
+                threads_by_folder.setdefault(thread.folder, []).append(thread.id)
 
     entries: list[TimelineEntry] = []
-    if chosen_files:
-        with tempfile.TemporaryDirectory(prefix="goodall-preview-") as temporary_folder:
-            build = timeline_preview.build_preview_timeline(
-                projects_folder, chosen_files, range_start, range_end, Path(temporary_folder), now
-            )
-            report.problems.extend(build.problems)
-            if not build.built:
-                report.built = False
-                return report
-            entries = timeline.read_entries_overlapping(build.timeline_file, range_start, range_end)
-            report.timeline_rules_version = timeline.read_metadata(build.timeline_file).get("rules_version")
+    if chosen_files or threads_by_folder:
+        built_entries = preview_entries(
+            projects_folder, chosen_files, threads_by_folder, range_start, range_end, now, report
+        )
+        if built_entries is None:
+            report.built = False
+            return report
+        entries = built_entries
 
-    entries_by_session: dict[SessionKey, list[TimelineEntry]] = {}
-    for session_key in repository_of_session:
-        entries_by_session[session_key] = []
+    entries_by_key: dict[SessionKey | ThreadKey, list[TimelineEntry]] = {}
+    for key in repository_of_key:
+        entries_by_key[key] = []
     for entry in entries:
         # A fork's transcript begins with copies of its parent's lines, at
         # the parent's times. The parent's own transcript counts them, and
@@ -245,18 +273,27 @@ def build_report(
         # An entry that began before the range and runs into it is not a record inside it.
         if not selection.holds(entry.started_at):
             continue
-        session_key = key_of_entry(entry)
-        if session_key in entries_by_session:
-            entries_by_session[session_key].append(entry)
+        entry_key = key_of_entry(entry)
+        if entry_key is not None and entry_key in entries_by_key:
+            entries_by_key[entry_key].append(entry)
 
+    claude_history_of: dict[Path | None, RepositoryHistory] = {}
     for history in histories:
+        claude_history_of[history.repository] = history
+    codex_history_of: dict[Path | None, ThreadHistory] = {}
+    for thread_history in thread_histories:
+        codex_history_of[thread_history.repository] = thread_history
+    for repository in repositories_in_order([*claude_history_of, *codex_history_of]):
         repository_entries = []
-        for session_key, session_entries in entries_by_session.items():
-            if repository_of_session[session_key] == history.repository:
-                repository_entries.extend(session_entries)
-        summary = summary_of(history, repository_entries)
+        for key, key_entries in entries_by_key.items():
+            if repository_of_key[key] == repository:
+                repository_entries.extend(key_entries)
+        summary = summary_of(
+            repository, claude_history_of.get(repository), codex_history_of.get(repository), repository_entries
+        )
         report.repositories.append(summary)
         report.sessions_found += summary.sessions
+        report.codex_threads_found += summary.codex_threads
         report.sessions_known_to_be_gone += summary.sessions_known_to_be_gone
         for record_at in (summary.first_record_at, summary.last_record_at):
             if record_at is None:
@@ -267,10 +304,10 @@ def build_report(
                 report.last_record_at = record_at
 
     started_by_another = read_sessions_started_by_another(desktop_folder, report.problems)
-    report.steer = count_steer(projects_folder, entries_by_session, started_by_another)
+    report.steer = count_steer(projects_folder, entries_by_key, started_by_another)
     in_own_sessions = []
-    for session_entries in entries_by_session.values():
-        in_own_sessions.extend(session_entries)
+    for key_entries in entries_by_key.values():
+        in_own_sessions.extend(key_entries)
     report.oversight = oversight_moments(projects_folder, in_own_sessions)
     interruptions = 0
     for moment in report.oversight:
@@ -281,35 +318,127 @@ def build_report(
     return report
 
 
+def preview_entries(
+    projects_folder: Path,
+    session_files: list[Path],
+    threads_by_folder: dict[Path, list[str]],
+    range_start: datetime,
+    range_end: datetime,
+    now: datetime,
+    report: PreviewReport,
+) -> list[TimelineEntry] | None:
+    """The preview timeline's entries for the chosen sessions and threads; None when it could not be built.
+
+    build_preview_timeline reads one Codex folder, so each Codex folder that
+    holds a chosen thread gets a timeline of its own, and the Claude
+    sessions are read with the first. Each is built in a temporary folder
+    that is removed before this returns. A later build's problems name its
+    Codex folder, and one it repeats word for word (about the projects
+    folder, which every build lists) is added once.
+    """
+    codex_folders: list[Path | None] = [*threads_by_folder]
+    if not codex_folders:
+        codex_folders.append(None)
+    entries: list[TimelineEntry] = []
+    with tempfile.TemporaryDirectory(prefix="goodall-preview-") as temporary_folder:
+        for place, codex_folder in enumerate(codex_folders):
+            claude_files = session_files if place == 0 else []
+            codex_threads = threads_by_folder[codex_folder] if codex_folder is not None else None
+            output_folder = Path(temporary_folder) / str(place)
+            output_folder.mkdir()
+            build = timeline_preview.build_preview_timeline(
+                projects_folder,
+                claude_files,
+                range_start,
+                range_end,
+                output_folder,
+                now,
+                codex_folder=codex_folder,
+                codex_threads=codex_threads,
+            )
+            for problem in build.problems:
+                if problem in report.problems:
+                    continue
+                if place > 0:
+                    # Codex's problems say "Codex's own folder" without naming it.
+                    problem = f"In the Codex folder {codex_folder}: {problem}"
+                report.problems.append(problem)
+            if not build.built:
+                return None
+            entries.extend(timeline.read_entries_overlapping(build.timeline_file, range_start, range_end))
+            report.timeline_rules_version = timeline.read_metadata(build.timeline_file).get("rules_version")
+    return entries
+
+
+def repositories_in_order(repositories: Sequence[Path | None]) -> list[Path | None]:
+    """Each repository once, by its path, with None (the unattributed group) last, as the inventory lists them."""
+    named = set()
+    has_unattributed = False
+    for repository in repositories:
+        if repository is None:
+            has_unattributed = True
+        else:
+            named.add(repository)
+    ordered: list[Path | None] = [*sorted(named)]
+    if has_unattributed:
+        ordered.append(None)
+    return ordered
+
+
 def key_of_transcript(projects_folder: Path, transcript: Path) -> SessionKey:
     """The session a session's own transcript, `<project>/<session id>.jsonl`, belongs to."""
     relative = transcript.relative_to(projects_folder)
     return SessionKey(relative.parts[0], relative.parts[1].removesuffix(".jsonl"))
 
 
-def key_of_entry(entry: TimelineEntry) -> SessionKey:
-    """The session an entry's transcript belongs to: a subagent's is under `<project>/<session id>/subagents/`."""
+def key_of_entry(entry: TimelineEntry) -> SessionKey | ThreadKey | None:
+    """The session or thread an entry belongs to; None for a rollout file whose name names no thread.
+
+    A Claude subagent's transcript is under `<project>/<session id>/subagents/`.
+    A Codex thread is named at the end of its rollout file's name.
+    """
+    if entry.raw_record.kept_in == IN_CODEX_HOME:
+        thread_id = codex_family.thread_of_rollout(Path(entry.raw_record.path.name))
+        if thread_id is None:
+            return None
+        return ThreadKey(thread_id)
     parts = entry.raw_record.path.parts
     return SessionKey(parts[0], parts[1].removesuffix(".jsonl"))
 
 
-def summary_of(history: RepositoryHistory, repository_entries: list[TimelineEntry]) -> RepositorySummary:
-    """One repository's line: the inventory's counts, and the hours with agent activity its timeline entries give."""
+def summary_of(
+    repository: Path | None,
+    history: RepositoryHistory | None,
+    thread_history: ThreadHistory | None,
+    repository_entries: list[TimelineEntry],
+) -> RepositorySummary:
+    """One repository's line: the inventory's counts of its sessions and threads, and the hours its entries give."""
     moments = []
     for entry in repository_entries:
         moments.append(entry.started_at)
-    return RepositorySummary(
-        repository=history.repository,
-        sessions=len(history.sessions),
-        interactive_sessions=history.interactive_session_count(),
-        headless_sessions=history.headless_session_count(),
-        other_sessions=history.other_session_count(),
-        active_days=len(history.active_days()),
-        seconds_with_agent_activity=seconds_with_activity(moments),
-        first_record_at=history.first_record_at(),
-        last_record_at=history.last_record_at(),
-        sessions_known_to_be_gone=len(history.gone_sessions),
-    )
+    summary = RepositorySummary(repository=repository, seconds_with_agent_activity=seconds_with_activity(moments))
+    days = set()
+    record_moments = []
+    if history is not None:
+        summary.sessions = len(history.sessions)
+        summary.interactive_sessions = history.interactive_session_count()
+        summary.headless_sessions = history.headless_session_count()
+        summary.other_sessions = history.other_session_count()
+        summary.sessions_known_to_be_gone = len(history.gone_sessions)
+        days.update(history.active_days())
+        record_moments.extend([history.first_record_at(), history.last_record_at()])
+    if thread_history is not None:
+        summary.codex_threads = len(thread_history.threads)
+        days.update(thread_history.active_days())
+        record_moments.extend([thread_history.first_record_at(), thread_history.last_record_at()])
+    summary.active_days = len(days)
+    known_moments = []
+    for moment in record_moments:
+        if moment is not None:
+            known_moments.append(moment)
+    summary.first_record_at = min(known_moments, default=None)
+    summary.last_record_at = max(known_moments, default=None)
+    return summary
 
 
 def seconds_with_activity(moments: Sequence[datetime]) -> float:
@@ -329,27 +458,33 @@ def seconds_with_activity(moments: Sequence[datetime]) -> float:
 
 def count_steer(
     projects_folder: Path,
-    entries_by_session: dict[SessionKey, list[TimelineEntry]],
+    entries_by_key: dict[SessionKey | ThreadKey, list[TimelineEntry]],
     started_by_another: dict[str, bool],
 ) -> Steer:
     """The steer section: the person's actions by category, and each prompt on one of four lines.
 
     1. Typed in a session the person started: a prompt the transcript marks
        as the person's, in a session no desktop file marks as started by
-       another (a session with no file counts here).
+       another (a session with no file counts here, and so does every Codex
+       thread: the desktop app keeps no file about one).
     2. Marked as typed, in a session another agent or the app started.
-    3. Sent by another agent or a program: an SDK prompt, or a line whose
-       actor label rule says another agent sent it.
-    4. Undecided: a user line no rule could give an actor.
+    3. Sent by another agent or a program: a Claude SDK prompt, or a line
+       whose actor label rule says another agent sent it.
+    4. Undecided: a Claude user line no rule could give an actor, or a
+       Codex prompt with no actor outside a thread an agent started.
+    Messages between the agents of one Codex run (`codex_agent_message`)
+    are not counted, as a Claude subagent's instructions are not.
     """
     steer = Steer(
         prompts={TYPED_BY_THE_PERSON: 0, TYPED_IN_A_SESSION_ANOTHER_STARTED: 0, SENT_BY_ANOTHER: 0, UNDECIDED: 0}
     )
     person_prompt_lines: dict[Path, list[int]] = {}
-    for session, session_entries in entries_by_session.items():
-        if session.session_id in started_by_another:
-            steer.sessions_with_desktop_metadata += 1
-        session_started_by_another = started_by_another.get(session.session_id, False)
+    for key, session_entries in entries_by_key.items():
+        session_started_by_another = False
+        if isinstance(key, SessionKey):
+            if key.session_id in started_by_another:
+                steer.sessions_with_desktop_metadata += 1
+            session_started_by_another = started_by_another.get(key.session_id, False)
         counted_lines = set()
         for entry in session_entries:
             # Interruptions are counted from the oversight moments, where
@@ -362,8 +497,18 @@ def count_steer(
                     steer.prompts[TYPED_IN_A_SESSION_ANOTHER_STARTED] += 1
                 else:
                     steer.prompts[TYPED_BY_THE_PERSON] += 1
-                if entry.position is not None:
+                # The unusual delivery keys are Claude Code's; a rollout has none.
+                if isinstance(key, SessionKey) and entry.position is not None:
                     person_prompt_lines.setdefault(Path(entry.raw_record.path), []).append(entry.position)
+            elif isinstance(key, ThreadKey) and entry.kind in PROGRAM_PROMPT_KINDS:
+                # A Codex prompt with no actor: in a thread an agent started
+                # it is the run talking to itself, as a Claude subagent's
+                # instructions are, and is not counted; anywhere else Codex
+                # does not say who sent it (`codex exec` takes a person's
+                # prompt too, and an originator goodall has not met may be
+                # a person's), so its sender is undecided.
+                if not entry.in_subagent:
+                    steer.prompts[UNDECIDED] += 1
             elif entry.kind in PROGRAM_PROMPT_KINDS:
                 steer.prompts[SENT_BY_ANOTHER] += 1
             elif entry.label_rule in AGENT_MESSAGE_RULES and line not in counted_lines:
@@ -416,12 +561,14 @@ def oversight_moments(projects_folder: Path, entries: Sequence[TimelineEntry]) -
 
     Interruption records of one session no more than
     INTERRUPTION_MERGE_WINDOW apart are one moment, pointing at the first.
+    Only Claude Code's transcripts give one: no human action rules read
+    Codex's rollout files yet.
     """
     ordered = sorted(entries, key=lambda entry: entry.started_at)
     moments: list[OversightMoment] = []
-    last_interruption_of_session: dict[SessionKey, datetime] = {}
+    last_interruption_of_session: dict[SessionKey | ThreadKey | None, datetime] = {}
     for entry in ordered:
-        if entry.kind not in OVERSIGHT_KINDS:
+        if entry.kind not in OVERSIGHT_KINDS or entry.raw_record.kept_in != IN_CLAUDE_PROJECTS:
             continue
         if entry.kind == "interruption":
             # One press of Escape can write two records a moment apart; they
@@ -452,6 +599,7 @@ def repository_as_json(summary: RepositorySummary) -> dict[str, object]:
         "interactive_sessions": summary.interactive_sessions,
         "headless_sessions": summary.headless_sessions,
         "other_sessions": summary.other_sessions,
+        "codex_threads": summary.codex_threads,
         "active_days": summary.active_days,
         "hours_with_agent_activity": round(summary.seconds_with_agent_activity / 3600, 2),
         "first_record_at": format_moment(summary.first_record_at),
@@ -488,6 +636,9 @@ def report_as_json(report: PreviewReport, since: str | None, until: str | None) 
             "sessions_found": report.sessions_found,
             "sessions_known_to_be_gone": report.sessions_known_to_be_gone,
             "unattributed_sessions_left_out": report.unattributed_sessions_left_out,
+            "codex_threads_found": report.codex_threads_found,
+            "codex_threads_unreadable": report.codex_threads_unreadable,
+            "unattributed_codex_threads_left_out": report.unattributed_codex_threads_left_out,
             "unmatched_folders": [str(folder) for folder in report.unmatched_folders],
             "sources_not_read": list(SOURCES_NOT_READ),
         },

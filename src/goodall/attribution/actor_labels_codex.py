@@ -1,7 +1,7 @@
 """Actor labels for the Codex family's rollout files: who produced each response item.
 
 Who calls it: goodall.attribution.timeline_codex, for each `response_item`
-record of a rollout file. goodall.attribution.actor_labels does the same for
+record of a rollout file and for each `compacted` record. goodall.attribution.actor_labels does the same for
 Claude Code transcripts; Codex's records are different enough (no human
 action rules read them yet, and they say little about who typed) that its
 rules have a version of their own, CODEX_ACTOR_LABEL_RULES_VERSION. The
@@ -10,10 +10,18 @@ Codex family"; change both together and raise the version (ADR 0004).
 
 Decisions a reader would otherwise reverse-engineer:
 
-- Only `response_item` records are labeled. Each turn is in the file twice,
-  as `response_item` (what went to the model) and as `event_msg` with
-  `item_completed` (what the application showed), so entries come from the
-  first only.
+- Only `response_item` and `compacted` records are labeled. Each turn is
+  in the file twice, as `response_item` (what went to the model) and as
+  `event_msg` with `item_completed` (what the application showed), so
+  entries come from the first only. A `compacted` record is the moment
+  Codex replaced the thread's history with a model's summary; it is labeled
+  as one thing, and the copies of earlier messages it carries are not
+  read, because they are in the file already.
+- An `agent_message` response item is a message another agent of the same
+  run sent this thread (its `author` and `recipient` are agent paths such
+  as `/root/<name>`), so it is `ai`. The `inter_agent_communication_metadata`
+  record just before it says only whether it starts a turn, and is not
+  labeled.
 - Whether the person typed a prompt is known only for a thread whose own
   `session_meta` names an interactive `originator` (INTERACTIVE_ORIGINATORS)
   and says no agent started it (`ThreadOrigin.started_by_agent`: a
@@ -34,7 +42,7 @@ Decisions a reader would otherwise reverse-engineer:
 from dataclasses import dataclass
 from typing import Any
 
-CODEX_ACTOR_LABEL_RULES_VERSION = "3"
+CODEX_ACTOR_LABEL_RULES_VERSION = "5"
 
 # `session_meta.originator` values whose user messages a person types.
 # `codex-tui` was seen in an earlier hand test. `Codex Desktop` (the ChatGPT
@@ -82,7 +90,13 @@ CODEX_ACTOR_LABEL_RULES: tuple[CodexRule, ...] = (
         "A user message in any other thread: a script, another agent or an application goodall has not met.",
         None,
     ),
-    CodexRule("codex_model_output", "The model's words, reasoning and tool calls.", "ai"),
+    CodexRule("codex_model_output", "The model's words, reasoning and tool calls of either kind.", "ai"),
+    CodexRule("codex_agent_message", "A message another agent of the same run sent this thread.", "ai"),
+    CodexRule(
+        "codex_compaction",
+        "Codex replaced the thread's history with a model's summary; the record does not say what started it.",
+        "ai",
+    ),
     CodexRule("codex_tool_output", "What a tool returned to the model, written by the application.", "harness"),
     CodexRule("codex_unfamiliar_item", "A response item of a type no rule knows.", None),
 )
@@ -141,9 +155,14 @@ def label_response_item(payload: dict[str, Any], origin: ThreadOrigin) -> CodexL
         return labeled("codex_scripted_prompt")
     if item_type == "message" and payload.get("role") == "assistant":
         return labeled("codex_model_output")
-    if item_type in ("reasoning", "custom_tool_call"):
+    # A `function_call` is the model calling a tool by the general function
+    # interface, such as `spawn_agent` (seen 2026-12-09); `custom_tool_call`
+    # is how `exec` is called.
+    if item_type in ("reasoning", "custom_tool_call", "function_call"):
         return labeled("codex_model_output")
-    if item_type == "custom_tool_call_output":
+    if item_type == "agent_message":
+        return labeled("codex_agent_message")
+    if item_type in ("custom_tool_call_output", "function_call_output"):
         return labeled("codex_tool_output")
     return labeled("codex_unfamiliar_item")
 

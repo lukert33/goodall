@@ -487,6 +487,28 @@ def owner_items(waiting: WaitingList) -> list[WaitingItem]:
     return found
 
 
+# Most urgent first. A kind not listed (a due calibration is not an item) sorts after every listed kind.
+KINDS_LOUDEST_FIRST = ["asks", "parked", "skipped", "pull_request", "stacked_on", "cited_draft", "owner_comment"]
+MOST_ITEMS_SHOWN_FIRST = 3
+
+
+def loudest(
+    items: list[WaitingItem], count: int = MOST_ITEMS_SHOWN_FIRST
+) -> tuple[list[WaitingItem], list[WaitingItem]]:
+    """Split the owner's items into the `count` loudest and the rest, for the views that lead with a few.
+
+    Python's sort is stable, so items of one kind keep the order they were given in.
+    """
+
+    def rank(item: WaitingItem) -> int:
+        if item.kind in KINDS_LOUDEST_FIRST:
+            return KINDS_LOUDEST_FIRST.index(item.kind)
+        return len(KINDS_LOUDEST_FIRST)
+
+    ranked = sorted(items, key=rank)
+    return ranked[:count], ranked[count:]
+
+
 def seat_items(waiting: WaitingList) -> list[WaitingItem]:
     """The items that wait on a seat: a pull request that cannot merge as it stands."""
     found: list[WaitingItem] = []

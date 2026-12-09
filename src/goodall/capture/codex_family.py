@@ -26,7 +26,8 @@ record inside the work block:
 
 Who else calls it: `goodall delete` (goodall.capture.work_block_deletion) asks
 find_copied_agent_sessions and copied_places which copies are one thread's
-alone. Standard library only, like every app family, and it starts no
+alone, and `goodall backfill --dry-run` (goodall.capture.backfill_inventory)
+lists the threads with find_threads. Standard library only, like every app family, and it starts no
 program.
 
 Decisions a reader would otherwise reverse-engineer:
@@ -235,15 +236,24 @@ def list_rollouts(folder: Path) -> tuple[dict[str, list[Path]], list[str]]:
 
 
 def find_agent_sessions(log_directory: Path) -> FoundAgentSessions:
+    """Every Codex thread in this macOS user account, as the baseline asks for them: see find_threads.
+
+    The log directory is not used: Codex has no hooks of goodall's that
+    could remember another folder there.
+    """
+    return find_threads()
+
+
+def find_threads() -> FoundAgentSessions:
     """Every Codex thread in this macOS user account, whatever folder it ran in, with problems found on the way.
 
     Each agent session's `folder` is the Codex folder it is kept in, by its
     real path, which is how the functions below find its files. A thread
     kept in more than one Codex folder is found once, in the folder where
-    it was changed last (see the top of this file). The log directory is
-    not used: Codex has no hooks of goodall's that could remember another
-    folder there. Never raises for anything on the disk: what cannot be
-    read becomes one of the problems, and the rest is still found.
+    it was changed last (see the top of this file). Never raises for
+    anything on the disk: what cannot be read becomes one of the problems,
+    and the rest is still found. Also called by `goodall backfill --dry-run`
+    (goodall.capture.backfill_inventory), which needs no log directory.
     """
     homes, problems = codex_homes_to_search()
     home_of_thread: dict[str, Path] = {}

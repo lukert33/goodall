@@ -58,7 +58,16 @@ def test_every_goodall_command_the_helper_runs_is_one_the_command_line_has() -> 
     for line in source.splitlines():
         if "// goodall-command:" in line:
             command_names.append(line.split("// goodall-command:")[1].split()[0])
-    assert sorted(command_names) == ["annotate", "icon-state", "mistake", "pause", "settings", "start", "stop"]
+    assert sorted(command_names) == [
+        "annotate",
+        "icon-state",
+        "mistake",
+        "pause",
+        "settings",
+        "start",
+        "stop",
+        "summary",
+    ]
     parser = cli.build_parser()
     for command_name in command_names:
         # A name the parser does not know makes argparse exit.

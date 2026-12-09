@@ -19,6 +19,12 @@ file it saves:
 - the wait on the Downloads folder, with the names a browser may give the
   saved file.
 
+A fourth page, the work block page (goodall.surfaces.work_block_page, for
+`goodall summary`), asks nothing and saves nothing, so it uses only the
+template, the look and the JSON helper from here. It is also the one page
+that must outlast its command, so it is kept in the log directory and not
+in `private_page_folder`.
+
 Decisions a reader would otherwise reverse-engineer:
 
 - Where the page is written. In a new folder made by `tempfile.mkdtemp`,

@@ -1,4 +1,4 @@
-"""`goodall report`: a preview report of the Claude Code history on this Mac, read in place.
+"""`goodall report`: a preview report of the Claude Code and Codex history on this Mac, read in place.
 
 Called by `cli.main`. The counting is goodall.analysis.preview_report; this
 module turns the flags into a selection and shows the report as text or,
@@ -8,10 +8,10 @@ docs/analysis/preview-report.md.
 It takes the same flags as `goodall backfill --dry-run` (Beads issue
 goodall-1wj.3), added by the same `add_history_selection_arguments` and
 read by the same `selection_from_flags`, so the two commands choose the
-same sessions (goodall-1wj.12): `--since` and `--until` (days, in this
+same sessions and threads (goodall-1wj.12): `--since` and `--until` (days, in this
 Mac's local time, both included), `--repo` and `--exclude` (folders, each
 repeatable), and `--include-unattributed`. It works without an eval set
-up, and writes nothing in Claude Code's folders.
+up, and writes nothing in Claude Code's or Codex's folders.
 
 Exit codes: 0 when the report was shown, even when it found no session;
 2 for a day goodall cannot read or a `--since` after its `--until`; 1 when
@@ -119,16 +119,16 @@ def local_time(moment: datetime | None) -> str:
 def show_report(terminal: Terminal, report: PreviewReport, since: str | None, until: str | None) -> None:
     """Write the report's four sections as text."""
     terminal.show_paragraph(
-        "PREVIEW: a report built from the Claude Code history on this Mac, read where Claude Code keeps it. "
-        "No transcript was copied, and nothing in Claude Code's folders was changed. "
+        "PREVIEW: a report built from the Claude Code and Codex history on this Mac, read where each keeps it. "
+        "No transcript was copied, and nothing in Claude Code's or Codex's folders was changed. "
         "It shows counts, times, folders and where each moment is, and no prompt, reply or tool output."
     )
     show_coverage(terminal, report, since, until)
-    if report.sessions_found == 0:
+    if report.sessions_found == 0 and report.codex_threads_found == 0:
         terminal.show_paragraph(
-            "No Claude Code session has a record in this range for the folders chosen. Try a wider range with "
-            "--since and --until, leave out --repo, or add --include-unattributed to count sessions goodall could "
-            "not place in a repository."
+            "No Claude Code session or Codex thread has a record in this range for the folders chosen. Try a wider "
+            "range with --since and --until, leave out --repo, or add --include-unattributed to count sessions and "
+            "threads goodall could not place in a repository."
         )
         show_problems(terminal, report)
         return
@@ -153,6 +153,11 @@ def show_coverage(terminal: Terminal, report: PreviewReport, since: str | None, 
                 "Listed, no transcript",
                 f"{report.sessions_known_to_be_gone} (the desktop app lists them; no transcript of them is here)",
             ),
+            ("Codex threads found", str(report.codex_threads_found)),
+            (
+                "Codex, unreadable",
+                f"{report.codex_threads_unreadable} threads (compressed by Codex; goodall cannot read them yet)",
+            ),
             ("Not read", ", ".join(preview_report.SOURCES_NOT_READ.values())),
         ]
     )
@@ -161,14 +166,15 @@ def show_coverage(terminal: Terminal, report: PreviewReport, since: str | None, 
         for folder in report.unmatched_folders:
             folders.append(str(folder))
         terminal.show_paragraph(
-            "No session in the range asked worked in: "
+            "No session or thread in the range asked worked in: "
             + ", ".join(folders)
             + ". Goodall compares a folder's path as written, capital letters included."
         )
-    if report.unattributed_sessions_left_out:
+    if report.unattributed_sessions_left_out or report.unattributed_codex_threads_left_out:
         terminal.show_paragraph(
-            "Sessions not counted, because goodall could not name their repository: "
-            f"{report.unattributed_sessions_left_out}. Add --include-unattributed to count them as one group."
+            "Not counted, because goodall could not name their repository: Claude Code sessions, "
+            f"{report.unattributed_sessions_left_out}; Codex threads, {report.unattributed_codex_threads_left_out}. "
+            "Add --include-unattributed to count them as one group."
         )
     terminal.show_paragraph(
         "Claude Code removes old transcripts by its own retention setting, so the range found can start later "
@@ -188,28 +194,41 @@ def show_repositories(terminal: Terminal, report: PreviewReport) -> None:
                 str(summary.interactive_sessions),
                 str(summary.headless_sessions),
                 str(summary.other_sessions),
+                str(summary.codex_threads),
                 str(summary.active_days),
                 f"{summary.seconds_with_agent_activity / 3600:.1f}",
                 str(summary.sessions_known_to_be_gone),
             ]
         )
     terminal.show_rows(
-        ["Repository", "Sessions", "Terminal or app", "SDK", "Other", "Days", "Agent-active hours", "No transcript"],
+        [
+            "Repository",
+            "Sessions",
+            "Terminal or app",
+            "SDK",
+            "Other",
+            "Codex threads",
+            "Days",
+            "Agent-active hours",
+            "No transcript",
+        ],
         rows,
     )
     terminal.show_paragraph(
-        "Terminal or app counts sessions whose records name Claude Code in a terminal or the desktop app's Code "
-        "tab; SDK, those that name the SDK. A program can start Claude Code in a terminal too."
+        "Sessions, Terminal or app, SDK and Other count Claude Code sessions. Terminal or app counts sessions "
+        "whose records name Claude Code in a terminal or the desktop app's Code tab; SDK, those that name the SDK. "
+        "A program can start Claude Code in a terminal too. Codex threads are counted on their own, with no such "
+        "split; a subagent's thread counts as a thread."
     )
     terminal.show_paragraph(
         "Agent-active hours join the times of records written no more than 15 minutes apart. They say when "
-        "Claude Code was writing records for a repository, not how long anyone spent on it."
+        "Claude Code or Codex was writing records for a repository, not how long anyone spent on it."
     )
 
 
 def show_steer(terminal: Terminal, report: PreviewReport) -> None:
     steer = report.steer
-    terminal.show_paragraph("Steer: the person's actions in the transcripts, by provisional category")
+    terminal.show_paragraph("Steer: the person's actions in the transcripts and rollout files, by provisional category")
     category_facts = []
     for category in sorted(steer.actions_by_category):
         category_facts.append((category.replace("_", " "), str(steer.actions_by_category[category])))
@@ -223,7 +242,10 @@ def show_steer(terminal: Terminal, report: PreviewReport) -> None:
     terminal.show_paragraph(
         f"The desktop app's session file was found for {steer.sessions_with_desktop_metadata} of "
         f"{report.sessions_found} sessions. A session with none, such as one started in a terminal, has "
-        "nothing to mark it as started by another, so its prompts are on the first line."
+        "nothing to mark it as started by another, so its prompts are on the first line. So are the Codex "
+        "prompts goodall marks as the person's, from a thread Codex's terminal interface or desktop app wrote; the "
+        "Claude desktop app keeps no file about a Codex thread. A Codex prompt whose sender its thread does not "
+        "say is undecided, and messages between the agents of one Codex run are not counted."
     )
     if steer.prompts_marked_human_with_unusual_delivery:
         terminal.show_paragraph(
@@ -234,6 +256,8 @@ def show_steer(terminal: Terminal, report: PreviewReport) -> None:
 
 def show_oversight(terminal: Terminal, report: PreviewReport) -> None:
     terminal.show_paragraph("Oversight moments, each with the transcript file and line it came from")
+    if report.codex_threads_found:
+        terminal.show_paragraph("Only Claude Code's transcripts are read for these; goodall reads none from Codex yet.")
     if not report.oversight:
         terminal.show_paragraph("None in this range.")
         return
@@ -296,7 +320,7 @@ def preview_not_built_failure(report: PreviewReport) -> Failure:
         why = report.problems[-1]
     return Failure(
         kind="preview_not_built",
-        what_happened="The report was not built, and nothing in Claude Code's folders was changed.",
+        what_happened="The report was not built, and nothing in Claude Code's or Codex's folders was changed.",
         why=why,
         what_to_do_next="Check that the folder for temporary files has room, then run goodall report again.",
     )
