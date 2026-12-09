@@ -18,7 +18,8 @@ Design decisions a reader would otherwise have to reverse-engineer:
   the triage is done (`settle_triage` in `tools/factory_runner.py`).
 - The seat adds to the description and never replaces it: the filer's
   words stay first, and the addition is headed with the seat and the date.
-- A split closes the original. The children were filed by the session, so
+- A split closes the original, even when the children were filed under it
+  with `bd create --parent`. The children were filed by the session, so
   they have no assignee and wait for the router like any issue a session
   files (ADR 0036's runaway stops stand).
 - The decision is logged as its own kind, `seat_triage`, so the owner marks
@@ -139,7 +140,10 @@ def triaged(issue_id: str, seat_key: str, triage_file: Path) -> str:
         # As the seat: the session took the issue, so the seat is its assignee, and Beads closes an
         # issue only for its assignee (goodall-brl).
         reason = "Split into smaller issues: " + ", ".join(children) + "."
-        seat.bd_or_problem(["close", issue_id, "--reason", reason, "--actor", seat_key])
+        # --force: children filed with `bd create --parent` are open children of the original, and
+        # Beads refuses to close a parent over them (goodall-2vac, goodall-h5y1). They are the
+        # expected case, so close anyway.
+        seat.bd_or_problem(["close", issue_id, "--reason", reason, "--actor", seat_key, "--force"])
 
     model = triage.get("model")
     entry: dict[str, object] = {
