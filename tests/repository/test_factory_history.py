@@ -9,9 +9,11 @@ starts and prints its address.
 from __future__ import annotations
 
 import http.client
+import socket
 import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -20,6 +22,7 @@ from factory_workspace import FACTORY_COMMAND, FactoryWorkspace
 sys.path.insert(0, str(FACTORY_COMMAND.parent))
 import factory_history  # noqa: E402
 import factory_owner  # noqa: E402
+import factory_refresher  # noqa: E402
 
 RUN = "2026-12-07T09:00:00Z"
 
@@ -178,7 +181,7 @@ def test_the_history_page_is_read_only_and_other_paths_are_not_found(server: obj
 def served_page(workspace: FactoryWorkspace) -> str:
     """Run `factory.py view` as the owner does, fetch the page once, and stop it."""
     process = subprocess.Popen(
-        [sys.executable, str(FACTORY_COMMAND), "view"],
+        [sys.executable, str(FACTORY_COMMAND), "view", "--port", "0"],
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
@@ -190,13 +193,40 @@ def served_page(workspace: FactoryWorkspace) -> str:
         first_line = process.stdout.readline()
         address = first_line.split("is at ")[1].split(" ")[0]
         port = int(address.rsplit(":", 1)[1].rstrip("/"))
-        connection = http.client.HTTPConnection("127.0.0.1", port, timeout=20)
-        connection.request("GET", "/")
-        body = connection.getresponse().read().decode()
+        body = fetch(port)
+        # The first answer may be the page's frame, drawn before the first read of Beads ends.
+        deadline = time.monotonic() + 20
+        while factory_history.READING_BEADS in body and time.monotonic() < deadline:
+            time.sleep(0.1)
+            body = fetch(port)
     finally:
         process.terminate()
         process.wait(timeout=10)
     return body
+
+
+def fetch(port: int) -> str:
+    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=20)
+    connection.request("GET", "/")
+    body = connection.getresponse().read().decode()
+    connection.close()
+    return body
+
+
+def start_serving(workspace: FactoryWorkspace) -> tuple[subprocess.Popen[str], int]:
+    """Run `factory.py view` as the owner does, and return it with the port it serves on."""
+    process = subprocess.Popen(
+        [sys.executable, str(FACTORY_COMMAND), "view"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        cwd=workspace.base_directory,
+        env=workspace.environment(),
+    )
+    assert process.stdout is not None
+    first_line = process.stdout.readline()
+    address = first_line.split("is at ")[1].split(" ")[0]
+    return process, int(address.rsplit(":", 1)[1].rstrip("/"))
 
 
 def test_view_prints_its_address_and_serves_the_log(tmp_path: Path) -> None:
@@ -250,6 +280,36 @@ def test_the_page_lists_what_waits_on_the_owner_first_and_safely() -> None:
     assert "bd show goodall-ppp" in page
 
 
+def test_the_list_of_what_waits_on_the_owner_has_an_address_of_its_own() -> None:
+    page = factory_history.page_in_html(a_run(), {}, waiting=[])
+
+    assert f'<h2 id="{factory_history.WAITING_ON_YOU_ANCHOR}">Waiting on you</h2>' in page
+
+
+def test_view_serves_on_a_fixed_port_by_default(tmp_path: Path) -> None:
+    workspace = FactoryWorkspace(tmp_path)
+
+    result = workspace.factory("view", "--help")
+
+    assert result.returncode == 0, result.stderr
+    assert f"Default: {factory_history.DEFAULT_PORT}" in result.stdout
+
+
+def test_view_says_where_the_page_already_is_when_its_port_is_taken(tmp_path: Path) -> None:
+    workspace = FactoryWorkspace(tmp_path)
+    with socket.socket() as taken:
+        taken.bind(("127.0.0.1", 0))
+        taken.listen()
+        port = taken.getsockname()[1]
+
+        result = workspace.factory("view", "--port", str(port))
+
+    assert result.returncode == 1
+    assert f"http://127.0.0.1:{port}/" in result.stderr
+    assert "--port 0" in result.stderr
+    assert "Traceback" not in result.stderr
+
+
 def test_the_page_says_when_nothing_waits_on_the_owner() -> None:
     assert "Nothing waits on you." in factory_history.page_in_html(a_run(), {}, waiting=[])
 
@@ -266,3 +326,109 @@ def test_the_page_shows_a_decision_that_waits_for_the_owner() -> None:
     page = factory_history.page_in_html(a_run() + [waiting], {})
 
     assert "waits for the owner to decide: Whether the export may copy window titles." in page
+
+
+# --- Drawn at once, filled in behind (goodall-g6t.2) ------------------------------------------------
+
+
+def test_the_page_is_answered_at_once_while_beads_is_slow(tmp_path: Path) -> None:
+    workspace = FactoryWorkspace(tmp_path)
+    workspace.install_tmux()
+    workspace.add_issue("goodall-aaa", title="Fix the thing")
+    workspace.make_bd_slow(10)
+    process, port = start_serving(workspace)
+    try:
+        timings: list[float] = []
+        bodies: list[str] = []
+        for _request in range(2):
+            started = time.monotonic()
+            bodies.append(fetch(port))
+            timings.append(time.monotonic() - started)
+    finally:
+        process.terminate()
+        process.wait(timeout=10)
+
+    assert timings[1] < 0.2
+    assert factory_history.READING_BEADS in bodies[0]
+    assert "The factory is off." in bodies[0]
+
+
+def page_data(title: str) -> factory_history.PageData:
+    entries = [event("run_started", RUN), event("issue_taken", RUN, seat="capture", issue_id="goodall-aaa", attempt=1)]
+    details = {"goodall-aaa": factory_history.IssueDetails(title=title, pull_request_url="")}
+    return factory_history.PageData(entries=entries, details=details, ready=[], triage_labels=[], waiting=[])
+
+
+def test_a_page_from_the_last_read_says_how_old_it_is() -> None:
+    latest = factory_refresher.Latest(value=page_data("Fix the thing"), read_at=100.0)
+
+    page = factory_history.page_from_latest(latest, switch="", now=112.0)
+
+    assert "goodall-aaa (Fix the thing)" in page
+    assert "12 seconds ago" in page
+
+
+def test_a_failed_read_keeps_the_last_good_page_and_says_the_read_failed() -> None:
+    latest = factory_refresher.Latest(
+        value=page_data("Fix the thing"), read_at=100.0, failure="Beads could not answer.", failed_at=130.0
+    )
+
+    page = factory_history.page_from_latest(latest, switch="", now=131.0)
+
+    assert "goodall-aaa (Fix the thing)" in page
+    assert "The last read of Beads failed" in page
+    assert "Beads could not answer." in page
+
+
+def test_before_the_first_read_ends_the_page_is_a_frame_that_reloads_itself() -> None:
+    page = factory_history.page_from_latest(factory_refresher.Latest(), switch="<p>the switch</p>", now=1.0)
+
+    assert factory_history.READING_BEADS in page
+    assert "<p>the switch</p>" in page
+    assert '<meta http-equiv="refresh" content="2;url=/">' in page
+    assert "has not logged any run" not in page
+
+
+def test_seconds_between_does_not_read_utc_times_as_local_across_a_daylight_saving_change(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("TZ", "America/New_York")
+    time.tzset()
+    try:
+        # Read as local New York times, 01:00 and 04:00 on 2026-03-08 are two hours apart, because the clocks
+        # skipped 02:00 to 03:00 that night. Read as UTC, as they are, they are three hours apart.
+        seconds = factory_history.seconds_between("2026-03-08T01:00:00Z", "2026-03-08T04:00:00Z")
+    finally:
+        monkeypatch.delenv("TZ")
+        time.tzset()
+
+    assert seconds == 10800
+
+
+def test_the_age_line_gives_the_local_time_it_was_read_and_marks_old_data_stale() -> None:
+    latest = factory_refresher.Latest(value=page_data("Fix the thing"), read_at=100.0)
+
+    fresh = factory_history.page_from_latest(latest, switch="", now=105.0)
+    stale = factory_history.page_from_latest(latest, switch="", now=140.0)
+
+    assert 'class="age"' in fresh
+    assert 'class="age stale"' in stale
+    assert time.strftime("%H:%M:%S", time.localtime(100.0)) in fresh
+
+
+def test_the_page_shows_whether_its_stream_is_connected() -> None:
+    latest = factory_refresher.Latest(value=page_data("Fix the thing"), read_at=100.0)
+
+    page = factory_history.page_from_latest(latest, switch="", now=105.0)
+
+    assert 'id="connection"' in page
+    assert "Reconnecting" in page
+    assert "onerror" in page or '"error"' in page
+
+
+def test_times_are_shown_in_local_time_with_the_date_only_when_it_is_not_today() -> None:
+    today = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+    assert factory_history.local_time_of(today) == time.strftime("%H:%M:%S", time.localtime())
+    assert factory_history.local_time_of("2020-01-02T03:04:05Z").startswith("2020-01-0")
+    assert factory_history.local_time_of("not a time") == "not a time"

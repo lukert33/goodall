@@ -103,6 +103,26 @@ def test_a_conflicting_pull_request_is_sent_back_once_and_listed_under_its_seat(
     assert "conflicts with main" in items[0]["what"]
 
 
+def test_an_unmergeable_send_back_closes_the_open_review_requests_of_its_round(workspace: FactoryWorkspace) -> None:
+    """goodall-jep: a request left open in a round the send-back ended could give no verdict."""
+    add_pull_request(workspace, mergeable="CONFLICTING")
+    verdict_file = workspace.base_directory / "verdict.json"
+    verdict_file.write_text(json.dumps({"verdict": "yes", "confidence": 0.9, "reason": "Fine.", "assumptions": []}))
+    workspace.factory("verdict", "7", "--seat", "capture", "--file", str(verdict_file))
+    requests: list[str] = []
+    for issue_id, issue in workspace.state()["issues"].items():
+        assert isinstance(issue, dict)
+        if "review" in (issue.get("labels") or []) and issue["status"] != "closed":
+            requests.append(issue_id)
+    assert requests
+
+    workspace.factory("tick")
+
+    assert send_backs(workspace)
+    for issue_id in requests:
+        assert workspace.issue(issue_id)["status"] == "closed"
+
+
 def test_gates_that_are_absent_on_an_old_head_send_it_back(workspace: FactoryWorkspace) -> None:
     add_pull_request(workspace, statusCheckRollup=[])
 
@@ -145,6 +165,14 @@ def test_gates_that_are_still_running_or_not_yet_reported_on_a_new_head_wait(wor
     add_pull_request(workspace, statusCheckRollup=RUNNING)
     workspace.factory("tick")
     add_pull_request(workspace, statusCheckRollup=[], commits=[{"committedDate": "2999-01-01T00:00:00Z"}])
+
+    workspace.factory("tick")
+
+    assert send_backs(workspace) == []
+
+
+def test_a_head_committed_long_ago_but_pushed_just_now_has_time_for_its_gates(workspace: FactoryWorkspace) -> None:
+    add_pull_request(workspace, statusCheckRollup=[], updatedAt="2999-01-01T00:00:00Z")
 
     workspace.factory("tick")
 

@@ -31,7 +31,15 @@ PERMISSION_MODE = "auto"
 # that kind. A seat in SEAT_MODELS gets its own; every other seat gets the default. A session the owner
 # opens by hand is not affected: it runs on the model the owner picked.
 SEAT_MODEL_DEFAULT = "opus"
-SEAT_MODELS: dict[str, str] = {"capture": "fable"}
+# 2026-12-08, the owner asked to stretch the night's usage: the seats whose queues hold the backfill
+# demo's work (capture, analysis, attribution-and-export) keep opus, and the rest run on sonnet. Capture
+# moved down from fable for the same reason. Put a seat back on the default by taking it out of the table.
+SEAT_MODELS: dict[str, str] = {
+    "capture": "opus",
+    "foundations": "sonnet",
+    "outreach": "sonnet",
+    "setup-and-surfaces": "sonnet",
+}
 
 # The model that makes the factory's judgments (the router's, the triage's). An alias, so that it follows
 # Claude Code to the newest model of that name.

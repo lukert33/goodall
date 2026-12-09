@@ -30,19 +30,30 @@ Design decisions a reader would otherwise reverse-engineer:
   wrote it. A forked or side session's file begins with copies of its
   parent's entries, which still name the parent's session, so those copies
   give no action (`is_copied_from_another_session`).
+- One file cannot see the other copy when Claude Code keeps one session's
+  transcript under two project folders, so the parse also returns the
+  session and uuid of every entry it counts (`counted_entries_by_line`).
+  A reader of several transcripts at once passes them to
+  `first_transcript_of_each_entry` and skips what
+  `is_counted_in_another_transcript` says another file keeps.
 - Anything the parser does not recognize is reported in `unfamiliar_entries`,
   never dropped silently: Claude Code's transcript format is internal and
   changes between versions, and a silent gap would undercount the person.
 """
 
 import json
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Literal
 
 # Raise this whenever a detection rule changes, so derived records say which
 # rules produced them (ADR 0004).
-RULES_VERSION = "5"
+RULES_VERSION = "6"
+
+# What makes an entry the same entry in any file it is kept in: the Claude
+# session it names (`sessionId`) and its own `uuid`, in that order.
+EntryIdentity = tuple[str, str]
 
 
 @dataclass(frozen=True)
@@ -661,11 +672,18 @@ class UnfamiliarEntry:
 
 @dataclass
 class ParseResult:
-    """Everything `parse_human_actions` found in one transcript."""
+    """Everything `parse_human_actions` found in one transcript.
+
+    `counted_entries_by_line` names every entry this file counts, with or
+    without an action, by its line number: every entry with a session and a
+    uuid except a copy from another session (rule 0). A reader of several
+    transcripts uses it to count an entry kept in two files once.
+    """
 
     actions: list[TranscriptAction]
     unfamiliar_entries: list[UnfamiliarEntry]
     rules_version: str = RULES_VERSION
+    counted_entries_by_line: dict[int, EntryIdentity] = field(default_factory=dict)
 
 
 def parse_human_actions(transcript_path: Path) -> ParseResult:
@@ -692,6 +710,9 @@ def parse_human_actions(transcript_path: Path) -> ParseResult:
             if not isinstance(entry, dict):
                 result.unfamiliar_entries.append(UnfamiliarEntry(line_number, None, "line is JSON but not an object"))
                 continue
+            counted_identity = identity_counted_here(entry, own_session_id)
+            if counted_identity is not None:
+                result.counted_entries_by_line[line_number] = counted_identity
             entry_id = entry.get("uuid") if isinstance(entry.get("uuid"), str) else None
             entry_type = entry.get("type")
             if not isinstance(entry_type, str):
@@ -786,6 +807,60 @@ def is_copied_from_another_session(entry: dict[str, Any], own_session_id: str | 
         return False
     session_id = entry.get("sessionId")
     return isinstance(session_id, str) and session_id != own_session_id
+
+
+def identity_counted_here(entry: dict[str, Any], own_session_id: str | None) -> EntryIdentity | None:
+    """The session and uuid of an entry its transcript counts; None for a copy (rule 0) or an entry lacking either."""
+    if is_copied_from_another_session(entry, own_session_id):
+        return None
+    session_id = entry.get("sessionId")
+    entry_id = entry.get("uuid")
+    if not isinstance(session_id, str) or not isinstance(entry_id, str):
+        return None
+    return (session_id, entry_id)
+
+
+def first_transcript_of_each_entry(
+    counted_entries: Iterable[tuple[Path, Iterable[EntryIdentity]]],
+) -> dict[EntryIdentity, Path]:
+    """For each entry counted in any of several transcripts, the one transcript that keeps it.
+
+    Give it each transcript's path with the entries its parse counts
+    (`ParseResult.counted_entries_by_line`). The transcript kept is the
+    first by path, compared folder by folder, so the choice is the same
+    whatever order the files were read in.
+    """
+    by_path = sorted(counted_entries, key=lambda transcript_and_entries: transcript_and_entries[0].parts)
+    first_transcript: dict[EntryIdentity, Path] = {}
+    for transcript_path, entry_identities in by_path:
+        for entry_identity in entry_identities:
+            first_transcript.setdefault(entry_identity, transcript_path)
+    return first_transcript
+
+
+def is_counted_in_another_transcript(
+    entry_identity: EntryIdentity | None,
+    transcript_path: Path,
+    first_transcript_by_entry: Mapping[EntryIdentity, Path],
+) -> bool:
+    """Rule: an entry also kept in a transcript first by path is counted there, not here.
+
+    Claude Code sometimes keeps one session's transcript under two project
+    folders, both named for the session, so rule 0 takes neither for a copy.
+    Only a reader of several transcripts at once can see this; one file's
+    parse counts every entry it holds. An entry with no session or no uuid
+    is never matched with another.
+    """
+    if entry_identity is None:
+        return False
+    return first_transcript_by_entry.get(entry_identity, transcript_path) != transcript_path
+
+
+def identity_of_action(action: TranscriptAction) -> EntryIdentity | None:
+    """The session and uuid of the entry an action was found in, or None when the entry lacks either."""
+    if action.session_id is None or action.entry_id is None:
+        return None
+    return (action.session_id, action.entry_id)
 
 
 @dataclass

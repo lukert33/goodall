@@ -1,4 +1,4 @@
-# The Scout export, version 4
+# The Scout export, version 5
 
 `goodall export scout` builds an Inspect Scout transcript database of one
 eval. It is derived data (ADR 0003): every run deletes the last database
@@ -8,6 +8,11 @@ The mapping below is `EXPORT_RULES_VERSION` in
 Version 2 renamed the metadata keys that name other records to end in `_id`
 or `_ids` (`goodall_work_block` became `goodall_work_block_id`), matching the
 record files, and so did the fields of the records copied into `data`.
+Version 5 counts each entry of a Claude session kept under two project
+folders once (see "A session kept under two project folders" below).
+Before it, Scout's database kept whichever of the two files had changed
+last, losing what only the other held, and goodall's events and counts came
+from the file last by path, which need not have been the same one.
 Version 4 leaves a note's prose out (ADR 0031). A note's prose may hold
 email addresses and names, and no export carries it until the redaction
 policy decides how it may (goodall-5rj.1), as window titles and page
@@ -39,6 +44,37 @@ holds records, and the log directory itself is refused too. Open it with
 | One per Claude session (or per part, when /clear split it) | `claude_code` | Scout's own | What Scout's `claude_code` importer made of `<log directory>/transcripts`, plus goodall's events and metadata below |
 | One per work block | `goodall` | `goodall-work-block-<id>` | The work block and its notes, as info events; no messages |
 | Records outside work blocks | `goodall` | `goodall-outside-work-blocks` | Notes with no recorded work block, and prompts the prompt gate refused in Claude sessions Scout made no transcript of; only when there are any |
+
+## A session kept under two project folders
+
+Claude Code sometimes keeps one session's transcript under two project
+folders, as `transcripts/<folder A>/<session id>.jsonl` and
+`transcripts/<folder B>/<session id>.jsonl`, probably when the session's
+working folder moves. The two files often hold the same entries. The export
+puts each entry in the database once, from the file first by path, by
+human-action rule 0b (human-action-rules.md), the same rule the timeline
+uses. It does this to the copy:
+
+- **A copy that holds nothing new is left out.** When every entry the second
+  file holds is in the first, Scout makes no transcript of it.
+- **A partial copy keeps only what the first file lacks.** Its other
+  entries are left out before Scout reads it, and what remains becomes a
+  Scout transcript of its own. Scout names a transcript after its session,
+  so this one's `transcript_id` is `<Scout's id>-in-<folder B>`. When the
+  session has a `slug`, Scout's importer merges the two into one transcript
+  instead, with its own "Context reset" info event between them.
+- **Nothing it reads is changed.** The raw copies stay as they were. When
+  lines have to be left out, Scout's importer reads a folder made for it
+  inside the new database's folder, of links to the raw copies and copies
+  of the partial ones without the left-out lines, and the folder is deleted
+  before the database is written. `source_uri` names the raw copy each
+  transcript was made from, which still holds every line.
+
+goodall's events and metadata follow the same choice: a human action is
+added once, from the file its entry is counted in, and the counts in the
+metadata are of the session as a whole, each entry once, on every Scout
+transcript of the session. A line with no `sessionId` or `uuid` of its own
+is never matched with another, so a partial copy keeps it.
 
 ## Events goodall adds
 
@@ -81,8 +117,8 @@ filter them with `like`, for example
 | `goodall_work_block_id`, `goodall_work_block_ids` | all | The one work block, or empty when there are none or several; and the list of all |
 | `goodall_workstream`, `goodall_workstreams` | all | The same, for effective workstreams |
 | `goodall_contributor_id`, `goodall_contributor_ids` | all | The same, for contributors |
-| `goodall_human_entries`, `goodall_ai_entries`, `goodall_harness_entries`, `goodall_unlabeled_entries` | Claude sessions | Entries of the session's own transcript by actor label (actor-label-rules.md) |
-| `goodall_human_actions`, `goodall_human_actions_by_kind`, `goodall_refused_prompts`, `goodall_unfamiliar_entries` | Claude sessions | Human actions from the session and its subagents |
+| `goodall_human_entries`, `goodall_ai_entries`, `goodall_harness_entries`, `goodall_unlabeled_entries` | Claude sessions | Entries of the session's own transcripts by actor label (actor-label-rules.md), each entry once |
+| `goodall_human_actions`, `goodall_human_actions_by_kind`, `goodall_refused_prompts`, `goodall_unfamiliar_entries` | Claude sessions | Human actions from the session and its subagents, each entry once |
 | `goodall_started_at`, `goodall_ended_at`, `goodall_end_state`, `goodall_claude_session_ids` | work blocks | From the work block record |
 | `goodall_notes` | `goodall` transcripts | How many notes the transcript holds |
 | `goodall_actor_label_rules_version`, `goodall_human_action_rules_version`, `goodall_export_rules_version` | all | The rules that made the values |

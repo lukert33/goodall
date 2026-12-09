@@ -127,7 +127,7 @@ KNOWN_KEYS = {
         "scope",
     ],
     "new_eval.scope": ["repository", "paths"],
-    "existing_eval": ["workstreams"],
+    "existing_eval": ["workstreams", "activitywatch"],
     "contributor": ["id", "display_name", "main_workstream"],
     "folders": ["record_repo", "log_directory"],
     "secrets": ["manager", "references"],
@@ -235,6 +235,11 @@ class Answers:
       list the person wants in the eval config (`goodall settings` saves
       it); None leaves the eval config as it is. Goodall only ever adds
       names to the eval config's list (docs/surfaces/setup-page.md).
+    - `existing_activitywatch` is, for an existing eval, whether the person
+      wants it to include ActivityWatch (`goodall settings` saves it);
+      None means the file does not say, and nothing is changed. Only the
+      settings page's waiting command acts on it, by running `goodall
+      activitywatch add` or `remove` (goodall.surfaces.settings_command).
     - `eval_account` is the `[eval_account]` answer, or None when the file
       has no such table, which creates no account.
     """
@@ -255,6 +260,7 @@ class Answers:
     activitywatch_device_id: str | None = None
     goodall_program: str | None = None
     existing_workstreams: list[str] | None = None
+    existing_activitywatch: bool | None = None
     eval_account: EvalAccountAnswer | None = None
 
 
@@ -340,6 +346,7 @@ class AnswersReader:
 
         existing_eval_table = self.read_section("existing_eval", required=False)
         existing_workstreams = None
+        existing_activitywatch = None
         if existing_eval_table is not None and eval_choice == NEW_EVAL:
             self.problems.append(existing_eval_not_used_failure(self.answers_file))
         elif existing_eval_table is not None:
@@ -347,6 +354,7 @@ class AnswersReader:
             if existing_workstreams is not None and records.UNKNOWN_WORKSTREAM in existing_workstreams:
                 self.invalid("workstreams", "existing_eval", "may not include unknown, which goodall keeps for itself")
                 existing_workstreams = None
+            existing_activitywatch = self.read_existing_activitywatch(existing_eval_table)
 
         contributor = self.read_section("contributor", required=True)
         contributor_id = None
@@ -407,6 +415,7 @@ class AnswersReader:
             activitywatch_device_id=activitywatch_device_id,
             goodall_program=goodall_program,
             existing_workstreams=existing_workstreams,
+            existing_activitywatch=existing_activitywatch,
             eval_account=eval_account,
         )
 
@@ -590,6 +599,16 @@ class AnswersReader:
             return None
         if NAME_PATTERN.fullmatch(value) is None:
             self.invalid(key, section, f"must be a name of {NAME_RULE}")
+            return None
+        return value
+
+    def read_existing_activitywatch(self, table: dict[str, object]) -> bool | None:
+        """`activitywatch` in `[existing_eval]`: true or false, or None when the file does not say."""
+        if "activitywatch" not in table:
+            return None
+        value = table["activitywatch"]
+        if not isinstance(value, bool):
+            self.invalid("activitywatch", "existing_eval", "must be true or false, without quotes")
             return None
         return value
 

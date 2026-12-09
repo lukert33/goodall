@@ -154,7 +154,7 @@ def check_standard_account(context: CheckContext) -> CheckOutcome:
         if group_name in ADMINISTRATOR_GROUPS:
             if mixed_account_mode:
                 return warned([mixed_account_is_administrator_warning(group_name)])
-            return failed([account_is_administrator_failure(group_name)])
+            return failed([account_is_administrator_failure(group_name, has_setup=context.local_settings is not None)])
     return passed()
 
 
@@ -171,13 +171,29 @@ def account_groups_unknown_failure(problem: str) -> Failure:
     )
 
 
-def account_is_administrator_failure(group_name: str) -> Failure:
+def account_is_administrator_failure(group_name: str, has_setup: bool = True) -> Failure:
     """The failure for an eval account that is an administrator.
+
+    `has_setup` is False when this account has no usable local settings.
+    Goodall is then not set up here, and the way to a standard account is
+    `goodall onboard`, whose setup page creates one ("Create it for me"),
+    not making one by hand in System Settings.
 
     The short reason is part of what happened, not only of `why`, because
     the report shows what happened and the next step; a researcher who sees
     no reason may take the rule for fussiness.
     """
+    if has_setup:
+        what_to_do_next = (
+            "Run the eval in a standard account. From an administrator account, open System Settings, then "
+            "Users & Groups, and either create a new standard account for this eval or turn off "
+            "administrator rights for this one. Then run goodall doctor again in the eval account."
+        )
+    else:
+        what_to_do_next = (
+            'Run goodall onboard from this account. On its setup page, answer "Create it for me" and goodall '
+            "creates a standard eval account for you; then run goodall doctor again in that account."
+        )
     return Failure(
         kind="account_is_administrator",
         what_happened=(
@@ -188,11 +204,7 @@ def account_is_administrator_failure(group_name: str) -> Failure:
             "Everything run in this account, by you or by a program, acts with the account's rights. An "
             "administrator's rights reach the whole Mac: installing software and changing system settings."
         ),
-        what_to_do_next=(
-            "Run the eval in a standard account. From an administrator account, open System Settings, then "
-            "Users & Groups, and either create a new standard account for this eval or turn off "
-            "administrator rights for this one. Then run goodall doctor again in the eval account."
-        ),
+        what_to_do_next=what_to_do_next,
     )
 
 
