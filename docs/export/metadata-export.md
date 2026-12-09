@@ -25,7 +25,14 @@ and the version in the same edit as the rules.
   account with no log directory has none. When that folder exists but
   cannot be read, nothing is exported. Such a session is left out whole,
   even when a person went on working in it under the same id: its record
-  does not say which part was theirs.
+  does not say which part was theirs. A record
+  counts only when the session's transcript bears it out, opening as
+  goodall's own run does (headless, one prompt, tools off; see
+  `docs/capture/claude-code-hooks.md`). A record could have been written by
+  hand, and copying a work block trusts it no further, so a session whose
+  transcript does not open that way is exported as the person's. What it
+  cannot know: a person's own headless one-prompt run with tools off opens
+  the same way, and is left out when a record names it.
 - **This eval's timeline** otherwise, built again first when it is missing
   or was built by other rules. The default folder is `exports/metadata` in
   the log directory; inside the log directory an export may go only in

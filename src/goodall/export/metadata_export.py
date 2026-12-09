@@ -18,7 +18,8 @@ It works on two kinds of timeline:
   required, because there is no eval to hold a default. A session goodall
   started itself (ADR 0038) sits in that folder beside the person's and is
   left out, by its record in this account's log directory
-  (goodall.capture.goodall_started_sessions).
+  (goodall.capture.goodall_started_sessions), when its transcript bears
+  that record out.
 - this account's eval's timeline otherwise, built again first when it is
   missing or was built by other rules, as `goodall timeline` does. The
   default folder is `exports/metadata` in the log directory.
@@ -88,6 +89,7 @@ from goodall.attribution.timeline_entries import (
 from goodall.capture import claude_family, goodall_started_sessions
 from goodall.capture.records import END_STATES
 from goodall.capture.session_repositories import RepositoryFinder, repositories_of_sessions
+from goodall.capture.source_applications import AgentSession
 from goodall.capture.work_block_commands import Clock, find_eval_for_work_blocks
 from goodall.core import exit_codes
 from goodall.core.derived_folders import EXPORT_MARKER_FILE_NAME
@@ -277,13 +279,21 @@ def read_preview(
 ) -> TimelineRead | Failure:
     """Build a preview of the sessions asked for in a temporary folder, and read it back.
 
-    A session whose id is in `sessions_to_leave_out` (one goodall started
-    itself) is not read at all.
+    A session whose id is in `sessions_to_leave_out` (a record says goodall
+    started it) is not read at all, but only when its transcript bears the
+    record out by opening as goodall's own run does
+    (claude_family.opens_as_goodall_run). A record could have been written
+    by hand; copying a work block trusts it no further
+    (goodall.capture.agent_session_copies), and a preview must not drop
+    work that copying would keep as the person's.
     """
     session_files = []
     for session_file in session_files_in(projects_folder):
-        if session_file.stem not in sessions_to_leave_out:
-            session_files.append(session_file)
+        if session_file.stem in sessions_to_leave_out:
+            agent_session = AgentSession(id=session_file.stem, folder=session_file.parent)
+            if claude_family.opens_as_goodall_run(agent_session):
+                continue
+        session_files.append(session_file)
     given_folders = []
     for given in request.repositories:
         given_folders.append(given.expanduser().resolve())

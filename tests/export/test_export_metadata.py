@@ -473,21 +473,44 @@ GOODALL_STARTED_SESSION_ID = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"
 
 
 def write_goodall_started_session(eval_account: EvalAccount, first_at: datetime) -> None:
-    """A session like write_claude_session's, under another id, and goodall's record that it started it."""
-    person_transcript = eval_account.project_folder / f"{SESSION_ID}.jsonl"
+    """A session that opens as goodall's own run does, and goodall's record that it started it.
+
+    Goodall's run is Claude Code headless (entrypoint "sdk-cli"), one
+    prompt, tools off; a record counts only for a transcript that opens so
+    (claude_family.opens_as_goodall_run).
+    """
+    shared = {"sessionId": GOODALL_STARTED_SESSION_ID, "entrypoint": "sdk-cli", "cwd": str(eval_account.working_folder)}
+    lines: list[dict[str, object]] = [
+        {"type": "user", "uuid": "g-1", "message": {"role": "user", "content": "Summarize this work block."}},
+        {
+            "type": "assistant",
+            "uuid": "g-2",
+            "message": {"role": "assistant", "content": [{"type": "text", "text": "A summary."}]},
+        },
+    ]
+    texts = []
+    for number, line in enumerate(lines):
+        texts.append(
+            json.dumps({**shared, **line, "timestamp": claude_timestamp(first_at + timedelta(seconds=10 * number))})
+        )
     goodall_transcript = eval_account.project_folder / f"{GOODALL_STARTED_SESSION_ID}.jsonl"
-    goodall_transcript.write_text(person_transcript.read_text().replace(SESSION_ID, GOODALL_STARTED_SESSION_ID))
-    last_at = (first_at + timedelta(seconds=30)).timestamp()
+    goodall_transcript.write_text("\n".join(texts) + "\n")
+    last_at = (first_at + timedelta(seconds=10)).timestamp()
     os.utime(goodall_transcript, (last_at, last_at))
+    write_goodall_started_record(eval_account, GOODALL_STARTED_SESSION_ID, first_at)
+
+
+def write_goodall_started_record(eval_account: EvalAccount, agent_session_id: str, started_at: datetime) -> None:
+    """Goodall's record in the log directory that it started the agent session `agent_session_id`."""
     records_folder = eval_account.log_directory / "goodall-started-sessions"
     records_folder.mkdir(exist_ok=True)
-    (records_folder / f"{GOODALL_STARTED_SESSION_ID}.json").write_text(
+    (records_folder / f"{agent_session_id}.json").write_text(
         json.dumps(
             {
                 "schema_version": 1,
                 "app_family": "Claude",
-                "agent_session_id": GOODALL_STARTED_SESSION_ID,
-                "started_at": first_at.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "agent_session_id": agent_session_id,
+                "started_at": started_at.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
                 "purpose": "work_block_summary",
                 "work_block_id": None,
             }
@@ -514,6 +537,26 @@ def test_a_preview_export_leaves_out_the_sessions_goodall_started_itself(
     assert [session["id"] for session in sessions] == ["session-1"]
     assert len(entries_of(document)) == 4
     assert GOODALL_STARTED_SESSION_ID not in everything_written_in(output)
+
+
+def test_a_preview_export_keeps_a_persons_session_that_a_record_says_goodall_started(
+    eval_account: EvalAccount, tmp_path: Path
+) -> None:
+    first_at = BLOCK_START + timedelta(minutes=5)
+    write_claude_session(eval_account, first_at)
+    write_goodall_started_record(eval_account, SESSION_ID, first_at)
+    output = tmp_path / "shared"
+
+    run = run_goodall(
+        ["export", "metadata", "--since", "2026-11-16", "--output", str(output)], fake_runner(), BLOCK_END
+    )
+
+    assert run.exit_code == exit_codes.SUCCESS, run.standard_error
+    document = exported_timeline(output)
+    sessions = document["sessions"]
+    assert isinstance(sessions, list)
+    assert [session["id"] for session in sessions] == ["session-1"]
+    assert len(entries_of(document)) == 4
 
 
 def test_a_preview_export_refuses_when_it_cannot_read_which_sessions_goodall_started(
