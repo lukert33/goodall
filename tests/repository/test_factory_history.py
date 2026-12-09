@@ -524,3 +524,85 @@ def test_the_events_under_the_timeline_are_newest_first_with_failures_marked() -
     assert table.index("A session started for the capture seat") < table.index("attempt 1 failed")
     assert table.index("attempt 1 failed") < table.index("The run started")
     assert page.count('class="failure"') == 1
+
+
+def many_runs(count: int, sessions_per_run: int = 4) -> list[dict[str, object]]:
+    """A log of `count` runs, one a day, each with sessions, settled issues and a stop."""
+    entries: list[dict[str, object]] = []
+    for day in range(count):
+        started = f"2026-11-{day % 28 + 1:02d}T{day // 28 + 1:02d}:00:00Z"
+        entries.append(event("run_started", started) | {"run": started})
+        for number in range(sessions_per_run):
+            at = f"2026-11-{day % 28 + 1:02d}T{day // 28 + 1:02d}:{number + 1:02d}:00Z"
+            later = f"2026-11-{day % 28 + 1:02d}T{day // 28 + 1:02d}:{number + 30:02d}:00Z"
+            seat = f"seat{number}"
+            entries.append(event("session_started", at, seat=seat, session="s") | {"run": started})
+            entries.append(
+                event(
+                    "issue_settled",
+                    later,
+                    seat=seat,
+                    issue_id=f"goodall-{day}-{number}",
+                    attempt=1,
+                    outcome="succeeded",
+                )
+                | {"run": started}
+            )
+            entries.append(
+                event("session_ended", later, seat=seat, session="s", started_at=at, was_stopped=False)
+                | {"run": started}
+            )
+        entries.append(
+            event("run_stop_asked", f"2026-11-{day % 28 + 1:02d}T{day // 28 + 1:02d}:55:00Z") | {"run": started}
+        )
+    return entries
+
+
+def test_only_the_newest_run_is_drawn_in_full_and_older_runs_are_folded_and_empty() -> None:
+    fragment = factory_history.fragment_in_html(many_runs(3), {})
+
+    assert fragment.count("<th>When</th>") == 1
+    assert fragment.count('<details class="older-run"') == 2
+    assert 'data-started-at="2026-11-01T01:00:00Z"' in fragment
+    assert "goodall-0-0" not in fragment
+
+
+def test_an_older_run_is_served_whole_from_its_own_address() -> None:
+    entries = many_runs(3)
+
+    section = factory_history.older_run_by_address(entries, {}, "2026-11-01T01:00:00Z")
+
+    assert "goodall-0-0" in section
+    assert "<th>When</th>" in section
+    assert "goodall-2-0" not in section
+
+
+def test_an_unknown_run_is_said_not_to_exist() -> None:
+    assert "no run" in factory_history.older_run_by_address(many_runs(1), {}, "nope").lower()
+
+
+def test_the_last_runs_are_small_bars_with_a_label_and_a_hatch_for_a_bad_outcome() -> None:
+    runs = factory_history.group_into_runs(
+        many_runs(12) + [event("issue_parked", "2026-11-12T02:00:00Z", seat="x") | {"run": "2026-11-01T01:00:00Z"}]
+    )
+
+    bars = factory_history.recent_runs_in_html(runs)
+
+    assert bars.count('class="run-bar"') == factory_history.RECENT_RUNS_SHOWN
+    assert "<text" in bars and "done" in bars
+    assert "<pattern" in bars  # outcome is not told by color alone
+
+
+def test_the_first_load_of_a_log_three_times_todays_size_stays_within_the_limit() -> None:
+    entries = many_runs(90)  # about 1,200 entries: three times a log of roughly 400
+    assert len(entries) >= 1200
+
+    started = time.perf_counter()
+    factory_history.fragment_in_html(entries, {})
+    seconds = time.perf_counter() - started
+
+    assert seconds < factory_history.FIRST_LOAD_LIMIT_IN_SECONDS
+
+
+def test_two_fragments_made_from_one_read_are_equal_with_folded_runs() -> None:
+    assert factory_history.fragment_in_html(many_runs(5), {}) == factory_history.fragment_in_html(many_runs(5), {})

@@ -345,6 +345,15 @@ LANE_LABEL_WIDTH = 110
 LANE_WIDTH = 760
 LANE_HEIGHT = 30
 
+# The row of small bars above the runs: how many runs, and the size of each bar.
+RECENT_RUNS_SHOWN = 10
+RECENT_BAR_SPACING = 96
+RECENT_BAR_HEIGHT = 60
+
+# The longest the first load's page building may take on a log three times today's size, with no Beads call
+# (goodall-g6t.6.4; the owner may overrule the number).
+FIRST_LOAD_LIMIT_IN_SECONDS = 2.0
+
 # What each session bar says, so the outcome never rests on color alone: the word is drawn in the bar,
 # and the fill of a bad outcome is a hatch pattern as well as a color.
 OUTCOME_FILLS = {
@@ -479,6 +488,18 @@ def is_failure(entry: dict[str, object]) -> bool:
     return event in ("issue_parked", "seat_skipped", "session_stopped")
 
 
+def run_title(run: Run) -> str:
+    return f"Run started {local_time_of(run.started_at)}" if run.started_at else "Passes made by hand (no run)"
+
+
+def totals_in_words(run: Run) -> str:
+    totals = run.totals
+    return (
+        f"Issues done: {totals.issues_done}. Failed attempts: {totals.failed_attempts}. "
+        f"Parked: {totals.parked}. Sent back: {totals.sent_back}."
+    )
+
+
 def run_in_html(run: Run, details: dict[str, IssueDetails]) -> str:
     totals = run.totals
     title = f"Run started {local_time_of(run.started_at)}" if run.started_at else "Passes made by hand (no run)"
@@ -517,6 +538,83 @@ def run_in_html(run: Run, details: dict[str, IssueDetails]) -> str:
         + "".join(rows)
         + "</table></section>"
     )
+
+
+def older_run_in_html(run: Run) -> str:
+    """An older run, folded: its title and totals show, and its body is fetched from /run when first opened.
+
+    The body is left out of the page and of the stream, so a long log costs the first load only a line a run
+    (goodall-g6t.6.4). The page's script keeps which are open and what was fetched, because the fragment
+    must stay equal between reads and so cannot carry that state.
+    """
+    return (
+        f'<details class="older-run" data-started-at="{html.escape(run.started_at)}">'
+        f"<summary><strong>{html.escape(run_title(run))}</strong>: {html.escape(totals_in_words(run))}</summary>"
+        '<div class="run-body">Loading the run&hellip;</div></details>'
+    )
+
+
+def run_outcome(run: Run) -> str:
+    """One word for how a run went, drawn under its bar: failed when any attempt failed or was parked."""
+    if run.totals.failed_attempts or run.totals.parked:
+        return "failed"
+    if run.totals.issues_done:
+        return "done"
+    return "ended, nothing settled"
+
+
+def run_seconds(run: Run) -> int:
+    """How long a run lasted: to its stop, or else to its last entry."""
+    last = ""
+    for entry in run.entries:
+        last = max(last, str(entry.get("at") or entry.get("decided_at") or ""))
+    return seconds_between(run.started_at, run.stopped_at or last) if run.started_at else 0
+
+
+def recent_runs_in_html(runs: list[Run]) -> str:
+    """The last runs as small bars, oldest at the left: height for length, fill for outcome, a label under each.
+
+    The outcome is a word under the bar and a hatch on a bad one, so it never rests on color alone.
+    """
+    shown = list(reversed(runs[:RECENT_RUNS_SHOWN]))
+    if not shown:
+        return ""
+    longest = max(1, max(run_seconds(run) for run in shown))
+    width = RECENT_BAR_SPACING * len(shown)
+    total_height = RECENT_BAR_HEIGHT + 34
+    parts = [
+        f'<svg role="img" aria-label="The last runs: height is how long each lasted" width="{width}" '
+        f'height="{total_height}" viewBox="0 0 {width} {total_height}">'
+        '<defs><pattern id="hatch-failed" width="6" height="6" patternUnits="userSpaceOnUse" '
+        'patternTransform="rotate(45)"><rect width="6" height="6" fill="#f3c9c9"/>'
+        '<line x1="0" y1="0" x2="0" y2="6" stroke="#b00020" stroke-width="2"/></pattern></defs>'
+    ]
+    for position, run in enumerate(shown):
+        outcome = run_outcome(run)
+        seconds = run_seconds(run)
+        bar_height = max(3.0, RECENT_BAR_HEIGHT * seconds / longest)
+        left = position * RECENT_BAR_SPACING
+        day = run.started_at[:10] if run.started_at else "by hand"
+        title = (
+            f"{local_time_of(run.started_at) if run.started_at else 'By hand'}: {outcome}, {duration_in_words(seconds)}"
+        )
+        parts.append(
+            f'<g class="run-bar"><title>{html.escape(title)}</title>'
+            f'<rect x="{left + 4}" y="{RECENT_BAR_HEIGHT - bar_height:.1f}" width="{RECENT_BAR_SPACING - 10}" '
+            f'height="{bar_height:.1f}" fill="{OUTCOME_FILLS.get(outcome, "#e6e6e6")}" stroke="#555"/>'
+            f'<text x="{left + 4}" y="{RECENT_BAR_HEIGHT + 14}" font-size="11">{html.escape(day)}</text>'
+            f'<text x="{left + 4}" y="{RECENT_BAR_HEIGHT + 28}" font-size="11">{html.escape(outcome)}</text></g>'
+        )
+    parts.append("</svg>")
+    return "".join(parts)
+
+
+def older_run_by_address(entries: list[dict[str, object]], details: dict[str, IssueDetails], started_at: str) -> str:
+    """The whole of one run, for the page to put in its folded place. Says so when the log has no such run."""
+    for run in group_into_runs(entries):
+        if run.started_at == started_at:
+            return run_in_html(run, details)
+    return "<p>There is no run with that start time in the log.</p>"
 
 
 def switch_in_html(running: bool, started_at: str, stopping: bool, notice: tuple[str, bool] | None) -> str:
@@ -675,7 +773,10 @@ def fragment_in_html(
     gathered, and then their sections are left out.
     """
     runs = group_into_runs(entries)
-    body = "".join(run_in_html(run, details) for run in runs) or "<p>The factory has not logged any run yet.</p>"
+    body = ""
+    for position, run in enumerate(runs):
+        body += run_in_html(run, details) if position == 0 else older_run_in_html(run)
+    body = body or "<p>The factory has not logged any run yet.</p>"
     waiting_section = ""
     if waiting is not None:
         waiting_section = waiting_in_html(waiting)
@@ -688,6 +789,7 @@ def fragment_in_html(
         + settings_in_html()
         + backlog
         + '<h2>Runs, newest first</h2><p><a href="/marks">Mark the router\'s decisions</a>.</p>'
+        + recent_runs_in_html(runs)
         + body
     )
 
@@ -825,7 +927,9 @@ def make_handler(
             page = pages.get(path)
             if page is None:
                 self.refuse(
-                    404, "There is the history page, at /, its event stream, at /events, and the marks page, at /marks."
+                    404,
+                    "There is the history page, at /, its event stream, at /events, a run, at /run, "
+                    "and the marks page, at /marks.",
                 )
                 return
             self.show(page(values_of(query)))
@@ -1021,6 +1125,7 @@ LIVE_SCRIPT = """<script>
   if (!live || !window.EventSource) { return; }
   var shown = live.innerHTML;
   var waiting = null;
+  var loadedRuns = {};
   var readAt = age ? Number(age.dataset.readAt) : 0;
   function edited(field) {
     if (field.tagName === "SELECT") {
@@ -1044,6 +1149,10 @@ LIVE_SCRIPT = """<script>
     var scrolled = [window.scrollX, window.scrollY];
     live.innerHTML = html;
     live.querySelectorAll("details").forEach(function (one, index) { one.open = open.indexOf(index) >= 0; });
+    live.querySelectorAll("details.older-run").forEach(function (one) {
+      var loaded = loadedRuns[one.dataset.startedAt];
+      if (loaded !== undefined) { one.querySelector(".run-body").innerHTML = loaded; }
+    });
     window.scrollTo(scrolled[0], scrolled[1]);
     shown = html;
     waiting = null;
@@ -1091,6 +1200,19 @@ LIVE_SCRIPT = """<script>
     activity.innerHTML = JSON.parse(message.data).html;
     activity.querySelectorAll("details").forEach(function (one, index) { one.open = open.indexOf(index) >= 0; });
   });
+  // An older run is fetched when first opened, and kept so that a swap of the page does not lose it.
+  live.addEventListener("toggle", function (message) {
+    var one = message.target;
+    if (!one.classList || !one.classList.contains("older-run") || !one.open) { return; }
+    var key = one.dataset.startedAt;
+    if (loadedRuns[key] !== undefined) { return; }
+    fetch("/run?started_at=" + encodeURIComponent(key))
+      .then(function (response) { return response.text(); })
+      .then(function (body) { loadedRuns[key] = body; one.querySelector(".run-body").innerHTML = body; })
+      .catch(function () {
+        one.querySelector(".run-body").textContent = "The run could not be loaded. Close and open it again.";
+      });
+  }, true);
   live.addEventListener("input", function () { if (waiting !== null && !beingFilledIn()) { apply(waiting); } });
   live.addEventListener("submit", function () { source.close(); });
   setInterval(tick, 1000);
@@ -1195,7 +1317,14 @@ def make_factory_server(port: int) -> ThreadingHTTPServer:
     def switch_and_show(fields: dict[str, str]) -> str:
         return page_from_the_last_read(refresher, start_or_stop(fields))
 
-    pages: dict[str, Page] = {"/": history_page, "/marks": factory_marking.current_page}
+    def run_page(query: dict[str, str]) -> str:
+        """One run's whole body, for a folded run being opened. From the last read, like every request."""
+        data = refresher.latest().value
+        if data is None:
+            return "<p>Beads has not been read yet. Open the run again in a moment.</p>"
+        return older_run_by_address(data.entries, data.details, query.get("started_at", ""))
+
+    pages: dict[str, Page] = {"/": history_page, "/run": run_page, "/marks": factory_marking.current_page}
     forms: dict[str, Form] = {"/": switch_and_show, "/marks": factory_marking.save_and_show}
     streams: dict[str, Stream] = {"/events": lambda: events_from(refresher)}
     server = make_server(port, pages, forms, streams)
