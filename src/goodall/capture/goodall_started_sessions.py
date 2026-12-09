@@ -55,7 +55,7 @@ Decisions a reader would otherwise reverse-engineer:
   `transcript-sync/goodall-started-session-runs/<agent session id>.json`
   says the run is under way and names the goodall process that started
   the program. The session is goodall's only while that note is there and
-  that process is alive: end_goodall_session removes the note when the
+  that process is alive and this account's: end_goodall_session removes the note when the
   program has exited, and a goodall that was stopped first takes the mark
   with it. The process named is goodall's own, not the program's, because
   the note is written before the program starts and goodall waits for
@@ -325,12 +325,15 @@ def run_is_under_way(log_directory: Path, agent_session_id: str, now: datetime) 
 
 
 def process_is_alive(process_id: int) -> bool:
-    """True when a process with this number exists. Sends nothing: signal 0 only asks."""
+    """True when a process with this number exists and is this account's. Sends nothing: signal 0 only asks.
+
+    The process asked about is goodall's own, which always runs as this
+    account. One that exists but belongs to another account (pid 1, say,
+    written into a run's note by hand) is refused the signal with
+    PermissionError, and is not goodall's, so it does not count.
+    """
     try:
         os.kill(process_id, 0)
-    except PermissionError:
-        # It exists and belongs to another account.
-        return True
     except (OSError, OverflowError):
         return False
     return True

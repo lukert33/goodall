@@ -736,3 +736,14 @@ def test_a_session_left_uncopied_has_its_run_note_removed_when_it_is_copied_late
     assert result.problems == []
     assert copied_transcript(eval_account, started.agent_session_id).exists()
     assert not run_mark(eval_account, started.agent_session_id).exists()
+
+
+def test_a_process_of_another_account_does_not_count_as_goodalls_own(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Goodall's own process always runs as this account, so a run's note
+    # naming pid 1, or another account's process, says no run is under way.
+    def refuse(process_id: int, signal_number: int) -> None:
+        raise PermissionError("Operation not permitted")
+
+    monkeypatch.setattr(os, "kill", refuse)
+
+    assert not goodall_started_sessions.process_is_alive(1)
