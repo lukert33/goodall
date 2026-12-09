@@ -711,6 +711,66 @@ def test_a_session_that_left_no_handoff_note_is_started_again_and_its_finished_i
     assert "goodall-capture" in workspace.tmux_sessions()
 
 
+def worktree_of_issue(workspace: FactoryWorkspace, issue_id: str) -> Path:
+    return workspace.working_directory / ".claude" / "worktrees" / f"factory-{issue_id}"
+
+
+def test_status_names_the_worktree_where_an_ended_session_left_an_uncommitted_file(
+    workspace: FactoryWorkspace,
+) -> None:
+    add_queued_issue(workspace, "goodall-aaa", "capture")
+    start_and_take(workspace, "capture", "goodall-aaa")
+    worktree = worktree_of_issue(workspace, "goodall-aaa")
+    (worktree / "notes.txt").write_text("not committed\n")
+    end_with_no_note(workspace, "capture")
+
+    result = workspace.factory("tick")
+
+    as_json = json.loads(workspace.factory("status", "--json").stdout)
+    (seat_entry,) = [entry for entry in as_json["seats"] if entry["seat"] == "capture"]
+    assert seat_entry["loose_work"] == [str(worktree)]
+    assert str(worktree) in workspace.factory("status").stdout
+    assert str(worktree) in result.stdout
+    assert "no handoff note" in result.stdout
+
+
+def test_status_names_the_worktree_where_an_ended_session_left_an_unpushed_commit(
+    workspace: FactoryWorkspace,
+) -> None:
+    add_queued_issue(workspace, "goodall-aaa", "capture")
+    start_and_take(workspace, "capture", "goodall-aaa")
+    worktree = worktree_of_issue(workspace, "goodall-aaa")
+    (worktree / "work.txt").write_text("committed, not pushed\n")
+    workspace.git("add", "work.txt", folder=worktree)
+    workspace.git("commit", "--no-verify", "-m", "Work that was never pushed", folder=worktree)
+    end_with_no_note(workspace, "capture")
+
+    workspace.factory("tick")
+
+    as_json = json.loads(workspace.factory("status", "--json").stdout)
+    (seat_entry,) = [entry for entry in as_json["seats"] if entry["seat"] == "capture"]
+    assert seat_entry["loose_work"] == [str(worktree)]
+
+
+def test_status_does_not_name_a_worktree_whose_work_is_all_committed_and_pushed(
+    workspace: FactoryWorkspace,
+) -> None:
+    add_queued_issue(workspace, "goodall-aaa", "capture")
+    start_and_take(workspace, "capture", "goodall-aaa")
+    worktree = worktree_of_issue(workspace, "goodall-aaa")
+    (worktree / "work.txt").write_text("committed and pushed\n")
+    workspace.git("add", "work.txt", folder=worktree)
+    workspace.git("commit", "--no-verify", "-m", "Work that was pushed", folder=worktree)
+    workspace.git("push", "origin", "factory/goodall-aaa", folder=worktree)
+    end_with_no_note(workspace, "capture")
+
+    workspace.factory("tick")
+
+    as_json = json.loads(workspace.factory("status", "--json").stdout)
+    (seat_entry,) = [entry for entry in as_json["seats"] if entry["seat"] == "capture"]
+    assert seat_entry["loose_work"] == []
+
+
 def test_a_session_started_again_is_told_where_the_dead_sessions_record_and_work_are(
     workspace: FactoryWorkspace,
 ) -> None:
@@ -966,6 +1026,7 @@ def test_status_says_what_each_seat_is_doing(workspace: FactoryWorkspace) -> Non
         "attempts": 1,
         "model": "",
         "session": session_in_flight(workspace, "capture"),
+        "loose_work": [],
     }
     assert seats["analysis"]["state"] == "held"
     assert seats["analysis"]["queue_length"] == 1

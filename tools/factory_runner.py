@@ -566,6 +566,54 @@ def ask_for_handoff(seat_key: str) -> str:
     )
 
 
+# --- Work an ended session left behind -------------------------------------------
+
+
+def worktrees_of_session(seat_key: str, session: str, taken: list[str]) -> list[Path]:
+    """The folders an agent session worked in: the one it started in, then one for each issue it took."""
+    folders = [worktrees_folder() / f"factory-session-{seat_key}-{session[:8]}"]
+    for issue_id in taken:
+        attempt = attempts_so_far(show_issue(issue_id))
+        suffix = "" if attempt <= 1 else f"-{attempt}"
+        folders.append(worktrees_folder() / f"factory-{issue_id}{suffix}")
+    return folders
+
+
+def has_loose_work(folder: Path) -> bool:
+    """Whether a worktree holds work that is not committed, or committed and not pushed. Read-only.
+
+    The trap: a branch the factory makes is cut from `origin/main` and so tracks it, which makes
+    `@{upstream}` the wrong thing to compare with. A pushed branch is `origin/<branch>`; a branch that was
+    never pushed, and a session's own detached worktree, are compared with `origin/main`. A git command
+    that fails counts as no loose work: the report must never invent some.
+    """
+    if not folder.is_dir():
+        return False
+    succeeded, output, _complaint = run_program(["git", "status", "--porcelain"], folder=folder)
+    if succeeded and output:
+        return True
+    succeeded, branch, _complaint = run_program(["git", "rev-parse", "--abbrev-ref", "HEAD"], folder=folder)
+    compare_with = "origin/main"
+    if succeeded and branch != "HEAD":
+        pushed, _output, _complaint = run_program(
+            ["git", "rev-parse", "--verify", "--quiet", f"refs/remotes/origin/{branch}"], folder=folder
+        )
+        if pushed:
+            compare_with = f"origin/{branch}"
+    succeeded, output, _complaint = run_program(["git", "log", "--oneline", f"{compare_with}..HEAD"], folder=folder)
+    return succeeded and bool(output)
+
+
+def find_loose_work(seat_key: str, in_flight: InFlight) -> list[str]:
+    """The worktrees of an ended session, and of one before it that is still loose, that hold loose work."""
+    candidates = [str(folder) for folder in worktrees_of_session(seat_key, in_flight.session, in_flight.taken)]
+    earlier = seat_metadata(seat_key).get("factory_loose_work", "")
+    for path in earlier.split(","):
+        if path and path not in candidates:
+            candidates.append(path)
+    return [path for path in candidates if has_loose_work(Path(path))]
+
+
 # --- Settling a session that has ended -----------------------------------------
 
 
@@ -593,6 +641,9 @@ def settle(seat_key: str, in_flight: InFlight, report: PassReport) -> bool:
     if seat.read_seat(seat_key).held_session == in_flight.session:
         seat.release(seat_key)
 
+    loose_work = find_loose_work(seat_key, in_flight)
+    set_seat_metadata(seat_key, {"factory_loose_work": ",".join(loose_work)})
+
     comments_since_it_started = seat.read_comments(seat_key)[in_flight.comments_before :]
     left_a_handoff_note = bool(comments_since_it_started) and not comments_since_it_started[-1].startswith(
         seat.MARKER_PREFIX
@@ -615,6 +666,7 @@ def settle(seat_key: str, in_flight: InFlight, report: PassReport) -> bool:
         was_stopped=was_stopped,
         left_a_handoff_note=left_a_handoff_note,
         issues_taken=in_flight.taken,
+        loose_work=loose_work,
         model=model,
     )
     to_start_again = not left_a_handoff_note and not was_stopped and not in_flight.restart_of
@@ -657,6 +709,12 @@ def settle(seat_key: str, in_flight: InFlight, report: PassReport) -> bool:
                 f"main moves. To start it anyway, run `{COMMAND} looked {seat_key}`."
             )
         report.lines.append(line)
+
+    if loose_work:
+        report.lines.append(
+            f"{seat_key}: its agent session left work that is not committed or not pushed in: "
+            f"{', '.join(loose_work)}. Look there before the worktree is removed."
+        )
 
     for issue_id in in_flight.taken:
         settle_issue(seat_key, in_flight.session, issue_id, was_stopped, report)
@@ -1578,7 +1636,7 @@ def looked(seat_key: str) -> str:
     from its queue.
     """
     seat.read_seat(seat_key)
-    set_seat_metadata(seat_key, {"factory_looked_at": seat.now_in_utc()})
+    set_seat_metadata(seat_key, {"factory_looked_at": seat.now_in_utc(), "factory_loose_work": ""})
     forget_the_declined_queue(seat_key)
     record(
         "owner_looked", f"The owner looked at the {seat_key} seat, which the factory was not starting.", seat=seat_key
@@ -1663,6 +1721,8 @@ def status(snapshot: factory_snapshot.Snapshot | None = None) -> dict[str, objec
                 "model": model,
                 # The factory's session id, which names the file its output goes to (goodall-g6t.5).
                 "session": session,
+                # Worktrees where the last ended session left work not committed or not pushed (goodall-wl80).
+                "loose_work": [path for path in metadata.get("factory_loose_work", "").split(",") if path],
             }
         )
     running = tmux_session_exists(LOOP_TMUX_SESSION)
@@ -1735,5 +1795,9 @@ def status_in_words(current: dict[str, object]) -> str:
             )
         else:
             detail = "free"
+        loose_work = one_seat["loose_work"]
+        assert isinstance(loose_work, list)
+        if loose_work:
+            detail += f". Its last session left work not committed or not pushed in {', '.join(loose_work)}"
         lines.append(f"- {key}: {detail}. {queue}.")
     return "\n".join(lines)

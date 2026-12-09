@@ -20,8 +20,10 @@ file it saves:
   saved file.
 
 A fourth page, the work block page (goodall.surfaces.work_block_page, for
-`goodall summary`), asks nothing and saves nothing, so it uses only the
-template, the look and the JSON helper from here. It is also the one page
+`goodall summary`), is read-only except for the marked mistakes on it, whose
+edits it hands to goodall as saved files (goodall.surfaces.retrospective),
+so it uses the template, the look, the JSON helper and the Downloads wait
+from here. It is also the one page
 that must outlast its command, so it is kept in the log directory and not
 in `private_page_folder`.
 
