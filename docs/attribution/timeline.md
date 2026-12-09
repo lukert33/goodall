@@ -317,9 +317,9 @@ to write in.
 ## Not in this version
 
 - Reading an entry's text through `goodall timeline`. The pointer says where
-  it is. `goodall logs` (Beads issue `goodall-acp.5`, not built yet) is the
-  command for what was recorded and whether it is intact, and for printing
-  a raw record; `goodall timeline` is for what happened, in order.
+  it is. `goodall logs` (`docs/capture/logs.md`) is the command for what
+  was recorded and whether it is intact, and for printing a raw record
+  (`goodall logs --raw`); `goodall timeline` is for what happened, in order.
 - Telemetry. It is copied, and is in no entry.
 - Any source application but the Claude family and the Codex family (`docs/capture/source-applications.md`); Antigravity is not read yet.
 - Codex human actions beyond a prompt (an interruption is a `turn_aborted` `event_msg`, and approvals are not seen in any record read).
