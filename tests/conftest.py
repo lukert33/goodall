@@ -54,6 +54,7 @@ from pathlib import Path
 
 import pytest
 
+from goodall.capture import telemetry_receivers, work_block_commands
 from goodall.setup import every_account_install, system_places
 from goodall.surfaces import menu_bar_icon
 
@@ -121,6 +122,16 @@ def isolated_homebrew(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pyt
 def no_known_clone(monkeypatch: pytest.MonkeyPatch) -> None:
     """Have goodall find no clone it was installed from, so no test builds or installs from the real checkout."""
     monkeypatch.setattr(every_account_install, "folder_goodall_was_installed_from", lambda: None)
+
+
+@pytest.fixture(autouse=True)
+def receiver_listens_on_any_free_port(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Have `goodall start` ask for any free port, not goodall's fixed one, so no test depends on one port being free.
+
+    The fixed port is what Claude Code's settings name (ADR 0040); a test of
+    that sets it back itself.
+    """
+    monkeypatch.setattr(work_block_commands, "FIXED_TELEMETRY_PORT", telemetry_receivers.ANY_FREE_PORT)
 
 
 STUB_BD_SCRIPT = """#!/bin/sh

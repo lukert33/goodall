@@ -91,6 +91,7 @@ from goodall.capture import (
     telemetry_receivers,
     work_blocks,
 )
+from goodall.capture.claude_telemetry_settings import FIXED_TELEMETRY_PORT
 from goodall.capture.record_repo import write_record
 from goodall.core import exit_codes
 from goodall.core.eval_config import (
@@ -149,7 +150,7 @@ def run_start(
     already active shows none, because nothing started.
 
     `telemetry_port` is the port the person asked the receiver to listen
-    on, or None for any free port (owner decision Q24). A receiver that
+    on, or None for goodall's fixed port (ADR 0040; before it, any free port, owner decision Q24). A receiver that
     does not start is a warning, not a failure: the work block has started
     and its agent sessions are copied when it ends (ADR 0002 calls the
     transcripts the record of last resort), and refusing to record at all
@@ -227,7 +228,7 @@ def run_start(
     # would run with no receiver; the hook does not notice that case (it
     # checks only a receiver goodall recorded), but status and stop do.
     receiver_start = telemetry_receivers.start_receiver(
-        runner, log_directory, running_record.id, port_or_any(telemetry_port), now
+        runner, log_directory, running_record.id, port_or_fixed(telemetry_port), now
     )
     started = f"Started a work block on {workstream} at {describe_moment(running_record.started_at)}. "
     if pause is not None:
@@ -303,10 +304,10 @@ MINIMUM_PORT = 1
 MAXIMUM_PORT = 65535
 
 
-def port_or_any(telemetry_port: int | None) -> int:
-    """The port asked for, or the receiver's word for any free port."""
+def port_or_fixed(telemetry_port: int | None) -> int:
+    """The port asked for, or goodall's fixed port, the one Claude Code's settings name (ADR 0040)."""
     if telemetry_port is None:
-        return telemetry_receivers.ANY_FREE_PORT
+        return FIXED_TELEMETRY_PORT
     return telemetry_port
 
 
@@ -329,6 +330,12 @@ def show_receiver_address(terminal: Terminal, receiver_record: telemetry_capture
         f"Goodall's telemetry receiver is listening on port {receiver_record.port}. Claude Code sends its "
         f"telemetry there when OTEL_EXPORTER_OTLP_ENDPOINT is {receiver_record.endpoint_url}."
     )
+    if receiver_record.port != FIXED_TELEMETRY_PORT:
+        terminal.show_paragraph(
+            f"Goodall onboard writes port {FIXED_TELEMETRY_PORT} into Claude Code's settings, so Claude Code "
+            f"sessions send their telemetry there, not to this port. To record it, run goodall stop, then "
+            f"goodall start without --telemetry-port."
+        )
 
 
 def make_sure_receiver_runs(
@@ -359,7 +366,7 @@ def make_sure_receiver_runs(
     port = telemetry_port
     if port is None and status.record is not None:
         port = status.record.port
-    receiver_start = telemetry_receivers.start_receiver(runner, log_directory, work_block_id, port_or_any(port), now)
+    receiver_start = telemetry_receivers.start_receiver(runner, log_directory, work_block_id, port_or_fixed(port), now)
     if receiver_start.record is not None:
         terminal.show_paragraph("Its telemetry receiver was not running, so goodall started it again.")
     show_receiver_start(terminal, receiver_start, telemetry_port)

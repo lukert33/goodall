@@ -115,6 +115,11 @@ from goodall.capture import activitywatch_launch_agent
 from goodall.capture.activitywatch_running import WAIT_SECONDS
 from goodall.capture.activitywatch_server import INFO_PATH
 from goodall.capture.antigravity_hook import HOOKS_ENTRY_NAME, antigravity_hooks_file, goodall_hooks_entry
+from goodall.capture.claude_telemetry_settings import (
+    FIXED_TELEMETRY_PORT,
+    telemetry_environment,
+    variables_not_set_for_goodall,
+)
 from goodall.capture.hook import KNOWN_EVENTS
 from goodall.capture.record_repo import COMMIT_TIMEOUT_SECONDS, IDENTITY_SETTINGS, run_git
 from goodall.core import exit_codes
@@ -1289,7 +1294,14 @@ PROMPT_GATE_CLAUSE = "one of them refuses a prompt when no work block is running
 
 
 def plan_claude_code_hooks(planning: Planning) -> None:
-    """Plan goodall's hooks in Claude Code's user settings, leaving everything else in the file as it is."""
+    """Plan goodall's hooks and telemetry environment in Claude Code's user settings, leaving the rest as it is.
+
+    The telemetry environment (goodall.capture.claude_telemetry_settings) is
+    in the same change as the hooks because it is the same file, written
+    once. A value of the person's own for one of its variables is replaced,
+    and the plan names the variable (never its value, which may be an address
+    they do not want shown).
+    """
     settings_file = claude_user_settings_file()
     program = hooks_goodall_program(planning)
     if program is None:
@@ -1330,6 +1342,22 @@ def plan_claude_code_hooks(planning: Planning) -> None:
             details.append(f"adds the {event} hook")
         hooks[event] = [*without_goodall_hooks(matcher_groups), goodall_matcher_group(event, command)]
     settings["hooks"] = hooks
+
+    env = settings.get("env", {})
+    if not isinstance(env, dict):
+        planning.failures.append(claude_env_unusable_failure(settings_file))
+        return
+    changed_variables = variables_not_set_for_goodall(env)
+    if changed_variables:
+        replaced_variables = [name for name in changed_variables if name in env]
+        env.update(telemetry_environment())
+        settings["env"] = env
+        details.append(
+            "adds the environment settings that make Claude Code send its telemetry to goodall's receiver, "
+            f"on port {FIXED_TELEMETRY_PORT}"
+        )
+        if replaced_variables:
+            details.append(f"replaces your own {', '.join(replaced_variables)}")
 
     if not details:
         planning.changes.append(
@@ -2084,6 +2112,22 @@ def goodall_program_not_found_failure() -> Failure:
         what_to_do_next=(
             "Run command -v goodall in Terminal and write the full path it prints in the answers file as "
             '[claude_code] goodall_program = "/Users/you/.local/bin/goodall", then run goodall onboard again.'
+        ),
+    )
+
+
+def claude_env_unusable_failure(settings_file: Path) -> Failure:
+    """The failure for Claude Code settings whose `env` is not a {...} table."""
+    return Failure(
+        kind="claude_code_env_unusable",
+        what_happened=(
+            f"The env setting in Claude Code's settings at {settings_file} is not a {{...}} table, so goodall did "
+            "not change the file, and cannot tell Claude Code where to send its telemetry. Nothing was changed."
+        ),
+        why="Claude Code reads its telemetry settings from that table, and goodall does not guess at another shape.",
+        what_to_do_next=(
+            'Open that file in a text editor, make "env" a table of names and values (or delete it), and run '
+            "goodall onboard again."
         ),
     )
 

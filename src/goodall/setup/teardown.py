@@ -92,6 +92,7 @@ from pathlib import Path
 from goodall.attribution.timeline_command import build_timeline_after_work_block
 from goodall.capture import records, work_blocks
 from goodall.capture.antigravity_hook import HOOKS_ENTRY_NAME, antigravity_hooks_file
+from goodall.capture.claude_telemetry_settings import telemetry_environment
 from goodall.capture.record_repo import RecordWriteOutcome, write_record
 from goodall.capture.work_block_commands import Clock, run_stop
 from goodall.core import exit_codes
@@ -479,11 +480,15 @@ def plan_activitywatch_launch_agent(runner: Runner) -> Removal | None:
 
 
 def plan_claude_code_hooks() -> Removal | Failure | None:
-    """Take goodall's hooks out of Claude Code's user settings, keeping every other hook and setting.
+    """Take goodall's hooks and telemetry environment out of Claude Code's user settings, keeping all else.
 
-    Trap: an event whose only hooks were goodall's is left out, because
+    Traps: an event whose only hooks were goodall's is left out, because
     goodall added it; one the person had left empty themselves, and goodall
-    then added to, goes too, which changes nothing Claude Code does.
+    then added to, goes too, which changes nothing Claude Code does. A
+    telemetry variable goes only while it still holds the value goodall
+    wrote (goodall.capture.claude_telemetry_settings); one the person
+    changed since is theirs now. An `env` table that goodall's removal
+    empties goes too.
     """
     settings_file = claude_user_settings_file()
     if not os.path.lexists(settings_file):
@@ -491,33 +496,47 @@ def plan_claude_code_hooks() -> Removal | Failure | None:
     reading = read_claude_settings(settings_file)
     if isinstance(reading, Failure):
         return reading
-    hooks = reading.get("hooks")
-    if not isinstance(hooks, dict):
-        return None
-
-    kept_hooks: dict[str, object] = {}
-    events_with_goodall = []
-    for event, matcher_groups in hooks.items():
-        if not isinstance(matcher_groups, list) or not goodall_commands_in(matcher_groups):
-            kept_hooks[event] = matcher_groups
-            continue
-        events_with_goodall.append(event)
-        other_groups = without_goodall_hooks(matcher_groups)
-        if other_groups:
-            kept_hooks[event] = other_groups
-    if not events_with_goodall:
-        return None
-
     settings = copy.deepcopy(reading)
-    if kept_hooks:
-        settings["hooks"] = kept_hooks
-    else:
-        del settings["hooks"]
+    details = []
+
+    hooks = reading.get("hooks")
+    if isinstance(hooks, dict):
+        kept_hooks: dict[str, object] = {}
+        events_with_goodall = []
+        for event, matcher_groups in hooks.items():
+            if not isinstance(matcher_groups, list) or not goodall_commands_in(matcher_groups):
+                kept_hooks[event] = matcher_groups
+                continue
+            events_with_goodall.append(event)
+            other_groups = without_goodall_hooks(matcher_groups)
+            if other_groups:
+                kept_hooks[event] = other_groups
+        if events_with_goodall:
+            if kept_hooks:
+                settings["hooks"] = kept_hooks
+            else:
+                del settings["hooks"]
+            details.append(f"removes goodall's hooks on {', '.join(events_with_goodall)}")
+
+    env = reading.get("env")
+    if isinstance(env, dict):
+        kept_env = dict(env)
+        removed_variables = []
+        for name, value in telemetry_environment().items():
+            if kept_env.get(name) == value:
+                del kept_env[name]
+                removed_variables.append(name)
+        if removed_variables:
+            if kept_env:
+                settings["env"] = kept_env
+            else:
+                del settings["env"]
+            details.append(f"removes the telemetry settings goodall added: {', '.join(removed_variables)}")
+
+    if not details:
+        return None
     mode = stat.S_IMODE(settings_file.stat().st_mode)
-    details = [
-        f"removes goodall's hooks on {', '.join(events_with_goodall)}",
-        "every other hook and setting in the file is kept, and the file is written back as indented JSON",
-    ]
+    details.append("every other hook and setting in the file is kept, and the file is written back as indented JSON")
     text = json.dumps(settings, indent=2) + "\n"
     return Removal(
         "claude_code_hooks", "Claude Code hooks", settings_file, details, [WriteFile(settings_file, text, mode)]
