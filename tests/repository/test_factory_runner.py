@@ -1059,6 +1059,7 @@ def test_status_says_what_each_seat_is_doing(workspace: FactoryWorkspace) -> Non
         "handoff_asked": "",
         "tmux_session": "goodall-capture",
         "queue_length": 1,
+        "blocked_by": [],
         "queue": [{"issue_id": "goodall-ccc", "issue_title": "The title of goodall-ccc"}],
         "held_since": seats["capture"]["held_since"],
         "held_worktree": seats["capture"]["held_worktree"],
