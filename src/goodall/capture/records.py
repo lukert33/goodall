@@ -1,9 +1,9 @@
-"""Goodall's own records: work blocks, notes, marked mistakes, work block fixes, deleted work blocks and teardowns.
+"""Goodall's own records: work blocks, notes, mistakes, agent briefings, work block fixes, deletions and teardowns.
 
-This module defines the six kinds of record that goodall and contributors
+This module defines the seven kinds of record that goodall and contributors
 write into an eval's record repo, and turns each between a Python value and
 the text of its file. The commands that write records (`goodall annotate`, `goodall mistake`,
-the work-block commands `goodall start` and `goodall stop`, `goodall
+`goodall briefing`, the work-block commands `goodall start` and `goodall stop`, `goodall
 fixblock`, `goodall delete` and `goodall teardown`) and the export to
 Inspect call it. It reads and writes no files and runs no programs: every
 function here takes values or text and returns values or text, so it is
@@ -33,15 +33,21 @@ Design decisions a reader would otherwise have to reverse-engineer:
   when it cannot tell, gets a work block fix: a new small record that names
   the work block and gives the corrected value (ADR 0014). Analysis asks
   `effective_workstreams` which workstream each work block counts towards.
+- An agent briefing records a file goodall wrote for a person to give
+  their agents (goodall.capture.briefing_command). Its body is the exact
+  text of that file, kept byte for byte, because the mistakes it quotes may
+  change afterwards (ADR 0039): it is parsed with `exact_body`, not with
+  the tidying every other Markdown record gets.
 - Work block records, work block fixes, deleted work blocks and teardowns
-  are data, so they are JSON. Notes and marked mistakes are prose written
-  by people, so they are Markdown with a metadata header. The header is TOML between two
+  are data, so they are JSON. Notes, marked mistakes and agent briefings
+  are prose, so they are Markdown with a metadata header. The header is TOML between two
   `+++` lines: the standard
   library can read TOML (`tomllib`), the project already uses TOML for its
   settings, and YAML would need a third-party package. The standard library
   cannot write TOML, so this module has a writer of its own that covers only
-  the value types records use (whole numbers, strings and UTC timestamps),
-  and a marked mistake's list of event addresses as an array of tables.
+  the value types records use (whole numbers, strings, lists of strings and
+  UTC timestamps), and the arrays of tables a marked mistake's event
+  addresses and an agent briefing's quoted mistakes are written as.
 - Journal entries and interventions, which contributors wrote before notes
   replaced them (ADR 0029), are still read, as notes (`parse_note`), and
   never written or rewritten (ADR 0028). Only their step functions know
@@ -84,6 +90,7 @@ WORK_BLOCK_FIX_RECORD_TYPE = "work_block_fix"
 DELETED_WORK_BLOCK_RECORD_TYPE = "deleted_work_block"
 TEARDOWN_RECORD_TYPE = "teardown"
 MISTAKE_RECORD_TYPE = "mistake"
+AGENT_BRIEFING_RECORD_TYPE = "agent_briefing"
 
 # The `record_type` of the two kinds of file a note was written as before
 # notes replaced them (ADR 0029). Goodall reads them as notes, never writes them.
@@ -98,6 +105,7 @@ INTERVENTIONS_FOLDER = "interventions"
 WORK_BLOCK_FIXES_FOLDER = "work-block-fixes"
 TEARDOWNS_FOLDER = "teardowns"
 MISTAKES_FOLDER = "mistakes"
+AGENT_BRIEFINGS_FOLDER = "agent-briefings"
 
 # Everything `goodall teardown` can remove, in the order it removes them:
 # each a file or folder goodall installed or added (goodall.setup.teardown says
@@ -364,8 +372,38 @@ class Teardown:
     left_in_place: tuple[str, ...]
 
 
+@dataclass(frozen=True)
+class QuotedMistake:
+    """One marked mistake an agent briefing quotes: its id, and the commit that saved the version quoted."""
+
+    mistake_id: str
+    version: str
+
+
+@dataclass(frozen=True)
+class AgentBriefing:
+    """A file goodall wrote for a person to give their agents, and exactly what it said.
+
+    `written_to` is the full path of the file, as goodall wrote it.
+    `work_block_ids` are the work blocks whose marked mistakes it quotes, in
+    order; a mistake marked outside any work block adds none.
+    `quoted_mistakes` names each mistake quoted, in the order it was quoted,
+    with the version quoted, since a mistake may change afterwards. `text`
+    is the file's text, byte for byte.
+    """
+
+    schema_version: int
+    id: str
+    contributor_id: str
+    written_at: datetime
+    written_to: str
+    work_block_ids: tuple[str, ...]
+    quoted_mistakes: tuple[QuotedMistake, ...]
+    text: str
+
+
 # Any one of goodall's own records.
-Record = WorkBlockRecord | Note | Mistake | WorkBlockFix | DeletedWorkBlock | Teardown
+Record = WorkBlockRecord | Note | Mistake | AgentBriefing | WorkBlockFix | DeletedWorkBlock | Teardown
 
 
 @dataclass(frozen=True)
@@ -465,6 +503,32 @@ def build_mistake(
         mistake_origin=(),
         text=_tidy_body(text),
         postmortem_summary=None,
+    )
+
+
+def build_agent_briefing(
+    briefing_id: str,
+    contributor_id: str,
+    written_at: datetime,
+    written_to: str,
+    work_block_ids: Iterable[str],
+    quoted_mistakes: Iterable[QuotedMistake],
+    text: str,
+) -> AgentBriefing:
+    """Build the record of an agent briefing, keeping `text` exactly as it was written.
+
+    The id is made by the caller (`make_record_id`) before the text, because
+    the text names it, so the person can find the record from the file.
+    """
+    return AgentBriefing(
+        schema_version=SCHEMA_VERSION,
+        id=briefing_id,
+        contributor_id=contributor_id,
+        written_at=_as_utc(written_at),
+        written_to=written_to,
+        work_block_ids=tuple(work_block_ids),
+        quoted_mistakes=tuple(quoted_mistakes),
+        text=text,
     )
 
 
@@ -584,6 +648,8 @@ def relative_path_for(record: Record) -> PurePosixPath:
         return PurePosixPath(NOTES_FOLDER) / f"{record.id}.md"
     if isinstance(record, Mistake):
         return PurePosixPath(MISTAKES_FOLDER) / f"{record.id}.md"
+    if isinstance(record, AgentBriefing):
+        return PurePosixPath(AGENT_BRIEFINGS_FOLDER) / f"{record.id}.md"
     if isinstance(record, Teardown):
         return PurePosixPath(TEARDOWNS_FOLDER) / f"{record.id}.json"
     return PurePosixPath(WORK_BLOCK_FIXES_FOLDER) / f"{record.id}.json"
@@ -625,6 +691,8 @@ def _render_without_checks(record: Record) -> str:
         return _render_teardown(record)
     if isinstance(record, Mistake):
         return _render_mistake(record)
+    if isinstance(record, AgentBriefing):
+        return _render_agent_briefing(record)
     note_header: list[tuple[str, object]] = [
         ("schema_version", record.schema_version),
         ("record_type", NOTE_RECORD_TYPE),
@@ -765,6 +833,36 @@ def _render_mistake(record: Mistake) -> str:
     return "\n".join(header_lines) + "\n\n" + body + "\n"
 
 
+def _render_agent_briefing(record: AgentBriefing) -> str:
+    """Write an agent briefing: its header, a table for each quoted mistake, then the briefing's text exactly.
+
+    The tables come last in the header, as a mistake's origin does, because
+    in TOML every key after a `[[quoted_mistake]]` line belongs to that
+    table. Unlike every other Markdown record, nothing is added after the
+    text, not even a final newline: the body is the file goodall wrote,
+    byte for byte, and `exact_body` reads it back so.
+    """
+    header_values: list[tuple[str, object]] = [
+        ("schema_version", record.schema_version),
+        ("record_type", AGENT_BRIEFING_RECORD_TYPE),
+        ("id", record.id),
+        ("contributor_id", record.contributor_id),
+        ("written_at", record.written_at),
+        ("written_to", record.written_to),
+        ("work_block_ids", list(record.work_block_ids)),
+    ]
+    header_lines = [HEADER_FENCE]
+    for key, value in header_values:
+        header_lines.append(f"{key} = {_toml_value(value)}")
+    for quoted in record.quoted_mistakes:
+        header_lines.append("")
+        header_lines.append("[[quoted_mistake]]")
+        header_lines.append(f"mistake_id = {_toml_value(quoted.mistake_id)}")
+        header_lines.append(f"version = {_toml_value(quoted.version)}")
+    header_lines.append(HEADER_FENCE)
+    return "\n".join(header_lines) + "\n\n" + record.text
+
+
 def _render_markdown_record(header_values: list[tuple[str, object]], body: str) -> str:
     """Join a TOML header and a Markdown body into the text of one file."""
     header_lines = [HEADER_FENCE]
@@ -795,6 +893,13 @@ def _toml_value(value: object) -> str:
         return _format_timestamp(value)
     if isinstance(value, str):
         return json.dumps(value, ensure_ascii=False).replace("\x7f", "\\u007f")
+    if isinstance(value, list):
+        items = []
+        for item in value:
+            if not isinstance(item, str):
+                raise TypeError("records' lists hold only text")
+            items.append(_toml_value(item))
+        return "[" + ", ".join(items) + "]"
     raise TypeError(f"no TOML form for {type(value).__name__}")
 
 
@@ -1018,6 +1123,68 @@ def split_postmortem_summary(body: str) -> tuple[str, str | None]:
                 return mistake_text, None
             return mistake_text, summary
     return body, None
+
+
+def parse_agent_briefing(text: str) -> ParseResult[AgentBriefing]:
+    """Read the text of an agent briefing's record, with its body exactly as goodall wrote it."""
+    problems: list[RecordProblem] = []
+    split = _split_markdown_record(text, problems)
+    if split is None:
+        return ParseResult(record=None, problems=problems)
+    header, _ = split
+    values = upgrade_to_current_schema(header)
+    reader = _FieldReader(values, problems)
+    _check_record_type(reader, AGENT_BRIEFING_RECORD_TYPE)
+    schema_version = reader.schema_version()
+    record_id = reader.text("id")
+    contributor_id = reader.text("contributor_id")
+    written_at = reader.timestamp("written_at")
+    written_to = reader.text("written_to")
+    work_block_ids = reader.text_list("work_block_ids")
+    quoted_tables = reader.optional_table_list("quoted_mistake")
+    reader.report_unknown_keys()
+
+    quoted_mistakes: list[QuotedMistake] = []
+    for table_number, table in enumerate(quoted_tables):
+        quoted_reader = _FieldReader(table, problems, prefix=f"quoted_mistake[{table_number}].")
+        mistake_id = quoted_reader.text("mistake_id")
+        version = quoted_reader.text("version")
+        quoted_reader.report_unknown_keys()
+        if mistake_id is not None and version is not None:
+            quoted_mistakes.append(QuotedMistake(mistake_id, version))
+
+    if schema_version is None or record_id is None or contributor_id is None or written_at is None:
+        return ParseResult(record=None, problems=problems)
+    if written_to is None or work_block_ids is None:
+        return ParseResult(record=None, problems=problems)
+    briefing = AgentBriefing(
+        schema_version=schema_version,
+        id=record_id,
+        contributor_id=contributor_id,
+        written_at=written_at,
+        written_to=written_to,
+        work_block_ids=tuple(work_block_ids),
+        quoted_mistakes=tuple(quoted_mistakes),
+        text=exact_body(text),
+    )
+    return ParseResult(record=briefing, problems=problems)
+
+
+def exact_body(text: str) -> str:
+    """Everything after a Markdown record's closing `+++` line and the one blank line goodall puts after it.
+
+    Nothing else is taken away, so an agent briefing's text comes back byte
+    for byte: blank lines at its end, and a carriage return inside it, are
+    kept, which the body `_split_markdown_record` gives does not do. Called
+    on text that `_split_markdown_record` has already read, so the header is
+    known to be closed.
+    """
+    lines = text.split("\n")
+    for line_number in range(1, len(lines)):
+        if lines[line_number].strip() == HEADER_FENCE:
+            rest = "\n".join(lines[line_number + 1 :])
+            return rest.removeprefix("\n")
+    return ""
 
 
 def parse_work_block_fix(text: str) -> ParseResult[WorkBlockFix]:
@@ -1452,6 +1619,10 @@ IDENTIFIER_MAXIMUM_LENGTH = 64
 RECORD_ID_PATTERN = re.compile(r"\d{8}T\d{6}Z-[a-z0-9]+(-[a-z0-9]+)*-[0-9a-f]{8}")
 EXAMPLE_RECORD_ID = "20261116T093000Z-ada-lovelace-7f3a9c2e"
 
+# A git commit id in full: 40 hexadecimal characters, or 64 in a repository
+# that uses SHA-256. Git writes them in lowercase.
+COMMIT_ID_PATTERN = re.compile(r"[0-9a-f]{40}([0-9a-f]{24})?")
+
 # A Claude Code session id, which is a UUID.
 CLAUDE_SESSION_ID_PATTERN = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
@@ -1502,6 +1673,8 @@ def validate_record(
             checker.record_id("other_work_block_ids_that_lost_transcripts", other_work_block)
     elif isinstance(record, Mistake):
         _validate_mistake(checker, record)
+    elif isinstance(record, AgentBriefing):
+        _validate_agent_briefing(checker, record)
     elif isinstance(record, Teardown):
         checker.timestamp("removed_at", record.removed_at)
         for item in record.removed:
@@ -1621,6 +1794,33 @@ def _validate_mistake(checker: "_Checker", record: Mistake) -> None:
     checker.mistake_text(record.text)
     if record.postmortem_summary is not None:
         checker.prose("postmortem_summary", "The postmortem summary", record.postmortem_summary)
+
+
+def _validate_agent_briefing(checker: "_Checker", record: AgentBriefing) -> None:
+    checker.timestamp("written_at", record.written_at)
+    # The path the person chose stays on this Mac with the rest of the
+    # briefing, so only a secret is refused in it, not an email address.
+    if checker.secret_free("written_to", record.written_to) and not record.written_to.startswith("/"):
+        checker.add(
+            "written_to",
+            "written_to must be the full path of the file the briefing was written to, starting with /; correct it.",
+        )
+    for work_block_id in record.work_block_ids:
+        checker.record_id("work_block_ids", work_block_id)
+    if not record.quoted_mistakes:
+        checker.add(
+            "quoted_mistake",
+            "An agent briefing quotes at least one marked mistake; add a [[quoted_mistake]] table for each.",
+        )
+    for table_number, quoted in enumerate(record.quoted_mistakes):
+        where = f"quoted_mistake[{table_number}]."
+        checker.record_id(where + "mistake_id", quoted.mistake_id)
+        if not COMMIT_ID_PATTERN.fullmatch(quoted.version):
+            checker.add(
+                where + "version",
+                f"{where}version is not a full git commit id; copy it from goodall mistake versions --json.",
+            )
+    checker.prose("text", "The briefing's text", record.text)
 
 
 class _Checker:
