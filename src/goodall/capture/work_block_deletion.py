@@ -22,17 +22,26 @@ what belongs to the work block, and how goodall can tell:
   agent sessions never to be copied again (goodall.capture.agent_session_copies),
   because the application still holds it and goodall never touches the
   application's own files. A session goodall started itself is never one
-  of them, even when it ran inside the work block: it is not the person's
-  work, and may be about another work block.
-- Sessions goodall started about the work block
-  (goodall.capture.goodall_started_sessions), such as a summary of it.
-  Goodall's record of each names the work block it is about, so every
-  record is read, and each naming this work block is taken; one about no
-  work block or another one is left, whenever it ran. Each loses every
-  copy in `goodall-started-session-copies/`, earlier copies kept aside
-  included, and its note that it is still to be copied, and is put on the
-  never-copy list like the agent sessions above, so a note the hook puts
-  back while it still runs is used up without copying anything. Its
+  of them: it is found as the next point says.
+- Sessions goodall started (goodall.capture.goodall_started_sessions),
+  such as a summary of a work block. Two reasons make one this work
+  block's. It is about the work block: goodall's record of each names the
+  work block it is about, so every record is read. Or the person went on
+  to work in it during the work block, which the work block's record says
+  by listing it among its Claude sessions: goodall's own run leaves no
+  heartbeat, so only a person's work there puts it on that list, and the
+  work block's copying copied it for the same reason
+  (goodall.capture.agent_session_copies). One that only ran inside the work
+  block, as goodall's own run about another work block or about none, is
+  left: it is not the person's work. Like any agent session, one taken is
+  deleted whole, and every other work block whose record lists it, because
+  the person worked in it there too, is named as having lost a transcript.
+  Each loses every copy in `goodall-started-session-copies/`, earlier
+  copies kept aside included, and its note that it is still to be copied,
+  and is put on the never-copy list like the agent sessions above, so a
+  note the hook puts back while it still runs is used up without copying
+  anything, and a later work block the person resumes it in does not copy
+  it back. Its
   record stays (the owner may reverse this): without it a session still
   running would no longer be known as goodall's, so its next prompt would
   be refused, or leave heartbeats and be taken for the person's work, and
@@ -87,7 +96,7 @@ What is left in place, and said so with a next step, because goodall
 cannot tell which part of it is this work block's without cutting a raw
 record: copies of Claude Code's prompt history and of project memory that
 goodall made before 2026-12-04, when it stopped copying what several agent
-sessions share (ADR 0015), and ActivityWatch's copies, each of which
+sessions share (ADR 0034), and ActivityWatch's copies, each of which
 covers the stretch between two copies whatever work blocks fell in it.
 Every run of a judgmental analysis layer (a folder inside
 `analyses/<name>/`) is left in place too, and said so: a run is kept
@@ -318,12 +327,13 @@ def is_active(log_directory: Path, work_block_id: str) -> bool:
 def plan_deletion(record_repo: Path, log_directory: Path, work_block: WorkBlockToDelete, now: datetime) -> DeletionPlan:
     """Work out, reading only, every file of the work block's to delete and what is left in place."""
     plan = DeletionPlan(work_block=work_block)
-    plan_agent_sessions(plan, record_repo, log_directory, now)
+    other_work_blocks = other_ended_work_blocks(record_repo, log_directory, work_block.id, now)
+    plan_agent_sessions(plan, log_directory, other_work_blocks)
     session_places = []
     for agent_session in plan.agent_sessions:
         session_places.extend(agent_session.places)
     add_kind(plan, AGENT_SESSION_COPIES, session_places)
-    plan_goodall_started_sessions(plan, log_directory)
+    plan_goodall_started_sessions(plan, log_directory, other_work_blocks)
     goodall_started_places = []
     for agent_session in plan.goodall_started_sessions:
         goodall_started_places.extend(agent_session.places)
@@ -396,22 +406,28 @@ def linked_folder_problems(plan: DeletionPlan, log_directory: Path) -> list[str]
     return problems
 
 
-def plan_agent_sessions(plan: DeletionPlan, record_repo: Path, log_directory: Path, now: datetime) -> None:
+def plan_agent_sessions(
+    plan: DeletionPlan, log_directory: Path, other_work_blocks: list[records.WorkBlockRecord]
+) -> None:
     """Find the work block's agent sessions, their copies, and the other work blocks that share them."""
     record = plan.work_block.record
     assert record.ended_at is not None
     copy_still_waiting = agent_session_copies.note_file(log_directory, record.id).exists()
-    # Goodall's own sessions are never a work block's, whenever they ran: a
-    # summary of another work block may have run inside this one. Those
-    # about this work block are found by plan_goodall_started_sessions.
+    # Goodall's own sessions are never found here, whenever they ran: a
+    # summary of another work block may have run inside this one, and their
+    # copies are not where the others' are. Those about this work block,
+    # and those the person worked in during it, which its record lists
+    # like any other, are found by plan_goodall_started_sessions.
     goodall_started: set[str] = set()
-    if copy_still_waiting:
-        try:
-            for session in goodall_started_sessions.read_goodall_started_sessions(log_directory):
-                goodall_started.add(session.agent_session_id)
-        except OSError as error:
-            # plan_goodall_started_sessions names the folder as a problem too.
-            plan.problems.append(f"The records of the sessions goodall started: {describe_error(error)}.")
+    try:
+        for session in goodall_started_sessions.read_goodall_started_sessions(log_directory):
+            goodall_started.add(session.agent_session_id)
+    except OSError:
+        # Not named here: plan_goodall_started_sessions lists the same folder
+        # and names it as a problem, so the person reads it once. Nothing is
+        # deleted while that problem stands, so a session of goodall's that
+        # this set misses is never deleted as the person's.
+        pass
     found_by_family: dict[str, dict[str, AgentSession | None]] = {}
     for app_family in agent_session_copies.APP_FAMILIES:
         found: dict[str, AgentSession | None] = {}
@@ -429,11 +445,12 @@ def plan_agent_sessions(plan: DeletionPlan, record_repo: Path, log_directory: Pa
         # The agent sessions the work block's heartbeats named, whose copies
         # may not hold a record inside it (a copy that failed).
         for agent_session_id in ids_named_in_record(app_family, record):
+            if agent_session_id in goodall_started:
+                continue
             if agent_session_id not in found:
                 found[agent_session_id] = copied_session_named(copied.agent_sessions, agent_session_id)
         found_by_family[app_family.name] = found
 
-    other_work_blocks = other_ended_work_blocks(record_repo, log_directory, record.id, now)
     lost: set[str] = set()
     for app_family in agent_session_copies.APP_FAMILIES:
         for agent_session_id, agent_session in sorted(found_by_family[app_family.name].items()):
@@ -451,13 +468,22 @@ def plan_agent_sessions(plan: DeletionPlan, record_repo: Path, log_directory: Pa
     plan.other_work_block_ids_that_lost_transcripts = sorted(lost)
 
 
-def plan_goodall_started_sessions(plan: DeletionPlan, log_directory: Path) -> None:
-    """Find the sessions goodall started about the work block, and their copies, from goodall's record of each.
+def plan_goodall_started_sessions(
+    plan: DeletionPlan, log_directory: Path, other_work_blocks: list[records.WorkBlockRecord]
+) -> None:
+    """Find the sessions goodall started that are the work block's, their copies, and the work blocks that share them.
 
-    Only a record naming this work block counts: one about none or about
-    another work block is left, even when it ran inside this one. Every
-    record is read, and one that cannot be read is a problem, since it may
-    be about this work block.
+    One is the work block's when goodall's record of it names this work
+    block, or when this work block's record lists it among its Claude
+    sessions, which says a person worked in it during the work block. One
+    about none or about another work block that only ran inside this one
+    is left. Every record is read, and one that cannot be read is a
+    problem, since it may be about this work block.
+
+    Another work block shares one when its record lists it too. Where the
+    session's records fall is not asked, as it is for an ordinary agent
+    session, because goodall's own run inside a work block is not that
+    work block's.
     """
     folder = log_directory / goodall_started_sessions.FOLDER_NAME
     try:
@@ -468,6 +494,8 @@ def plan_goodall_started_sessions(plan: DeletionPlan, log_directory: Path) -> No
         plan.problems.append(f"The records of the sessions goodall started, in {folder}: {describe_error(error)}.")
         return
     copies_root = log_directory / goodall_started_sessions.COPIES_FOLDER_NAME
+    # Added to those plan_agent_sessions found.
+    lost = set(plan.other_work_block_ids_that_lost_transcripts)
     for path in paths:
         if path.suffix != ".json":
             continue
@@ -478,7 +506,9 @@ def plan_goodall_started_sessions(plan: DeletionPlan, log_directory: Path) -> No
                 "work block it is about."
             )
             continue
-        if session.work_block_id != plan.work_block.id:
+        about_this_work_block = session.work_block_id == plan.work_block.id
+        resumed_by_the_person = session.agent_session_id in plan.work_block.record.claude_session_ids
+        if not about_this_work_block and not resumed_by_the_person:
             continue
         try:
             places = copied_places(copies_root, session.agent_session_id)
@@ -488,6 +518,10 @@ def plan_goodall_started_sessions(plan: DeletionPlan, log_directory: Path) -> No
             )
             places = []
         plan.goodall_started_sessions.append(AgentSessionToDelete(CLAUDE_APP_FAMILY, session.agent_session_id, places))
+        for other in other_work_blocks:
+            if session.agent_session_id in other.claude_session_ids:
+                lost.add(other.id)
+    plan.other_work_block_ids_that_lost_transcripts = sorted(lost)
 
 
 def add_sessions_inside(
@@ -770,7 +804,7 @@ def application_keeps_its_own_failure(app_family: AppFamily, session_count: int)
 
 
 def earlier_shared_copies_left_failure(copy_count: int) -> Failure:
-    """Said when the log directory still holds the shared copies goodall made before 2026-12-04 (ADR 0015)."""
+    """Said when the log directory still holds the shared copies goodall made before 2026-12-04 (ADR 0034)."""
     return Failure(
         kind="earlier_shared_copies_left",
         what_happened=(

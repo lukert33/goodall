@@ -245,8 +245,11 @@ the work block ends. That copy still goes in
 `goodall-started-session-copies/`, not `transcripts/`, because the
 session opens with what goodall gave the model. So work you do in a
 session goodall started is recorded, but is not in the Scout export or
-the timeline. Goodall knows such a session only by its id and by the
-heartbeats your work leaves. A resume that Claude Code gives a new
+the timeline. Deleting that work block with `goodall delete` deletes the
+session's copies, like those of any session you worked in during it
+(`docs/capture/source-applications.md`). Goodall knows such a session
+only by its id and by the heartbeats your work leaves. A resume that
+Claude Code gives a new
 session id (`--fork-session`) is a session goodall has no record of
 starting, so it is copied like any other of yours.
 
