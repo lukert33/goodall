@@ -1,4 +1,4 @@
-# The timeline: rules version 11, schema version 5
+# The timeline: rules version 12, schema version 5
 
 The timeline is a derived record, one for each eval, that lists in time order
 what happened: what the person did in each application, what they asked an
@@ -152,7 +152,7 @@ fails, names the address, and leaves the last good timeline in place.
 | column | holds |
 |---|---|
 | `id` | A number |
-| `kept_in` | `log_directory`, `record_repo`, or `claude_projects` for Claude Code's projects folder read in place by a preview timeline |
+| `kept_in` | `log_directory`, `record_repo`, or, read in place by a preview timeline, `claude_projects` for Claude Code's projects folder and (from version 12) `codex_home` for Codex's own folder |
 | `path` | The path inside that folder, with forward slashes. The one text not from a list |
 
 **`work_blocks`**: one row for each ended work block.
@@ -274,6 +274,8 @@ by the same rules.
 
 Read from `codex/` in the log directory: `sessions/<yyyy>/<mm>/<dd>/` and
 `archived_sessions/`. Earlier copies in `superseded-codex/` are not read.
+A preview timeline (below) reads Codex's own folder in place instead, by
+the same rules.
 Who each entry is by is decided by the rules in `actor-label-rules.md`,
 "The Codex family".
 
@@ -392,25 +394,36 @@ them (ADR 0029). Goodall reads each of those as a note and never rewrites it
 ## A preview timeline
 
 A preview timeline is built straight from Claude Code's projects folder
-(`$CLAUDE_CONFIG_DIR/projects`, or `~/.claude/projects`), read in place with
-nothing copied, for the backfill's preview report. The report calls
+(`$CLAUDE_CONFIG_DIR/projects`, or `~/.claude/projects`) and, from version
+12, Codex's own folder (`$CODEX_HOME`, or `~/.codex`), each read in place
+with nothing copied, for the backfill's preview report. The report calls
 `build_preview_timeline` in `src/goodall/attribution/timeline_preview.py`
-with the Claude sessions' transcripts to read, a range of time and a folder
-to write in.
+with the Claude sessions' transcripts and the Codex threads to read, a
+range of time and a folder to write in.
 
 - It holds what an eval's timeline holds, by the same rules and the same
-  column rule, from Claude sessions only: no Codex, no ActivityWatch, no
-  notes and no `work_blocks` rows.
-- Each pointer's `kept_in` is `claude_projects`, and its path is the
-  transcript's path inside the projects folder,
+  column rule, from Claude sessions and Codex threads only: no
+  ActivityWatch, no notes and no `work_blocks` rows.
+- A Claude entry's pointer has `kept_in` `claude_projects`, and its path is
+  the transcript's path inside the projects folder,
   `<project folder>/<session id>.jsonl`.
-- Only the sessions given are read, each with its subagents. Only the
-  entries any part of which is inside the range are kept, the whole of the
-  range's last second included.
+- A Codex entry's pointer has `kept_in` `codex_home`, and its path is the
+  rollout file's path inside Codex's folder,
+  `sessions/<yyyy>/<mm>/<dd>/rollout-<time>-<thread id>.jsonl` or
+  `archived_sessions/<the same name>`.
+- Only the sessions given are read, each with its subagents, and only the
+  Codex threads given, by id. A compressed rollout file (`.jsonl.zst`) of a
+  thread given is found and not read (Codex rule 7), and one problem says
+  how many there were. Only the entries any part of which is inside the
+  range are kept, the whole of the range's last second included.
 - It is written to `preview/timeline.sqlite3` inside the folder the caller
   names, readable only by this account, so it never replaces an eval's
-  timeline. A folder inside the projects folder is refused: nothing in the
-  folder read is written or changed.
+  timeline. A folder inside the projects folder or Codex's folder is
+  refused: nothing in a folder read is written or changed.
+- What the Codex rules cannot know holds here too. In particular, history
+  replayed into a subagent's rollout from its parent is counted twice
+  (`goodall-ukif`), and a thread goodall itself started is read like the
+  person's (`goodall-oqwk`).
 
 ## Not in this version
 

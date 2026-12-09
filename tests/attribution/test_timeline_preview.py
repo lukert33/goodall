@@ -21,7 +21,8 @@ import pytest
 
 from claude_code_history import HISTORY_STARTS_AT, SyntheticHistory, write_synthetic_history
 from goodall.attribution import timeline, timeline_preview
-from goodall.attribution.timeline_entries import IN_CLAUDE_PROJECTS
+from goodall.attribution.timeline_entries import IN_CLAUDE_PROJECTS, IN_CODEX_HOME
+from goodall.capture import codex_family
 
 NOW = datetime(2026, 12, 8, 12, 0, tzinfo=UTC)
 WHOLE_HISTORY = (HISTORY_STARTS_AT - timedelta(days=1), HISTORY_STARTS_AT + timedelta(days=7))
@@ -181,7 +182,7 @@ def test_a_preview_is_never_written_inside_the_projects_folder(history: Syntheti
 
     assert not result.built
     assert len(result.problems) == 1
-    assert "inside the folder it reads" in result.problems[0]
+    assert "inside a folder it reads" in result.problems[0]
     assert fingerprint(history.claude_config_folder) == before
 
 
@@ -215,3 +216,150 @@ def test_a_session_kept_in_two_project_folders_is_in_the_preview_once_from_the_f
     for entry in entries:
         if not entry.in_subagent:
             assert str(entry.raw_record.path) == first_path
+
+
+# A Codex thread read in place from Codex's own folder (goodall-1wj.15). The
+# rollout is the synthetic fixture tests/fixtures/codex_rollouts/exec_thread.jsonl,
+# whose records are on 16 November 2026, two weeks before the Claude history.
+CODEX_FIXTURE = Path(__file__).parent.parent / "fixtures" / "codex_rollouts" / "exec_thread.jsonl"
+CODEX_THREAD = "019ae5b2-7c41-7d83-9f0a-3b1c2d4e5f60"
+CODEX_ROLLOUT_INSIDE = f"sessions/2026/11/16/rollout-2026-11-16T09-35-00-{CODEX_THREAD}.jsonl"
+CODEX_AND_CLAUDE = (datetime(2026, 11, 15, tzinfo=UTC), WHOLE_HISTORY[1])
+# Made-up texts the Codex fixture holds in its prompt, replies and tool input and output.
+TEXTS_IN_THE_CODEX_ROLLOUT = (
+    "Fixture prompt: say hello.",
+    "Fixture commentary.",
+    "Fixture answer, part one.",
+    "echo fixture",
+)
+
+
+def place_codex_thread(history: SyntheticHistory) -> Path:
+    """Put the Codex fixture in the synthetic Codex home, where Codex keeps a thread begun that day."""
+    rollout = history.codex_home / CODEX_ROLLOUT_INSIDE
+    rollout.parent.mkdir(parents=True, exist_ok=True)
+    rollout.write_bytes(CODEX_FIXTURE.read_bytes())
+    return rollout
+
+
+def test_a_preview_reads_the_chosen_codex_threads_in_place_alongside_the_claude_sessions(
+    history: SyntheticHistory, output_folder: Path
+) -> None:
+    place_codex_thread(history)
+    main_checkout = history.sessions["main_checkout"]
+    assert main_checkout.transcript is not None
+
+    result = timeline_preview.build_preview_timeline(
+        history.projects_folder,
+        [main_checkout.transcript],
+        *CODEX_AND_CLAUDE,
+        output_folder,
+        NOW,
+        codex_folder=history.codex_home,
+        codex_threads=[CODEX_THREAD],
+    )
+
+    assert result.built, result.problems
+    assert result.problems == []
+    pointers = pointed_at(result.timeline_file)
+    assert (IN_CODEX_HOME, CODEX_ROLLOUT_INSIDE) in pointers
+    # The synthetic home's other Codex thread was not chosen, so it is not read.
+    other_rollout = history.codex_rollout.relative_to(history.codex_home).as_posix()
+    assert (IN_CODEX_HOME, other_rollout) not in pointers
+    entries = timeline.read_entries_overlapping(result.timeline_file, *CODEX_AND_CLAUDE)
+    codex_entries = [entry for entry in entries if entry.source == "codex"]
+    claude_entries = [entry for entry in entries if entry.source == "claude"]
+    assert claude_entries != []
+    assert {entry.kind for entry in codex_entries} >= {"sdk_prompt", "tool_call", "tool_result", "message_text"}
+    for entry in codex_entries:
+        assert entry.raw_record.kept_in == IN_CODEX_HOME
+        assert str(entry.raw_record.path) == CODEX_ROLLOUT_INSIDE
+    for entry in claude_entries:
+        assert entry.raw_record.kept_in == IN_CLAUDE_PROJECTS
+
+
+def test_a_preview_keeps_only_the_codex_entries_inside_its_range(
+    history: SyntheticHistory, output_folder: Path
+) -> None:
+    place_codex_thread(history)
+
+    result = timeline_preview.build_preview_timeline(
+        history.projects_folder,
+        [],
+        *WHOLE_HISTORY,
+        output_folder,
+        NOW,
+        codex_folder=history.codex_home,
+        codex_threads=[CODEX_THREAD],
+    )
+
+    assert result.built, result.problems
+    assert timeline.read_entries_overlapping(result.timeline_file, *CODEX_AND_CLAUDE) == []
+
+
+def test_reading_codex_threads_for_a_preview_changes_nothing_in_codexs_folder_and_keeps_no_text(
+    history: SyntheticHistory, output_folder: Path
+) -> None:
+    place_codex_thread(history)
+    before = fingerprint(history.codex_home)
+
+    result = timeline_preview.build_preview_timeline(
+        history.projects_folder,
+        [],
+        *CODEX_AND_CLAUDE,
+        output_folder,
+        NOW,
+        codex_folder=history.codex_home,
+        codex_threads=None,
+    )
+
+    assert result.built, result.problems
+    assert result.entry_count > 0
+    assert fingerprint(history.codex_home) == before
+    contents = result.timeline_file.read_bytes()
+    for text in TEXTS_IN_THE_CODEX_ROLLOUT:
+        assert text.encode("utf-8") not in contents
+        for problem in result.problems:
+            assert text not in problem
+
+
+def test_a_compressed_codex_rollout_is_found_but_not_read_and_says_so(
+    history: SyntheticHistory, output_folder: Path
+) -> None:
+    compressed_thread = codex_family.thread_of_rollout(history.compressed_codex_rollout)
+    assert compressed_thread is not None
+
+    result = timeline_preview.build_preview_timeline(
+        history.projects_folder,
+        [],
+        *CODEX_AND_CLAUDE,
+        output_folder,
+        NOW,
+        codex_folder=history.codex_home,
+        codex_threads=[compressed_thread],
+    )
+
+    assert result.built, result.problems
+    assert len(result.problems) == 1
+    assert "1 compressed Codex rollout file(s) in Codex's own folder" in result.problems[0]
+    assert pointed_at(result.timeline_file) == []
+
+
+def test_a_preview_is_never_written_inside_codexs_folder(history: SyntheticHistory) -> None:
+    place_codex_thread(history)
+    before = fingerprint(history.codex_home)
+
+    result = timeline_preview.build_preview_timeline(
+        history.projects_folder,
+        [],
+        *CODEX_AND_CLAUDE,
+        history.codex_home,
+        NOW,
+        codex_folder=history.codex_home,
+        codex_threads=None,
+    )
+
+    assert not result.built
+    assert len(result.problems) == 1
+    assert "inside a folder it reads" in result.problems[0]
+    assert fingerprint(history.codex_home) == before

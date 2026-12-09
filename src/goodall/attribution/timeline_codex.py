@@ -1,10 +1,15 @@
-"""Timeline entries from the Codex family's rollout files, as copied into the log directory.
+"""Timeline entries from the Codex family's rollout files, as copied into the log directory or read in place.
 
-Reads `<log directory>/codex/`, the copies goodall.capture.codex_family
-makes: `sessions/<yyyy>/<mm>/<dd>/` and the flat `archived_sessions/`.
-Nothing in `superseded-codex/` is read, so earlier copies never count twice.
+Reads a folder laid out like Codex's own: `sessions/<yyyy>/<mm>/<dd>/` and
+the flat `archived_sessions/`. For an eval's timeline that is
+`<log directory>/codex/`, the copies goodall.capture.codex_family makes;
+nothing in `superseded-codex/` is read, so earlier copies never count twice.
+For a preview timeline (goodall.attribution.timeline_preview) it is Codex's
+own folder, read in place and never written, and only the threads the
+backfill chose are read.
 
-Who calls it: goodall.attribution.timeline, when it builds the timeline. The
+Who calls it: goodall.attribution.timeline, when it builds the timeline, and
+goodall.attribution.timeline_preview, when it builds a preview. The
 rules below are numbered in docs/attribution/timeline.md; change both
 together and raise TIMELINE_RULES_VERSION (goodall.attribution.timeline_entries).
 Who an entry is by is decided by goodall.attribution.actor_labels_codex.
@@ -60,6 +65,7 @@ prompt, a reply or a tool's input or output is kept, or shown in a problem.
 """
 
 import json
+from collections.abc import Collection
 from datetime import datetime
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -72,6 +78,7 @@ from goodall.attribution.actor_labels_codex import (
 )
 from goodall.attribution.human_activity import category_of
 from goodall.attribution.timeline_entries import (
+    IN_CODEX_HOME,
     IN_LOG_DIRECTORY,
     KIND_ENTRY,
     KIND_MESSAGE_TEXT,
@@ -102,29 +109,65 @@ def entries_from_rollouts(log_directory: Path) -> SourceEntries:
     Never raises for anything on the disk: a file that cannot be read
     becomes a problem naming the file's place, and the rest are still read.
     """
+    copies_folder_name = codex_family.COPIES_FOLDER_NAME
+    return entries_from_codex_folder(
+        log_directory / copies_folder_name, IN_LOG_DIRECTORY, PurePosixPath(copies_folder_name)
+    )
+
+
+def entries_from_codex_folder(
+    codex_folder: Path,
+    kept_in: str,
+    path_inside: PurePosixPath,
+    thread_ids: Collection[str] | None = None,
+) -> SourceEntries:
+    """Every entry from the rollout files in a folder laid out like Codex's own, in no particular order.
+
+    - `codex_folder` holds `sessions/` and `archived_sessions/`: Codex's own
+      folder, or the log directory's copy of it. Nothing in it is written.
+    - `kept_in` and `path_inside` make each entry's pointer: the folder the
+      raw record is kept in, and where `codex_folder` is inside it. A
+      pointer's path is `path_inside` followed by the rollout file's path
+      inside `codex_folder`.
+    - `thread_ids`, when given, are the threads to read; every other
+      thread's files are passed over. None reads every thread.
+
+    Never raises for anything on the disk: a file that cannot be read
+    becomes a problem naming the file's place, and the rest are still read.
+    """
     gathered = SourceEntries()
-    copies_folder = log_directory / codex_family.COPIES_FOLDER_NAME
+    # Problems name which of the two folders, with the same layout, they are about.
+    if kept_in == IN_CODEX_HOME:
+        place = "in Codex's own folder"
+        files_described = f"Codex rollout files {place}"
+        file_described = f"A Codex rollout file {place}"
+    else:
+        place = "in the log directory"
+        files_described = f"copied Codex rollout files {place}"
+        file_described = "A copied Codex rollout file"
     try:
-        rollouts_by_thread, notes = codex_family.list_rollouts(copies_folder)
+        rollouts_by_thread, notes = codex_family.list_rollouts(codex_folder)
     except OSError as error:
-        gathered.problems.append(f"The copied Codex rollout files in the log directory: {describe_error(error)}.")
+        gathered.problems.append(f"The {files_described}: {describe_error(error)}.")
         return gathered
     for note in notes:
-        gathered.problems.append(f"The copied Codex rollout files, {note}.")
+        gathered.problems.append(f"The {files_described}, {note}.")
     compressed_count = 0
-    for relative_paths in rollouts_by_thread.values():
+    for thread_id, relative_paths in rollouts_by_thread.items():
+        if thread_ids is not None and thread_id not in thread_ids:
+            continue
         for relative_path in files_to_read(relative_paths):
             if relative_path.name.endswith(codex_family.COMPRESSED_SUFFIX):
                 compressed_count += 1
                 continue
-            copied_path = Path(codex_family.COPIES_FOLDER_NAME) / relative_path
+            raw_record = RawRecordPointer(kept_in, path_inside / relative_path.as_posix())
             try:
-                gathered.add(entries_from_rollout(log_directory, copied_path))
+                gathered.add(entries_from_rollout(codex_folder / relative_path, raw_record))
             except OSError as error:
-                gathered.problems.append(f"A copied Codex rollout file: {describe_error(error)}.")
+                gathered.problems.append(f"{file_described}: {describe_error(error)}.")
     if compressed_count > 0:
         gathered.problems.append(
-            f"{compressed_count} compressed Codex rollout file(s) in the log directory are not in the timeline: "
+            f"{compressed_count} compressed Codex rollout file(s) {place} are not in the timeline: "
             "goodall cannot read them with this Python (goodall-fs9.44)."
         )
     return gathered
@@ -144,9 +187,11 @@ def files_to_read(relative_paths: list[Path]) -> list[Path]:
     return kept
 
 
-def entries_from_rollout(log_directory: Path, copied_path: Path) -> SourceEntries:
-    """The entries from one copied rollout file. Raises OSError when it cannot be read."""
-    raw_record = RawRecordPointer(IN_LOG_DIRECTORY, PurePosixPath(copied_path.as_posix()))
+def entries_from_rollout(rollout_file: Path, raw_record: RawRecordPointer) -> SourceEntries:
+    """The entries from one rollout file, each pointing at `raw_record`. Raises OSError when it cannot be read.
+
+    The file is only opened for reading.
+    """
     gathered = SourceEntries()
     origin = ThreadOrigin()
     source_application: str | None = None
@@ -154,7 +199,7 @@ def entries_from_rollout(log_directory: Path, copied_path: Path) -> SourceEntrie
     own_session_meta_read = False
     # The name of each tool the model called, by the id its output names.
     tool_names_by_call_id: dict[str, str] = {}
-    with (log_directory / copied_path).open(encoding="utf-8", errors="replace") as lines:
+    with rollout_file.open(encoding="utf-8", errors="replace") as lines:
         for line_number, line in enumerate(lines, start=1):
             if line.strip() == "":
                 continue
