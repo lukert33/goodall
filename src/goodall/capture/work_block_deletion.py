@@ -79,6 +79,18 @@ what belongs to the work block, and how goodall can tell:
   walking `analyses/` (the name is in goodall.core.derived_folders), not by
   reading the list of layers: a `<name>.sqlite3` directly in its layer's
   folder is factual output.
+- Each run of a judgmental analysis layer that is about this work block: a
+  folder inside `analyses/<name>/` whose database, `<name>.sqlite3`, has
+  this work block's id under the key `work_block_id` in its `metadata`
+  table. The model-written work block summary
+  (goodall.analysis.model_written_summary) keeps its runs this way, each
+  about exactly one work block, holding what a model wrote about it. A run
+  is kept because it cannot be built again (ADR 0026), but ADR 0021 has
+  `goodall delete` remove what is derived from a deleted work block whole
+  and never edit it, and ADR 0026 has it remove kept runs' rows that point
+  into deleted records: a run about only this work block is all such rows,
+  so the whole run folder goes, an interrupted one (its name starts with a
+  dot) too, and nothing about it can be built again.
 - In the record repo: the work block's record is replaced by a deleted work
   block (goodall.capture.records), and its work block fixes are removed in the
   same commit (goodall.capture.record_repo). Notes that name it (and journal
@@ -98,11 +110,11 @@ record: copies of Claude Code's prompt history and of project memory that
 goodall made before 2026-12-04, when it stopped copying what several agent
 sessions share (ADR 0034), and ActivityWatch's copies, each of which
 covers the stretch between two copies whatever work blocks fell in it.
-Every run of a judgmental analysis layer (a folder inside
-`analyses/<name>/`) is left in place too, and said so: a run is kept
-because it cannot be built again (ADR 0026), and deleting the runs about a
-deleted work block is a later change (Beads issue goodall-z5a, "Deleting a
-work block leaves behind a model-written summary about it").
+Every other run of a judgmental analysis layer, one about no one work
+block or about another, is left in place too, and said so: it may hold rows
+about this work block among others, and taking those out of a kept run is
+not built yet (Beads issue goodall-acp.10.3, "goodall delete removes
+analysis layer rows that point into deleted raw records").
 
 Decisions a reader would otherwise reverse-engineer:
 
@@ -114,6 +126,12 @@ Decisions a reader would otherwise reverse-engineer:
   read the times; once the replacement is written there is nothing left.
 - The copying lock is held while agent sessions are deleted, so a `goodall
   status` in another terminal can never copy one back in the middle.
+- A run's database that cannot be read is a problem, like any other
+  record, though it may well be about another work block: goodall cannot
+  tell, and a summary of this work block left behind is what the person
+  asked to have forgotten. A run folder with no database (one interrupted
+  before its database was made) holds nothing about any work block, and is
+  left. The database is opened read-only.
 - The timeline is deleted, not built again here. Deleting is what this
   module does to every other kind, it cannot fail half-way through reading
   every transcript, and it needs nothing `goodall delete` does not already
@@ -127,6 +145,7 @@ Decisions a reader would otherwise reverse-engineer:
 import dataclasses
 import os
 import shutil
+import sqlite3
 import stat
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -161,6 +180,7 @@ SCOUT_EXPORT = "scout_export"
 REDACTED_SCOUT_EXPORT = "redacted_scout_export"
 TIMELINE = "timeline"
 ANALYSIS_LAYERS = "analysis_layers"
+JUDGMENTAL_ANALYSIS_RUNS = "judgmental_analysis_runs"
 WORK_BLOCK_FIXES = "work_block_fixes"
 KIND_LABELS = {
     AGENT_SESSION_COPIES: "Agent sessions",
@@ -172,6 +192,7 @@ KIND_LABELS = {
     REDACTED_SCOUT_EXPORT: "Redacted Scout export",
     TIMELINE: "Timeline",
     ANALYSIS_LAYERS: "Analysis layers",
+    JUDGMENTAL_ANALYSIS_RUNS: "Judgmental analysis runs",
     WORK_BLOCK_FIXES: "Work block fixes",
 }
 
@@ -232,7 +253,7 @@ class DeletionPlan:
     `analysis_layer_names` names the factual analysis layers whose files
     are in the `analysis_layers` kind, so a person is told which to build
     again; `judgmental_runs_left` counts the runs of each judgmental layer
-    that are left in place.
+    that are left in place, those not about this work block alone.
     """
 
     work_block: WorkBlockToDelete
@@ -364,9 +385,10 @@ def plan_deletion(record_repo: Path, log_directory: Path, work_block: WorkBlockT
     # The folder is goodall's own, so it goes whole: the timeline file and
     # anything a build that was interrupted left beside it.
     add_kind(plan, TIMELINE, [log_directory / TIMELINE_FOLDER_NAME])
-    analysis_layer_files = find_analysis_layer_files(log_directory)
+    analysis_layer_files = find_analysis_layer_files(log_directory, work_block.id)
     plan.problems.extend(analysis_layer_files.problems)
     add_kind(plan, ANALYSIS_LAYERS, analysis_layer_files.places)
+    add_kind(plan, JUDGMENTAL_ANALYSIS_RUNS, analysis_layer_files.judgmental_runs_to_delete)
     plan.analysis_layer_names = analysis_layer_files.layer_names
     plan.judgmental_runs_left = analysis_layer_files.judgmental_runs
 
@@ -610,26 +632,31 @@ class AnalysisLayerFiles:
 
     `places` are the factual layers' databases and what interrupted builds
     left beside them, all to delete; `layer_names` the layers they belong
-    to; `judgmental_runs` how many runs each judgmental layer has, all left
-    in place; `problems` a sentence for each folder that could not be read.
+    to; `judgmental_runs_to_delete` the run folders about the work block
+    being deleted; `judgmental_runs` how many other runs each judgmental
+    layer has, all left in place; `problems` a sentence for each folder or
+    run database that could not be read.
     """
 
     places: list[Path] = field(default_factory=list)
     layer_names: list[str] = field(default_factory=list)
+    judgmental_runs_to_delete: list[Path] = field(default_factory=list)
     judgmental_runs: dict[str, int] = field(default_factory=dict)
     problems: list[str] = field(default_factory=list)
 
 
-def find_analysis_layer_files(log_directory: Path) -> AnalysisLayerFiles:
-    """Sort what is in `analyses/` into factual layers' files to delete and judgmental runs to leave.
+def find_analysis_layer_files(log_directory: Path, work_block_id: str) -> AnalysisLayerFiles:
+    """Sort what is in `analyses/` into what to delete for this work block and the judgmental runs to leave.
 
     Read from the disk, not from the list of layers, which capture may not
     import (see the module docstring). In each folder of `analyses/`:
     `<name>.sqlite3` is a factual layer's database, a file whose name
     starts with `.<name>.sqlite3.` is what an interrupted build of it left,
     and a folder is a judgmental layer's run (one whose name starts with a
-    dot is a run that was interrupted). Anything else is not goodall's, and
-    is left without a word. A link is never followed.
+    dot is a run that was interrupted). A run is this work block's when its
+    own `<name>.sqlite3` names the work block (`work_block_id_of_run`).
+    Anything else is not goodall's, and is left without a word. A link is
+    never followed.
     """
     found = AnalysisLayerFiles()
     for layer_folder in entries_in(log_directory / ANALYSES_FOLDER_NAME, found.problems):
@@ -641,7 +668,10 @@ def find_analysis_layer_files(log_directory: Path) -> AnalysisLayerFiles:
         found_database = False
         for entry in entries_in(layer_folder, found.problems):
             if is_folder(entry):
-                run_count += 1
+                if work_block_id_of_run(entry / database_name, found.problems) == work_block_id:
+                    found.judgmental_runs_to_delete.append(entry)
+                else:
+                    run_count += 1
             elif entry.name == database_name or entry.name.startswith(f".{database_name}."):
                 found.places.append(entry)
                 found_database = True
@@ -650,6 +680,34 @@ def find_analysis_layer_files(log_directory: Path) -> AnalysisLayerFiles:
         if run_count > 0:
             found.judgmental_runs[name] = run_count
     return found
+
+
+def work_block_id_of_run(database_file: Path, problems: list[str]) -> str | None:
+    """The work block a judgmental run is about, from its database's `metadata`; None when it is about no one block.
+
+    None too when the run has no database, or it is a link, which is never
+    followed. A database that is there but cannot be read adds a problem,
+    since the run may be about the work block being deleted. It is opened
+    read-only, so planning changes nothing.
+    """
+    database_status = status_or_none(database_file)
+    if database_status is None or not stat.S_ISREG(database_status.st_mode):
+        return None
+    try:
+        connection = sqlite3.connect(f"{database_file.as_uri()}?mode=ro", uri=True)
+        try:
+            row = connection.execute("SELECT value FROM metadata WHERE key = 'work_block_id'").fetchone()
+        finally:
+            connection.close()
+    except sqlite3.Error as error:
+        problems.append(
+            f"The judgmental analysis run {database_file.parent} cannot be read ({error}), so goodall cannot tell "
+            "which work block it is about."
+        )
+        return None
+    if row is None:
+        return None
+    return str(row[0])
 
 
 def entries_in(folder: Path, problems: list[str]) -> list[Path]:
@@ -842,11 +900,12 @@ def activitywatch_left_failure() -> Failure:
 
 
 def judgmental_runs_left_failure(run_counts: dict[str, int]) -> Failure:
-    """Said when the log directory holds runs of judgmental analysis layers, which are kept, not rebuilt.
+    """Said when the log directory holds runs of judgmental analysis layers that are not about this work block alone.
 
-    Deleting the runs about a deleted work block is Beads issue goodall-z5a
-    ("Deleting a work block leaves behind a model-written summary about
-    it"); until it is built, this says so and how to remove them by hand.
+    Those about this work block alone are deleted (see the module
+    docstring). Taking this work block's rows out of the others is Beads
+    issue goodall-acp.10.3; until it is built, this says so and how to
+    remove them by hand.
     """
     run_count = sum(run_counts.values())
     layer_names = ", ".join(sorted(run_counts))
@@ -857,13 +916,13 @@ def judgmental_runs_left_failure(run_counts: dict[str, int]) -> Failure:
             f"({layer_names})."
         ),
         why=(
-            "Every run of a judgmental layer is kept, because it cannot be built again the same way. A run may hold "
-            "rows about this work block, or what a model wrote about it, and goodall does not delete runs yet."
+            "Every run of a judgmental layer is kept, because it cannot be built again the same way. Goodall deletes "
+            "the runs about this work block alone; these are about no one work block or about another, and may "
+            "still hold rows about this one among the rest."
         ),
         what_to_do_next=(
-            "A later version of goodall will delete the runs about a deleted work block with it. To remove them "
-            "now, delete the run folders under analyses/<layer>/ in the log directory yourself, knowing a run may "
-            "hold other work blocks too."
+            "To remove them, delete the run folders under analyses/<layer>/ in the log directory yourself, knowing "
+            "a run may hold other work blocks too."
         ),
     )
 

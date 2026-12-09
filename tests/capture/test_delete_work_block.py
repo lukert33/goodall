@@ -12,6 +12,7 @@ import io
 import json
 import os
 import shutil
+import sqlite3
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -1065,6 +1066,22 @@ def analyses_folder(eval_account: EvalAccount) -> Path:
     return eval_account.log_directory / "analyses"
 
 
+def write_judgmental_run(database_file: Path) -> Path:
+    """Write a judgmental run's database, about no one work block, with the `metadata` table every layer has."""
+    database_file.parent.mkdir(parents=True)
+    connection = sqlite3.connect(database_file)
+    try:
+        with connection:
+            connection.execute("CREATE TABLE metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
+            connection.execute(
+                "INSERT INTO metadata (key, value) VALUES ('layer', ?)", (database_file.parent.parent.name,)
+            )
+            connection.execute("INSERT INTO metadata (key, value) VALUES ('kind', 'judgmental')")
+    finally:
+        connection.close()
+    return database_file
+
+
 def test_a_factual_analysis_layer_database_is_deleted_whole_and_named_with_the_command_that_builds_it_again(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1102,11 +1119,9 @@ def test_a_judgmental_analysis_layer_run_is_left_in_place_and_said_so_with_a_nex
 ) -> None:
     eval_account = make_eval_account(tmp_path)
     work_block_id = record_a_morning_work_block(eval_account, monkeypatch)
-    run_file = (
+    run_file = write_judgmental_run(
         analyses_folder(eval_account) / "prompt_judgments" / "20261116T103500.000000Z" / "prompt_judgments.sqlite3"
     )
-    run_file.parent.mkdir(parents=True)
-    run_file.write_bytes(b"synthetic\n")
 
     delete = run_goodall(
         eval_account, monkeypatch, ["delete", work_block_id, "--delete-captured-data", "--json"], AFTERNOON_START
@@ -1120,7 +1135,7 @@ def test_a_judgmental_analysis_layer_run_is_left_in_place_and_said_so_with_a_nex
         failure for failure in document["left_in_place"] if failure["kind"] == "judgmental_analysis_runs_left"
     ]
     assert "prompt_judgments" in left_run["what_happened"]
-    assert "later version of goodall" in left_run["what_to_do_next"]
+    assert "about no one work block" in left_run["why"]
     assert "analysis_layers" not in [kind["kind"] for kind in document["kinds"]]
 
     preview_after = run_goodall(eval_account, monkeypatch, ["delete", work_block_id], AFTERNOON_START)
@@ -1132,11 +1147,9 @@ def test_a_judgmental_run_left_in_place_is_named_in_the_preview_text(
 ) -> None:
     eval_account = make_eval_account(tmp_path)
     work_block_id = record_a_morning_work_block(eval_account, monkeypatch)
-    run_file = (
+    write_judgmental_run(
         analyses_folder(eval_account) / "prompt_judgments" / "20261116T103500.000000Z" / "prompt_judgments.sqlite3"
     )
-    run_file.parent.mkdir(parents=True)
-    run_file.write_bytes(b"synthetic\n")
 
     preview = run_goodall(eval_account, monkeypatch, ["delete", work_block_id], AFTERNOON_START)
 

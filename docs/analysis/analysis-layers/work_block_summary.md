@@ -153,7 +153,13 @@ made.
 
 ## When a work block is deleted
 
-Not handled yet: `goodall delete --delete-captured-data` leaves a work
-block's summary runs in place. Deleting them is `goodall-z5a` ("Deleting a
-work block leaves behind a model-written summary about it"). The copy of the
-session that wrote it is deleted with the work block (`goodall-gvd`).
+`goodall delete <work block id> --delete-captured-data` deletes every
+summary run about that work block, each run folder whole (`summary.md`
+and `work_block_summary.sqlite3`), and lists them as "Judgmental analysis
+runs". It finds them by the `work_block_id` in each run's metadata. Runs
+about other work blocks are left as they are. Deleting a run loses what the
+model wrote for good: it cannot be asked for again once the work block is
+gone (ADRs 0021 and 0026; `../analysis-layers.md`, "When a work block is
+deleted"). The copy of the session that wrote it is deleted with the work
+block too (`docs/capture/source-applications.md`, "Deleting what one work
+block captured").

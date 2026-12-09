@@ -217,14 +217,31 @@ the list of layers, because recording may not depend on the analysis code
 folder is taken as a factual layer's database, and a folder inside a layer's
 folder as a judgmental run.
 
-The runs of a judgmental layer are left in place for now, and the output says
-so with a next step. Deleting the runs about a deleted work block is
-`goodall-z5a` ("Deleting a work block leaves behind a model-written summary
-about it").
+A run about one work block names it in its database: the key
+`work_block_id` in the run's `metadata` table, as the model-written work
+block summary writes it (`analysis-layers/work_block_summary.md`). Each run
+whose `<layer>.sqlite3` names the deleted work block is deleted whole, its
+folder and everything in it, an interrupted run (a folder whose name starts
+with a dot) included. A run is kept because it cannot be built again
+(ADR 0026), but a run about only the deleted work block is nothing but rows
+about it, and ADR 0021 deletes what is derived from a deleted work block
+whole rather than edit it. Nothing about it can be built again, and the
+preview says so: the kind is "Judgmental analysis runs", counted in runs,
+and in `--json` it is `judgmental_analysis_runs` with a null
+`rebuild_command`. A run's database that cannot be read stops the whole
+deletion, as any unreadable record does, because the run may be about the
+deleted work block; a run folder with no database is left.
+
+So a judgmental layer whose runs are each about one work block writes
+`work_block_id` into its metadata, and nothing else is needed for
+`goodall delete` to find them. Every other run, about no one work block or
+about another, is left in place, and the output says so with a next step:
+it may hold rows about the deleted work block among others.
 
 ## What is not built yet
 
-- `goodall delete --delete-captured-data` does not yet delete a judgmental
-  layer's runs (`goodall-z5a`), so a deleted work block's model-written
-  summaries stay.
+- `goodall delete --delete-captured-data` does not take a deleted work
+  block's rows out of a judgmental run about other work blocks too
+  (`goodall-acp.10.3`, "goodall delete removes analysis layer rows that
+  point into deleted raw records").
 - An export carries factual layers only: their stamp and their rows' counts by transcript, not the rows themselves (`docs/export/scout-export.md`, "Analysis layers").
