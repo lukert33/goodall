@@ -4,6 +4,8 @@ The outside-in tests in tests/capture/test_status.py and tests/setup/test_doctor
 that no command shows a pasted secret; these pin down the rule itself.
 """
 
+import time
+
 import pytest
 
 from goodall.core.quoting import can_show_name, key_format_in, looks_like_a_random_token, toml_error_as_shown
@@ -144,3 +146,37 @@ def test_identifiers_ordinary_words_and_short_prefixes_are_not_recognized_as_key
 def test_a_name_in_a_recognized_key_format_is_not_shown() -> None:
     # No digit in it, so the random-token rule alone would let it through.
     assert not can_show_name("ghp_" + "SYNTHETICsyntheticSYNTHETICsynthetic")
+
+
+def test_a_long_run_of_token_starts_with_no_dot_is_searched_in_well_under_a_second() -> None:
+    # "eyJ_" repeated restarted the JSON Web Token pattern after every "_", and
+    # each restart scanned to the end of the run: 8 seconds at 200,000 characters.
+    text = "eyJ_" * 50_000
+    started = time.perf_counter()
+    assert key_format_in(text) is None
+    assert time.perf_counter() - started < 1.0
+
+
+def test_a_json_web_token_after_an_underscore_or_dash_is_still_recognized() -> None:
+    token = "eyJ" + "SYNTHETICsynthetic.eyJSYNTHETICsynthetic.SYNTHETICsynthetic"
+    for before in ("token_", "x-", "eyJ_eyJ_", ""):
+        key_format = key_format_in(before + token)
+        assert key_format is not None
+        assert key_format.described == "a JSON Web Token"
+
+
+def test_a_json_web_token_with_a_certificate_sized_header_is_still_recognized() -> None:
+    # An x5c header carries a whole certificate: over 2,000 characters.
+    header = "eyJ" + "A" * 2_200
+    payload = "B" * 20_000
+    token = f"{header}.{payload}.SYNTHETICsynthetic"
+    key_format = key_format_in("pasted: " + token)
+    assert key_format is not None
+    assert key_format.described == "a JSON Web Token"
+
+
+def test_a_long_run_of_json_web_token_starts_with_a_late_dot_is_searched_in_well_under_a_second() -> None:
+    text = "eyJ_" * 50_000 + ".short"
+    started = time.perf_counter()
+    assert key_format_in(text) is None
+    assert time.perf_counter() - started < 1.0

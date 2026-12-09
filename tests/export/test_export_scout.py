@@ -553,6 +553,7 @@ def test_export_json_has_a_stable_shape(pretend_eval: PretendEval, tmp_path: Pat
         "exported",
         "failures",
         "records",
+        "redaction",
         "rules_versions",
         "transcripts",
         "versions",
@@ -570,6 +571,7 @@ def test_export_json_has_a_stable_shape(pretend_eval: PretendEval, tmp_path: Pat
     }
     assert document["analysis_layers"] == []
     assert document["analysis_layers_skipped"] == []
+    assert document["redaction"] is None
     assert document["warnings"] == []
     assert document["failures"] == []
     assert sorted(read_transcripts(database)) == sorted(
@@ -966,6 +968,20 @@ def test_export_stamps_the_factual_layers_it_carries_and_counts_their_rows_per_t
     assert transcripts[WORKING_SESSION].metadata["document_fidelity_delegated_edits_count"] == 2
     assert "document_fidelity_sufficiency_count" not in transcripts[WORKING_SESSION].metadata
     assert not any(key.startswith("prompt_judgments") for key in transcripts[WORKING_SESSION].metadata)
+
+
+@needs_scout
+def test_redacted_export_still_carries_the_layer_stamp_and_counts(pretend_eval: PretendEval) -> None:
+    add_layers(pretend_eval.log_directory)
+
+    run = run_goodall(["export", "scout", "--redact", "--json"])
+
+    assert run.exit_code == exit_codes.SUCCESS, run.standard_error
+    redacted = pretend_eval.log_directory / "exports" / "scout-redacted"
+    marker = json.loads((redacted / "goodall-export.json").read_text())
+    assert [layer["layer"] for layer in marker["analysis_layers"]] == ["document_fidelity"]
+    transcripts = read_transcripts(redacted)
+    assert transcripts[WORKING_SESSION].metadata["document_fidelity_delegated_edits_count"] == 2
 
 
 @needs_scout

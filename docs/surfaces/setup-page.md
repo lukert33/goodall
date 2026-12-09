@@ -174,8 +174,10 @@ and what it never does:
   ActivityWatch, which records for as long as it runs.
 - The record stays on this Mac. Setup commands that download software are
   listed first, and agents still talk to their providers.
-  An export holds Claude Code conversations in full, and nothing is
-  redacted yet, so the page says to look through one before sharing it.
+  An export holds Claude Code conversations in full. Redaction is by
+  pattern, only when asked for, and misses names and context
+  (`docs/export/redaction-rules.md`), so the page says to look through an
+  export before sharing it.
 - It never asks for a password or a key. A secret pasted into a
   conversation is in the copy of that conversation.
 - `goodall delete` and `goodall teardown` undo it.
