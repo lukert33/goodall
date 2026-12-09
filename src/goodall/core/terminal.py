@@ -402,6 +402,25 @@ class Terminal:
         self.start_output_block()
         self.standard_output.write(self.wrap(text, self.output_width, "") + "\n")
 
+    def show_emphasized_lines(self, lines: list[tuple[str, str]]) -> None:
+        """Write short lines to standard output, each starting with a label in bold.
+
+        Each line is a (label, text) pair, such as ("NEW password:", "the one
+        you choose"). The label is bold when color is wanted and plain
+        otherwise, so the words carry the meaning without it. Lines are
+        wrapped to the output width, with the wrapped part indented under the
+        text, and the label is never split.
+        """
+        self.start_output_block()
+        written = []
+        for label, text in lines:
+            wrapped = self.wrap(label + " " + text, self.output_width, "  ")
+            first_line = wrapped.lstrip(" ")
+            if self.output_color:
+                first_line = BOLD + label + RESET + first_line[len(label) :]
+            written.append(first_line)
+        self.standard_output.write("\n".join(written) + "\n")
+
     def start_output_block(self) -> None:
         """Separate each block on standard output from the one before it with a blank line."""
         if self.output_started:
