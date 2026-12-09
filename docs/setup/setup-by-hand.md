@@ -508,6 +508,15 @@ no new file in the record repo's `notes/` folder.
       and `goodall mistake list` should show the mistake, marked at the
       moment you chose the item (not when you saved), naming the work block,
       with its impact, who made it and where it was caught unknown.
+- [ ] After a work block has ended, choose **Work blocks…**. A page opens
+      in your browser listing your latest work blocks that have ended,
+      newest first, with the newest open. Read its prompts and replies,
+      then pick the one before it in the list with the keyboard (Tab to the
+      list, arrow keys, Return) and check the rows change. The note and
+      the mistake you marked above should be in the work block they fall in.
+      In Terminal, `ls -l` on the page
+      (`<log directory>/timeline/work-block-page/goodall-work-blocks.html`)
+      should show `-rw-------`, and `ls -ld` on its folder `drwx------`.
 - [ ] Inside a work block started from the menu, also try `goodall annotate`
       twice in Terminal: once about now, and once about a moment a few
       minutes earlier, with `--at`:

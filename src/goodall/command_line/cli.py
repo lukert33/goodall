@@ -12,7 +12,8 @@ exit code, so `main` returns a number instead of calling `sys.exit` itself.
 `goodall fixblock` (goodall.capture.fixblock),
 `goodall mistake` (goodall.capture.mistake_command, and goodall.surfaces.mistake_form for `mark --page`),
 `goodall sign-in` (goodall.setup.sign_in), `goodall timeline`
-(goodall.attribution.timeline_command), `goodall analyze` (goodall.analysis.analyze_command),
+(goodall.attribution.timeline_command), `goodall summary` (goodall.surfaces.work_block_page),
+`goodall analyze` (goodall.analysis.analyze_command),
 `goodall report` (goodall.analysis.report_command), `goodall export scout`
 (goodall.export.scout_export), `goodall export metadata` (goodall.export.metadata_export),
 `goodall teardown` (goodall.setup.teardown), `goodall backfill --dry-run`
@@ -76,6 +77,7 @@ from goodall.surfaces.mistake_form import run_mistake_form
 from goodall.surfaces.note_form import run_note_form
 from goodall.surfaces.settings_command import run_settings
 from goodall.surfaces.setup_page import run_setup_page_onboarding
+from goodall.surfaces.work_block_page import run_summary
 
 UNRECOGNIZED_ARGUMENTS_PREFIX = "unrecognized arguments: "
 
@@ -401,6 +403,34 @@ def build_parser() -> argparse.ArgumentParser:
     )
     timeline.add_argument("--json", action="store_true", help="Print the entries as one JSON document.")
     timeline.set_defaults(command_name="timeline")
+
+    summary = commands.add_parser(
+        "summary",
+        help="Open a page in your browser that lists your work blocks and shows what was asked and done in each.",
+        description=(
+            "Write the work block page and open it in your browser: a list of your latest work blocks that have "
+            "ended, and for the one you pick, in time order, what you asked, what your agents did, and the notes "
+            "and mistakes you marked, with the words of each prompt and reply. The page holds private words, so "
+            "goodall keeps it where only your macOS user account can read it, and prints none of them here. "
+            "From inside Claude Code it refuses. It is what the menu bar icon's Work blocks… runs "
+            "(docs/surfaces/work-block-page.md)."
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=(
+            "examples:\n"
+            "  goodall summary                  (the page, with your latest work block open)\n"
+            f"  goodall summary {records.EXAMPLE_RECORD_ID}   (the page, with that work block open)"
+        ),
+    )
+    summary.add_argument(
+        "work_block_id",
+        nargs="?",
+        metavar="<work block id>",
+        help=(
+            "The id of the work block to show first, as goodall stop shows it. Leave it out for the latest that ended."
+        ),
+    )
+    summary.set_defaults(command_name="summary")
 
     analyze = commands.add_parser(
         "analyze",
@@ -861,6 +891,9 @@ def main(
             as_json=arguments.json,
         )
         return run_timeline(terminal, runner, clock, timeline_request)
+
+    if command_name == "summary":
+        return run_summary(terminal, runner, clock, arguments.work_block_id)
 
     if command_name == "analyze":
         return run_analyze(terminal, clock, AnalyzeRequest(layer_name=arguments.layer_name, as_json=arguments.json))

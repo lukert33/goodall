@@ -206,6 +206,7 @@ def test_icon_state_when_not_recording_gives_the_whole_documented_shape(account:
             "stop_recording": False,
             "add_note": True,
             "mark_mistake": True,
+            "work_blocks": True,
         },
         "setup": {"usable": True, "reason": None},
         # No work block has ever started, so the folder that will hold the
@@ -238,6 +239,7 @@ def test_icon_state_while_recording_names_the_work_block_its_workstream_and_its_
         "stop_recording": True,
         "add_note": True,
         "mark_mistake": True,
+        "work_blocks": True,
     }
     assert document["watch_folder"] == str(account.work_blocks_folder)
 
@@ -265,6 +267,7 @@ def test_icon_state_while_paused_names_the_paused_work_block(account: Account) -
         "stop_recording": True,
         "add_note": True,
         "mark_mistake": True,
+        "work_blocks": True,
     }
 
 
@@ -317,6 +320,7 @@ def test_a_work_block_idle_past_the_idle_limit_is_shown_as_not_recording(account
         "stop_recording": False,
         "add_note": True,
         "mark_mistake": True,
+        "work_blocks": True,
     }
 
 
@@ -403,6 +407,7 @@ def test_icon_state_without_local_settings_says_setup_is_not_usable_and_exits_1(
             "stop_recording": False,
             "add_note": False,
             "mark_mistake": False,
+            "work_blocks": False,
         },
         "setup": {
             "usable": False,
@@ -434,6 +439,7 @@ def test_icon_state_with_an_unreachable_log_directory_says_goodall_cannot_record
         "stop_recording": False,
         "add_note": False,
         "mark_mistake": False,
+        "work_blocks": False,
     }
 
 
