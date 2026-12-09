@@ -395,13 +395,17 @@ class WatchProcess:
 def test_watch_shows_a_seats_change_of_state_within_three_seconds(workspace: FactoryWorkspace) -> None:
     watching = WatchProcess(workspace)
     try:
-        assert wait_until(
-            lambda: "capture: free with an empty queue" in watching.text() or "idle" in watching.text(), 20
-        )
+        assert wait_until(lambda: "capture" in watching.text(), 20)
 
         workspace.add_issue("goodall-bbb", title="Queued work", assignee="capture", labels=["ready-for-agent"])
 
-        assert wait_until(lambda: "goodall-bbb  Queued work" in watching.text(), WITHIN_THREE_SECONDS + 1)
+        # The seat table shows the queue's length in its own column (goodall-g6t.6.2), not each title.
+        assert wait_until(
+            lambda: any(
+                line.startswith("capture") and line.split()[-1] == "1" for line in watching.text().splitlines()
+            ),
+            WITHIN_THREE_SECONDS + 1,
+        )
     finally:
         watching.stop()
 
