@@ -531,6 +531,11 @@ def label_transcript(transcript_path: Path) -> LabeledTranscript:
             except json.JSONDecodeError:
                 result.unmatched.append(UnmatchedEntry(line_number, None, None, "line is not valid JSON"))
                 continue
+            # Python's JSON reader raises RecursionError, not JSONDecodeError, on a
+            # line nested thousands deep: such a line cannot be read either.
+            except RecursionError:
+                result.unmatched.append(UnmatchedEntry(line_number, None, None, "line is JSON nested too deep to read"))
+                continue
             if not isinstance(entry, dict):
                 result.unmatched.append(UnmatchedEntry(line_number, None, None, "line is JSON but not an object"))
                 continue
