@@ -34,7 +34,8 @@ from goodall.attribution.timeline_entries import SOURCE_CLAUDE, SOURCE_CODEX, Ti
 from goodall.capture.work_block_commands import describe_duration
 from goodall.core.terminal import Failure
 
-# The ActivityWatch kind for an application in front (goodall.attribution.activitywatch).
+# The ActivityWatch kind for an application in front (goodall.attribution.activitywatch,
+# ApplicationFocus); timeline_entries has no constant for it.
 KIND_APPLICATION_FOCUS = "application_focus"
 
 # The command a person runs to add a note to the record.
@@ -73,22 +74,23 @@ CAPTURED_FROM = (
         source_applications=("claude_desktop_code_tab",),
         described="the Claude app",
         not_copied="Goodall copies the agent sessions of the Claude app's Code tab only. "
-        "Work in its other tabs, such as Cowork and chat, is not recorded.",
+        "No conversation from its other tabs, such as Cowork and chat, is copied.",
     ),
     CapturedFrom(
         application="ChatGPT",
         source=SOURCE_CODEX,
         source_applications=("codex_desktop",),
         described="the ChatGPT app",
-        not_copied="Goodall copies the Codex threads the ChatGPT app keeps. A ChatGPT chat is not recorded.",
+        not_copied="Goodall copies each Codex thread the ChatGPT app wrote with a record inside the work block, "
+        "and found none. A ChatGPT chat is not copied.",
     ),
     CapturedFrom(
         application="Codex",
         source=SOURCE_CODEX,
         source_applications=("codex_desktop", "other_source_application"),
         described="the Codex app",
-        not_copied="Goodall copies each Codex thread with a record inside the work block, "
-        "and found none from this app.",
+        not_copied="Goodall copies each Codex thread with a record inside the work block, and found none "
+        "but threads from `codex` in a terminal or `codex exec`.",
     ),
 )
 
@@ -105,7 +107,7 @@ def gap_warnings(
     `antigravity_conversation_count` is how many Antigravity conversations
     its heartbeats named.
     """
-    warnings = []
+    warnings: list[Failure] = []
     for captured_from in CAPTURED_FROM:
         time_in_front = time_in_front_of(entries, captured_from.application, started_at, shown_until_at)
         if time_in_front is None:
@@ -134,7 +136,7 @@ def gap_warnings(
 
 def antigravity_warning(time_in_front: timedelta | None, conversation_count: int) -> Failure:
     """The warning that Antigravity was used in this work block, and its sessions are not in the timeline."""
-    seen = []
+    seen: list[str] = []
     # The conversations are "during it" after the time in front, which names the work block.
     during = "during this work block"
     if time_in_front is not None:
@@ -148,11 +150,11 @@ def antigravity_warning(time_in_front: timedelta | None, conversation_count: int
         kind="agent_sessions_not_in_timeline",
         what_happened=f"{', and '.join(seen)}, but none of its agent sessions are in the timeline.",
         why=(
-            "Goodall copies Antigravity's agent sessions into the log directory, "
+            "Goodall copies Antigravity's agent sessions into the log directory when the work block ends, "
             "but does not yet turn them into timeline entries."
         ),
         what_to_do_next=(
-            "Run `goodall logs` to see what was copied. To put what you did in the record, "
+            "Run `goodall logs` to see what was recorded for the work block. To put what you did in the record, "
             f"add a note with `{ANNOTATE_COMMAND}`."
         ),
     )

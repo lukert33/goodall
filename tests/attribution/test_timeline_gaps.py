@@ -75,6 +75,27 @@ def test_the_chatgpt_app_counts_only_codex_threads_it_wrote() -> None:
     assert kinds_and_words(from_the_app) == []
 
 
+def test_the_codex_app_counts_any_thread_but_a_terminals_or_codex_execs() -> None:
+    from_terminal = [focus("Codex", 0, 10), agent_entry("codex", "codex_tui"), agent_entry("codex", "codex_exec")]
+    unlisted_originator = [focus("Codex", 0, 10), agent_entry("codex", "other_source_application")]
+    from_the_chatgpt_app = [focus("Codex", 0, 10), agent_entry("codex", "codex_desktop")]
+    a_claude_entry = [focus("Codex", 0, 10), agent_entry("claude", "other_source_application")]
+
+    assert [kind for kind, _ in kinds_and_words(from_terminal)] == ["application_in_front_without_agent_session"]
+    assert kinds_and_words(unlisted_originator) == []
+    assert kinds_and_words(from_the_chatgpt_app) == []
+    assert [kind for kind, _ in kinds_and_words(a_claude_entry)] == ["application_in_front_without_agent_session"]
+
+
+def test_time_in_front_after_the_moment_shown_until_is_not_counted() -> None:
+    # A running work block is shown up to a moment; ActivityWatch's open
+    # stretch may run past it.
+    shown_until_at = STARTED_AT + timedelta(minutes=12)
+    warnings = timeline_gaps.gap_warnings([focus("Claude", 5, 30)], STARTED_AT, shown_until_at, 0)
+
+    assert "for 7 min of" in warnings[0].what_happened
+
+
 def test_time_in_front_is_cut_to_the_work_block() -> None:
     # Ten minutes before it began and ten after it ended are not counted.
     entries = [focus("Claude", -10, 15), focus("Claude", 55, 15)]

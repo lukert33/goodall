@@ -104,10 +104,11 @@ changes.
    | `Codex` | Codex entries from `codex_desktop` or an originator goodall does not list (`other_source_application`) |
 
    The warning gives how long it was in front, cut to the work block, in
-   whole minutes, or "under a minute".
+   whole minutes, or "under a minute". That time includes any time the
+   person was away from the keyboard with the application still in front.
 2. **Antigravity** (`agent_sessions_not_in_timeline`). Goodall copies its
-   agent sessions but builds no entries from them yet (Beads
-   `goodall-fs9.36`), so it is named whenever ActivityWatch saw it in front,
+   agent sessions when the work block ends but builds no entries from them
+   yet (Beads `goodall-fs9.36`), so it is named whenever ActivityWatch saw it in front,
    or its hooks sent a heartbeat naming a conversation during the work
    block, with how long and how many conversations.
 
@@ -598,7 +599,7 @@ range of time and a folder to write in.
   was recorded and whether it is intact, and for printing a raw record
   (`goodall logs --raw`); `goodall timeline` is for what happened, in order.
 - Telemetry. It is copied, and is in no entry.
-- Any source application but the Claude family and the Codex family (`docs/capture/source-applications.md`); Antigravity is not read yet. `goodall timeline` says so when Antigravity was used in the work block it shows ("What the timeline leaves out").
+- Any source application but the Claude family and the Codex family (`docs/capture/source-applications.md`); Antigravity's agent sessions are copied but not read into the timeline yet. `goodall timeline` says so when Antigravity was used in the work block it shows ("What the timeline leaves out").
 - Codex human actions beyond a prompt (an interruption is a `turn_aborted` `event_msg`, and approvals are not seen in any record read).
 - History replayed at the start of a Codex subagent's rollout. A subagent's
   rollout can begin with records copied from its parent's thread; they are
