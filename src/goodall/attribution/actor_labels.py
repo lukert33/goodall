@@ -27,13 +27,12 @@ Design decisions a reader would otherwise reverse-engineer:
 - An entry is counted once. A forked or side session's transcript begins
   with copies of its parent's entries; each copy is labeled as one, and
   whoever wrote the original is labeled where the original is
-  (`goodall.attribution.human_actions.is_copied_from_another_session`).
+  (`goodall.capture.claude_family.is_copied_from_another_session`).
 - Nothing is guessed. An entry no rule matches, and a line that cannot be read,
   goes into `unmatched` with a reason that names no content, and labeling
   carries on with the next line.
 """
 
-import json
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -44,13 +43,14 @@ from goodall.attribution.human_actions import (
 )
 from goodall.attribution.human_actions import (
     claude_code_markers,
-    is_copied_from_another_session,
     own_session_of,
     parse_human_actions,
     prompt_wrapper_of,
     read_user_content,
     strip_prepended_context,
 )
+from goodall.attribution.transcript_lines import UnreadableLine, numbered_records
+from goodall.capture.claude_family import is_copied_from_another_session
 
 # Raise this whenever a rule below changes, or when the human-action rules it
 # relies on change, so labels made by different rules can be told apart and
@@ -509,9 +509,9 @@ class LabeledTranscript:
 def label_transcript(transcript_path: Path) -> LabeledTranscript:
     """Read one transcript and label every entry in it.
 
-    This is the module's entry point. Blank lines hold no entry and are
-    skipped, as `goodall.attribution.human_actions` skips them, so line numbers agree
-    between the two.
+    This is the module's entry point. Lines are numbered by
+    goodall.attribution.transcript_lines, as every reader of a transcript
+    numbers them, so a label's line number agrees with the human actions'.
     """
     human_action_kinds_by_line: dict[int, set[str]] = {}
     for action in parse_human_actions(transcript_path).actions:
@@ -522,66 +522,53 @@ def label_transcript(transcript_path: Path) -> LabeledTranscript:
     result = LabeledTranscript(labels=[], unmatched=[])
     # What started the last compaction, until the summary after it is read.
     compaction_trigger: str | None = None
-    with transcript_path.open(encoding="utf-8", errors="replace") as transcript_file:
-        for line_number, line in enumerate(transcript_file, start=1):
-            if line.strip() == "":
-                continue
-            try:
-                entry = json.loads(line)
-            except json.JSONDecodeError:
-                result.unmatched.append(UnmatchedEntry(line_number, None, None, "line is not valid JSON"))
-                continue
-            # Python's JSON reader raises RecursionError, not JSONDecodeError, on a
-            # line nested thousands deep: such a line cannot be read either.
-            except RecursionError:
-                result.unmatched.append(UnmatchedEntry(line_number, None, None, "line is JSON nested too deep to read"))
-                continue
-            if not isinstance(entry, dict):
-                result.unmatched.append(UnmatchedEntry(line_number, None, None, "line is JSON but not an object"))
-                continue
-            entry_id = entry.get("uuid") if isinstance(entry.get("uuid"), str) else None
-            entry_type = entry.get("type")
-            if not isinstance(entry_type, str):
-                result.unmatched.append(UnmatchedEntry(line_number, entry_id, None, "entry has no type"))
-                continue
-            if entry_type not in known_entry_types:
-                reason = f"unknown entry type {entry_type[:60]!r}"
-                result.unmatched.append(UnmatchedEntry(line_number, entry_id, entry_type[:60], reason))
-                continue
+    for line_number, entry in numbered_records(transcript_path):
+        if isinstance(entry, UnreadableLine):
+            result.unmatched.append(UnmatchedEntry(line_number, None, None, entry.reason))
+            continue
+        entry_id = entry.get("uuid") if isinstance(entry.get("uuid"), str) else None
+        entry_type = entry.get("type")
+        if not isinstance(entry_type, str):
+            result.unmatched.append(UnmatchedEntry(line_number, entry_id, None, "entry has no type"))
+            continue
+        if entry_type not in known_entry_types:
+            reason = f"unknown entry type {entry_type[:60]!r}"
+            result.unmatched.append(UnmatchedEntry(line_number, entry_id, entry_type[:60], reason))
+            continue
 
-            human_action_kinds = frozenset(human_action_kinds_by_line.get(line_number, set()))
-            # Whether a program sending a prompt counts as the person is
-            # undecided, so no rule may label it, and it is reported instead.
-            if "sdk_prompt" in human_action_kinds:
-                reason = "prompt sent through the SDK: whether that is the person is undecided"
-                result.unmatched.append(UnmatchedEntry(line_number, entry_id, entry_type, reason))
-                continue
-            is_copy = is_copied_from_another_session(entry, own_session_id)
-            facts = facts_from_entry(entry, entry_type, human_action_kinds, compaction_trigger, is_copy)
-            # A compaction boundary's trigger belongs to the summary written
-            # straight after it, and to nothing later.
-            if facts.is_compact_summary:
-                compaction_trigger = None
-            if entry_type == "system" and entry.get("subtype") == "compact_boundary":
-                compaction_trigger = compaction_trigger_of(entry)
-            rule = first_matching_rule(facts)
-            if rule is None:
-                reason = f"no rule matched this {entry_type} entry"
-                if facts.origin_kind is not None:
-                    reason += f" (origin kind {facts.origin_kind[:60]!r})"
-                result.unmatched.append(UnmatchedEntry(line_number, entry_id, entry_type, reason))
-                continue
-            label = EntryLabel(
-                line_number,
-                entry_id,
-                entry_type,
-                rule.label,
-                rule.name,
-                rule.mixed,
-                identity=identity_of(facts, rule.label),
-                initiated_by=rule.initiated_by,
-            )
-            result.labels.append(label)
+        human_action_kinds = frozenset(human_action_kinds_by_line.get(line_number, set()))
+        # Whether a program sending a prompt counts as the person is
+        # undecided, so no rule may label it, and it is reported instead.
+        if "sdk_prompt" in human_action_kinds:
+            reason = "prompt sent through the SDK: whether that is the person is undecided"
+            result.unmatched.append(UnmatchedEntry(line_number, entry_id, entry_type, reason))
+            continue
+        is_copy = is_copied_from_another_session(entry, own_session_id)
+        facts = facts_from_entry(entry, entry_type, human_action_kinds, compaction_trigger, is_copy)
+        # A compaction boundary's trigger belongs to the summary written
+        # straight after it, and to nothing later.
+        if facts.is_compact_summary:
+            compaction_trigger = None
+        if entry_type == "system" and entry.get("subtype") == "compact_boundary":
+            compaction_trigger = compaction_trigger_of(entry)
+        rule = first_matching_rule(facts)
+        if rule is None:
+            reason = f"no rule matched this {entry_type} entry"
+            if facts.origin_kind is not None:
+                reason += f" (origin kind {facts.origin_kind[:60]!r})"
+            result.unmatched.append(UnmatchedEntry(line_number, entry_id, entry_type, reason))
+            continue
+        label = EntryLabel(
+            line_number,
+            entry_id,
+            entry_type,
+            rule.label,
+            rule.name,
+            rule.mixed,
+            identity=identity_of(facts, rule.label),
+            initiated_by=rule.initiated_by,
+        )
+        result.labels.append(label)
     return result
 
 

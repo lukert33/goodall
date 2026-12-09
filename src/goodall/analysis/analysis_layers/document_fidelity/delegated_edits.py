@@ -131,7 +131,6 @@ And each edit is described, so outcomes can be read by kind of document:
 """
 
 import hashlib
-import json
 import sqlite3
 from dataclasses import dataclass, field, replace
 from datetime import datetime
@@ -144,6 +143,7 @@ from goodall.analysis.analysis_layers.document_fidelity.replays import ReplaySte
 from goodall.attribution.timeline import parse_time
 from goodall.attribution.timeline_claude import numbered_content_blocks
 from goodall.attribution.timeline_entries import IN_LOG_DIRECTORY, KIND_TOOL_CALL, KIND_TOOL_RESULT
+from goodall.attribution.transcript_lines import UnreadableLine, numbered_records
 from goodall.capture import claude_family
 from goodall.capture.verbatim_copies import list_folders
 
@@ -892,39 +892,32 @@ def claude_session_transcript(path: PurePosixPath) -> tuple[str, PurePosixPath] 
 def read_transcript_facts(transcript: Path) -> TranscriptFacts:
     """Read one raw transcript, read-only, for its edit calls, tool results and named backups.
 
-    It is read as goodall.attribution.timeline_claude reads it (text with bad bytes
-    replaced, lines counted from 1, blank lines counted and skipped) so the
-    line numbers agree with the timeline's positions. A line that is not a
-    JSON object is skipped. Raises OSError when the file cannot be read.
+    Its lines are numbered by goodall.attribution.transcript_lines, as the
+    timeline's are, so the line numbers agree with the timeline's positions.
+    A line that is not a JSON object is skipped. Raises OSError when the
+    file cannot be read.
     """
     facts = TranscriptFacts()
-    with transcript.open(encoding="utf-8", errors="replace") as lines:
-        for line_number, line in enumerate(lines, start=1):
-            if line.strip() == "":
-                continue
-            try:
-                record = json.loads(line)
-            except ValueError:
-                continue
-            if not isinstance(record, dict):
-                continue
-            if record.get("type") == "file-history-snapshot":
-                facts.named_backups.extend(backups_named_in(record))
-                continue
-            if record.get("type") == "attachment":
-                noticed_change = noticed_change_in(record)
-                if noticed_change is not None:
-                    facts.edited_text_files.append(noticed_change)
-                continue
-            for place, block in numbered_content_blocks(record):
-                block_type = block.get("type")
-                if block_type == "tool_use" and block.get("name") in EDIT_TOOLS:
-                    facts.edit_calls[(line_number, place)] = edit_call_in(block)
-                elif block_type == "tool_result":
-                    tool_use_id = block.get("tool_use_id")
-                    if isinstance(tool_use_id, str) and tool_use_id not in facts.results_by_tool_use_id:
-                        is_error = block.get("is_error") is True
-                        facts.results_by_tool_use_id[tool_use_id] = ToolResultBlock(line_number, place, is_error)
+    for line_number, record in numbered_records(transcript):
+        if isinstance(record, UnreadableLine):
+            continue
+        if record.get("type") == "file-history-snapshot":
+            facts.named_backups.extend(backups_named_in(record))
+            continue
+        if record.get("type") == "attachment":
+            noticed_change = noticed_change_in(record)
+            if noticed_change is not None:
+                facts.edited_text_files.append(noticed_change)
+            continue
+        for place, block in numbered_content_blocks(record):
+            block_type = block.get("type")
+            if block_type == "tool_use" and block.get("name") in EDIT_TOOLS:
+                facts.edit_calls[(line_number, place)] = edit_call_in(block)
+            elif block_type == "tool_result":
+                tool_use_id = block.get("tool_use_id")
+                if isinstance(tool_use_id, str) and tool_use_id not in facts.results_by_tool_use_id:
+                    is_error = block.get("is_error") is True
+                    facts.results_by_tool_use_id[tool_use_id] = ToolResultBlock(line_number, place, is_error)
     return facts
 
 

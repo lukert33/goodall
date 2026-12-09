@@ -180,6 +180,14 @@ goodall_program = "/Users/ada/.local/bin/goodall"
 use = true
 model = "sonnet"
 
+# Optional: the longest a work block may run, in minutes, from 15 to 1440 (a
+# day); 0 turns the time limit off. Left out, local settings stay as they are:
+# 120 minutes in mixed account mode and off in dedicated, on a first setup
+# (docs/capture/work-block-endings.md, "The time limit"). Written to local
+# settings as work_block_time_limit_minutes.
+[work_block]
+time_limit_minutes = 120
+
 # Optional, and only in an administrator account: create the eval account and
 # stage its first sign-in setup (administrator-install.md). Needs
 # account_mode = "dedicated" and eval = "new".

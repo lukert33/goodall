@@ -35,9 +35,10 @@ And a seat's agent session that the factory started (ADR 0036):
     python3 tools/factory.py triaged <issue> --seat <key> --file <file>
 
 `start` begins a run and `stop` ends it. `status` says what each seat is
-doing. `looked` tells the factory the owner has looked at a seat it was
-skipping, and `ask-handoff` asks the session the factory started in a seat
-to hand off. `route` makes one pass of the router alone, and `tick` makes one
+doing, and names two open pull requests that add the same ADR number. `looked`
+tells the factory the owner has looked at a seat it was skipping, and
+`ask-handoff` asks the session the factory started in a seat to hand off.
+`route` makes one pass of the router alone, and `tick` makes one
 whole pass by hand: send back or queue the feedback on pull requests, route,
 settle the agent sessions that have ended, and start each free seat whose
 queue is not empty. `owner-comments` says where each of the owner's comments
@@ -82,6 +83,7 @@ import sys
 import time
 from pathlib import Path
 
+import factory_adr_numbers
 import factory_calibration
 import factory_feedback
 import factory_history
@@ -93,6 +95,7 @@ import factory_prune
 import factory_review
 import factory_router
 import factory_runner
+import factory_stacked
 import factory_triage
 import factory_unmergeable
 import factory_watch
@@ -317,16 +320,22 @@ def run_tick() -> int:
 
 
 def run_tick_reading_once() -> int:
+    retargeted = factory_stacked.retarget_stacked()
     sent_back = factory_feedback.send_back_feedback()
     sent_back_unmergeable = factory_unmergeable.send_back_unmergeable()
-    for line in sent_back.lines + sent_back_unmergeable.lines:
+    for line in retargeted.lines + sent_back.lines + sent_back_unmergeable.lines:
         print(line)
 
     routing = factory_router.route(dry_run=False, limit=0)
     if routing.decisions or routing.not_routed:
         print(routing_report_as_text(routing, dry_run=False))
     passed = factory_runner.one_pass()
-    passed.changed_beads = passed.changed_beads or sent_back.changed_beads or sent_back_unmergeable.changed_beads
+    passed.changed_beads = (
+        passed.changed_beads
+        or retargeted.changed_beads
+        or sent_back.changed_beads
+        or sent_back_unmergeable.changed_beads
+    )
     for line in passed.lines:
         print(line)
     if passed.a_session_ended:
@@ -379,10 +388,14 @@ def run_loop(seconds_between_passes: int) -> int:
 
 def run_status(parsed: argparse.Namespace) -> int:
     current = factory_runner.status()
+    clashes = factory_adr_numbers.clashes()
     if parsed.json:
+        current["adr_number_clashes"] = clashes
         print(json.dumps(current))
     else:
         print(factory_runner.status_in_words(current))
+        if clashes:
+            print("\nTwo open pull requests add the same ADR number:\n" + factory_adr_numbers.in_words(clashes))
     return 0
 
 

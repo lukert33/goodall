@@ -9,7 +9,8 @@ environment variable, and answers only the commands the review uses:
 
     gh pr view <number or address> --json <fields>
     gh pr comment <number> --body-file <file>
-    gh pr list --state open|merged [--base <branch>] --json <fields> --limit <n>
+    gh pr list --state open|merged [--base <branch>] [--head <branch>] --json <fields> --limit <n>
+    gh pr edit <number or address> --base <branch>
     gh api user --jq .login
     gh api repos/<owner>/<repo>/pulls/<number>/comments --paginate --jq '.[]'
     gh api repos/<owner>/<repo>/pulls/<number>/reviews --paginate --jq '.[]'
@@ -49,12 +50,15 @@ def main(arguments: list[str]) -> int:
         if "--state" in arguments:
             wanted_state = arguments[arguments.index("--state") + 1].upper()
         wanted_base = arguments[arguments.index("--base") + 1] if "--base" in arguments else None
+        wanted_head = arguments[arguments.index("--head") + 1] if "--head" in arguments else None
         listed = []
         for pull_request in pull_requests.values():
             assert isinstance(pull_request, dict)
             if pull_request.get("state", "OPEN") != wanted_state:
                 continue
             if wanted_base is not None and pull_request.get("baseRefName") != wanted_base:
+                continue
+            if wanted_head is not None and pull_request.get("headRefName") != wanted_head:
                 continue
             listed.append(pull_request)
         print(json.dumps(listed))
@@ -63,7 +67,7 @@ def main(arguments: list[str]) -> int:
     if arguments[:1] == ["api"]:
         return answer_api(state, state_path, arguments[1])
 
-    if arguments[:2] not in (["pr", "view"], ["pr", "comment"]):
+    if arguments[:2] not in (["pr", "view"], ["pr", "comment"], ["pr", "edit"]):
         print(f"fake gh: no such command {' '.join(arguments[:2])}", file=sys.stderr)
         return 1
 
@@ -76,6 +80,12 @@ def main(arguments: list[str]) -> int:
 
     if arguments[1] == "view":
         print(json.dumps(pull_request))
+        return 0
+
+    if arguments[1] == "edit":
+        assert isinstance(pull_request, dict)
+        pull_request["baseRefName"] = arguments[arguments.index("--base") + 1]
+        state_path.write_text(json.dumps(state))
         return 0
 
     body = Path(arguments[arguments.index("--body-file") + 1]).read_text()
