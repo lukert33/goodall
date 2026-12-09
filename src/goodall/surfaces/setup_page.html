@@ -246,7 +246,7 @@ function remoteModelItemBody() {
 function timeLimitItemBody() {
   var standing = state.account_mode === "dedicated" ? "off" : "120 minutes";
   return textField("work_block.time_limit_minutes", "Longest a work block may run, in minutes",
-    "Goodall warns you a few minutes before, and ends the work block when the time is up, so one you forgot to end does not run overnight. From 15 to 1440 minutes (a day); 0 turns the time limit off. Left empty, it is " + standing + " in this setup.", "120");
+    "Goodall ends the work block when the time is up, so one you forgot to end does not run overnight. From 15 to 1440 minutes (a day); 0 turns the time limit off. Left empty, it is " + standing + " in this setup.", "120");
 }
 
 function evalItemBody() {
