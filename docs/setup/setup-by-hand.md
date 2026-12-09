@@ -39,6 +39,21 @@ Two rules while you work:
   page address", not the address.
 - **Every example value below is made up.** Use your own.
 
+## Installing a tool in the eval account later
+
+The eval account is standard on purpose, so `sudo` there is refused and
+Homebrew will not run under `sudo`. From the eval account's Terminal, ask the
+administrator account to run it, with your own account name and tool:
+
+```
+su - <administrator account name> -c "/opt/homebrew/bin/brew install <tool>"
+```
+
+This asks for the administrator's password. Run a Homebrew-installed tool
+by its full path, such as `/opt/homebrew/bin/gh`, if the eval account's
+`PATH` lacks `/opt/homebrew/bin`. **Not yet confirmed** on a Mac with a
+fresh eval account.
+
 ## Before you start: removing an earlier install
 
 Skip this on a Mac that has never had goodall or ActivityWatch. `goodall
