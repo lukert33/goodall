@@ -183,7 +183,7 @@ function choiceField(groupName, place, options, questionId) {
 function accountModeField() {
   return choiceField("account_mode", "account_mode", [
     { value: "dedicated", title: "A separate account", note: "recommended",
-      text: "A separate macOS user account, used for this project and nothing else. Goodall records the work done in this account, and not the work done in your own. Signing in to this account starts recording, unless your local settings turn that off; signing out stops." },
+      text: "A separate macOS user account, used for this project and nothing else. Goodall records the work done in this account, and not the work done in your own. Signing in to this account starts recording, unless your local settings turn that off. Signing out ends the agents and ActivityWatch, and goodall closes the work block after three hours with no activity." },
     { value: "mixed", title: "Try it out", note: "",
       text: "Record in this macOS user account, which you also use for other things. Nothing is copied until a work block ends. Then goodall copies each conversation with an agent that you used during it, whole, including any part from before the work block." }
   ], "stage-how");
