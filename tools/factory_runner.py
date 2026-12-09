@@ -1267,12 +1267,19 @@ def send_back_steps(seat_key: str, issue: dict[str, object], branch_to_change: s
         "replies by that line. A reply without it is taken for the owner's feedback and sends the work back "
         "again.\n"
     )
+    hold_note = (
+        "\nIf the feedback only asks that the pull request be left alone for now (a hold note: do not review it, "
+        "do not list it for merge, until the owner says otherwise), do not follow the steps above; do only "
+        f"this one: `{COMMAND} hold {issue_id} --reason <the owner's words>`. Reply to the comment with the "
+        f"`**Reply from the {seat_key} seat:**` line saying the pull request is on hold. The factory then stops "
+        "sending it back, asking for reviews of it and listing it.\n"
+    )
     if factory_settings.PEER_REVIEWS_PAUSED:
-        return steps + f"4. {and_then}"
+        return steps + f"4. {and_then}" + hold_note
     return (
         steps + f"4. Ask the seats for a fresh review: `{COMMAND} review {number}`. Then give your own verdict on "
         f"the changed pull request: `{COMMAND} verdict {number} --seat {seat_key} --file <file>`.\n"
-        f"5. {and_then}"
+        f"5. {and_then}" + hold_note
     )
 
 

@@ -79,6 +79,7 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
+import factory_hold
 import factory_log
 import factory_owner_comments
 import factory_review
@@ -563,8 +564,12 @@ def send_back_feedback() -> factory_runner.PassReport:
     for linked_issue in issues_with_pull_requests():
         linked[str(linked_issue.get("external_ref"))] = linked_issue
     in_hand = issues_in_hand()
+    held = factory_hold.held_pull_request_addresses_in_beads()
 
     for pull_request in reading.pull_requests:
+        if pull_request.url in held:
+            # Nothing is marked seen, so lifting the hold sends back what came meanwhile.
+            continue
         issue = linked.get(pull_request.url)
         if issue is None:
             queue_on_a_new_issue(pull_request, reading.owner, report)
