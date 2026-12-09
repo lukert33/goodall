@@ -19,6 +19,8 @@ asks through the `/factory` skill (`.claude/skills/factory/SKILL.md`):
     python3 tools/factory.py route [--dry-run] [--limit N] [--json]
     python3 tools/factory.py view [--port N]
     python3 tools/factory.py tick
+    python3 tools/factory.py hold <issue> [--reason TEXT]
+    python3 tools/factory.py unhold <issue> [--reason TEXT]
     python3 tools/factory.py review <pull request> [--dry-run]
     python3 tools/factory.py verdict <pull request> [--seat <key>] --file <file>
     python3 tools/factory.py calibrate [--agree N ...] [--json] [--all]
@@ -82,6 +84,7 @@ from pathlib import Path
 import factory_calibration
 import factory_feedback
 import factory_history
+import factory_hold
 import factory_log
 import factory_owner
 import factory_owner_comments
@@ -157,6 +160,16 @@ def parse_arguments(arguments: list[str]) -> argparse.Namespace:
     triaged_parser.add_argument("--seat", default=seat_from_the_environment, help="Your seat's key.")
     triaged_parser.add_argument("--session", default="", help="This agent session's id.")
     triaged_parser.add_argument("--file", required=True, type=Path, help="The JSON file your triage is in.")
+
+    hold_parser = subcommands.add_parser(
+        "hold", help="Put an issue's pull request on hold: no send-back, review requests or waiting entry."
+    )
+    hold_parser.add_argument("issue")
+    hold_parser.add_argument("--reason", default="the owner asked for it", help="Why, for the comment on the issue.")
+
+    unhold_parser = subcommands.add_parser("unhold", help="Lift the hold on an issue's pull request.")
+    unhold_parser.add_argument("issue")
+    unhold_parser.add_argument("--reason", default="the owner lifted it", help="Why, for the comment on the issue.")
 
     review_parser = subcommands.add_parser("review", help="Ask two seats to review a pull request.")
     review_parser.add_argument("pull_request", help="The pull request's number or address.")
@@ -515,6 +528,10 @@ def main(arguments: list[str]) -> int:
             return run_take(parsed, seat_key)
         elif parsed.subcommand == "triaged":
             return run_triaged(parsed, seat_key)
+        elif parsed.subcommand == "hold":
+            print(factory_hold.set_hold(parsed.issue, parsed.reason))
+        elif parsed.subcommand == "unhold":
+            print(factory_hold.lift_hold(parsed.issue, parsed.reason))
         elif parsed.subcommand == "review":
             return run_review(parsed)
         elif parsed.subcommand == "verdict":

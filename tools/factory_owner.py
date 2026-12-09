@@ -73,6 +73,7 @@ import json
 from dataclasses import asdict, dataclass
 
 import factory_feedback
+import factory_hold
 import factory_log
 import factory_owner_comments
 import factory_review
@@ -268,8 +269,14 @@ def pull_request_items(
         seats = factory_unmergeable.seats_by_pull_request()
     else:
         seats = factory_unmergeable.seats_by_pull_request_from(issues)
+    if issues is None:
+        held = factory_hold.held_pull_request_addresses_in_beads()
+    else:
+        held = factory_hold.held_pull_request_addresses(issues)
     for pull_request in pull_requests:
         url = str(pull_request.get("url"))
+        if url in held:
+            continue
         number = pull_request.get("number")
         look = f"gh pr view {number} --web"
 
@@ -357,7 +364,10 @@ def owner_comment_items(snapshot: factory_snapshot.Snapshot) -> tuple[list[Waiti
         seat_issues[seat_key] = snapshot.seat_issue(seat_key)
     in_hand = factory_feedback.issues_in_hand(seat_issues)
     items: list[WaitingItem] = []
+    held = factory_hold.held_pull_request_addresses(list(snapshot.issues.values()))
     for pull_request in reading.pull_requests:
+        if pull_request.url in held:
+            continue
         issue = linked.get(pull_request.url)
         blocked_because = factory_feedback.why_nothing_is_queued_on(issue, in_hand)
         if issue is not None:
