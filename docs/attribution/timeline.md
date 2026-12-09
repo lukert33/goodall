@@ -1,4 +1,4 @@
-# The timeline: rules version 15, schema version 7
+# The timeline: rules version 16, schema version 7
 
 The timeline is a derived record, one for each eval, that lists in time order
 what happened: what the person did in each application, what they asked an
@@ -433,8 +433,23 @@ Who each entry is by is decided by the rules in `actor-label-rules.md`,
    command failed (the `event_msg` copy does, but is not read).
 6. A file in both `sessions/` and `archived_sessions/` (a thread copied before
    and after it was archived) is read only from `archived_sessions/`.
-7. A compressed file (`.jsonl.zst`) is not read, because Python before 3.14
-   cannot, and each build says how many were passed over (`goodall-fs9.44`).
+7. Changed in version 16. A compressed file (`.jsonl.zst`) is read, with
+   Python's own `compression.zstd`, as the same file uncompressed would be:
+   its lines get the same numbers, so an event address into it is the
+   compressed file's path and the line's number. Python before 3.14 has no
+   `compression.zstd`, so there each compressed file is passed over, as
+   every one was before version 16, and each build says how many. A
+   compressed file that cannot be decompressed, because it is cut short or
+   damaged, gives no entries, not even from the lines before the damage, and
+   a problem says so without naming the file. Damage zstd does not notice
+   (a changed byte inside the data, with no checksum to catch it) can give
+   wrong or missing entries and no problem. A rollout kept both plain and
+   compressed (Codex compressed it after goodall copied it plain) is read
+   once, from the plain file, on every Python: its event addresses stay the
+   same after Codex compresses it, and a damaged compressed file does not
+   hide a good plain one. What this cannot know: lines Codex wrote after
+   goodall's last plain copy are only in the compressed file, and are left
+   out. Rule 6 then picks `archived_sessions/` over `sessions/`.
 8. New in version 8. A rollout's origin, its application and whether an
    agent started it, comes from its own `session_meta`: the first one in
    the file. Later `session_meta` records are passed over. A subagent's
@@ -623,8 +638,9 @@ range of time and a folder to write in.
   `archived_sessions/<the same name>`.
 - Only the sessions given are read, each with its subagents, and only the
   Codex threads given, by id. A compressed rollout file (`.jsonl.zst`) of a
-  thread given is found and not read (Codex rule 7), and one problem says
-  how many there were. Only the entries any part of which is inside the
+  thread given is read only where Python has `compression.zstd` (Codex
+  rule 7); elsewhere it is found and not read, and one problem says how
+  many there were. Only the entries any part of which is inside the
   range are kept, the whole of the range's last second included.
 - It is written to `preview/timeline.sqlite3` inside the folder the caller
   names, readable only by this account, so it never replaces an eval's
