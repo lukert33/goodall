@@ -227,7 +227,7 @@ install it ([administrator-install.md](../setup/administrator-install.md),
 person. An eval's choice of ActivityWatch can be changed after setup with
 `goodall activitywatch add` and `goodall activitywatch remove`, which ask
 nothing in the terminal; a choice on the settings page is not built yet
-(goodall-ayy.25 says what it would need). It does not ask, yet, the mixed
+(goodall-jc2b). It does not ask, yet, the mixed
 account mode timeout.
 
 ### "Create it for me": the eval account that does not exist yet
