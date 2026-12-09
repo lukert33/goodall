@@ -1379,16 +1379,10 @@ def start_session(seat_key: str, queue: list[dict[str, object]], report: PassRep
         f"--output-format stream-json --verbose < {shlex.quote(str(task_file))} 2>&1 "
         f"| tee {shlex.quote(str(output_file))}"
     )
-    name = tmux_session_name(seat_key)
-    started, _output, complaint = run_program(
-        ["tmux", "new-session", "-d", "-s", name, "-c", str(worktree), shell_command]
-    )
-    if not started:
-        report.lines.append(
-            f"{seat_key}: not started: tmux could not start a session ({complaint or 'no reason given'})."
-        )
-        return
-
+    # The session's record is written BEFORE tmux starts it. The session's own SessionStart hook wakes the
+    # seat within seconds, and a Beads write that fails afterward (the database lock, goodall-30q) would
+    # leave a running session the factory does not know: `next` and `take` refuse it, and `status` shows
+    # the seat held by a session the factory did not start.
     in_flight_values = {
         "factory_session": session,
         "factory_started_at": seat.now_in_utc(),
@@ -1396,7 +1390,29 @@ def start_session(seat_key: str, queue: list[dict[str, object]], report: PassRep
     }
     if restart_after:
         in_flight_values["factory_restart_of"] = restart_after
-    set_seat_metadata(seat_key, in_flight_values)
+    try:
+        set_seat_metadata(seat_key, in_flight_values)
+    except seat.SeatProblem as problem:
+        report.lines.append(f"{seat_key}: not started: Beads would not take the session's record ({problem}).")
+        return
+
+    name = tmux_session_name(seat_key)
+    started, _output, complaint = run_program(
+        ["tmux", "new-session", "-d", "-s", name, "-c", str(worktree), shell_command]
+    )
+    if not started:
+        forget_arguments = ["update", seat.issue_id_for(seat_key)]
+        for key in IN_FLIGHT_KEYS:
+            forget_arguments += ["--unset-metadata", key]
+        try:
+            seat.bd_or_problem(forget_arguments)
+        except seat.SeatProblem:
+            pass  # The next pass settles a record whose tmux session is not there.
+        report.lines.append(
+            f"{seat_key}: not started: tmux could not start a session ({complaint or 'no reason given'})."
+        )
+        return
+
     if restart_after:
         arguments = ["update", seat.issue_id_for(seat_key)]
         for key in RESTART_KEYS:
