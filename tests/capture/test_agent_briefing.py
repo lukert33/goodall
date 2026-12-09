@@ -238,7 +238,7 @@ def test_write_quotes_every_marked_mistake_word_for_word_and_records_its_exact_t
     [record_file] = eval_account.briefing_records()
     header, body = read_briefing_record(record_file)
     assert body == briefing_text
-    assert header["schema_version"] == 2
+    assert header["schema_version"] == 3
     assert header["record_type"] == "agent_briefing"
     assert header["id"] == record_file.stem
     assert header["contributor_id"] == "ada-lovelace"

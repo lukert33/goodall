@@ -525,7 +525,7 @@ def test_a_malformed_record_id_is_reported() -> None:
 
 
 def test_a_record_from_a_newer_goodall_is_reported() -> None:
-    record = good_note(schema_version=3)
+    record = good_note(schema_version=records.SCHEMA_VERSION + 1)
 
     assert "newer goodall" in problem_with(record, "schema_version").message
 
@@ -904,9 +904,42 @@ def test_a_version_2_file_that_uses_a_version_1_name_is_reported() -> None:
     assert sorted(problem.field for problem in parsed.problems) == ["contributor", "contributor_id", "work_block"]
 
 
-@pytest.mark.parametrize("schema_version", [0, 3])
+def test_the_current_schema_version_is_3() -> None:
+    # Version 3 added the end state `timed_out` (goodall-fs9.30); a version 2
+    # goodall would refuse such a record as invalid rather than ask for an upgrade.
+    assert records.SCHEMA_VERSION == 3
+
+
+def test_a_version_2_work_block_record_reads_as_the_current_version() -> None:
+    text = records.render_record(good_work_block()).replace('"schema_version": 3', '"schema_version": 2')
+
+    parsed = records.parse_work_block_record(text)
+
+    assert parsed.problems == []
+    assert parsed.record == good_work_block()
+    assert records.validate_record(parsed.record, contributor_ids=ROSTER, workstreams=WORKSTREAMS) == []
+
+
+def test_a_version_2_note_reads_as_the_current_version() -> None:
+    text = records.render_record(good_note()).replace("schema_version = 3", "schema_version = 2")
+
+    parsed = records.parse_note(text)
+
+    assert parsed.problems == []
+    assert parsed.record == good_note()
+
+
+def test_a_version_1_file_is_upgraded_through_every_version_to_the_current_one() -> None:
+    upgraded = records.upgrade_to_current_schema({"schema_version": 1, "contributor": ADA})
+
+    assert upgraded == {"schema_version": records.SCHEMA_VERSION, "contributor_id": ADA}
+
+
+@pytest.mark.parametrize("schema_version", [0, 4])
 def test_a_file_of_a_schema_version_goodall_does_not_know_is_reported(schema_version: int) -> None:
-    text = records.render_record(good_fix()).replace('"schema_version": 2', f'"schema_version": {schema_version}')
+    text = records.render_record(good_fix()).replace(
+        f'"schema_version": {records.SCHEMA_VERSION}', f'"schema_version": {schema_version}'
+    )
 
     parsed = records.parse_work_block_fix(text)
 

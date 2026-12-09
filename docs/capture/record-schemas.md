@@ -70,7 +70,7 @@ under the 255-byte limit.
 
 | Field | Required | Value |
 | --- | --- | --- |
-| `schema_version` | yes | `2` |
+| `schema_version` | yes | `3` |
 | `record_type` | yes | `work_block`, `note`, `mistake`, `agent_briefing`, `work_block_fix`, `deleted_work_block` or `teardown`. Makes a file self-describing if it is moved out of its folder. |
 | `id` | yes | The record id described above; the file name without its extension. |
 | `contributor_id` | yes | The contributor id from the roster in `eval.toml`: lowercase letters, digits and hyphens, at most 64 characters. A contributor is always a person; agents are never contributors. |
@@ -113,7 +113,7 @@ has nothing to say, so files already written still read without a new
 <!-- example: work_block -->
 ```json
 {
-  "schema_version": 2,
+  "schema_version": 3,
   "record_type": "work_block",
   "id": "20261116T090000Z-ada-lovelace-0a1b2c3d",
   "contributor_id": "ada-lovelace",
@@ -164,7 +164,7 @@ workstream a work block counts towards asks `effective_workstreams` in
 <!-- example: work_block_fix -->
 ```json
 {
-  "schema_version": 2,
+  "schema_version": 3,
   "record_type": "work_block_fix",
   "id": "20261116T140210Z-ada-lovelace-5e6f7a8b",
   "contributor_id": "ada-lovelace",
@@ -204,7 +204,7 @@ block was deleted.
 <!-- example: deleted_work_block -->
 ```json
 {
-  "schema_version": 2,
+  "schema_version": 3,
   "record_type": "deleted_work_block",
   "id": "20261116T090000Z-ada-lovelace-0a1b2c3d",
   "contributor_id": "ada-lovelace",
@@ -240,7 +240,7 @@ teardown holds no path, because a path names the macOS user account.
 <!-- example: teardown -->
 ```json
 {
-  "schema_version": 2,
+  "schema_version": 3,
   "record_type": "teardown",
   "id": "20261130T170000Z-ada-lovelace-3c4d5e6f",
   "contributor_id": "ada-lovelace",
@@ -292,7 +292,7 @@ export until goodall's redaction policy decides how it may be shared.
 <!-- example: note -->
 ````markdown
 +++
-schema_version = 2
+schema_version = 3
 record_type = "note"
 id = "20261116T112013Z-ada-lovelace-1c2d3e4f"
 contributor_id = "ada-lovelace"
@@ -341,7 +341,7 @@ out of every export until redaction exists (ADR 0039).
 <!-- example: mistake -->
 ````markdown
 +++
-schema_version = 2
+schema_version = 3
 record_type = "mistake"
 id = "20261116T114205Z-ada-lovelace-2d3e4f5a"
 contributor_id = "ada-lovelace"
@@ -390,7 +390,7 @@ Goodall never changes it once written.
 <!-- example: agent_briefing -->
 ````markdown
 +++
-schema_version = 2
+schema_version = 3
 record_type = "agent_briefing"
 id = "20261120T163000Z-ada-lovelace-6b7c8d9e"
 contributor_id = "ada-lovelace"
@@ -510,7 +510,7 @@ change, for example:
 - `contributor_id is missing; add it.`
 - `occurred_at is later than written_at, but a note is about a moment that has already happened; correct whichever time is wrong.`
 - `contributer is not a field of this record; remove it or correct its spelling.`
-- `schema_version is 3, so this record was written by a newer goodall (this one understands 2); upgrade goodall.`
+- `schema_version is 4, so this record was written by a newer goodall (this one understands 3); upgrade goodall.`
 
 ## Older versions
 
@@ -534,6 +534,14 @@ them, and changed nothing else:
 
 A version 2 file that uses a version 1 name has that key reported, as any unknown key
 is.
+
+Version 3 renamed nothing. It added the work block end state `timed_out`
+and the time limit's two fields (see [Work block record](#work-block-record-json)),
+and the number was raised so that a goodall that understands only version 2
+says "upgrade goodall" about such a record, rather than calling it invalid.
+One number covers every kind of record, so every record goodall writes now
+says 3. A version 2 file is read as version 3 with nothing else changed,
+and a version 1 file passes through version 2 on the way.
 
 ## Older shapes: journal entries and interventions
 
@@ -564,7 +572,7 @@ else changes.
 <!-- example: journal_entry -->
 ````markdown
 +++
-schema_version = 2
+schema_version = 3
 record_type = "journal_entry"
 id = "20261116T100500Z-ada-lovelace-7f3a9c2e"
 contributor_id = "ada-lovelace"
@@ -617,7 +625,7 @@ person working beside an agent):
 <!-- example: intervention -->
 ````markdown
 +++
-schema_version = 2
+schema_version = 3
 record_type = "intervention"
 id = "20261116T112013Z-ada-lovelace-1c2d3e4f"
 contributor_id = "ada-lovelace"

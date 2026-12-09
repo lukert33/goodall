@@ -274,7 +274,7 @@ def test_deleting_a_work_block_removes_what_it_captured_and_leaves_a_record_sayi
     assert files_under(eval_account.log_directory / "work-blocks") == []
     record_file = eval_account.record_repo / "work-blocks" / f"{work_block_id}.json"
     assert json.loads(record_file.read_text()) == {
-        "schema_version": 2,
+        "schema_version": 3,
         "record_type": "deleted_work_block",
         "id": work_block_id,
         "contributor_id": "ada-lovelace",
@@ -891,7 +891,7 @@ def test_deleting_a_work_block_another_continues_leaves_that_record_untouched_an
     assert deleted["id"] == json.loads(continuing_before)["continues_work_block_id"]
     # Neither the account mode nor a pointer to another work block survives.
     assert deleted == {
-        "schema_version": 2,
+        "schema_version": 3,
         "record_type": "deleted_work_block",
         "id": paused_id,
         "contributor_id": "ada-lovelace",

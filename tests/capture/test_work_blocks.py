@@ -1482,7 +1482,7 @@ def test_a_work_block_recorded_by_an_older_goodall_is_listed_and_fixed_and_its_f
     assert "had been recorded as unknown" in fixblock.everything_printed
     [fix_file] = fix_files(eval_account)
     fix = json.loads(fix_file.read_text())
-    assert fix["schema_version"] == 2
+    assert fix["schema_version"] == 3
     assert fix["work_block_id"] == OLDER_WORK_BLOCK_ID
     assert fix["contributor_id"] == "ada-lovelace"
     assert record_file.read_text() == VERSION_1_WORK_BLOCK_TEXT
@@ -1510,7 +1510,7 @@ def test_a_work_block_started_before_goodall_was_upgraded_is_recorded_in_the_cur
 
     assert stop.exit_code == exit_codes.SUCCESS, stop.standard_error
     [record] = eval_account.work_block_records()
-    assert record["schema_version"] == 2
+    assert record["schema_version"] == 3
     assert record["contributor_id"] == "ada-lovelace"
     assert record["claude_session_ids"] == [CLAUDE_SESSION]
     assert "contributor" not in record

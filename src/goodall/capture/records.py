@@ -80,8 +80,12 @@ from goodall.core.quoting import key_format_in
 # a higher number was written by a newer goodall and is refused; one with
 # version 1 is read and upgraded in memory (`upgrade_to_current_schema`),
 # never rewritten. Version 2 renamed every reference to another record to
-# end in `_id` or `_ids`.
-SCHEMA_VERSION = 2
+# end in `_id` or `_ids`. Version 3 added the work block end state
+# `timed_out` and the time limit's fields (goodall-fs9.30): every other
+# shape is as in version 2, but a version 2 goodall would refuse such a work
+# block record as invalid, so the version was raised to make it say
+# "upgrade goodall" instead. One number covers every kind of record here.
+SCHEMA_VERSION = 3
 
 # The value of `record_type` in each kind of file. It makes a file
 # self-describing even when it is moved out of its folder.
@@ -934,17 +938,36 @@ def upgrade_to_current_schema(values: dict[str, Any]) -> dict[str, Any]:
     does that with the marker of a work block an older goodall started,
     and the result is a new file in the record repo, not the old one changed.
 
-    Version 1 differs from version 2 only in the names of the keys in
-    VERSION_1_KEY_NAMES. Any other version is returned as it is, so
-    validation can report a version this goodall does not know. A version 1
-    file that already holds a key under its new name keeps both, and the old
-    one is then reported as unknown, rather than one silently replacing the
-    other. `values` itself is never changed.
+    The steps run one after another, each from one version to the next, so
+    a version 1 file passes through version 2 on its way to 3. Version 1
+    differs from version 2 only in the names of the keys in
+    VERSION_1_KEY_NAMES; version 2 differs from version 3 only in what
+    version 3 added, so its step changes nothing but the number. Any other
+    version is returned as it is, so validation can report a version this
+    goodall does not know. `values` itself is never changed.
     """
+    upgraded = values
+    if schema_version_is(upgraded, 1):
+        upgraded = upgrade_version_1_to_2(upgraded)
+    if schema_version_is(upgraded, 2):
+        upgraded = {**upgraded, "schema_version": 3}
+    return upgraded
+
+
+def schema_version_is(values: dict[str, Any], version: int) -> bool:
+    """True when `values` holds exactly this whole-number `schema_version`."""
     schema_version = values.get("schema_version")
     # bool is a kind of int in Python, so `true` would otherwise equal 1.
-    if isinstance(schema_version, bool) or schema_version != 1:
-        return values
+    return not isinstance(schema_version, bool) and schema_version == version
+
+
+def upgrade_version_1_to_2(values: dict[str, Any]) -> dict[str, Any]:
+    """Rename the keys in VERSION_1_KEY_NAMES to their version 2 names.
+
+    A version 1 file that already holds a key under its new name keeps both,
+    and the old one is then reported as unknown, rather than one silently
+    replacing the other.
+    """
     upgraded: dict[str, Any] = {}
     for key, value in values.items():
         new_key = VERSION_1_KEY_NAMES.get(key)
@@ -953,7 +976,7 @@ def upgrade_to_current_schema(values: dict[str, Any]) -> dict[str, Any]:
         else:
             upgraded[new_key] = value
     # The step goes from version 1 to version 2, not to whatever is current:
-    # when a version 3 arrives, its own step runs after this one (ADR 0028).
+    # the next version's own step runs after this one (ADR 0028).
     upgraded["schema_version"] = 2
     return upgraded
 
