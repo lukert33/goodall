@@ -22,6 +22,11 @@ other seats).
 ## Standing duties
 
 - Keep the four quality gates passing and quick.
+- Keep the terminal module, which prints every message, and keep the words
+  across seats consistent: a term that several seats' messages share is
+  defined once in `GLOSSARY.md`. The words of a message belong to the seat
+  whose command prints it; this seat sweeps them only for the foundations
+  commands (`goodall hook`'s skeleton, exit codes, config errors).
 - Prepare each dependency request with the facts AGENTS.md asks for,
   checked the same day.
 - Notice where the code's shape strains the division into seats, and
