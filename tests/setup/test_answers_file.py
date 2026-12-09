@@ -447,3 +447,41 @@ def test_use_in_the_remote_model_section_must_be_true_or_false() -> None:
     failures = failures_of(NEW_EVAL_ANSWERS + '\n[remote_model]\nuse = "yes"\n')
 
     assert [failure.kind for failure in failures] == ["answers_value_invalid"]
+
+
+def test_answers_without_a_work_block_section_leave_the_time_limit_alone() -> None:
+    answers = read(NEW_EVAL_ANSWERS)
+
+    assert isinstance(answers, Answers)
+    assert answers.work_block_time_limit_minutes is None
+
+
+def test_a_work_block_section_gives_the_time_limit_in_minutes() -> None:
+    answers = read(NEW_EVAL_ANSWERS + "\n[work_block]\ntime_limit_minutes = 90\n")
+
+    assert isinstance(answers, Answers)
+    assert answers.work_block_time_limit_minutes == 90
+
+
+def test_a_time_limit_of_zero_turns_the_limit_off() -> None:
+    answers = read(NEW_EVAL_ANSWERS + "\n[work_block]\ntime_limit_minutes = 0\n")
+
+    assert isinstance(answers, Answers)
+    assert answers.work_block_time_limit_minutes == 0
+
+
+def test_a_time_limit_outside_the_range_local_settings_accepts_says_what_to_write() -> None:
+    for value in ["10", "1441", "-5", '"90"', "true", "1.5"]:
+        failures = failures_of(NEW_EVAL_ANSWERS + f"\n[work_block]\ntime_limit_minutes = {value}\n")
+
+        assert [failure.kind for failure in failures] == ["answers_value_invalid"], value
+        assert "time_limit_minutes" in failures[0].what_happened
+        assert "15" in failures[0].what_happened and "1440" in failures[0].what_happened
+        assert "time_limit_minutes = 120" in failures[0].what_to_do_next
+
+
+def test_a_work_block_section_without_a_time_limit_is_refused() -> None:
+    failures = failures_of(NEW_EVAL_ANSWERS + "\n[work_block]\n")
+
+    assert [failure.kind for failure in failures] == ["answers_key_missing"]
+    assert "time_limit_minutes" in failures[0].what_happened
