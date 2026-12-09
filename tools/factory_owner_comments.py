@@ -33,7 +33,10 @@ Design decisions a reader would otherwise have to reverse-engineer:
   the /factory skill tell an agent to begin a comment it posts by hand with
   the reply marker. The cost of a hand-posted agent comment with no marker:
   it is taken for the owner's and queued, and the seat that reads it
-  answers it with a marked reply saying it asked nothing.
+  answers it with a marked reply saying it asked nothing. A comment whose
+  last non-blank line is a seat trailer, `Seat: <name> (<key>)`, is an
+  agent's too, so a seat that forgets the reply line is still not mistaken
+  for the owner (goodall-cgly).
 - A comment's text is data for a seat to read. Nothing here or in the
   caller follows it; it is quoted, marked as the owner's.
 - Inline comments and reviews come from GitHub's REST interface, one call
@@ -56,6 +59,7 @@ Design decisions a reader would otherwise have to reverse-engineer:
 from __future__ import annotations
 
 import json
+import re
 import time
 from dataclasses import dataclass, field
 
@@ -74,6 +78,10 @@ AGENT_COMMENT_STARTS = (
     # a person once copied onto a pull request by hand (pull request 188, 2026-12-08).
     factory_log.ENTRY_PREFIX.strip(),
 )
+
+# A seat's own comment may end with the same trailer its commits do (`tools/seat_trailer.py`): on its own
+# last non-blank line, so an owner comment that only quotes a trailer mid-text is still the owner's.
+SEAT_TRAILER_LINE = re.compile(r"^Seat: [^()\n]*[^()\s]\s+\([^()\n]+\)\s*$")
 
 CONVERSATION = "conversation comment"
 INLINE = "inline review comment"
@@ -305,7 +313,11 @@ def look_at_github() -> Reading:
 
 
 def is_an_agent_comment(body: str) -> bool:
-    return body.lstrip().startswith(AGENT_COMMENT_STARTS)
+    """Whether the comment begins with an agent marker, or ends with a seat trailer line (goodall-cgly)."""
+    if body.lstrip().startswith(AGENT_COMMENT_STARTS):
+        return True
+    lines = body.rstrip().splitlines()
+    return bool(lines) and SEAT_TRAILER_LINE.match(lines[-1]) is not None
 
 
 def is_the_owners(comment: PullRequestComment, owner: str) -> bool:

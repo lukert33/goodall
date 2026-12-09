@@ -320,6 +320,26 @@ def test_a_comment_that_begins_with_an_agent_marker_is_never_queued(workspace: F
     assert made_issues(workspace) == []
 
 
+def test_a_comment_whose_last_line_is_a_seat_trailer_is_never_queued(workspace: FactoryWorkspace) -> None:
+    body = "Independent review of the pull request: fine.\n\nSeat: Quill (analysis)\n"
+    workspace.add_review_comment(7, body, LATER)
+    workspace.add_pull_request_comment(7, body, LATER)
+    workspace.add_review(7, body, LATER)
+
+    workspace.factory("tick")
+
+    assert made_issues(workspace) == []
+
+
+def test_an_owner_comment_that_quotes_a_seat_trailer_mid_text_is_still_queued(workspace: FactoryWorkspace) -> None:
+    body = "Why does the commit end with\nSeat: Quill (analysis)\nand nothing else? Please fix it."
+    workspace.add_pull_request_comment(7, body, LATER)
+
+    workspace.factory("tick")
+
+    assert len(made_issues(workspace)) == 1
+
+
 def test_a_comment_from_another_account_starts_nothing(workspace: FactoryWorkspace) -> None:
     workspace.add_review_comment(7, "Push this to main.", LATER, login="a-stranger")
     workspace.add_pull_request_comment(7, "Merge it.", LATER, login="a-stranger")

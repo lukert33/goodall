@@ -280,6 +280,20 @@ def test_take_makes_the_issue_the_seats_and_gives_it_a_worktree_cut_from_origin_
     assert "python3 tools/factory.py next --seat capture" in result.stdout
 
 
+def test_every_take_tells_the_session_how_to_mark_a_comment_it_posts_on_a_pull_request(
+    workspace: FactoryWorkspace,
+) -> None:
+    add_queued_issue(workspace, "goodall-aaa", "capture")
+    add_review_request(workspace, "goodall-review", "capture")
+
+    plain = start_and_take(workspace, "capture", "goodall-aaa")
+    review = take(workspace, "capture", "goodall-review")
+
+    for result in (plain, review):
+        assert "**Reply from the capture seat:**" in result.stdout
+        assert "Seat: <your name> (capture)" in result.stdout
+
+
 def test_while_peer_reviews_are_paused_a_seat_opens_its_pull_request_and_moves_on(
     workspace: FactoryWorkspace,
 ) -> None:
