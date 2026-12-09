@@ -771,12 +771,12 @@ def test_a_mistake_form_whose_command_failed_names_mark_mistake(driver: Path) ->
 
 
 # Work blocks… opens goodall's work block page (`goodall summary`). The command
-# waits for no one, but goodall builds the page first, which takes a few
-# seconds, so it is run as Settings… is: the menu stays usable and only the
-# item itself is gray, under a line saying the page is opening. Like Mark
+# stays open while the page can save an edit of a marked mistake, so it is run
+# as Settings… is: the menu stays usable and only the item itself is gray,
+# under a line saying the page is open. Like Mark
 # mistake… it is offered whenever goodall is set up here.
 
-WORK_BLOCKS_WAITING_LINE = "The work blocks page is opening."
+WORK_BLOCKS_WAITING_LINE = "The work blocks page is open in your browser."
 
 
 @pytest.mark.parametrize("state", [NOT_RECORDING, RECORDING, PAUSED])

@@ -48,7 +48,7 @@ work. It goes away when you open the menu.
 - The menu never asks a question, and it never opens a window or a dialog.
   The three items that need answers each open one of goodall's own pages in
   your browser instead (ADR 0030), and **Work blocks…** opens a fourth page,
-  which asks nothing.
+  where you complete marked mistakes.
 - **Quit goodall** stops any recording cleanly, exactly as **Stop recording**
   would, and then removes the icon. If stopping fails the icon stays, because
   goodall would still be recording with nothing on screen to say so. The
@@ -102,12 +102,13 @@ work. It goes away when you open the menu.
   your latest work blocks that have ended, and for the one you pick what you
   asked, what your agents did and who did it, in time order, with your notes
   and marked mistakes ([work-block-page.md](work-block-page.md)). It is
-  offered whenever goodall is set up in this account. The page asks nothing
-  and waits for nothing, so the command ends by itself once the page is
-  open; but goodall builds the page first, which takes a few seconds for a
+  offered whenever goodall is set up in this account. The page asks no
+  questions, but its marked mistakes can be edited, so like the forms the
+  command stays open, up to an hour, listening for what the page saves
+  (work-block-page.md); goodall builds the page first, which takes a few seconds for a
   long record. It does not hold the menu meanwhile, as **Settings…** does
   not: only **Work blocks…** is gray, under a gray line saying "The work
-  blocks page is opening.", so a second click opens no second page. If it
+  blocks page is open in your browser.", so a second click opens no second page. If it
   does not work (nothing has ended yet, for one), the menu says so as for
   any command, and `goodall summary` in Terminal gives the reason and the
   next step.

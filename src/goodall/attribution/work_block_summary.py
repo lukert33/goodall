@@ -146,7 +146,9 @@ class SummaryRow:
     words. `problem` says why words that should be there are not.
     `detail` is more of goodall's own words, such as a mistake's impact.
     `pointer` leads to the entry's raw record (the pointer, its position,
-    its content block and its source) and is not part of the JSON.
+    its content block and its source) and `entry_kind` its kind: together they are the row's event address, which
+    the JSON gives as `address` so a marked mistake can point at the row
+    (goodall.surfaces.retrospective).
     """
 
     at: datetime
@@ -159,6 +161,7 @@ class SummaryRow:
     detail: str | None = None
     in_subagent: bool = False
     pointer: tuple[RawRecordPointer, int | None, int | None, str] | None = field(default=None, repr=False)
+    entry_kind: str | None = None
 
 
 @dataclass
@@ -257,7 +260,13 @@ def row_for(entry: TimelineEntry, counts: dict[str, int], left_out: dict[str, in
 
     def row(kind: str, what: str) -> SummaryRow:
         return SummaryRow(
-            at=entry.started_at, actor=actor, kind=kind, what=what, in_subagent=entry.in_subagent, pointer=pointer
+            at=entry.started_at,
+            actor=actor,
+            kind=kind,
+            what=what,
+            in_subagent=entry.in_subagent,
+            pointer=pointer,
+            entry_kind=entry.kind,
         )
 
     if entry.kind in PROMPT_WORDS:
@@ -534,8 +543,19 @@ def as_json(summary: WorkBlockSummary) -> dict[str, object]:
     """One summary as the page's script reads it. Times are UTC, as in records."""
     rows: list[dict[str, object]] = []
     for row in summary.rows:
+        address: dict[str, object] | None = None
+        if row.pointer is not None:
+            raw_record, position, content_block, _ = row.pointer
+            address = {
+                "kept_in": raw_record.kept_in,
+                "path": str(raw_record.path),
+                "position": position,
+                "content_block": content_block,
+                "kind": row.entry_kind,
+            }
         rows.append(
             {
+                "address": address,
                 "at": timeline.format_time(row.at),
                 "actor": row.actor,
                 "kind": row.kind,

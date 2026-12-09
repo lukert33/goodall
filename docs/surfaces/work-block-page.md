@@ -15,9 +15,44 @@ goodall summary 20261207T093000Z-ada-lovelace-7f3a9c2e   # that work block open 
 
 Like the note form ([note-form.md](note-form.md)) it is one file goodall
 writes and opens in your browser, with nothing listening behind it and
-nothing loaded from the internet (ADR 0012, ADR 0030). Unlike the forms it
-asks nothing and saves nothing, so the command writes the page, opens it,
-says where it is, and ends with exit code 0. It does not wait.
+nothing loaded from the internet (ADR 0012, ADR 0030). Reading it needs
+nothing from goodall. Editing a marked mistake does: the page's Save buttons
+make your browser save one small file, and the command stays open, up to an
+hour or until you press Control-C, to pick it up. It ends with exit code 0
+either way.
+
+## The retrospective: marked mistakes (ADR 0039)
+
+Under the work block, **Marked mistakes** lists every marked mistake, newest
+first (up to 100), and at a retrospective you can, for each:
+
+- change **what went wrong** (your words), **how bad it was** (mistake
+  impact), **who made it** and **where it was caught**;
+- write its **postmortem summary**;
+- point to **where it began** (its mistake origin) among the entries of the
+  work block shown above, one or more, or leave it untraced. Goodall never
+  suggests an origin: you trace and explain alone. An entry is pointed to by
+  its event address (ADR 0026), so it survives a rebuild of the timeline;
+- see **every saved version** and **restore** one, which saves it again as a
+  new version: nothing is lost, and the first version always holds the
+  moment you marked it and your first words;
+- **mark a new mistake** from your words alone.
+
+Each Save makes your browser save `goodall-mistake-edit.toml` into
+`~/Downloads` (the first time it may ask whether the page may download a
+file; allow it). The waiting `goodall summary` applies it with the code
+behind `goodall mistake mark`, `change` and `restore`, so the same checks
+apply (a secret or empty words are refused with a notification, and the
+page stays open to correct), and the result is one commit in the record
+repo. It then deletes the file and writes the page again: **reload to see
+the change**. A file from another page is left alone. A mistake you mark
+here is marked at the moment goodall picks the file up.
+
+The file is TOML: `schema_version = 1`, `one_time_code`, `action` (`mark`,
+`change` or `restore`), `mistake_id` and `version` where they apply, and
+for a change only the fields you changed. A changed origin is
+`set_mistake_origin = true` followed by one `[[mistake_origin]]` table per
+event address; none means untraced.
 
 ## What it shows
 
@@ -36,8 +71,8 @@ says where it is, and ends with exit code 0. It does not wait.
   - what you did: the application you were in, a tool call you approved or
     refused, a time you stopped the agent, with no words;
   - each note you wrote in it, with its words, and each mistake you marked
-    in it, with its words and what you have said about it so far
-    (`goodall mistake change` adds the rest);
+    in it, with its words and what you have said about it so far (the
+    retrospective below completes it);
   - who did each: `human`, `ai` or `harness`, goodall's actor labels
     (`docs/attribution/actor-label-rules.md`), or `unknown` where no rule
     could say.
