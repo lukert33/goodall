@@ -9,7 +9,7 @@ environment variable, and answers only the commands the review uses:
 
     gh pr view <number or address> --json <fields>
     gh pr comment <number> --body-file <file>
-    gh pr list --state open --json <fields> --limit <n>
+    gh pr list --state open|merged [--base <branch>] --json <fields> --limit <n>
     gh api user --jq .login
     gh api repos/<owner>/<repo>/pulls/<number>/comments --paginate --jq '.[]'
     gh api repos/<owner>/<repo>/pulls/<number>/reviews --paginate --jq '.[]'
@@ -40,12 +40,20 @@ def main(arguments: list[str]) -> int:
     pull_requests = state["pull_requests"]
 
     if arguments[:2] == ["pr", "list"]:
-        # Every open pull request, with every field stored; the real `gh` prints only those asked for.
+        # Every pull request in the state asked for (open when none), with every field stored; the real `gh`
+        # prints only those asked for. `--base <branch>` keeps those whose base is that branch.
+        wanted_state = "OPEN"
+        if "--state" in arguments:
+            wanted_state = arguments[arguments.index("--state") + 1].upper()
+        wanted_base = arguments[arguments.index("--base") + 1] if "--base" in arguments else None
         listed = []
         for pull_request in pull_requests.values():
             assert isinstance(pull_request, dict)
-            if pull_request.get("state", "OPEN") == "OPEN":
-                listed.append(pull_request)
+            if pull_request.get("state", "OPEN") != wanted_state:
+                continue
+            if wanted_base is not None and pull_request.get("baseRefName") != wanted_base:
+                continue
+            listed.append(pull_request)
         print(json.dumps(listed))
         return 0
 
