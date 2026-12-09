@@ -1067,6 +1067,7 @@ def test_status_says_what_each_seat_is_doing(workspace: FactoryWorkspace) -> Non
         "started_by_factory": True,
         "started_at": seats["capture"]["started_at"],
         "attempts": 1,
+        "retried_after_api_error": False,
         "model": "",
         "session": session_in_flight(workspace, "capture"),
         "loose_work": [],
@@ -1230,3 +1231,99 @@ def test_tick_says_when_a_calibration_is_due(workspace: FactoryWorkspace) -> Non
     result = workspace.factory("tick")
 
     assert "python3 tools/factory.py calibrate" in result.stdout
+
+
+# --- A session that ended on an API error ---------------------------------------
+
+
+def write_session_output(workspace: FactoryWorkspace, session: str, lines: list[dict[str, object]]) -> None:
+    """What Claude Code's print mode leaves in the session's output file."""
+    output_file = factory_folder(workspace) / "sessions" / f"{session}.output.jsonl"
+    output_file.write_text("\n".join(json.dumps(line) for line in lines) + "\n")
+
+
+API_ERROR_RESULT: dict[str, object] = {
+    "type": "result",
+    "subtype": "success",
+    "is_error": True,
+    "terminal_reason": "api_error",
+    "result": "API Error: 529 overloaded",
+}
+INIT_LINE: dict[str, object] = {"type": "system", "subtype": "init", "model": "claude-fake-1"}
+
+
+def end_on_an_api_error(workspace: FactoryWorkspace, seat_key: str, lines: list[dict[str, object]]) -> str:
+    """End the seat's session with no handoff note and the given output. Returns the session's id."""
+    session = end_with_no_note(workspace, seat_key)
+    write_session_output(workspace, session, lines)
+    return session
+
+
+def test_a_session_that_ended_on_an_api_error_does_not_count_an_attempt_and_is_started_again(
+    workspace: FactoryWorkspace,
+) -> None:
+    add_queued_issue(workspace, "goodall-aaa", "capture")
+    start_and_take(workspace, "capture", "goodall-aaa")
+    dead_session = end_on_an_api_error(workspace, "capture", [INIT_LINE, API_ERROR_RESULT])
+
+    result = workspace.factory("tick")
+    taken_again = take(workspace, "capture", "goodall-aaa")
+
+    assert "API error" in result.stdout
+    assert "failed" not in result.stdout
+    assert session_in_flight(workspace, "capture") not in ["", dead_session]
+    assert taken_again.returncode == 0, taken_again.stderr
+    assert workspace.metadata("goodall-aaa")["factory_attempts"] == "1"
+    assert workspace.labels("goodall-aaa") == ["ready-for-agent"]
+
+
+def test_a_session_with_output_and_no_result_line_is_retried_like_an_api_error(workspace: FactoryWorkspace) -> None:
+    add_queued_issue(workspace, "goodall-aaa", "capture")
+    start_and_take(workspace, "capture", "goodall-aaa")
+    end_on_an_api_error(workspace, "capture", [INIT_LINE])
+
+    result = workspace.factory("tick")
+
+    assert "no result" in result.stdout
+    assert "failed" not in result.stdout
+    assert "goodall-capture" in workspace.tmux_sessions()
+
+
+def test_status_says_when_a_seat_is_being_retried_for_an_api_error(workspace: FactoryWorkspace) -> None:
+    add_queued_issue(workspace, "goodall-aaa", "capture")
+    start_and_take(workspace, "capture", "goodall-aaa")
+    end_on_an_api_error(workspace, "capture", [INIT_LINE, API_ERROR_RESULT])
+    workspace.factory("tick")
+
+    as_json = json.loads(workspace.factory("status", "--json").stdout)
+    (seat_entry,) = [entry for entry in as_json["seats"] if entry["seat"] == "capture"]
+
+    assert seat_entry["retried_after_api_error"] is True
+    assert "API error" in workspace.factory("status").stdout
+
+
+def test_a_second_api_error_in_a_row_counts_an_attempt_as_usual(workspace: FactoryWorkspace) -> None:
+    add_queued_issue(workspace, "goodall-aaa", "capture")
+    start_and_take(workspace, "capture", "goodall-aaa")
+    end_on_an_api_error(workspace, "capture", [INIT_LINE, API_ERROR_RESULT])
+    workspace.factory("tick")
+    take(workspace, "capture", "goodall-aaa")
+    end_on_an_api_error(workspace, "capture", [INIT_LINE, API_ERROR_RESULT])
+
+    result = workspace.factory("tick")
+
+    assert "attempt 1 at goodall-aaa failed" in result.stdout
+
+
+def test_an_issue_with_a_pull_request_stands_when_its_session_ended_on_an_api_error(
+    workspace: FactoryWorkspace,
+) -> None:
+    add_queued_issue(workspace, "goodall-aaa", "capture")
+    start_and_take(workspace, "capture", "goodall-aaa")
+    workspace.update_issue("goodall-aaa", external_ref="https://github.com/example/pull/7")
+    end_on_an_api_error(workspace, "capture", [INIT_LINE, API_ERROR_RESULT])
+
+    result = workspace.factory("tick")
+
+    assert "finished goodall-aaa" in result.stdout
+    assert workspace.metadata("goodall-aaa")["factory_attempts"] == "1"
