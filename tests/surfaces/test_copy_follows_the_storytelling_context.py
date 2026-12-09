@@ -124,8 +124,8 @@ def test_the_readme_says_what_an_export_holds_today() -> None:
 def test_help_says_which_commands_are_not_built_yet() -> None:
     command_line = (SOURCE_FOLDER / "command_line" / "cli.py").read_text(encoding="utf-8")
 
-    # sync, dry-run and release only say they are not built (goodall.command_line.cli).
-    assert command_line.count("Not built yet.") == 3
+    # sync and release only say they are not built (goodall.command_line.cli).
+    assert command_line.count("Not built yet.") == 2
 
 
 def test_the_export_says_what_it_holds_before_a_person_shares_it() -> None:

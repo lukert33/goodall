@@ -6,7 +6,7 @@ directly with a captured terminal and a fake runner, and check the returned
 exit code, so `main` returns a number instead of calling `sys.exit` itself.
 
 `goodall status` (goodall.capture.status), `goodall icon-state` (goodall.surfaces.icon_state),
-`goodall doctor` (goodall.setup.doctor),
+`goodall doctor` (goodall.setup.doctor), `goodall dry-run` (goodall.setup.dry_run),
 `goodall annotate` (goodall.capture.annotate_command, and goodall.surfaces.note_form for `--page`),
 `goodall start`, `goodall pause` and `goodall stop` (goodall.capture.work_block_commands),
 `goodall fixblock` (goodall.capture.fixblock),
@@ -72,6 +72,7 @@ from goodall.export.metadata_export import MetadataExportRequest, run_export_met
 from goodall.export.scout_export import run_export_scout
 from goodall.setup.activitywatch_command import run_activitywatch_add, run_activitywatch_remove
 from goodall.setup.doctor import run_doctor
+from goodall.setup.dry_run import run_dry_run
 from goodall.setup.onboard import run_onboard
 from goodall.setup.sign_in import run_sign_in
 from goodall.setup.teardown import run_teardown
@@ -650,8 +651,21 @@ def build_parser() -> argparse.ArgumentParser:
     )
     backfill.set_defaults(command_name="backfill")
 
+    # goodall dry-run (goodall.setup.dry_run): a read-only check of the last finished work block.
     dry_run = commands.add_parser(
-        "dry-run", help="Not built yet. Rehearse a whole work block without recording a real eval."
+        "dry-run",
+        help="Check that the last finished work block recorded everything it should have, changing nothing.",
+        description=(
+            "Check the last finished work block: its record is committed in the record repo, no copy of its agent "
+            "sessions is waiting, each app family's agent sessions in it have copies, and any telemetry that "
+            "arrived has a sound receipt log. Start and stop a short real work block first: this starts nothing "
+            "and writes nothing. A note is not required. Exit 1 when a line fails."
+        ),
+    )
+    dry_run.add_argument(
+        "--json",
+        action="store_true",
+        help="Print the results as one JSON document on standard output, for agents and scripts.",
     )
     dry_run.set_defaults(command_name="dry-run")
 
@@ -876,6 +890,9 @@ def main(
         return run_activitywatch_remove(terminal, runner, clock, arguments.json)
     if command_name == "doctor":
         return run_doctor(terminal, runner, clock, as_json=arguments.json)
+
+    if command_name == "dry-run":
+        return run_dry_run(terminal, runner, clock, as_json=arguments.json)
     if command_name == "annotate":
         note_request = NoteRequest(
             text=arguments.text, as_json=arguments.json, text_file=arguments.file, at=arguments.at
