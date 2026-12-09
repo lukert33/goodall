@@ -14,6 +14,7 @@ date given to --since or --until has a known meaning.
 import io
 import json
 import os
+import shutil
 import time
 from collections.abc import Iterator
 from datetime import UTC, datetime
@@ -22,7 +23,13 @@ from typing import Any
 
 import pytest
 
-from claude_code_history import SyntheticHistory, write_synthetic_history
+from claude_code_history import (
+    SyntheticHistory,
+    make_repository,
+    set_modification_time,
+    timestamp_text,
+    write_synthetic_history,
+)
 from goodall.capture import backfill_inventory
 from goodall.capture.backfill_inventory import Inventory, Selection, find_history
 from goodall.command_line import cli
@@ -114,6 +121,7 @@ def test_dry_run_json_has_a_stable_shape(history: SyntheticHistory) -> None:
 
     assert sorted(document) == [
         "asked",
+        "codex",
         "dry_run",
         "failures",
         "found",
@@ -389,7 +397,7 @@ def test_a_folder_given_that_covers_no_session_is_named_so_an_empty_list_is_expl
     document = backfill_json(["--repo", str(wrongly_cased)])
 
     assert exit_code == exit_codes.SUCCESS
-    assert "No session in the range asked worked in" in output
+    assert "No session or Codex thread in the range asked worked in" in output
     assert str(wrongly_cased) in " ".join(output.split())
     assert document["unmatched_folders"] == [str(wrongly_cased)]
 
@@ -598,3 +606,273 @@ def test_listed_histories_leave_out_an_empty_unattributed_group_even_when_asked_
     inventory = Inventory()
 
     assert inventory.listed_histories(include_unattributed=True) == []
+
+
+# ---------------------------------------------------------------------------
+# Codex threads (Beads issue goodall-1wj.10)
+#
+# The synthetic history's Codex folder holds one plain thread whose folder
+# is no repository (`/work/example`, which is not on this Mac) and one
+# compressed placeholder. A test that needs a thread in a repository writes
+# one with write_rollout.
+# ---------------------------------------------------------------------------
+
+
+def write_rollout(
+    codex_home: Path, thread_id: str, cwd: Path, moments: list[datetime], folder_name: str = "sessions"
+) -> Path:
+    """A plain rollout file whose session_meta names `cwd`, with a record at each moment, last changed at the last."""
+    first = moments[0]
+    name = f"rollout-{first.strftime('%Y-%m-%dT%H-%M-%S')}-{thread_id}.jsonl"
+    if folder_name == "sessions":
+        rollout = codex_home / "sessions" / first.strftime("%Y") / first.strftime("%m") / first.strftime("%d") / name
+    else:
+        rollout = codex_home / folder_name / name
+    rollout.parent.mkdir(parents=True, exist_ok=True)
+    lines = [
+        {
+            "timestamp": timestamp_text(first),
+            "type": "session_meta",
+            "payload": {"id": thread_id, "cwd": str(cwd), "originator": "Codex Desktop", "source": "vscode"},
+        }
+    ]
+    for moment in moments[1:]:
+        lines.append(
+            {
+                "timestamp": timestamp_text(moment),
+                "type": "response_item",
+                "payload": {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "kumquat"}]},
+            }
+        )
+    text = ""
+    for line in lines:
+        text += json.dumps(line) + "\n"
+    rollout.write_text(text, encoding="utf-8")
+    set_modification_time(rollout, moments[-1])
+    return rollout
+
+
+CODEX_THREAD_IN_APP = "019ae5b2-7c41-7d83-9f0a-0000000000a1"
+
+
+def codex_repositories_by_path(document: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    by_path = {}
+    for repository in document["codex"]["repositories"]:
+        by_path[repository["repository"]] = repository
+    return by_path
+
+
+def test_dry_run_lists_codex_threads_by_the_repository_they_worked_in(history: SyntheticHistory) -> None:
+    first_worktree = history.sessions["first_worktree"].cwd
+    write_rollout(
+        history.codex_home,
+        CODEX_THREAD_IN_APP,
+        first_worktree,
+        [datetime(2026, 11, 30, 14, 0, tzinfo=UTC), datetime(2026, 12, 2, 15, 30, tzinfo=UTC)],
+    )
+
+    exit_code, output, standard_error = run_goodall(["backfill", "--dry-run"])
+    document = backfill_json([])
+
+    assert exit_code == exit_codes.SUCCESS
+    assert standard_error == ""
+    assert "Codex threads" in output
+    assert codex_repositories_by_path(document) == {
+        str(example_app(history)): {
+            "repository": str(example_app(history)),
+            "thread_count": 1,
+            "first_record_at": "2026-11-30T14:00:00+00:00",
+            "last_record_at": "2026-12-02T15:30:00+00:00",
+            "active_days": ["2026-11-30", "2026-12-02"],
+        }
+    }
+    assert document["codex"]["found"] == {
+        "thread_count": 1,
+        "first_record_at": "2026-11-30T14:00:00+00:00",
+        "last_record_at": "2026-12-02T15:30:00+00:00",
+    }
+    # Claude Code's sessions are counted as before, apart from the threads.
+    assert repositories_by_path(document)[str(example_app(history))]["session_count"] == 4
+
+
+def test_a_codex_thread_is_in_range_by_its_records_times(history: SyntheticHistory) -> None:
+    first_worktree = history.sessions["first_worktree"].cwd
+    rollout = write_rollout(
+        history.codex_home,
+        CODEX_THREAD_IN_APP,
+        first_worktree,
+        [datetime(2026, 11, 30, 14, 0, tzinfo=UTC), datetime(2026, 12, 2, 15, 30, tzinfo=UTC)],
+    )
+    # A file touched long after its last record does not bring the thread into a later range.
+    set_modification_time(rollout, datetime(2026, 12, 20, tzinfo=UTC))
+
+    only_the_second = backfill_json(["--since", "2026-12-02"])
+    after_both = backfill_json(["--since", "2026-12-03"])
+    before_both = backfill_json(["--until", "2026-11-29"])
+
+    app_thread = codex_repositories_by_path(only_the_second)[str(example_app(history))]
+    assert app_thread["active_days"] == ["2026-12-02"]
+    assert app_thread["first_record_at"] == "2026-12-02T15:30:00+00:00"
+    assert after_both["codex"]["repositories"] == []
+    assert before_both["codex"]["repositories"] == []
+
+
+def test_a_codex_thread_whose_folder_is_no_repository_is_unattributed(history: SyntheticHistory) -> None:
+    without = backfill_json([])
+    with_unattributed = backfill_json(["--include-unattributed"])
+    exit_code, output, _ = run_goodall(["backfill", "--dry-run", "--include-unattributed"])
+
+    assert without["codex"]["unattributed_thread_count"] == 1
+    assert without["codex"]["unattributed"] is None
+    assert with_unattributed["codex"]["unattributed"] == {
+        "thread_count": 1,
+        "first_record_at": "2026-12-01T09:30:00+00:00",
+        "last_record_at": "2026-12-01T09:30:01+00:00",
+        "active_days": ["2026-12-01"],
+    }
+    assert with_unattributed["codex"]["found"]["thread_count"] == 1
+    assert exit_code == exit_codes.SUCCESS
+    # The thread's folder is no repository, so it is never printed.
+    assert "/work/example\n" not in output
+    assert not output.startswith("/work/example") and " /work/example" not in output
+
+
+def test_a_compressed_codex_thread_is_found_and_unreadable_never_guessed(history: SyntheticHistory) -> None:
+    exit_code, output, _ = run_goodall(["backfill", "--dry-run"])
+    everything = backfill_json([])
+    # The compressed file was last changed on 2 December, so it holds nothing from the 3rd on.
+    after_it_changed = backfill_json(["--since", "2026-12-03"])
+
+    assert exit_code == exit_codes.SUCCESS
+    assert everything["codex"]["unreadable_thread_count"] == 1
+    assert after_it_changed["codex"]["unreadable_thread_count"] == 0
+    joined = " ".join(output.split())
+    assert "1 Codex thread found that goodall cannot read" in joined
+    # It is in no repository and no count of threads listed.
+    assert everything["codex"]["found"]["thread_count"] == 0
+    assert everything["codex"]["unattributed_thread_count"] == 1
+
+
+def test_repo_and_exclude_choose_codex_threads_too(history: SyntheticHistory) -> None:
+    first_worktree = history.sessions["first_worktree"].cwd
+    write_rollout(
+        history.codex_home,
+        CODEX_THREAD_IN_APP,
+        first_worktree,
+        [datetime(2026, 11, 30, 14, 0, tzinfo=UTC)],
+    )
+    only_library = backfill_json(["--repo", str(example_library(history))])
+    without_app = backfill_json(["--exclude", str(example_app(history))])
+    only_app = backfill_json(["--repo", str(example_app(history))])
+
+    assert only_library["codex"]["repositories"] == []
+    assert without_app["codex"]["repositories"] == []
+    assert list(codex_repositories_by_path(only_app)) == [str(example_app(history))]
+
+
+def test_a_folder_that_covers_only_a_codex_thread_is_not_called_unmatched(
+    history: SyntheticHistory, tmp_path: Path
+) -> None:
+    only_codex = tmp_path / "home" / "work" / "codex-only"
+    make_repository(only_codex)
+    write_rollout(history.codex_home, CODEX_THREAD_IN_APP, only_codex, [datetime(2026, 11, 30, 14, 0, tzinfo=UTC)])
+
+    document = backfill_json(["--repo", str(only_codex)])
+
+    assert document["unmatched_folders"] == []
+    assert list(codex_repositories_by_path(document)) == [str(only_codex)]
+
+
+def test_an_archived_codex_thread_is_listed(history: SyntheticHistory) -> None:
+    write_rollout(
+        history.codex_home,
+        CODEX_THREAD_IN_APP,
+        history.sessions["first_worktree"].cwd,
+        [datetime(2026, 11, 30, 14, 0, tzinfo=UTC)],
+        folder_name="archived_sessions",
+    )
+
+    document = backfill_json([])
+
+    assert codex_repositories_by_path(document)[str(example_app(history))]["thread_count"] == 1
+
+
+def test_dry_run_never_prints_what_a_codex_thread_holds_nor_its_id(history: SyntheticHistory) -> None:
+    write_rollout(
+        history.codex_home,
+        CODEX_THREAD_IN_APP,
+        history.sessions["first_worktree"].cwd,
+        [datetime(2026, 11, 30, 14, 0, tzinfo=UTC), datetime(2026, 11, 30, 14, 5, tzinfo=UTC)],
+    )
+    printed = ""
+    for arguments in [[], ["--json"], ["--include-unattributed"], ["--json", "--include-unattributed"]]:
+        exit_code, output, standard_error = run_goodall(["backfill", "--dry-run", *arguments])
+        assert exit_code == exit_codes.SUCCESS
+        printed = printed + output + standard_error
+
+    assert "kumquat" not in printed
+    assert CODEX_THREAD_IN_APP not in printed
+    assert "rollout-" not in printed
+
+
+def test_a_codex_rollout_that_cannot_be_read_is_a_warning_and_the_rest_is_listed(history: SyntheticHistory) -> None:
+    history.codex_rollout.chmod(0)
+    try:
+        exit_code, output, standard_error = run_goodall(["backfill", "--dry-run"])
+        document = backfill_json([])
+    finally:
+        history.codex_rollout.chmod(0o600)
+
+    assert exit_code == exit_codes.SUCCESS
+    assert str(history.codex_rollout) in standard_error
+    assert len(document["problems"]) == 1
+    assert str(example_app(history)) in output
+
+
+def test_dry_run_with_no_codex_folder_says_no_codex_threads_were_found(history: SyntheticHistory) -> None:
+    shutil.rmtree(history.codex_home)
+
+    exit_code, output, _ = run_goodall(["backfill", "--dry-run"])
+    document = backfill_json([])
+
+    assert exit_code == exit_codes.SUCCESS
+    assert "No Codex threads were found" in " ".join(output.split())
+    assert document["codex"] == {
+        "found": {"thread_count": 0, "first_record_at": None, "last_record_at": None},
+        "repositories": [],
+        "unattributed": None,
+        "unattributed_thread_count": 0,
+        "unreadable_thread_count": 0,
+    }
+
+
+def test_a_codex_thread_keeps_its_repository_when_its_session_meta_is_in_a_file_older_than_the_range(
+    history: SyntheticHistory,
+) -> None:
+    first_worktree = history.sessions["first_worktree"].cwd
+    write_rollout(history.codex_home, CODEX_THREAD_IN_APP, first_worktree, [datetime(2026, 11, 30, 14, 0, tzinfo=UTC)])
+    # A reverted thread's later file, with no session_meta of its own, written after the range began.
+    later_name = f"rollout-2026-12-02T15-00-00-{CODEX_THREAD_IN_APP}_019ae5b2-7c41-7d83-9f0a-0000000000b1.jsonl"
+    later_rollout = history.codex_home / "sessions" / "2026" / "12" / "02" / later_name
+    later_rollout.parent.mkdir(parents=True, exist_ok=True)
+    later_record = {"timestamp": "2026-12-02T15:00:00.000Z", "type": "turn_context", "payload": {}}
+    later_rollout.write_text(json.dumps(later_record) + "\n", encoding="utf-8")
+    set_modification_time(later_rollout, datetime(2026, 12, 2, 15, 0, tzinfo=UTC))
+
+    document = backfill_json(["--since", "2026-12-01", "--repo", str(example_app(history))])
+
+    assert codex_repositories_by_path(document)[str(example_app(history))]["active_days"] == ["2026-12-02"]
+    assert document["unmatched_folders"] == []
+
+
+def test_a_codex_rollout_gone_between_listing_and_reading_is_passed_over_without_a_warning(
+    history: SyntheticHistory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def gone(rollout_file: Path, selection: Selection, times: object) -> None:
+        raise FileNotFoundError(rollout_file)
+
+    monkeypatch.setattr(backfill_inventory, "read_rollout_records", gone)
+
+    document = backfill_json([])
+
+    assert document["problems"] == []

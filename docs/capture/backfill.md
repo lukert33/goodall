@@ -2,7 +2,8 @@
 
 A person who installs goodall has usually worked with Claude Code for weeks
 already. `goodall backfill --dry-run` lists the Claude sessions whose
-transcripts are still on this Mac, by repository. It copies nothing and
+transcripts are still on this Mac, by repository, and then the Codex
+threads whose rollout files are, by repository too. It copies nothing and
 writes nothing, and it needs no eval to be set up.
 
 Only `--dry-run` is built. Without it, `goodall backfill` says that copying
@@ -49,12 +50,18 @@ unexplained.
   From each it reads `cliSessionId`, `cwd`, `createdAt` and `lastActivityAt`,
   and nothing else. That layout and those four keys were seen on a
   development account on 2026-12-08 (key names only).
-- Git, asked which repository each session's folder belongs to.
+- Codex's folders: `$CODEX_HOME` and `~/.codex`, as goodall finds them
+  for a work block (`source-applications.md`). From each plain rollout file
+  under `sessions/` and `archived_sessions/` it reads each record's own
+  top-level `timestamp` and `type`, and the `cwd` in the payload of the
+  file's first `session_meta` record, which is the thread's own. Nothing
+  else.
+- Git, asked which repository each session's or thread's folder belongs to.
 
 It never reads into its output, keeps or prints anything a person or a model
 wrote. It prints a folder only when the folder is a repository. It prints no
-session id and no transcript's path, except the path of a file it could not
-read, in a warning.
+session or thread id and no transcript's or rollout file's path, except the
+path of a file it could not read, in a warning.
 
 ## What it says
 
@@ -83,8 +90,30 @@ session is unattributed when its folder is in no git repository, is gone and
 inside no repository goodall knows, or could not be asked about, or when its
 records name no folder.
 
-Last, the coverage line: the range asked against the range found, and that
-Claude Code deletes transcripts by its own retention settings.
+Then the coverage line: the range asked against the range found, and that
+Claude Code deletes transcripts by its own retention settings. It is about
+Claude Code's sessions only.
+
+Last, the Codex threads, by repository: for each, how many threads, the
+first and last record inside the range, and the days with activity. A
+thread is in range by its records' times, under the same rules as a
+session, and goes in a repository, or in the unattributed group, by the
+same rules. Interactive and headless are not told apart for Codex. A
+Codex subagent's rollout is a thread of its own, so it is counted as one,
+where a Claude session's subagents are counted with their session. Then:
+
+- the threads whose repository goodall could not name: a count, or with
+  `--include-unattributed` one group;
+- the threads found that goodall cannot read (`unreadable_thread_count`):
+  threads with no record inside the range in a plain rollout file, and a
+  compressed one (`.jsonl.zst`) that may hold one.
+  Codex compresses a rollout file nothing has written to for seven days,
+  and Python before 3.14 cannot read it (`goodall-fs9.44`). A compressed
+  file last changed before the range began holds nothing from it, and is
+  not counted. Only the range's start can rule a compressed file out, so
+  with `--until` alone every compressed thread is counted. Goodall cannot
+  read the folder such a thread worked in either, so it is counted once,
+  in no repository and in no group, whatever `--repo` and `--exclude` say.
 
 ## Rules a reader might not expect
 
@@ -106,8 +135,17 @@ Claude Code deletes transcripts by its own retention settings.
 - A file in the projects folder that is not named by a Claude session id is
   passed over, as it is when goodall copies a work block's sessions.
 - The same session id in two project folders is listed once for each.
-- Only Claude Code's history is listed. Codex, Cowork, chat and Antigravity
-  are not read.
+- Only Claude Code's and Codex's history is listed. Cowork, chat and
+  Antigravity are not read.
+- A listed Codex thread that also has a compressed rollout file is listed
+  by its plain files alone, so its days with activity may be fewer than it
+  had.
+- A thread kept in two Codex folders (`$CODEX_HOME` and `~/.codex`) is
+  read from the one where it was changed last, as for a work block. When
+  that copy is compressed and the other is plain, it is counted among the
+  threads goodall cannot read.
+- `goodall report` reads Claude Code's sessions only, so the Codex threads
+  listed here are not in it.
 
 ## The JSON document
 
@@ -142,6 +180,25 @@ Claude Code deletes transcripts by its own retention settings.
   "unattributed": null,
   "unattributed_session_count": 1,
   "unmatched_folders": [],
+  "codex": {
+    "found": {
+      "thread_count": 1,
+      "first_record_at": "2026-12-01T14:00:00+00:00",
+      "last_record_at": "2026-12-01T15:30:00+00:00"
+    },
+    "repositories": [
+      {
+        "repository": "/Users/example/work/example-app",
+        "thread_count": 1,
+        "first_record_at": "2026-12-01T14:00:00+00:00",
+        "last_record_at": "2026-12-01T15:30:00+00:00",
+        "active_days": ["2026-12-01"]
+      }
+    ],
+    "unattributed": null,
+    "unattributed_thread_count": 0,
+    "unreadable_thread_count": 1
+  },
   "problems": [],
   "failures": []
 }
@@ -158,7 +215,11 @@ Claude Code deletes transcripts by its own retention settings.
   has the keys of a repository except `repository`.
   `unattributed_session_count` is always the number of such sessions.
 - `unmatched_folders` are the folders given to `--repo` or `--exclude` that
-  covered no session in the range.
+  covered no session and no Codex thread in the range.
+- `codex` holds the Codex threads, apart from the sessions: `found`,
+  `repositories` and `unattributed` as for sessions, with `thread_count` in
+  place of the session counts. `unreadable_thread_count` is the threads
+  found that goodall cannot read.
 - `problems` is a sentence for each file or folder that could not be read.
   It names the file, never what is in it. The exit code is still 0.
 - When the command stops (a date it cannot read, `--since` after `--until`,
@@ -174,7 +235,10 @@ turns them into a `Selection`, and
 `goodall.capture.backfill_inventory.find_history` returns an `Inventory`.
 Its `listed_histories(include_unattributed)` are the groups listed: each
 repository, then the unattributed group when it was asked for and holds
-anything. Each listed session carries its `transcript`. `goodall report`
+anything. Each listed session carries its `transcript`. The Codex threads
+are apart, in `codex_repositories` and `codex_unattributed`
+(`listed_thread_histories`), so a command that reads only Claude sessions
+is not handed them. `goodall report`
 (goodall.analysis.report_command and preview_report) uses all four, so it
 works on the same sessions, in the same groups, as the backfill.
 

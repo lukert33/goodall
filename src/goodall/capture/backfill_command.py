@@ -1,5 +1,8 @@
 """`goodall backfill --dry-run`: list the agent history on this Mac, copying nothing and writing nothing.
 
+It lists Claude Code's sessions, then Codex's threads (Beads issue
+goodall-1wj.10), each by repository.
+
 Called by goodall.command_line.cli. It turns the flags into a Selection,
 asks goodall.capture.backfill_inventory what is on this Mac, and prints it
 by repository. Beads issue goodall-1wj.3; the flags and the JSON document
@@ -30,7 +33,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from goodall.capture import backfill_inventory
-from goodall.capture.backfill_inventory import Inventory, RepositoryHistory, Selection
+from goodall.capture.backfill_inventory import Inventory, RepositoryHistory, Selection, ThreadHistory
 from goodall.capture.claude_family import claude_projects_folder
 from goodall.core import exit_codes
 from goodall.core.runner import Runner
@@ -202,7 +205,7 @@ def show_inventory(terminal: Terminal, request: BackfillRequest, inventory: Inve
         terminal.show_paragraph("No Claude Code sessions were found for what was asked.")
     if inventory.unmatched_folders:
         terminal.show_paragraph(
-            "No session in the range asked worked in: "
+            "No session or Codex thread in the range asked worked in: "
             + ", ".join(paths_as_text(inventory.unmatched_folders))
             + ". Goodall compares a folder's path as written, capital letters included."
         )
@@ -215,6 +218,54 @@ def show_inventory(terminal: Terminal, request: BackfillRequest, inventory: Inve
             "Add --include-unattributed to list such sessions as one group."
         )
     terminal.show_paragraph(coverage_paragraph(request, listed))
+    show_codex_threads(terminal, request, inventory)
+
+
+def show_codex_threads(terminal: Terminal, request: BackfillRequest, inventory: Inventory) -> None:
+    """Print the Codex threads, by repository, after the Claude Code sessions."""
+    listed = inventory.listed_thread_histories(request.include_unattributed)
+    terminal.show_paragraph("Codex threads on this Mac, by repository, read where Codex keeps them.")
+    for history in listed:
+        terminal.show_facts(thread_facts_about(history))
+    if not listed:
+        terminal.show_paragraph("No Codex threads were found for what was asked.")
+    unattributed_count = len(inventory.codex_unattributed.threads)
+    if unattributed_count > 0 and not request.include_unattributed:
+        terminal.show_paragraph(
+            f"Not listed: {count_of(unattributed_count, 'Codex thread')} whose repository goodall could not name, "
+            "because its folder is in no git repository, is gone, or could not be asked about, or because its "
+            "records name no folder. Add --include-unattributed to list such threads as one group."
+        )
+    if inventory.codex_unreadable_thread_count > 0:
+        unreadable_count = inventory.codex_unreadable_thread_count
+        if unreadable_count == 1:
+            about = "it holds a record from the range asked, or which repository it worked in, so it is"
+        else:
+            about = "they hold a record from the range asked, or which repository each worked in, so they are"
+        terminal.show_paragraph(
+            f"{count_of(unreadable_count, 'Codex thread')} found that goodall cannot read: Codex compressed "
+            f"the file, and goodall cannot read a compressed file. Goodall cannot tell whether {about} in no "
+            "count above. Codex still holds the file."
+        )
+
+
+def thread_facts_about(history: ThreadHistory) -> list[tuple[str, str]]:
+    """The labeled lines for one repository's Codex threads, or for the unattributed group."""
+    if history.repository is None:
+        facts = [("Unattributed", "Codex threads whose repository goodall could not name")]
+    else:
+        facts = [("Repository", str(history.repository))]
+    facts.append(("Codex threads", str(len(history.threads))))
+    first_record_at = history.first_record_at()
+    last_record_at = history.last_record_at()
+    if first_record_at is not None and last_record_at is not None:
+        facts.append(("First record", local_minute(first_record_at)))
+        facts.append(("Last record", local_minute(last_record_at)))
+        days = []
+        for day in history.active_days():
+            days.append(day.isoformat())
+        facts.append(("Days with activity", f"{len(days)} ({', '.join(days)})"))
+    return facts
 
 
 def facts_about(history: RepositoryHistory) -> list[tuple[str, str]]:
@@ -297,7 +348,7 @@ def problems_warning(problems: list[str]) -> Failure:
     return Failure(
         kind="backfill_history_not_all_read",
         what_happened="Some of the history could not be read, and is not in the list. " + " ".join(problems),
-        why="Goodall lists a session from its transcript, and reads only files this account may open.",
+        why="Goodall lists a session or a thread from its own files, and reads only files this account may open.",
         what_to_do_next="Check who may read each file or folder named above, then run the command again.",
     )
 
@@ -343,8 +394,51 @@ def document(request: BackfillRequest, selection: Selection, inventory: Inventor
         "unattributed": unattributed,
         "unattributed_session_count": len(inventory.unattributed.sessions),
         "unmatched_folders": paths_as_text(inventory.unmatched_folders),
+        "codex": codex_document(request, inventory),
         "problems": list(inventory.problems),
         "failures": [],
+    }
+
+
+def codex_document(request: BackfillRequest, inventory: Inventory) -> dict[str, object]:
+    """The Codex threads, as the `codex` object of the `--json` document."""
+    thread_count = 0
+    first_moments = []
+    last_moments = []
+    for history in inventory.listed_thread_histories(request.include_unattributed):
+        thread_count += len(history.threads)
+        for thread in history.threads:
+            first_moments.append(thread.first_record_at)
+            last_moments.append(thread.last_record_at)
+    repositories = []
+    for history in inventory.codex_repositories:
+        repositories.append({"repository": str(history.repository), **thread_counts_of(history)})
+    unattributed = None
+    if request.include_unattributed:
+        unattributed = thread_counts_of(inventory.codex_unattributed)
+    return {
+        "found": {
+            "thread_count": thread_count,
+            "first_record_at": utc_text(min(first_moments, default=None)),
+            "last_record_at": utc_text(max(last_moments, default=None)),
+        },
+        "repositories": repositories,
+        "unattributed": unattributed,
+        "unattributed_thread_count": len(inventory.codex_unattributed.threads),
+        "unreadable_thread_count": inventory.codex_unreadable_thread_count,
+    }
+
+
+def thread_counts_of(history: ThreadHistory) -> dict[str, object]:
+    """What the document says about one repository's Codex threads, or about the unattributed group."""
+    days = []
+    for day in history.active_days():
+        days.append(day.isoformat())
+    return {
+        "thread_count": len(history.threads),
+        "first_record_at": utc_text(history.first_record_at()),
+        "last_record_at": utc_text(history.last_record_at()),
+        "active_days": days,
     }
 
 
