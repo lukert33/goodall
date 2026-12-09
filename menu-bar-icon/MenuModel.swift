@@ -20,14 +20,15 @@
 //   menuOpened        the person opened the menu
 //
 // Most commands hold the menu: every item is gray until the command ends, so a second
-// click cannot start a second command. Settings…, Add note… and Mark mistake… do not. Each
-// opens one of goodall's pages in the browser (the setup page, the note form, the mistake
-// form) and then waits, up to an hour, for the person to press its button (ADR 0030); a
-// menu held all that time would leave no way to stop recording. So each waits for the
-// person on its own (a command with a `waitingLine`), the rest of the menu stays usable, a
-// gray line says the page is open, and only that item is gray until its command ends, so a
-// second click opens no second page. They can wait at once: a mistake may be marked while
-// a note form or the settings page is open.
+// click cannot start a second command. Settings…, Add note…, Mark mistake… and Work blocks…
+// do not. Each opens one of goodall's pages in the browser (the setup page, the note form,
+// the mistake form, the work blocks page). The first three then wait, up to an hour, for the
+// person to press the page's button (ADR 0030); a menu held all that time would leave no way
+// to stop recording. The work blocks page waits for nothing, but goodall can take a few
+// seconds to build it. So each waits on its own (a command with a `waitingLine`), the rest
+// of the menu stays usable, a gray line says the page is open (or opening), and only that
+// item is gray until its command ends, so a second click opens no second page. They can wait
+// at once: a mistake may be marked while a note form or the settings page is open.
 //
 // A few Swift words, for reading on:
 //   let / var        a name whose value cannot / can change
@@ -50,6 +51,7 @@ let stopArguments = ["stop"]  // goodall-command: stop
 let settingsArguments = ["settings"]  // goodall-command: settings
 let addNoteArguments = ["annotate", "--page"]  // goodall-command: annotate
 let markMistakeArguments = ["mistake", "mark", "--page"]  // goodall-command: mistake
+let workBlocksArguments = ["summary"]  // goodall-command: summary
 
 func recordArguments(workstream: String) -> [String] {
     return ["start", "--workstream", workstream]  // goodall-command: start
@@ -63,11 +65,15 @@ let stopBusyLine = "Stopping…"
 let settingsBusyLine = "Opening settings…"
 let addNoteBusyLine = "Opening the note form…"
 let markMistakeBusyLine = "Opening the mistake form…"
+let workBlocksBusyLine = "Opening the work blocks page…"
 
 // The gray lines under the status line while a page waits for the person.
 let settingsWaitingLine = "Settings… is open in your browser."
 let noteFormWaitingLine = "A note form is open in your browser."
 let mistakeFormWaitingLine = "A mistake form is open in your browser."
+// Work blocks… waits for nothing from the person: goodall writes the page, opens it and ends. The
+// line shows only while goodall builds it, which can take a few seconds for a long record.
+let workBlocksWaitingLine = "The work blocks page is opening."
 
 // The titles of the items that are not one per workstream.
 let recordTitle = "Record work block"
@@ -75,6 +81,7 @@ let pauseTitle = "Pause"
 let stopTitle = "Stop recording"
 let addNoteTitle = "Add note…"
 let markMistakeTitle = "Mark mistake…"
+let workBlocksTitle = "Work blocks…"
 let settingsTitle = "Settings…"
 let quitTitle = "Quit goodall"
 
@@ -110,6 +117,7 @@ struct EnabledItems: Decodable {
     let stopRecording: Bool
     let addNote: Bool
     let markMistake: Bool
+    let workBlocks: Bool
 }
 
 struct Setup: Decodable {
@@ -398,6 +406,18 @@ struct MenuModel {
         let markMistakeEnabled =
             canRunCommands && (iconState?.enabled.markMistake ?? false) && !isWaiting(markMistakeArguments)
         rows.append(MenuRow(title: markMistakeTitle, enabled: markMistakeEnabled, command: markMistake))
+
+        // Work blocks… opens goodall's page of work blocks that have ended, whatever is recording
+        // now. Like Settings… it does not hold the menu, so recording can still be stopped while
+        // goodall builds the page, and it is gray meanwhile so a second click opens no second page.
+        // Unlike the three above it ends by itself once the page is open: the person has nothing to
+        // press, so its gray line is shown only while goodall is working.
+        let workBlocks = MenuCommand(
+            arguments: workBlocksArguments, busyLine: workBlocksBusyLine, itemTitle: workBlocksTitle,
+            waitingLine: workBlocksWaitingLine)
+        let workBlocksEnabled =
+            canRunCommands && (iconState?.enabled.workBlocks ?? false) && !isWaiting(workBlocksArguments)
+        rows.append(MenuRow(title: workBlocksTitle, enabled: workBlocksEnabled, command: workBlocks))
 
         rows.append(MenuRow(title: "", enabled: false, isSeparator: true))
 
