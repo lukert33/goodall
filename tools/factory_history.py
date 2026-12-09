@@ -776,18 +776,20 @@ def read_page_data() -> PageData:
     except (seat.SeatProblem, factory_runner.RunnerProblem):
         waiting = None
     # Outside a repository the page still works, without what the sessions did last.
-    sessions_folder: Path | None
+    sessions_folder: Path | None = None
+    seats: list[dict[str, object]] = []
     try:
         sessions_folder = factory_runner.factory_folder() / "sessions"
+        seats = factory_runner.status(snapshot)["seats"]  # type: ignore[assignment]
     except factory_runner.RunnerProblem:
-        sessions_folder = None
+        pass
     return PageData(
         entries=snapshot.log_entries,
         details=issue_details_for(snapshot.log_entries, snapshot.issues),
         ready=snapshot.ready,
         triage_labels=factory_backlog.current_triage_labels(),
         waiting=waiting,
-        seats=factory_runner.status(snapshot)["seats"],  # type: ignore[arg-type]
+        seats=seats,
         sessions_folder=sessions_folder,
     )
 

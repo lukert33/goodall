@@ -934,6 +934,7 @@ def test_status_says_what_each_seat_is_doing(workspace: FactoryWorkspace) -> Non
         "started_at": seats["capture"]["started_at"],
         "attempts": 1,
         "model": "",
+        "session": session_in_flight(workspace, "capture"),
     }
     assert seats["analysis"]["state"] == "held"
     assert seats["analysis"]["queue_length"] == 1
