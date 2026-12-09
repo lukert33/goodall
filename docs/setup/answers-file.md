@@ -117,6 +117,11 @@ eval = "new"
 # a workstream eval.toml has is refused. `goodall settings` saves this.
 # [existing_eval]
 # workstreams = ["engineering", "research", "go-to-market"]
+# Optional: whether the eval includes ActivityWatch. `goodall settings`
+# saves it and, when it differs from eval.toml, runs `goodall activitywatch
+# add` or `remove`. `goodall onboard --answers` ignores it: run those
+# commands yourself.
+# activitywatch = true
 
 # Only with eval = "new": what becomes eval.toml and CONSTRUCT.md.
 [new_eval]

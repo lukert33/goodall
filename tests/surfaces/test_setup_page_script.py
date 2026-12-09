@@ -350,6 +350,38 @@ def test_a_settings_page_with_no_change_still_saves_the_unchanged_list(driver_sc
     assert read_back(text, tmp_path).existing_workstreams == ["engineering", "research"]
 
 
+def test_a_settings_page_saves_the_activitywatch_choice_for_goodall_to_apply(
+    driver_script: Path, tmp_path: Path
+) -> None:
+    turned_on = run_page_script(
+        driver_script, settings_page_document(tmp_path), [["new_eval.activitywatch", True]], "answers"
+    )
+    turned_off = run_page_script(driver_script, settings_page_document(tmp_path), [], "answers")
+
+    assert read_back(turned_on, tmp_path).existing_activitywatch is True
+    assert read_back(turned_off, tmp_path).existing_activitywatch is False
+
+
+def test_a_settings_page_in_try_it_out_mode_saves_no_activitywatch_choice(driver_script: Path, tmp_path: Path) -> None:
+    # ActivityWatch records the whole account, so a mixed account never has it (ADR 0021).
+    changes: list[list[Any]] = [["account_mode", "mixed"], ["new_eval.activitywatch", True]]
+
+    text = run_page_script(driver_script, settings_page_document(tmp_path), changes, "answers")
+
+    assert read_back(text, tmp_path).existing_activitywatch is None
+
+
+def test_a_page_that_is_not_a_settings_page_saves_no_existing_eval_activitywatch_choice(
+    driver_script: Path, tmp_path: Path
+) -> None:
+    document = settings_page_document(tmp_path)
+    document["settings_run"] = False
+
+    text = run_page_script(driver_script, document, [], "answers")
+
+    assert read_back(text, tmp_path).existing_activitywatch is None
+
+
 def test_a_page_that_is_not_a_settings_page_leaves_workstreams_out_of_its_answers(
     driver_script: Path, tmp_path: Path
 ) -> None:
