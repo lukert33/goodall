@@ -62,6 +62,7 @@ Decisions a reader would otherwise reverse-engineer (PROVISIONAL):
 """
 
 import dataclasses
+import errno
 import json
 import os
 import shlex
@@ -72,7 +73,7 @@ from pathlib import Path
 
 from goodall.capture import agent_session_copies, records, telemetry_capture, telemetry_receipts, work_blocks
 from goodall.capture.fixblock import read_work_block_fixes, sorted_json_files
-from goodall.capture.mistake_command import read_mistake_file
+from goodall.capture.mistake_command import failures_as_json, read_mistake_file
 from goodall.capture.source_applications import AgentSession, AppFamily
 from goodall.capture.verbatim_copies import describe_error
 from goodall.capture.work_block_commands import Clock, describe_moment
@@ -204,7 +205,7 @@ def run_logs(terminal: Terminal, clock: Clock, request: LogsRequest) -> int:
     eval_reading = find_eval_to_read()
     if isinstance(eval_reading, list):
         return report_failures(terminal, request, eval_reading, exit_codes.ERROR)
-    listed, warnings = read_work_blocks(eval_reading, clock())
+    listed, warnings = read_work_blocks(eval_reading, clock(), request.work_block_id)
 
     if request.work_block_id is None:
         if request.as_json:
@@ -214,10 +215,10 @@ def run_logs(terminal: Terminal, clock: Clock, request: LogsRequest) -> int:
             terminal.show_warnings(warnings)
         return exit_codes.SUCCESS
 
-    work_block = None
+    listed_by_id = {}
     for candidate in listed:
-        if candidate.id == request.work_block_id:
-            work_block = candidate
+        listed_by_id[candidate.id] = candidate
+    work_block = listed_by_id.get(request.work_block_id)
     if work_block is None:
         not_found = work_block_not_found_failure(request.work_block_id)
         return report_failures(terminal, request, [not_found], exit_codes.ERROR, warnings)
@@ -255,6 +256,9 @@ def find_eval_to_read() -> EvalToRead | list[Failure]:
         return eval_reading
     warnings = []
     log_directory_problem = describe_folder_problem(settings.log_directory.path, needs_writing=False)
+    # describe_folder_problem only asks that the folder is there; listing it needs read and search permission.
+    if log_directory_problem is None and not os.access(settings.log_directory.path, os.R_OK | os.X_OK):
+        log_directory_problem = "cannot be read by this macOS user account"
     if log_directory_problem is not None:
         warnings.append(log_directory_unreadable_failure(settings, log_directory_problem))
     return EvalToRead(eval_reading, log_directory_problem is None, warnings)
@@ -264,12 +268,22 @@ def find_eval_to_read() -> EvalToRead | list[Failure]:
 # Reading the work blocks and what each one recorded
 
 
-def read_work_blocks(eval_to_read: EvalToRead, now: datetime) -> tuple[list[ListedWorkBlock], list[Failure]]:
-    """Every work block goodall knows of, newest first, with its counts, and a warning for each thing unread."""
+def read_work_blocks(
+    eval_to_read: EvalToRead, now: datetime, only_work_block_id: str | None = None
+) -> tuple[list[ListedWorkBlock], list[Failure]]:
+    """Every work block goodall knows of, newest first, with its counts, and a warning for each thing unread.
+
+    With `only_work_block_id`, every work block is still read (its
+    workstream needs every fix, and a note may name any), but agent
+    sessions and telemetry are matched and counted for that one alone:
+    matching reads every copied agent session once per work block, which
+    is slow in a long eval.
+    """
     warnings = list(eval_to_read.warnings)
     record_repo = eval_to_read.record_repo
     log_directory = eval_to_read.log_directory
     listed: dict[str, ListedWorkBlock] = {}
+    warn_about_unreadable_folders(eval_to_read, warnings)
 
     for record_file in sorted_json_files(record_repo / records.WORK_BLOCKS_FOLDER):
         record_or_deleted = read_record_file(record_file)
@@ -292,9 +306,13 @@ def read_work_blocks(eval_to_read: EvalToRead, now: datetime) -> tuple[list[List
         if work_block.record is not None:
             work_block_records.append(work_block.record)
     fixes = read_work_block_fixes(record_repo)
+    warn_about_unparsed_fixes(record_repo, fixes, warnings)
     workstreams = records.effective_workstreams(work_block_records, fixes)
     for work_block in listed.values():
-        work_block.workstream = workstreams.get(work_block.id)
+        # Every record's id is a key, because effective_workstreams starts from each record's own
+        # workstream; a deleted work block has no record, so it counts towards none.
+        if work_block.record is not None:
+            work_block.workstream = workstreams[work_block.id]
     for fix in fixes:
         if fix.work_block_id in listed:
             listed[fix.work_block_id].fixes.append(fix)
@@ -306,8 +324,13 @@ def read_work_blocks(eval_to_read: EvalToRead, now: datetime) -> tuple[list[List
             listed[kept_mistake.mistake.work_block_id].mistakes.append(kept_mistake)
 
     if eval_to_read.log_directory_readable:
-        find_agent_sessions(log_directory, list(listed.values()), now, warnings)
-        for work_block in listed.values():
+        to_match = list(listed.values())
+        if only_work_block_id is not None:
+            to_match = []
+            if only_work_block_id in listed:
+                to_match = [listed[only_work_block_id]]
+        find_agent_sessions(log_directory, to_match, now, warnings)
+        for work_block in to_match:
             if work_block.state != DELETED:
                 work_block.telemetry = count_telemetry(log_directory, work_block.id, warnings)
 
@@ -317,10 +340,67 @@ def read_work_blocks(eval_to_read: EvalToRead, now: datetime) -> tuple[list[List
     return newest_first, warnings
 
 
+def warn_about_unreadable_folders(eval_to_read: EvalToRead, warnings: list[Failure]) -> None:
+    """Warn about each folder goodall reads that is there but cannot be listed.
+
+    Listing such a folder finds nothing rather than failing, so without
+    this an unreadable folder would look empty.
+    """
+    folders = []
+    record_repo = eval_to_read.record_repo
+    for folder_name in [
+        records.WORK_BLOCKS_FOLDER,
+        records.WORK_BLOCK_FIXES_FOLDER,
+        *records.NOTE_FOLDERS,
+        records.MISTAKES_FOLDER,
+    ]:
+        folders.append(record_repo / folder_name)
+    if eval_to_read.log_directory_readable:
+        log_directory = eval_to_read.log_directory
+        work_block_files = work_blocks.WorkBlockFiles(log_directory)
+        folders.extend(
+            [work_block_files.folder, work_block_files.unrecorded_folder, work_block_files.heartbeats_folder]
+        )
+        folders.append(log_directory / telemetry_capture.TELEMETRY_FOLDER_NAME)
+        for app_family in agent_session_copies.APP_FAMILIES:
+            for folder_name in app_family.copies_folder_names:
+                folders.append(log_directory / folder_name)
+    for folder in folders:
+        problem = describe_unreadable(folder)
+        if problem is not None:
+            warnings.append(folder_unreadable_failure(folder, problem))
+
+
+def describe_unreadable(folder: Path) -> str | None:
+    """Why `folder` cannot be listed, or None when it can, or is simply not there."""
+    try:
+        folder_status = os.stat(folder)
+    except FileNotFoundError:
+        return None
+    except OSError as error:
+        return describe_error(error)
+    if stat.S_ISDIR(folder_status.st_mode) and not os.access(folder, os.R_OK | os.X_OK):
+        return "this macOS user account cannot read it"
+    return None
+
+
+def warn_about_unparsed_fixes(record_repo: Path, fixes: list[records.WorkBlockFix], warnings: list[Failure]) -> None:
+    """Warn about each work block fix file that read_work_block_fixes passed over because it could not read it."""
+    parsed_ids = set()
+    for fix in fixes:
+        parsed_ids.add(fix.id)
+    for fix_file in sorted_json_files(record_repo / records.WORK_BLOCK_FIXES_FOLDER):
+        if fix_file.stem not in parsed_ids:
+            warnings.append(record_unreadable_failure(fix_file))
+
+
 def read_record_file(record_file: Path) -> records.WorkBlockRecord | records.DeletedWorkBlock | None:
     """A work block record, or a deleted work block, from its file; None when goodall cannot read it as either.
 
-    The id inside must be the file's name, as goodall writes it.
+    The id inside must be the file's name, as goodall writes it. Only an
+    ended work block's record is written to a file (the record repo, or the
+    log directory while it waits), so one with no end is not readable as a
+    record, as goodall.capture.work_block_deletion.find_work_block also decides.
     """
     try:
         text = record_file.read_text(encoding="utf-8")
@@ -332,7 +412,7 @@ def read_record_file(record_file: Path) -> records.WorkBlockRecord | records.Del
             return None
         return deleted
     record = records.parse_work_block_record(text).record
-    if record is None or record.id != record_file.stem:
+    if record is None or record.id != record_file.stem or record.ended_at is None or record.end_state is None:
         return None
     return record
 
@@ -350,7 +430,14 @@ def add_work_blocks_in_log_directory(
         if waiting.id not in listed:
             listed[waiting.id] = ListedWorkBlock(waiting.id, WAITING, waiting, record_path=waiting_file)
 
-    marker = work_blocks.read_marker(log_directory)
+    try:
+        marker = work_blocks.read_marker(log_directory)
+    except OSError as error:
+        # It looks in `work-blocks/unrecorded/` too, and raises when that folder cannot be read.
+        warnings.append(
+            marker_unreadable_failure(work_blocks.WorkBlockFiles(log_directory).folder, describe_error(error))
+        )
+        return
     if isinstance(marker, work_blocks.DamagedMarker):
         warnings.append(marker_damaged_failure())
         return
@@ -454,10 +541,41 @@ def sessions_of(
 
 
 def count_telemetry(log_directory: Path, work_block_id: str, warnings: list[Failure]) -> TelemetryCounts:
-    """Count a work block's telemetry lines and receipts, and check they agree (goodall.capture.telemetry_receipts)."""
+    """Count a work block's telemetry lines and receipts, and check they agree (goodall.capture.telemetry_receipts).
+
+    check_receipts reads each file it names whatever it is, so each is
+    looked at first: a symbolic link could lead out of the log directory,
+    and a named pipe would never finish reading. When any is not a plain
+    file inside the log directory, nothing is counted and a warning says
+    why, and `goodall logs <id>` lists that file as unreadable.
+    """
     telemetry_directory = telemetry_capture.TelemetryFiles(log_directory, work_block_id).telemetry_directory
-    if not telemetry_directory.is_dir():
+    try:
+        directory_status = os.stat(telemetry_directory, follow_symlinks=False)
+    except FileNotFoundError:
         return TelemetryCounts()
+    except OSError as error:
+        warnings.append(telemetry_unreadable_failure(telemetry_directory, describe_error(error)))
+        return TelemetryCounts()
+    if not stat.S_ISDIR(directory_status.st_mode) or not is_inside(telemetry_directory, log_directory):
+        warnings.append(
+            telemetry_unreadable_failure(telemetry_directory, "it is not a folder inside the log directory")
+        )
+        return TelemetryCounts()
+    receipt_log_present = False
+    for file_name in [*telemetry_receipts.TELEMETRY_FILE_NAMES, telemetry_receipts.RECEIPT_FILE_NAME]:
+        try:
+            file_status = os.stat(telemetry_directory / file_name, follow_symlinks=False)
+        except FileNotFoundError:
+            continue
+        except OSError as error:
+            warnings.append(telemetry_unreadable_failure(telemetry_directory, describe_error(error)))
+            return TelemetryCounts()
+        if not stat.S_ISREG(file_status.st_mode):
+            warnings.append(telemetry_unreadable_failure(telemetry_directory, f"{file_name} is not a plain file"))
+            return TelemetryCounts()
+        if file_name == telemetry_receipts.RECEIPT_FILE_NAME:
+            receipt_log_present = True
     try:
         check = telemetry_receipts.check_receipts(telemetry_directory)
     except OSError as error:
@@ -465,9 +583,17 @@ def count_telemetry(log_directory: Path, work_block_id: str, warnings: list[Fail
         return TelemetryCounts()
     receipts_agree = None
     # Telemetry an OpenTelemetry Collector wrote has no receipt log, so nothing to agree with.
-    if (telemetry_directory / telemetry_receipts.RECEIPT_FILE_NAME).exists():
+    if receipt_log_present:
         receipts_agree = not check.problems()
     return TelemetryCounts(check.line_count, check.receipt_count, receipts_agree)
+
+
+def is_inside(path: Path, folder: Path) -> bool:
+    """True when `path`, with every symbolic link followed, is inside `folder`, with every link followed too."""
+    try:
+        return Path(os.path.realpath(path)).is_relative_to(Path(os.path.realpath(folder)))
+    except (OSError, ValueError):
+        return False
 
 
 # ---------------------------------------------------------------------------
@@ -509,7 +635,8 @@ def files_at(place: Path) -> list[Path]:
     """`place` itself when it is not a folder, or every file under it at any depth, in name order; none if missing.
 
     Symbolic links are listed, never followed, so a link cannot lead the
-    count outside the log directory.
+    count outside the log directory. A folder that cannot be listed is
+    itself listed, so it shows as unreadable rather than as nothing.
     """
     try:
         place_status = os.stat(place, follow_symlinks=False)
@@ -518,7 +645,8 @@ def files_at(place: Path) -> list[Path]:
     if not stat.S_ISDIR(place_status.st_mode):
         return [place]
     found = []
-    for folder, _, file_names in os.walk(place):
+    # os.walk skips a folder it cannot list unless asked; each one is recorded as a path to warn about.
+    for folder, _, file_names in os.walk(place, onerror=lambda error: found.append(Path(str(error.filename)))):
         for file_name in file_names:
             found.append(Path(folder) / file_name)
     return sorted(found)
@@ -535,6 +663,9 @@ def inspect_raw_file(path: Path, kind: str) -> RawFile:
     parses = True
     try:
         with os.fdopen(descriptor, "rb") as opened_file:
+            # A named pipe or a device is not a record, and reading one could wait for ever or never end.
+            if not stat.S_ISREG(os.fstat(opened_file.fileno()).st_mode):
+                return RawFile(path, kind, None, UNREADABLE)
             if path.suffix == ".json":
                 content = opened_file.read()
                 line_count = count_lines(content)
@@ -601,10 +732,10 @@ def print_raw(terminal: Terminal, typed_path: str) -> int:
         return exit_codes.USAGE_ERROR
     try:
         path_status = os.stat(real_path, follow_symlinks=False)
-    except FileNotFoundError:
-        terminal.show_failures([raw_not_a_file_failure()])
-        return exit_codes.USAGE_ERROR
     except OSError as error:
+        if names_no_file(error):
+            terminal.show_failures([raw_not_a_file_failure()])
+            return exit_codes.USAGE_ERROR
         terminal.show_failures([raw_unreadable_failure(describe_error(error))])
         return exit_codes.ERROR
     if not stat.S_ISREG(path_status.st_mode):
@@ -612,16 +743,35 @@ def print_raw(terminal: Terminal, typed_path: str) -> int:
         return exit_codes.USAGE_ERROR
     try:
         descriptor = os.open(real_path, os.O_RDONLY | os.O_NOFOLLOW)
-        with os.fdopen(descriptor, "rb") as opened_file:
-            while True:
-                chunk = opened_file.read(RAW_CHUNK_BYTES)
-                if not chunk:
-                    break
-                terminal.write_bytes(chunk)
     except OSError as error:
         terminal.show_failures([raw_unreadable_failure(describe_error(error))])
         return exit_codes.ERROR
+    with os.fdopen(descriptor, "rb") as opened_file:
+        while True:
+            try:
+                chunk = opened_file.read(RAW_CHUNK_BYTES)
+            except OSError as error:
+                terminal.show_failures([raw_unreadable_failure(describe_error(error))])
+                return exit_codes.ERROR
+            if not chunk:
+                break
+            try:
+                terminal.write_bytes(chunk)
+            except BrokenPipeError:
+                # The reader stopped reading (`goodall logs --raw FILE | head`): it has what it wanted,
+                # so goodall stops quietly. Nothing was wrong with the file.
+                terminal.discard_closed_output()
+                return exit_codes.SUCCESS
     return exit_codes.SUCCESS
+
+
+def names_no_file(error: OSError) -> bool:
+    """True when looking at a path failed because the path names no file, not because a file could not be read.
+
+    Nothing there, a part of the path that is a file and not a folder, and
+    a name too long for the disk all mean the path names no file.
+    """
+    return error.errno in (errno.ENOENT, errno.ENOTDIR, errno.ENAMETOOLONG)
 
 
 # ---------------------------------------------------------------------------
@@ -717,9 +867,9 @@ def work_block_facts(work_block: ListedWorkBlock) -> list[tuple[str, str]]:
     record = work_block.record
     if record is not None:
         facts.append(("Contributor", record.contributor_id))
-        facts.append(("Workstream", describe_workstream(work_block)))
+        facts.append(("Workstream", describe_workstream(record, work_block.workstream)))
         facts.append(("Started", describe_moment(record.started_at)))
-        facts.append(("Ended", describe_end(work_block)))
+        facts.append(("Ended", describe_end(record, work_block.last_heartbeat_at)))
         facts.append(("Agent sessions", describe_agent_sessions(work_block)))
         facts.append(("Telemetry", describe_telemetry(work_block.telemetry)))
     facts.append(("Notes", str(len(work_block.notes))))
@@ -764,25 +914,30 @@ def describe_state(work_block: ListedWorkBlock) -> str:
     return "ended"
 
 
-def describe_workstream(work_block: ListedWorkBlock) -> str:
-    """The workstream a work block counts towards, and the one recorded when a fix changed it."""
-    assert work_block.record is not None
-    workstream = work_block.workstream or work_block.record.workstream
-    if workstream != work_block.record.workstream:
-        return f"{workstream} (fixed; recorded as {work_block.record.workstream})"
-    return workstream
+def describe_workstream(record: records.WorkBlockRecord, effective_workstream: str | None) -> str:
+    """The workstream a work block counts towards, and the one recorded when a fix changed it.
+
+    `effective_workstream` is None only when goodall worked none out, which
+    read_work_blocks never leaves for a work block with a record; it is
+    said so rather than hidden behind the recorded one.
+    """
+    if effective_workstream is None:
+        return f"{record.workstream} (as recorded; goodall did not work out whether a fix changed it)"
+    if effective_workstream != record.workstream:
+        return f"{effective_workstream} (fixed; recorded as {record.workstream})"
+    return effective_workstream
 
 
-def describe_end(work_block: ListedWorkBlock) -> str:
+def describe_end(record: records.WorkBlockRecord, last_heartbeat_at: datetime | None) -> str:
     """When a work block ended, and how when it was not a clean stop; or that it has not ended."""
-    assert work_block.record is not None
-    if work_block.record.ended_at is None:
-        assert work_block.last_heartbeat_at is not None
-        return f"not yet; last heartbeat {describe_moment(work_block.last_heartbeat_at)}"
-    ended = describe_moment(work_block.record.ended_at)
-    if work_block.record.end_state == "inferred":
+    if record.ended_at is None:
+        if last_heartbeat_at is None:
+            return "not yet"
+        return f"not yet; last heartbeat {describe_moment(last_heartbeat_at)}"
+    ended = describe_moment(record.ended_at)
+    if record.end_state == "inferred":
         return f"{ended}, inferred: nobody stopped it, so goodall closed it at its last heartbeat"
-    if work_block.record.end_state == "abnormal":
+    if record.end_state == "abnormal":
         return f"{ended}, abnormal: goodall could not read its marker"
     return ended
 
@@ -861,14 +1016,14 @@ def detail_document(
     if work_block is not None and eval_to_read is not None:
         record_repo = eval_to_read.record_repo
         work_block_entry = work_block_document(work_block)
-        work_block_entry.update(record_document(work_block))
+        work_block_entry.update(record_document(work_block, eval_to_read))
         for fix in work_block.fixes:
             fix_documents.append(
                 {
                     "id": fix.id,
                     "written_at": work_blocks.format_timestamp(fix.written_at),
                     "workstream": fix.workstream,
-                    "path": str(record_repo / records.relative_path_for(fix)),
+                    "path": str(records.relative_path_for(fix)),
                 }
             )
         for kept_note in work_block.notes:
@@ -877,7 +1032,7 @@ def detail_document(
                     "id": kept_note.note.id,
                     "occurred_at": work_blocks.format_timestamp(kept_note.note.occurred_at),
                     "written_at": work_blocks.format_timestamp(kept_note.note.written_at),
-                    "path": str(kept_note.path),
+                    "path": relative_path_text(kept_note.path, record_repo),
                 }
             )
         for kept_mistake in work_block.mistakes:
@@ -889,7 +1044,7 @@ def detail_document(
                     "impact": mistake.impact,
                     "made_by": mistake.made_by,
                     "caught": mistake.caught,
-                    "path": str(kept_mistake.path),
+                    "path": relative_path_text(kept_mistake.path, record_repo),
                 }
             )
     log_directory = None
@@ -966,15 +1121,28 @@ def work_block_document(work_block: ListedWorkBlock) -> dict[str, object]:
     }
 
 
-def record_document(work_block: ListedWorkBlock) -> dict[str, object]:
-    """What else one work block's record says, added to its entry in `goodall logs <id> --json`."""
+def record_document(work_block: ListedWorkBlock, eval_to_read: EvalToRead) -> dict[str, object]:
+    """What else one work block's record says, added to its entry in `goodall logs <id> --json`.
+
+    `record_path` is relative to the folder `record_kept_in` names
+    (`record_repo`, or `log_directory` for a record still waiting), so the
+    document names no account's folders; both are null for a work block
+    still running, whose record is its marker.
+    """
     record_path = None
+    record_kept_in = None
     if work_block.record_path is not None:
-        record_path = str(work_block.record_path)
+        record_kept_in = "record_repo"
+        folder = eval_to_read.record_repo
+        if work_block.record_path.is_relative_to(eval_to_read.log_directory):
+            record_kept_in = "log_directory"
+            folder = eval_to_read.log_directory
+        record_path = relative_path_text(work_block.record_path, folder)
     record = work_block.record
     if record is None:
         return {
             "record_path": record_path,
+            "record_kept_in": record_kept_in,
             "account_mode": None,
             "continues_work_block_id": None,
             "telemetry_state": None,
@@ -984,6 +1152,7 @@ def record_document(work_block: ListedWorkBlock) -> dict[str, object]:
         }
     return {
         "record_path": record_path,
+        "record_kept_in": record_kept_in,
         "account_mode": record.account_mode,
         "continues_work_block_id": record.continues_work_block_id,
         "telemetry_state": record.telemetry,
@@ -991,14 +1160,6 @@ def record_document(work_block: ListedWorkBlock) -> dict[str, object]:
         "antigravity_conversation_ids": list(record.antigravity_conversation_ids),
         "machine": dataclasses.asdict(record.machine),
     }
-
-
-def failures_as_json(failures: list[Failure]) -> list[dict[str, object]]:
-    """Failures or warnings, each as `Failure.as_json` gives it."""
-    documents = []
-    for failure in failures:
-        documents.append(failure.as_json())
-    return documents
 
 
 def report_failures(
@@ -1094,6 +1255,35 @@ def marker_damaged_failure() -> Failure:
             "Run goodall status, which keeps the marker aside and records the work block with the end state abnormal."
         ),
         commands_to_try=("goodall status",),
+    )
+
+
+def folder_unreadable_failure(folder: Path, problem: str) -> Failure:
+    """The warning for a folder goodall reads that it cannot list: what is in it is left out."""
+    return Failure(
+        kind="logs_folder_unreadable",
+        what_happened=f"The folder {folder} cannot be read ({problem}), so what is in it is left out.",
+        why="goodall logs shows only what it can read, and an unreadable folder would otherwise look empty.",
+        what_to_do_next=(
+            "Make sure this macOS user account can read the folder, for example with chmod u+rx on it, "
+            "then run goodall logs again."
+        ),
+    )
+
+
+def marker_unreadable_failure(folder: Path, problem: str) -> Failure:
+    """The warning for a running work block goodall could not look for, because a folder could not be read."""
+    return Failure(
+        kind="logs_marker_unreadable",
+        what_happened=(
+            f"Goodall could not look for a running work block in {folder}: {problem}. "
+            "A work block still running, if there is one, is not listed."
+        ),
+        why="The running work block's marker, and the records waiting beside it, are kept in that folder.",
+        what_to_do_next=(
+            "Make sure this macOS user account can read the folder and the folders in it, for example with "
+            "chmod -R u+rX on it, then run goodall logs again."
+        ),
     )
 
 

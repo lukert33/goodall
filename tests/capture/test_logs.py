@@ -14,6 +14,8 @@ each form of the command, with starting a program and opening a socket
 made to fail.
 """
 
+import contextlib
+import dataclasses
 import hashlib
 import io
 import json
@@ -22,13 +24,15 @@ import shutil
 import socket
 import subprocess
 import sys
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
 
-from goodall.capture import hook, telemetry_receipts
+from goodall.capture import agent_session_copies, hook, telemetry_receipts
+from goodall.capture.source_applications import AgentSession
 from goodall.command_line import cli
 from goodall.core import exit_codes
 from goodall.core.fake_runner import FakeRunner, PretendProgram
@@ -279,6 +283,53 @@ def record_an_eval(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> RecordedE
 
 
 @dataclass(frozen=True)
+class EveryState:
+    """An eval with a deleted work block, one whose record waits in the log directory, and an overdue one."""
+
+    eval_account: EvalAccount
+    deleted_id: str
+    waiting_id: str
+    overdue_id: str
+
+    @property
+    def waiting_transcript(self) -> str:
+        return f"transcripts/{PROJECT_FOLDER_NAME}/{AFTERNOON_SESSION}.jsonl"
+
+
+# The night work block starts after `goodall status` closed the afternoon one,
+# and is overdue by LATE_NIGHT.
+NIGHT_START = EVENING + timedelta(hours=1)
+LATE_NIGHT = NIGHT_START + timedelta(hours=5)
+
+
+def record_every_state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> EveryState:
+    """Record the eval above, then: close the afternoon (inferred) and leave its record waiting, delete the morning,
+    and start a night work block nobody stops."""
+    recorded = record_an_eval(tmp_path, monkeypatch)
+    eval_account = recorded.eval_account
+    status = run_goodall(eval_account, monkeypatch, ["status"], EVENING)
+    assert recorded.afternoon_id in work_block_ids(eval_account), status.everything_printed
+    delete = run_goodall(eval_account, monkeypatch, ["delete", recorded.morning_id, "--delete-captured-data"], EVENING)
+    assert delete.exit_code == 0, delete.everything_printed
+    start = run_goodall(eval_account, monkeypatch, ["start"], NIGHT_START)
+    assert start.exit_code == 0, start.everything_printed
+    run_hook(eval_account, monkeypatch, AFTERNOON_SESSION, NIGHT_START + timedelta(minutes=1))
+    # Moved last: every goodall start, stop and status writes a waiting record into the record repo.
+    afternoon_record = eval_account.record_repo / "work-blocks" / f"{recorded.afternoon_id}.json"
+    shutil.move(afternoon_record, eval_account.log_directory / "work-blocks" / "unrecorded" / afternoon_record.name)
+    marker = json.loads((eval_account.log_directory / "work-blocks" / "active-work-block.json").read_text())
+    return EveryState(eval_account, recorded.morning_id, recorded.afternoon_id, marker["id"])
+
+
+def work_block_text(standard_output: str, work_block_id: str) -> str:
+    """The block of facts `goodall logs` shows for one work block, its runs of white space made one space."""
+    for block in standard_output.split("\n\n"):
+        if block.startswith(f"Work block      {work_block_id}") or f"\nWork block       {work_block_id}" in block:
+            return " ".join(block.split())
+    raise AssertionError(f"no block of facts for {work_block_id}")
+
+
+@dataclass(frozen=True)
 class PathState:
     """What a test can see of one file or folder: its kind, size, modification time and, for a file, its hash."""
 
@@ -310,8 +361,8 @@ def snapshot(folder: Path) -> dict[str, PathState]:
 def test_every_form_of_goodall_logs_leaves_the_log_directory_and_record_repo_exactly_as_they_were(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    recorded = record_an_eval(tmp_path, monkeypatch)
-    eval_account = recorded.eval_account
+    every_state = record_every_state(tmp_path, monkeypatch)
+    eval_account = every_state.eval_account
     outside_file = tmp_path / "outside.txt"
     outside_file.write_bytes(b"synthetic outside\n")
     log_directory_before = snapshot(eval_account.log_directory)
@@ -319,12 +370,17 @@ def test_every_form_of_goodall_logs_leaves_the_log_directory_and_record_repo_exa
     forms = [
         [],
         ["--json"],
-        [recorded.morning_id],
-        [recorded.morning_id, "--json"],
-        [recorded.afternoon_id],
+        [every_state.deleted_id],
+        [every_state.deleted_id, "--json"],
+        [every_state.waiting_id],
+        [every_state.waiting_id, "--json"],
+        [every_state.overdue_id],
+        [every_state.overdue_id, "--json"],
         [WELL_FORMED_UNKNOWN_ID],
+        [WELL_FORMED_UNKNOWN_ID, "--json"],
         ["not-a-work-block-id"],
-        ["--raw", recorded.morning_transcript],
+        ["--raw", every_state.waiting_transcript],
+        ["--raw", str(eval_account.log_directory / every_state.waiting_transcript)],
         ["--raw", "../outside.txt"],
     ]
     # The log directory need not be writable for any of it.
@@ -337,13 +393,28 @@ def test_every_form_of_goodall_logs_leaves_the_log_directory_and_record_repo_exa
             patched.setattr(os, "fork", refuse_to_start)
             exit_codes_seen = []
             for arguments in forms:
-                exit_codes_seen.append(run_logs(eval_account, monkeypatch, arguments).exit_code)
+                exit_codes_seen.append(run_logs(eval_account, monkeypatch, arguments, now=LATE_NIGHT).exit_code)
     finally:
         eval_account.log_directory.chmod(0o755)
 
-    assert exit_codes_seen == [0, 0, 0, 0, 0, 1, 2, 0, 2]
+    assert exit_codes_seen == [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 2, 0, 0, 2]
     assert snapshot(eval_account.log_directory) == log_directory_before
     assert snapshot(eval_account.record_repo) == record_repo_before
+
+
+def test_the_eval_built_for_the_read_only_test_has_every_state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    every_state = record_every_state(tmp_path, monkeypatch)
+
+    logs = run_logs(every_state.eval_account, monkeypatch, ["--json"], now=LATE_NIGHT)
+
+    states = {}
+    for work_block in json.loads(logs.standard_output)["work_blocks"]:
+        states[work_block["id"]] = work_block["state"]
+    assert states == {
+        every_state.deleted_id: "deleted",
+        every_state.waiting_id: "waiting",
+        every_state.overdue_id: "overdue",
+    }
 
 
 def refuse_to_start(*arguments: object, **keyword_arguments: object) -> None:
@@ -365,15 +436,21 @@ def test_the_list_shows_each_work_block_newest_first_with_its_workstream_times_a
     assert logs.exit_code == exit_codes.SUCCESS, logs.everything_printed
     output = logs.standard_output
     assert output.index(recorded.afternoon_id) < output.index(recorded.morning_id)
-    printed = logs.everything_printed
-    assert "ada-lovelace" in printed
+    morning = work_block_text(output, recorded.morning_id)
+    afternoon = work_block_text(output, recorded.afternoon_id)
+    assert "Contributor ada-lovelace" in morning
     # The morning's effective workstream is the fixed one, and the recorded one is named too.
-    assert "writing (fixed; recorded as research)" in printed
-    assert "Claude 1" in printed
-    assert "1 line, receipts agree" in printed
-    assert "Notes 1 Mistakes 1" in printed
-    # The afternoon was never stopped: shown as overdue, not settled.
-    assert "overdue" in printed
+    assert "Workstream writing (fixed; recorded as research)" in morning
+    assert "State ended" in morning
+    assert "Agent sessions Claude 1" in morning
+    assert "Telemetry 1 line, receipts agree" in morning
+    assert "Notes 1 Mistakes 1" in morning
+    # The afternoon was never stopped: shown as overdue, not settled, with nothing copied yet.
+    assert "State overdue" in afternoon
+    assert "Agent sessions none copied" in afternoon
+    assert "Telemetry none" in afternoon
+    assert "Notes 0 Mistakes 0" in afternoon
+    printed = logs.everything_printed
     assert "goodall status" in printed
     # Counts only: nothing read from a raw record is ever shown.
     assert "synthetic" not in printed
@@ -549,9 +626,7 @@ def test_one_work_block_json_has_a_stable_shape(tmp_path: Path, monkeypatch: pyt
     assert work_block["id"] == recorded.morning_id
     assert work_block["workstream"] == "writing"
     assert work_block["claude_session_ids"] == [MORNING_SESSION]
-    assert work_block["record_path"] == str(
-        recorded.eval_account.record_repo / "work-blocks" / f"{recorded.morning_id}.json"
-    )
+    assert work_block["record_path"] == f"work-blocks/{recorded.morning_id}.json"
     for key in [
         "account_mode",
         "continues_work_block_id",
@@ -659,7 +734,8 @@ def test_raw_with_json_or_a_work_block_id_is_a_usage_error(
     logs = run_logs(recorded.eval_account, monkeypatch, ["--raw", recorded.morning_transcript, *extra_arguments])
 
     assert logs.exit_code == exit_codes.USAGE_ERROR
-    assert "synthetic" not in logs.standard_output
+    assert logs.standard_output == ""
+    assert "--raw prints one file, so it takes no work block id and no --json" in logs.everything_printed
 
 
 # ---------------------------------------------------------------------------
@@ -740,3 +816,334 @@ def test_without_local_settings_it_fails_and_says_what_to_do(tmp_path: Path, mon
     document = json.loads(logs.standard_output)
     assert document["work_blocks"] == []
     assert document["failures"] != []
+
+
+def test_an_unknown_work_block_id_with_json_gives_the_detail_document_with_the_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    recorded = record_an_eval(tmp_path, monkeypatch)
+
+    logs = run_logs(recorded.eval_account, monkeypatch, [WELL_FORMED_UNKNOWN_ID, "--json"])
+
+    assert logs.exit_code == exit_codes.ERROR
+    document = json.loads(logs.standard_output)
+    assert document["work_block"] is None
+    assert document["raw_records"] == []
+    [failure] = document["failures"]
+    assert failure["kind"] == "logs_work_block_not_found"
+    assert failure["commands_to_try"] == ["goodall logs"]
+
+
+# ---------------------------------------------------------------------------
+# What the text shows of how a work block ended, and of its telemetry
+
+
+def test_an_inferred_end_is_flagged_in_the_text(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    recorded = record_an_eval(tmp_path, monkeypatch)
+    # goodall status closes the forgotten afternoon at its last heartbeat.
+    run_goodall(recorded.eval_account, monkeypatch, ["status"], EVENING)
+
+    logs = run_logs(recorded.eval_account, monkeypatch, [])
+
+    afternoon = work_block_text(logs.standard_output, recorded.afternoon_id)
+    assert "State ended" in afternoon
+    assert "inferred: nobody stopped it" in afternoon
+
+
+def test_telemetry_lines_without_receipts_are_shown_as_disagreeing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    recorded = record_an_eval(tmp_path, monkeypatch)
+    telemetry_file = recorded.eval_account.log_directory / "telemetry" / recorded.morning_id / "logs.jsonl"
+    with telemetry_file.open("ab") as opened_file:
+        opened_file.write(b'{"synthetic": "no receipt"}\n')
+
+    logs = run_logs(recorded.eval_account, monkeypatch, ["--json"])
+    text = run_logs(recorded.eval_account, monkeypatch, [])
+
+    [_, morning] = json.loads(logs.standard_output)["work_blocks"]
+    assert morning["telemetry"] == {"line_count": 2, "receipt_count": 1, "receipts_agree": False}
+    assert "Telemetry 2 lines, receipts disagree" in work_block_text(text.standard_output, recorded.morning_id)
+
+
+def test_telemetry_with_no_receipt_log_says_so(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    recorded = record_an_eval(tmp_path, monkeypatch)
+    (recorded.eval_account.log_directory / "telemetry" / recorded.morning_id / "receipts.jsonl").unlink()
+
+    logs = run_logs(recorded.eval_account, monkeypatch, ["--json"])
+
+    [_, morning] = json.loads(logs.standard_output)["work_blocks"]
+    assert morning["telemetry"] == {"line_count": 1, "receipt_count": 0, "receipts_agree": None}
+
+
+@pytest.mark.parametrize("kind_of_thing", ["link out of the log directory", "named pipe"])
+def test_telemetry_that_is_not_a_regular_file_is_not_counted_and_is_warned_about(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind_of_thing: str
+) -> None:
+    recorded = record_an_eval(tmp_path, monkeypatch)
+    telemetry_file = recorded.eval_account.log_directory / "telemetry" / recorded.morning_id / "metrics.jsonl"
+    if kind_of_thing == "named pipe":
+        os.mkfifo(telemetry_file)
+    else:
+        outside_file = tmp_path / "outside-metrics.jsonl"
+        outside_file.write_bytes(b'{"synthetic": 1}\n{"synthetic": 2}\n')
+        telemetry_file.symlink_to(outside_file)
+
+    logs = run_logs(recorded.eval_account, monkeypatch, ["--json"])
+    detail = run_logs(recorded.eval_account, monkeypatch, [recorded.morning_id, "--json"])
+
+    assert logs.exit_code == exit_codes.SUCCESS
+    document = json.loads(logs.standard_output)
+    [_, morning] = document["work_blocks"]
+    assert morning["telemetry"]["line_count"] == 0
+    kinds = []
+    for warning in document["warnings"]:
+        kinds.append(warning["kind"])
+    assert "logs_telemetry_unreadable" in kinds
+    detail_document = json.loads(detail.standard_output)
+    assert detail_document["work_block"]["telemetry"] == morning["telemetry"]
+    [listed_pipe_or_link] = [
+        raw_record
+        for raw_record in detail_document["raw_records"]
+        if raw_record["path"] == f"telemetry/{recorded.morning_id}/metrics.jsonl"
+    ]
+    assert listed_pipe_or_link["state"] == "unreadable"
+
+
+def test_a_raw_record_goodall_cannot_read_is_flagged_unreadable_with_no_line_count(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    recorded = record_an_eval(tmp_path, monkeypatch)
+    copied = recorded.eval_account.log_directory / recorded.morning_transcript
+    copied.chmod(0o000)
+    try:
+        logs = run_logs(recorded.eval_account, monkeypatch, [recorded.morning_id, "--json"])
+    finally:
+        copied.chmod(0o600)
+
+    assert logs.exit_code == exit_codes.SUCCESS
+    document = json.loads(logs.standard_output)
+    [transcript_entry] = [entry for entry in document["raw_records"] if entry["path"] == recorded.morning_transcript]
+    assert transcript_entry["state"] == "unreadable"
+    assert transcript_entry["line_count"] is None
+    assert document["warnings"] != []
+
+
+# ---------------------------------------------------------------------------
+# What goodall cannot read is a warning, never a crash
+
+
+@contextlib.contextmanager
+def unreadable(path: Path, mode: int = 0o000) -> Iterator[None]:
+    """Take this account's permission to read `path` away for the length of the block, then give it back."""
+    original_mode = path.stat().st_mode & 0o777
+    path.chmod(mode)
+    try:
+        yield
+    finally:
+        path.chmod(original_mode)
+
+
+@pytest.mark.parametrize("mode", [0o000, 0o600])
+def test_a_log_directory_that_cannot_be_read_is_a_warning_and_the_record_repo_is_still_listed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: int
+) -> None:
+    recorded = record_an_eval(tmp_path, monkeypatch)
+
+    with unreadable(recorded.eval_account.log_directory, mode):
+        logs = run_logs(recorded.eval_account, monkeypatch, [])
+        detail = run_logs(recorded.eval_account, monkeypatch, [recorded.morning_id, "--json"])
+
+    assert logs.exit_code == exit_codes.SUCCESS
+    assert recorded.morning_id in logs.standard_output
+    assert "cannot be read" in logs.everything_printed
+    assert detail.exit_code == exit_codes.SUCCESS
+    [warning] = json.loads(detail.standard_output)["warnings"]
+    assert warning["kind"] == "logs_log_directory_unreadable"
+
+
+@pytest.mark.parametrize(
+    "folder_in_log_directory", ["telemetry", "work-blocks/heartbeats", "transcripts", "work-blocks/unrecorded"]
+)
+def test_a_folder_in_the_log_directory_that_cannot_be_read_is_a_warning_naming_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, folder_in_log_directory: str
+) -> None:
+    recorded = record_an_eval(tmp_path, monkeypatch)
+    folder = recorded.eval_account.log_directory / folder_in_log_directory
+
+    with unreadable(folder):
+        logs = run_logs(recorded.eval_account, monkeypatch, ["--json"])
+        detail = run_logs(recorded.eval_account, monkeypatch, [recorded.morning_id])
+
+    assert logs.exit_code == exit_codes.SUCCESS, logs.everything_printed
+    assert detail.exit_code == exit_codes.SUCCESS, detail.everything_printed
+    warnings = json.loads(logs.standard_output)["warnings"]
+    named = []
+    for warning in warnings:
+        named.append(warning["what_happened"])
+    assert any(str(folder) in what_happened for what_happened in named), named
+    assert "WARN" in detail.standard_error
+    assert "Next" in detail.standard_error
+    # The marker is not damaged, so goodall does not say to record the work block as abnormal.
+    assert "abnormal" not in " ".join(named)
+
+
+@pytest.mark.parametrize("folder_name", ["work-blocks", "notes", "mistakes", "work-block-fixes"])
+def test_a_folder_in_the_record_repo_that_cannot_be_read_is_a_warning_naming_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, folder_name: str
+) -> None:
+    recorded = record_an_eval(tmp_path, monkeypatch)
+    folder = recorded.eval_account.record_repo / folder_name
+
+    with unreadable(folder):
+        logs = run_logs(recorded.eval_account, monkeypatch, ["--json"])
+
+    assert logs.exit_code == exit_codes.SUCCESS
+    what_happened = []
+    for warning in json.loads(logs.standard_output)["warnings"]:
+        what_happened.append(warning["what_happened"])
+    assert any(str(folder) in sentence for sentence in what_happened), what_happened
+
+
+def test_a_work_block_fix_that_cannot_be_parsed_is_a_warning(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    recorded = record_an_eval(tmp_path, monkeypatch)
+    broken_fix = recorded.eval_account.record_repo / "work-block-fixes" / "20261116T110000Z-ada-lovelace-0badf00d.json"
+    broken_fix.write_text("{ not json")
+
+    logs = run_logs(recorded.eval_account, monkeypatch, ["--json"])
+
+    [warning] = json.loads(logs.standard_output)["warnings"]
+    assert warning["kind"] == "logs_record_unreadable"
+    assert str(broken_fix) in warning["what_happened"]
+
+
+def test_a_record_with_no_end_in_the_record_repo_is_unreadable_not_ended(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    recorded = record_an_eval(tmp_path, monkeypatch)
+    record_file = recorded.eval_account.record_repo / "work-blocks" / f"{recorded.morning_id}.json"
+    values = json.loads(record_file.read_text())
+    values["ended_at"] = None
+    values["end_state"] = None
+    record_file.write_text(json.dumps(values))
+
+    text = run_logs(recorded.eval_account, monkeypatch, [])
+    as_json = run_logs(recorded.eval_account, monkeypatch, ["--json"])
+
+    assert text.exit_code == exit_codes.SUCCESS, text.everything_printed
+    assert as_json.exit_code == exit_codes.SUCCESS
+    document = json.loads(as_json.standard_output)
+    ids = []
+    for work_block in document["work_blocks"]:
+        ids.append(work_block["id"])
+    assert recorded.morning_id not in ids
+    [warning] = document["warnings"]
+    assert warning["kind"] == "logs_record_unreadable"
+
+
+# ---------------------------------------------------------------------------
+# One work block is matched alone, and its paths are relative
+
+
+def test_one_work_block_matches_agent_sessions_against_that_work_block_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    recorded = record_an_eval(tmp_path, monkeypatch)
+    windows_asked_about: list[datetime] = []
+    counting_families = []
+    for app_family in agent_session_copies.APP_FAMILIES:
+
+        def counting_has_record_inside(
+            agent_session: AgentSession,
+            started_at: datetime,
+            ended_at: datetime,
+            original: Callable[[AgentSession, datetime, datetime], bool] = app_family.has_record_inside,
+        ) -> bool:
+            windows_asked_about.append(started_at)
+            return original(agent_session, started_at, ended_at)
+
+        counting_families.append(dataclasses.replace(app_family, has_record_inside=counting_has_record_inside))
+    monkeypatch.setattr(agent_session_copies, "APP_FAMILIES", counting_families)
+
+    logs = run_logs(recorded.eval_account, monkeypatch, [recorded.morning_id, "--json"])
+
+    assert logs.exit_code == exit_codes.SUCCESS
+    assert AFTERNOON_START not in windows_asked_about
+
+
+def test_one_work_block_json_gives_record_repo_paths_relative_to_the_record_repo(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    recorded = record_an_eval(tmp_path, monkeypatch)
+
+    logs = run_logs(recorded.eval_account, monkeypatch, [recorded.morning_id, "--json"])
+
+    document = json.loads(logs.standard_output)
+    assert document["work_block"]["record_path"] == f"work-blocks/{recorded.morning_id}.json"
+    assert document["work_block"]["record_kept_in"] == "record_repo"
+    assert document["work_block_fixes"][0]["path"].startswith("work-block-fixes/")
+    assert document["notes"][0]["path"].startswith("notes/")
+    assert document["mistakes"][0]["path"].startswith("mistakes/")
+
+
+def test_a_waiting_record_path_is_relative_to_the_log_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    recorded = record_an_eval(tmp_path, monkeypatch)
+    eval_account = recorded.eval_account
+    record_file = eval_account.record_repo / "work-blocks" / f"{recorded.morning_id}.json"
+    shutil.move(record_file, eval_account.log_directory / "work-blocks" / "unrecorded" / record_file.name)
+
+    logs = run_logs(eval_account, monkeypatch, [recorded.morning_id, "--json"])
+
+    work_block = json.loads(logs.standard_output)["work_block"]
+    assert work_block["record_path"] == f"work-blocks/unrecorded/{recorded.morning_id}.json"
+    assert work_block["record_kept_in"] == "log_directory"
+
+
+# ---------------------------------------------------------------------------
+# --raw: paths that name no file, and a reader that stops reading
+
+
+@pytest.mark.parametrize("make_path", ["below a file", "too long"])
+def test_raw_of_a_path_that_names_no_file_for_any_reason_is_a_usage_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, make_path: str
+) -> None:
+    recorded = record_an_eval(tmp_path, monkeypatch)
+    typed_path = f"{recorded.morning_transcript}/SYNTHETICSECRET"
+    if make_path == "too long":
+        typed_path = "SYNTHETICSECRET" + "a" * 400
+
+    exit_code, printed, standard_error = run_logs_raw(recorded.eval_account, monkeypatch, typed_path)
+
+    assert exit_code == exit_codes.USAGE_ERROR
+    assert printed == b""
+    assert "SYNTHETICSECRET" not in standard_error
+
+
+class ClosedPipe(io.RawIOBase):
+    """Standard output whose reader has gone away, as when `goodall logs --raw FILE | head` has read enough."""
+
+    def writable(self) -> bool:
+        return True
+
+    def write(self, content: object) -> int:
+        raise BrokenPipeError(32, "Broken pipe")
+
+
+def test_raw_into_a_reader_that_stops_reading_exits_quietly(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    recorded = record_an_eval(tmp_path, monkeypatch)
+    use_eval_account(recorded.eval_account, monkeypatch)
+    standard_output = io.TextIOWrapper(io.BufferedWriter(ClosedPipe()), encoding="utf-8")
+    standard_error = io.StringIO()
+    terminal = Terminal(standard_output=standard_output, standard_error=standard_error)
+
+    exit_code = cli.main(
+        ["logs", "--raw", recorded.morning_transcript],
+        terminal=terminal,
+        runner=FakeRunner(real_programs=[]),
+        clock=lambda: EVENING,
+    )
+
+    assert exit_code == exit_codes.SUCCESS
+    assert standard_error.getvalue() == ""
