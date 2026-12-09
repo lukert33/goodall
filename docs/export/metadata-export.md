@@ -5,7 +5,7 @@ share: it holds no text they or their agents wrote. It applies ADR 0017's
 release steps to the timeline (docs/attribution/timeline.md). The code is
 `src/goodall/export/metadata_export.py`.
 
-Rules version: **1** (`METADATA_EXPORT_RULES_VERSION`). Change this file
+Rules version: **2** (`METADATA_EXPORT_RULES_VERSION`). Change this file
 and the version in the same edit as the rules.
 
 ## What it reads
@@ -17,7 +17,15 @@ and the version in the same edit as the rules.
   (which may be given more than once) only the sessions that worked in
   those git repositories are read; without it, every session is. Only what
   happened from the start of the `--since` day, in this Mac's time zone,
-  is kept. `--output <folder>` is required.
+  is kept. `--output <folder>` is required. New in rules version 2: a
+  session goodall started itself (ADR 0038), such as a headless Claude
+  Code asked to summarize a work block, is left out, because it is not the
+  person's work. Goodall knows those sessions by their records in
+  `goodall-started-sessions/` in this account's log directory, so an
+  account with no log directory has none. When that folder exists but
+  cannot be read, nothing is exported. Such a session is left out whole,
+  even when a person went on working in it under the same id: its record
+  does not say which part was theirs.
 - **This eval's timeline** otherwise, built again first when it is missing
   or was built by other rules. The default folder is `exports/metadata` in
   the log directory; inside the log directory an export may go only in

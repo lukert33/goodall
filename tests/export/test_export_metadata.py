@@ -467,6 +467,77 @@ def test_an_eval_export_is_never_written_inside_claude_codes_folder(eval_account
     assert not inside.exists()
 
 
+# A session goodall started itself (ADR 0038), such as a headless Claude Code
+# asked to summarize a work block. Its record is in the log directory.
+GOODALL_STARTED_SESSION_ID = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"
+
+
+def write_goodall_started_session(eval_account: EvalAccount, first_at: datetime) -> None:
+    """A session like write_claude_session's, under another id, and goodall's record that it started it."""
+    person_transcript = eval_account.project_folder / f"{SESSION_ID}.jsonl"
+    goodall_transcript = eval_account.project_folder / f"{GOODALL_STARTED_SESSION_ID}.jsonl"
+    goodall_transcript.write_text(person_transcript.read_text().replace(SESSION_ID, GOODALL_STARTED_SESSION_ID))
+    last_at = (first_at + timedelta(seconds=30)).timestamp()
+    os.utime(goodall_transcript, (last_at, last_at))
+    records_folder = eval_account.log_directory / "goodall-started-sessions"
+    records_folder.mkdir(exist_ok=True)
+    (records_folder / f"{GOODALL_STARTED_SESSION_ID}.json").write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "app_family": "Claude",
+                "agent_session_id": GOODALL_STARTED_SESSION_ID,
+                "started_at": first_at.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "purpose": "work_block_summary",
+                "work_block_id": None,
+            }
+        )
+    )
+
+
+def test_a_preview_export_leaves_out_the_sessions_goodall_started_itself(
+    eval_account: EvalAccount, tmp_path: Path
+) -> None:
+    first_at = BLOCK_START + timedelta(minutes=5)
+    write_claude_session(eval_account, first_at)
+    write_goodall_started_session(eval_account, first_at)
+    output = tmp_path / "shared"
+
+    run = run_goodall(
+        ["export", "metadata", "--since", "2026-11-16", "--output", str(output)], fake_runner(), BLOCK_END
+    )
+
+    assert run.exit_code == exit_codes.SUCCESS, run.standard_error
+    document = exported_timeline(output)
+    sessions = document["sessions"]
+    assert isinstance(sessions, list)
+    assert [session["id"] for session in sessions] == ["session-1"]
+    assert len(entries_of(document)) == 4
+    assert GOODALL_STARTED_SESSION_ID not in everything_written_in(output)
+
+
+def test_a_preview_export_refuses_when_it_cannot_read_which_sessions_goodall_started(
+    eval_account: EvalAccount, tmp_path: Path
+) -> None:
+    first_at = BLOCK_START + timedelta(minutes=5)
+    write_claude_session(eval_account, first_at)
+    write_goodall_started_session(eval_account, first_at)
+    records_folder = eval_account.log_directory / "goodall-started-sessions"
+    output = tmp_path / "shared"
+    records_folder.chmod(0)
+    try:
+        run = run_goodall(
+            ["export", "metadata", "--since", "2026-11-16", "--output", str(output), "--json"], fake_runner(), BLOCK_END
+        )
+    finally:
+        records_folder.chmod(0o700)
+
+    assert run.exit_code == exit_codes.ERROR
+    reported = json.loads(run.standard_output)
+    assert [failure["kind"] for failure in reported["failures"]] == ["metadata_export_goodall_sessions_unreadable"]
+    assert not output.exists()
+
+
 # ---------------------------------------------------------------------------
 # The pieces
 

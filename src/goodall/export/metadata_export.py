@@ -15,7 +15,10 @@ It works on two kinds of timeline:
   the sessions that worked in a repository given with `--repo` are read,
   or every session when none is given, and only what happened since the
   start of the `--since` day, in this Mac's time zone. `--output` is
-  required, because there is no eval to hold a default.
+  required, because there is no eval to hold a default. A session goodall
+  started itself (ADR 0038) sits in that folder beside the person's and is
+  left out, by its record in this account's log directory
+  (goodall.capture.goodall_started_sessions).
 - this account's eval's timeline otherwise, built again first when it is
   missing or was built by other rules, as `goodall timeline` does. The
   default folder is `exports/metadata` in the log directory.
@@ -82,7 +85,7 @@ from goodall.attribution.timeline_entries import (
     TimelineEntry,
     TimelineWorkBlock,
 )
-from goodall.capture import claude_family
+from goodall.capture import claude_family, goodall_started_sessions
 from goodall.capture.records import END_STATES
 from goodall.capture.session_repositories import RepositoryFinder, repositories_of_sessions
 from goodall.capture.work_block_commands import Clock, find_eval_for_work_blocks
@@ -94,7 +97,7 @@ from goodall.core.terminal import Failure, Terminal
 
 # The version of the rules in docs/export/metadata-export.md: what an entry
 # keeps, how ids are given and how times are cut.
-METADATA_EXPORT_RULES_VERSION = "1"
+METADATA_EXPORT_RULES_VERSION = "2"
 
 # The files an export folder holds.
 TIMELINE_FILE_NAME = "timeline.json"
@@ -206,10 +209,14 @@ def export_metadata(runner: Runner, clock: Clock, request: MetadataExportRequest
             result.exit_code = exit_codes.USAGE_ERROR
             return result
         destination = Path(request.output).expanduser().absolute()
-        failure = checked_destination(destination, log_directory_of_this_account())
+        log_directory_or_none = log_directory_of_this_account()
+        failure = checked_destination(destination, log_directory_or_none)
         if failure is not None:
             return failed(result, failure)
-        reading = read_preview(runner, clock, request, claude_family.claude_projects_folder())
+        sessions_to_leave_out = goodall_started_session_ids(log_directory_or_none)
+        if isinstance(sessions_to_leave_out, Failure):
+            return failed(result, sessions_to_leave_out)
+        reading = read_preview(runner, clock, request, claude_family.claude_projects_folder(), sessions_to_leave_out)
     else:
         eval_reading = find_eval_for_work_blocks()
         if isinstance(eval_reading, list):
@@ -262,10 +269,21 @@ def failed(result: MetadataExportResult, failure: Failure) -> MetadataExportResu
 
 
 def read_preview(
-    runner: Runner, clock: Clock, request: MetadataExportRequest, projects_folder: Path
+    runner: Runner,
+    clock: Clock,
+    request: MetadataExportRequest,
+    projects_folder: Path,
+    sessions_to_leave_out: set[str],
 ) -> TimelineRead | Failure:
-    """Build a preview of the sessions asked for in a temporary folder, and read it back."""
-    session_files = session_files_in(projects_folder)
+    """Build a preview of the sessions asked for in a temporary folder, and read it back.
+
+    A session whose id is in `sessions_to_leave_out` (one goodall started
+    itself) is not read at all.
+    """
+    session_files = []
+    for session_file in session_files_in(projects_folder):
+        if session_file.stem not in sessions_to_leave_out:
+            session_files.append(session_file)
     given_folders = []
     for given in request.repositories:
         given_folders.append(given.expanduser().resolve())
@@ -310,6 +328,28 @@ def read_preview(
         repository_of_transcript=repository_of_transcript,
         problems=build.problems,
     )
+
+
+def goodall_started_session_ids(log_directory: Path | None) -> set[str] | Failure:
+    """The ids of the agent sessions goodall started itself, from their records in the log directory.
+
+    A preview reads Claude Code's projects folder in place, where those
+    sessions sit beside the person's, and ADR 0038 leaves them out of every
+    export. With no log directory (goodall not set up on this account)
+    goodall has started none, so there is nothing to leave out. A records
+    folder that cannot be listed is a failure, not an empty set: goodall
+    could not then tell its sessions from the person's.
+    """
+    if log_directory is None:
+        return set()
+    try:
+        started_sessions = goodall_started_sessions.read_goodall_started_sessions(log_directory)
+    except OSError:
+        return goodall_started_sessions_unreadable_failure(log_directory)
+    ids = set()
+    for started_session in started_sessions:
+        ids.add(started_session.agent_session_id)
+    return ids
 
 
 def session_files_in(projects_folder: Path) -> list[Path]:
@@ -769,6 +809,20 @@ def timeline_not_built_failure(problem_count: int) -> Failure:
             "For this eval, run goodall timeline --rebuild, which shows what went wrong. For a preview, check that "
             "this account can read Claude Code's projects folder. Then run the command again."
         ),
+    )
+
+
+def goodall_started_sessions_unreadable_failure(log_directory: Path) -> Failure:
+    """The failure for a preview when goodall cannot list the records of the sessions it started itself."""
+    folder = log_directory / goodall_started_sessions.FOLDER_NAME
+    return Failure(
+        kind="metadata_export_goodall_sessions_unreadable",
+        what_happened=f"Nothing was exported, because goodall could not read {folder}.",
+        why=(
+            "That folder lists the agent sessions goodall started itself, which an export leaves out. Without it, "
+            "goodall cannot tell its own sessions from the person's."
+        ),
+        what_to_do_next=f"Check that this account can read {folder}, then run the command again.",
     )
 
 
