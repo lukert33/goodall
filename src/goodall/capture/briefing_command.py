@@ -22,16 +22,23 @@ Decisions a reader would otherwise have to reverse-engineer:
   such an edit.
 - It never leaves a briefing file with no record of it, nor a record of a
   file it did not write. The file is put in place first, then the record
-  committed, and when git refuses the commit the file is taken away again,
+  committed, and when the record cannot be written, git refuses the commit,
+  or the person presses Control-C in between, the file is taken away again,
   and a file it replaced is put back. Taking a file away can be done for
   certain; a commit, once made, is never undone (git history is never
-  rewritten), so the step that can be undone goes first.
+  rewritten), so the step that can be undone goes first. One gap remains:
+  a hard kill or a power cut between the two steps leaves the file with no
+  record, because nothing of goodall's runs to take it away.
 - With `--replace`, the new text goes to a temporary file beside the
-  destination, the old file is renamed aside, and the new one renamed into
-  its place, so the old file is kept until the record is committed.
+  destination, with the old file's permissions, the old file is renamed
+  aside, and the new one renamed into its place, so the old file is kept
+  until the record is committed.
 - A destination inside the record repo is refused, because it would sit
-  among the records uncommitted, or be taken for one of them; so is one
-  that already exists, unless `--replace` is given, and a folder.
+  among the records uncommitted, or be taken for one of them, and so is
+  one inside the log directory, which holds raw records kept verbatim.
+  Both are compared by file identity as well as by path, because a macOS
+  volume does not tell letter case apart. So is a destination that already
+  exists, unless `--replace` is given, and a folder.
 - With no mistake to quote it writes nothing and says how to mark one: a
   briefing of no mistakes would tell an agent nothing, and recording it
   would only add noise to the record repo. A work block chosen with
@@ -55,6 +62,7 @@ the command was run, so nothing was attempted.
 import os
 import secrets
 import shlex
+import shutil
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path, PurePosixPath
@@ -159,8 +167,9 @@ def write_briefing(runner: Runner, request: BriefingRequest, written_at: datetim
     if isinstance(eval_reading, list):
         return stopped(exit_codes.ERROR, eval_reading)
     record_repo = eval_reading.local_settings.record_repo.path
+    log_directory = eval_reading.local_settings.log_directory.path
     destination = absolute_destination(request.destination)
-    destination_failure = check_destination(destination, record_repo, request)
+    destination_failure = check_destination(destination, record_repo, log_directory, request)
     if destination_failure is not None:
         return destination_failure
     readiness_failure = check_record_repo_ready(runner, record_repo)
@@ -183,7 +192,7 @@ def write_while_locked(
 ) -> BriefingResult:
     """`write_briefing`'s work, done while this command holds the record repo's lock."""
     record_repo = eval_reading.local_settings.record_repo.path
-    saved_or_failure = read_saved_mistakes(runner, record_repo)
+    saved_or_failure = read_saved_mistakes(runner, record_repo, chosen_work_block_ids)
     if isinstance(saved_or_failure, Failure):
         return stopped(exit_codes.ERROR, [saved_or_failure])
     chosen = choose_mistakes(saved_or_failure, chosen_work_block_ids)
@@ -219,16 +228,24 @@ def write_while_locked(
     placed = put_briefing_in_place(destination, briefing.text, request.replace, request)
     if isinstance(placed, Failure):
         return stopped(exit_codes.ERROR, [placed])
-    outcome = write_record(runner, record_repo, briefing)
+    # Trap: Control-C between placing the file and committing its record
+    # would leave a briefing file with no record, so an interruption takes
+    # both away again before it carries on. Only a hard kill (or a power
+    # cut) in that stretch can still leave the file without its record.
+    try:
+        outcome = write_record(runner, record_repo, briefing)
+    except BaseException:
+        if not record_is_committed(runner, record_repo, records.relative_path_for(briefing)):
+            take_record_away(runner, record_repo, briefing)
+            take_briefing_away(destination, placed)
+        raise
+    if not outcome.written:
+        # Git never ran, so there is no commit to blame: the record repo's
+        # own failure says what stopped the record being written.
+        take_briefing_away(destination, placed)
+        return stopped(exit_codes.ERROR, outcome.failures)
     if not outcome.committed:
-        record_taken_away = True
-        if outcome.written:
-            unstaged = unstage_file(runner, record_repo, records.relative_path_for(briefing))
-            try:
-                outcome.path.unlink(missing_ok=True)
-            except OSError:
-                unstaged = False
-            record_taken_away = unstaged
+        record_taken_away = take_record_away(runner, record_repo, briefing)
         briefing_taken_away = take_briefing_away(destination, placed)
         if not record_taken_away or not briefing_taken_away:
             # Something could not be put back: git's own failure says how to
@@ -241,6 +258,30 @@ def write_while_locked(
         except OSError:
             pass
     return BriefingResult(exit_code=exit_codes.SUCCESS, briefing=briefing, record_path=outcome.path)
+
+
+def record_is_committed(runner: Runner, record_repo: Path, relative_path: PurePosixPath) -> bool:
+    """True when the record repo's last commit holds the file at `relative_path`.
+
+    Asked after an interruption, which may come after git made the commit
+    and before goodall heard of it: a committed record is kept, with its file.
+    """
+    return run_git(runner, record_repo, ["cat-file", "-e", f"HEAD:{relative_path}"]).succeeded
+
+
+def take_record_away(runner: Runner, record_repo: Path, briefing: records.AgentBriefing) -> bool:
+    """Unstage and delete a briefing's record that git did not commit. True if that worked.
+
+    The record's id ends in random characters and `write_record` never
+    writes over a file, so a file at its path is the one this command wrote.
+    """
+    relative_path = records.relative_path_for(briefing)
+    unstaged = unstage_file(runner, record_repo, relative_path)
+    try:
+        (record_repo / relative_path).unlink(missing_ok=True)
+    except OSError:
+        return False
+    return unstaged
 
 
 # ---------------------------------------------------------------------------
@@ -256,14 +297,14 @@ def absolute_destination(typed: str) -> Path:
     return Path(os.path.abspath(Path(typed).expanduser()))
 
 
-def check_destination(destination: Path, record_repo: Path, request: BriefingRequest) -> BriefingResult | None:
+def check_destination(
+    destination: Path, record_repo: Path, log_directory: Path, request: BriefingRequest
+) -> BriefingResult | None:
     """Why the briefing cannot be written at `destination`, or None when it can."""
-    # Trap: a link on the way may lead into the record repo, so the path is
-    # checked as given and with every link followed.
-    record_repo_folder = record_repo.resolve()
-    for seen_as in [destination, destination.resolve()]:
-        if seen_as == record_repo_folder or seen_as.is_relative_to(record_repo_folder):
-            return stopped(exit_codes.USAGE_ERROR, [destination_in_record_repo_failure(destination, record_repo)])
+    if is_inside_folder(destination, record_repo):
+        return stopped(exit_codes.USAGE_ERROR, [destination_in_record_repo_failure(destination, record_repo)])
+    if is_inside_folder(destination, log_directory):
+        return stopped(exit_codes.USAGE_ERROR, [destination_in_log_directory_failure(destination, log_directory)])
     if not destination.parent.is_dir():
         return stopped(exit_codes.ERROR, [destination_folder_missing_failure(destination)])
     if destination.is_dir():
@@ -271,6 +312,33 @@ def check_destination(destination: Path, record_repo: Path, request: BriefingReq
     if (destination.exists() or destination.is_symlink()) and not request.replace:
         return stopped(exit_codes.ERROR, [destination_exists_failure(destination, request)])
     return None
+
+
+def is_inside_folder(destination: Path, folder: Path) -> bool:
+    """True when `destination` is `folder` or lies anywhere inside it.
+
+    Two traps. A link on the way may lead into the folder, so the path is
+    compared as given and with every link followed. And on a volume that
+    does not tell letter case apart, as macOS volumes by default do not,
+    `~/Evals/Records` is the same folder as `~/evals/records` while the two
+    paths differ; so each folder above the destination that exists is also
+    compared with `folder` by file identity.
+    """
+    resolved_folder = folder.resolve()
+    for seen_as in [destination, destination.resolve()]:
+        if seen_as == resolved_folder or seen_as.is_relative_to(resolved_folder):
+            return True
+    if not folder.exists():
+        return False
+    for ancestor in [destination, *destination.parents]:
+        try:
+            if ancestor.exists() and os.path.samefile(ancestor, folder):
+                return True
+        except OSError:
+            # A folder goodall may not look into cannot be told apart from
+            # `folder` this way; the path comparison above still applies.
+            continue
+    return False
 
 
 def put_briefing_in_place(
@@ -307,6 +375,10 @@ def put_briefing_in_place(
         return briefing_not_written_failure(destination, write_error)
     had_a_file = destination.exists() or destination.is_symlink()
     try:
+        # The new file takes the old one's permissions, so a briefing the
+        # person kept readable only by themselves stays that way.
+        if destination.exists():
+            shutil.copymode(destination, temporary_file)
         if had_a_file:
             os.rename(destination, replaced_file)
     except OSError as write_error:
@@ -341,13 +413,17 @@ def take_briefing_away(destination: Path, placed: PlacedBriefing) -> bool:
 # ---------------------------------------------------------------------------
 
 
-def read_saved_mistakes(runner: Runner, record_repo: Path) -> list[SavedMistake] | Failure:
+def read_saved_mistakes(
+    runner: Runner, record_repo: Path, chosen_work_block_ids: list[str]
+) -> list[SavedMistake] | Failure:
     """Every marked mistake the record repo's last commit holds, oldest first, as last committed.
 
     A file in the mistakes folder not named by a record id, such as a
     README, is not a mistake and is passed over. A mistake whose saved
-    version cannot be read stops the briefing, so it never leaves one out
-    without saying so.
+    version cannot be read stops the briefing when it may be one the
+    briefing covers, so it never leaves one out without saying so; one
+    whose header still names a work block that was not chosen is passed
+    over, as `choose_mistakes` would pass it over if it read.
     """
     folder = f"{records.MISTAKES_FOLDER}/"
     list_result = run_git(runner, record_repo, ["ls-tree", "-r", "--name-only", "HEAD", "--", folder])
@@ -369,9 +445,20 @@ def read_saved_mistakes(runner: Runner, record_repo: Path) -> list[SavedMistake]
         if saved_text is None:
             return saved_mistake_unreadable_failure(mistake_id)
         parsed = records.parse_mistake(saved_text)
-        if parsed.record is None or parsed.problems or parsed.record.id != mistake_id:
+        if parsed.record is not None and not parsed.problems and parsed.record.id == mistake_id:
+            saved_mistakes.append(SavedMistake(mistake=parsed.record, version=version))
+            continue
+        # Unreadable. When its header could still be read, its work block is
+        # known, and a work block not chosen puts it out of scope. When even
+        # the header could not be read, its work block is unknown, and it is
+        # taken as in scope: it might be a mistake from the very work block
+        # chosen, and quietly leaving that out would give the person's agents
+        # less than they think. The failure names it and how to restore it.
+        known_out_of_scope = False
+        if parsed.record is not None and chosen_work_block_ids:
+            known_out_of_scope = parsed.record.work_block_id not in chosen_work_block_ids
+        if not known_out_of_scope:
             return saved_mistake_unreadable_failure(mistake_id)
-        saved_mistakes.append(SavedMistake(mistake=parsed.record, version=version))
     return saved_mistakes
 
 
@@ -521,6 +608,20 @@ def destination_in_record_repo_failure(destination: Path, record_repo: Path) -> 
             "them. Goodall already keeps a copy of each briefing's text in the record repo itself."
         ),
         what_to_do_next="Choose a file outside the record repo, such as one in your Documents folder.",
+        commands_to_try=(f"{BRIEFING_COMMAND} --to ~/Documents/agent-briefing.md",),
+    )
+
+
+def destination_in_log_directory_failure(destination: Path, log_directory: Path) -> Failure:
+    """The failure for a destination inside the eval's log directory."""
+    return Failure(
+        kind="agent_briefing_destination_in_log_directory",
+        what_happened=f"{destination} is inside the eval's log directory {log_directory}. No briefing was written.",
+        why=(
+            "The log directory holds the raw records goodall captures, kept exactly as they were written; a file "
+            "of goodall's own there could be taken for one of them."
+        ),
+        what_to_do_next="Choose a file outside the log directory, such as one in your Documents folder.",
         commands_to_try=(f"{BRIEFING_COMMAND} --to ~/Documents/agent-briefing.md",),
     )
 

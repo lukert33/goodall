@@ -62,21 +62,43 @@ give the new ones.
 ## What it refuses
 
 Every refusal writes nothing and records nothing, and says what to do next.
+The `kind` names are part of `--json`'s stable shape.
 
 | What | Exit code | `kind` |
 | --- | --- | --- |
 | Run from inside Claude Code | 1 | `must_be_run_by_a_person` |
 | A `--work-block` that is not a work block id | 2 | `work_block_id_unreadable` |
-| A destination inside the record repo, including through a link | 2 | `agent_briefing_destination_in_record_repo` |
+| Local settings missing or invalid | 1 | `config_directory_not_absolute`, or a kind starting `local_settings_` |
+| The eval config missing or invalid, or not matching local settings | 1 | a kind starting `eval_config_`, `contributor_not_in_roster`, `main_workstream_unknown` |
+| The record repo folder missing or not writable | 1 | `record_repo_missing` |
+| The record repo not a git repository of its own | 1 | `record_repo_not_git_repository` |
+| Git has no name or email for commits in the record repo | 1 | `record_repo_identity_missing` |
+| A destination inside the record repo, including through a link or in other letter case | 2 | `agent_briefing_destination_in_record_repo` |
+| A destination inside the eval's log directory, likewise | 2 | `agent_briefing_destination_in_log_directory` |
 | A destination whose folder is not there | 1 | `agent_briefing_folder_missing` |
 | A destination that is a folder, even with `--replace` | 1 | `agent_briefing_destination_is_a_folder` |
 | A file already at the destination, without `--replace` | 1 | `agent_briefing_destination_exists` |
+| Another goodall command holding the record repo's lock | 1 | `record_repo_busy` |
+| Git could not list the saved mistakes | 1 | `agent_briefing_mistakes_not_listed` |
 | No marked mistake in the record repo | 1 | `agent_briefing_nothing_to_brief` |
 | A chosen work block with no marked mistake | 1 | `agent_briefing_work_block_without_mistakes` |
-| A mistake whose last saved version cannot be read | 1 | `agent_briefing_mistake_unreadable` |
+| A mistake the briefing may cover whose last saved version cannot be read | 1 | `agent_briefing_mistake_unreadable` |
 | A mistake whose saved words look like they hold a secret | 1 | `agent_briefing_holds_a_secret` |
+| The record refused by the records rules | 1 | `record_refused` |
 | The file could not be written | 1 | `agent_briefing_not_written` |
-| Git would not commit the record | 1 | `agent_briefing_not_recorded` |
+| The record could not be written (the file is taken away again) | 1 | `record_path_outside_record_repo`, `record_not_written`, `record_already_exists` |
+| Git would not commit the record (the file is taken away again) | 1 | `agent_briefing_not_recorded` |
+| Git would not commit the record, and goodall could not put things back | 1 | `record_commit_failed` |
+
+The log directory is refused for the same reason as the record repo: it
+holds the raw records goodall captures, kept exactly as written, and a file
+of goodall's own there could be taken for one of them.
+
+An unreadable mistake stops the briefing only when the briefing may cover
+it. With `--work-block`, one whose header still names another work block
+is passed over; one so broken that its work block cannot be read stops the
+briefing whichever work block you chose, because it might belong to that
+one, and goodall never leaves a mistake out without saying so.
 
 With no marked mistake there is nothing to brief, so goodall writes nothing
 and says how to mark one: a briefing of no mistakes would tell an agent
@@ -91,16 +113,24 @@ and never repeats the secret.
 
 ## Never a file without a record, nor a record without a file
 
-Goodall puts the file in place first, then commits its record. If git
-refuses the commit, as a hook or commit signing can, goodall takes the file
+Goodall puts the file in place first, then commits its record. If the
+record cannot be written, if git refuses the commit, as a hook or commit
+signing can, or if you press Control-C in between, goodall takes the file
 away again, and with `--replace` puts back the file that was there, so
 running the same command again is the retry. The file goes first because
 taking it away can always be done, and a commit, once made, is never
 undone: goodall never rewrites git history.
 
+One gap remains. If goodall is killed outright (`kill -9`, a force quit, a
+power cut) after the file is in place and before its record is committed,
+nothing of goodall's runs to take the file away, and the file is left with
+no record. With `--replace`, the old file is then kept beside it, under a
+hidden name ending `.goodall-replaced-` and eight characters.
+
 With `--replace`, the new text is written to a hidden temporary file beside
-the destination, the old file is renamed aside, and the new one renamed into
-its place; the old file is deleted only once the record is committed.
+the destination, with the old file's permissions, the old file is renamed
+aside, and the new one renamed into its place; the old file is deleted only
+once the record is committed.
 Without `--replace`, the file is created only if nothing is there, in one
 step, so a file that appears meanwhile is never written over.
 

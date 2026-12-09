@@ -12,6 +12,7 @@ printed, the file written, and the files and commits in the record repo.
 import io
 import json
 import os
+import stat
 import subprocess
 import tomllib
 from dataclasses import dataclass
@@ -20,6 +21,7 @@ from pathlib import Path
 
 import pytest
 
+from goodall.capture import record_repo as record_repo_module
 from goodall.capture import records
 from goodall.command_line import cli
 from goodall.core import exit_codes
@@ -66,11 +68,12 @@ def git(working_directory: Path, *arguments: str) -> str:
 
 @dataclass
 class EvalAccount:
-    """A pretend eval account: its home folder, record repo, and a folder of the person's own to write into."""
+    """A pretend eval account: its home folder, record repo, log directory, and a folder of the person's own."""
 
     home_folder: Path
     record_repo: Path
     own_folder: Path
+    log_directory: Path
 
     def briefing_records(self) -> list[Path]:
         return sorted((self.record_repo / "agent-briefings").glob("*.md"))
@@ -123,7 +126,7 @@ def eval_account(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> EvalAccount
     (record_repo / "eval.toml").write_text(EVAL_CONFIG_TEXT)
     git(record_repo, "add", "eval.toml")
     git(record_repo, "commit", "--quiet", "-m", "Start the record repo")
-    return EvalAccount(home_folder, record_repo, own_folder)
+    return EvalAccount(home_folder, record_repo, own_folder, log_directory)
 
 
 @dataclass
@@ -592,6 +595,177 @@ def test_when_git_will_not_commit_a_replacing_briefing_the_old_file_is_put_back(
     assert document["ok"] is False
     assert document["agent_briefing"] is None
     assert [failure["kind"] for failure in document["failures"]] == ["agent_briefing_not_recorded"]
+
+
+def test_when_the_record_cannot_be_written_no_briefing_file_is_left_and_git_is_not_blamed(
+    eval_account: EvalAccount,
+) -> None:
+    two_mistakes(eval_account)
+    # A plain file where the folder of briefing records belongs: the record
+    # cannot be written, and git never runs.
+    blocking_file = eval_account.record_repo / "agent-briefings"
+    blocking_file.write_text("Not a folder.\n")
+    git(eval_account.record_repo, "add", "agent-briefings")
+    git(eval_account.record_repo, "commit", "--quiet", "-m", "Block the folder")
+    destination = eval_account.own_folder / "briefing.md"
+
+    run = run_goodall(["briefing", "write", "--to", str(destination), "--json"])
+
+    assert run.exit_code == exit_codes.ERROR
+    assert not destination.exists()
+    assert list(eval_account.own_folder.iterdir()) == []
+    assert blocking_file.read_text() == "Not a folder.\n"
+    assert git(eval_account.record_repo, "status", "--porcelain") == ""
+    document = json.loads(run.standard_output)
+    kinds = [failure["kind"] for failure in document["failures"]]
+    assert kinds == ["record_already_exists"]
+    assert "Git did not commit" not in run.standard_output
+
+
+def test_control_c_before_the_record_is_committed_leaves_no_briefing_file(
+    eval_account: EvalAccount, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    two_mistakes(eval_account)
+    real_run_git = record_repo_module.run_git
+
+    def interrupted_at_commit(runner: object, record_repo: Path, arguments: list[str], **options: object) -> object:
+        if arguments[0] == "commit":
+            raise KeyboardInterrupt
+        return real_run_git(runner, record_repo, arguments, **options)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(record_repo_module, "run_git", interrupted_at_commit)
+    destination = eval_account.own_folder / "briefing.md"
+
+    with pytest.raises(KeyboardInterrupt):
+        run_goodall(["briefing", "write", "--to", str(destination)])
+
+    assert not destination.exists()
+    assert_nothing_written_or_recorded(eval_account, 3)
+
+
+def test_control_c_before_a_replacing_briefing_is_recorded_puts_the_old_file_back(
+    eval_account: EvalAccount, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    two_mistakes(eval_account)
+    real_run_git = record_repo_module.run_git
+
+    def interrupted_at_commit(runner: object, record_repo: Path, arguments: list[str], **options: object) -> object:
+        if arguments[0] == "commit":
+            raise KeyboardInterrupt
+        return real_run_git(runner, record_repo, arguments, **options)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(record_repo_module, "run_git", interrupted_at_commit)
+    destination = eval_account.own_folder / "briefing.md"
+    destination.write_text("An older briefing.\n")
+
+    with pytest.raises(KeyboardInterrupt):
+        run_goodall(["briefing", "write", "--to", str(destination), "--replace"])
+
+    assert destination.read_text() == "An older briefing.\n"
+    assert_nothing_written_or_recorded(eval_account, 3)
+
+
+def test_replace_keeps_the_permissions_of_the_file_it_writes_over(eval_account: EvalAccount) -> None:
+    two_mistakes(eval_account)
+    destination = eval_account.own_folder / "briefing.md"
+    destination.write_text("An older briefing.\n")
+    destination.chmod(0o600)
+
+    run = run_goodall(["briefing", "write", "--to", str(destination), "--replace"])
+
+    assert run.exit_code == exit_codes.SUCCESS, run.standard_error
+    assert FIRST_WORDS in destination.read_text()
+    assert stat.S_IMODE(destination.stat().st_mode) == 0o600
+
+
+def test_a_destination_inside_the_record_repo_spelled_in_other_letter_case_is_refused(
+    eval_account: EvalAccount,
+) -> None:
+    two_mistakes(eval_account)
+    other_case = eval_account.record_repo.parent / eval_account.record_repo.name.upper()
+    if not other_case.exists():
+        pytest.skip("this volume tells letter case apart, so the other spelling is another folder")
+    destination = other_case / "briefing.md"
+
+    run = run_goodall(["briefing", "write", "--to", str(destination), "--json"])
+
+    assert run.exit_code == exit_codes.USAGE_ERROR
+    assert not (eval_account.record_repo / "briefing.md").exists()
+    assert eval_account.briefing_records() == []
+    document = json.loads(run.standard_output)
+    assert [failure["kind"] for failure in document["failures"]] == ["agent_briefing_destination_in_record_repo"]
+
+
+@pytest.mark.parametrize("inside", ["briefing.md", "claude-code/briefing.md"])
+def test_a_destination_inside_the_log_directory_is_refused(eval_account: EvalAccount, inside: str) -> None:
+    two_mistakes(eval_account)
+    (eval_account.log_directory / "claude-code").mkdir()
+    destination = eval_account.log_directory / inside
+
+    run = run_goodall(["briefing", "write", "--to", str(destination), "--json"])
+
+    assert run.exit_code == exit_codes.USAGE_ERROR
+    assert not destination.exists()
+    assert eval_account.briefing_records() == []
+    document = json.loads(run.standard_output)
+    [failure] = document["failures"]
+    assert failure["kind"] == "agent_briefing_destination_in_log_directory"
+    assert "log directory" in failure["what_happened"]
+    assert "outside" in failure["what_to_do_next"]
+
+
+def commit_by_hand(eval_account: EvalAccount, mistake: records.Mistake, text: str) -> None:
+    """Commit `text` as `mistake`'s file with git by hand, as goodall's own commands never would."""
+    path = eval_account.record_repo / records.relative_path_for(mistake)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+    git(eval_account.record_repo, "add", "--", str(path))
+    git(eval_account.record_repo, "commit", "--quiet", "-m", "Edit by hand", "--", str(path))
+
+
+def test_an_unreadable_mistake_in_another_work_block_does_not_stop_a_briefing_for_this_one(
+    eval_account: EvalAccount,
+) -> None:
+    first, second = two_mistakes(eval_account)
+    # The header still names its work block; an unknown key makes it unreadable.
+    broken_text = records.render_record(first).replace("+++\n", "+++\nnot_a_field = 1\n", 1)
+    commit_by_hand(eval_account, first, broken_text)
+    destination = eval_account.own_folder / "briefing.md"
+
+    run = run_goodall(["briefing", "write", "--to", str(destination), "--work-block", SECOND_WORK_BLOCK_ID])
+
+    assert run.exit_code == exit_codes.SUCCESS, run.standard_error
+    assert SECOND_WORDS in destination.read_text()
+    header, _ = read_briefing_record(eval_account.briefing_records()[0])
+    assert header["quoted_mistake"] == [{"mistake_id": second.id, "version": eval_account.version_of(second.id)}]
+
+
+def test_an_unreadable_mistake_in_the_chosen_work_block_stops_the_briefing(eval_account: EvalAccount) -> None:
+    first, _ = two_mistakes(eval_account)
+    broken_text = records.render_record(first).replace("+++\n", "+++\nnot_a_field = 1\n", 1)
+    commit_by_hand(eval_account, first, broken_text)
+    destination = eval_account.own_folder / "briefing.md"
+
+    run = run_goodall(["briefing", "write", "--to", str(destination), "--work-block", FIRST_WORK_BLOCK_ID])
+
+    assert run.exit_code == exit_codes.ERROR
+    assert not destination.exists()
+    assert f"goodall mistake versions {first.id}" in run.standard_error
+
+
+def test_a_mistake_whose_work_block_cannot_be_read_stops_a_briefing_for_any_work_block(
+    eval_account: EvalAccount,
+) -> None:
+    first, _ = two_mistakes(eval_account)
+    commit_by_hand(eval_account, first, "not a mistake any more\n")
+    destination = eval_account.own_folder / "briefing.md"
+
+    run = run_goodall(["briefing", "write", "--to", str(destination), "--work-block", SECOND_WORK_BLOCK_ID])
+
+    assert run.exit_code == exit_codes.ERROR
+    assert not destination.exists()
+    assert eval_account.briefing_records() == []
+    assert f"goodall mistake versions {first.id}" in run.standard_error
 
 
 def test_inside_claude_code_writing_a_briefing_is_refused_before_anything_is_read(
