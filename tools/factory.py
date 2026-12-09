@@ -95,6 +95,7 @@ import factory_prune
 import factory_review
 import factory_router
 import factory_runner
+import factory_stacked
 import factory_triage
 import factory_unmergeable
 import factory_watch
@@ -319,16 +320,22 @@ def run_tick() -> int:
 
 
 def run_tick_reading_once() -> int:
+    retargeted = factory_stacked.retarget_stacked()
     sent_back = factory_feedback.send_back_feedback()
     sent_back_unmergeable = factory_unmergeable.send_back_unmergeable()
-    for line in sent_back.lines + sent_back_unmergeable.lines:
+    for line in retargeted.lines + sent_back.lines + sent_back_unmergeable.lines:
         print(line)
 
     routing = factory_router.route(dry_run=False, limit=0)
     if routing.decisions or routing.not_routed:
         print(routing_report_as_text(routing, dry_run=False))
     passed = factory_runner.one_pass()
-    passed.changed_beads = passed.changed_beads or sent_back.changed_beads or sent_back_unmergeable.changed_beads
+    passed.changed_beads = (
+        passed.changed_beads
+        or retargeted.changed_beads
+        or sent_back.changed_beads
+        or sent_back_unmergeable.changed_beads
+    )
     for line in passed.lines:
         print(line)
     if passed.a_session_ended:
