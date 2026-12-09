@@ -100,7 +100,7 @@ from goodall.core.terminal import Failure
 
 # Raise this whenever the tables or columns below change. A file with
 # another version is built again, so nothing has to be converted.
-SCHEMA_VERSION = "4"
+SCHEMA_VERSION = "5"
 
 # Where the timeline is, inside the log directory (the folder's name: goodall.core.derived_folders).
 TIMELINE_FILE_NAME = "timeline.sqlite3"
@@ -139,6 +139,7 @@ CREATE TABLE entries (
     application TEXT,
     category TEXT,
     outcome TEXT,
+    memory_access TEXT,
     in_subagent INTEGER NOT NULL,
     raw_record_id INTEGER NOT NULL REFERENCES raw_records (id),
     position INTEGER,
@@ -457,8 +458,8 @@ def insert_everything(
             ended_at = entry.started_at + timedelta(seconds=entry.duration_seconds)
         connection.execute(
             "INSERT INTO entries (started_at, ended_at, duration_seconds, source, source_application, actor, kind, "
-            "line_type, label_rule, tool, application, category, outcome, in_subagent, "
-            "raw_record_id, position, content_block) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "line_type, label_rule, tool, application, category, outcome, memory_access, in_subagent, "
+            "raw_record_id, position, content_block) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 format_time(entry.started_at),
                 format_time(ended_at),
@@ -473,6 +474,7 @@ def insert_everything(
                 entry.application,
                 entry.category,
                 entry.outcome,
+                entry.memory_access,
                 1 if entry.in_subagent else 0,
                 raw_record_number(entry.raw_record),
                 entry.position,
@@ -548,7 +550,7 @@ def read_entries_overlapping(timeline_file: Path, started_at: datetime, ended_at
         rows = connection.execute(
             "SELECT started_at, duration_seconds, source, kind, actor, kept_in, path, position, source_application, "
             "line_type, label_rule, tool, application, category, outcome, in_subagent, "
-            "content_block FROM entries JOIN raw_records ON raw_records.id = entries.raw_record_id "
+            "content_block, memory_access FROM entries JOIN raw_records ON raw_records.id = entries.raw_record_id "
             "WHERE started_at < ? AND ended_at >= ? ORDER BY started_at, entries.id",
             (format_time(ended_at + timedelta(seconds=1)), format_time(started_at)),
         ).fetchall()
@@ -574,6 +576,7 @@ def read_entries_overlapping(timeline_file: Path, started_at: datetime, ended_at
                 outcome=row[14],
                 in_subagent=row[15] == 1,
                 content_block=row[16],
+                memory_access=row[17],
             )
         )
     return entries

@@ -44,6 +44,7 @@ def test_an_entry_whose_every_value_is_on_its_list_has_no_problems() -> None:
         "application",
         "category",
         "outcome",
+        "memory_access",
     ],
 )
 def test_text_that_is_not_on_a_columns_list_is_a_problem_that_names_the_column_and_never_the_text(column: str) -> None:

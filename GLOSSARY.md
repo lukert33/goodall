@@ -110,6 +110,10 @@ _Avoid_: Session (unqualified), run, chat, thread
 An agent session in Claude Code, identified by Claude Code's own session id.
 _Avoid_: Session (unqualified), run, chat
 
+**Agent memory**:
+The notes an agent keeps for itself, across its agent sessions in one project, and reads and changes with its own tools as it works. In the Claude family these are the files Claude Code keeps in `projects/<project folder>/memory/` inside its config folder. The agent writes them for itself: an agent briefing is written by goodall for a person to give their agents, and a handoff note is left by a seat while goodall is being built.
+_Avoid_: Memory (by itself), context, CLAUDE.md (instructions a person writes for the agent), agent briefing, handoff note
+
 **Prompt gate**:
 The check that refuses a prompt to an agent while no work block is active.
 _Avoid_: Session gate, guard, lock
