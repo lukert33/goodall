@@ -42,6 +42,11 @@ def workspace(tmp_path: Path) -> FactoryWorkspace:
 # a loaded test machine can take this long before the program's first line runs.
 PYTHON_STARTUP_ALLOWANCE_SECONDS = 0.5
 
+# How long `watch` may take to stop after Ctrl-C. It must stay well under the 10 seconds the slow
+# bd sleeps for: that is the wait the test proves `watch` does not sit through. The bound is
+# loose on purpose, because under load it measures interpreter shutdown, not goodall's code.
+SECONDS_WATCH_MAY_TAKE_TO_STOP = 4
+
 
 def hours_ago(hours: float) -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - hours * 60 * 60))
@@ -327,7 +332,7 @@ def test_watch_draws_its_first_frame_at_once_while_beads_is_slow(workspace: Fact
     assert waited < 0.5 + PYTHON_STARTUP_ALLOWANCE_SECONDS
 
 
-def test_ctrl_c_stops_watch_within_a_second_even_during_a_read(workspace: FactoryWorkspace) -> None:
+def test_ctrl_c_stops_watch_without_waiting_for_a_slow_read(workspace: FactoryWorkspace) -> None:
     workspace.make_bd_slow(10)
     process = start_watching(workspace)
     assert process.stdout is not None
@@ -336,13 +341,13 @@ def test_ctrl_c_stops_watch_within_a_second_even_during_a_read(workspace: Factor
     process.send_signal(signal.SIGINT)
     stopped = time.monotonic()
     try:
-        exit_code = process.wait(timeout=5)
+        exit_code = process.wait(timeout=8)
     finally:
         process.kill()
     waited = time.monotonic() - stopped
 
     assert exit_code == 0
-    assert waited < 1
+    assert waited < SECONDS_WATCH_MAY_TAKE_TO_STOP
 
 
 def test_the_first_frame_says_beads_is_being_read_and_the_screen_fills_in_after(
