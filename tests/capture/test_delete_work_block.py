@@ -637,6 +637,29 @@ def test_a_copy_goodall_cannot_read_stops_the_deletion_before_anything_is_delete
     assert files_under(eval_account.log_directory) == log_files_before
 
 
+def test_a_copies_folder_that_is_a_symbolic_link_stops_the_deletion_and_is_named(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    eval_account = make_eval_account(tmp_path)
+    work_block_id = record_a_morning_work_block(eval_account, monkeypatch)
+    # Something able to write in the log directory moved the copies away and left a link in their place.
+    elsewhere = tmp_path / "elsewhere"
+    eval_account.copied_transcripts.rename(elsewhere)
+    eval_account.copied_transcripts.symlink_to(elsewhere)
+    files_elsewhere_before = files_under(elsewhere)
+    assert files_elsewhere_before != []
+
+    delete = run_goodall(
+        eval_account, monkeypatch, ["delete", work_block_id, "--delete-captured-data"], AFTERNOON_START
+    )
+
+    assert delete.exit_code == 1
+    assert "Nothing was deleted" in delete.everything_printed
+    assert f"{eval_account.copied_transcripts} is a symbolic link" in delete.everything_printed
+    assert files_under(elsewhere) == files_elsewhere_before
+    assert eval_account.copied_transcripts.is_symlink()
+
+
 # ---------------------------------------------------------------------------
 # Deleting, pausing and the account mode together (ADR 0021)
 
