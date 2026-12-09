@@ -317,7 +317,10 @@ a person opens goodall.app from Spotlight or Finder, which the owner did on
 place, not a search. Only when no goodall is there either does the menu
 say that the icon was not told where goodall is, and offer only
 **Quit goodall**; that is the case for a goodall installed with
-`uv tool install` alone.
+`uv tool install` alone. The menu's first next step is to choose **Quit
+goodall** and sign out and in again, because sign-in starts the icon from
+the LaunchAgent, which does say where goodall is, and a dedicated account
+has no shell profile; running `goodall start` in Terminal comes second.
 
 ## Where it is installed
 
