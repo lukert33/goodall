@@ -456,6 +456,121 @@ def test_the_list_shows_each_work_block_newest_first_with_its_workstream_times_a
     assert "synthetic" not in printed
 
 
+ANTIGRAVITY_CONVERSATION = "4a3e57b5-f0cd-4f57-a7d7-6aec01ccd812"
+CODEX_THREAD = "019ae5b2-7c41-7d83-9f0a-3b1c2d4e5f60"
+LATE_CLAUDE_SESSION = "7d2c9e14-6b3a-4f81-a5c0-2e9b8d7f6a51"
+
+
+def write_copy(path: Path, lines: list[bytes], last_changed_at: datetime) -> None:
+    """Write one copied record file into the log directory, as goodall would have copied it."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"".join(lines))
+    os.utime(path, (last_changed_at.timestamp(), last_changed_at.timestamp()))
+
+
+def timed_line(key: str, moment: datetime) -> bytes:
+    """One record carrying `moment` under `key`, with milliseconds, as Antigravity and Codex write theirs."""
+    return json.dumps({key: moment.astimezone(UTC).isoformat(timespec="milliseconds")}).encode("utf-8") + b"\n"
+
+
+def count_record_file_opens(monkeypatch: pytest.MonkeyPatch) -> dict[str, int]:
+    """Count how often each copied record file (a .jsonl file) is opened while goodall runs."""
+    opens: dict[str, int] = {}
+    real_open = os.open
+
+    def counting_open(path: str | os.PathLike[str], flags: int, *arguments: int) -> int:
+        if str(path).endswith(".jsonl"):
+            opens[str(path)] = opens.get(str(path), 0) + 1
+        return real_open(path, flags, *arguments)
+
+    monkeypatch.setattr(os, "open", counting_open)
+    return opens
+
+
+def test_the_list_matches_each_app_familys_sessions_as_the_one_work_block_form_does_reading_each_file_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    every_state = record_every_state(tmp_path, monkeypatch)
+    log_directory = every_state.eval_account.log_directory
+    first_listing = json.loads(
+        run_logs(every_state.eval_account, monkeypatch, ["--json"], now=LATE_NIGHT).standard_output
+    )
+    blocks = {}
+    for work_block in first_listing["work_blocks"]:
+        blocks[work_block["id"]] = work_block
+    waiting_end = datetime.fromisoformat(blocks[every_state.waiting_id]["ended_at"])
+    overdue_start = datetime.fromisoformat(blocks[every_state.overdue_id]["started_at"])
+    # An Antigravity conversation with a step exactly at one work block's end and the next one's start.
+    antigravity_logs = log_directory / "gemini" / "antigravity" / "brain" / ANTIGRAVITY_CONVERSATION
+    write_copy(
+        antigravity_logs / ".system_generated" / "logs" / "transcript_full.jsonl",
+        [timed_line("created_at", waiting_end), timed_line("created_at", overdue_start)],
+        LATE_NIGHT,
+    )
+    # A Codex thread with a record in the last part second of the waiting work block, and one just before the
+    # overdue one began: inside the first, and not the second.
+    write_copy(
+        log_directory
+        / "codex"
+        / "sessions"
+        / "2026"
+        / "11"
+        / "16"
+        / f"rollout-2026-11-16T14-00-00-{CODEX_THREAD}.jsonl",
+        [
+            timed_line("timestamp", overdue_start - timedelta(milliseconds=1)),
+            timed_line("timestamp", waiting_end + timedelta(milliseconds=999)),
+        ],
+        LATE_NIGHT,
+    )
+    # A Claude transcript holding a record from inside the overdue work block, last changed before it began:
+    # the modification time passes it over, as it always has.
+    write_copy(
+        log_directory / "transcripts" / PROJECT_FOLDER_NAME / f"{LATE_CLAUDE_SESSION}.jsonl",
+        [record_line(LATE_CLAUDE_SESSION, overdue_start + timedelta(seconds=30))],
+        overdue_start - timedelta(minutes=1),
+    )
+    opens = count_record_file_opens(monkeypatch)
+
+    listing = run_logs(every_state.eval_account, monkeypatch, ["--json"], now=LATE_NIGHT)
+
+    assert listing.exit_code == exit_codes.SUCCESS, listing.everything_printed
+    counts = {}
+    for work_block in json.loads(listing.standard_output)["work_blocks"]:
+        counts[work_block["id"]] = work_block["agent_session_copies"]
+    assert counts == {
+        every_state.deleted_id: {"claude": 0, "antigravity": 0, "codex": 0},
+        every_state.waiting_id: {"claude": 1, "antigravity": 1, "codex": 1},
+        # The overdue work block's record names the afternoon's Claude session.
+        every_state.overdue_id: {"claude": 1, "antigravity": 1, "codex": 0},
+    }
+    assert opens != {}
+    assert max(opens.values()) == 1, opens
+    for work_block_id, work_block_counts in counts.items():
+        detail = run_logs(every_state.eval_account, monkeypatch, [work_block_id, "--json"], now=LATE_NIGHT)
+        assert json.loads(detail.standard_output)["work_block"]["agent_session_copies"] == work_block_counts
+
+
+def test_the_list_warns_of_a_copied_record_file_it_cannot_read_and_still_lists_the_rest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    every_state = record_every_state(tmp_path, monkeypatch)
+    transcript = (
+        every_state.eval_account.log_directory / "transcripts" / PROJECT_FOLDER_NAME / f"{LATE_CLAUDE_SESSION}.jsonl"
+    )
+    write_copy(transcript, [record_line(LATE_CLAUDE_SESSION, NIGHT_START + timedelta(seconds=30))], LATE_NIGHT)
+
+    with unreadable(transcript):
+        listing = run_logs(every_state.eval_account, monkeypatch, ["--json"], now=LATE_NIGHT)
+
+    assert listing.exit_code == exit_codes.SUCCESS, listing.everything_printed
+    document = json.loads(listing.standard_output)
+    [warning] = document["warnings"]
+    assert warning["kind"] == "logs_raw_records_unreadable"
+    assert LATE_CLAUDE_SESSION in warning["what_happened"]
+    assert len(document["work_blocks"]) == 3
+
+
 def test_a_work_block_nobody_stopped_is_shown_as_overdue_and_not_closed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
