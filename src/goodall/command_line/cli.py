@@ -225,7 +225,9 @@ def build_parser() -> argparse.ArgumentParser:
             "Record which workstream one work block was for, in a work block fix kept beside its record. The "
             "record itself is never changed. Use it for a work block recorded with the workstream unknown (goodall "
             "status lists each one with the command to run), or one recorded on the wrong workstream. Fixing a "
-            "work block again is allowed: the latest fix counts, and every fix is kept."
+            "work block again is allowed: the latest fix counts, and every fix is kept. Run it yourself in the "
+            "Terminal app: it refuses to run from inside Claude Code, because which workstream your work was for "
+            "is your own account."
         ),
         epilog=(
             "example:\n"

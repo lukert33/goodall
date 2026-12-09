@@ -1,8 +1,9 @@
 """Who started this command: a question goodall can answer only from the environment.
 
-Called by goodall.capture.annotate_command today, and by any later command that must be run
-by a person rather than an agent. It imports nothing from goodall, so any
-module can use it cheaply, including code on the hook path.
+Called by every command that must be run by a person rather than an agent:
+`goodall annotate`, `goodall mistake`, `goodall fixblock`, `goodall briefing
+write` and others. It imports nothing from goodall, so any module can use it
+cheaply, including code on the hook path.
 
 Claude Code sets the environment variable `CLAUDECODE=1` on the commands it
 runs. Goodall cannot prove who wrote the words of a command, and a person can

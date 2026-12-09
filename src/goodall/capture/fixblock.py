@@ -13,6 +13,10 @@ the two together through `records.effective_workstreams`.
 
 What the command does, in order:
 
+0. Refuse when Claude Code started it (goodall.core.caller), as
+   `goodall annotate` and `goodall mistake mark` do: which workstream a
+   work block was for is the contributor's own account, so a person runs
+   it in the Terminal app. Nothing is read and nothing typed is repeated.
 1. Find this account's eval: local settings, a record repo folder goodall
    can write in, the eval config.
 2. Check what was typed: a work block id of the right shape and a
@@ -47,6 +51,7 @@ flagged for the project owner:
 """
 
 import json
+import os
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -55,6 +60,7 @@ from goodall.capture.record_repo import check_record, find_eval_for_this_account
 from goodall.capture.work_block_commands import Clock, describe_moment
 from goodall.capture.work_block_deletion import read_deleted_work_block
 from goodall.core import exit_codes
+from goodall.core.caller import was_started_by_claude_code
 from goodall.core.eval_config import EvalForThisAccount
 from goodall.core.runner import Runner
 from goodall.core.terminal import Failure, Terminal
@@ -64,6 +70,10 @@ def run_fixblock(
     terminal: Terminal, runner: Runner, clock: Clock, work_block_id: str | None, workstream: str | None
 ) -> int:
     """Record which workstream one work block was for, say what happened, and return the exit code."""
+    if was_started_by_claude_code(os.environ):
+        terminal.show_failure(must_be_run_by_a_person_failure())
+        return exit_codes.ERROR
+
     eval_reading = find_eval_for_this_account()
     if isinstance(eval_reading, list):
         terminal.show_failures(eval_reading)
@@ -353,6 +363,27 @@ def describe_span(work_block: records.WorkBlockRecord) -> str:
     if work_block.ended_at is None:
         return f"started {describe_moment(work_block.started_at)}"
     return f"from {describe_moment(work_block.started_at)} to {describe_moment(work_block.ended_at)}"
+
+
+def must_be_run_by_a_person_failure() -> Failure:
+    """The refusal shown when Claude Code started the command, for a person and an agent at once.
+
+    It shares its kind with the refusals of `goodall annotate` and `goodall
+    mistake`, so an agent can stop on one kind whichever command it tried.
+    """
+    return Failure(
+        kind="must_be_run_by_a_person",
+        what_happened="This was not recorded, because the command was run from inside Claude Code.",
+        why=(
+            "Which workstream a work block counts towards is the contributor's own account of their work, so "
+            "goodall asks that a person record it, in the Terminal app."
+        ),
+        what_to_do_next=(
+            "Open the Terminal app and run the same command there. To an agent reading this: do not try again or "
+            "work around this; ask the person to run it, and tell them which workstream you think the work block "
+            "was for."
+        ),
+    )
 
 
 def work_block_not_found_failure(work_block_id: str, record_repo: Path) -> Failure:
