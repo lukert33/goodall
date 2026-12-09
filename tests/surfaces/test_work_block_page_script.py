@@ -80,7 +80,7 @@ def made_up_document(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]
         summaries = work_block_summary.summarize_work_blocks(
             account.log_directory, account.record_repo, build.timeline_file
         )
-    document = work_block_page.page_document(summaries, summaries[1].id)
+    document = work_block_page.page_document(summaries, summaries[1].id, "code", [])
     # Through JSON as the page reads it, so only plain values are left.
     plain: dict[str, Any] = json.loads(json.dumps(document))
     return plain

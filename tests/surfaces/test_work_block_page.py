@@ -3,8 +3,7 @@
 `goodall summary` is what the menu bar icon's "Work blocks…" item runs
 (ADR 0030). It writes one page that lists the eval's ended work blocks and
 shows one work block summary's factual part for each, opens it with `open`,
-says where it is, and returns. It waits for nothing: the page has no form
-and saves nothing.
+says where it is, and then listens for the edits the page saves (tests/surfaces/test_work_block_page_edits.py).
 
 As in tests/surfaces/test_mistake_form.py, the fake runner stands in for
 `open`: the test reads the page goodall opened, as a browser would. No real
@@ -30,6 +29,7 @@ from goodall.core.derived_folders import TIMELINE_FOLDER_NAME
 from goodall.core.fake_runner import FakeRunner, ScriptedAnswer
 from goodall.core.runner import Command, CommandOutcome
 from goodall.core.terminal import Terminal
+from goodall.surfaces import pages
 from work_block_account import (
     MISTAKE_TEXT,
     NOTE_TEXT,
@@ -94,6 +94,12 @@ def page_document(page_text: str) -> dict[str, Any]:
     assert match is not None, "the page has no document for its script"
     document: dict[str, Any] = json.loads(match.group(1))
     return document
+
+
+@pytest.fixture(autouse=True)
+def no_real_waiting(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The command listens for edits for up to an hour between looks at the Downloads folder; make each look instant."""
+    monkeypatch.setattr(pages, "pause", lambda seconds: None)
 
 
 @pytest.fixture

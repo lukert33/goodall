@@ -71,9 +71,9 @@ let workBlocksBusyLine = "Opening the work blocks page…"
 let settingsWaitingLine = "Settings… is open in your browser."
 let noteFormWaitingLine = "A note form is open in your browser."
 let mistakeFormWaitingLine = "A mistake form is open in your browser."
-// Work blocks… waits for nothing from the person: goodall writes the page, opens it and ends. The
-// line shows only while goodall builds it, which can take a few seconds for a long record.
-let workBlocksWaitingLine = "The work blocks page is opening."
+// Work blocks… stays open while the page can still save an edit of a marked mistake: goodall writes
+// the page, opens it, and listens for what it saves, up to an hour, as the forms do.
+let workBlocksWaitingLine = "The work blocks page is open in your browser."
 
 // The titles of the items that are not one per workstream.
 let recordTitle = "Record work block"
