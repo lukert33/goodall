@@ -40,9 +40,9 @@ contributor.
     take an issue), not to run `factory.py` or `seat.py` for the owner or
     to answer a question: a session used only as an interface to those
     commands holds no seat, and hands one off if it took one by mistake.
-  - A **consulting session** is the one exception (ADR 0040): it reads,
-    reports, discusses and files issues, holds no seat, makes no commits and
-    writes no handoff note. It labels what it files `seat:<key>` and
+  - A **consulting session** (ADR 0040) also holds no seat, and the interface
+    session above is one: it reads, reports, discusses and files issues,
+    makes no commits and writes no handoff note. It labels what it files `seat:<key>` and
     `filed-by-consulting`, and leaves the assignee empty.
   - Take an issue with `bd update <id> -a <seat's key> -s in_progress`, in
     place of the `--claim` shown in the Beads sections below, so the seat
