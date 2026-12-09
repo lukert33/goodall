@@ -595,7 +595,9 @@ def recent_runs_in_html(runs: list[Run]) -> str:
         bar_height = max(3.0, RECENT_BAR_HEIGHT * seconds / longest)
         left = position * RECENT_BAR_SPACING
         day = run.started_at[:10] if run.started_at else "by hand"
-        title = f"{run_title(run)}: {outcome}, {duration_in_words(seconds)}"
+        title = (
+            f"{local_time_of(run.started_at) if run.started_at else 'By hand'}: {outcome}, {duration_in_words(seconds)}"
+        )
         parts.append(
             f'<g class="run-bar"><title>{html.escape(title)}</title>'
             f'<rect x="{left + 4}" y="{RECENT_BAR_HEIGHT - bar_height:.1f}" width="{RECENT_BAR_SPACING - 10}" '
