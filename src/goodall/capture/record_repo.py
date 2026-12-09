@@ -109,6 +109,7 @@ RECORD_TYPE_NAMES = {
     records.WorkBlockRecord: "work block record",
     records.Note: "note",
     records.Mistake: "mistake",
+    records.AgentBriefing: "agent briefing",
     records.WorkBlockFix: "work block fix",
     records.DeletedWorkBlock: "deleted work block",
     records.Teardown: "teardown record",

@@ -916,6 +916,7 @@ def examples_in_schema_document() -> dict[str, str]:
 
 def test_the_schema_document_has_one_example_of_each_record_type() -> None:
     assert sorted(examples_in_schema_document()) == [
+        "agent_briefing",
         "deleted_work_block",
         "intervention",
         "journal_entry",
@@ -1354,6 +1355,102 @@ def test_mistake_file_with_a_misspelled_origin_key_reports_it() -> None:
 def test_the_documented_mistake_example_parses_validates_and_is_what_goodall_would_write() -> None:
     example = examples_in_schema_document()["mistake"]
     parsed = records.parse_mistake(example)
+
+    assert parsed.problems == []
+    assert parsed.record is not None
+    assert records.validate_record(parsed.record, contributor_ids=ROSTER) == []
+    assert records.render_record(parsed.record) == example
+
+
+# ---------------------------------------------------------------------------
+# Agent briefings
+# ---------------------------------------------------------------------------
+
+BRIEFING_TEXT = "# Agent briefing\n\nThe agent pushed straight to main.\r\nA line kept exactly.\n\n"
+VERSION = "0123456789abcdef0123456789abcdef01234567"
+
+
+def good_agent_briefing(**changes: object) -> records.AgentBriefing:
+    """A valid agent briefing, written at LATER, with any fields replaced by `changes`."""
+    briefing = records.build_agent_briefing(
+        briefing_id=records.make_record_id(LATER, ADA, suffix="6b7c8d9e"),
+        contributor_id=ADA,
+        written_at=LATER,
+        written_to="/Users/ada/Documents/briefing.md",
+        work_block_ids=[WORK_BLOCK_ID],
+        quoted_mistakes=[records.QuotedMistake("20261116T093000Z-ada-lovelace-2d3e4f5a", VERSION)],
+        text=BRIEFING_TEXT,
+    )
+    return dataclasses.replace(briefing, **changes)  # type: ignore[arg-type]
+
+
+def test_an_agent_briefing_is_kept_in_its_own_folder_and_named_by_when_it_was_written() -> None:
+    briefing = good_agent_briefing()
+
+    assert briefing.id == "20261116T114510Z-ada-lovelace-6b7c8d9e"
+    assert str(records.relative_path_for(briefing)) == "agent-briefings/20261116T114510Z-ada-lovelace-6b7c8d9e.md"
+
+
+def test_an_agent_briefing_survives_render_and_parse_with_its_text_exactly_as_given() -> None:
+    briefing = good_agent_briefing()
+
+    text = records.render_record(briefing)
+    parsed = records.parse_agent_briefing(text)
+
+    assert parsed.problems == []
+    assert parsed.record == briefing
+    assert text.endswith("+++\n\n" + BRIEFING_TEXT)
+
+
+def test_an_agent_briefing_header_holds_one_quoted_mistake_table_for_each_mistake() -> None:
+    second = records.QuotedMistake("20261117T100000Z-ada-lovelace-3e4f5a6b", "f" * 40)
+    briefing = good_agent_briefing(quoted_mistakes=(good_agent_briefing().quoted_mistakes[0], second))
+
+    header_text = records.render_record(briefing).split("+++\n")[1]
+    header = tomllib.loads(header_text)
+
+    assert header["record_type"] == "agent_briefing"
+    assert header["written_to"] == "/Users/ada/Documents/briefing.md"
+    assert header["work_block_ids"] == [WORK_BLOCK_ID]
+    assert header["quoted_mistake"] == [
+        {"mistake_id": "20261116T093000Z-ada-lovelace-2d3e4f5a", "version": VERSION},
+        {"mistake_id": "20261117T100000Z-ada-lovelace-3e4f5a6b", "version": "f" * 40},
+    ]
+
+
+def test_an_agent_briefing_may_quote_an_email_address_but_never_a_secret() -> None:
+    with_email = good_agent_briefing(text="I forwarded it to grace@example.org by mistake.\n")
+    with_secret = good_agent_briefing(text="# Agent briefing\n\nThe key sk-" + "b" * 30 + " was in it.\n")
+
+    assert records.validate_record(with_email, contributor_ids=ROSTER) == []
+    problems = records.validate_record(with_secret, contributor_ids=ROSTER)
+    assert [problem.field for problem in problems] == ["text"]
+    assert "line 3" in problems[0].message
+    assert "sk-" not in problems[0].message
+
+
+def test_an_agent_briefing_refuses_a_relative_destination_a_bad_version_and_a_bad_mistake_id() -> None:
+    briefing = good_agent_briefing(
+        written_to="briefing.md",
+        quoted_mistakes=(records.QuotedMistake("not-an-id", "abc123"),),
+    )
+
+    fields = [problem.field for problem in records.validate_record(briefing, contributor_ids=ROSTER)]
+
+    assert fields == ["written_to", "quoted_mistake[0].mistake_id", "quoted_mistake[0].version"]
+
+
+def test_an_agent_briefing_must_quote_at_least_one_mistake() -> None:
+    briefing = good_agent_briefing(quoted_mistakes=())
+
+    fields = [problem.field for problem in records.validate_record(briefing, contributor_ids=ROSTER)]
+
+    assert fields == ["quoted_mistake"]
+
+
+def test_the_documented_agent_briefing_example_parses_validates_and_is_what_goodall_would_write() -> None:
+    example = examples_in_schema_document()["agent_briefing"]
+    parsed = records.parse_agent_briefing(example)
 
     assert parsed.problems == []
     assert parsed.record is not None

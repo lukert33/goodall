@@ -11,6 +11,7 @@ exit code, so `main` returns a number instead of calling `sys.exit` itself.
 `goodall start`, `goodall pause` and `goodall stop` (goodall.capture.work_block_commands),
 `goodall fixblock` (goodall.capture.fixblock),
 `goodall mistake` (goodall.capture.mistake_command, and goodall.surfaces.mistake_form for `mark --page`),
+`goodall briefing write` (goodall.capture.briefing_command),
 `goodall sign-in` (goodall.setup.sign_in), `goodall timeline`
 (goodall.attribution.timeline_command), `goodall summary` (goodall.surfaces.work_block_page),
 `goodall analyze` (goodall.analysis.analyze_command),
@@ -54,6 +55,7 @@ from goodall.attribution.timeline_command import TimelineRequest, build_timeline
 from goodall.capture import records
 from goodall.capture.annotate_command import CORRECTING_THE_RECORD, NoteRequest, run_annotate
 from goodall.capture.backfill_command import BackfillRequest, run_backfill
+from goodall.capture.briefing_command import BriefingRequest, run_briefing_write
 from goodall.capture.delete_command import run_delete
 from goodall.capture.fixblock import run_fixblock
 from goodall.capture.hook import run_hook_words
@@ -374,6 +376,7 @@ def build_parser() -> argparse.ArgumentParser:
     annotate.set_defaults(command_name="annotate")
 
     add_mistake_commands(commands)
+    add_briefing_commands(commands)
 
     timeline = commands.add_parser(
         "timeline",
@@ -875,6 +878,15 @@ def main(
     if command_name is not None and command_name.startswith("mistake "):
         return run_mistake(terminal, runner, clock, mistake_request(command_name, arguments))
 
+    if command_name == "briefing write":
+        briefing_request = BriefingRequest(
+            destination=arguments.to,
+            work_block_ids=tuple(arguments.work_block),
+            replace=arguments.replace,
+            as_json=arguments.json,
+        )
+        return run_briefing_write(terminal, runner, clock, briefing_request)
+
     if command_name == "export scout":
         return run_export_scout(terminal, arguments.output, as_json=arguments.json, redact=arguments.redact)
     if command_name == "export metadata":
@@ -1038,6 +1050,50 @@ def add_mistake_commands(commands: argparse._SubParsersAction) -> None:  # type:
     mistake_list = mistake_commands.add_parser("list", help="List the marked mistakes in the record repo.")
     add_json_argument(mistake_list)
     mistake_list.set_defaults(command_name="mistake list")
+
+
+def add_briefing_commands(commands: argparse._SubParsersAction) -> None:  # type: ignore[type-arg]
+    """Add `goodall briefing` and its one subcommand (goodall.capture.briefing_command)."""
+    briefing = commands.add_parser(
+        "briefing",
+        help="Write your marked mistakes into a file for your agents, and record that you did.",
+        description=(
+            "An agent briefing is a file goodall writes where you choose, for you to give your agents. It quotes "
+            "your marked mistakes word for word, as last saved, and goodall records each briefing it writes, with "
+            "its exact text, in the record repo. Run it yourself in the Terminal app: it refuses to run from "
+            "inside Claude Code."
+        ),
+    )
+    briefing.set_defaults(group_parser=briefing)
+    briefing_commands = briefing.add_subparsers(title="briefing commands", metavar="<briefing command>")
+
+    write = briefing_commands.add_parser(
+        "write",
+        help="Write an agent briefing of the marked mistakes to a file.",
+        epilog=(
+            "examples:\n"
+            "  goodall briefing write --to ~/Documents/agent-briefing.md\n"
+            f"  goodall briefing write --to briefing.md --work-block {records.EXAMPLE_RECORD_ID}\n"
+            "  goodall briefing write --to ~/Documents/agent-briefing.md --replace"
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    write.add_argument(
+        "--to",
+        required=True,
+        metavar="<file>",
+        help="The file to write, outside the record repo. A file already there is refused, unless --replace.",
+    )
+    write.add_argument(
+        "--work-block",
+        action="append",
+        default=[],
+        metavar="<work block id>",
+        help="Quote only the mistakes marked in this work block. Give it once for each; leave it out for all.",
+    )
+    write.add_argument("--replace", action="store_true", help="Write over the file if it is already there.")
+    add_json_argument(write)
+    write.set_defaults(command_name="briefing write")
 
 
 def add_json_argument(parser: argparse.ArgumentParser) -> None:

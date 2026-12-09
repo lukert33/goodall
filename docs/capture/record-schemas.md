@@ -2,7 +2,7 @@
 
 This page describes the files goodall and contributors write into an eval's
 record repo: **work block records**, **notes**, **marked mistakes**,
-**work block fixes**, **deleted work blocks** and **teardowns**. These are goodall's own records,
+**agent briefings**, **work block fixes**, **deleted work blocks** and **teardowns**. These are goodall's own records,
 the middle of the three layers in ADR 0003. Raw records (transcripts,
 telemetry) are kept elsewhere, byte for byte, and are not described here. It
 also describes the **journal entries** and **interventions** contributors
@@ -36,6 +36,8 @@ never has to merge one.
 │   └── 20261116T112013Z-ada-lovelace-1c2d3e4f.md
 ├── mistakes/
 │   └── 20261116T114205Z-ada-lovelace-2d3e4f5a.md
+├── agent-briefings/
+│   └── 20261120T163000Z-ada-lovelace-6b7c8d9e.md
 ├── work-block-fixes/
 │   └── 20261116T140210Z-ada-lovelace-5e6f7a8b.json
 └── teardowns/
@@ -54,8 +56,8 @@ parts joined by hyphens:
 | Eight random hexadecimal characters | `0a1b2c3d` | The same contributor writing twice in one second (two terminals, two agents) gets different names. |
 
 The time comes from `started_at` for a work block, `written_at` for a work
-block fix, `removed_at` for a teardown, `marked_at` for a marked mistake, and
-`occurred_at` for a note, so a
+block fix, `removed_at` for a teardown, `marked_at` for a marked mistake,
+`written_at` for an agent briefing, and `occurred_at` for a note, so a
 note written later about an earlier moment still sorts where that moment was.
 
 The name is safe on macOS disks: it has no colon (Finder shows a colon as a
@@ -69,7 +71,7 @@ under the 255-byte limit.
 | Field | Required | Value |
 | --- | --- | --- |
 | `schema_version` | yes | `2` |
-| `record_type` | yes | `work_block`, `note`, `mistake`, `work_block_fix`, `deleted_work_block` or `teardown`. Makes a file self-describing if it is moved out of its folder. |
+| `record_type` | yes | `work_block`, `note`, `mistake`, `agent_briefing`, `work_block_fix`, `deleted_work_block` or `teardown`. Makes a file self-describing if it is moved out of its folder. |
 | `id` | yes | The record id described above; the file name without its extension. |
 | `contributor_id` | yes | The contributor id from the roster in `eval.toml`: lowercase letters, digits and hyphens, at most 64 characters. A contributor is always a person; agents are never contributors. |
 
@@ -366,6 +368,59 @@ Why did it push? It was told to ship the fix.
 Why did it not open a pull request? That instruction was in an earlier session.
 ````
 
+## Agent briefing (Markdown)
+
+The record of a file goodall wrote for a person to give their agents
+(GLOSSARY.md, "Agent briefing"). Folder: `agent-briefings/`. Written by
+`goodall briefing write` ([agent-briefings.md](agent-briefings.md)), which
+writes the file where the person chose and commits this record in the same
+command, or neither. Giving a briefing to an agent steers the work that
+follows, and the mistakes it quotes may change afterwards (ADR 0039), so the
+record keeps the briefing's text and the version of each mistake quoted.
+Goodall never changes it once written.
+
+| Field | Required | Value |
+| --- | --- | --- |
+| `written_at` | yes | When goodall wrote the briefing. |
+| `written_to` | yes | The full path of the file it wrote, as the person gave it, with `~` and `..` worked out and links not followed. It names a folder on this Mac, so, like the body, it stays out of exports. |
+| `work_block_ids` | yes | The work blocks whose marked mistakes it quotes, in the order first quoted. A mistake marked outside any work block adds none, so this may be `[]`. |
+| `[[quoted_mistake]]` | yes | One table for each marked mistake quoted, in the order quoted: `mistake_id`, and `version`, the full id of the commit that last saved the mistake's file when the briefing was written. `goodall mistake versions` lists those commits, and `git show <version>:mistakes/<mistake_id>.md` gives the text quoted. At least one. The tables come last in the header, because in TOML every key after one belongs to it. |
+| body | yes | The briefing's text, exactly as written to the file, byte for byte: everything after the blank line that follows the closing `+++`, with nothing added at the end. It holds the mistakes' prose, so it may hold email addresses (ADR 0031); never a secret. |
+
+<!-- example: agent_briefing -->
+````markdown
++++
+schema_version = 2
+record_type = "agent_briefing"
+id = "20261120T163000Z-ada-lovelace-6b7c8d9e"
+contributor_id = "ada-lovelace"
+written_at = 2026-11-20T16:30:00Z
+written_to = "/Users/ada/Documents/agent-briefing.md"
+work_block_ids = ["20261116T090000Z-ada-lovelace-0a1b2c3d"]
+
+[[quoted_mistake]]
+mistake_id = "20261116T114205Z-ada-lovelace-2d3e4f5a"
+version = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
++++
+
+# Agent briefing: marked mistakes
+
+Goodall wrote this file on 2026-11-20 at 16:30 UTC. It quotes word for word the one marked mistake in this eval's record repo, as last saved. Goodall keeps a copy of this text in the record repo, as agent briefing 20261120T163000Z-ada-lovelace-6b7c8d9e.
+
+## Mistake 20261116T114205Z-ada-lovelace-2d3e4f5a
+
+Marked on 2026-11-16 at 11:42 UTC by ada-lovelace, in work block 20261116T090000Z-ada-lovelace-0a1b2c3d.
+Impact: costly fix.
+
+The agent pushed straight to main without opening a pull request.
+I noticed when CI failed on main.
+
+### Postmortem summary
+
+Why did it push? It was told to ship the fix.
+Why did it not open a pull request? That instruction was in an earlier session.
+````
+
 ## The metadata header: TOML between `+++` lines
 
 A note starts with a header of fields written in TOML, between two lines
@@ -394,7 +449,7 @@ header, because TOML has no `null`.
 
 Records are meant to be publishable after redaction, so:
 
-- **No email addresses, except in a note's or marked mistake's prose.** People are named by
+- **No email addresses, except in a note's or marked mistake's prose, and an agent briefing's text, which quotes it.** People are named by
   contributor id; display names live in the roster in `eval.toml`. Every
   structured value refuses an email address. A note's prose is the one
   exception: it is the person's own account, and is left out of every
