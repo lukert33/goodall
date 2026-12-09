@@ -217,8 +217,8 @@ def export_scout(output: Path | None, redact: bool = False) -> ExportResult:
             building,
             additions.rules_versions,
             versions,
-            redaction_policy_version,
             additions.analysis_layers.stamp(),
+            redaction_policy_version,
         )
         if database.exists():
             shutil.rmtree(database)
@@ -326,15 +326,16 @@ def write_marker(
     database: Path,
     versions_of_rules: dict[str, str],
     versions_of_packages: dict[str, str],
-    redaction_policy_version: str | None,
     analysis_layers: list[dict[str, Any]],
+    redaction_policy_version: str | None,
 ) -> None:
     """Leave the file that says goodall built this database, and with which rules, packages and analysis layers.
 
+    `analysis_layers` is the stamp of every factual analysis layer the
+    database carries (ADR 0017), empty when none has been built.
     `redaction_policy_version` is None for an unredacted database, and is
     always written, so the file says outright which of the two it is in
-    (ADR 0017). `analysis_layers` is the stamp of every factual analysis
-    layer the database carries (ADR 0017), empty when none has been built.
+    (ADR 0017).
     """
     built_by = "goodall export scout"
     if redaction_policy_version is not None:
@@ -547,9 +548,9 @@ def show_result(terminal: Terminal, result: ExportResult, as_json: bool) -> None
                 "events_added": result.events_added,
                 "rules_versions": rules_versions(),
                 "versions": result.versions,
-                "redaction": redaction_document,
                 "analysis_layers": result.analysis_layers,
                 "analysis_layers_skipped": result.analysis_layers_skipped,
+                "redaction": redaction_document,
                 "warnings": warning_documents,
                 "failures": failure_documents,
             }
