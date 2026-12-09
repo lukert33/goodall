@@ -42,6 +42,12 @@ Decisions a reader would otherwise reverse-engineer:
   can say: hours with agent activity, steer and oversight. Its entries are
   kept when they began inside the range, which is the inventory's rule for
   a record.
+- A Claude session is known by its id alone (SessionKey), never by its
+  project folder too: Claude Code sometimes keeps one session's
+  transcript under two project folders, and the report counts it once.
+  Every copy goes to the preview timeline, which keeps a line found in
+  two copies once, by its session and uuid; a line with neither is
+  counted from each copy, a limit docs/analysis/preview-report.md states.
 - Hours with agent activity are when records were written, joined across
   gaps of up to 15 minutes. They are not how long anyone worked, and the
   report never says they are.
@@ -77,7 +83,7 @@ from goodall.capture.backfill_inventory import RepositoryHistory, Selection, Thr
 from goodall.core.runner import Runner
 
 # The version of the rules in this module and in docs/analysis/preview-report.md.
-REPORT_RULES_VERSION = "4"
+REPORT_RULES_VERSION = "6"
 
 # Records further apart than this are not joined into one stretch of agent activity.
 ACTIVITY_GAP = timedelta(minutes=15)
@@ -104,8 +110,12 @@ WHOLE_LINE_KINDS = ("entry", "unfamiliar_entry")
 # come by an unusual path. Only whether a key is there is read.
 UNUSUAL_DELIVERY_KEYS = ("sentAtMs", "queueSkipSlashCommands", "textNotTyped")
 
-# The actor label rule of a line a fork copied from its parent (docs/attribution/actor-label-rules.md, rule 0).
-COPIED_ENTRY_RULE = "entry_copied_from_another_session"
+# The actor label rules of a line copied from another session or thread: a
+# Claude fork's copy of its parent (docs/attribution/actor-label-rules.md,
+# rule 0), and the parent's history Codex replays at the start of a
+# subagent's rollout (Codex rule 11). Each is the parent's work, counted
+# where the parent counts it.
+COPIED_ENTRY_RULES = ("entry_copied_from_another_session", "codex_replayed_from_parent")
 
 # The human action kinds shown as oversight moments, in the order the report lists them.
 OVERSIGHT_KINDS = ("interruption", "tool_call_rejection", "question_answer", "plan_approval", "permission_mode_change")
@@ -122,9 +132,13 @@ UNDECIDED = "undecided"
 
 @dataclass(frozen=True)
 class SessionKey:
-    """A Claude session, by its project folder's name and its id, as its transcript's path names them."""
+    """A Claude session, by its id, as its transcript's path names it.
 
-    project: str
+    The project folder is left out on purpose: Claude Code sometimes keeps
+    one session's transcript under two project folders, and both copies
+    are one session (Beads issue goodall-li7z).
+    """
+
     session_id: str
 
 
@@ -250,8 +264,11 @@ def build_report(
     chosen_files = []
     for history in histories:
         for found_session in history.sessions:
-            repository_of_key[key_of_transcript(projects_folder, found_session.transcript)] = history.repository
-            chosen_files.append(found_session.transcript)
+            # A session Claude Code keeps in more than one project folder has
+            # a transcript in each; the timeline counts an entry kept in both once.
+            for transcript in found_session.transcripts:
+                repository_of_key[key_of_transcript(projects_folder, transcript)] = history.repository
+                chosen_files.append(transcript)
     threads_by_folder: dict[Path, list[str]] = {}
     for thread_history in thread_histories:
         for thread in thread_history.threads:
@@ -274,9 +291,10 @@ def build_report(
         entries_by_key[key] = []
     for entry in entries:
         # A fork's transcript begins with copies of its parent's lines, at
-        # the parent's times. The parent's own transcript counts them, and
-        # the inventory passes them over by the same rule.
-        if entry.label_rule == COPIED_ENTRY_RULE:
+        # the parent's times, and a Codex subagent's rollout with a replay
+        # of its parent's history, stamped when it was forked. The parent
+        # counts them, and the inventory passes a fork's copies over.
+        if entry.label_rule in COPIED_ENTRY_RULES:
             continue
         # An entry that began before the range and runs into it is not a record inside it.
         if not selection.holds(entry.started_at):
@@ -396,7 +414,7 @@ def repositories_in_order(repositories: Sequence[Path | None]) -> list[Path | No
 def key_of_transcript(projects_folder: Path, transcript: Path) -> SessionKey:
     """The session a session's own transcript, `<project>/<session id>.jsonl`, belongs to."""
     relative = transcript.relative_to(projects_folder)
-    return SessionKey(relative.parts[0], relative.parts[1].removesuffix(".jsonl"))
+    return SessionKey(relative.parts[1].removesuffix(".jsonl"))
 
 
 def key_of_entry(entry: TimelineEntry) -> SessionKey | ThreadKey | None:
@@ -411,7 +429,7 @@ def key_of_entry(entry: TimelineEntry) -> SessionKey | ThreadKey | None:
             return None
         return ThreadKey(thread_id)
     parts = entry.raw_record.path.parts
-    return SessionKey(parts[0], parts[1].removesuffix(".jsonl"))
+    return SessionKey(parts[1].removesuffix(".jsonl"))
 
 
 def summary_of(

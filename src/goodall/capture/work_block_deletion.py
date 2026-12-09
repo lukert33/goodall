@@ -95,7 +95,10 @@ what belongs to the work block, and how goodall can tell:
   block (goodall.capture.records), and its work block fixes are removed in the
   same commit (goodall.capture.record_repo). Notes that name it (and journal
   entries and interventions written before notes existed) are the person's
-  own writing, not captured data, and are left.
+  own writing, not captured data, and are left. So are the marked mistakes
+  that name it, and every agent briefing record that quotes them (its
+  `work_block_ids` names this work block), since a briefing records what an
+  agent was told (ADR 0039); each kind is named with a next step.
   So is the record of a work block that names this one in
   `continues_work_block_id`: records are never rewritten, and the deleted work
   block keeps the id, so that pointer still names a file. The deleted work
@@ -800,6 +803,25 @@ def mistakes_naming(record_repo: Path, work_block_id: str) -> int:
     return count
 
 
+def agent_briefings_quoting(record_repo: Path, work_block_id: str) -> int:
+    """How many agent briefing records in the record repo quote this work block's marked mistakes.
+
+    A briefing's header lists, in `work_block_ids`, every work block whose
+    mistakes it quotes. A record that cannot be read is passed over, as an
+    unreadable note or mistake is: it is only counted for a warning, and
+    goodall delete never touches it either way.
+    """
+    count = 0
+    for briefing_file in sorted((record_repo / records.AGENT_BRIEFINGS_FOLDER).glob("*.md")):
+        try:
+            briefing = records.parse_agent_briefing(briefing_file.read_text(encoding="utf-8")).record
+        except (OSError, UnicodeDecodeError):
+            continue
+        if briefing is not None and work_block_id in briefing.work_block_ids:
+            count += 1
+    return count
+
+
 # ---------------------------------------------------------------------------
 # What is left in place, said so with a next step
 
@@ -837,6 +859,9 @@ def what_is_left_in_place(plan: DeletionPlan, record_repo: Path, log_directory: 
     mistake_count = mistakes_naming(record_repo, plan.work_block.id)
     if mistake_count > 0:
         left.append(mistakes_left_failure(mistake_count))
+    briefing_count = agent_briefings_quoting(record_repo, plan.work_block.id)
+    if briefing_count > 0:
+        left.append(agent_briefings_left_failure(briefing_count))
     if plan.agent_sessions:
         left.append(exports_elsewhere_failure())
     return left
@@ -956,6 +981,31 @@ def mistakes_left_failure(mistake_count: int) -> Failure:
         what_to_do_next=(
             "Change one with goodall mistake change, which keeps every version. If you want one gone, delete its "
             "file from the record repo yourself and commit."
+        ),
+    )
+
+
+def agent_briefings_left_failure(briefing_count: int) -> Failure:
+    """Said when agent briefing records quote the work block's marked mistakes: they record what an agent was told.
+
+    Kept for the same reason the mistakes they quote are kept (ADR 0039):
+    deleting one would lose the record of a steer, and would not take the
+    mistakes' text out of the record repo, since the mistakes stay too.
+    """
+    return Failure(
+        kind="agent_briefings_left",
+        what_happened=(
+            f"{briefing_count} agent briefing record(s) in agent-briefings/ in the record repo quote this work "
+            "block's marked mistakes."
+        ),
+        why=(
+            "Each records what your agents were told, so goodall leaves it as it is. The file each briefing was "
+            "written to, outside the record repo (its written_to), and whatever your agents did with it are left "
+            "as they are too."
+        ),
+        what_to_do_next=(
+            "If you want one gone, delete its file from the record repo yourself and commit; its text stays in the "
+            "record repo's git history. Delete the file named in its written_to yourself too."
         ),
     )
 

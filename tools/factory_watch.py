@@ -16,6 +16,9 @@ Design decisions a reader would otherwise have to reverse-engineer:
   Beads.
 - One redraw reads Beads three times, in one snapshot (`factory_snapshot`, goodall-g6t.1), and the
   log once: the screen is from one moment, and a redraw does not slow the factory's own loop.
+- The snapshot comes through a file every view shares (`factory_shared_snapshot`, goodall-055d), so
+  many panes together read Beads about once in 10 seconds, not once each. The age line counts from when
+  the file's snapshot was read, so STALE stays true whichever view read it.
 - One line counts the ready issues, those in a queue and those waiting on
   the owner, made by `tools/factory_backlog.py` from the snapshot's ready
   issues as the history page's section is, so the two agree.
@@ -45,9 +48,11 @@ Design decisions a reader would otherwise have to reverse-engineer:
 from __future__ import annotations
 
 import calendar
+import functools
 import os
 import sys
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 import factory_activity
@@ -58,6 +63,7 @@ import factory_owner
 import factory_refresher
 import factory_router
 import factory_runner
+import factory_shared_snapshot
 import factory_snapshot
 import seat
 
@@ -96,12 +102,23 @@ def failures_in_this_run(run_started_at: str, entries: list[dict[str, object]]) 
     return sentences
 
 
-def gather() -> dict[str, object]:
-    """Everything one screen shows. Raises a problem when Beads cannot be read."""
-    snapshot = factory_snapshot.take()
+def gather(signature: Callable[[], object] | None = None) -> dict[str, object]:
+    """Everything one screen shows. Raises a problem when Beads cannot be read.
+
+    With the factory's `signature` (`factory_changes`) the snapshot comes through the file every view shares
+    (`factory_shared_snapshot`), and `read_at` is when it was really read. With none, Beads is read here and now.
+    """
+    read_at = time.time()
+    if signature is None:
+        snapshot = factory_snapshot.take()
+    else:
+        shared = factory_shared_snapshot.take(factory_runner.factory_folder(), signature)
+        snapshot = shared.snapshot
+        read_at = shared.read_at
     current = factory_runner.status(snapshot)
     run_started_at = factory_runner.run_started_at()
     return {
+        "read_at": read_at,
         "sessions_folder": factory_runner.factory_folder() / "sessions",
         "status": current,
         "unrouted": len(factory_router.unassigned_ready_issues(snapshot.ready)),
@@ -492,10 +509,13 @@ def watch(redraws: int, seconds_between_redraws: int) -> int:
     `seconds_between_redraws`.
     """
     interactive = sys.stdout.isatty()
-    refresher = factory_refresher.Refresher(gather, (seat.SeatProblem, factory_runner.RunnerProblem))
-    changes = factory_changes.ChangeWatcher(
-        refresher, factory_changes.signature_of_the_factory(), seconds_before_a_retry=seconds_between_redraws
+    signature = factory_changes.signature_of_the_factory()
+    refresher = factory_refresher.Refresher(
+        functools.partial(gather, signature),
+        (seat.SeatProblem, factory_runner.RunnerProblem),
+        read_at_of=lambda view: float(view["read_at"]),  # type: ignore[arg-type]
     )
+    changes = factory_changes.ChangeWatcher(refresher, signature, seconds_before_a_retry=seconds_between_redraws)
     drawn = 0
     try:
         first_frame = frame()

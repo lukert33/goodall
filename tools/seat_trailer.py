@@ -66,6 +66,10 @@ SEAT_TRAILER = re.compile(r"^Seat: (?P<name>[^()\n]*[^()\s])\s+\((?P<key>[^()\n]
 # request that built seats. A commit authored before it needs no trailer.
 SEATS_BEGAN_AT = 1796342400
 
+# The problem named when a commit has no seat trailer at all. Kept as a constant
+# because the refusal adds advice for a consulting session only for this case.
+NO_SEAT_PROBLEM = "it has a Co-Authored-By trailer and no seat"
+
 EXIT_PROBLEM = 1
 EXIT_USAGE_ERROR = 2
 
@@ -90,11 +94,25 @@ def problem_with_message(message: str) -> str:
     keys = seat_keys()
     trailers = list(SEAT_TRAILER.finditer(message))
     if not trailers:
-        return "it has a Co-Authored-By trailer and no seat"
+        return NO_SEAT_PROBLEM
     for trailer in trailers:
         if trailer.group("key") not in keys:
             return f"it names a seat that does not exist, `{trailer.group('key')}`"
     return ""
+
+
+def what_to_do_without_a_seat() -> str:
+    """Advice for a session that holds no seat, which is the likely reader of a no-seat refusal.
+
+    The hook cannot tell a seat that forgot its trailer from a consulting
+    session (ADR 0040), which holds no seat and commits nothing, so the
+    message speaks to both rather than invite the second to invent a seat.
+    """
+    return (
+        "If you hold no seat, you are a consulting session (ADR 0040): it makes no commits, so do not invent a "
+        "seat. Discard this commit and file an issue for the seat whose charter covers the work, with no assignee:\n"
+        '  bd create "<title>" -l seat:<key> -l filed-by-consulting'
+    )
 
 
 def what_to_add() -> str:
@@ -123,7 +141,10 @@ def check_message(message_file: Path) -> int:
 
     problem = problem_with_message(message)
     if problem:
-        print(f"Commit refused: {problem}.\n{what_to_add()}\nThen commit again.", file=sys.stderr)
+        advice = what_to_add()
+        if problem == NO_SEAT_PROBLEM:
+            advice += "\n" + what_to_do_without_a_seat()
+        print(f"Commit refused: {problem}.\n{advice}\nThen commit again.", file=sys.stderr)
         return EXIT_PROBLEM
     return 0
 

@@ -40,7 +40,7 @@ from goodall.attribution import (
     timeline_entries,
 )
 from goodall.attribution.human_actions import Interruption, ParseResult
-from goodall.capture import records
+from goodall.capture import records, work_blocks
 from goodall.command_line import cli
 from goodall.core.fake_runner import FakeRunner, PretendProgram
 from goodall.core.terminal import Terminal
@@ -1372,6 +1372,82 @@ def test_goodall_timeline_counts_history_replayed_into_a_codex_subagent_once_as_
 
 
 # ---------------------------------------------------------------------------
+# Applications in front that left nothing in the timeline (goodall-7yv)
+
+
+def warning_kinds(document: dict[str, object]) -> list[str]:
+    """The kind of each warning in a `goodall timeline --json` document, in order."""
+    warnings = document["warnings"]
+    assert isinstance(warnings, list)
+    kinds = []
+    for warning in warnings:
+        kinds.append(warning["kind"])
+    return kinds
+
+
+def test_goodall_timeline_says_the_claude_app_was_in_front_with_no_agent_session_from_it(
+    eval_account: EvalAccount,
+) -> None:
+    assert run_goodall(["start"], BLOCK_START).exit_code == 0
+    # The Claude app was in front for 24 minutes, and no Claude session was
+    # recorded: a Cowork conversation, say, which goodall does not copy.
+    write_activitywatch_copy(
+        eval_account,
+        "20261116T103000.000000Z",
+        window_events=[
+            activitywatch_event(1, BLOCK_START, 24 * 60.0, {"app": "Claude", "title": WINDOW_TITLE}),
+        ],
+        afk_events=[],
+    )
+    assert run_goodall(["stop"], BLOCK_END).exit_code == 0
+
+    document = timeline_as_json([], BLOCK_END + timedelta(minutes=1))
+    as_text = run_goodall(["timeline"], BLOCK_END + timedelta(minutes=1))
+
+    assert warning_kinds(document) == ["application_in_front_without_agent_session"]
+    warnings = document["warnings"]
+    assert isinstance(warnings, list)
+    assert "Claude app" in warnings[0]["what_happened"]
+    assert "24 min" in warnings[0]["what_happened"]
+    assert "goodall annotate" in warnings[0]["what_to_do_next"]
+    assert as_text.exit_code == 0
+    assert "24 min" in as_text.standard_error
+    assert_nothing_private_in(as_text.everything_printed)
+
+
+def test_goodall_timeline_says_nothing_of_the_claude_app_when_a_session_from_it_is_in_the_work_block(
+    eval_account: EvalAccount,
+) -> None:
+    run_a_work_block(eval_account)
+
+    document = timeline_as_json([], BLOCK_END + timedelta(minutes=1))
+
+    assert warning_kinds(document) == []
+
+
+def test_goodall_timeline_says_antigravity_was_used_but_its_sessions_are_not_in_the_timeline(
+    eval_account: EvalAccount,
+) -> None:
+    assert run_goodall(["start"], BLOCK_START).exit_code == 0
+    # An Antigravity conversation's hook left its id in a heartbeat;
+    # ActivityWatch saw no Antigravity window (it ran in a terminal, say).
+    conversation = "5b7c9d1e-2f3a-4b5c-8d6e-7f8091a2b3c4"
+    heartbeat = work_blocks.record_heartbeat(
+        eval_account.log_directory, BLOCK_START + timedelta(minutes=5), antigravity_conversation=conversation
+    )
+    assert heartbeat is not None
+    assert run_goodall(["stop"], BLOCK_END).exit_code == 0
+
+    document = timeline_as_json([], BLOCK_END + timedelta(minutes=1))
+
+    assert warning_kinds(document) == ["agent_sessions_not_in_timeline"]
+    warnings = document["warnings"]
+    assert isinstance(warnings, list)
+    assert "Antigravity" in warnings[0]["what_happened"]
+    assert conversation not in json.dumps(document)
+
+
+# ---------------------------------------------------------------------------
 # The work block still running, up to the moment asked
 
 
@@ -1529,6 +1605,8 @@ def test_a_running_work_blocks_window_activity_is_asked_of_activitywatch_and_no_
 
     assert timeline_run.exit_code == 0, timeline_run.everything_printed
     assert rows_shown(timeline_run) == ["human application_focus Claude (2 min) activitywatch"]
+    # No Claude session is in the running work block, so the Claude app's time in front is named.
+    assert "The Claude app was in front for 2 min of this work block" in timeline_run.standard_error
     assert_nothing_private_in(timeline_run.everything_printed)
     assert files_and_contents(eval_account.log_directory) == log_directory_before
 

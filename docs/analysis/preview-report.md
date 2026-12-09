@@ -61,7 +61,7 @@ error (exit 2). A range with no
 session or thread is not an error: the report says so and exits 0. Exit 1 means the
 preview timeline could not be built.
 
-## The rules, version 4
+## The rules, version 6
 
 `REPORT_RULES_VERSION` in `goodall.analysis.preview_report`. Change this
 page in the same edit as a rule, and raise the version.
@@ -76,10 +76,15 @@ page in the same edit as a rule, and raise the version.
    ([the backfill's page](../capture/backfill.md)); a thread only a
    compressed rollout file could place in the range is counted as not
    read (`codex_threads_unreadable`), in no repository.
-2. **Lines a fork copied.** Timeline entries of actor label rule
-   `entry_copied_from_another_session` are left out of everything: they
-   carry the parent's times, and the parent's transcript counts them. So
-   is an entry that began before the range, as a record would be.
+2. **Lines copied from a parent.** Timeline entries of actor label rule
+   `entry_copied_from_another_session` (a Claude fork's copies of its
+   parent's lines) or `codex_replayed_from_parent` (the parent's history
+   Codex replays at the start of a subagent's rollout, stamped when the
+   subagent was forked) are left out of everything: the parent's
+   transcript or rollout counts them. Version 5 added the Codex rule;
+   before it, a replay's tool calls and replies added to a subagent
+   thread's hours with agent activity. An entry that began before the
+   range is left out too, as a record would be.
 3. **Listed, no transcript** (`sessions_known_to_be_gone`). The
    inventory's sessions whose transcript is gone: a desktop session file
    whose `cliSessionId` has no transcript in the projects folder, and whose
@@ -179,6 +184,19 @@ page in the same edit as a rule, and raise the version.
    more; `--json` lists all of them. Only Claude Code's transcripts give
    them: no human action rules read Codex's rollout files yet, and the
    text says so when a Codex thread was found.
+11. **A session kept in two project folders.** Claude Code sometimes
+   keeps one session's transcript under two project folders. The report
+   counts it as one session, by its id, in every section. The inventory
+   lists it once, in the repository the copy in the first project folder
+   by path places it in ([the backfill's page](../capture/backfill.md)),
+   and the preview timeline is given every copy and keeps each line found
+   in more than one, matched by its `sessionId` and `uuid`, from the copy
+   in that same first folder (timeline Claude rule 6). The desktop file
+   about the session is counted once in `sessions_with_desktop_metadata`,
+   and interruption records in two copies within two seconds are one
+   moment (rule 10). Version 5 keyed a session by its project folder as
+   well as its id, so such a session counted its desktop file once per
+   copy, and its copies' interruptions were never merged.
 
 There is no single share of the work for the person or the agents, and the
 report never says how many hours anyone worked or calls anything a
@@ -193,7 +211,7 @@ request (goodall-1wj.5); the text says only what the records mark.
 ```json
 {
   "preview": true,
-  "report_rules_version": "4",
+  "report_rules_version": "6",
   "timeline_rules_version": "12",
   "coverage": {
     "range_asked": {"since": "2026-11-29", "until": "2026-12-07",
@@ -256,6 +274,9 @@ preview could not be built, the document is `{"preview": true, "failures":
   lists them, and then only that they existed. A session the desktop app
   lists with no transcript here may also never have had one in this
   projects folder (another `CLAUDE_CONFIG_DIR`, for example).
+- Whether a line with no `uuid` or no `sessionId` that two copies of a
+  session both hold is one line or two: nothing matches it, so the report
+  counts it once from each copy (rule 11).
 - Who started a terminal session: it has no desktop file, so it counts as
   the person's.
 - What a compressed Codex rollout file holds: goodall cannot read one with

@@ -417,6 +417,128 @@ def test_a_fork_is_not_found_in_a_range_that_holds_only_the_lines_it_copied(hist
     assert fifth_day["coverage"]["sessions_found"] == 1
 
 
+def test_a_session_kept_in_two_project_folders_is_read_from_both(history: SyntheticHistory) -> None:
+    # Claude Code sometimes keeps one session's transcript under two project
+    # folders. This copy, in a folder after the original's by path, holds
+    # the same work a day later, as entries of its own (goodall-638z).
+    original = history.sessions["second_repository"].transcript
+    assert original is not None
+    lines = []
+    for line in original.read_text(encoding="utf-8").splitlines():
+        record = json.loads(line)
+        record["uuid"] = "resumed-" + record["uuid"]
+        if record["parentUuid"] is not None:
+            record["parentUuid"] = "resumed-" + record["parentUuid"]
+        moment = datetime.fromisoformat(record["timestamp"].replace("Z", "+00:00")) + timedelta(days=1)
+        record["timestamp"] = moment.strftime("%Y-%m-%dT%H:%M:%S.000Z")
+        lines.append(json.dumps(record))
+    copy = history.claude_config_folder / "projects" / "-z-later-folder" / original.name
+    copy.parent.mkdir(parents=True)
+    copy.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    document = report_document(WHOLE_HISTORY)
+
+    library = repository_named(document, history.home / "work" / "example-library")
+    assert library["sessions"] == 1
+    assert library["active_days"] == 2
+    # The copy's prompt is read as well as the original's.
+    assert document["steer"]["prompts"]["typed_in_sessions_the_person_started"] == 8
+
+
+def copy_transcript_into_a_later_folder(history: SyntheticHistory, session: str, cwd: Path | None = None) -> Path:
+    """A verbatim copy of a session's transcript in a project folder after its own by path, as Claude Code keeps one.
+
+    With `cwd`, every line of the copy names that working folder instead,
+    as a copy kept after the session's folder moved does.
+    """
+    original = history.sessions[session].transcript
+    assert original is not None
+    lines = []
+    for line in original.read_text(encoding="utf-8").splitlines():
+        record = json.loads(line)
+        if cwd is not None and "cwd" in record:
+            record["cwd"] = str(cwd)
+        lines.append(json.dumps(record))
+    copy = history.claude_config_folder / "projects" / "-z-later-folder" / original.name
+    copy.parent.mkdir(parents=True)
+    copy.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return copy
+
+
+def test_a_session_kept_in_two_folders_of_one_repository_is_counted_once_in_every_section(
+    history: SyntheticHistory,
+) -> None:
+    # The main checkout's session has an interruption and a rejected tool
+    # call, and the desktop app keeps a file about it.
+    write_desktop_metadata(history, history.sessions["main_checkout"].id, spawnedFrom={"sessionId": "a-parent"})
+    with_one_copy = report_document(WHOLE_HISTORY)
+    _, text_with_one_copy, _ = run_report(WHOLE_HISTORY)
+
+    copy_transcript_into_a_later_folder(history, "main_checkout")
+
+    assert report_document(WHOLE_HISTORY) == with_one_copy
+    _, text_with_two_copies, _ = run_report(WHOLE_HISTORY)
+    assert text_with_two_copies == text_with_one_copy
+
+
+def test_a_session_kept_in_two_repositories_is_counted_once_where_its_first_folder_places_it(
+    history: SyntheticHistory,
+) -> None:
+    write_desktop_metadata(history, history.sessions["main_checkout"].id, spawnedFrom={"sessionId": "a-parent"})
+    with_one_copy = report_document(WHOLE_HISTORY)
+
+    copy_transcript_into_a_later_folder(history, "main_checkout", cwd=history.home / "work" / "example-library")
+
+    assert report_document(WHOLE_HISTORY) == with_one_copy
+
+
+def test_a_line_with_no_uuid_kept_in_both_copies_is_counted_once_from_each(history: SyntheticHistory) -> None:
+    # The timeline matches a line in two copies by its session and uuid
+    # (goodall-gfyf). A line with neither cannot be matched, and the report
+    # cannot tell it from two lines, so it counts both: a limit
+    # docs/analysis/preview-report.md states.
+    original = history.sessions["second_repository"].transcript
+    assert original is not None
+    first_line = json.loads(original.read_text(encoding="utf-8").splitlines()[0])
+    # A prompt the person typed, as the session's first line is, with no uuid or session id.
+    unmatched_line = dict(first_line)
+    del unmatched_line["uuid"]
+    del unmatched_line["sessionId"]
+    with original.open("a", encoding="utf-8") as transcript:
+        transcript.write(json.dumps(unmatched_line) + "\n")
+    with_one_copy = report_document(WHOLE_HISTORY)
+
+    copy_transcript_into_a_later_folder(history, "second_repository")
+
+    with_two_copies = report_document(WHOLE_HISTORY)
+    assert with_two_copies["coverage"] == with_one_copy["coverage"]
+    assert with_two_copies["repositories"] == with_one_copy["repositories"]
+    prompts_with_one_copy = sum(with_one_copy["steer"]["prompts"].values())
+    assert sum(with_two_copies["steer"]["prompts"].values()) == prompts_with_one_copy + 1
+
+
+def test_records_of_one_interruption_in_two_copies_of_a_session_count_as_one_moment() -> None:
+    start = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
+    entries = []
+    for project, at in (("project-a", start), ("project-b", start + timedelta(seconds=1))):
+        entries.append(
+            TimelineEntry(
+                started_at=at,
+                duration_seconds=None,
+                source="claude",
+                kind="interruption",
+                actor="human",
+                raw_record=RawRecordPointer(IN_CLAUDE_PROJECTS, PurePosixPath(f"{project}/session.jsonl")),
+                position=7,
+                category="stopped_the_agent",
+            )
+        )
+
+    moments = preview_report.oversight_moments(Path("/projects"), entries)
+
+    assert [moment.file for moment in moments] == [Path("/projects/project-a/session.jsonl")]
+
+
 def test_repo_given_a_worktree_keeps_only_the_sessions_that_worked_there(history: SyntheticHistory) -> None:
     # The backfill's rule: only a repository's main checkout stands for all of it.
     worktree = history.sessions["first_worktree"].cwd
@@ -712,3 +834,52 @@ def test_codex_threads_in_two_codex_folders_are_each_read_from_their_own(
     prompts = document["steer"]["prompts"]
     assert prompts[preview_report.TYPED_BY_THE_PERSON] == claude_only[preview_report.TYPED_BY_THE_PERSON] + 1
     assert prompts[preview_report.UNDECIDED] == claude_only[preview_report.UNDECIDED] + 1
+
+
+def rewrite_replayed_lines(rollout: Path, keep: bool) -> None:
+    """Move a subagent rollout's replayed lines ten minutes before its own work, or drop them.
+
+    Codex stamps the replay of a parent's history at fork time, so a
+    replay can sit minutes from the subagent's own records. The lines
+    from the `session_meta` records to `subagent_history_start_ordinal`
+    are the replay.
+    """
+    kept_lines = []
+    start_ordinal = None
+    for line in rollout.read_text(encoding="utf-8").splitlines():
+        record = json.loads(line)
+        if start_ordinal is None:
+            start_ordinal = record["payload"]["subagent_history_start_ordinal"]
+        is_replay = record["type"] != "session_meta" and record["ordinal"] < start_ordinal
+        if is_replay and not keep:
+            continue
+        if is_replay:
+            record["timestamp"] = record["timestamp"].replace("T09:35", "T09:25")
+        kept_lines.append(json.dumps(record))
+    rollout.write_text("\n".join(kept_lines) + "\n", encoding="utf-8")
+
+
+def test_history_replayed_into_a_codex_subagent_is_left_out_as_a_forks_copies_are(
+    history: SyntheticHistory,
+) -> None:
+    app_folder = history.home / "work" / "example-app"
+    the_day = ["--since", "2026-12-03", "--until", "2026-12-03"]
+    rollout = place_codex_thread(
+        history.codex_home, "subagent_thread_with_replayed_history.jsonl", TUI_THREAD, "2026-12-03", app_folder
+    )
+    rewrite_replayed_lines(rollout, keep=False)
+    without_replay = report_document(the_day)
+
+    rollout = place_codex_thread(
+        history.codex_home, "subagent_thread_with_replayed_history.jsonl", TUI_THREAD, "2026-12-03", app_folder
+    )
+    rewrite_replayed_lines(rollout, keep=True)
+    with_replay = report_document(the_day)
+
+    # The replay is the parent's work: it adds no time, prompt or oversight moment to the subagent's thread.
+    assert (
+        repository_named(with_replay, app_folder)["hours_with_agent_activity"]
+        == repository_named(without_replay, app_folder)["hours_with_agent_activity"]
+    )
+    assert with_replay["steer"] == without_replay["steer"]
+    assert with_replay["oversight"] == without_replay["oversight"]

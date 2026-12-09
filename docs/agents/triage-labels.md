@@ -59,7 +59,9 @@ the hold sends back what came meanwhile. A seat that is sent back for a note
 like "do not ask me to review this until I say so" sets the hold itself.
 
 A third kind of label queues work for a seat: `seat:<key>`, for example
-`seat:foundations`. The owner sets it, or a seat filing work for another seat.
+`seat:foundations`. The owner sets it, a seat filing work for another seat, or
+a consulting session (ADR 0040), which also adds `filed-by-consulting` so the
+issue shows who filed it.
 It is separate from the triage labels above and from the assignee:
 
 - **The label says whose queue the issue is in; the assignee says who is

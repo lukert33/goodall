@@ -504,7 +504,7 @@ def show_and_make_plan(
     """Show `plan`, make its changes unless `plan_only`, and show and return how that ended."""
     answers_file = plan.answers.answers_file
     if not as_json:
-        show_plan(terminal, plan)
+        show_plan(terminal, plan, plan_only=plan_only)
     if plan_only:
         report = OnboardingReport(answers_file=answers_file, plan_only=True, outcome="planned", plan=plan)
         show_report(terminal, report, as_json)
@@ -1886,15 +1886,26 @@ def write_file_in_one_step(path: Path, text: str, mode: int) -> None:
 # Showing what happened, as text or as one JSON document.
 
 
-def show_plan(terminal: Terminal, plan: OnboardingPlan) -> None:
-    """Write the whole plan: one row per change, then the details of each, then the warnings."""
+# The changes whose details only repeat what their name and path in the table say. A run that makes the changes
+# leaves them out; `--plan` shows them. The others (hooks, env file, local settings, ActivityWatch) say something a
+# person may not expect, such as that Claude Code refuses a prompt when no work block is running.
+DETAILS_FOR_PLAN_ONLY = ("record_repo", "eval_config", "construct", "record_repo_commit", "log_directory")
+
+
+def show_plan(terminal: Terminal, plan: OnboardingPlan, *, plan_only: bool) -> None:
+    """Write the plan: one row per change, then the details of each, then the warnings.
+
+    A run that makes the changes leaves out the details of the changes in
+    DETAILS_FOR_PLAN_ONLY: the owner found the wall of text after saving
+    the settings overwhelming (goodall-8lj). `--plan` shows every detail.
+    """
     terminal.show_paragraph(f"Setting up this macOS user account from the answers file {plan.answers.answers_file}.")
     rows = []
     for change in plan.changes:
         rows.append([str(change.action), change.what, str(change.path)])
     terminal.show_rows(["Change", "What", "Path"], rows)
     for change in plan.changes:
-        if change.details:
+        if change.details and (plan_only or change.id not in DETAILS_FOR_PLAN_ONLY):
             terminal.show_paragraph(f"{change.what}: " + "; ".join(change.details) + ".")
     if plan.warnings:
         terminal.show_warnings(plan.warnings)
