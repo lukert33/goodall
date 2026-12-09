@@ -78,8 +78,10 @@ Decisions a reader would otherwise reverse-engineer:
 Codex threads (Beads issue goodall-1wj.10) are found where the Codex family
 finds them for a work block (goodall.capture.codex_family.find_threads),
 and kept apart from the Claude sessions, in groups of their own by
-repository, because `goodall report` reads only Claude sessions and takes
-its groups from `listed_histories`. What is read of a rollout file, and
+repository (listed_thread_histories), because a thread is not a session:
+it has no entrypoint, and its subagents are threads of their own.
+`goodall report` reads both, and joins the groups of one repository into
+one line (goodall-1wj.14). What is read of a rollout file, and
 nothing else: each record's own top-level `timestamp` and `type`, and the
 `cwd` in the payload of the file's first `session_meta`, which is the
 thread's own (a subagent's rollout carries its parent's second). A
@@ -242,6 +244,8 @@ class FoundThread:
 
     - `cwd` is the folder its own `session_meta` names, and `repository`
       that folder's repository; None when goodall could not say.
+    - `folder` is the Codex folder it is kept in (AgentSession.folder),
+      which `goodall report` reads it from.
     - The times and `active_days` are of its records inside the range, read
       from its plain rollout files; the days are in local time.
     """
@@ -252,6 +256,7 @@ class FoundThread:
     active_days: set[date]
     cwd: Path | None = None
     repository: Path | None = None
+    folder: Path | None = None
 
 
 @dataclass
@@ -636,6 +641,7 @@ def read_thread(agent_session: AgentSession, selection: Selection, problems: lis
         first_record_at=times.first_record_at,
         last_record_at=times.last_record_at,
         active_days=times.active_days,
+        folder=agent_session.folder,
     )
     # Read from every plain file, whatever its age: the file that names the
     # folder may be older than the range, and a reverted thread's later

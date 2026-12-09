@@ -144,8 +144,9 @@ where a Claude session's subagents are counted with their session. Then:
   read from the one where it was changed last, as for a work block. When
   that copy is compressed and the other is plain, it is counted among the
   threads goodall cannot read.
-- `goodall report` reads Claude Code's sessions only, so the Codex threads
-  listed here are not in it.
+- `goodall report` counts the Codex threads listed here too, each in its
+  repository's line, and leaves out those goodall cannot read
+  (docs/analysis/preview-report.md).
 
 ## The JSON document
 

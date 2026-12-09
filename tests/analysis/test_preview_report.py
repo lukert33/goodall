@@ -147,7 +147,7 @@ def test_coverage_says_the_range_asked_and_found_and_what_was_not_read(history: 
     assert coverage["range_found"]["last_record_at"].startswith("2026-12-02T")
     assert coverage["sessions_found"] == 5
     assert coverage["sessions_known_to_be_gone"] == 1
-    assert "codex" in coverage["sources_not_read"]
+    assert "antigravity" in coverage["sources_not_read"]
 
 
 def test_each_repository_counts_its_sessions_days_and_hours_with_agent_activity(history: SyntheticHistory) -> None:
@@ -437,3 +437,163 @@ def test_records_of_one_interruption_written_together_count_as_one_moment() -> N
     moments = preview_report.oversight_moments(Path("/projects"), entries)
 
     assert [moment.line for moment in moments] == [7, 20]
+
+
+# Codex threads (goodall-1wj.14). Each is one of the synthetic fixtures in
+# tests/fixtures/codex_rollouts, moved to a day inside WHOLE_HISTORY and
+# into one of the synthetic history's repositories. The tui fixture's
+# thread is a person's (originator codex-tui, one typed prompt); the exec
+# fixture's was started by `codex exec` (one prompt from a script or a
+# person, so its sender is not marked).
+CODEX_FIXTURES = Path(__file__).parent.parent / "fixtures" / "codex_rollouts"
+CODEX_FIXTURE_DAY = "2026-11-16T09:35"
+CODEX_FIXTURE_FOLDER = "/Users/ada/work"
+TUI_THREAD = "019ae5b2-7c41-7d83-9f0a-3b1c2d4e5f60"
+EXEC_THREAD = "019ae5b2-7c41-7d83-9f0a-3b1c2d4e5f61"
+# Made-up texts the Codex fixtures hold in prompts, replies and tool input and output.
+TEXTS_IN_THE_CODEX_FIXTURES = (
+    "Fixture prompt: say hello.",
+    "Fixture commentary.",
+    "Fixture answer, part one.",
+    "echo fixture",
+)
+
+
+def place_codex_thread(codex_home: Path, fixture_name: str, thread_id: str, day: str, working_folder: Path) -> Path:
+    """Write a fixture's rollout into a Codex folder as `thread_id`, on `day` (YYYY-MM-DD), in `working_folder`."""
+    text = (CODEX_FIXTURES / fixture_name).read_text(encoding="utf-8")
+    fixture_thread = None
+    for line in text.splitlines():
+        record = json.loads(line)
+        if record.get("type") == "session_meta":
+            fixture_thread = record["payload"]["id"]
+            break
+    assert fixture_thread is not None
+    text = text.replace(fixture_thread, thread_id)
+    text = text.replace(CODEX_FIXTURE_DAY, f"{day}T09:35")
+    text = text.replace(CODEX_FIXTURE_FOLDER, str(working_folder))
+    year, month, day_of_month = day.split("-")
+    rollout = codex_home / "sessions" / year / month / day_of_month / f"rollout-{day}T09-35-00-{thread_id}.jsonl"
+    rollout.parent.mkdir(parents=True, exist_ok=True)
+    rollout.write_text(text, encoding="utf-8")
+    return rollout
+
+
+def place_codex_threads(history: SyntheticHistory) -> None:
+    """A person's Codex thread in example-app on 3 December, a `codex exec` one in example-library on 4 December."""
+    place_codex_thread(
+        history.codex_home, "tui_thread.jsonl", TUI_THREAD, "2026-12-03", history.home / "work" / "example-app"
+    )
+    place_codex_thread(
+        history.codex_home, "exec_thread.jsonl", EXEC_THREAD, "2026-12-04", history.home / "work" / "example-library"
+    )
+
+
+def test_codex_threads_are_read_and_counted_in_coverage(history: SyntheticHistory) -> None:
+    place_codex_threads(history)
+
+    coverage = report_document(WHOLE_HISTORY)["coverage"]
+
+    assert "codex" not in coverage["sources_not_read"]
+    assert coverage["codex_threads_found"] == 2
+    # The synthetic history's compressed placeholder may hold a record in the range, and cannot be read.
+    assert coverage["codex_threads_unreadable"] == 1
+    # The synthetic history's own plain thread worked in a folder that is no repository.
+    assert coverage["unattributed_codex_threads_left_out"] == 1
+    assert coverage["sessions_found"] == 5
+    assert coverage["range_found"]["last_record_at"].startswith("2026-12-04T09:35")
+
+
+def test_each_repository_counts_its_codex_threads_and_their_days_and_hours(history: SyntheticHistory) -> None:
+    before = report_document(WHOLE_HISTORY)
+    place_codex_threads(history)
+
+    document = report_document(WHOLE_HISTORY)
+
+    app = repository_named(document, history.home / "work" / "example-app")
+    assert app["codex_threads"] == 1
+    assert app["sessions"] == 4
+    assert app["active_days"] == 4
+    assert (
+        app["hours_with_agent_activity"]
+        >= repository_named(before, history.home / "work" / "example-app")["hours_with_agent_activity"]
+    )
+    library = repository_named(document, history.home / "work" / "example-library")
+    assert library["codex_threads"] == 1
+    assert library["active_days"] == 2
+    assert library["last_record_at"].startswith("2026-12-04T09:35")
+
+
+def test_a_codex_thread_in_a_repository_with_no_claude_session_gets_a_line_of_its_own(
+    history: SyntheticHistory,
+) -> None:
+    other_repository = history.home / "work" / "example-app"
+    place_codex_thread(history.codex_home, "tui_thread.jsonl", TUI_THREAD, "2026-12-03", other_repository)
+
+    document = report_document(["--since", "2026-12-03", "--until", "2026-12-03"])
+
+    assert document["coverage"]["sessions_found"] == 0
+    assert document["coverage"]["codex_threads_found"] == 1
+    app = repository_named(document, other_repository)
+    assert (app["sessions"], app["codex_threads"], app["active_days"]) == (0, 1, 1)
+
+
+def test_an_unattributed_codex_thread_is_counted_only_when_asked_for(history: SyntheticHistory) -> None:
+    document = report_document([*WHOLE_HISTORY, "--include-unattributed"])
+
+    unattributed = [repository for repository in document["repositories"] if repository["repository"] is None]
+    assert len(unattributed) == 1
+    assert (unattributed[0]["sessions"], unattributed[0]["codex_threads"]) == (1, 1)
+    assert document["coverage"]["unattributed_codex_threads_left_out"] == 0
+
+
+def test_codex_prompts_join_the_steer_lines_by_who_the_rollout_says_sent_them(history: SyntheticHistory) -> None:
+    before = report_document(WHOLE_HISTORY)["steer"]
+    place_codex_threads(history)
+
+    steer = report_document(WHOLE_HISTORY)["steer"]
+
+    typed_before = before["prompts"][preview_report.TYPED_BY_THE_PERSON]
+    sent_before = before["prompts"][preview_report.SENT_BY_ANOTHER]
+    assert steer["prompts"][preview_report.TYPED_BY_THE_PERSON] == typed_before + 1
+    assert steer["prompts"][preview_report.SENT_BY_ANOTHER] == sent_before + 1
+    assert steer["prompts"][preview_report.UNDECIDED] == before["prompts"][preview_report.UNDECIDED]
+    assert steer["prompts_marked_human_with_unusual_delivery"] == before["prompts_marked_human_with_unusual_delivery"]
+    assert steer["actions_by_category"] != before["actions_by_category"]
+
+
+def test_a_codex_thread_reported_holds_no_text_and_its_folder_is_left_unchanged(history: SyntheticHistory) -> None:
+    place_codex_threads(history)
+    before = sorted((path, path.stat().st_mtime_ns, path.stat().st_size) for path in history.codex_home.rglob("*"))
+
+    _, output, _ = run_report(WHOLE_HISTORY)
+    _, json_output, _ = run_report([*WHOLE_HISTORY, "--json"])
+
+    after = sorted((path, path.stat().st_mtime_ns, path.stat().st_size) for path in history.codex_home.rglob("*"))
+    assert after == before
+    for text in TEXTS_IN_THE_CODEX_FIXTURES:
+        assert text not in output
+        assert text not in json_output
+    assert "Codex threads" in output
+
+
+def test_codex_threads_in_two_codex_folders_are_each_read_from_their_own(
+    history: SyntheticHistory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    other_codex_home = history.home / "other-codex"
+    monkeypatch.setenv("CODEX_HOME", str(other_codex_home))
+    place_codex_thread(
+        history.codex_home, "tui_thread.jsonl", TUI_THREAD, "2026-12-03", history.home / "work" / "example-app"
+    )
+    place_codex_thread(
+        other_codex_home, "exec_thread.jsonl", EXEC_THREAD, "2026-12-04", history.home / "work" / "example-app"
+    )
+
+    document = report_document(["--since", "2026-12-03", "--until", "2026-12-04"])
+
+    app = repository_named(document, history.home / "work" / "example-app")
+    assert app["codex_threads"] == 2
+    assert app["active_days"] == 2
+    prompts = document["steer"]["prompts"]
+    assert prompts[preview_report.TYPED_BY_THE_PERSON] == 1
+    assert prompts[preview_report.SENT_BY_ANOTHER] == 1
