@@ -441,7 +441,14 @@ Who each entry is by is decided by the rules in `actor-label-rules.md`,
    every one was before version 16, and each build says how many. A
    compressed file that cannot be decompressed, because it is cut short or
    damaged, gives no entries, not even from the lines before the damage, and
-   a problem says so without naming the file.
+   a problem says so without naming the file. Damage zstd does not notice
+   (a changed byte inside the data, with no checksum to catch it) can give
+   wrong or missing entries and no problem. A rollout kept both plain and
+   compressed (Codex compressed it after goodall copied it plain) is read
+   once: from the compressed file where Python can read it, because Codex
+   compresses a rollout only once it has stopped changing, and from the
+   plain one elsewhere. Rule 6 then picks `archived_sessions/` over
+   `sessions/`.
 8. New in version 8. A rollout's origin, its application and whether an
    agent started it, comes from its own `session_meta`: the first one in
    the file. Later `session_meta` records are passed over. A subagent's

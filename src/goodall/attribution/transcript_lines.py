@@ -115,6 +115,11 @@ def numbered_records(transcript: Path) -> Iterator[tuple[int, dict[str, Any] | U
         yield line_number, record_of_line(line)
 
 
+def numbered_lines_of_byte_lines(byte_lines: Iterable[bytes]) -> Iterator[tuple[int, str]]:
+    """As numbered_lines, for a file already open as lines of bytes. Raises whatever reading `byte_lines` raises."""
+    return lines_that_hold_something(text_lines_of(byte_lines))
+
+
 def numbered_records_of_byte_lines(
     byte_lines: Iterable[bytes],
 ) -> Iterator[tuple[int, dict[str, Any] | UnreadableLine]]:
@@ -122,5 +127,5 @@ def numbered_records_of_byte_lines(
 
     Raises whatever reading `byte_lines` raises.
     """
-    for line_number, line in lines_that_hold_something(text_lines_of(byte_lines)):
+    for line_number, line in numbered_lines_of_byte_lines(byte_lines):
         yield line_number, record_of_line(line)

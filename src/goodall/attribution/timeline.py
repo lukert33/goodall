@@ -103,6 +103,7 @@ from goodall.attribution.timeline_entries import (
     TimelineWorkBlock,
     entry_problems,
     event_address,
+    positions_are_lines,
 )
 from goodall.capture.verbatim_copies import FILE_PERMISSIONS, TEMPORARY_SUFFIX, describe_error, make_folders
 from goodall.core.derived_folders import TIMELINE_FOLDER_NAME
@@ -390,7 +391,7 @@ def event_address_clashes(entries: list[TimelineEntry]) -> str:
 def describe_event_address(address: EventAddress) -> str:
     """An event address in words: the folder, the path, the line or the event, the content block, and the kind."""
     parts = [f"{address.kept_in}: {address.path}"]
-    if address.position is not None and address.path.suffix == ".jsonl":
+    if address.position is not None and positions_are_lines(address.path):
         parts.append(f"line {address.position}")
     elif address.position is not None:
         parts.append(f"event {address.position}")

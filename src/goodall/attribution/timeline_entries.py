@@ -481,6 +481,14 @@ class EventAddress:
     kind: str
 
 
+def positions_are_lines(path: PurePosixPath) -> bool:
+    """Whether a raw record's positions are line numbers: a transcript or a rollout file, compressed or not.
+
+    Elsewhere, as in ActivityWatch's copies, a position is an event's.
+    """
+    return path.name.endswith(".jsonl") or path.name.endswith(".jsonl.zst")
+
+
 def event_address(entry: TimelineEntry) -> EventAddress:
     """The event address of one entry."""
     return EventAddress(
