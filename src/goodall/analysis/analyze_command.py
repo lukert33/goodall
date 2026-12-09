@@ -95,9 +95,10 @@ class LayerSources:
     timeline_file: Path
     dependency_files: dict[str, Path]
     log_directory: Path
+    record_repo: Path
 
     def with_output_file(self, output_file: Path) -> LayerInputs:
-        return LayerInputs(self.timeline_file, self.dependency_files, self.log_directory, output_file)
+        return LayerInputs(self.timeline_file, self.dependency_files, self.log_directory, self.record_repo, output_file)
 
 
 @dataclass(frozen=True)
@@ -166,7 +167,7 @@ def run_analyze(terminal: Terminal, clock: Clock, request: AnalyzeRequest) -> in
             terminal, request, [timeline_unreadable_failure(timeline_file)], warnings, exit_codes.ERROR
         )
     metadata = layer_metadata(layer, built_at, timeline_metadata, dependency_runs)
-    sources = LayerSources(timeline_file, dependency_files, log_directory)
+    sources = LayerSources(timeline_file, dependency_files, log_directory, eval_reading.local_settings.record_repo.path)
     try:
         if layer.kind == FACTUAL:
             built = build_factual_layer(layer, sources, metadata)

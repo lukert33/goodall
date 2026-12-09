@@ -308,7 +308,7 @@ def run_work_block_summary(terminal: Terminal, runner: Runner, clock: Clock, req
     for count_name, count in sent.counts.items():
         metadata[count_name] = str(count)
     try:
-        kept = keep_run(log_directory, timeline_file, metadata, sent, answer, now)
+        kept = keep_run(log_directory, record_repo, timeline_file, metadata, sent, answer, now)
     except (OSError, sqlite3.Error) as error:
         failure = run_not_kept_failure(log_directory, error)
         return show_failures(terminal, request, [failure], warnings, exit_codes.ERROR)
@@ -570,6 +570,7 @@ def read_answer(result: CommandResult) -> ModelAnswer | None:
 
 def keep_run(
     log_directory: Path,
+    record_repo: Path,
     timeline_file: Path,
     metadata: dict[str, str],
     sent: WhatIsSent,
@@ -600,7 +601,7 @@ def keep_run(
         return dict(sent.counts)
 
     layer = summary_layer(fill_run)
-    sources = LayerSources(timeline_file, {}, log_directory)
+    sources = LayerSources(timeline_file, {}, log_directory, record_repo)
     built: BuiltLayer = build_judgmental_run(layer, sources, metadata, now)
     return KeptRun(built.output_file.parent / SUMMARY_FILE_NAME, built.output_file, built.counts)
 
