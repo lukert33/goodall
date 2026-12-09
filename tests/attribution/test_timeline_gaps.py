@@ -1,0 +1,128 @@
+"""Unit tests for goodall.attribution.timeline_gaps: which applications' work a work block's entries leave out."""
+
+from datetime import UTC, datetime, timedelta
+from pathlib import PurePosixPath
+
+from goodall.attribution import timeline_gaps
+from goodall.attribution.timeline_entries import IN_LOG_DIRECTORY, RawRecordPointer, TimelineEntry
+
+STARTED_AT = datetime(2026, 11, 16, 9, 30, tzinfo=UTC)
+SHOWN_UNTIL_AT = STARTED_AT + timedelta(hours=1)
+POINTER = RawRecordPointer(IN_LOG_DIRECTORY, PurePosixPath("synthetic/record.jsonl"))
+
+
+def focus(application: str, minutes_in: float, minutes_long: float | None) -> TimelineEntry:
+    """An application in front, as ActivityWatch's entries are, starting `minutes_in` after the work block."""
+    duration_seconds = None if minutes_long is None else minutes_long * 60
+    return TimelineEntry(
+        started_at=STARTED_AT + timedelta(minutes=minutes_in),
+        duration_seconds=duration_seconds,
+        source="activitywatch",
+        kind="application_focus",
+        actor="human",
+        raw_record=POINTER,
+        position=1,
+        application=application,
+    )
+
+
+def agent_entry(source: str, source_application: str | None) -> TimelineEntry:
+    """One entry of an agent session."""
+    return TimelineEntry(
+        started_at=STARTED_AT + timedelta(minutes=5),
+        duration_seconds=None,
+        source=source,
+        kind="message_text",
+        actor="ai",
+        raw_record=POINTER,
+        position=1,
+        source_application=source_application,
+    )
+
+
+def kinds_and_words(entries: list[TimelineEntry], antigravity_conversations: int = 0) -> list[tuple[str, str]]:
+    """Each warning's kind and what it says happened."""
+    warnings = timeline_gaps.gap_warnings(entries, STARTED_AT, SHOWN_UNTIL_AT, antigravity_conversations)
+    found = []
+    for warning in warnings:
+        found.append((warning.kind, warning.what_happened))
+    return found
+
+
+def test_the_claude_app_in_front_with_only_terminal_sessions_is_named() -> None:
+    entries = [focus("Claude", 0, 4), focus("Claude", 30, 20), agent_entry("claude", "claude_code_terminal")]
+
+    assert kinds_and_words(entries) == [
+        (
+            "application_in_front_without_agent_session",
+            "The Claude app was in front for 24 min of this work block, "
+            "and no agent session from it is in the timeline.",
+        )
+    ]
+
+
+def test_the_claude_app_in_front_with_a_code_tab_session_is_not_named() -> None:
+    entries = [focus("Claude", 0, 4), agent_entry("claude", "claude_desktop_code_tab")]
+
+    assert kinds_and_words(entries) == []
+
+
+def test_the_chatgpt_app_counts_only_codex_threads_it_wrote() -> None:
+    from_terminal = [focus("ChatGPT", 0, 10), agent_entry("codex", "codex_tui")]
+    from_the_app = [focus("ChatGPT", 0, 10), agent_entry("codex", "codex_desktop")]
+
+    assert [kind for kind, _ in kinds_and_words(from_terminal)] == ["application_in_front_without_agent_session"]
+    assert kinds_and_words(from_the_app) == []
+
+
+def test_time_in_front_is_cut_to_the_work_block() -> None:
+    # Ten minutes before it began and ten after it ended are not counted.
+    entries = [focus("Claude", -10, 15), focus("Claude", 55, 15)]
+
+    words = kinds_and_words(entries)[0][1]
+
+    assert "for 10 min of" in words
+
+
+def test_a_moment_in_front_or_one_with_no_duration_is_under_a_minute() -> None:
+    assert "for under a minute of" in kinds_and_words([focus("Claude", 0, None)])[0][1]
+    assert "for under a minute of" in kinds_and_words([focus("Claude", 0, 0.5)])[0][1]
+
+
+def test_an_application_never_in_front_is_not_named() -> None:
+    assert kinds_and_words([focus("Safari", 0, 30)]) == []
+
+
+def test_antigravity_is_named_when_in_front_or_heard_from_whatever_else_is_there() -> None:
+    in_front = kinds_and_words([focus("Antigravity", 0, 3)])
+    heard_from = kinds_and_words([], antigravity_conversations=2)
+    both = kinds_and_words([focus("Antigravity", 0, 3)], antigravity_conversations=1)
+
+    assert in_front == [
+        (
+            "agent_sessions_not_in_timeline",
+            "Antigravity was in front for 3 min of this work block, "
+            "but none of its agent sessions are in the timeline.",
+        )
+    ]
+    assert heard_from == [
+        (
+            "agent_sessions_not_in_timeline",
+            "2 Antigravity conversations were active during this work block, "
+            "but none of its agent sessions are in the timeline.",
+        )
+    ]
+    assert both[0][1] == (
+        "Antigravity was in front for 3 min of this work block, and 1 Antigravity conversation was active during it, "
+        "but none of its agent sessions are in the timeline."
+    )
+
+
+def test_every_warning_says_what_to_do_next() -> None:
+    entries = [focus("Claude", 0, 1), focus("ChatGPT", 0, 1), focus("Codex", 0, 1), focus("Antigravity", 0, 1)]
+
+    warnings = timeline_gaps.gap_warnings(entries, STARTED_AT, SHOWN_UNTIL_AT, 0)
+
+    assert len(warnings) == 4
+    for warning in warnings:
+        assert "goodall annotate" in warning.what_to_do_next
