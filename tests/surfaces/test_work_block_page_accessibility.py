@@ -26,7 +26,7 @@ def written_page(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, prompt: str = 
     summaries = work_block_summary.summarize_work_blocks(
         account.log_directory, account.record_repo, build.timeline_file
     )
-    return work_block_page.page_text_for(summaries, summaries[0].id)
+    return work_block_page.page_text_for(summaries, summaries[0].id, "code", [])
 
 
 def element_with_id(root: Element, element_id: str) -> Element:

@@ -89,9 +89,19 @@ def test_the_task_says_the_session_ends_when_it_ends_a_turn_with_nothing_of_its_
     # already reported, so nothing was left to wake the session, and `claude -p` exited and killed the run.
     task = factory_runner.session_task("capture", "abc")
 
-    assert "ends when you end a turn" in task
+    assert "ends the moment you end a turn" in task
     assert "in the foreground" in task
     assert "still waiting on something, its work is not done" in task
+
+
+def test_the_task_says_to_run_subagents_in_the_foreground_and_never_end_a_turn_while_one_runs() -> None:
+    # goodall-nh94: a session started a background subagent and ended its turn to wait for it. `claude -p`
+    # exited, the subagent was cut off mid-work, and 690 lines were left uncommitted with no handoff note.
+    task = factory_runner.session_task("capture", "abc")
+
+    assert "run_in_background: false" in task
+    assert "Never end a turn while a subagent or command of your own is still running" in task
+    assert "wakes you when it finishes" not in task
 
 
 def test_the_partner_is_told_to_finish_its_commands_before_it_answers() -> None:

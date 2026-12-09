@@ -6,10 +6,14 @@ work block summary's factual part (goodall.attribution.work_block_summary):
 what was asked, what was done and by whom, in time order, with the notes and
 marked mistakes in it, and the words of each prompt and reply.
 
-How it works is the note form's, minus the waiting: goodall writes one page,
-opens it with `open`, says where it is, and returns 0. The page has no
-form and saves nothing, so there is nothing to wait for. Every work block
-it lists is in the page, each with its summary, so choosing another in the
+How it works is the mistake form's (goodall.surfaces.mistake_form): goodall
+writes one page with a one-time code in it, opens it with `open`, says where
+it is, and then listens, up to an hour, for the edits the page saves into
+`~/Downloads` (goodall.surfaces.retrospective: marking a mistake, and
+changing or restoring one at a retrospective, ADR 0039). It applies each,
+writes the page again in the same place so a reload shows it, and returns 0
+when the wait ends or the person presses Control-C. Every work block it
+lists is in the page, each with its summary, so choosing another in the
 picker redraws the page in the browser, with no server and no network
 (ADR 0012).
 
@@ -44,6 +48,8 @@ Decisions a reader would otherwise reverse-engineer:
   reading of their own record; an agent that ran it would have written a
   file of prompts and replies on the person's behalf, and gets nothing from
   it that `goodall timeline` does not already give.
+- Reading needs no waiting and no code: a page left open after the wait
+  ends still reads; only its Save buttons stop working, and say so.
 - Nothing from the page goes to the terminal. A message names the page's
   place and a work block's id, never a word of what it holds.
 """
@@ -66,7 +72,7 @@ from goodall.core.derived_folders import TIMELINE_FOLDER_NAME, WORK_BLOCK_PAGE_F
 from goodall.core.eval_config import EvalForThisAccount
 from goodall.core.runner import Runner
 from goodall.core.terminal import Failure, Terminal
-from goodall.surfaces import pages
+from goodall.surfaces import pages, retrospective
 
 # The page's own file name, inside its folder.
 PAGE_FILE_NAME = "goodall-work-blocks.html"
@@ -128,11 +134,15 @@ def run_summary(terminal: Terminal, runner: Runner, clock: Callable[[], datetime
             terminal.show_failures([work_block_unknown_failure(summaries)])
             return exit_codes.ERROR
 
+    one_time_code = pages.new_one_time_code()
+    watch = pages.DownloadsWatch(pages.downloads_folder(), retrospective.EDIT_FILE_NAMES, {})
+    mistakes = retrospective.mistake_documents(runner, record_repo)
     try:
-        page = write_work_block_page(log_directory, summaries, selected_id)
+        page = write_work_block_page(log_directory, summaries, selected_id, one_time_code, mistakes)
     except OSError as error:
         terminal.show_failures([page_not_written_failure(log_directory, error)])
         return exit_codes.ERROR
+    watch.note_earlier_files()
     open_problem = pages.open_in_browser(runner, page)
     if open_problem is None:
         terminal.show_paragraph(f"Goodall opened the work blocks page in your browser: {page}")
@@ -143,8 +153,41 @@ def run_summary(terminal: Terminal, runner: Runner, clock: Callable[[], datetime
         "Only your macOS user account can read that file, and goodall writes it again each time you run "
         "goodall summary."
     )
+    terminal.show_paragraph(
+        f"To mark or complete a mistake, use the page's Save buttons: your browser saves each edit as "
+        f"{retrospective.EDIT_FILE_NAME} in {pages.as_written_for_people(watch.downloads)}; goodall picks it up "
+        f"here, records it, and removes that file. Listening for up to {pages.wait_limit_minutes()} minutes. "
+        "Press Control-C to stop."
+    )
     terminal.show_warnings(warnings)
-    return exit_codes.SUCCESS
+
+    def page_changed() -> None:
+        write_page_again(terminal, runner, eval_reading, timeline_file, one_time_code, selected_id)
+
+    return retrospective.wait_for_edits(terminal, runner, clock, watch, one_time_code, page_changed)
+
+
+def write_page_again(
+    terminal: Terminal,
+    runner: Runner,
+    eval_reading: EvalForThisAccount,
+    timeline_file: Path,
+    one_time_code: str,
+    selected_id: str,
+) -> None:
+    """Write the page again after an edit, in the same place, so reloading it shows the edit; warn when that fails.
+
+    `selected_id` is the work block the page was first opened on; a person's
+    own choice in the picker is remembered by the page in its address.
+    """
+    log_directory = eval_reading.local_settings.log_directory.path
+    record_repo = eval_reading.local_settings.record_repo.path
+    try:
+        summaries = work_block_summary.summarize_work_blocks(log_directory, record_repo, timeline_file)
+        mistakes = retrospective.mistake_documents(runner, record_repo)
+        write_work_block_page(log_directory, summaries, selected_id, one_time_code, mistakes)
+    except (OSError, sqlite3.Error) as error:
+        terminal.show_warnings([page_not_refreshed_warning(error)])
 
 
 def any_has_id(summaries: list[work_block_summary.WorkBlockSummary], work_block_id: str) -> bool:
@@ -179,7 +222,12 @@ def refusal_for_a_work_block_not_ended(
     return None
 
 
-def page_document(summaries: list[work_block_summary.WorkBlockSummary], selected_id: str) -> dict[str, object]:
+def page_document(
+    summaries: list[work_block_summary.WorkBlockSummary],
+    selected_id: str,
+    one_time_code: str,
+    mistakes: list[dict[str, object]],
+) -> dict[str, object]:
     """Everything the page's script reads when it opens, as one JSON document."""
     work_block_documents: list[object] = []
     for summary in summaries:
@@ -189,17 +237,46 @@ def page_document(summaries: list[work_block_summary.WorkBlockSummary], selected
         "selected_work_block_id": selected_id,
         "maximum_text_characters": work_block_summary.MAXIMUM_TEXT_CHARACTERS,
         "maximum_work_blocks": work_block_summary.MAXIMUM_WORK_BLOCKS,
+        "mistakes": mistakes,
+        "maximum_mistakes": retrospective.MAXIMUM_MISTAKES,
+        "one_time_code": one_time_code,
+        "edit_file_name": retrospective.EDIT_FILE_NAME,
+        "edit_file_schema_version": retrospective.EDIT_FILE_SCHEMA_VERSION,
+        "downloads_folder": pages.as_written_for_people(pages.downloads_folder()),
+        "impacts": list(records.IMPACTS),
+        "made_by_values": list(records.MADE_BY),
+        "caught_values": list(records.CAUGHT),
     }
 
 
-def page_text_for(summaries: list[work_block_summary.WorkBlockSummary], selected_id: str) -> str:
+def page_text_for(
+    summaries: list[work_block_summary.WorkBlockSummary],
+    selected_id: str,
+    one_time_code: str,
+    mistakes: list[dict[str, object]],
+) -> str:
     """The whole page for these summaries, with `selected_id` shown first."""
     return pages.filled_page(
         "work_block_page.html",
         {
-            DOCUMENT_PLACE: pages.json_for_a_script_element(page_document(summaries, selected_id)),
-            PORTABLE_PART_PLACE: pages.packaged_text("work_block_page.js"),
+            DOCUMENT_PLACE: pages.json_for_a_script_element(
+                page_document(summaries, selected_id, one_time_code, mistakes)
+            ),
+            PORTABLE_PART_PLACE: portable_script_text(),
         },
+    )
+
+
+def portable_script_text() -> str:
+    """The page's portable part: page_toml.js, page_secrets.js, work_block_page.js, then the edits' script."""
+    return (
+        pages.packaged_text("page_toml.js")
+        + "\n"
+        + pages.packaged_text("page_secrets.js")
+        + "\n"
+        + pages.packaged_text("work_block_page.js")
+        + "\n"
+        + pages.packaged_text("work_block_page_edits.js")
     )
 
 
@@ -209,7 +286,11 @@ def page_folder_in(log_directory: Path) -> Path:
 
 
 def write_work_block_page(
-    log_directory: Path, summaries: list[work_block_summary.WorkBlockSummary], selected_id: str
+    log_directory: Path,
+    summaries: list[work_block_summary.WorkBlockSummary],
+    selected_id: str,
+    one_time_code: str,
+    mistakes: list[dict[str, object]],
 ) -> Path:
     """Write the page where it is kept, readable by this account only, and return its path. Raises OSError.
 
@@ -222,7 +303,9 @@ def write_work_block_page(
     # Removed first, so a link left in its place is replaced and never written through.
     if page.is_symlink() or (page.exists() and not stat.S_ISREG(page.stat().st_mode)):
         page.unlink()
-    return pages.write_private_page(folder, PAGE_FILE_NAME, page_text_for(summaries, selected_id))
+    return pages.write_private_page(
+        folder, PAGE_FILE_NAME, page_text_for(summaries, selected_id, one_time_code, mistakes)
+    )
 
 
 # Failures and warnings. Each says what happened, why and what to do next.
@@ -346,4 +429,15 @@ def page_not_opened_warning(page: Path, problem: str) -> Failure:
         what_happened=f"Goodall could not open the work blocks page in your browser: {problem}.",
         why="The page is written all the same.",
         what_to_do_next=f"Open this file in your browser yourself, by double-clicking it in Finder: {page}",
+    )
+
+
+def page_not_refreshed_warning(error: Exception) -> Failure:
+    """The warning when the page could not be written again after an edit; the edit itself is in the record repo."""
+    return Failure(
+        kind="summary_page_not_refreshed",
+        what_happened=f"Your edit is saved in the record repo, but goodall could not write the page again: {error}.",
+        why="The page you have open shows what it showed when it was opened.",
+        what_to_do_next="Run goodall summary again to see the edit on the page.",
+        commands_to_try=("goodall summary",),
     )

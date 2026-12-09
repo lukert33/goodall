@@ -460,3 +460,149 @@ def test_the_page_has_no_fold_when_three_or_fewer_items_wait() -> None:
 
 def test_the_page_says_nothing_waits_on_the_owner_when_nothing_does() -> None:
     assert "Nothing waits on you" in factory_history.waiting_in_html([])
+
+
+def a_run_with_two_seats() -> list[dict[str, object]]:
+    def ended(seat: str, at: str, started_at: str) -> dict[str, object]:
+        return event(
+            "session_ended",
+            at,
+            seat=seat,
+            session="s",
+            started_at=started_at,
+            left_a_handoff_note=True,
+            was_stopped=False,
+        )
+
+    return [
+        event("run_started", RUN),
+        event("session_started", "2026-12-07T09:00:00Z", seat="capture", session="s1"),
+        event("session_started", "2026-12-07T09:10:00Z", seat="analysis", session="s2"),
+        event("issue_settled", "2026-12-07T09:30:00Z", seat="capture", issue_id="a", attempt=1, outcome="succeeded"),
+        ended("capture", "2026-12-07T09:40:00Z", "2026-12-07T09:00:00Z"),
+        event("issue_settled", "2026-12-07T09:50:00Z", seat="analysis", issue_id="b", attempt=1, outcome="failed"),
+        ended("analysis", "2026-12-07T10:00:00Z", "2026-12-07T09:10:00Z"),
+        event("session_started", "2026-12-07T10:30:00Z", seat="capture", session="s3"),
+    ]
+
+
+def test_the_timeline_has_one_lane_per_seat_and_one_labeled_bar_per_session() -> None:
+    (run,) = factory_history.group_into_runs(a_run_with_two_seats())
+
+    svg = factory_history.timeline_in_html(run)
+
+    assert svg.count('class="lane"') == 2
+    assert svg.count('class="session"') == 3
+    # Lanes in the order seats first appear; bars inside a lane in time order.
+    assert svg.index("<title>capture: done") < svg.index("<title>capture: running")
+    assert svg.index("<title>capture: running") < svg.index("<title>analysis: failed")
+    assert "<title>capture: done" in svg
+    assert "<title>analysis: failed" in svg
+    assert "<title>capture: running" in svg
+
+
+def test_the_timeline_never_relies_on_color_alone() -> None:
+    (run,) = factory_history.group_into_runs(a_run_with_two_seats())
+
+    svg = factory_history.timeline_in_html(run)
+
+    assert "<pattern" in svg
+    assert ">failed</text>" in svg
+    assert ">done</text>" in svg
+
+
+def test_a_run_with_no_sessions_has_no_timeline() -> None:
+    (run,) = factory_history.group_into_runs([event("run_started", RUN)])
+
+    assert factory_history.timeline_in_html(run) == ""
+
+
+def test_the_events_under_the_timeline_are_newest_first_with_failures_marked() -> None:
+    page = factory_history.page_in_html(a_run_with_two_seats(), {}, [], [])
+
+    table = page[page.index("<th>When</th>") :]
+    assert table.index("A session started for the capture seat") < table.index("attempt 1 failed")
+    assert table.index("attempt 1 failed") < table.index("The run started")
+    assert page.count('class="failure"') == 1
+
+
+def many_runs(count: int, sessions_per_run: int = 4) -> list[dict[str, object]]:
+    """A log of `count` runs, one a day, each with sessions, settled issues and a stop."""
+    entries: list[dict[str, object]] = []
+    for day in range(count):
+        started = f"2026-11-{day % 28 + 1:02d}T{day // 28 + 1:02d}:00:00Z"
+        entries.append(event("run_started", started) | {"run": started})
+        for number in range(sessions_per_run):
+            at = f"2026-11-{day % 28 + 1:02d}T{day // 28 + 1:02d}:{number + 1:02d}:00Z"
+            later = f"2026-11-{day % 28 + 1:02d}T{day // 28 + 1:02d}:{number + 30:02d}:00Z"
+            seat = f"seat{number}"
+            entries.append(event("session_started", at, seat=seat, session="s") | {"run": started})
+            entries.append(
+                event(
+                    "issue_settled",
+                    later,
+                    seat=seat,
+                    issue_id=f"goodall-{day}-{number}",
+                    attempt=1,
+                    outcome="succeeded",
+                )
+                | {"run": started}
+            )
+            entries.append(
+                event("session_ended", later, seat=seat, session="s", started_at=at, was_stopped=False)
+                | {"run": started}
+            )
+        entries.append(
+            event("run_stop_asked", f"2026-11-{day % 28 + 1:02d}T{day // 28 + 1:02d}:55:00Z") | {"run": started}
+        )
+    return entries
+
+
+def test_only_the_newest_run_is_drawn_in_full_and_older_runs_are_folded_and_empty() -> None:
+    fragment = factory_history.fragment_in_html(many_runs(3), {})
+
+    assert fragment.count("<th>When</th>") == 1
+    assert fragment.count('<details class="older-run"') == 2
+    assert 'data-started-at="2026-11-01T01:00:00Z"' in fragment
+    assert "goodall-0-0" not in fragment
+
+
+def test_an_older_run_is_served_whole_from_its_own_address() -> None:
+    entries = many_runs(3)
+
+    section = factory_history.older_run_by_address(entries, {}, "2026-11-01T01:00:00Z")
+
+    assert "goodall-0-0" in section
+    assert "<th>When</th>" in section
+    assert "goodall-2-0" not in section
+
+
+def test_an_unknown_run_is_said_not_to_exist() -> None:
+    assert "no run" in factory_history.older_run_by_address(many_runs(1), {}, "nope").lower()
+
+
+def test_the_last_runs_are_small_bars_with_a_label_and_a_hatch_for_a_bad_outcome() -> None:
+    runs = factory_history.group_into_runs(
+        many_runs(12) + [event("issue_parked", "2026-11-12T02:00:00Z", seat="x") | {"run": "2026-11-01T01:00:00Z"}]
+    )
+
+    bars = factory_history.recent_runs_in_html(runs)
+
+    assert bars.count('class="run-bar"') == factory_history.RECENT_RUNS_SHOWN
+    assert "<text" in bars and "done" in bars
+    assert "<pattern" in bars  # outcome is not told by color alone
+
+
+def test_the_first_load_of_a_log_three_times_todays_size_stays_within_the_limit() -> None:
+    entries = many_runs(90)  # about 1,200 entries: three times a log of roughly 400
+    assert len(entries) >= 1200
+
+    started = time.perf_counter()
+    factory_history.fragment_in_html(entries, {})
+    seconds = time.perf_counter() - started
+
+    assert seconds < factory_history.FIRST_LOAD_LIMIT_IN_SECONDS
+
+
+def test_two_fragments_made_from_one_read_are_equal_with_folded_runs() -> None:
+    assert factory_history.fragment_in_html(many_runs(5), {}) == factory_history.fragment_in_html(many_runs(5), {})

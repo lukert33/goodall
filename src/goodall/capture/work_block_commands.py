@@ -84,6 +84,7 @@ from goodall.capture import (
     activitywatch_running,
     agent_session_copies,
     claude_family,
+    goodall_started_sessions,
     hook_problems,
     records,
     telemetry_capture,
@@ -611,6 +612,20 @@ def end_active_work_block(
     copy_warnings = []
     if copies.problems:
         copy_warnings.append(agent_sessions_not_copied_failure(copies))
+    # Only those this copy noticed first: settling has already warned of
+    # any noticed before, and the next goodall status warns of all of them.
+    if copies.goodall_started_not_matching:
+        not_matching = []
+        for agent_session_id in copies.goodall_started_not_matching:
+            not_matching.append(
+                goodall_started_sessions.NotMatching(
+                    agent_session_id,
+                    goodall_started_sessions.record_file(log_directory, agent_session_id),
+                    now,
+                    goodall_started_sessions.not_matching_note(log_directory, agent_session_id),
+                )
+            )
+        copy_warnings.append(goodall_started_session_not_matching_failure(not_matching))
     activitywatch = copy_activitywatch(runner, eval_reading, now)
     if activitywatch.problem is not None:
         copy_warnings.append(activitywatch_not_copied_failure(activitywatch.problem))
@@ -819,7 +834,9 @@ class Settling:
     `activitywatch` is what copying ActivityWatch's data did, which is
     nothing unless a work block had ended since its last copy;
     `noted_hook_problems` is what hooks noted since a command last reported
-    it, or None.
+    it, or None; `goodall_started_not_matching` is every record of a
+    session goodall started that the session's transcript did not bear
+    out, noted until a person deletes the note.
     """
 
     closings: list["Closing"] = field(default_factory=list)
@@ -827,6 +844,7 @@ class Settling:
     copies: agent_session_copies.CopyResult = field(default_factory=agent_session_copies.CopyResult)
     activitywatch: activitywatch_copies.CopyResult = field(default_factory=activitywatch_copies.CopyResult)
     noted_hook_problems: hook_problems.HookProblems | None = None
+    goodall_started_not_matching: list[goodall_started_sessions.NotMatching] = field(default_factory=list)
     # Warnings from building the timeline again, which settling does when it closed a work block.
     timeline_warnings: list[Failure] = field(default_factory=list)
     # A warning for each closing whose notification could not be shown (goodall.surfaces.notifications).
@@ -847,6 +865,8 @@ class Settling:
             warnings.append(agent_sessions_not_copied_failure(self.copies))
         if self.activitywatch.problem is not None:
             warnings.append(activitywatch_not_copied_failure(self.activitywatch.problem))
+        if self.goodall_started_not_matching:
+            warnings.append(goodall_started_session_not_matching_failure(self.goodall_started_not_matching))
         warnings.extend(self.timeline_warnings)
         warnings.extend(self.notification_warnings)
         if self.noted_hook_problems is not None and self.noted_hook_problems.unreadable_inputs > 0:
@@ -902,6 +922,9 @@ def settle(
        `copy_activitywatch_now=False`, because it takes that copy itself
        after ending the work block.
     5. What hooks noted they could not do is taken, to be reported once.
+    6. The notes that a record of a session goodall started did not match
+       the session (goodall.capture.goodall_started_sessions) are read, to
+       be warned of each time until a person deletes them.
 
     Each work block closed in step 1, and each closed because its marker
     could not be read, shows a notification: goodall ending a work block by
@@ -964,6 +987,10 @@ def settle(
         activitywatch=activitywatch,
         noted_hook_problems=hook_problems.take_hook_problems(log_directory, now),
         notification_warnings=notification_warnings,
+    )
+    # Read after the copies, which may have just written one.
+    settling = dataclasses.replace(
+        settling, goodall_started_not_matching=goodall_started_sessions.read_not_matching(log_directory)
     )
     if closings and copy_activitywatch_now:
         # A work block has just ended and its copies are made, so the
@@ -1405,6 +1432,43 @@ def agent_sessions_not_copied_failure(copies: agent_session_copies.CopyResult) -
             "If a sentence above names something you can fix, fix it. If one is about the log directory, check that "
             "it has free space and that this account can write to it. Then run goodall status. If it keeps failing, "
             "tell the researcher who runs the eval."
+        ),
+    )
+
+
+def goodall_started_session_not_matching_failure(
+    not_matching: list[goodall_started_sessions.NotMatching],
+) -> Failure:
+    """The warning for records saying goodall started a Claude session whose transcript says it did not.
+
+    A warning, never a failure: nothing is lost, since the session was
+    treated as the person's (goodall.capture.agent_session_copies). It is
+    shown each time until a person deletes the note, because a record
+    written by hand may mean someone tried to take work out of the record.
+    """
+    listed = []
+    for entry in not_matching:
+        listed.append(f"the Claude session {entry.agent_session_id}, named by the record {entry.record_file}")
+    note_files = []
+    for entry in not_matching:
+        note_files.append(str(entry.note_file))
+    return Failure(
+        kind="goodall_started_session_not_matching",
+        what_happened=(
+            "A record in the log directory says goodall started a Claude session itself, but the session does "
+            "not begin as one goodall starts does (one prompt, run non-interactively, with tools off): "
+            + "; ".join(listed)
+            + ". Goodall treated it as your own work: if it was used during a work block, goodall copied it as "
+            "your own work, with that work block's other agent sessions."
+        ),
+        why=(
+            "Goodall keeps the sessions it starts itself apart from yours, out of the timeline and the Scout "
+            "export. A record goodall did not write could take your work out of them, so goodall checks each "
+            "record against the session before keeping the session apart."
+        ),
+        what_to_do_next=(
+            "Tell the researcher who runs the eval, with the record's path above, so they can look at it. Once "
+            "someone has, delete " + ", ".join(note_files) + " to stop this warning."
         ),
     )
 
