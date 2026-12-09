@@ -282,6 +282,37 @@ def test_a_refused_edit_says_why_in_a_notification_removes_the_file_and_goodall_
     assert list(downloads_folder().iterdir()) == []
 
 
+def test_a_refusal_the_page_cannot_fix_keeps_its_own_next_step_instead_of_press_save_again(
+    account: Account, session: Session
+) -> None:
+    write_work_block(account, STARTED_AT, with_mistake=True)
+
+    def names_no_such_mistake(document: dict[str, Any]) -> list[str]:
+        return ['action = "change"', 'mistake_id = "no-such-mistake"', 'impact = "quick_fix"']
+
+    session.run([names_no_such_mistake])
+
+    errors = session.standard_error.getvalue()
+    assert "no-such-mistake" in errors or "not" in errors
+    assert "press Save again" not in errors
+    assert "goodall mistake list" in errors
+
+
+def test_a_change_git_refuses_does_not_tell_the_person_to_press_save_on_a_fixed_page(
+    account: Account, session: Session
+) -> None:
+    write_work_block(account, STARTED_AT, with_mistake=True)
+    hook = account.record_repo / ".git" / "hooks" / "pre-commit"
+    hook.write_text("#!/bin/sh\necho refused by a hook >&2\nexit 1\n")
+    hook.chmod(0o755)
+
+    session.run([lambda document: change_lines(document, 'impact = "quick_fix"')])
+
+    errors = session.standard_error.getvalue()
+    assert "git" in errors.lower()
+    assert "press Save again" not in errors
+
+
 def test_a_file_with_another_pages_code_is_left_alone(account: Account, session: Session) -> None:
     write_work_block(account, STARTED_AT, with_mistake=True)
 

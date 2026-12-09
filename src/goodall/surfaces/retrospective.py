@@ -27,7 +27,10 @@ Decisions a reader would otherwise reverse-engineer:
   retrospective, and ADR 0039 keeps the moment they noticed.
 - Every refusal says why in the terminal and in a notification, since the
   person is looking at the browser. The page stays open, so goodall keeps
-  waiting: the person corrects and saves again.
+  waiting. Only a refusal the person can put right on the page (FIXABLE_ON_THE_PAGE)
+  says "change it and save again"; any other keeps its own next step, and a
+  new mistake written but not committed says so, since saving again would
+  mark a second one.
 - The downloaded file holds the person's words, so goodall removes it once
   it has been applied or refused.
 """
@@ -72,6 +75,16 @@ MAXIMUM_MISTAKES = 100
 ACTIONS = ("mark", "change", "restore")
 
 # The kinds of failure the person can put right on the page, which is still open.
+# What the person can put right on the page and save again. Any other refusal
+# keeps its own next step: saving again cannot fix a record repo that is not
+# git, a git identity that is missing, or a mistake or version that is gone.
+FIXABLE_ON_THE_PAGE = [
+    "record_refused",
+    "mistake_text_empty",
+    "mistake_text_too_long",
+    "mistake_nothing_to_change",
+]
+
 FIX_ON_THE_PAGE = "Change it on the work blocks page, which is still open, and press Save again."
 
 
@@ -145,7 +158,23 @@ def apply_saved_files(
             remove_saved_file(terminal, saved_file, "your words are now in the record repo")
             page_changed()
             continue
+        if edit_is_left_uncommitted(reading, result):
+            terminal.show_failures(result.failures)
+            warning = notifications.show(runner, notifications.mistake_not_committed())
+            if warning is not None:
+                terminal.show_warnings([warning])
+            remove_saved_file(terminal, saved_file, "the record repo holds your words")
+            continue
         refuse(terminal, runner, saved_file, result.failures)
+
+
+def edit_is_left_uncommitted(edit: PageEdit, result: MistakeResult) -> bool:
+    """True when a new mistake is in the record repo but git did not commit it.
+
+    Saving again would mark a second mistake with a new id, so the person is
+    told it is there and not to mark it twice (as the mistake form does).
+    """
+    return edit.action == "mark" and result.path is not None and result.path.exists()
 
 
 def apply_edit(runner: Runner, clock: Callable[[], datetime], edit: PageEdit) -> MistakeResult:
@@ -176,7 +205,9 @@ def refuse(terminal: Terminal, runner: Runner, saved_file: Path, failures: list[
     """Say why nothing was saved, in the terminal and a notification, and remove the file. Goodall keeps waiting."""
     shown = []
     for failure in failures:
-        shown.append(dataclasses.replace(failure, what_to_do_next=FIX_ON_THE_PAGE, commands_to_try=()))
+        if failure.kind in FIXABLE_ON_THE_PAGE:
+            failure = dataclasses.replace(failure, what_to_do_next=FIX_ON_THE_PAGE, commands_to_try=())
+        shown.append(failure)
     terminal.show_failures(shown)
     warning = notifications.show(runner, notifications.mistake_not_saved(failures[0].kind))
     if warning is not None:
