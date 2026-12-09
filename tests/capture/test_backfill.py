@@ -34,7 +34,7 @@ from claude_code_history import (
     write_synthetic_history,
 )
 from goodall.capture import backfill_inventory
-from goodall.capture.backfill_inventory import Inventory, Selection, find_history
+from goodall.capture.backfill_inventory import FoundSession, Inventory, Selection, find_history, merged_session
 from goodall.command_line import cli
 from goodall.core import exit_codes
 from goodall.core.fake_runner import FakeRunner
@@ -117,6 +117,8 @@ def test_dry_run_lists_each_repository_with_its_sessions(history: SyntheticHisto
     assert "4 (3 interactive, 1 headless)" in output
     assert "3 (2026-11-30, 2026-12-01, 2026-12-02)" in output
     assert "Nothing was copied" in output
+    # No session in the history is kept in two project folders, so nothing is said about them.
+    assert "more than one of Claude Code's project folders" not in output
 
 
 def test_dry_run_json_has_a_stable_shape(history: SyntheticHistory) -> None:
@@ -157,6 +159,7 @@ def test_dry_run_json_has_a_stable_shape(history: SyntheticHistory) -> None:
         "first_record_at": main_checkout.first_at.isoformat(),
         # The main checkout's session ran for three days, and ends after the second repository's.
         "last_record_at": main_checkout.last_at.isoformat(),
+        "sessions_in_more_than_one_project_folder_count": 0,
     }
     assert document["repositories"] == [
         {
@@ -306,7 +309,12 @@ def test_a_session_is_in_range_by_its_records_times_not_its_files_time(history: 
     document = backfill_json(["--since", "2026-12-03"])
 
     assert document["repositories"] == []
-    assert document["found"] == {"session_count": 0, "first_record_at": None, "last_record_at": None}
+    assert document["found"] == {
+        "session_count": 0,
+        "first_record_at": None,
+        "last_record_at": None,
+        "sessions_in_more_than_one_project_folder_count": 0,
+    }
 
 
 def test_dates_are_days_in_this_macs_local_time(history: SyntheticHistory, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -615,6 +623,216 @@ def test_find_history_leaves_out_only_the_sessions_it_is_given(history: Syntheti
     assert goodall_session.id not in found_ids
     assert len(found_ids) == 5
     assert inventory.goodall_started_session_count == 1
+
+
+# ---------------------------------------------------------------------------
+# A session kept in two project folders (Beads issue goodall-638z)
+#
+# Claude Code sometimes keeps one session's transcript under two project
+# folders, both files named for the session. Each test copies the second
+# repository's session into a folder named to sort before every project
+# folder the history has (EARLIER_FOLDER) or after them (LATER_FOLDER).
+# ---------------------------------------------------------------------------
+
+EARLIER_FOLDER = "-0-earlier-folder"
+LATER_FOLDER = "-z-later-folder"
+TWO_FOLDERS_LINE = "1 listed session has its transcript in more than one of Claude Code's project folders"
+
+
+def keep_a_copy(
+    history: SyntheticHistory,
+    project_folder_name: str,
+    cwd: Path | None = None,
+    moved_by: timedelta = timedelta(0),
+    entrypoint: str | None = None,
+) -> Path:
+    """Copy the second repository's session into another project folder, as Claude Code sometimes does.
+
+    `cwd` and `entrypoint` replace what each copied record names, and
+    `moved_by` moves every record's time, so the copy can place in another
+    folder, or hold records the original does not.
+    """
+    original = history.sessions["second_repository"].transcript
+    assert original is not None
+    lines = []
+    latest = None
+    for line in original.read_text(encoding="utf-8").splitlines():
+        record = json.loads(line)
+        if cwd is not None:
+            record["cwd"] = str(cwd)
+        if entrypoint is not None:
+            record["entrypoint"] = entrypoint
+        moment = datetime.fromisoformat(record["timestamp"].replace("Z", "+00:00")) + moved_by
+        record["timestamp"] = timestamp_text(moment)
+        latest = moment
+        lines.append(json.dumps(record))
+    assert latest is not None
+    copy = history.projects_folder / project_folder_name / original.name
+    copy.parent.mkdir(parents=True)
+    copy.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    set_modification_time(copy, latest)
+    return copy
+
+
+def test_a_session_kept_in_two_project_folders_of_one_repository_is_counted_once(
+    history: SyntheticHistory,
+) -> None:
+    # The copy has the same records two days later: a session resumed from another folder.
+    keep_a_copy(history, LATER_FOLDER, moved_by=timedelta(days=2))
+
+    exit_code, output, _ = run_goodall(["backfill", "--dry-run"])
+    document = backfill_json([])
+
+    assert exit_code == exit_codes.SUCCESS
+    joined = " ".join(output.split())
+    assert "in 5 sessions." in joined
+    assert TWO_FOLDERS_LINE in joined
+    library = repositories_by_path(document)[str(example_library(history))]
+    assert library["session_count"] == 1
+    assert library["interactive_session_count"] == 1
+    # Its times and days are of both copies.
+    assert library["active_days"] == ["2026-12-02", "2026-12-04"]
+    second_repository = history.sessions["second_repository"]
+    assert library["first_record_at"] == second_repository.first_at.isoformat()
+    assert library["last_record_at"] == (second_repository.last_at + timedelta(days=2)).isoformat()
+    assert document["found"]["session_count"] == 5
+    assert document["found"]["sessions_in_more_than_one_project_folder_count"] == 1
+
+
+def test_a_session_kept_in_two_repositories_folders_goes_where_its_first_folder_by_path_places_it(
+    history: SyntheticHistory,
+) -> None:
+    keep_a_copy(history, EARLIER_FOLDER, cwd=example_app(history))
+
+    document = backfill_json([])
+
+    repositories = repositories_by_path(document)
+    assert sorted(repositories) == [str(example_app(history))]
+    assert repositories[str(example_app(history))]["session_count"] == 5
+    assert repositories[str(example_app(history))]["interactive_session_count"] == 4
+    assert document["found"]["session_count"] == 5
+    assert document["found"]["sessions_in_more_than_one_project_folder_count"] == 1
+
+
+def test_a_copy_in_a_later_folder_by_path_does_not_move_its_session(history: SyntheticHistory) -> None:
+    keep_a_copy(history, LATER_FOLDER, cwd=example_app(history))
+
+    document = backfill_json([])
+
+    repositories = repositories_by_path(document)
+    assert repositories[str(example_app(history))]["session_count"] == 4
+    assert repositories[str(example_library(history))]["session_count"] == 1
+    assert document["found"]["session_count"] == 5
+
+
+def test_a_session_whose_first_copy_has_no_repository_is_unattributed_and_counted_once(
+    history: SyntheticHistory,
+) -> None:
+    keep_a_copy(history, EARLIER_FOLDER, cwd=history.home / "work" / "notes")
+
+    document = backfill_json([])
+    with_unattributed = backfill_json(["--include-unattributed"])
+
+    assert sorted(repositories_by_path(document)) == [str(example_app(history))]
+    assert document["unattributed_session_count"] == 2
+    assert document["found"]["session_count"] == 4
+    assert with_unattributed["unattributed"]["session_count"] == 2
+    assert with_unattributed["found"]["session_count"] == 6
+    assert with_unattributed["found"]["sessions_in_more_than_one_project_folder_count"] == 1
+
+
+def test_a_session_whose_first_copy_has_a_repository_is_not_also_unattributed(history: SyntheticHistory) -> None:
+    keep_a_copy(history, LATER_FOLDER, cwd=history.home / "work" / "notes")
+
+    document = backfill_json(["--include-unattributed"])
+
+    assert repositories_by_path(document)[str(example_library(history))]["session_count"] == 1
+    assert document["unattributed_session_count"] == 1
+    assert document["found"]["session_count"] == 6
+
+
+def test_repo_and_exclude_match_only_the_copy_that_places_the_session(history: SyntheticHistory) -> None:
+    keep_a_copy(history, EARLIER_FOLDER, cwd=example_app(history))
+
+    only_library = backfill_json(["--repo", str(example_library(history))])
+    only_app = backfill_json(["--repo", str(example_app(history))])
+    without_library = backfill_json(["--exclude", str(example_library(history))])
+
+    assert only_library["repositories"] == []
+    assert only_library["found"]["session_count"] == 0
+    assert only_library["unmatched_folders"] == [str(example_library(history))]
+    assert repositories_by_path(only_app)[str(example_app(history))]["session_count"] == 5
+    assert repositories_by_path(without_library)[str(example_app(history))]["session_count"] == 5
+
+
+def test_a_copy_with_no_record_in_the_range_neither_places_nor_counts_its_session(
+    history: SyntheticHistory,
+) -> None:
+    # The earlier folder's copy holds records ten days later than the original's.
+    keep_a_copy(history, EARLIER_FOLDER, cwd=example_app(history), moved_by=timedelta(days=10))
+
+    before_the_copy = backfill_json(["--until", "2026-12-05"])
+    only_the_copy = backfill_json(["--since", "2026-12-10"])
+
+    repositories = repositories_by_path(before_the_copy)
+    assert repositories[str(example_app(history))]["session_count"] == 4
+    assert repositories[str(example_library(history))]["session_count"] == 1
+    assert before_the_copy["found"]["sessions_in_more_than_one_project_folder_count"] == 0
+    assert sorted(repositories_by_path(only_the_copy)) == [str(example_app(history))]
+    assert only_the_copy["found"]["session_count"] == 1
+    assert only_the_copy["found"]["sessions_in_more_than_one_project_folder_count"] == 0
+
+
+def test_find_history_keeps_every_copys_transcript_and_the_first_copys_facts(history: SyntheticHistory) -> None:
+    copy = keep_a_copy(history, EARLIER_FOLDER, cwd=example_app(history), entrypoint="sdk-cli")
+
+    inventory = find_history(
+        Selection(), FakeRunner(), history.projects_folder, backfill_inventory.desktop_sessions_folder()
+    )
+
+    session_id = history.sessions["second_repository"].id
+    found = []
+    for listed_history in inventory.listed_histories(include_unattributed=True):
+        for session in listed_history.sessions:
+            if session.id == session_id:
+                found.append(session)
+    assert len(found) == 1
+    session = found[0]
+    assert session.transcript == copy
+    assert session.transcripts == [copy, history.sessions["second_repository"].transcript]
+    assert session.entrypoint == "sdk-cli"
+    assert session.cwd == example_app(history)
+    assert session.repository == example_app(history)
+    # A record of the original names an interactive entrypoint, so a person worked in the session.
+    assert session.has_interactive_record
+
+
+def test_the_first_copy_is_first_by_path_compared_folder_by_folder() -> None:
+    moment = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
+    # As one string "/projects/a-b" comes first, because "-" sorts before "/";
+    # folder by folder "a" comes before "a-b".
+    nested = FoundSession(
+        id="example",
+        transcript=Path("/projects/a/b/example.jsonl"),
+        first_record_at=moment,
+        last_record_at=moment,
+        active_days=set(),
+        entrypoint="cli",
+    )
+    flat = FoundSession(
+        id="example",
+        transcript=Path("/projects/a-b/example.jsonl"),
+        first_record_at=moment,
+        last_record_at=moment,
+        active_days=set(),
+        entrypoint="sdk-cli",
+    )
+
+    merged = merged_session([flat, nested])
+
+    assert merged.transcript == Path("/projects/a/b/example.jsonl")
+    assert merged.entrypoint == "cli"
+    assert merged.transcripts == [Path("/projects/a/b/example.jsonl"), Path("/projects/a-b/example.jsonl")]
 
 
 # ---------------------------------------------------------------------------

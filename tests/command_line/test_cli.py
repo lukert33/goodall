@@ -170,6 +170,7 @@ BUILT_COMMANDS = [
     "icon-state",
     "settings",
     "doctor",
+    "dry-run",
     "annotate",
     "activitywatch add",
     "activitywatch remove",

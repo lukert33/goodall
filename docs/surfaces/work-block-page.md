@@ -125,6 +125,12 @@ the page again: reload to read it. The model can take a minute or two.
   words. Beads issue `goodall-k8h.3` is about showing it here.
 - **The agent's reasoning.** It is counted ("Not shown: 3 of the agent's
   reasoning") and left out.
+- **Copies of another session's records.** A Claude fork's transcript
+  begins with copies of its parent's lines, and a Codex subagent's rollout
+  with its parent's history replayed. Each is shown once, where it was first
+  recorded, and the copies are counted ("Not shown: 7 records copied from
+  another session"). When goodall never copied the parent session, those
+  words are only counted here; `goodall timeline --pointers` leads to them.
 - **A tool's input or output.** Only the tool's name from goodall's list
   (`other_tool` is "another tool", an MCP tool "an MCP tool"), and whether it
   failed. `goodall timeline --pointers` leads to the raw record.

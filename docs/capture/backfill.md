@@ -98,6 +98,10 @@ Then the coverage line: the range asked against the range found, and that
 Claude Code deletes transcripts by its own retention settings. It is about
 Claude Code's sessions only.
 
+When a listed session's transcript is in more than one of Claude Code's
+project folders, a line after it says how many such sessions there are,
+and that each is counted once (see "Rules a reader might not expect").
+
 Last, the Codex threads, by repository: for each, how many threads, the
 first and last record inside the range, and the days with activity. A
 thread is in range by its records' times, under the same rules as a
@@ -178,7 +182,19 @@ app family and id.
   with activity.
 - A file in the projects folder that is not named by a Claude session id is
   passed over, as it is when goodall copies a work block's sessions.
-- The same session id in two project folders is listed once for each.
+- Claude Code sometimes keeps one session's transcript under two project
+  folders, both files named for the session. A session id is listed and
+  counted once however many project folders hold it. Only the copies with a record inside the range are
+  joined; a copy with none adds nothing. Its first and last record and
+  its days with activity are of every copy. Its entrypoint, folder and
+  repository are of the copy in the first project folder by path,
+  compared folder by folder, the copy `goodall report`'s timeline counts
+  an entry kept in both from. So the session goes in that copy's
+  repository, or among the unattributed when that copy's folder has none,
+  and `--repo` and `--exclude` match that copy's folder alone. When any
+  listed session is kept in more than one project folder, a line after
+  the coverage line says how many
+  (`found.sessions_in_more_than_one_project_folder_count`).
 - Only Claude Code's and Codex's history is listed. Cowork, chat and
   Antigravity are not read.
 - A listed Codex thread that also has a compressed rollout file is listed
@@ -207,7 +223,8 @@ app family and id.
   "found": {
     "session_count": 5,
     "first_record_at": "2026-11-30T09:01:00+00:00",
-    "last_record_at": "2026-12-02T09:04:40.001000+00:00"
+    "last_record_at": "2026-12-02T09:04:40.001000+00:00",
+    "sessions_in_more_than_one_project_folder_count": 0
   },
   "repositories": [
     {
@@ -255,7 +272,10 @@ app family and id.
 - `asked.since` and `asked.until` are as typed; `asked.repos` and
   `asked.excludes` are the folders as absolute, resolved paths.
 - `found` is about the sessions listed: those in `repositories`, and those
-  in `unattributed` when it was asked for.
+  in `unattributed` when it was asked for. A session kept in more than one
+  project folder is one session in every count;
+  `sessions_in_more_than_one_project_folder_count` is how many of the
+  listed sessions are (see "Rules a reader might not expect").
 - `repositories` is in order of path. A repository with only sessions whose
   transcript is gone has `session_count` 0 and null times.
 - `unattributed` is null unless `--include-unattributed` was given; then it
@@ -286,7 +306,9 @@ turns them into a `Selection`, and
 `goodall.capture.backfill_inventory.find_history` returns an `Inventory`.
 Its `listed_histories(include_unattributed)` are the groups listed: each
 repository, then the unattributed group when it was asked for and holds
-anything. Each listed session carries its `transcript`. The Codex threads
+anything. Each listed session carries its `transcript`, and in
+`transcripts` the path of every copy with a record in the range, that
+one first: read them all to read the whole session. The Codex threads
 are apart, in `codex_repositories` and `codex_unattributed`
 (`listed_thread_histories`), so a command that reads only Claude sessions
 is not handed them. `goodall report`
