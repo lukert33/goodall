@@ -4,8 +4,10 @@ A transcript line's number is part of every event address that points
 into it (ADR 0026), so everything that reports a line number must count
 lines alike: the human actions, the actor labels, the timeline, the work
 block summary and the analysis layers. Each of them reads a Claude Code
-transcript or a Codex rollout through this module, and nothing else in
-`attribution/`, `export/` or `analysis/` opens one to number its lines.
+transcript or a Codex rollout through this module. The one other place
+that counts a transcript's lines is goodall.export.scout_import_folder,
+which cuts lines out of a copy as bytes, and counts them as this module
+does (see below).
 
 Who calls it: goodall.attribution.human_actions, actor_labels,
 timeline_claude, timeline_codex and work_block_summary, and the document
@@ -21,14 +23,16 @@ Decisions a reader would otherwise reverse-engineer:
   as bytes does not end a line there, and so a reader that switched to bytes
   would move every later line's number. Claude Code never writes one, but a
   copy may hold one. goodall.export.scout_import_folder cuts lines with
-  `bytes.splitlines`, which ends them at the same three places.
+  `bytes.splitlines`, which ends them at the same three places; a test
+  (tests/attribution/test_transcript_lines.py) holds the two together.
 - A blank line, or one of spaces only, holds no record. It is counted, so
   the lines after it keep their numbers, and it is not yielded.
 - A line that is not a JSON object is yielded as an `UnreadableLine` with a
   reason that names no content, so a caller can count or report it and go
-  on to the next line. Python's JSON reader raises RecursionError, not a
-  decoding error, on a line nested thousands deep, and such a line is
-  unreadable too.
+  on to the next line. Any ValueError is "not valid JSON", including an
+  integer too long for Python to read. Python's JSON reader raises
+  RecursionError, not a decoding error, on a line nested thousands deep,
+  and such a line is unreadable too.
 - Capture's readers (goodall.capture.claude_family and backfill_inventory)
   read the same files as bytes and look for a substring before parsing, for
   speed; they report no line numbers, so they are left as they are.

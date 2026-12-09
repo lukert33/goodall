@@ -6,10 +6,13 @@ must all count a transcript's lines the same way, today and after any
 change to how they read it.
 
 The golden test builds the timeline and gathers the Scout export's
-additions over every synthetic transcript fixture, plus one transcript
+additions (which hold the human actions and actor labels) over every
+synthetic transcript fixture, plus one transcript
 written to hold every awkward kind of line, and compares what comes out
 with `golden_claude_transcript_lines.json`, written by the code as it was
-before the readers were made one. A change that moves any line number, any
+before the readers were made one. The work block summary, the Codex
+timeline and the document fidelity layer read through the same reader but
+are not in it. A change that moves any line number, any
 event address or any count fails it. When a change to a rule is meant to
 change what comes out, write the file again with
 `GOODALL_WRITE_GOLDEN=1 uv run pytest tests/attribution/test_transcript_lines.py`
@@ -93,7 +96,7 @@ def edge_case_transcript() -> bytes:
         type="user",
         origin={"kind": "human"},
         # U+2028 and U+0085 are line breaks to str.splitlines but not to a file read a line at a time.
-        message={"role": "user", "content": "Example prompt with odd\u0085breaks"},
+        message={"role": "user", "content": "Example prompt\u2028with odd\u0085breaks"},
     )
     copied_prompt = {
         **edge_line(
@@ -330,6 +333,16 @@ def test_bytes_that_are_not_utf8_are_replaced_and_the_record_is_still_read(tmp_p
     transcript.write_bytes(b'{"text":"caf\xe9"}\n')
 
     assert list(numbered_records(transcript)) == [(1, {"text": "caf\ufffd"})]
+
+
+def test_a_line_holding_an_integer_too_long_to_read_is_reported_not_raised(tmp_path: Path) -> None:
+    # Python refuses to read an integer of more than 4300 digits with a
+    # ValueError that is not a JSONDecodeError, which once stopped goodall timeline.
+    transcript = tmp_path / "transcript.jsonl"
+    transcript.write_bytes(b'{"type":"user","n":' + b"1" * 5000 + b"}\n")
+
+    assert [unfamiliar.reason for unfamiliar in parse_human_actions(transcript).unfamiliar_entries] == [NOT_JSON]
+    assert [unmatched.reason for unmatched in label_transcript(transcript).unmatched] == [NOT_JSON]
 
 
 def test_the_document_fidelity_layer_reads_past_a_line_nested_too_deep_to_read(tmp_path: Path) -> None:

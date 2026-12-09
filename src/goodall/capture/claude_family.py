@@ -427,7 +427,9 @@ def is_copied_from_another_session(record: dict[str, Any], own_session_id: str |
     Shared by the human actions and actor labels (goodall.attribution) and
     the backfill's inventory (goodall.capture.backfill_inventory), so that
     the copies the timeline leaves out and the copies the backfill passes
-    over are the same records (human-action rule 0).
+    over are the same records (human-action rule 0). Which session is a
+    file's own is still found by each caller: human_actions.own_session_of
+    reads the file as text, and the backfill notes it while reading bytes.
     """
     if own_session_id is None:
         return False
