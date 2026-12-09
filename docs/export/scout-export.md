@@ -253,6 +253,17 @@ ignored.
 ## Not exported yet
 
 Telemetry, ActivityWatch exports and subagent entries' actor labels.
+
+Agent briefings (`agent-briefings/` in the record repo,
+`docs/capture/agent-briefings.md`) are not read, so nothing of one is in the
+database: not its text, not the ids it names, and not `written_to`, the
+path the file was written to. A briefing quotes marked mistakes word for
+word, and ADR 0039 keeps a mistake's prose out of every export until a
+redaction policy admits it, as ADR 0031 does for a note's. `written_to` may
+hold the Mac account's name, and ADR 0016 counts file paths among the most
+private text. Whether a release may later carry `written_to` reduced to a
+file name is for the release's redaction policy (goodall-5rj.1).
+`tests/export/test_export_scout.py` fails if any of it reaches the database.
 Judgmental analysis layers, and any layer's values joined to the events
 they are about (goodall-acp.10.8, "Decide how a release keeps an analysis
 layer's values joined to their events").

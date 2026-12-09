@@ -46,7 +46,11 @@ and the version in the same edit as the rules.
   kept like a note's: when, its kind, its actor and the work block it was
   written in. Which work blocks and mistakes it quoted are pointers, so
   they are dropped with the rest, and its text and the path it was written
-  to are never in the timeline.
+  to are never in the timeline. The briefing's record itself is not read:
+  it quotes marked mistakes word for word, which ADR 0039 keeps out of
+  every export, and `written_to` may hold the Mac account's name.
+  `tests/export/test_export_metadata.py` fails if its text, its path or
+  any id it names reaches the export.
 
 An export is never written inside Claude Code's own folder
 (`$CLAUDE_CONFIG_DIR`, or `~/.claude`), in either mode, and, when this

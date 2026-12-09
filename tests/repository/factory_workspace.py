@@ -447,6 +447,13 @@ class FactoryWorkspace:
         )
         self.gh_state_file.write_text(json.dumps(state))
 
+    def gh_calls(self) -> list[list[str]]:
+        """Every call made to the fake `gh`, oldest first."""
+        calls_file = self.base_directory / "gh-calls.jsonl"
+        if not calls_file.exists():
+            return []
+        return [json.loads(line) for line in calls_file.read_text().splitlines()]
+
     def make_gh_api_fail(self) -> None:
         (self.base_directory / "gh-api-fails").write_text("")
 

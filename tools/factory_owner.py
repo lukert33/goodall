@@ -25,6 +25,8 @@ What waits on the owner:
 What waits on a seat, listed apart:
 
 - an open pull request that cannot merge as it stands;
+- an open pull request the factory sent back because it holds merged-in work its author's verdict did not
+  cover, until the seat gives a fresh author's verdict on the head or moves it (goodall-icaz);
 - a comment of the owner's on an open pull request, more than half an hour
   old, that is neither answered nor queued on an issue, with its age and
   the reason (`tools/factory_owner_comments.py`, goodall-arl4). A pass
@@ -260,15 +262,16 @@ def pull_request_items(
     """What the open pull requests ask of the owner.
 
     `entries` is the log and `issues` every issue Beads holds, when a view has read them already.
+    A pull request the factory sent back for merged-in work (goodall-81b) is listed under its seat until
+    the seat gives a fresh author's verdict or moves the head, from the issue and the log, with no gh call.
     """
     items: list[WaitingItem] = []
     if entries is None:
         entries = factory_log.read_entries()
     outcomes = latest_outcomes(entries)
     if issues is None:
-        seats = factory_unmergeable.seats_by_pull_request()
-    else:
-        seats = factory_unmergeable.seats_by_pull_request_from(issues)
+        issues = json.loads(seat.bd_or_problem(["list", "--json", "--limit", "0"]))
+    seats = factory_unmergeable.seats_by_pull_request_from(issues)
     if issues is None:
         held = factory_hold.held_pull_request_addresses_in_beads()
     else:
@@ -282,6 +285,13 @@ def pull_request_items(
 
         # A pull request that cannot merge waits on the seat that wrote it, whatever else is true of it.
         problem = factory_unmergeable.problem_with(pull_request)
+        if not problem and url in seats:
+            # Sent back for merged-in work: nothing is wrong on GitHub, so read the send-back's own record.
+            for issue in issues:
+                if issue.get("external_ref") == url and factory_unmergeable.sent_back_for_merged_in_work(
+                    pull_request, issue, entries
+                ):
+                    problem = factory_unmergeable.HOLDS_UNCOVERED_WORK
         if problem and url in seats:
             items.append(
                 WaitingItem(
