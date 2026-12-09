@@ -27,6 +27,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path, PurePosixPath
 
 import pytest
+from telemetry_account_details import ACCOUNT_DETAILS, write_telemetry_with_account_details
 
 from claude_code_history import SyntheticHistory, encoded_project_folder_name, write_synthetic_history
 from goodall.attribution.timeline import VERSIONS
@@ -453,6 +454,31 @@ def test_an_eval_export_goes_to_the_log_directorys_exports_folder_with_its_work_
         assert entry["project"] is None
     # 09:35:07, :17, :27 and :37 are all cut to 09:35.
     assert {entry["started_at"] for entry in entries} == {"2026-11-16T09:35Z"}
+
+
+def test_telemetrys_account_details_appear_nowhere_in_an_eval_export(eval_account: EvalAccount) -> None:
+    # goodall-wa0b: Claude Code's telemetry carries the person's email
+    # address and account and organization ids on every record. The raw
+    # files keep them (invariant 2); no export may carry them.
+    start = run_goodall(["start"], fake_runner(), BLOCK_START)
+    assert start.exit_code == 0, start.standard_error
+    [work_block_folder] = (eval_account.log_directory / "telemetry").iterdir()
+    telemetry_directory = write_telemetry_with_account_details(
+        eval_account.log_directory, work_block_folder.name, SESSION_ID
+    )
+    write_claude_session(eval_account, BLOCK_START + timedelta(minutes=5))
+    stop = run_goodall(["stop"], fake_runner(), BLOCK_END)
+    assert stop.exit_code == 0, stop.standard_error
+    telemetry_before = everything_written_in(telemetry_directory)
+
+    run = run_goodall(["export", "metadata"], fake_runner(), BLOCK_END + timedelta(minutes=1))
+
+    assert run.exit_code == exit_codes.SUCCESS, run.standard_error
+    written = everything_written_in(eval_account.log_directory / "exports" / "metadata")
+    for value in ACCOUNT_DETAILS:
+        assert value not in written
+        assert value not in run.standard_output + run.standard_error
+    assert everything_written_in(telemetry_directory) == telemetry_before
 
 
 def test_an_eval_export_is_never_written_inside_claude_codes_folder(eval_account: EvalAccount) -> None:
