@@ -197,6 +197,16 @@ def main(arguments: list[str]) -> int:
                 file=sys.stderr,
             )
             return 1
+        # The real bd also refuses to close an issue with open children, unless --force is given
+        # (seen 2026-12-08 on goodall-acp.10: "cannot close ...: 2 open child issue(s)").
+        open_children = [
+            child
+            for child in issues.values()
+            if isinstance(child, dict) and child.get("parent") == arguments[1] and child.get("status") == "open"
+        ]
+        if open_children and "--force" not in arguments:
+            print(f"cannot close {arguments[1]}: {len(open_children)} open child issue(s)", file=sys.stderr)
+            return 1
         issue["status"] = "closed"
 
     elif command == "ready":
