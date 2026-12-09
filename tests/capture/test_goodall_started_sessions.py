@@ -472,11 +472,44 @@ def test_a_record_of_a_newer_version_or_another_shape_is_left_out_of_the_list(tm
 # Copying it
 
 
-def write_transcript(eval_account: EvalAccount, claude_session: str, moment: datetime) -> Path:
-    """Write a one-line synthetic transcript, as Claude Code would."""
+# What Claude Code writes in a record's `entrypoint`: "sdk-cli" for a
+# headless `claude -p` run, as goodall starts one, and "cli" for a session
+# in a terminal.
+HEADLESS = "sdk-cli"
+TERMINAL = "cli"
+
+
+def write_transcript(
+    eval_account: EvalAccount, claude_session: str, moment: datetime, entrypoint: str = HEADLESS
+) -> Path:
+    """Write a synthetic transcript of one prompt and its answer, as Claude Code would.
+
+    By default it opens as goodall's own run does: one headless prompt,
+    answered without tools. Pass TERMINAL for a person's session.
+    """
     transcript = eval_account.claude_config_directory / "projects" / PROJECT_FOLDER_NAME / f"{claude_session}.jsonl"
-    line = {"type": "user", "sessionId": claude_session, "timestamp": moment.strftime("%Y-%m-%dT%H:%M:%S.000Z")}
-    transcript.write_text(json.dumps(line) + "\n")
+    timestamp = moment.strftime("%Y-%m-%dT%H:%M:%S.000Z")
+    lines = [
+        {"type": "queue-operation", "sessionId": claude_session, "timestamp": timestamp},
+        {
+            "type": "user",
+            "entrypoint": entrypoint,
+            "sessionId": claude_session,
+            "timestamp": timestamp,
+            "message": {"role": "user", "content": "A synthetic prompt."},
+        },
+        {
+            "type": "assistant",
+            "entrypoint": entrypoint,
+            "sessionId": claude_session,
+            "timestamp": timestamp,
+            "message": {"role": "assistant", "content": [{"type": "text", "text": "A synthetic answer."}]},
+        },
+    ]
+    text = ""
+    for line in lines:
+        text += json.dumps(line) + "\n"
+    transcript.write_text(text)
     # Copying skips a file last changed before the work block began.
     os.utime(transcript, (moment.timestamp(), moment.timestamp()))
     return transcript
@@ -507,7 +540,7 @@ def test_a_session_goodall_started_outside_a_work_block_is_copied_verbatim_and_a
     transcript = write_transcript(eval_account, started.agent_session_id, STARTED_AT + timedelta(seconds=5))
     # The person's own session at the same moment, outside every work block,
     # is not goodall's to copy.
-    write_transcript(eval_account, PERSON_SESSION, STARTED_AT + timedelta(seconds=5))
+    write_transcript(eval_account, PERSON_SESSION, STARTED_AT + timedelta(seconds=5), TERMINAL)
 
     result = agent_session_copies.copy_goodall_started_session(
         eval_account.log_directory, started.agent_session_id, STARTED_AT + timedelta(minutes=1)
@@ -609,7 +642,7 @@ def test_a_work_blocks_copying_leaves_goodalls_session_out_and_its_note_in_place
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(eval_account.claude_config_directory))
     started = goodall_started_sessions.start_goodall_session(eval_account.log_directory, STARTED_AT, "summary")
     write_transcript(eval_account, started.agent_session_id, STARTED_AT + timedelta(seconds=5))
-    write_transcript(eval_account, PERSON_SESSION, STARTED_AT + timedelta(seconds=5))
+    write_transcript(eval_account, PERSON_SESSION, STARTED_AT + timedelta(seconds=5), TERMINAL)
     agent_session_copies.note_work_block_to_copy(
         eval_account.log_directory,
         "20261207T175000Z-ada-lovelace-0a1b2c3d",
@@ -747,3 +780,38 @@ def test_a_process_of_another_account_does_not_count_as_goodalls_own(monkeypatch
     monkeypatch.setattr(os, "kill", refuse)
 
     assert not goodall_started_sessions.process_is_alive(1)
+
+
+# ---------------------------------------------------------------------------
+# Records the transcript did not bear out
+
+
+def test_a_record_that_did_not_match_its_session_is_noted_once_and_read_back(tmp_path: Path) -> None:
+    noticed_at = STARTED_AT + timedelta(hours=1)
+
+    first = goodall_started_sessions.note_not_matching(tmp_path, PERSON_SESSION, noticed_at)
+    again = goodall_started_sessions.note_not_matching(tmp_path, PERSON_SESSION, noticed_at + timedelta(hours=1))
+
+    assert (first, again) == (True, False)
+    assert goodall_started_sessions.read_not_matching(tmp_path) == [
+        goodall_started_sessions.NotMatching(
+            agent_session_id=PERSON_SESSION,
+            record_file=tmp_path / "goodall-started-sessions" / f"{PERSON_SESSION}.json",
+            noticed_at=noticed_at,
+            note_file=tmp_path / "transcript-sync" / "goodall-started-sessions-not-matching" / f"{PERSON_SESSION}.json",
+        )
+    ]
+
+
+def test_with_no_note_nothing_is_read_back_and_a_note_that_is_not_one_is_passed_over(tmp_path: Path) -> None:
+    assert goodall_started_sessions.read_not_matching(tmp_path) == []
+
+    folder = tmp_path / "transcript-sync" / "goodall-started-sessions-not-matching"
+    folder.mkdir(parents=True)
+    (folder / f"{PERSON_SESSION}.json").write_text("not json")
+    (folder / "elsewhere.json").write_text("{}")
+
+    [read] = goodall_started_sessions.read_not_matching(tmp_path)
+    # Still listed, so the warning still names it, without a moment.
+    assert read.agent_session_id == PERSON_SESSION
+    assert read.noticed_at is None

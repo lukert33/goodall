@@ -36,7 +36,8 @@ goodall gives the model may hold a note's prose, and the Scout export
 reads `transcripts/` whole (ADR 0031). A work block's copying leaves such
 a session out for the same reason, even when it ran inside the block,
 unless a person went on to work in it during the block: then it is copied
-with the block, into this same folder.
+with the block, into this same folder. All of this holds only for a
+session whose transcript bears out its record (below).
 
 Decisions a reader would otherwise reverse-engineer:
 
@@ -51,6 +52,18 @@ Decisions a reader would otherwise reverse-engineer:
   an id of its own, so it meets the gate as every session does. This is
   honest, not a lock: anything in the eval account that can write the log
   directory could forge all three, as it could forge a heartbeat.
+- The record alone is not trusted when copying. A record written by hand
+  naming a person's own session would otherwise have that session copied
+  here instead of into `transcripts/`, taking the person's work out of the
+  timeline and the Scout export. So goodall.capture.agent_session_copies
+  treats a session as goodall's only when its transcript opens as a run
+  goodall starts does (goodall.capture.claude_family.opens_as_goodall_run:
+  one headless prompt, tools off). One that does not is copied as the
+  person's, and noted in `transcript-sync/goodall-started-sessions-not-matching/`
+  (note_not_matching), which goodall start, stop and status warn of until
+  a person deletes the note. The trap: a person's own headless run of one
+  prompt with tools off opens the same way, and still passes, with
+  anything done in it after resuming it.
 - The mark is good for the one run goodall made, and no longer. A note in
   `transcript-sync/goodall-started-session-runs/<agent session id>.json`
   says the run is under way and names the goodall process that started
@@ -135,6 +148,15 @@ RUN_SCHEMA_VERSION = 1
 TO_COPY_FOLDER_NAME = "goodall-started-sessions-to-copy"
 
 SCHEMA_VERSION = 1
+
+# The folder, inside `transcript-sync/`, holding a note for each session a
+# record here names whose transcript does not open as goodall's own run
+# does (claude_family.opens_as_goodall_run), so it was copied as the
+# person's. Each note is written once, and stays until a person deletes it
+# after looking; while one is there, goodall start, stop and status warn.
+NOT_MATCHING_FOLDER_NAME = "goodall-started-sessions-not-matching"
+
+NOT_MATCHING_SCHEMA_VERSION = 1
 
 # The one app family goodall starts today (ADR 0038: Claude Code first).
 CLAUDE_APP_FAMILY = "Claude"
@@ -369,6 +391,72 @@ def let_through(log_directory: Path, claude_session: str | None, now: datetime) 
         except (OSError, UnicodeDecodeError):
             pass
     return True
+
+
+@dataclass(frozen=True)
+class NotMatching:
+    """A record of a session goodall started that the session's own transcript did not bear out.
+
+    `noticed_at` is None when the note cannot be read; it is listed all the
+    same, so the warning still names it.
+    """
+
+    agent_session_id: str
+    record_file: Path
+    noticed_at: datetime | None
+    note_file: Path
+
+
+def not_matching_note(log_directory: Path, agent_session_id: str) -> Path:
+    """Where the note that one record did not match its session is kept."""
+    return log_directory / SYNC_FOLDER_NAME / NOT_MATCHING_FOLDER_NAME / f"{agent_session_id}.json"
+
+
+def note_not_matching(log_directory: Path, agent_session_id: str, now: datetime) -> bool:
+    """Note that the record of `agent_session_id` did not match its transcript; True when the note is new.
+
+    Written once: a note already there is kept as it is, so it says when
+    goodall first noticed. Raises OSError when the log directory cannot be
+    written.
+    """
+    values = {
+        "schema_version": NOT_MATCHING_SCHEMA_VERSION,
+        "agent_session_id": agent_session_id,
+        "record_file": str(record_file(log_directory, agent_session_id)),
+        "noticed_at": format_time(now),
+    }
+    make_folders(log_directory, [SYNC_FOLDER_NAME, NOT_MATCHING_FOLDER_NAME])
+    try:
+        write_new_file(not_matching_note(log_directory, agent_session_id), json.dumps(values) + "\n")
+    except FileExistsError:
+        return False
+    return True
+
+
+def read_not_matching(log_directory: Path) -> list[NotMatching]:
+    """Every note that a record did not match its session, in name order. Never raises.
+
+    Only a file named after a Claude session id counts, and the record it
+    names is worked out from that id, never read from the note, so a note
+    cannot point the warning at another file.
+    """
+    folder = log_directory / SYNC_FOLDER_NAME / NOT_MATCHING_FOLDER_NAME
+    try:
+        paths = sorted(folder.iterdir())
+    except OSError:
+        return []
+    found = []
+    for path in paths:
+        if path.suffix != ".json" or not records.CLAUDE_SESSION_ID_PATTERN.fullmatch(path.stem):
+            continue
+        noticed_at = None
+        try:
+            values = json.loads(path.read_text(encoding="utf-8"))
+            noticed_at = datetime.strptime(values["noticed_at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
+        except (OSError, UnicodeDecodeError, ValueError, KeyError, TypeError):
+            pass
+        found.append(NotMatching(path.stem, record_file(log_directory, path.stem), noticed_at, path))
+    return found
 
 
 def read_record(path: Path) -> GoodallStartedSession | None:
