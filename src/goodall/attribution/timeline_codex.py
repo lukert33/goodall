@@ -69,7 +69,6 @@ user message whether its text begins as injected text does. No text of a
 prompt, a reply or a tool's input or output is kept, or shown in a problem.
 """
 
-import json
 from collections.abc import Collection
 from datetime import datetime
 from pathlib import Path, PurePosixPath
@@ -99,6 +98,7 @@ from goodall.attribution.timeline_entries import (
     listed_originator,
     listed_tool,
 )
+from goodall.attribution.transcript_lines import UnreadableLine, numbered_records
 from goodall.capture import codex_family
 from goodall.capture.source_applications import zoned_time
 from goodall.capture.verbatim_copies import describe_error
@@ -205,46 +205,41 @@ def entries_from_rollout(rollout_file: Path, raw_record: RawRecordPointer) -> So
     own_session_meta_read = False
     # The name of each tool the model called, by the id its output names.
     tool_names_by_call_id: dict[str, str] = {}
-    with rollout_file.open(encoding="utf-8", errors="replace") as lines:
-        for line_number, line in enumerate(lines, start=1):
-            if line.strip() == "":
-                continue
-            try:
-                record = json.loads(line)
-            except (ValueError, RecursionError):
-                gathered.without_a_time += 1
-                continue
-            started_at = zoned_time(record, "timestamp")
-            if started_at is None:
-                gathered.without_a_time += 1
-                continue
-            payload = record.get("payload")
-            if not isinstance(payload, dict):
-                payload = {}
-            if record.get("type") == "session_meta":
-                if not own_session_meta_read:
-                    origin = thread_origin(payload)
-                    source_application = listed_originator(payload.get("originator"))
-                    own_session_meta_read = True
-            elif record.get("type") == "compacted":
-                replayed = is_replayed_from_parent(record, origin)
-                gathered.entries.append(
-                    compaction_entry(started_at, origin, replayed, source_application, raw_record, line_number)
+    for line_number, record in numbered_records(rollout_file):
+        if isinstance(record, UnreadableLine):
+            gathered.without_a_time += 1
+            continue
+        started_at = zoned_time(record, "timestamp")
+        if started_at is None:
+            gathered.without_a_time += 1
+            continue
+        payload = record.get("payload")
+        if not isinstance(payload, dict):
+            payload = {}
+        if record.get("type") == "session_meta":
+            if not own_session_meta_read:
+                origin = thread_origin(payload)
+                source_application = listed_originator(payload.get("originator"))
+                own_session_meta_read = True
+        elif record.get("type") == "compacted":
+            replayed = is_replayed_from_parent(record, origin)
+            gathered.entries.append(
+                compaction_entry(started_at, origin, replayed, source_application, raw_record, line_number)
+            )
+        elif record.get("type") == "response_item":
+            replayed = is_replayed_from_parent(record, origin)
+            gathered.entries.extend(
+                entries_from_item(
+                    payload,
+                    started_at,
+                    origin,
+                    replayed,
+                    source_application,
+                    tool_names_by_call_id,
+                    raw_record,
+                    line_number,
                 )
-            elif record.get("type") == "response_item":
-                replayed = is_replayed_from_parent(record, origin)
-                gathered.entries.extend(
-                    entries_from_item(
-                        payload,
-                        started_at,
-                        origin,
-                        replayed,
-                        source_application,
-                        tool_names_by_call_id,
-                        raw_record,
-                        line_number,
-                    )
-                )
+            )
     return gathered
 
 

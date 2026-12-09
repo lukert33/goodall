@@ -32,6 +32,11 @@ transcripts in November 2026.
 Every non-blank line is in exactly one of the two lists. Blank lines hold no
 entry and are skipped. Labeling always carries on past a bad line.
 
+Lines are numbered by `goodall.attribution.transcript_lines`, the one reader
+every rule and layer that gives a transcript line's number uses: the file
+read as text with bad bytes replaced, counted from 1, a line ending at
+`\n`, `\r\n` or a bare `\r`, and blank lines counted but holding no entry.
+
 `summarize_labels(result)` counts entries per label, per rule (every rule
 listed, zero when unused), mixed entries and unmatched entries.
 
@@ -89,7 +94,8 @@ synthetic and trimmed to the keys the rule looks at.
    what its original was. An entry of a type no rule knows, and a prompt
    sent through the SDK, are set aside just before this rule; a copied SDK
    prompt still counts once, because human actions skip copies. Decided by
-   `goodall.attribution.human_actions` (`is_copied_from_another_session`).
+   `goodall.capture.claude_family` (`is_copied_from_another_session`),
+   which the backfill's inventory also uses to pass over copies.
 
    `{"type":"user","sessionId":"<the parent session's id>","uuid":"<the original's uuid>",...}` in `<fork session id>.jsonl`
 

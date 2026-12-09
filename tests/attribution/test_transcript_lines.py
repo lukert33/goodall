@@ -23,9 +23,18 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from goodall.analysis.analysis_layers.document_fidelity.delegated_edits import read_transcript_facts
 from goodall.attribution.actor_labels import label_transcript
 from goodall.attribution.human_actions import parse_human_actions
 from goodall.attribution.timeline import build_timeline
+from goodall.attribution.transcript_lines import (
+    NESTED_TOO_DEEP,
+    NOT_AN_OBJECT,
+    NOT_JSON,
+    UnreadableLine,
+    numbered_lines,
+    numbered_records,
+)
 from goodall.export.scout_additions import KeptElsewhere, gather_additions, plain_value
 from goodall.export.scout_import_folder import lines_not_left_out, write_import_folder
 
@@ -285,3 +294,50 @@ def test_a_bare_carriage_return_ends_a_line_for_every_reader_that_numbers_lines(
     assert [label.line_number for label in labels.labels] == [1, 4]
     assert [unmatched.line_number for unmatched in labels.unmatched] == [2, 3]
     assert without_the_last == content[: content.index(compact(last_prompt)[:20])]
+
+
+def test_numbered_records_counts_blank_lines_but_yields_only_lines_that_hold_something(tmp_path: Path) -> None:
+    transcript = tmp_path / "transcript.jsonl"
+    transcript.write_bytes(b'{"type":"user"}\n\n   \n{"type":"assistant"}\r\n{"type":"system"}')
+
+    assert list(numbered_records(transcript)) == [
+        (1, {"type": "user"}),
+        (4, {"type": "assistant"}),
+        (5, {"type": "system"}),
+    ]
+
+
+def test_a_line_that_holds_no_record_is_yielded_with_a_reason_that_names_no_content(tmp_path: Path) -> None:
+    transcript = tmp_path / "transcript.jsonl"
+    transcript.write_bytes(b'{"type": \n' + b"[" * 100_000 + b"]" * 100_000 + b'\n["an", "array"]\n')
+
+    assert list(numbered_records(transcript)) == [
+        (1, UnreadableLine(NOT_JSON)),
+        (2, UnreadableLine(NESTED_TOO_DEEP)),
+        (3, UnreadableLine(NOT_AN_OBJECT)),
+    ]
+
+
+def test_line_breaks_inside_a_string_that_str_splitlines_would_cut_at_do_not_end_a_line(tmp_path: Path) -> None:
+    transcript = tmp_path / "transcript.jsonl"
+    transcript.write_text('{"text":"one\u2028two\u0085three\x0cfour"}\n{"type":"user"}\n', encoding="utf-8")
+
+    assert [line_number for line_number, _ in numbered_lines(transcript)] == [1, 2]
+
+
+def test_bytes_that_are_not_utf8_are_replaced_and_the_record_is_still_read(tmp_path: Path) -> None:
+    transcript = tmp_path / "transcript.jsonl"
+    transcript.write_bytes(b'{"text":"caf\xe9"}\n')
+
+    assert list(numbered_records(transcript)) == [(1, {"text": "caf\ufffd"})]
+
+
+def test_the_document_fidelity_layer_reads_past_a_line_nested_too_deep_to_read(tmp_path: Path) -> None:
+    # It caught only ValueError before it used the shared reader, and Python's
+    # JSON reader raises RecursionError on such a line.
+    transcript = tmp_path / "transcript.jsonl"
+    transcript.write_bytes(b"[" * 100_000 + b"]" * 100_000 + b"\n")
+
+    facts = read_transcript_facts(transcript)
+
+    assert facts.edit_calls == {}

@@ -700,7 +700,7 @@ def read_record_times(record_file: Path, session_id: str, selection: Selection, 
             moment = zoned_time(record, "timestamp")
             if moment is None or not selection.holds(moment):
                 continue
-            if isinstance(named_session, str) and named_session != session_id:
+            if claude_family.is_copied_from_another_session(record, session_id):
                 copied_records.append((moment, record.get("entrypoint")))
             else:
                 own_records.append((moment, record.get("entrypoint")))
