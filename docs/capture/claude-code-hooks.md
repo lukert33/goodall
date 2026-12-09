@@ -11,7 +11,7 @@ same prompt gate, are in [antigravity-hooks.md](antigravity-hooks.md).
 
 | Event | What goodall does | Can it stop Claude Code? |
 | --- | --- | --- |
-| `UserPromptSubmit` | The prompt gate. With a work block active, it records a heartbeat linking the Claude session and the prompt goes through, even when it cannot read what Claude Code sent (see below). Otherwise it refuses the prompt and says what to run, usually `goodall start`. While recording is paused (`goodall pause`) no work block is active, so it refuses in the same way, and the message says that goodall is paused. | Yes: it refuses the prompt. |
+| `UserPromptSubmit` | The prompt gate. With a work block active, it records a heartbeat linking the Claude session and the prompt goes through, even when it cannot read what Claude Code sent (see below). Otherwise it refuses the prompt and says what to do, usually to choose Record work block from goodall's menu bar icon or run `goodall start`. While recording is paused (`goodall pause`) no work block is active, so it refuses in the same way, and the message says that goodall is paused. | Yes: it refuses the prompt. |
 | `PostToolUse` | Records a heartbeat after each tool call, so a long reply still shows the work block was active. | Never. |
 | `Stop` | Records a heartbeat when Claude finishes a reply. | Never. |
 | `SessionEnd` | Records a heartbeat when the Claude session ends. | Never. |
@@ -348,8 +348,9 @@ own `.claude` folder do not count, because they apply only inside that
 project.
 
 In the eval account, with no work block active, send Claude Code any prompt.
-It should be refused with a message telling you to run `goodall start`. Run
-`goodall start`, send the prompt again, and it should go through.
+It should be refused with a message telling you to choose Record work block
+from goodall's menu bar icon, or run `goodall start`. Do either, send the
+prompt again, and it should go through.
 
 In mixed account mode the first prompt goes through too. To check the hooks
 there, run `goodall start`, send a prompt, and look for the Claude session
