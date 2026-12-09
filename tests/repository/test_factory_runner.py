@@ -150,6 +150,23 @@ def test_a_session_is_told_to_work_its_queue_by_its_own_judgment(workspace: Fact
     assert f"{session}.task.md" in workspace.tmux_sessions()["goodall-capture"]["shell_command"]
 
 
+def test_a_failed_write_of_the_in_flight_record_leaves_no_session_the_factory_does_not_know(
+    workspace: FactoryWorkspace,
+) -> None:
+    add_queued_issue(workspace, "goodall-aaa", "capture")
+    workspace.make_next_bd_update_fail()
+
+    workspace.factory("tick")
+
+    # Either no session was started, or the one that was is recorded, so its `next` and `take` work.
+    started = "goodall-capture" in workspace.tmux_sessions()
+    assert not started or session_in_flight(workspace, "capture")
+    # The next pass starts the seat on its queue.
+    workspace.factory("tick")
+    assert session_in_flight(workspace, "capture")
+    assert ask_what_is_next(workspace, "capture").returncode == 0
+
+
 def test_tick_starts_one_session_for_each_seat_with_work(workspace: FactoryWorkspace) -> None:
     add_queued_issue(workspace, "goodall-aaa", "capture")
     add_queued_issue(workspace, "goodall-bbb", "analysis")

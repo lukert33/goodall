@@ -194,6 +194,10 @@ class FactoryWorkspace:
     def make_bd_fail(self) -> None:
         (self.base_directory / "bd-fails").write_text("")
 
+    def make_next_bd_update_fail(self) -> None:
+        """Make the next `bd update` fail, as one does when another process holds the database lock."""
+        (self.base_directory / "bd-update-fails-once").write_text("")
+
     def make_bd_slow(self, seconds: float) -> None:
         """Make every `bd` call wait this long, as it does while another process holds the database lock."""
         (self.base_directory / "bd-slow").write_text(str(seconds))
