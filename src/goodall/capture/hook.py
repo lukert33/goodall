@@ -153,15 +153,24 @@ HOOK_INPUT_LIMIT = 64 * 1024 * 1024
 
 # What the person sees inside Claude Code when the gate refuses a prompt.
 # One or two sentences each, naming the command to run; no setting's value.
+# The two that start recording name the menu bar icon's Record work block
+# first and the command second (goodall-h3w): in a dedicated eval account
+# the person works from the icon, and the account may have no shell set up
+# to find goodall. The icon runs the same `goodall start`
+# (docs/surfaces/menu-bar-icon.md), and its item name is the one in
+# menu-bar-icon/MenuModel.swift.
 NO_WORK_BLOCK_REFUSAL = (
     "Goodall is not recording, so this prompt was not sent. "
-    "Open a terminal, run goodall start, then send your prompt again."
+    "Choose Record work block from goodall's menu bar icon, or run goodall start in Terminal, "
+    "then send your prompt again."
 )
 # The same refusal while recording is paused (`goodall pause`, ADR 0021):
-# no work block is active then either, and the person is told why.
+# no work block is active then either, and the person is told why. Record
+# work block is enabled while paused (goodall.surfaces.icon_state).
 PAUSED_REFUSAL = (
     "Goodall is paused, so it is not recording and this prompt was not sent. "
-    "Open a terminal, run goodall start to record again, then send your prompt again."
+    "To record again, choose Record work block from goodall's menu bar icon, or run goodall start in Terminal, "
+    "then send your prompt again."
 )
 LOCAL_SETTINGS_MISSING_REFUSAL = (
     "Goodall is not set up in this macOS user account, so this prompt was not sent. "
