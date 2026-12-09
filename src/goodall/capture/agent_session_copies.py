@@ -61,10 +61,17 @@ import json
 import os
 import secrets
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
-from goodall.capture import antigravity_family, claude_family, codex_family, work_blocks
+from goodall.capture import (
+    antigravity_family,
+    claude_family,
+    codex_family,
+    goodall_started_sessions,
+    records,
+    work_blocks,
+)
 from goodall.capture.source_applications import AppFamily
 from goodall.capture.verbatim_copies import (
     FILE_PERMISSIONS,
@@ -99,6 +106,13 @@ COPYING_LOCK_NAME = "copying-agent-sessions"
 DELETED_FILE_NAME = "deleted-agent-sessions.json"
 DELETED_LOCK_NAME = "deleted-agent-sessions"
 
+# How long goodall keeps looking for a session it started that has written
+# nothing it can find. Such a session most likely never ran (the program
+# was missing, or stopped before its first record), so there is nothing to
+# copy; after this long its note is dropped rather than warned about for
+# ever. Its record stays.
+GOODALL_STARTED_SESSION_SEARCH_LIMIT = timedelta(days=1)
+
 
 @dataclass
 class CopyResult:
@@ -118,6 +132,9 @@ class CopyResult:
     earlier_copies_kept: int = 0
     deleted_agent_sessions_left_out: int = 0
     problems: list[str] = field(default_factory=list)
+    # Set only by copy_goodall_started_session: the session was in no
+    # Claude config folder goodall looked in.
+    not_found: bool = False
 
     def add(self, other: "CopyResult") -> None:
         """Take in what copying for another work block did."""
@@ -274,6 +291,123 @@ def copy_ended_work_blocks(log_directory: Path, now: datetime) -> CopyResult:
         return result
     for work_block_id in work_block_ids:
         result.add(copy_work_block(log_directory, work_block_id, now))
+    result.add(copy_finished_goodall_started_sessions(log_directory, now))
+    return result
+
+
+# ---------------------------------------------------------------------------
+# Sessions goodall started itself (goodall.capture.goodall_started_sessions)
+
+
+def goodall_started_sessions_to_copy(log_directory: Path) -> list[str]:
+    """The ids of the sessions goodall started and has not copied yet, in name order."""
+    folder = log_directory / SYNC_FOLDER_NAME / goodall_started_sessions.TO_COPY_FOLDER_NAME
+    if not folder.is_dir():
+        return []
+    agent_session_ids = []
+    for path in sorted(folder.iterdir()):
+        if path.suffix == ".json" and records.CLAUDE_SESSION_ID_PATTERN.fullmatch(path.stem):
+            agent_session_ids.append(path.stem)
+    return agent_session_ids
+
+
+def copy_finished_goodall_started_sessions(log_directory: Path, now: datetime) -> CopyResult:
+    """Copy each session goodall started that is still to be copied and has surely finished.
+
+    What starts a session copies it as soon as it ends; this catches one
+    left behind when goodall was stopped first. One started less than
+    goodall_started_sessions.RUNNING_LIMIT ago is left for later, since it
+    may still be running. One still not found after
+    GOODALL_STARTED_SESSION_SEARCH_LIMIT is no longer looked for.
+
+    What is copied here is not counted in `agent_sessions_copied`, which
+    `goodall status` reports as the agent sessions of ended work blocks;
+    only problems are reported. Never raises for anything on the disk.
+    """
+    result = CopyResult()
+    try:
+        agent_session_ids = goodall_started_sessions_to_copy(log_directory)
+    except OSError as error:
+        result.problems.append(
+            f"The sessions goodall started that are still to copy, in the log directory: {describe_error(error)}."
+        )
+        return result
+    for agent_session_id in agent_session_ids:
+        note_path = goodall_started_sessions.to_copy_note(log_directory, agent_session_id)
+        note = goodall_started_sessions.read_record(note_path)
+        if note is None:
+            # When the session started is unknown, so it may still be running.
+            result.problems.append(
+                f"The note that the Claude agent session goodall started, {agent_session_id}, is still to be "
+                f"copied, {note_path}, cannot be read; check the session has ended, then delete the note and run "
+                "goodall status to copy it."
+            )
+            continue
+        if now < note.started_at + goodall_started_sessions.RUNNING_LIMIT:
+            continue
+        # Nothing ended this run, or it would have been copied then. Its
+        # note no longer opens the gate, and is cleared away here.
+        goodall_started_sessions.remove_run_notes(log_directory, agent_session_id)
+        copied = copy_goodall_started_session(log_directory, agent_session_id, now)
+        if copied.not_found and now >= note.started_at + GOODALL_STARTED_SESSION_SEARCH_LIMIT:
+            note_path.unlink(missing_ok=True)
+            continue
+        result.problems.extend(copied.problems)
+        result.deleted_agent_sessions_left_out += copied.deleted_agent_sessions_left_out
+    return result
+
+
+def copy_goodall_started_session(log_directory: Path, agent_session_id: str, now: datetime) -> CopyResult:
+    """Copy one session goodall started, whole and byte for byte, and remove its note if all went well.
+
+    Called by whatever started the session, once the program has ended,
+    whether or not a work block was active: the session is goodall's
+    work, so it is copied on its own and nothing else is (no other agent
+    session running at the same moment). The copy goes in
+    goodall_started_sessions.COPIES_FOLDER_NAME, laid out inside as the log
+    directory's own copies are, and never in `transcripts/`. Only the Claude family is
+    started today. A session a person deleted the copies of is not copied
+    again. Never raises for anything on the disk.
+    """
+    result = CopyResult()
+    described = f"The Claude agent session goodall started, {agent_session_id},"
+    try:
+        with held_lock(log_directory, COPYING_LOCK_NAME, "another goodall command copying agent sessions"):
+            deleted = read_deleted_agent_sessions(log_directory)
+            if deleted is None:
+                result.problems.append(
+                    f"The list of agent sessions a person deleted, {deleted_file(log_directory)}, cannot be read, "
+                    "so goodall copies nothing until it can, rather than copy back what was deleted."
+                )
+                return result
+            if (claude_family.APP_FAMILY.name, agent_session_id) in deleted:
+                result.deleted_agent_sessions_left_out += 1
+            else:
+                found = claude_family.APP_FAMILY.find_agent_sessions(log_directory)
+                matching = []
+                for agent_session in found.agent_sessions:
+                    if agent_session.id == agent_session_id:
+                        matching.append(agent_session)
+                if not matching:
+                    result.not_found = True
+                    result.problems.extend(found.problems)
+                    result.problems.append(
+                        f"{described} was not found in any Claude config folder, so it is not copied yet."
+                    )
+                copies_root = log_directory / goodall_started_sessions.COPIES_FOLDER_NAME
+                for agent_session in matching:
+                    make_folders(log_directory, [goodall_started_sessions.COPIES_FOLDER_NAME])
+                    copying = claude_family.APP_FAMILY.copy_agent_session(agent_session, copies_root, now)
+                    if copying.skipped:
+                        result.problems.append(f"{described}: {describe_skipped(copying.skipped)}.")
+                    result.agent_sessions_copied += 1
+                    result.earlier_copies_kept += copying.earlier_copies_kept()
+            if not result.problems:
+                goodall_started_sessions.to_copy_note(log_directory, agent_session_id).unlink(missing_ok=True)
+    except TimeoutError as error:
+        result.problems.append(f"Copying agent sessions did not start: {error}.")
+    except OSError as error:
+        result.problems.append(f"{described} {describe_error(error)}.")
     return result
 
 
@@ -307,8 +441,30 @@ def copy_work_block(log_directory: Path, work_block_id: str, now: datetime) -> C
                     "so goodall copies nothing until it can, rather than copy back what was deleted."
                 )
                 return result
+            # Goodall's own sessions are copied on their own, never with a
+            # work block's (goodall.capture.goodall_started_sessions). The
+            # exception is one a person went on to work in during this
+            # work block, which only a heartbeat can say: goodall's own run
+            # leaves none.
+            goodall_started: set[tuple[str, str]] = set()
+            for session in goodall_started_sessions.read_goodall_started_sessions(log_directory):
+                goodall_started.add((session.app_family, session.agent_session_id))
+            resumed_by_the_person: set[tuple[str, str]] = set()
+            for claude_session in work_blocks.read_claude_sessions(log_directory, work_block_id):
+                if (claude_family.APP_FAMILY.name, claude_session) in goodall_started:
+                    resumed_by_the_person.add((claude_family.APP_FAMILY.name, claude_session))
             for app_family in APP_FAMILIES:
-                copy_agent_sessions_inside(app_family, log_directory, started_at, ended_at, now, result, deleted)
+                copy_agent_sessions_inside(
+                    app_family,
+                    log_directory,
+                    started_at,
+                    ended_at,
+                    now,
+                    result,
+                    deleted,
+                    goodall_started,
+                    resumed_by_the_person,
+                )
                 for copies_folder_name in app_family.copies_folder_names:
                     remove_stale_temporary_files(log_directory / copies_folder_name, now)
             if not result.problems:
@@ -335,6 +491,8 @@ def copy_agent_sessions_inside(
     now: datetime,
     result: CopyResult,
     deleted: set[tuple[str, str]],
+    goodall_started: set[tuple[str, str]],
+    resumed_by_the_person: set[tuple[str, str]],
 ) -> None:
     """Copy each of one app family's agent sessions that has a record inside the work block, adding to `result`.
 
@@ -342,12 +500,24 @@ def copy_agent_sessions_inside(
     the others are still copied. So does one with files that had to be
     skipped, though it counts as copied: the rest of it is. One in
     `deleted`, which a person deleted, is never copied; it is counted as
-    left out when it has a record inside the work block.
+    left out when it has a record inside the work block. One in
+    `goodall_started`, which goodall started itself, is passed over without
+    a word: copy_goodall_started_session copies it. Unless it is also in
+    `resumed_by_the_person`: a person worked in it during this work block,
+    after goodall's run, so it is copied as the others are, but into
+    goodall_started_sessions.COPIES_FOLDER_NAME. It still opens with what
+    goodall gave the model, which may hold a note's prose, so it never
+    goes in `transcripts/` (ADR 0031).
     """
     found = app_family.find_agent_sessions(log_directory)
     result.problems.extend(found.problems)
     for agent_session in found.agent_sessions:
         described = f"{app_family.name} agent session {agent_session.id}"
+        copies_root = log_directory
+        if (app_family.name, agent_session.id) in goodall_started:
+            if (app_family.name, agent_session.id) not in resumed_by_the_person:
+                continue
+            copies_root = log_directory / goodall_started_sessions.COPIES_FOLDER_NAME
         was_deleted = (app_family.name, agent_session.id) in deleted
         try:
             if not app_family.has_record_inside(agent_session, started_at, ended_at):
@@ -355,7 +525,9 @@ def copy_agent_sessions_inside(
             if was_deleted:
                 result.deleted_agent_sessions_left_out += 1
                 continue
-            copying = app_family.copy_agent_session(agent_session, log_directory, now)
+            if copies_root != log_directory:
+                make_folders(log_directory, [goodall_started_sessions.COPIES_FOLDER_NAME])
+            copying = app_family.copy_agent_session(agent_session, copies_root, now)
         except OSError as error:
             if was_deleted:
                 # It would not have been copied anyway, so not being able

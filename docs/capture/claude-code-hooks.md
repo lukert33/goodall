@@ -17,7 +17,9 @@ same prompt gate, are in [antigravity-hooks.md](antigravity-hooks.md).
 | `SessionEnd` | Records a heartbeat when the Claude session ends. | Never. |
 | `SessionStart` | Records a heartbeat when a Claude session starts or resumes, linking it to the work block before the first prompt. | Never. |
 
-Heartbeats are recorded only while a work block is active.
+Heartbeats are recorded only while a work block is active, and never for
+a session goodall started itself (see [A Claude Code session goodall starts
+itself](#a-claude-code-session-goodall-starts-itself)).
 
 The table describes **dedicated account mode**, which is what goodall uses
 unless local settings say otherwise. In **mixed account mode**
@@ -140,6 +142,107 @@ moments noted. No goodall command does that yet.
 With no work block active, unreadable details change nothing: the prompt is
 refused as usual. An unexpected error inside the hook still refuses the
 prompt. (In mixed account mode neither refuses it; see the table above.)
+
+## A Claude Code session goodall starts itself
+
+ADR 0038 lets goodall start your own Claude Code without a window, through
+its runner, when you ask for something a model writes, such as the
+model-written part of a work block summary (being built in goodall-k8h.7,
+"Model-written part of a work block summary"). This section describes what
+capture does for such a session. That session's hooks
+are goodall's hooks too, so the prompt gate has to let it through when no
+work block is active, and must not count it as your work when one is.
+
+Before it starts the program, goodall chooses the session's id, passes it
+with `--session-id`, and sets the environment variable
+`GOODALL_STARTED_SESSION` to the same id. It also writes a record,
+`goodall-started-sessions/<session id>.json` in the log directory:
+
+```json
+{"schema_version": 1, "app_family": "Claude", "agent_session_id": "0f6c1d2e-3a4b-4c5d-8e9f-a0b1c2d3e4f5", "started_at": "2026-12-07T18:00:00Z", "purpose": "work_block_summary", "work_block_id": "20261207T175000Z-ada-lovelace-0a1b2c3d"}
+```
+
+`work_block_id` is the work block the session is about, or `null` when it
+is about none, so that deleting a work block can find what goodall gave a
+model about it.
+
+The record is lasting. What opens the gate is not: a second note,
+`transcript-sync/goodall-started-session-runs/<session id>.json`, says the
+run is under way and names the goodall process that started the program.
+Goodall removes it as soon as the program exits.
+
+```json
+{"schema_version": 1, "agent_session_id": "0f6c1d2e-3a4b-4c5d-8e9f-a0b1c2d3e4f5", "started_at": "2026-12-07T18:00:00Z", "process_id": 4242}
+```
+
+A hook belongs to the run goodall started when the variable names its
+session, the record is there, the run's note is there, the goodall process
+the note names is still alive, and the run started less than an hour ago.
+For such a hook goodall:
+
+- lets one prompt through, with or without a work block, and prints
+  nothing. Passing leaves an empty `<session id>.prompt` beside the run's
+  note, and a second prompt under the same id is not goodall's, even while
+  the run is under way;
+- records no heartbeat on any event, so the session is not listed among
+  the work block's agent sessions and does not keep an idle work block
+  alive;
+- on that prompt, puts back the note that the session is still to be
+  copied if it is missing, so whatever passes the gate as goodall's is
+  copied later, even a session whose record was written by hand.
+
+The mark covers that one run and nothing after it:
+
+| What happens | What the gate does |
+|---|---|
+| The program exits, and you later resume the session (`claude --resume`) | Gated as any session: refused with no work block, recorded as yours during one. |
+| A second prompt arrives under the same session id during the run | Gated as any session. |
+| Goodall is stopped before the program exits | The mark ends with the goodall process; the program's next prompt is gated as any session's. |
+| The run's note is still there an hour after the run started | The mark has ended. |
+| The variable is set but there is no record, or no run's note | Gated as any session. |
+
+A `claude` that a tool inside goodall's session starts inherits the
+variable, but has an id of its own, so it meets the gate as any session
+does. This marks goodall's sessions honestly; it is not a lock, because
+anything in the eval account that can write the log directory could write
+the record and the run's note.
+
+If you resume goodall's session during a work block, your work in it
+leaves heartbeats like any other, and the session is copied again when
+the work block ends. That copy still goes in
+`goodall-started-session-copies/`, not `transcripts/`, because the
+session opens with what goodall gave the model. So work you do in a
+session goodall started is recorded, but is not in the Scout export or
+the timeline. Goodall knows such a session only by its id and by the
+heartbeats your work leaves. A resume that Claude Code gives a new
+session id (`--fork-session`) is a session goodall has no record of
+starting, so it is copied like any other of yours.
+
+Goodall still needs to be set up and its log directory reachable: without
+them the prompt is refused as usual.
+
+The session is copied whole and byte for byte, like any other, but into a
+folder of its own, `goodall-started-session-copies/`, laid out inside as
+the log directory is (`transcripts/`, `claude-config/`). It is never put in
+`transcripts/`, because what goodall gives the model may hold a note's
+prose, and the Scout export reads `transcripts/` whole (ADR 0031). For the
+same reason a work block's copying leaves it out, even when it ran inside
+the block, and leaves its note in place, since it may still be running.
+Whatever started it copies it when it ends, whether or not a work block
+was active. Only that session is copied: a session of yours
+running at the same moment outside a work block is not. A note in
+`transcript-sync/goodall-started-sessions-to-copy/` stays until the copy
+succeeds. If goodall stopped before copying, the next `goodall start`,
+`goodall stop` or `goodall status` an hour or more after the session
+started copies it, without counting it among a work block's copies, and
+removes the run's note. A
+session that wrote nothing goodall can find (the program never ran) is
+warned about for a day and then no longer looked for. The record stays, so
+the timeline and every analysis can tell the session was goodall's.
+
+This holds in mixed account mode too: the session is goodall's own work,
+done because you asked for it, so it is recorded and copied even outside a
+work block.
 
 ## When goodall's telemetry receiver has stopped
 
