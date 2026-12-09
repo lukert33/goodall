@@ -396,6 +396,18 @@ class SimulatedActivityWatch:
             if not self.running_under_launchd:
                 self.launchd_starts()
             return ScriptedAnswer(CommandOutcome.COMPLETED, exit_code=0)
+        if subcommand == "bootout":
+            # Unloads the LaunchAgent; launchd also ends the program it started, which goodall has already quit.
+            assert arguments == [activitywatch_launch_agent.LAUNCHCTL, "bootout", service], arguments
+            if not self.agent_loaded:
+                return ScriptedAnswer(
+                    CommandOutcome.COMPLETED,
+                    exit_code=113,
+                    standard_error="Boot-out failed: 3: No such process\n",
+                )
+            self.agent_loaded = False
+            self.quit()
+            return ScriptedAnswer(CommandOutcome.COMPLETED, exit_code=0)
         raise AssertionError(f"goodall ran launchctl {subcommand}, which no test expects")
 
     def pkill(self, command: Command) -> ScriptedAnswer:

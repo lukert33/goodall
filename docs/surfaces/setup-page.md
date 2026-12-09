@@ -224,7 +224,11 @@ itself ([answers-file.md](../setup/answers-file.md), "ActivityWatch"). When
 ActivityWatch is not on the Mac, the administrator install has Homebrew
 install it ([administrator-install.md](../setup/administrator-install.md),
 "Installing ActivityWatch"); its macOS permissions are still granted by the
-person. It does not ask, yet, the mixed account mode timeout.
+person. An eval's choice of ActivityWatch can be changed after setup with
+`goodall activitywatch add` and `goodall activitywatch remove`, which ask
+nothing in the terminal; a choice on the settings page is not built yet
+(goodall-jc2b). It does not ask, yet, the mixed
+account mode timeout.
 
 ### "Create it for me": the eval account that does not exist yet
 
