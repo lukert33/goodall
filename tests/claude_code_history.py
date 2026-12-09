@@ -423,3 +423,61 @@ def write_synthetic_history(home: Path) -> SyntheticHistory:
         codex_rollout=codex_rollout,
         compressed_codex_rollout=compressed_codex_rollout,
     )
+
+
+def set_up_goodall(home: Path) -> Path:
+    """Goodall's local settings for this account, with a log directory; returns the log directory.
+
+    Points nowhere outside `home`. The test sets GOODALL_CONFIG_DIR to
+    `<home>/goodall-config` itself, so goodall reads these settings.
+    """
+    config_directory = home / "goodall-config"
+    config_directory.mkdir(parents=True, exist_ok=True)
+    log_directory = home / "goodall-logs"
+    log_directory.mkdir(exist_ok=True)
+    (config_directory / "local-settings.toml").write_text(
+        "schema_version = 1\n"
+        'contributor = "ada-lovelace"\n'
+        'main_workstream = "synthetic-workstream"\n'
+        f'record_repo = "{home / "records"}"\n'
+        f'log_directory = "{log_directory}"\n'
+        'secrets_manager = "1password"\n',
+        encoding="utf-8",
+    )
+    return log_directory
+
+
+def write_goodall_started_record(
+    log_directory: Path, agent_session_id: str, started_at: datetime, app_family: str = "Claude"
+) -> Path:
+    """Goodall's record in the log directory that it started the agent session `agent_session_id` (ADR 0038)."""
+    records_folder = log_directory / "goodall-started-sessions"
+    records_folder.mkdir(parents=True, exist_ok=True)
+    record = records_folder / f"{agent_session_id}.json"
+    record.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "app_family": app_family,
+                "agent_session_id": agent_session_id,
+                "started_at": started_at.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "purpose": "work_block_summary",
+                "work_block_id": None,
+            }
+        ),
+        encoding="utf-8",
+    )
+    return record
+
+
+def resume_as_a_person(session: SyntheticSession, resumed_at: datetime) -> None:
+    """Add to `session`'s transcript a prompt a person typed after resuming it in a terminal (entrypoint `cli`)."""
+    assert session.transcript is not None
+    writer = RecordWriter(session.id, session.cwd, "cli", resumed_at)
+    writer.typed_prompt("Carry on with the example.", after=timedelta(0))
+    # Its own uuid, apart from the ones the session's first records were given.
+    writer.records[0]["uuid"] = f"{session.id[:8]}-resumed-0001"
+    with session.transcript.open("a", encoding="utf-8") as transcript:
+        for record in writer.records:
+            transcript.write(json.dumps(record) + "\n")
+    set_modification_time(session.transcript, resumed_at)

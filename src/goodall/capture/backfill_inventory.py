@@ -69,6 +69,19 @@ Decisions a reader would otherwise reverse-engineer:
   seen so far (docs/capture/source-applications.md): `cli` and
   `claude-desktop` are interactive, `sdk-cli` is headless, and anything
   else is counted as other rather than guessed.
+- A session goodall started itself (ADR 0038), such as the one that
+  writes a work block summary, sits in the projects folder beside the
+  person's. The caller names those it has records of, and each is left
+  out of every group and counted (`goodall_started_session_count`), unless
+  one of its records inside the range names an interactive entrypoint:
+  goodall's own run is headless, so such a record means a person resumed
+  it, and the session is then listed whole, as the person's, as a work
+  block's copying keeps it. Goodall's record holds no end time, so the
+  session cannot be split by time. A Codex thread goodall's records name
+  is left out the same way (`codex_goodall_started_thread_count`), since a
+  thread has no entrypoint to tell a resumed one by. Each is counted only
+  when the folders asked for choose it. The inventory reads no settings:
+  that is the caller's, so a person can run it before goodall is set up.
 - The same session id in two project folders (a session resumed from
   another folder) is listed once for each, because each has a transcript
   of its own.
@@ -110,12 +123,12 @@ Claude session's subagents are counted with it.
 import json
 import os
 import stat
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from pathlib import Path
 
-from goodall.capture import codex_family
+from goodall.capture import claude_family, codex_family
 from goodall.capture.claude_family import list_claude_sessions
 from goodall.capture.session_repositories import HowFound, RepositoryFinder, read_session_cwd
 from goodall.capture.source_applications import AgentSession, time_under_key, zoned_time
@@ -169,6 +182,8 @@ class FoundSession:
     - `cwd` is the folder it worked in, and `repository` that folder's
       repository; None when goodall could not say (`how_found` says why).
     - `entrypoint` is the first one its records name; None when none does.
+    - `has_interactive_record` is True when any of its records inside the
+      range names an interactive entrypoint: a person worked in it.
     - The times and `active_days` are of its records inside the range,
       its subagents' included; the days are in local time.
     """
@@ -182,6 +197,7 @@ class FoundSession:
     cwd: Path | None = None
     repository: Path | None = None
     how_found: HowFound = HowFound.UNATTRIBUTED
+    has_interactive_record: bool = False
 
 
 @dataclass
@@ -301,6 +317,9 @@ class Inventory:
       grouped as the Claude sessions are, and `codex_unreadable_thread_count`
       the threads found that only a compressed file could place in the
       range (see the top of this file).
+    - `goodall_started_session_count` and `codex_goodall_started_thread_count`
+      are the sessions and threads chosen by the folders asked for that
+      were left out as goodall's own (see the top of this file).
     """
 
     repositories: list[RepositoryHistory] = field(default_factory=list)
@@ -310,6 +329,8 @@ class Inventory:
     codex_repositories: list[ThreadHistory] = field(default_factory=list)
     codex_unattributed: ThreadHistory = field(default_factory=lambda: ThreadHistory(None))
     codex_unreadable_thread_count: int = 0
+    goodall_started_session_count: int = 0
+    codex_goodall_started_thread_count: int = 0
 
     def listed_histories(self, include_unattributed: bool) -> list[RepositoryHistory]:
         """The groups a command given the same flags works on: each repository, then the unattributed group.
@@ -333,12 +354,21 @@ class Inventory:
         return listed
 
 
-def find_history(selection: Selection, runner: Runner, projects_folder: Path, desktop_sessions: Path) -> Inventory:
+def find_history(
+    selection: Selection,
+    runner: Runner,
+    projects_folder: Path,
+    desktop_sessions: Path,
+    goodall_started: Collection[tuple[str, str]] = frozenset(),
+) -> Inventory:
     """List the Claude sessions and Codex threads on this Mac that `selection` asks for, by repository.
 
     `projects_folder` is Claude Code's projects folder and `desktop_sessions`
     the desktop app's folder of session files (desktop_sessions_folder);
-    either may be missing. Codex's folders are found from the environment
+    either may be missing. `goodall_started` holds the agent sessions
+    goodall started itself, each as (app family, agent session id), read by
+    the caller from goodall's records (goodall.capture.goodall_started_sessions):
+    they are left out and counted, by the rule at the top of this file. Codex's folders are found from the environment
     (goodall.capture.codex_family). Git is asked, through `runner`, which
     repository each session's folder belongs to. Never raises for what it
     cannot read.
@@ -367,8 +397,12 @@ def find_history(selection: Selection, runner: Runner, projects_folder: Path, de
         if session.cwd is not None:
             session.repository = answers[session.cwd].repository
             session.how_found = answers[session.cwd].how_found
-        if is_selected(session.cwd, session.repository, selection):
-            history_of(session.repository, histories, inventory).sessions.append(session)
+        if not is_selected(session.cwd, session.repository, selection):
+            continue
+        if is_goodall_started_session(session, goodall_started):
+            inventory.goodall_started_session_count += 1
+            continue
+        history_of(session.repository, histories, inventory).sessions.append(session)
     for gone_session in gone_sessions:
         if gone_session.cwd is not None:
             gone_session.repository = answers[gone_session.cwd].repository
@@ -380,6 +414,9 @@ def find_history(selection: Selection, runner: Runner, projects_folder: Path, de
         if thread.cwd is not None:
             thread.repository = answers[thread.cwd].repository
         if not is_selected(thread.cwd, thread.repository, selection):
+            continue
+        if (codex_family.APP_FAMILY.name, thread.id) in goodall_started:
+            inventory.codex_goodall_started_thread_count += 1
             continue
         if thread.repository is None:
             inventory.codex_unattributed.threads.append(thread)
@@ -398,6 +435,18 @@ def find_history(selection: Selection, runner: Runner, projects_folder: Path, de
         if not covers_any(given_folder, sessions, gone_sessions, threads):
             inventory.unmatched_folders.append(given_folder)
     return inventory
+
+
+def is_goodall_started_session(session: FoundSession, goodall_started: Collection[tuple[str, str]]) -> bool:
+    """True when goodall started `session` itself and no person worked in it in the range.
+
+    Goodall's own run is headless. A person who resumes it afterwards does
+    so in a terminal or the app, and from then on the session is theirs
+    (ADR 0038), so one interactive record keeps the whole session.
+    """
+    if (claude_family.APP_FAMILY.name, session.id) not in goodall_started:
+        return False
+    return not session.has_interactive_record
 
 
 def covers_any(
@@ -521,6 +570,7 @@ def read_session(
         last_record_at=times.last_record_at,
         active_days=times.active_days,
         entrypoint=times.entrypoint,
+        has_interactive_record=times.has_interactive_record,
     )
     for record_file in record_files:
         session.cwd = read_session_cwd(record_file)
@@ -537,6 +587,7 @@ class RecordTimes:
     last_record_at: datetime | None = None
     active_days: set[date] = field(default_factory=set)
     entrypoint: str | None = None
+    has_interactive_record: bool = False
 
 
 def read_record_times(record_file: Path, session_id: str, selection: Selection, times: RecordTimes) -> None:
@@ -602,6 +653,8 @@ def add_record_time(times: RecordTimes, moment: datetime, entrypoint: object) ->
     times.active_days.add(local_day)
     if times.entrypoint is None and isinstance(entrypoint, str) and entrypoint != "":
         times.entrypoint = entrypoint
+    if entrypoint in INTERACTIVE_ENTRYPOINTS:
+        times.has_interactive_record = True
 
 
 def threads_in_range(selection: Selection, problems: list[str]) -> tuple[list[FoundThread], int]:

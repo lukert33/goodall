@@ -26,6 +26,11 @@ Decisions a reader would otherwise reverse-engineer:
   docs/strategy-briefs/human-maintained/storytelling-context.md).
 - Each kind of oversight moment lists at most OVERSIGHT_SHOWN_PER_KIND as
   text, and says how many more there are; `--json` lists every one.
+- It reads local settings only to find the log directory, whose records
+  name the agent sessions goodall started itself (ADR 0038, Beads issue
+  goodall-oqwk), through the backfill's own goodall_started_from_settings,
+  so both commands leave out the same ones. What keeps goodall from
+  reading them is a problem line, never a stop.
 """
 
 import dataclasses
@@ -35,7 +40,7 @@ from datetime import datetime
 from goodall.analysis import preview_report
 from goodall.analysis.preview_report import PreviewReport
 from goodall.capture import backfill_inventory, claude_family
-from goodall.capture.backfill_command import selection_from_flags
+from goodall.capture.backfill_command import goodall_started_from_settings, selection_from_flags
 from goodall.capture.work_block_commands import Clock
 from goodall.core import exit_codes
 from goodall.core.runner import Runner
@@ -86,6 +91,7 @@ def run_report(terminal: Terminal, runner: Runner, clock: Clock, request: Report
         else:
             terminal.show_failure(failure)
         return exit_codes.USAGE_ERROR
+    goodall_started, settings_problems = goodall_started_from_settings()
     report = preview_report.build_report(
         selection,
         request.include_unattributed,
@@ -93,7 +99,9 @@ def run_report(terminal: Terminal, runner: Runner, clock: Clock, request: Report
         claude_family.claude_projects_folder(),
         backfill_inventory.desktop_sessions_folder(),
         clock(),
+        goodall_started,
     )
+    report.problems[:0] = settings_problems
     if not report.built:
         failure = preview_not_built_failure(report)
         if request.as_json:
@@ -175,6 +183,13 @@ def show_coverage(terminal: Terminal, report: PreviewReport, since: str | None, 
             "Not counted, because goodall could not name their repository: Claude Code sessions, "
             f"{report.unattributed_sessions_left_out}; Codex threads, {report.unattributed_codex_threads_left_out}. "
             "Add --include-unattributed to count them as one group."
+        )
+    if report.goodall_started_sessions_left_out or report.goodall_started_codex_threads_left_out:
+        terminal.show_paragraph(
+            "Not counted, because goodall started them itself: Claude Code sessions, "
+            f"{report.goodall_started_sessions_left_out}; Codex threads, "
+            f"{report.goodall_started_codex_threads_left_out}. A session goodall started that a person then "
+            "resumed is counted as theirs."
         )
     terminal.show_paragraph(
         "Claude Code removes old transcripts by its own retention setting, so the range found can start later "
