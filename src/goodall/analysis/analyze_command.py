@@ -83,6 +83,9 @@ class AnalyzeRequest:
 
     layer_name: str
     as_json: bool
+    # Only work_block_summary takes a work block (goodall.analysis.model_written_summary),
+    # and the command line hands that one over before it gets here.
+    work_block_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -107,6 +110,8 @@ class BuiltLayer:
 
 def run_analyze(terminal: Terminal, clock: Clock, request: AnalyzeRequest) -> int:
     """Run one analysis layer, say what it built, and return the exit code."""
+    if request.work_block_id is not None:
+        return show_failures(terminal, request, [work_block_not_taken_failure()], [], exit_codes.USAGE_ERROR)
     layers = analysis_layers.LAYERS
     registry_problems = analysis_layers.registry_problems(layers)
     if registry_problems:
@@ -403,6 +408,16 @@ def build_judgmental_run(
 
 # ---------------------------------------------------------------------------
 # Failures
+
+
+def work_block_not_taken_failure() -> Failure:
+    """The failure for --work-block given to a layer built over the whole eval."""
+    return Failure(
+        kind="work_block_not_taken",
+        what_happened="Nothing was built, because --work-block was given to a layer that reads the whole eval.",
+        why="Only work_block_summary is about one work block; every other layer is built over the whole timeline.",
+        what_to_do_next="Leave --work-block out, or ask for work_block_summary.",
+    )
 
 
 def registry_invalid_failure(problems: list[str]) -> Failure:

@@ -3,8 +3,8 @@
 ADR 0038 lets goodall have a model read parts of an eval's record by
 starting, through the runner, the agent program the person already has
 signed in. The first use is the model-written part of a work block summary
-(goodall-k8h.7), which will call `run_tools_off_session` here; nothing
-calls it yet.
+(goodall.analysis.model_written_summary), which calls
+`run_tools_off_session` here.
 
 What that session reads is the text of agent sessions and the person's
 notes. Any of it may hold text that reads as an instruction: a copied web
