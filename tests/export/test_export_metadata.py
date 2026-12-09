@@ -30,6 +30,7 @@ import pytest
 
 from claude_code_history import SyntheticHistory, encoded_project_folder_name, write_synthetic_history
 from goodall.attribution.timeline import VERSIONS
+from goodall.capture import records
 from goodall.command_line import cli
 from goodall.core import exit_codes
 from goodall.core.fake_runner import FakeRunner, PretendProgram
@@ -603,6 +604,61 @@ def test_an_eval_export_leaves_out_the_timeline_entry_that_says_goodall_started_
     assert entries
     assert "goodall_started_session" not in {entry["kind"] for entry in entries}
     assert "goodall" not in {entry["source"] for entry in entries}
+
+
+BRIEFED_WORK_BLOCK_ID = "20261116T093000Z-ada-lovelace-0a1b2c3d"
+BRIEFED_MISTAKE_ID = "20261116T094000Z-ada-lovelace-2d3e4f5a"
+BRIEFED_VERSION = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+
+
+def write_agent_briefing(eval_account: EvalAccount, written_at: datetime) -> str:
+    """Write an agent briefing's record into the record repo, as `goodall briefing write` does; return its id."""
+    briefing_id = records.make_record_id(written_at, "ada-lovelace")
+    briefing = records.build_agent_briefing(
+        briefing_id,
+        "ada-lovelace",
+        written_at,
+        "/Users/synthetic-account-name/Documents/agent-briefing.md",
+        [BRIEFED_WORK_BLOCK_ID],
+        [records.QuotedMistake(BRIEFED_MISTAKE_ID, BRIEFED_VERSION)],
+        "# SYNTHETIC-BRIEFING\n\nSYNTHETIC-MISTAKE-PROSE the agent deleted the wrong folder.\n",
+    )
+    record_file = eval_account.record_repo / records.relative_path_for(briefing)
+    record_file.parent.mkdir(parents=True, exist_ok=True)
+    record_file.write_text(records.render_record(briefing))
+    return briefing_id
+
+
+def test_an_eval_export_keeps_an_agent_briefings_entry_with_no_text_path_or_record_id(
+    eval_account: EvalAccount,
+) -> None:
+    start = run_goodall(["start"], fake_runner(), BLOCK_START)
+    assert start.exit_code == 0, start.standard_error
+    write_claude_session(eval_account, BLOCK_START + timedelta(minutes=5))
+    assert run_goodall(["stop"], fake_runner(), BLOCK_END).exit_code == 0
+    briefing_id = write_agent_briefing(eval_account, BLOCK_START + timedelta(minutes=40, seconds=17))
+    timeline_file = eval_account.log_directory / "timeline" / "timeline.sqlite3"
+    timeline_file.unlink()
+
+    run = run_goodall(["export", "metadata"], fake_runner(), BLOCK_END + timedelta(minutes=1))
+
+    assert run.exit_code == exit_codes.SUCCESS, run.standard_error
+    export_folder = eval_account.log_directory / "exports" / "metadata"
+    [entry] = [entry for entry in entries_of(exported_timeline(export_folder)) if entry["kind"] == "agent_briefing"]
+    assert (entry["started_at"], entry["actor"], entry["source"]) == ("2026-11-16T10:10Z", "human", "record_repo")
+    assert entry["work_block"] == "work-block-1"
+    written = everything_written_in(export_folder)
+    for private_value in [
+        "SYNTHETIC-BRIEFING",
+        "SYNTHETIC-MISTAKE-PROSE",
+        "synthetic-account-name",
+        "agent-briefing.md",
+        briefing_id,
+        BRIEFED_WORK_BLOCK_ID,
+        BRIEFED_MISTAKE_ID,
+        BRIEFED_VERSION,
+    ]:
+        assert private_value not in written
 
 
 def test_a_repo_given_as_a_worktree_or_a_folder_inside_stands_for_its_repository(
