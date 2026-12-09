@@ -229,7 +229,7 @@ mode leaves ActivityWatch out (ADR 0021), and touches none of its files.
 
 1. **The port.** `[activitywatch] port` if the answers give one, else the
    port local settings already record, else 5610. Never 5600: ports are
-   shared by every account on the Mac, and ActivityWatch silently joins any
+   shared by every account on the Mac, and ActivityWatch may join, without saying so, a
    copy of itself already answering on its port.
 2. **ActivityWatch's two settings files**, in
    `~/Library/Application Support/activitywatch/`: `aw-server/aw-server.toml`

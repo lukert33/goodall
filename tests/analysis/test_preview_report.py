@@ -740,3 +740,52 @@ def test_codex_threads_in_two_codex_folders_are_each_read_from_their_own(
     prompts = document["steer"]["prompts"]
     assert prompts[preview_report.TYPED_BY_THE_PERSON] == claude_only[preview_report.TYPED_BY_THE_PERSON] + 1
     assert prompts[preview_report.UNDECIDED] == claude_only[preview_report.UNDECIDED] + 1
+
+
+def rewrite_replayed_lines(rollout: Path, keep: bool) -> None:
+    """Move a subagent rollout's replayed lines ten minutes before its own work, or drop them.
+
+    Codex stamps the replay of a parent's history at fork time, so a
+    replay can sit minutes from the subagent's own records. The lines
+    from the `session_meta` records to `subagent_history_start_ordinal`
+    are the replay.
+    """
+    kept_lines = []
+    start_ordinal = None
+    for line in rollout.read_text(encoding="utf-8").splitlines():
+        record = json.loads(line)
+        if start_ordinal is None:
+            start_ordinal = record["payload"]["subagent_history_start_ordinal"]
+        is_replay = record["type"] != "session_meta" and record["ordinal"] < start_ordinal
+        if is_replay and not keep:
+            continue
+        if is_replay:
+            record["timestamp"] = record["timestamp"].replace("T09:35", "T09:25")
+        kept_lines.append(json.dumps(record))
+    rollout.write_text("\n".join(kept_lines) + "\n", encoding="utf-8")
+
+
+def test_history_replayed_into_a_codex_subagent_is_left_out_as_a_forks_copies_are(
+    history: SyntheticHistory,
+) -> None:
+    app_folder = history.home / "work" / "example-app"
+    the_day = ["--since", "2026-12-03", "--until", "2026-12-03"]
+    rollout = place_codex_thread(
+        history.codex_home, "subagent_thread_with_replayed_history.jsonl", TUI_THREAD, "2026-12-03", app_folder
+    )
+    rewrite_replayed_lines(rollout, keep=False)
+    without_replay = report_document(the_day)
+
+    rollout = place_codex_thread(
+        history.codex_home, "subagent_thread_with_replayed_history.jsonl", TUI_THREAD, "2026-12-03", app_folder
+    )
+    rewrite_replayed_lines(rollout, keep=True)
+    with_replay = report_document(the_day)
+
+    # The replay is the parent's work: it adds no time, prompt or oversight moment to the subagent's thread.
+    assert (
+        repository_named(with_replay, app_folder)["hours_with_agent_activity"]
+        == repository_named(without_replay, app_folder)["hours_with_agent_activity"]
+    )
+    assert with_replay["steer"] == without_replay["steer"]
+    assert with_replay["oversight"] == without_replay["oversight"]

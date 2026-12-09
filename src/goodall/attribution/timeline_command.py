@@ -31,6 +31,8 @@ In order:
    `rule_versions`, `warnings` and `failures`. The work block says whether
    it is `active`, and `shown_until_at`, the moment its entries go up to:
    when it ended, or, for one still running, when the command started.
+   Its warnings include each application the person used whose work is
+   not in the entries (goodall.attribution.timeline_gaps).
 
 Bookkeeping lines of a transcript (kind `entry`) are left out unless
 `--all` is given: there are many, and they say little about the work.
@@ -61,7 +63,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path, PurePosixPath
 
-from goodall.attribution import timeline, timeline_active
+from goodall.attribution import timeline, timeline_active, timeline_gaps
 from goodall.attribution.timeline_entries import (
     IN_LOG_DIRECTORY,
     KIND_ENTRY,
@@ -230,7 +232,9 @@ def run_timeline(terminal: Terminal, runner: Runner, clock: Clock, request: Time
         metadata = timeline.read_metadata(timeline_file)
     except sqlite3.Error:
         return show_failures(terminal, request, [timeline_unreadable_failure(timeline_file)], exit_codes.ERROR)
-    return show_entries(terminal, request, ended_work_block_shown(work_block), entries, metadata, warnings)
+    shown_work_block = ended_work_block_shown(work_block)
+    warnings.extend(gaps_in(shown_work_block, entries, log_directory))
+    return show_entries(terminal, request, shown_work_block, entries, metadata, warnings)
 
 
 def show_running_work_block(
@@ -250,7 +254,16 @@ def show_running_work_block(
         return show_failures(terminal, request, [built], exit_codes.ERROR)
     log_directory = eval_reading.local_settings.log_directory.path
     work_block = running_work_block_shown(running, log_directory, now)
-    return show_entries(terminal, request, work_block, built.entries, built.metadata, built.warnings)
+    warnings = [*built.warnings, *gaps_in(work_block, built.entries, log_directory)]
+    return show_entries(terminal, request, work_block, built.entries, built.metadata, warnings)
+
+
+def gaps_in(work_block: ShownWorkBlock, entries: list[TimelineEntry], log_directory: Path) -> list[Failure]:
+    """The warnings for work in the work block that its entries leave out (goodall.attribution.timeline_gaps)."""
+    antigravity_conversations = work_blocks.read_antigravity_conversations(log_directory, work_block.id)
+    return timeline_gaps.gap_warnings(
+        entries, work_block.started_at, work_block.shown_until_at, len(antigravity_conversations)
+    )
 
 
 def show_entries(

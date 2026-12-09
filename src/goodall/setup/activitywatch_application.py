@@ -157,9 +157,10 @@ def homebrew_failed_failure(command: Command, problem: str) -> Failure:
             "changed: no file was staged and no account was created."
         ),
         why=(
-            "goodall installs ActivityWatch first and stops at the first command that does not work, so a "
-            "failure here leaves the Mac as it was. What went wrong is in Homebrew's own output above; a common "
-            "cause is a Homebrew that another account on this Mac installed and owns."
+            "goodall installs ActivityWatch first and stops at the first command that does not work, so goodall "
+            "has changed nothing of its own by then. Homebrew may have changed things before it failed. What went "
+            "wrong is in Homebrew's own output above; a common cause is a Homebrew that another account on this Mac "
+            "installed and owns."
         ),
         what_to_do_next=(
             "Fix what Homebrew reported and run the same goodall onboard command again. Or install ActivityWatch "

@@ -173,3 +173,15 @@ def test_a_work_block_with_no_rows_says_so(driver_script: Path, made_up_document
         driver_script, emptied, "empty", work_block_id=emptied["work_blocks"][0]["id"]
     )
     assert ask(driver_script, made_up_document, "empty", work_block_id=made_up_document["work_blocks"][1]["id"]) == ""
+
+
+def test_copies_of_another_sessions_records_are_said_as_not_shown(
+    driver_script: Path, made_up_document: dict[str, Any]
+) -> None:
+    block_id = made_up_document["work_blocks"][0]["id"]
+    with_copies = json.loads(json.dumps(made_up_document))
+    with_copies["work_blocks"][0]["left_out"] = {"reasoning": 0, "records copied from another session": 7}
+
+    assert ask(driver_script, with_copies, "left_out", work_block_id=block_id) == (
+        "Not shown: 7 records copied from another session."
+    )

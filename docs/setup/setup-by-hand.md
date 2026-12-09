@@ -244,8 +244,8 @@ and left this account's global git settings alone
 
 Skip this part for an eval without ActivityWatch.
 
-ActivityWatch silently joins any copy of itself already answering on its
-port, including one in another macOS user account, so the eval account's copy
+ActivityWatch may join, without saying so, a copy of itself already answering
+on its port, including one in another macOS user account, so the eval account's copy
 must use a port of its own (ADR 0016). The first sign-in setup gave it one
 before ActivityWatch ever started in this account: it wrote `port = "5610"`
 under `[server]` in `~/Library/Application Support/activitywatch/aw-server/aw-server.toml`

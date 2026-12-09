@@ -183,7 +183,7 @@ function choiceField(groupName, place, options, questionId) {
 function accountModeField() {
   return choiceField("account_mode", "account_mode", [
     { value: "dedicated", title: "A separate account", note: "recommended",
-      text: "A separate macOS user account, used for this project and nothing else. Goodall records the work done in this account, and not the work done in your own. Signing in to this account starts recording; signing out stops." },
+      text: "A separate macOS user account, used for this project and nothing else. Goodall records the work done in this account, and not the work done in your own. Signing in to this account starts recording, unless your local settings turn that off; signing out stops." },
     { value: "mixed", title: "Try it out", note: "",
       text: "Record in this macOS user account, which you also use for other things. Nothing is copied until a work block ends. Then goodall copies each conversation with an agent that you used during it, whole, including any part from before the work block." }
   ], "stage-how");
@@ -417,7 +417,7 @@ function finishBlock() {
       "<li>Go back to the Terminal window where you ran goodall onboard. It lists every change and every command before it runs one. If Terminal shows nothing new, your browser saved the file somewhere else: move it into " + escapeHtml(starting.downloads_folder) + ".</li>" +
       "<li>When Terminal shows <code>Password:</code>, that is macOS asking for the password you sign in to this Mac with. Type it and press Return. Goodall does not see it. To stop instead, press Control-C there. Terminal says, just above that prompt, whether anything has changed by then.</li>" +
       "<li>At the last step macOS asks for two passwords: the one you sign in to this Mac with, and a new one that you choose for " + accountName + ". Choose one you use nowhere else. You will type it at the Mac's sign-in screen, so choose one you can type, such as four random words. Save it in your password manager. Goodall does not see it. If you lose it, you can set a new one from this account in System Settings, Users &amp; Groups.</li>" +
-      "<li>When Terminal says it is done, sign out and sign in as " + accountName + ". After macOS's own setup screens, goodall finishes setting up that account by itself, opens a log of what it did, and starts recording. A notification says that recording has started.</li>" +
+      "<li>When Terminal says it is done, sign out and sign in as " + accountName + ". After macOS's own setup screens, goodall finishes setting up that account by itself, opens a log of what it did, and starts recording unless your local settings turn that off. A notification says that recording has started.</li>" +
       "</ol>" +
       "If a step fails, Terminal or that log says what to do next. " +
       "If Terminal shows a problem with your answers, change that answer here and press Finish setup again.</div>";
