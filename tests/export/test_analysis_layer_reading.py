@@ -158,3 +158,98 @@ def test_reading_a_layer_changes_nothing_on_disk(tmp_path: Path) -> None:
     read_analysis_layers(tmp_path)
 
     assert (database.read_bytes(), database.stat().st_mtime_ns, sorted(database.parent.iterdir())) == before
+
+
+def test_the_stamp_carries_only_version_keys_never_other_metadata(tmp_path: Path) -> None:
+    metadata = layer_metadata("entry_kinds")
+    metadata["entry_kinds_run"] = "20261116T104000.000000Z"
+    metadata["source_note"] = "/Users/ada/private/client-plan.md"
+    write_database(tmp_path / "analyses" / "entry_kinds" / "entry_kinds.sqlite3", metadata, [])
+
+    [stamp] = read_analysis_layers(tmp_path).stamp()
+
+    assert sorted(stamp["versions"]) == ["entry_kinds_rules_version", "goodall_version", "timeline_schema_version"]
+
+
+def test_a_layer_folder_whose_name_is_not_a_layer_name_is_skipped(tmp_path: Path) -> None:
+    write_database(tmp_path / "analyses" / "Client Plan" / "Client Plan.sqlite3", layer_metadata("Client Plan"), [])
+
+    reading = read_analysis_layers(tmp_path)
+
+    assert reading.layers == []
+    assert [(skipped.layer, skipped.reason) for skipped in reading.skipped] == [("Client Plan", "unreadable")]
+
+
+def test_a_table_whose_name_is_not_a_plain_name_is_not_counted_and_is_warned_about(tmp_path: Path) -> None:
+    database = tmp_path / "analyses" / "entry_kinds" / "entry_kinds.sqlite3"
+    write_database(database, layer_metadata("entry_kinds"), [("log_directory", TRANSCRIPT)])
+    connection = sqlite3.connect(database)
+    with connection:
+        connection.execute(
+            'CREATE TABLE "client-plan.md" (id INTEGER PRIMARY KEY, kept_in TEXT, path TEXT, position INTEGER, '
+            "content_block INTEGER, kind TEXT)"
+        )
+    connection.close()
+
+    reading = read_analysis_layers(tmp_path)
+
+    assert reading.counts_for(TRANSCRIPT) == {"entry_kinds_edits_count": 1}
+    assert len(reading.warnings) == 1
+    assert "client-plan.md" not in reading.warnings[0].what_happened
+
+
+def test_rows_with_no_path_are_not_counted(tmp_path: Path) -> None:
+    database = tmp_path / "analyses" / "entry_kinds" / "entry_kinds.sqlite3"
+    write_database(database, layer_metadata("entry_kinds"), [("log_directory", TRANSCRIPT)])
+    connection = sqlite3.connect(database)
+    with connection:
+        connection.execute("INSERT INTO edits (kept_in, path, position, kind) VALUES ('log_directory', NULL, 9, 'x')")
+    connection.close()
+
+    reading = read_analysis_layers(tmp_path)
+
+    assert reading.counts_for("None") == {"entry_kinds_edits_count": 0}
+
+
+def test_a_layer_whose_count_keys_clash_with_an_earlier_layers_is_skipped(tmp_path: Path) -> None:
+    # Layer "a" with table "b_edits" and layer "a_b" with table "edits" would both give "a_b_edits_count".
+    write_database(
+        tmp_path / "analyses" / "a_b" / "a_b.sqlite3", layer_metadata("a_b"), [("log_directory", TRANSCRIPT)]
+    )
+    database = tmp_path / "analyses" / "a" / "a.sqlite3"
+    write_database(database, layer_metadata("a"), [])
+    connection = sqlite3.connect(database)
+    with connection:
+        connection.execute("ALTER TABLE edits RENAME TO b_edits")
+    connection.close()
+
+    reading = read_analysis_layers(tmp_path)
+
+    assert [layer.name for layer in reading.layers] == ["a"]
+    assert [(skipped.layer, skipped.reason) for skipped in reading.skipped] == [("a_b", "name_clash")]
+    assert reading.counts_for(TRANSCRIPT) == {"a_b_edits_count": 0}
+
+
+def test_an_unreadable_layer_folder_is_a_warning_not_a_crash(tmp_path: Path) -> None:
+    layer_folder = tmp_path / "analyses" / "entry_kinds"
+    write_database(layer_folder / "entry_kinds.sqlite3", layer_metadata("entry_kinds"), [])
+    layer_folder.chmod(0)
+    try:
+        reading = read_analysis_layers(tmp_path)
+    finally:
+        layer_folder.chmod(0o700)
+
+    assert reading.layers == []
+    assert [(skipped.layer, skipped.reason) for skipped in reading.skipped] == [("entry_kinds", "unreadable")]
+    assert len(reading.warnings) == 1
+
+
+def test_a_layer_whose_metadata_values_are_not_plain_versions_is_skipped(tmp_path: Path) -> None:
+    metadata = layer_metadata("entry_kinds")
+    metadata["rules_version"] = "1, built for the client plan in /Users/ada/private"
+    write_database(tmp_path / "analyses" / "entry_kinds" / "entry_kinds.sqlite3", metadata, [])
+
+    reading = read_analysis_layers(tmp_path)
+
+    assert reading.layers == []
+    assert [(skipped.layer, skipped.reason) for skipped in reading.skipped] == [("entry_kinds", "unreadable")]

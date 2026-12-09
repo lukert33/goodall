@@ -157,9 +157,14 @@ each layer carried, read from its `metadata` table (ADR 0017):
 ]
 ```
 
-`versions` holds every other key of the layer's `metadata` table as it is:
-goodall's version, the timeline's versions, and `<lower layer>_rules_version`
-for each layer it reads. A layer never built is absent, and the list is empty
+`versions` holds every other key of the layer's `metadata` table that ends
+in `_version`, as it is: goodall's version, the timeline's versions, and
+`<lower layer>_rules_version` for each layer it reads. No other key is
+carried. This is a door out of the Mac, so nothing a layer wrote is trusted
+to be free of private text: every value carried must look like a version, a
+time or a name (letters, digits and `_.:+-`, up to 64), and the layer's
+name, which becomes part of each count's key, must be a plain lower-case
+name. A layer breaking either rule is left out as unreadable. A layer never built is absent, and the list is empty
 when there are none. `goodall export scout --json` gives the same list as
 `analysis_layers`.
 
@@ -178,6 +183,14 @@ What the counts cannot say:
   transcript is made from the session's own file.
 - Each part of a session split by /clear carries the whole file's counts,
   as it carries the session's other metadata.
+- When Scout makes one transcript of two copies of a session (see "A
+  session kept under two project folders"), the transcript is counted by
+  the copy its `source_uri` names; rows pointing at the other copy may be
+  counted nowhere.
+- A table whose name is not a plain lower-case name is not counted, with a
+  warning that does not quote it. If two layers would give the same key
+  (layer `a` with table `b_c`, and layer `a_b` with table `c`), the one
+  later by name is left out as `name_clash`, with a warning.
 - Tables with no event address, such as `document_fidelity`'s
   `sufficiency`, are not counted in this version, and `goodall` transcripts
   (work blocks, records outside them) get no counts.
@@ -189,7 +202,7 @@ whether and how a judgmental analysis layer may reach an export"). A
 database the export cannot read, or whose `layer` is not its folder's name,
 is left out with a warning saying to build it again. The command says which
 were left out and why; `--json` gives them as `analysis_layers_skipped`, a
-list of `{"layer": ..., "reason": "judgmental" | "unreadable"}`. A file
+list of `{"layer": ..., "reason": "judgmental" | "unreadable" | "name_clash"}`. A file
 whose name starts with a dot is what an interrupted build left, and is
 ignored.
 

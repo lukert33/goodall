@@ -95,7 +95,10 @@ this table's keys are a contract the export reads: renaming or removing one
 changes what an export says it was built from. The export also counts the
 rows of every table holding the five event-address columns, by the
 transcript they point into (`docs/export/scout-export.md`, "Analysis
-layers"), so those column names are part of the same contract.
+layers"), so those column names are part of the same contract. The export
+carries a layer only when its name and its tables' names are plain
+lower-case names and its version keys hold plain versions and times, and
+leaves the rest out, so a layer that wants to be exported keeps to that.
 
 The layer adds its own tables. They follow the timeline's column rule (ADR
 0019): numbers, values from fixed lists and event addresses, and nothing a
