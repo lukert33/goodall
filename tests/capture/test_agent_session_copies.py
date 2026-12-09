@@ -23,7 +23,7 @@ from pathlib import Path
 
 import pytest
 
-from goodall.capture import hook
+from goodall.capture import goodall_started_sessions, hook
 from goodall.command_line import cli
 from goodall.core.fake_runner import FakeRunner, PretendProgram
 from goodall.core.terminal import Terminal
@@ -209,11 +209,20 @@ def run_goodall(
     return GoodallRun(exit_code, standard_output.getvalue(), standard_error.getvalue())
 
 
-def run_hook(eval_account: EvalAccount, monkeypatch: pytest.MonkeyPatch, event_name: str, now: datetime) -> int:
-    """Run `goodall hook <event>` in this process at the moment `now`, as Claude Code would for the Code tab session."""
+def run_hook(
+    eval_account: EvalAccount,
+    monkeypatch: pytest.MonkeyPatch,
+    event_name: str,
+    now: datetime,
+    claude_session: str = CODE_TAB_SESSION,
+) -> int:
+    """Run `goodall hook <event>` in this process at the moment `now`, as Claude Code would for one Claude session.
+
+    The Code tab session unless `claude_session` names another.
+    """
     use_eval_account(eval_account, monkeypatch)
-    transcript = eval_account.projects_folder / PROJECT_FOLDER_NAME / f"{CODE_TAB_SESSION}.jsonl"
-    standard_input = io.StringIO(json.dumps({"session_id": CODE_TAB_SESSION, "transcript_path": str(transcript)}))
+    transcript = eval_account.projects_folder / PROJECT_FOLDER_NAME / f"{claude_session}.jsonl"
+    standard_input = io.StringIO(json.dumps({"session_id": claude_session, "transcript_path": str(transcript)}))
     terminal = Terminal(standard_output=io.StringIO(), standard_error=io.StringIO(), standard_input=standard_input)
     return hook.run_hook(event_name, terminal, lambda: now)
 
@@ -711,3 +720,169 @@ def test_a_work_block_with_codex_in_the_app_and_in_a_terminal_ends_with_both_thr
     assert (start.exit_code, stop.exit_code) == (0, 0), start.standard_error + stop.standard_error
     assert files_and_bytes(eval_account.log_directory / "codex") == {**app_files, **command_line_files}
     assert "Agent sessions copied 2" in stop.everything_printed
+
+
+# ---------------------------------------------------------------------------
+# Sessions goodall started itself, and a record that claims one falsely
+
+
+def headless_run_lines(claude_session: str, moment: datetime) -> bytes:
+    """A transcript as goodall's own headless, one-prompt, tools-off `claude -p` run writes it.
+
+    The record types, in order, and their `entrypoint`, are those of a real
+    run seen in the development account on 2026-12-09, keys only; every
+    value here is synthetic.
+    """
+    timestamp = moment.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+    lines = [
+        {"type": "queue-operation", "operation": "enqueue", "sessionId": claude_session, "timestamp": timestamp},
+        {"type": "queue-operation", "operation": "dequeue", "sessionId": claude_session, "timestamp": timestamp},
+        {"type": "attachment", "entrypoint": "sdk-cli", "sessionId": claude_session, "timestamp": timestamp},
+        {
+            "type": "user",
+            "entrypoint": "sdk-cli",
+            "sessionId": claude_session,
+            "timestamp": timestamp,
+            "message": {"role": "user", "content": "Summarize this synthetic work block."},
+        },
+        {"type": "last-prompt", "sessionId": claude_session},
+        {
+            "type": "assistant",
+            "entrypoint": "sdk-cli",
+            "sessionId": claude_session,
+            "timestamp": timestamp,
+            "message": {"role": "assistant", "content": [{"type": "text", "text": "A synthetic summary."}]},
+        },
+        {"type": "system", "entrypoint": "sdk-cli", "sessionId": claude_session, "timestamp": timestamp},
+    ]
+    contents = b""
+    for line in lines:
+        contents += json.dumps(line).encode("utf-8") + b"\n"
+    return contents
+
+
+def write_goodall_started_record(eval_account: EvalAccount, claude_session: str, started_at: datetime) -> Path:
+    """Write, by hand, a record that goodall started `claude_session`, as anything writing the log directory could."""
+    record_file = eval_account.log_directory / "goodall-started-sessions" / f"{claude_session}.json"
+    record_file.parent.mkdir(parents=True, exist_ok=True)
+    values = {
+        "schema_version": 1,
+        "app_family": "Claude",
+        "agent_session_id": claude_session,
+        "started_at": started_at.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "purpose": "work_block_summary",
+        "work_block_id": None,
+    }
+    record_file.write_text(json.dumps(values) + "\n")
+    return record_file
+
+
+def goodall_started_copies(eval_account: EvalAccount) -> Path:
+    """Where the copies of sessions goodall started go, apart from `transcripts/`."""
+    return eval_account.log_directory / "goodall-started-session-copies" / "transcripts"
+
+
+def test_a_forged_record_of_a_session_goodall_started_does_not_take_a_persons_session_out_of_transcripts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A record in goodall-started-sessions/ written by hand names the
+    # person's own terminal session. Without a check, the session would be
+    # copied apart from transcripts/, and the person's work would drop out
+    # of the timeline and the Scout export with the record vouching for it.
+    eval_account = make_eval_account(tmp_path)
+    record_file = write_goodall_started_record(eval_account, TERMINAL_SESSION, BLOCK_START - timedelta(hours=1))
+    run_goodall(eval_account, monkeypatch, ["start"], BLOCK_START)
+    assert (
+        run_hook(eval_account, monkeypatch, "UserPromptSubmit", BLOCK_START + timedelta(minutes=5), TERMINAL_SESSION)
+        == 0
+    )
+    terminal_bytes = write_claude_session(
+        eval_account, TERMINAL_SESSION, [BLOCK_START + timedelta(minutes=5)], TERMINAL_ENTRYPOINT
+    )
+
+    stop = run_goodall(eval_account, monkeypatch, ["stop"], BLOCK_END)
+
+    assert stop.exit_code == 0, stop.standard_error
+    assert files_and_bytes(eval_account.copied_transcripts) == {
+        f"{PROJECT_FOLDER_NAME}/{TERMINAL_SESSION}.jsonl": terminal_bytes,
+    }
+    assert files_and_bytes(goodall_started_copies(eval_account)) == {}
+    assert "Agent sessions copied 1" in stop.everything_printed
+    assert stop.everything_printed.count("A record in the log directory says goodall started") == 1
+    assert str(record_file) in stop.everything_printed
+    assert "goodall copied it as your own work" in stop.everything_printed
+    assert "Tell the researcher who runs the eval" in stop.everything_printed
+    # A warning, not a copy that failed: the work block's note is gone.
+    assert "Goodall could not copy everything" not in stop.everything_printed
+    assert list((eval_account.log_directory / "transcript-sync" / "work-blocks-to-copy").iterdir()) == []
+
+    status = run_goodall(eval_account, monkeypatch, ["status", "--json"], BLOCK_END + timedelta(minutes=1))
+    warning_kinds = [warning["kind"] for warning in json.loads(status.standard_output)["warnings"]]
+    assert warning_kinds == ["goodall_started_session_not_matching"]
+
+    # Once someone has looked, deleting the note named in the warning stops it.
+    notes_folder = eval_account.log_directory / "transcript-sync" / "goodall-started-sessions-not-matching"
+    (notes_folder / f"{TERMINAL_SESSION}.json").unlink()
+    later = run_goodall(eval_account, monkeypatch, ["status", "--json"], BLOCK_END + timedelta(minutes=2))
+    assert json.loads(later.standard_output)["warnings"] == []
+
+
+def test_a_session_goodall_started_and_a_person_resumed_in_the_work_block_is_still_kept_apart(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Its transcript opens as goodall's own run does, so the record is
+    # borne out, and it goes in goodall-started-session-copies/ with no
+    # warning (ADR 0031: what goodall gave the model may hold a note's prose).
+    eval_account = make_eval_account(tmp_path)
+    run_goodall(eval_account, monkeypatch, ["start"], BLOCK_START)
+    started = goodall_started_sessions.start_goodall_session(
+        eval_account.log_directory, BLOCK_START + timedelta(minutes=2), "work_block_summary"
+    )
+    goodall_started_sessions.end_goodall_session(eval_account.log_directory, started)
+    # The person resumes it: their prompt meets the gate as any does, and leaves a heartbeat.
+    assert (
+        run_hook(
+            eval_account, monkeypatch, "UserPromptSubmit", BLOCK_START + timedelta(minutes=10), started.agent_session_id
+        )
+        == 0
+    )
+    contents = headless_run_lines(started.agent_session_id, BLOCK_START + timedelta(minutes=2))
+    contents += record_line(started.agent_session_id, BLOCK_START + timedelta(minutes=10), TERMINAL_ENTRYPOINT)
+    write_session_file(
+        eval_account.projects_folder / PROJECT_FOLDER_NAME / f"{started.agent_session_id}.jsonl",
+        contents,
+        BLOCK_START + timedelta(minutes=10),
+    )
+
+    stop = run_goodall(eval_account, monkeypatch, ["stop"], BLOCK_END)
+
+    assert stop.exit_code == 0, stop.standard_error
+    assert files_and_bytes(eval_account.copied_transcripts) == {}
+    assert files_and_bytes(goodall_started_copies(eval_account)) == {
+        f"{PROJECT_FOLDER_NAME}/{started.agent_session_id}.jsonl": contents,
+    }
+    assert "WARN" not in stop.standard_error
+
+
+def test_a_forged_record_outside_any_work_block_has_nothing_copied_and_is_warned_about(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The record and its note to copy are written by hand, naming a session
+    # the person used outside every work block. Goodall copies that session
+    # nowhere: outside a work block it is not goodall's to copy.
+    eval_account = make_eval_account(tmp_path)
+    record_file = write_goodall_started_record(eval_account, TERMINAL_SESSION, BLOCK_START)
+    to_copy = eval_account.log_directory / "transcript-sync" / "goodall-started-sessions-to-copy"
+    to_copy.mkdir(parents=True)
+    (to_copy / f"{TERMINAL_SESSION}.json").write_text(record_file.read_text())
+    write_claude_session(eval_account, TERMINAL_SESSION, [BLOCK_START + timedelta(minutes=5)], TERMINAL_ENTRYPOINT)
+
+    status = run_goodall(eval_account, monkeypatch, ["status"], BLOCK_START + timedelta(hours=2))
+
+    assert not eval_account.copied_transcripts.exists()
+    assert not goodall_started_copies(eval_account).exists()
+    assert list(to_copy.iterdir()) == []
+    assert "WARN" in status.standard_error
+    assert TERMINAL_SESSION in status.everything_printed
+    assert str(record_file) in status.everything_printed
+    assert "Goodall could not copy everything" not in status.everything_printed
