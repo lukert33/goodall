@@ -9,7 +9,11 @@ in `golden/help_and_usage_errors.json`, and fails on any difference.
 To accept an intended change of wording, run
 `GOODALL_UPDATE_GOLDEN=1 uv run pytest tests/command_line/test_help_golden.py`
 and review the diff of the golden file like any other change.
-Trap: argparse wraps help at the terminal's width, so the test pins COLUMNS.
+Traps: argparse wraps help at the terminal's width, so the test pins COLUMNS;
+and it aligns the help column differently between Python 3.12 patch releases
+(CI has 3.12.3, a Mac may have 3.12.13). So the recorded output has every run
+of whitespace collapsed to one space: wording, order and defaults are
+compared, layout is not.
 """
 
 import argparse
@@ -57,7 +61,7 @@ def capture(arguments: list[str]) -> dict[str, object]:
     captured_output = io.StringIO()
     with contextlib.redirect_stdout(captured_output), contextlib.redirect_stderr(captured_output):
         exit_code = cli.main(arguments, runner=FakeRunner())
-    return {"exit_code": exit_code, "output": captured_output.getvalue()}
+    return {"exit_code": exit_code, "output": " ".join(captured_output.getvalue().split())}
 
 
 def current_behavior() -> dict[str, dict[str, object]]:
