@@ -116,14 +116,21 @@ def make_eval_account(tmp_path: Path, account_mode: str | None = None) -> EvalAc
     return eval_account
 
 
-def record_line(claude_session: str, moment: datetime) -> bytes:
-    """One transcript record as the Claude family writes it: one JSON object on a line, with a `timestamp`."""
-    record = {
+def record_line(claude_session: str, moment: datetime, entrypoint: str | None = None) -> bytes:
+    """One transcript record as the Claude family writes it: one JSON object on a line, with a `timestamp`.
+
+    `entrypoint` says which program wrote it: "sdk-cli" is Claude Code run
+    headless, as goodall runs the sessions it starts, and copying checks
+    for it before keeping a session apart as goodall's.
+    """
+    record: dict[str, object] = {
         "type": "user",
         "sessionId": claude_session,
         "timestamp": moment.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.000Z"),
         "message": {"content": "synthetic"},
     }
+    if entrypoint is not None:
+        record["entrypoint"] = entrypoint
     return json.dumps(record).encode("utf-8") + b"\n"
 
 
@@ -134,11 +141,13 @@ def write_session_file(path: Path, contents: bytes, last_written_at: datetime) -
     os.utime(path, (last_written_at.timestamp(), last_written_at.timestamp()))
 
 
-def write_claude_session(eval_account: EvalAccount, claude_session: str, moments: list[datetime]) -> Path:
+def write_claude_session(
+    eval_account: EvalAccount, claude_session: str, moments: list[datetime], entrypoint: str | None = None
+) -> Path:
     """Write one Claude session's transcript, a tool result and file-edit backups; return the transcript."""
     contents = b""
     for moment in moments:
-        contents += record_line(claude_session, moment)
+        contents += record_line(claude_session, moment, entrypoint)
     transcript = eval_account.projects_folder / PROJECT_FOLDER_NAME / f"{claude_session}.jsonl"
     write_session_file(transcript, contents, moments[-1])
     tool_result = eval_account.projects_folder / PROJECT_FOLDER_NAME / claude_session / "tool-results" / "a.txt"
@@ -1097,7 +1106,7 @@ def start_summary_session(
     started = goodall_started_sessions.start_goodall_session(
         eval_account.log_directory, moment, "work_block_summary", about
     )
-    write_claude_session(eval_account, started.agent_session_id, [moment + timedelta(seconds=5)])
+    write_claude_session(eval_account, started.agent_session_id, [moment + timedelta(seconds=5)], "sdk-cli")
     if copy:
         copied = agent_session_copies.copy_goodall_started_session(
             eval_account.log_directory, started.agent_session_id, moment + timedelta(minutes=1)

@@ -55,6 +55,15 @@ Decisions a reader would otherwise reverse-engineer:
   deleted agent session that has a record inside the work block being
   copied is counted, so `goodall stop` can say that work block's capture
   is missing one on purpose; nothing about it is a problem.
+- A session goodall started itself is copied apart from `transcripts/`
+  (goodall.capture.goodall_started_sessions), but only when its own
+  transcript bears out the record saying so
+  (claude_family.opens_as_goodall_run). The record could have been written
+  by hand, and keeping a person's session apart would take their work out
+  of the timeline and the Scout export. A session whose transcript does
+  not bear its record out is copied as the person's, and noted, and goodall
+  warns of it; that is a warning, not a problem, so it never keeps a work
+  block's note.
 """
 
 import json
@@ -125,13 +134,19 @@ class CopyResult:
     inside a work block and were not copied because a person deleted
     their copies earlier. `problems` holds a plain sentence for each thing
     that went wrong; while there is one, the work block's note stays and
-    copying is tried again.
+    copying is tried again. `goodall_started_not_matching` holds the id of
+    each session a record says goodall started whose transcript did not
+    bear that out, noticed for the first time by this copying: it was
+    treated as the person's, and noted
+    (goodall_started_sessions.note_not_matching). That is a warning, never
+    a problem: nothing is left to copy again.
     """
 
     agent_sessions_copied: int = 0
     earlier_copies_kept: int = 0
     deleted_agent_sessions_left_out: int = 0
     problems: list[str] = field(default_factory=list)
+    goodall_started_not_matching: list[str] = field(default_factory=list)
     # Set only by copy_goodall_started_session: the session was in no
     # Claude config folder goodall looked in.
     not_found: bool = False
@@ -142,6 +157,7 @@ class CopyResult:
         self.earlier_copies_kept += other.earlier_copies_kept
         self.deleted_agent_sessions_left_out += other.deleted_agent_sessions_left_out
         self.problems.extend(other.problems)
+        self.goodall_started_not_matching.extend(other.goodall_started_not_matching)
 
 
 def note_file(log_directory: Path, work_block_id: str) -> Path:
@@ -354,6 +370,7 @@ def copy_finished_goodall_started_sessions(log_directory: Path, now: datetime) -
             continue
         result.problems.extend(copied.problems)
         result.deleted_agent_sessions_left_out += copied.deleted_agent_sessions_left_out
+        result.goodall_started_not_matching.extend(copied.goodall_started_not_matching)
     return result
 
 
@@ -367,7 +384,14 @@ def copy_goodall_started_session(log_directory: Path, agent_session_id: str, now
     goodall_started_sessions.COPIES_FOLDER_NAME, laid out inside as the log
     directory's own copies are, and never in `transcripts/`. Only the Claude family is
     started today. A session a person deleted the copies of is not copied
-    again. Never raises for anything on the disk.
+    again.
+
+    A session whose transcript does not open as goodall's own run does
+    (claude_family.opens_as_goodall_run) is not goodall's, whatever its
+    record says: it is not copied here, it is noted, and its note to copy
+    is removed. If it has records inside a work block, that work block's
+    copying puts it in `transcripts/` as the person's. Never raises for
+    anything on the disk.
     """
     result = CopyResult()
     described = f"The Claude agent session goodall started, {agent_session_id},"
@@ -396,6 +420,9 @@ def copy_goodall_started_session(log_directory: Path, agent_session_id: str, now
                     )
                 copies_root = log_directory / goodall_started_sessions.COPIES_FOLDER_NAME
                 for agent_session in matching:
+                    if not claude_family.opens_as_goodall_run(agent_session):
+                        note_goodall_started_not_matching(log_directory, agent_session.id, now, result)
+                        continue
                     make_folders(log_directory, [goodall_started_sessions.COPIES_FOLDER_NAME])
                     copying = claude_family.APP_FAMILY.copy_agent_session(agent_session, copies_root, now)
                     if copying.skipped:
@@ -508,16 +535,27 @@ def copy_agent_sessions_inside(
     goodall_started_sessions.COPIES_FOLDER_NAME. It still opens with what
     goodall gave the model, which may hold a note's prose, so it never
     goes in `transcripts/` (ADR 0031).
+
+    Being in `goodall_started` counts only for a Claude session whose
+    transcript opens as goodall's own run does
+    (claude_family.opens_as_goodall_run). A record there could have been
+    written by hand, and would otherwise take the person's work out of
+    `transcripts/`, and so out of the timeline and the Scout export. Any
+    other session a record names is copied as the person's, and noted.
     """
     found = app_family.find_agent_sessions(log_directory)
     result.problems.extend(found.problems)
     for agent_session in found.agent_sessions:
         described = f"{app_family.name} agent session {agent_session.id}"
         copies_root = log_directory
+        record_not_borne_out = False
         if (app_family.name, agent_session.id) in goodall_started:
-            if (app_family.name, agent_session.id) not in resumed_by_the_person:
-                continue
-            copies_root = log_directory / goodall_started_sessions.COPIES_FOLDER_NAME
+            if app_family.name == claude_family.APP_FAMILY.name and claude_family.opens_as_goodall_run(agent_session):
+                if (app_family.name, agent_session.id) not in resumed_by_the_person:
+                    continue
+                copies_root = log_directory / goodall_started_sessions.COPIES_FOLDER_NAME
+            else:
+                record_not_borne_out = True
         was_deleted = (app_family.name, agent_session.id) in deleted
         try:
             if not app_family.has_record_inside(agent_session, started_at, ended_at):
@@ -525,6 +563,8 @@ def copy_agent_sessions_inside(
             if was_deleted:
                 result.deleted_agent_sessions_left_out += 1
                 continue
+            if record_not_borne_out:
+                note_goodall_started_not_matching(log_directory, agent_session.id, now, result)
             if copies_root != log_directory:
                 make_folders(log_directory, [goodall_started_sessions.COPIES_FOLDER_NAME])
             copying = app_family.copy_agent_session(agent_session, copies_root, now)
@@ -539,3 +579,22 @@ def copy_agent_sessions_inside(
             result.problems.append(f"{described}: {describe_skipped(copying.skipped)}.")
         result.agent_sessions_copied += 1
         result.earlier_copies_kept += copying.earlier_copies_kept()
+
+
+def note_goodall_started_not_matching(
+    log_directory: Path, agent_session_id: str, now: datetime, result: CopyResult
+) -> None:
+    """Note that a record says goodall started a session its transcript says it did not, adding to `result`.
+
+    Added to `result` only the first time, so `goodall stop` warns of it
+    once, and `goodall status` from the note after. A note that cannot be
+    written is not a copy problem, which would keep a work block's note
+    and copy it again for nothing: it is added all the same, so this
+    command still warns.
+    """
+    try:
+        if not goodall_started_sessions.note_not_matching(log_directory, agent_session_id, now):
+            return
+    except OSError:
+        pass
+    result.goodall_started_not_matching.append(agent_session_id)
