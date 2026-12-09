@@ -49,7 +49,9 @@ from pathlib import Path
 from typing import NoReturn
 
 from goodall import __version__
+from goodall.analysis import model_written_summary
 from goodall.analysis.analyze_command import AnalyzeRequest, run_analyze
+from goodall.analysis.model_written_summary import SummaryRequest, run_work_block_summary
 from goodall.analysis.report_command import ReportRequest, run_report
 from goodall.attribution.timeline_command import TimelineRequest, build_timeline_after_work_block, run_timeline
 from goodall.capture import records
@@ -446,6 +448,15 @@ def build_parser() -> argparse.ArgumentParser:
     )
     analyze.add_argument("layer_name", metavar="<layer>", help="The analysis layer's name, such as document_fidelity.")
     analyze.add_argument("--json", action="store_true", help="Print what was built as one JSON document.")
+    analyze.add_argument(
+        "--work-block",
+        dest="work_block_id",
+        metavar="<work block id>",
+        help=(
+            "For work_block_summary only: the work block a model you named in remote_model is to summarize "
+            "(docs/analysis/analysis-layers/work_block_summary.md)."
+        ),
+    )
     analyze.set_defaults(command_name="analyze")
 
     report = commands.add_parser(
@@ -909,7 +920,13 @@ def main(
         return run_summary(terminal, runner, clock, arguments.work_block_id)
 
     if command_name == "analyze":
-        return run_analyze(terminal, clock, AnalyzeRequest(layer_name=arguments.layer_name, as_json=arguments.json))
+        if arguments.layer_name == model_written_summary.LAYER_NAME:
+            summary_request = SummaryRequest(work_block_id=arguments.work_block_id, as_json=arguments.json)
+            return run_work_block_summary(terminal, runner, clock, summary_request)
+        analyze_request = AnalyzeRequest(
+            layer_name=arguments.layer_name, as_json=arguments.json, work_block_id=arguments.work_block_id
+        )
+        return run_analyze(terminal, clock, analyze_request)
 
     if command_name == "report":
         report_request = ReportRequest(
