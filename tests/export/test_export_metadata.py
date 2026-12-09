@@ -585,6 +585,26 @@ def test_a_preview_export_refuses_when_it_cannot_read_which_sessions_goodall_sta
 # The pieces
 
 
+def test_an_eval_export_leaves_out_the_timeline_entry_that_says_goodall_started_a_session(
+    eval_account: EvalAccount,
+) -> None:
+    start = run_goodall(["start"], fake_runner(), BLOCK_START)
+    assert start.exit_code == 0, start.standard_error
+    write_claude_session(eval_account, BLOCK_START + timedelta(minutes=5))
+    assert run_goodall(["stop"], fake_runner(), BLOCK_END).exit_code == 0
+    write_goodall_started_record(eval_account, GOODALL_STARTED_SESSION_ID, BLOCK_START + timedelta(minutes=20))
+    timeline_file = eval_account.log_directory / "timeline" / "timeline.sqlite3"
+    timeline_file.unlink()
+
+    run = run_goodall(["export", "metadata"], fake_runner(), BLOCK_END + timedelta(minutes=1))
+
+    assert run.exit_code == exit_codes.SUCCESS, run.standard_error
+    entries = entries_of(exported_timeline(eval_account.log_directory / "exports" / "metadata"))
+    assert entries
+    assert "goodall_started_session" not in {entry["kind"] for entry in entries}
+    assert "goodall" not in {entry["source"] for entry in entries}
+
+
 def test_a_repo_given_as_a_worktree_or_a_folder_inside_stands_for_its_repository(
     history: SyntheticHistory, tmp_path: Path
 ) -> None:
