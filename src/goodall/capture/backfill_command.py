@@ -309,7 +309,31 @@ def show_inventory(terminal: Terminal, request: BackfillRequest, inventory: Inve
             "is listed as theirs."
         )
     terminal.show_paragraph(coverage_paragraph(request, listed))
+    in_more_than_one_folder_count = sessions_in_more_than_one_project_folder_count(listed)
+    if in_more_than_one_folder_count > 0:
+        terminal.show_paragraph(more_than_one_project_folder_paragraph(in_more_than_one_folder_count))
     show_codex_threads(terminal, request, inventory)
+
+
+def sessions_in_more_than_one_project_folder_count(listed: list[RepositoryHistory]) -> int:
+    """How many listed sessions Claude Code keeps in more than one project folder, each counted once."""
+    count = 0
+    for history in listed:
+        count += history.sessions_in_more_than_one_project_folder_count()
+    return count
+
+
+def more_than_one_project_folder_paragraph(count: int) -> str:
+    """Says that sessions kept in several project folders are counted once, and where each is placed."""
+    if count == 1:
+        return (
+            "1 listed session has its transcript in more than one of Claude Code's project folders. It is "
+            "counted once, where its copy in the first of those folders by path places it."
+        )
+    return (
+        f"{count} listed sessions each have their transcript in more than one of Claude Code's project "
+        "folders. Each is counted once, where its copy in the first of those folders by path places it."
+    )
 
 
 def show_codex_threads(terminal: Terminal, request: BackfillRequest, inventory: Inventory) -> None:
@@ -502,6 +526,7 @@ def document(
             "session_count": session_count,
             "first_record_at": utc_text(min(first_moments, default=None)),
             "last_record_at": utc_text(max(last_moments, default=None)),
+            "sessions_in_more_than_one_project_folder_count": sessions_in_more_than_one_project_folder_count(listed),
         },
         "repositories": repositories,
         "unattributed": unattributed,
