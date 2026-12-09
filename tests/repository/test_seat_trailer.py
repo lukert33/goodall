@@ -63,6 +63,23 @@ def test_an_ai_commit_with_no_seat_is_refused_and_told_what_to_add(tmp_path: Pat
     assert "seat.py roster" in result.stderr
 
 
+def test_a_refusal_for_no_seat_tells_a_consulting_session_to_file_an_issue_instead(tmp_path: Path) -> None:
+    result = check_message(tmp_path, f"Copy Antigravity transcripts\n\n{AI_TRAILER}\n")
+
+    assert result.returncode == 1
+    assert "consulting session" in result.stderr
+    assert "bd create" in result.stderr
+    assert "filed-by-consulting" in result.stderr
+    assert "seat:<key>" in result.stderr
+
+
+def test_a_refusal_for_a_seat_that_does_not_exist_does_not_mention_consulting(tmp_path: Path) -> None:
+    result = check_message(tmp_path, f"Tidy\n\nSeat: Lark (reviewer)\n{AI_TRAILER}\n")
+
+    assert result.returncode == 1
+    assert "consulting" not in result.stderr
+
+
 def test_a_seat_that_does_not_exist_is_refused(tmp_path: Path) -> None:
     result = check_message(tmp_path, f"Tidy\n\nSeat: Lark (reviewer)\n{AI_TRAILER}\n")
 
