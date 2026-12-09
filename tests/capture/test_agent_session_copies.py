@@ -11,6 +11,7 @@ Every record here is synthetic. The layout and the key names (`timestamp`,
 2026-11-26, keys and counts only (docs/capture/source-applications.md).
 """
 
+import gzip
 import io
 import json
 import os
@@ -20,10 +21,11 @@ import sys
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
-from goodall.capture import goodall_started_sessions, hook
+from goodall.capture import codex_family, goodall_started_sessions, hook
 from goodall.command_line import cli
 from goodall.core.fake_runner import FakeRunner, PretendProgram
 from goodall.core.terminal import Terminal
@@ -720,6 +722,43 @@ def test_a_work_block_with_codex_in_the_app_and_in_a_terminal_ends_with_both_thr
     assert (start.exit_code, stop.exit_code) == (0, 0), start.standard_error + stop.standard_error
     assert files_and_bytes(eval_account.log_directory / "codex") == {**app_files, **command_line_files}
     assert "Agent sessions copied 2" in stop.everything_printed
+
+
+def zstd_played_by_gzip(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Give goodall a compression.zstd, played by gzip, so a test runs the same on Python 3.12 as on 3.14."""
+    stand_in = SimpleNamespace(
+        ZstdFile=lambda raw: gzip.GzipFile(fileobj=raw, mode="rb"),
+        ZstdError=gzip.BadGzipFile,
+    )
+    monkeypatch.setattr(codex_family, "standard_library_zstd", lambda: stand_in)
+
+
+def test_a_codex_thread_compressed_before_its_copy_was_made_is_copied_as_it_is_when_its_records_are_inside(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Seen as a copy that waited more than a week would find them: Codex
+    # has compressed both threads. One was used in the work block; the
+    # other is an older thread whose file was restored from a backup during it.
+    zstd_played_by_gzip(monkeypatch)
+    eval_account = make_eval_account(tmp_path)
+    home_folder = tmp_path / "home"
+    monkeypatch.setenv("HOME", str(home_folder))
+    monkeypatch.delenv("CODEX_HOME", raising=False)
+    codex_home = home_folder / ".codex"
+    start = run_goodall(eval_account, monkeypatch, ["start"], BLOCK_START)
+    used_name = f"sessions/2026/11/16/rollout-2026-11-16T09-35-00-{APP_THREAD}.jsonl.zst"
+    used_rollout = gzip.compress(codex_record(0, BLOCK_START + timedelta(minutes=5)))
+    write_session_file(codex_home / used_name, used_rollout, BLOCK_START + timedelta(minutes=5))
+    restored_name = f"archived_sessions/rollout-2026-11-01T08-00-00-{EARLIER_THREAD}.jsonl.zst"
+    restored_rollout = gzip.compress(codex_record(0, BLOCK_START - timedelta(days=15)))
+    write_session_file(codex_home / restored_name, restored_rollout, BLOCK_START + timedelta(minutes=10))
+
+    stop = run_goodall(eval_account, monkeypatch, ["stop"], BLOCK_END)
+
+    assert (start.exit_code, stop.exit_code) == (0, 0), start.standard_error + stop.standard_error
+    assert "cannot tell" not in stop.everything_printed
+    assert "Agent sessions copied 1" in stop.everything_printed
+    assert files_and_bytes(eval_account.log_directory / "codex") == {used_name: used_rollout}
 
 
 # ---------------------------------------------------------------------------

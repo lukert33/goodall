@@ -41,6 +41,8 @@ silently overriding:
 
 - **`docs/adr/`**: decisions that are hard to reverse, surprising without
   context, and the result of a real trade-off. One short paragraph each.
+  Before taking the next number, check the `docs/adr/` additions of open pull
+  requests (`gh pr list --json number,files`) so two do not take the same one.
 - **`GLOSSARY.md`**: terms only, with no implementation detail.
 - **Beads memory** (`bd remember`, `bd memories <keyword>`): working notes and
   spike findings, such as observed behavior of a tool at a given version.

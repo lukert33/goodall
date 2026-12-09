@@ -220,6 +220,10 @@ UNREADABLE_INPUT_NOTICE = (
     "need to update goodall."
 )
 
+# JSON nested deeper than Python's json can parse: it raises RecursionError,
+# not the JSONDecodeError of input that is cut short.
+NESTED_TOO_DEEP = '{"prompt": "Private words", "x": ' + "[" * 200_000 + "]" * 200_000 + "}"
+
 # Input goodall cannot read, and the category each is noted under. The
 # prompt text in each must never reach the log directory.
 UNREADABLE_INPUTS = [
@@ -227,6 +231,7 @@ UNREADABLE_INPUTS = [
     ('{"prompt": "Private words", "session_id": "0f6c1d2e', "not_json"),
     (json.dumps({"prompt": "Private words"}), "no_session_id"),
     (json.dumps({"prompt": "Private words", "session_id": "Private-words"}), "session_id_not_uuid"),
+    (NESTED_TOO_DEEP, "not_json"),
 ]
 
 
@@ -582,6 +587,30 @@ def test_a_bare_hook_command_whose_input_names_no_event_exits_1_silently_and_is_
         assert noted["problem"] == problem
         assert noted["event"] is None
         assert noted["work_block_id"] == work_block.id
+    problems_file = eval_account.log_directory / "hook-problems" / "hook-problems.ndjson"
+    assert "Private" not in problems_file.read_text()
+
+
+def test_input_nested_too_deep_to_parse_is_unreadable_input_for_every_event(tmp_path: Path) -> None:
+    eval_account = make_eval_account(tmp_path)
+    work_block = start_work_block(eval_account.log_directory)
+
+    for event_name in RECORDING_EVENTS:
+        completed = run_hook(eval_account.config_directory, [event_name], NESTED_TOO_DEEP)
+
+        assert completed.returncode == 0, event_name
+        assert completed.stdout == completed.stderr == ""
+    assert heartbeat_sessions(eval_account.log_directory, work_block) == [None] * len(RECORDING_EVENTS)
+
+    # With no event name it is input that names no event: exit 1, noted,
+    # and no traceback.
+    completed = run_hook(eval_account.config_directory, [], NESTED_TOO_DEEP)
+
+    assert completed.returncode == 1
+    assert completed.stdout == completed.stderr == ""
+    [noted] = noted_hook_problems(eval_account.log_directory)
+    assert noted["problem"] == "no_event_name"
+    assert noted["event"] is None
     problems_file = eval_account.log_directory / "hook-problems" / "hook-problems.ndjson"
     assert "Private" not in problems_file.read_text()
 

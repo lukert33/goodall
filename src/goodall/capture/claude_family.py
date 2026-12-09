@@ -466,7 +466,8 @@ def opens_as_goodall_run(agent_session: AgentSession) -> bool:
 
     The trap: a person's own headless one-prompt run with tools off opens
     the same way. Never raises: a transcript that is missing or cannot be
-    read is False, and a line that is not a JSON object is passed over.
+    read is False, a line that is not a JSON object is passed over, and a
+    line nested too deep to parse makes it False.
     """
     transcript = agent_session.folder / f"{agent_session.id}.jsonl"
     seen_the_prompt = False
@@ -477,6 +478,11 @@ def opens_as_goodall_run(agent_session: AgentSession) -> bool:
                     record = json.loads(line)
                 except ValueError:
                     continue
+                except RecursionError:
+                    # A line nested too deep for Python's json to parse.
+                    # It could hide a tool use, so it is not passed over:
+                    # the session is taken for the person's own.
+                    return False
                 if not isinstance(record, dict) or record.get("type") not in ("user", "assistant"):
                     continue
                 if record.get("type") == "user" and record.get("isMeta") is True:

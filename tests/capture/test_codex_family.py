@@ -7,16 +7,19 @@ synthetic; the layout and key names are those seen in the development
 account on 2026-12-03 (docs/capture/source-applications.md).
 """
 
+import gzip
 import json
 import os
 import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
+from typing import BinaryIO
 
 import pytest
 
 from goodall.capture import codex_family
-from goodall.capture.source_applications import AgentSession
+from goodall.capture.source_applications import AgentSession, reading_each_record_file_once
 
 THREAD = "019ae5b2-7c41-7d83-9f0a-3b1c2d4e5f60"
 OTHER_THREAD = "019ae5b3-08a2-7e11-8c3d-6a7b8c9d0e1f"
@@ -203,19 +206,42 @@ def test_the_time_of_a_record_is_read_from_its_top_level_timestamp_in_utc() -> N
     assert codex_family.record_time(b'{"created_at": "2026-11-16T16:31:46Z"}') is None
 
 
-# A compressed rollout (`.jsonl.zst`) cannot be read with the standard
-# library, so goodall has no evidence of what it holds. Its modification
-# time can only rule it out, as it does for a plain file.
+# A compressed rollout (`.jsonl.zst`) is read with the standard library's
+# compression.zstd, which Python has from 3.14. Before that goodall has no
+# evidence of what one holds, and its modification time can only rule it
+# out, as it does for a plain file. Both cases are tested here on any
+# Python: `standard_library_zstd` is replaced, with nothing for the first
+# and with gzip standing in for zstd for the second.
 
 
-def test_a_compressed_rollout_last_changed_before_the_work_block_leaves_the_thread_out(codex_home: Path) -> None:
+@pytest.fixture
+def without_zstd(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Goodall runs on a Python without compression.zstd, as on 3.12 and 3.13."""
+    monkeypatch.setattr(codex_family, "standard_library_zstd", lambda: None)
+
+
+@pytest.fixture
+def with_zstd_stand_in(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Goodall runs on a Python with compression.zstd, played here by gzip, which every Python has."""
+    stand_in = SimpleNamespace(
+        ZstdFile=lambda raw: gzip.GzipFile(fileobj=raw, mode="rb"),
+        ZstdError=gzip.BadGzipFile,
+    )
+    monkeypatch.setattr(codex_family, "standard_library_zstd", lambda: stand_in)
+
+
+@pytest.mark.usefixtures("without_zstd")
+def test_without_zstd_a_compressed_rollout_last_changed_before_the_work_block_leaves_the_thread_out(
+    codex_home: Path,
+) -> None:
     write_file(codex_home / (ROLLOUT + ".zst"), b"compressed", last_written_at=STARTED_AT - timedelta(days=8))
 
     assert not codex_family.has_record_inside(agent_session(codex_home), STARTED_AT, ENDED_AT)
 
 
+@pytest.mark.usefixtures("without_zstd")
 @pytest.mark.parametrize("last_written_at", [STARTED_AT + timedelta(minutes=10), ENDED_AT + timedelta(hours=3)])
-def test_a_compressed_rollout_last_changed_since_the_work_block_began_is_not_taken_on_its_time_alone(
+def test_without_zstd_a_compressed_rollout_last_changed_since_the_work_block_began_is_not_taken_on_its_time_alone(
     codex_home: Path, last_written_at: datetime
 ) -> None:
     # An old thread's compressed file that was restored from a backup during
@@ -229,7 +255,8 @@ def test_a_compressed_rollout_last_changed_since_the_work_block_began_is_not_tak
     assert "Codex still holds the file" in str(raised.value)
 
 
-def test_a_record_in_a_plain_rollout_settles_it_whatever_a_compressed_one_holds(codex_home: Path) -> None:
+@pytest.mark.usefixtures("without_zstd")
+def test_without_zstd_a_record_in_a_plain_rollout_settles_it_whatever_a_compressed_one_holds(codex_home: Path) -> None:
     # The compressed file sorts first, so it is looked at first.
     write_file(codex_home / "archived_sessions" / (Path(ROLLOUT).name + ".zst"), b"compressed", ENDED_AT)
     write_file(codex_home / ROLLOUT, record_line(STARTED_AT + timedelta(minutes=5)))
@@ -237,7 +264,10 @@ def test_a_record_in_a_plain_rollout_settles_it_whatever_a_compressed_one_holds(
     assert codex_family.has_record_inside(agent_session(codex_home), STARTED_AT, ENDED_AT)
 
 
-def test_a_compressed_copy_in_the_log_directory_is_no_evidence_and_no_problem(log_directory: Path) -> None:
+@pytest.mark.usefixtures("without_zstd")
+def test_without_zstd_a_compressed_copy_in_the_log_directory_is_no_evidence_and_no_problem(
+    log_directory: Path,
+) -> None:
     # A copy never becomes readable again, so saying "cannot tell" about
     # one would stop `goodall delete` for good.
     write_file(log_directory / "codex" / (ROLLOUT + ".zst"), b"compressed", last_written_at=ENDED_AT)
@@ -246,6 +276,145 @@ def test_a_compressed_copy_in_the_log_directory_is_no_evidence_and_no_problem(lo
 
     assert copied.is_copy
     assert not codex_family.has_record_inside(copied, STARTED_AT, ENDED_AT)
+
+
+@pytest.mark.usefixtures("with_zstd_stand_in")
+def test_with_zstd_a_compressed_rollout_with_a_record_inside_the_work_block_puts_the_thread_in_it(
+    codex_home: Path,
+) -> None:
+    contents = record_line(STARTED_AT - timedelta(days=1)) + record_line(STARTED_AT + timedelta(minutes=5))
+    write_file(codex_home / (ROLLOUT + ".zst"), gzip.compress(contents), last_written_at=ENDED_AT)
+
+    assert codex_family.has_record_inside(agent_session(codex_home), STARTED_AT, ENDED_AT)
+
+
+@pytest.mark.usefixtures("with_zstd_stand_in")
+def test_with_zstd_a_compressed_rollout_touched_inside_the_work_block_with_records_only_outside_it_is_left_out(
+    codex_home: Path,
+) -> None:
+    # Restored from a backup during the work block: a time inside it, and
+    # records only from a week before. Read, it settles the question.
+    contents = record_line(STARTED_AT - timedelta(days=8))
+    write_file(codex_home / (ROLLOUT + ".zst"), gzip.compress(contents), STARTED_AT + timedelta(minutes=10))
+
+    assert not codex_family.has_record_inside(agent_session(codex_home), STARTED_AT, ENDED_AT)
+
+
+@pytest.mark.usefixtures("with_zstd_stand_in")
+def test_with_zstd_a_compressed_rollout_last_changed_before_the_work_block_is_not_opened(codex_home: Path) -> None:
+    # The record claims a time inside the work block, but the file was last
+    # changed before it began, so it cannot hold one, as for a plain file.
+    contents = record_line(STARTED_AT + timedelta(minutes=1))
+    write_file(codex_home / (ROLLOUT + ".zst"), gzip.compress(contents), STARTED_AT - timedelta(minutes=1))
+
+    assert not codex_family.has_record_inside(agent_session(codex_home), STARTED_AT, ENDED_AT)
+
+
+@pytest.mark.usefixtures("with_zstd_stand_in")
+@pytest.mark.parametrize(
+    "contents",
+    [
+        b"compressed",
+        gzip.compress(record_line(STARTED_AT - timedelta(days=8)))[:-10],
+    ],
+    ids=["not compressed data", "cut short"],
+)
+def test_with_zstd_a_compressed_rollout_that_cannot_be_decompressed_keeps_the_safe_default(
+    codex_home: Path, contents: bytes
+) -> None:
+    write_file(codex_home / (ROLLOUT + ".zst"), contents, last_written_at=STARTED_AT + timedelta(minutes=10))
+
+    with pytest.raises(codex_family.CannotDateRollout, match="could not read") as raised:
+        codex_family.has_record_inside(agent_session(codex_home), STARTED_AT, ENDED_AT)
+
+    assert "has not copied it" in str(raised.value)
+    assert "Codex still holds the file" in str(raised.value)
+
+
+@pytest.mark.usefixtures("with_zstd_stand_in")
+def test_with_zstd_a_record_read_before_the_compressed_data_breaks_off_still_counts(codex_home: Path) -> None:
+    # Reading stops at the first record inside the work block, as it does
+    # for a plain file, so what lies past it is never reached.
+    contents = record_line(STARTED_AT + timedelta(minutes=5)) * 2000
+    write_file(codex_home / (ROLLOUT + ".zst"), gzip.compress(contents)[:-10], last_written_at=ENDED_AT)
+
+    assert codex_family.has_record_inside(agent_session(codex_home), STARTED_AT, ENDED_AT)
+
+
+@pytest.mark.usefixtures("with_zstd_stand_in")
+def test_with_zstd_a_compressed_copy_in_the_log_directory_is_dated_by_its_records(log_directory: Path) -> None:
+    contents = record_line(STARTED_AT + timedelta(minutes=5))
+    write_file(log_directory / "codex" / (ROLLOUT + ".zst"), gzip.compress(contents), last_written_at=ENDED_AT)
+
+    [copied] = codex_family.find_copied_agent_sessions(log_directory).agent_sessions
+
+    assert codex_family.has_record_inside(copied, STARTED_AT, ENDED_AT)
+    assert not codex_family.has_record_inside(copied, STARTED_AT + timedelta(days=1), ENDED_AT + timedelta(days=1))
+
+
+@pytest.mark.usefixtures("with_zstd_stand_in")
+def test_with_zstd_a_compressed_copy_that_cannot_be_decompressed_is_passed_over_without_a_problem(
+    log_directory: Path,
+) -> None:
+    # A copy never changes, so "cannot tell" about one would stop `goodall delete` for good.
+    write_file(log_directory / "codex" / (ROLLOUT + ".zst"), b"compressed", last_written_at=ENDED_AT)
+
+    [copied] = codex_family.find_copied_agent_sessions(log_directory).agent_sessions
+
+    assert not codex_family.has_record_inside(copied, STARTED_AT, ENDED_AT)
+
+
+@pytest.mark.usefixtures("with_zstd_stand_in")
+def test_with_zstd_reading_each_record_file_once_decompresses_a_compressed_rollout_once(
+    codex_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    contents = record_line(STARTED_AT + timedelta(minutes=5))
+    write_file(codex_home / (ROLLOUT + ".zst"), gzip.compress(contents), last_written_at=ENDED_AT)
+    opened = []
+    stand_in = codex_family.standard_library_zstd()
+    assert stand_in is not None
+    open_compressed = stand_in.ZstdFile
+
+    def counting_zstd_file(raw: BinaryIO) -> object:
+        opened.append(raw)
+        return open_compressed(raw)
+
+    monkeypatch.setattr(stand_in, "ZstdFile", counting_zstd_file)
+
+    with reading_each_record_file_once():
+        assert codex_family.has_record_inside(agent_session(codex_home), STARTED_AT, ENDED_AT)
+        assert not codex_family.has_record_inside(
+            agent_session(codex_home), STARTED_AT + timedelta(days=1), ENDED_AT + timedelta(days=1)
+        )
+
+    assert len(opened) == 1
+
+
+def test_with_the_real_zstd_a_compressed_rollout_is_dated_by_its_records(codex_home: Path) -> None:
+    # Runs only on a Python that has compression.zstd (3.14 and later).
+    zstd = pytest.importorskip("compression.zstd")
+    inside = record_line(STARTED_AT + timedelta(minutes=5))
+    outside = record_line(STARTED_AT - timedelta(days=8))
+    write_file(codex_home / (ROLLOUT + ".zst"), zstd.compress(inside), last_written_at=ENDED_AT)
+    write_file(codex_home / (OTHER_ROLLOUT + ".zst"), zstd.compress(outside), last_written_at=ENDED_AT)
+
+    assert codex_family.standard_library_zstd() is zstd
+    assert codex_family.has_record_inside(agent_session(codex_home), STARTED_AT, ENDED_AT)
+    assert not codex_family.has_record_inside(agent_session(codex_home, OTHER_THREAD), STARTED_AT, ENDED_AT)
+
+
+def test_with_the_real_zstd_a_compressed_rollout_that_is_empty_or_cut_short_keeps_the_safe_default(
+    codex_home: Path,
+) -> None:
+    # Runs only on a Python that has compression.zstd (3.14 and later).
+    zstd = pytest.importorskip("compression.zstd")
+    write_file(codex_home / (ROLLOUT + ".zst"), b"", last_written_at=ENDED_AT)
+    cut_short = zstd.compress(record_line(STARTED_AT - timedelta(days=8)) * 50)[:-4]
+    write_file(codex_home / (OTHER_ROLLOUT + ".zst"), cut_short, last_written_at=ENDED_AT)
+
+    for thread in [THREAD, OTHER_THREAD]:
+        with pytest.raises(codex_family.CannotDateRollout, match="could not read"):
+            codex_family.has_record_inside(agent_session(codex_home, thread), STARTED_AT, ENDED_AT)
 
 
 # ---------------------------------------------------------------------------

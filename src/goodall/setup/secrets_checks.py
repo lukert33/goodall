@@ -330,6 +330,13 @@ def check_shared_env_file_holds_no_secrets(context: CheckContext) -> CheckOutcom
     reading = read_env_file(shared_env_file)
     if isinstance(reading, EnvFileNotRead) and reading.missing:
         context.shared_env_file_entries = []
+        if eval_uses_no_secrets(local_settings):
+            return passed(
+                note=(
+                    f"There is no shared env file at {shared_env_file}. That is fine: this eval has no env "
+                    "entries, so it uses no secrets."
+                )
+            )
         return warned([shared_env_file_missing_failure(local_settings, shared_env_file)])
     if isinstance(reading, EnvFileNotRead):
         return failed([shared_env_file_unreadable_failure(reading)])
@@ -376,6 +383,19 @@ def check_shared_env_file_holds_no_secrets(context: CheckContext) -> CheckOutcom
     if suspicions:
         return warned(suspicions)
     return passed()
+
+
+def eval_uses_no_secrets(local_settings: LocalSettings) -> bool:
+    """True when the eval's own env file is missing or has no entries (ADR 0006).
+
+    Read here, not taken from the context, because the shared env file check
+    does not wait for the env file check; an env file that cannot be read
+    counts as using secrets, so the warning stays.
+    """
+    reading = read_env_file(env_file_path(local_settings))
+    if isinstance(reading, EnvFileNotRead):
+        return reading.missing
+    return not reading.entries and not reading.problems
 
 
 def shared_env_file_missing_failure(local_settings: LocalSettings, shared_env_file: Path) -> Failure:
