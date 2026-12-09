@@ -198,3 +198,80 @@ def test_the_owner_is_not_told_of_a_pull_request_that_waits_on_its_seat(workspac
     workspace.factory("tick")
 
     assert workspace.notifications() == []
+
+
+def an_author_verdict_on(workspace: FactoryWorkspace, head: str) -> None:
+    workspace.add_log_entry(
+        kind="verdict", pull_request=PULL_REQUEST, issue_id="goodall-aaa", seat="capture", role="author",
+        verdict="yes", confidence=0.9, reason="Fine.", assumptions=[], head=head,
+        decided_at="2026-12-07T10:00:00Z",
+    )  # fmt: skip
+
+
+def a_merged_pull_request(workspace: FactoryWorkspace, base: str, merged_at: str = "2026-12-08T10:00:00Z") -> None:
+    workspace.add_pull_request(
+        8, files=["src/goodall/capture/other.py"], state="MERGED", baseRefName=base,
+        headRefName="factory/goodall-bbb", mergedAt=merged_at,
+    )  # fmt: skip
+
+
+def test_a_pull_request_merged_into_a_branch_after_its_verdict_sends_that_branch_back(
+    workspace: FactoryWorkspace,
+) -> None:
+    add_pull_request(workspace, headRefOid="newhead")
+    an_author_verdict_on(workspace, "oldhead")
+    a_merged_pull_request(workspace, base="factory/goodall-aaa")
+
+    first = workspace.factory("tick")
+    second = workspace.factory("tick")
+
+    assert first.returncode == 0, first.stderr
+    assert second.returncode == 0, second.stderr
+    assert workspace.issue("goodall-aaa")["priority"] == 0
+    comments = workspace.comment_texts("goodall-aaa")
+    assert len(comments) == 1
+    assert "https://github.com/example/goodall/pull/8" in comments[0]
+    assert "author's verdict" in comments[0]
+    assert "out of date" in comments[0]
+    assert len(send_backs(workspace)) == 1
+    assert workspace.metadata("goodall-aaa")["factory_unmergeable_sent_for"] == "newhead"
+
+
+def test_a_pull_request_merged_into_main_does_not_send_a_branch_back(workspace: FactoryWorkspace) -> None:
+    add_pull_request(workspace, headRefOid="newhead")
+    an_author_verdict_on(workspace, "oldhead")
+    a_merged_pull_request(workspace, base="main")
+
+    workspace.factory("tick")
+
+    assert send_backs(workspace) == []
+
+
+def test_a_pull_request_merged_into_another_branch_does_not_send_this_one_back(workspace: FactoryWorkspace) -> None:
+    add_pull_request(workspace, headRefOid="newhead")
+    an_author_verdict_on(workspace, "oldhead")
+    a_merged_pull_request(workspace, base="factory/goodall-zzz")
+
+    workspace.factory("tick")
+
+    assert send_backs(workspace) == []
+
+
+def test_a_merge_before_the_authors_verdict_is_already_covered_by_it(workspace: FactoryWorkspace) -> None:
+    add_pull_request(workspace, headRefOid="newhead")
+    an_author_verdict_on(workspace, "oldhead")
+    a_merged_pull_request(workspace, base="factory/goodall-aaa", merged_at="2026-12-06T10:00:00Z")
+
+    workspace.factory("tick")
+
+    assert send_backs(workspace) == []
+
+
+def test_a_branch_whose_head_is_the_one_verdicts_were_given_on_is_not_sent_back(workspace: FactoryWorkspace) -> None:
+    add_pull_request(workspace, headRefOid="oldhead")
+    an_author_verdict_on(workspace, "oldhead")
+    a_merged_pull_request(workspace, base="factory/goodall-aaa")
+
+    workspace.factory("tick")
+
+    assert send_backs(workspace) == []
