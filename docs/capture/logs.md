@@ -27,7 +27,8 @@ Each work block has a state:
 
 A raw record file is `readable`, `unparseable` (a `.jsonl` file with a line
 that is not JSON, or a `.json` file that is not JSON), or `unreadable`
-(goodall could not open or read it). Its line count counts the last line
+(goodall could not open or read it, or it is not a plain file, such as a
+symbolic link or a named pipe). Its line count counts the last line
 even without a line break; for a file that is not text, such as a database,
 it says little.
 
@@ -39,13 +40,17 @@ a work block ends, so a work block still running usually has none yet.
 ## Exit codes
 
 - `0`: shown. Anything goodall could not read, such as a record file edited
-  by hand or a log directory that is not connected, is a warning with a next
-  step, and the rest is still shown.
+  by hand, a folder this account cannot read, or a log directory that is not
+  connected, is a warning with a next step, and the rest is still shown.
+  Telemetry that is not a plain file inside the log directory is not
+  counted, with a warning. `--raw` into a reader that stops early
+  (`goodall logs --raw FILE | head`) also exits 0, quietly.
 - `1`: goodall could not find this account's eval, the id names no work
   block, or the `--raw` file could not be read.
 - `2`: the id is not shaped like a work block id, or `--raw` was used
   wrongly: a path outside the log directory (through `..` or a symbolic
-  link alike), a path that names no file, or `--raw` with an id or `--json`.
+  link alike), a path that names no file (nothing there, a part of it that
+  is a file, or a name too long), or `--raw` with an id or `--json`.
 
 A malformed id and every `--raw` path are never repeated back, in case
 something private was pasted.
@@ -95,14 +100,20 @@ log, as for telemetry an OpenTelemetry Collector wrote.
 `goodall logs <work block id> --json` has `eval`, `record_repo`,
 `log_directory`, `warnings` and `failures` as above, and:
 
-- `work_block`: the entry above, with `record_path`, `account_mode`,
+- `work_block`: the entry above, with `record_path`, `record_kept_in`, `account_mode`,
   `continues_work_block_id`, `telemetry_state` (the record's own
   `telemetry`), `claude_session_ids`, `antigravity_conversation_ids` and
   `machine` added.
+  `record_path` is relative to the folder `record_kept_in` names:
+  `record_repo`, or `log_directory` for a record still waiting there. Both
+  are null for a work block still running, whose record is its marker.
 - `work_block_fixes`: each with `id`, `written_at`, `workstream` and `path`.
 - `notes`: each with `id`, `occurred_at`, `written_at` and `path`.
 - `mistakes`: each with `id`, `marked_at`, `impact`, `made_by`, `caught` and
   `path`.
+
+  The `path` of each fix, note and mistake is relative to the record repo,
+  so a document names no account's folders and can be shared as it is.
 - `raw_records`: each with `path` (relative to the log directory), `kind`
   (`agent_session_copy` or `telemetry`), `line_count` (null when unreadable)
   and `state`.
