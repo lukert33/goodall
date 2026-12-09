@@ -73,8 +73,11 @@ from goodall.core.local_settings import (
     DEDICATED_ACCOUNT_MODE,
     DEVICE_ID_PATTERN,
     HIGHEST_PORT,
+    LONGEST_TIME_LIMIT_MINUTES,
+    MIXED_ACCOUNT_DEFAULT_TIME_LIMIT_MINUTES,
     MIXED_ACCOUNT_MODE,
     REMOTE_MODEL_PATTERN,
+    SHORTEST_TIME_LIMIT_MINUTES,
     SUPPORTED_SECRETS_MANAGERS,
     FolderSetting,
     expand_home_folder,
@@ -118,6 +121,7 @@ KNOWN_KEYS = {
         "activitywatch",
         "claude_code",
         "remote_model",
+        "work_block",
         "eval_account",
     ],
     "new_eval": [
@@ -136,6 +140,7 @@ KNOWN_KEYS = {
     "activitywatch": ["port", "device_id"],
     "claude_code": ["goodall_program"],
     "remote_model": ["use", "model"],
+    "work_block": ["time_limit_minutes"],
     "eval_account": ["create", "name"],
 }
 
@@ -171,6 +176,8 @@ EXAMPLE_LINES = {
     "remote_model": '[remote_model] with use = true and model = "sonnet"',
     "remote_model.use": "use = true",
     "remote_model.model": 'model = "sonnet"',
+    "work_block": f"[work_block] with time_limit_minutes = {MIXED_ACCOUNT_DEFAULT_TIME_LIMIT_MINUTES}",
+    "work_block.time_limit_minutes": f"time_limit_minutes = {MIXED_ACCOUNT_DEFAULT_TIME_LIMIT_MINUTES}",
     "claude_code.goodall_program": 'goodall_program = "/Users/ada/.local/bin/goodall"',
     "eval_account.create": "create = true",
     "eval_account.name": 'name = "goodall-eval"',
@@ -257,6 +264,11 @@ class Answers:
     - `remote_model` is the `[remote_model]` answer about use of a remote
       model provider (ADR 0038), or None when the file has no such table,
       which leaves the local setting as it is.
+    - `work_block_time_limit_minutes` is `[work_block] time_limit_minutes`:
+      how long a work block may run before goodall ends it, 0 for no time
+      limit. None when the file does not say, which leaves local settings as
+      they are (and so, on a first setup, the default for the account mode,
+      core/local_settings.py).
     - `eval_account` is the `[eval_account]` answer, or None when the file
       has no such table, which creates no account.
     """
@@ -279,6 +291,7 @@ class Answers:
     existing_workstreams: list[str] | None = None
     existing_activitywatch: bool | None = None
     remote_model: RemoteModelAnswer | None = None
+    work_block_time_limit_minutes: int | None = None
     eval_account: EvalAccountAnswer | None = None
 
 
@@ -405,6 +418,7 @@ class AnswersReader:
         activitywatch_port, activitywatch_device_id = self.read_activitywatch()
         goodall_program = self.read_goodall_program()
         remote_model = self.read_remote_model()
+        work_block_time_limit_minutes = self.read_work_block_time_limit()
         eval_account = self.read_eval_account(account_mode, eval_choice)
         if eval_account is not None and eval_account.create:
             for key, folder in [("record_repo", record_repo), ("log_directory", log_directory)]:
@@ -436,6 +450,7 @@ class AnswersReader:
             existing_workstreams=existing_workstreams,
             existing_activitywatch=existing_activitywatch,
             remote_model=remote_model,
+            work_block_time_limit_minutes=work_block_time_limit_minutes,
             eval_account=eval_account,
         )
 
@@ -788,6 +803,29 @@ class AnswersReader:
             )
             return None
         return RemoteModelAnswer(use=True, model=model)
+
+    def read_work_block_time_limit(self) -> int | None:
+        """The `[work_block]` section's `time_limit_minutes`, by the rules local settings applies; None when left out."""
+        table = self.read_section("work_block", required=False)
+        if table is None:
+            return None
+        if "time_limit_minutes" not in table:
+            self.problems.append(self.key_missing("time_limit_minutes", "work_block"))
+            return None
+        value = table["time_limit_minutes"]
+        in_range = is_whole_number(value) and (
+            value == 0 or SHORTEST_TIME_LIMIT_MINUTES <= value <= LONGEST_TIME_LIMIT_MINUTES
+        )
+        if not in_range:
+            self.invalid(
+                "time_limit_minutes",
+                "work_block",
+                f"must be a whole number of minutes without quotes, from {SHORTEST_TIME_LIMIT_MINUTES} to "
+                f"{LONGEST_TIME_LIMIT_MINUTES} (a day), or 0 for no time limit",
+            )
+            return None
+        assert isinstance(value, int)
+        return value
 
     def read_eval_account(self, account_mode: str | None, eval_choice: str | None) -> EvalAccountAnswer | None:
         """The `[eval_account]` table, or None when the file has none."""
