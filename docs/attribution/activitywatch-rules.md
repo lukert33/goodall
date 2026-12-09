@@ -308,6 +308,16 @@ What a reader of the copies needs to know:
 - **A copy can hold time outside any work block.** Goodall copies everything
   since the last copy; which events fall inside which work block is worked out
   later, from the copies.
+- **Whether a work block's events were copied is read from the notes**, not
+  from the work block's record, which is written before a late copy can be
+  taken. They were copied when a note in `activitywatch-sync/copies/` has a
+  `copied_at` at or after the work block's `ended_at`, and that note's
+  `device_id` is the one in local settings: each copy runs on from the last,
+  so that copy, with the ones before it, holds the whole work block. While
+  `activitywatch-sync/copy-wanted.json` is there, a copy is still owed, and
+  the next `goodall start`, `stop` or `status` takes it. An eval whose config
+  leaves ActivityWatch out, or a work block recorded in mixed account mode,
+  has no copy to look for.
 
 Before anything is kept, goodall asks the server for `/api/0/info` and
 compares its `device_id` with `activitywatch_device_id` in local settings. If
