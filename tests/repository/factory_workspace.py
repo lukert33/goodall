@@ -24,12 +24,32 @@ import shutil
 import stat
 import subprocess
 import sys
+import threading
 from pathlib import Path
 
 REPOSITORY_ROOT = Path(__file__).resolve().parent.parent.parent
 FACTORY_COMMAND = REPOSITORY_ROOT / "tools" / "factory.py"
 STAND_INS_DIRECTORY = Path(__file__).resolve().parent
 SYSTEM_PYTHON = Path("/usr/bin/python3")
+
+SECONDS_TO_WAIT_FOR_BACKGROUND_READS = 30
+
+
+def wait_for_the_servers_background_reads() -> None:
+    """Join the threads a closed history server leaves reading Beads (goodall-fyth).
+
+    `server_close` stops the change watcher but not a read it has already started, which runs a
+    string of `bd` calls and is a daemon so Ctrl-C need not wait for it. A test that lets it run on
+    gives its later calls to the next test's environment: the stand-in `bd` is gone by then, so
+    they start whatever `bd` is on PATH. Call this after `server_close`, before the test's
+    environment is restored.
+    """
+    # The watcher first: while it lives it can start one more read.
+    for suffix in ("(run)", "(read_once)"):
+        for thread in threading.enumerate():
+            if thread.name.endswith(suffix):
+                thread.join(timeout=SECONDS_TO_WAIT_FOR_BACKGROUND_READS)
+
 
 # Run as `python -c SETTING_CHANGES_PROGRAM <settings as JSON> <factory.py> <arguments>`: set each setting in
 # `factory_settings`, which the other modules read when they need a value, then run the factory as its
