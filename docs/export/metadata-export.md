@@ -42,6 +42,11 @@ and the version in the same edit as the rules.
   keeps such a session out of every export, and the entry would still say
   when goodall fed a model part of the record. The session's own entries
   are not in the timeline at all.
+  An agent briefing's entry (kind `agent_briefing`, record repo rule 4) is
+  kept like a note's: when, its kind, its actor and the work block it was
+  written in. Which work blocks and mistakes it quoted are pointers, so
+  they are dropped with the rest, and its text and the path it was written
+  to are never in the timeline.
 
 An export is never written inside Claude Code's own folder
 (`$CLAUDE_CONFIG_DIR`, or `~/.claude`), in either mode, and, when this

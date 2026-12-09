@@ -24,7 +24,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from factory_workspace import FACTORY_COMMAND, REPOSITORY_ROOT, FactoryWorkspace
+from factory_workspace import FACTORY_COMMAND, REPOSITORY_ROOT, FactoryWorkspace, wait_for_the_servers_background_reads
 
 sys.path.insert(0, str(FACTORY_COMMAND.parent))
 import factory_history  # noqa: E402
@@ -343,6 +343,7 @@ def server(workspace: FactoryWorkspace) -> Iterator[object]:
     yield running
     running.shutdown()
     running.server_close()
+    wait_for_the_servers_background_reads()
 
 
 def add_decisions(workspace: FactoryWorkspace, count: int) -> None:

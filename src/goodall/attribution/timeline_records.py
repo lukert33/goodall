@@ -1,6 +1,6 @@
 """Timeline entries from what a person wrote on purpose and what goodall did itself, and the timeline's work blocks.
 
-Reads the record repo: notes and work block records
+Reads the record repo: notes, agent briefings and work block records
 (docs/capture/record-schemas.md). It also reads the ended work blocks' records
 still waiting in the log directory, so a work block whose record has not
 reached the record repo yet is in the timeline all the same, and goodall's
@@ -34,6 +34,17 @@ TIMELINE_RULES_VERSION (goodall.attribution.timeline_entries).
    (`goodall-started-sessions-not-matching/`) is no entry: that session
    was copied as the person's and is in the timeline as theirs, and a
    record written by hand must not vouch for itself here.
+4. An agent briefing goodall wrote at a person's command
+   (`goodall briefing write`) is one entry, of kind `agent_briefing`,
+   source `record_repo`, actor `human`, at `written_at`. Its actor is
+   `human` for the reason a note's is: the command refuses to run inside
+   Claude Code. It names the work blocks the briefing quoted from and each
+   mistake it quoted, with the version quoted, as pointers to their records
+   (`work-blocks/<id>.json`, `mistakes/<id>.md`). A record naming an id or
+   a version that is not in goodall's shape is a problem and no entry,
+   because those become pointers. Never kept: the briefing's text, and
+   the path it was written to (`written_to`), which may hold the macOS
+   account's name.
 
 What is kept is never the words: no body, no workstream's name. The
 pointer leads to the record's file.
@@ -45,10 +56,12 @@ from pathlib import Path, PurePosixPath
 from goodall.attribution.timeline_entries import (
     IN_LOG_DIRECTORY,
     IN_RECORD_REPO,
+    KIND_AGENT_BRIEFING,
     KIND_GOODALL_STARTED_SESSION,
     KIND_NOTE,
     SOURCE_GOODALL,
     SOURCE_RECORD_REPO,
+    QuotedMistakePointer,
     RawRecordPointer,
     SourceEntries,
     TimelineEntry,
@@ -113,6 +126,59 @@ def entries_from_records(record_repo: Path) -> SourceEntries:
                 )
             )
     return gathered
+
+
+def entries_from_agent_briefings(record_repo: Path) -> SourceEntries:
+    """An entry for every agent briefing in the record repo, naming what it quoted and none of its words (rule 4)."""
+    gathered = SourceEntries()
+    briefings = read_record_files(
+        record_repo, records.AGENT_BRIEFINGS_FOLDER, "*.md", records.parse_agent_briefing, gathered.problems
+    )
+    for briefing, raw_record in briefings:
+        if not names_only_what_goodall_writes(briefing):
+            gathered.problems.append(f"The record {raw_record.path} in the record repo could not be read.")
+            continue
+        briefed_work_blocks = []
+        for work_block_id in briefing.work_block_ids:
+            work_block_path = PurePosixPath(records.WORK_BLOCKS_FOLDER, f"{work_block_id}.json")
+            briefed_work_blocks.append(RawRecordPointer(IN_RECORD_REPO, work_block_path))
+        quoted_mistakes = []
+        for quoted in briefing.quoted_mistakes:
+            mistake_path = PurePosixPath(records.MISTAKES_FOLDER, f"{quoted.mistake_id}.md")
+            quoted_mistakes.append(QuotedMistakePointer(RawRecordPointer(IN_RECORD_REPO, mistake_path), quoted.version))
+        gathered.entries.append(
+            TimelineEntry(
+                started_at=briefing.written_at,
+                duration_seconds=None,
+                source=SOURCE_RECORD_REPO,
+                kind=KIND_AGENT_BRIEFING,
+                actor="human",
+                raw_record=raw_record,
+                position=None,
+                briefed_work_blocks=tuple(briefed_work_blocks),
+                quoted_mistakes=tuple(quoted_mistakes),
+            )
+        )
+    return gathered
+
+
+def names_only_what_goodall_writes(briefing: records.AgentBriefing) -> bool:
+    """True when every id a briefing names is a record id and every version a full commit id.
+
+    Reading a record does not check this (validation does, when goodall
+    writes one), and a record changed by hand could name anything. The ids
+    become paths in the timeline, so one such as `../notes/x` must never
+    get there.
+    """
+    for work_block_id in briefing.work_block_ids:
+        if not records.RECORD_ID_PATTERN.fullmatch(work_block_id):
+            return False
+    for quoted in briefing.quoted_mistakes:
+        if not records.RECORD_ID_PATTERN.fullmatch(quoted.mistake_id):
+            return False
+        if not records.COMMIT_ID_PATTERN.fullmatch(quoted.version):
+            return False
+    return True
 
 
 def ended_work_blocks(record_repo: Path, log_directory: Path, problems: list[str]) -> list[TimelineWorkBlock]:

@@ -254,3 +254,90 @@ def test_with_no_session_goodall_started_there_is_no_entry_and_no_problem(log_di
     gathered = timeline_records.entries_from_goodall_started_sessions(log_directory, [])
 
     assert (gathered.entries, gathered.problems) == ([], [])
+
+
+# Agent briefings (rule 4)
+
+MISTAKE_ID = "20261116T091500Z-ada-lovelace-2d3e4f5a"
+OTHER_MISTAKE_ID = "20261116T092000Z-ada-lovelace-3e4f5a6b"
+VERSION = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+OTHER_VERSION = "5c936ed753dc7fcab171f65cf9e99399ffcc5015"
+PRIVATE_FOLDER = "/Users/synthetic-account-name/Documents/agent-briefing.md"
+
+
+def agent_briefing(work_block_ids: list[str], quoted: list[records.QuotedMistake]) -> records.AgentBriefing:
+    briefing_id = records.make_record_id(NINE + timedelta(hours=2), "ada-lovelace")
+    return records.build_agent_briefing(
+        briefing_id,
+        "ada-lovelace",
+        NINE + timedelta(hours=2),
+        PRIVATE_FOLDER,
+        work_block_ids,
+        quoted,
+        "# SYNTHETIC briefing\n\nSYNTHETIC mistake prose quoted word for word.\n",
+    )
+
+
+def test_an_agent_briefing_is_one_human_entry_naming_its_work_blocks_and_quoted_mistakes_and_none_of_its_words(
+    record_repo: Path,
+) -> None:
+    work_block = ended_work_block(NINE, 30)
+    quoted = [records.QuotedMistake(MISTAKE_ID, VERSION), records.QuotedMistake(OTHER_MISTAKE_ID, OTHER_VERSION)]
+    path = write_record(record_repo, agent_briefing([work_block.id], quoted))
+
+    gathered = timeline_records.entries_from_agent_briefings(record_repo)
+
+    [entry] = gathered.entries
+    assert (entry.started_at, entry.duration_seconds) == (NINE + timedelta(hours=2), None)
+    assert (entry.source, entry.kind, entry.actor) == ("record_repo", "agent_briefing", "human")
+    assert (entry.raw_record.kept_in, str(entry.raw_record.path), entry.position) == ("record_repo", path, None)
+    assert [(pointer.kept_in, str(pointer.path)) for pointer in entry.briefed_work_blocks] == [
+        ("record_repo", f"work-blocks/{work_block.id}.json")
+    ]
+    assert [(str(quoted.mistake.path), quoted.version) for quoted in entry.quoted_mistakes] == [
+        (f"mistakes/{MISTAKE_ID}.md", VERSION),
+        (f"mistakes/{OTHER_MISTAKE_ID}.md", OTHER_VERSION),
+    ]
+    assert "SYNTHETIC" not in repr(entry)
+    assert "synthetic-account-name" not in repr(entry)
+    assert gathered.problems == []
+
+
+def test_an_agent_briefing_quoting_only_mistakes_marked_outside_a_work_block_names_no_work_block(
+    record_repo: Path,
+) -> None:
+    write_record(record_repo, agent_briefing([], [records.QuotedMistake(MISTAKE_ID, VERSION)]))
+
+    [entry] = timeline_records.entries_from_agent_briefings(record_repo).entries
+
+    assert entry.briefed_work_blocks == ()
+    assert len(entry.quoted_mistakes) == 1
+
+
+@pytest.mark.parametrize(
+    ("work_block_ids", "quoted"),
+    [
+        (["../../outside"], [records.QuotedMistake(MISTAKE_ID, VERSION)]),
+        ([], [records.QuotedMistake("../notes/secret", VERSION)]),
+        ([], [records.QuotedMistake(MISTAKE_ID, "not-a-commit")]),
+    ],
+)
+def test_an_agent_briefing_naming_an_id_or_version_not_in_goodalls_shape_is_a_problem_and_no_entry(
+    record_repo: Path, work_block_ids: list[str], quoted: list[records.QuotedMistake]
+) -> None:
+    # Written by hand, as validation would refuse it: rendered without checks.
+    briefing = agent_briefing(work_block_ids, quoted)
+    relative_path = records.relative_path_for(briefing)
+    (record_repo / relative_path).parent.mkdir(parents=True, exist_ok=True)
+    (record_repo / relative_path).write_text(records._render_without_checks(briefing))
+
+    gathered = timeline_records.entries_from_agent_briefings(record_repo)
+
+    assert gathered.entries == []
+    assert gathered.problems == [f"The record {relative_path} in the record repo could not be read."]
+
+
+def test_with_no_agent_briefing_there_is_no_entry_and_no_problem(record_repo: Path) -> None:
+    gathered = timeline_records.entries_from_agent_briefings(record_repo)
+
+    assert (gathered.entries, gathered.problems) == ([], [])
