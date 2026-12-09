@@ -333,7 +333,8 @@ by the same rules.
 
 1. A line with no time is in no entry. The time is the line's top-level
    `timestamp`. Titles, modes and other bookkeeping lines carry none; they are
-   counted in `records_without_a_time`, as is a line that is not JSON.
+   counted in `records_without_a_time`, as is a line that is not JSON or is
+   nested too deep for Python's JSON reader.
 2. Each human action the human-action rules find on the line is an entry
    whose actor is `human` and whose kind is the action's kind. A prompt sent
    through the SDK (`sdk_prompt`) has no actor: whether that is the person is
@@ -405,8 +406,8 @@ the same rules.
 Who each entry is by is decided by the rules in `actor-label-rules.md`,
 "The Codex family".
 
-1. A line with no time (its top-level `timestamp`), or that is not JSON, is in
-   no entry and is counted in `records_without_a_time`.
+1. A line with no time (its top-level `timestamp`), or that is not JSON or is
+   nested too deep to read, is in no entry and is counted in `records_without_a_time`.
 2. Only `response_item` records, and from version 10 `compacted` records
    (rule 10), give entries. Each turn is in the file twice, as
    `response_item` and as `event_msg` (`item_completed`); reading both

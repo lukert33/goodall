@@ -309,3 +309,25 @@ def test_an_entry_copied_from_the_session_a_session_was_forked_from_is_labeled_a
         EntryLabel(1, "u-1", "user", "harness", "entry_copied_from_another_session", mixed=False, initiated_by=None),
         EntryLabel(2, "u-2", "user", "human", "person_typed_prompt", mixed=False, initiated_by="human"),
     ]
+
+
+def test_a_line_nested_too_deep_to_read_is_reported_and_labeling_continues(tmp_path: Path) -> None:
+    # Python's JSON reader raises RecursionError, not a JSONDecodeError, on a line nested this deep.
+    transcript = tmp_path / "session-a.jsonl"
+    prompt = {
+        "type": "user",
+        "uuid": "u-2",
+        "sessionId": "session-a",
+        "timestamp": "2026-03-11T09:02:00.000Z",
+        "origin": {"kind": "human"},
+        "message": {"role": "user", "content": "Example prompt."},
+    }
+    transcript.write_text("[" * 200_000 + "]" * 200_000 + "\n" + json.dumps(prompt) + "\n")
+
+    result = label_transcript(transcript)
+
+    assert result.unmatched == [UnmatchedEntry(1, None, None, "line is JSON nested too deep to read")]
+    labeled_lines = []
+    for label in result.labels:
+        labeled_lines.append(label.line_number)
+    assert labeled_lines == [2]

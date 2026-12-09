@@ -1079,3 +1079,24 @@ def test_no_part_of_an_agent_briefing_record_reaches_the_scout_export(pretend_ev
         version,
     ]:
         assert private_value not in everything
+
+
+@needs_scout
+@pytest.mark.xfail(
+    strict=True,
+    raises=AssertionError,
+    reason=(
+        "goodall's own readers skip the line, but inspect_scout 0.6.2's claude_code importer raises "
+        "RecursionError on it: goodall-atkb (upstream) and goodall-94m5 (workaround in goodall)"
+    ),
+)
+def test_a_transcript_line_nested_too_deep_to_read_does_not_stop_the_export(pretend_eval: PretendEval) -> None:
+    # Python's JSON reader raises RecursionError, not a JSONDecodeError, on a line nested this deep.
+    transcript = pretend_eval.log_directory / "transcripts" / PROJECT_FOLDER / f"{WORKING_SESSION}.jsonl"
+    with transcript.open("a") as transcript_file:
+        transcript_file.write("[" * 200_000 + "]" * 200_000 + "\n")
+
+    run = run_goodall(["export", "scout"])
+
+    assert run.exit_code == exit_codes.SUCCESS, run.standard_error
+    assert WORKING_SESSION in read_transcripts(pretend_eval.default_database)

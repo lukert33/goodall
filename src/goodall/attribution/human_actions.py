@@ -707,6 +707,13 @@ def parse_human_actions(transcript_path: Path) -> ParseResult:
             except json.JSONDecodeError:
                 result.unfamiliar_entries.append(UnfamiliarEntry(line_number, None, "line is not valid JSON"))
                 continue
+            # Python's JSON reader raises RecursionError, not JSONDecodeError, on a
+            # line nested thousands deep: such a line cannot be read either.
+            except RecursionError:
+                result.unfamiliar_entries.append(
+                    UnfamiliarEntry(line_number, None, "line is JSON nested too deep to read")
+                )
+                continue
             if not isinstance(entry, dict):
                 result.unfamiliar_entries.append(UnfamiliarEntry(line_number, None, "line is JSON but not an object"))
                 continue
@@ -789,7 +796,8 @@ def own_session_of(transcript_path: Path) -> str | None:
                 continue
             try:
                 entry = json.loads(line)
-            except json.JSONDecodeError:
+            except (json.JSONDecodeError, RecursionError):
+                # RecursionError: a line nested thousands deep cannot be read either.
                 continue
             if isinstance(entry, dict) and entry.get("sessionId") == candidate:
                 return candidate

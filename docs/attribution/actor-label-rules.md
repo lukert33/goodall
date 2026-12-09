@@ -24,7 +24,7 @@ transcripts in November 2026.
   `initiated_by`.
 - `unmatched`: one `UnmatchedEntry` per line no rule decided, with
   `line_number`, `entry_id`, `entry_type` and a `reason` that names no
-  content: a line that is not JSON or not an object, an entry with no type or
+  content: a line that is not JSON, nested too deep to read, or not an object, an entry with no type or
   an unknown type, or a known type no rule matched (with its `origin.kind`, if
   any).
 - `rules_version` and `human_action_rules_version`.
