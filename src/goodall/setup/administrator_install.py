@@ -832,16 +832,25 @@ def show_step(
     terminal: Terminal, step_number: int, step_count: int, change: PrivilegedChange, account_name: str
 ) -> None:
     """Name the change whose commands run next, so whatever those commands print or ask has a heading."""
-    words = f"Step {step_number} of {step_count}: {change.what}."
-    if change.id == EVAL_ACCOUNT_CHANGE_ID:
-        words += (
-            " macOS asks for two passwords now. Read each prompt: one is for the password you sign in to this "
-            f"Mac with, and the other is for a new password that you choose for {account_name}. Choose one you "
-            "use nowhere else. You will type it at the Mac's sign-in screen, so choose one you can type, such as "
-            "four random words. Save it in your password manager. Goodall does not see it. If you lose it, you "
-            "can set a new one from this account in System Settings, Users & Groups."
-        )
-    terminal.show_paragraph(words)
+    terminal.show_paragraph(f"Step {step_number} of {step_count}: {change.what}.")
+    if change.id != EVAL_ACCOUNT_CHANGE_ID:
+        return
+    # The two passwords are named on lines of their own, in bold, so a person who reads only this
+    # much still knows which is which. Advice about choosing the new one is a separate paragraph.
+    terminal.show_paragraph("macOS asks for two passwords now.")
+    terminal.show_emphasized_lines(
+        [
+            ("SIGN-IN password:", "the one you sign in to this Mac with, in this account."),
+            ("NEW password:", f"a new one that you choose for {account_name}."),
+            ("Never type your sign-in password as the new one,", "or the new one as your sign-in password."),
+        ]
+    )
+    terminal.show_paragraph(
+        "Choose a new password you use nowhere else. You will type it at the Mac's sign-in screen, so "
+        "choose one you can type, such as four random words. Save it in your password manager. Goodall "
+        "does not see it. If you lose it, you can set a new one from this account in System Settings, "
+        "Users & Groups."
+    )
 
 
 def show_report(terminal: Terminal, report: InstallReport, account_name: str, as_json: bool) -> None:

@@ -1249,8 +1249,9 @@ def test_each_change_is_named_on_the_screen_as_a_numbered_step_before_its_comman
     # and what to do about the new one, including if it is lost.
     last_words = screen_then.split("Step 7 of 7:")[1]
     assert "two passwords" in last_words
-    assert "the password you sign in to this Mac with" in last_words
-    assert f"a new password that you choose for {EVAL_ACCOUNT_NAME}" in last_words
+    assert "SIGN-IN password: the one you sign in to this Mac with" in last_words
+    assert f"NEW password: a new one that you choose for {EVAL_ACCOUNT_NAME}" in last_words
+    assert "Never type your sign-in password as the new one" in last_words
     assert "one you can type" in last_words
     assert "you can set a new one from this account" in last_words
 

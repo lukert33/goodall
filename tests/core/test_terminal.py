@@ -460,3 +460,18 @@ def test_check_report_shows_skipped_checks_waiting_for_the_same_check_as_one_lin
         "One\n  FAIL        A works\n\n  skip        2 checks, waiting for: A works\n\n"
         "0 passed, 0 warned, 1 failed, 2 skipped, 0 unverified\n"
     )
+
+
+def test_emphasized_lines_bold_each_label_only_when_color_is_wanted() -> None:
+    plain_output = io.StringIO()
+    plain_terminal = Terminal(standard_output=plain_output, standard_error=io.StringIO())
+    colored_output = io.StringIO()
+    colored_terminal = Terminal(standard_output=colored_output, standard_error=io.StringIO())
+    colored_terminal.output_color = True
+    lines = [("NEW password:", "the one you choose."), ("SIGN-IN password:", "the one you use now.")]
+
+    plain_terminal.show_emphasized_lines(lines)
+    colored_terminal.show_emphasized_lines(lines)
+
+    assert plain_output.getvalue() == "NEW password: the one you choose.\nSIGN-IN password: the one you use now.\n"
+    assert colored_output.getvalue().startswith("\x1b[1mNEW password:\x1b[0m the one you choose.\n")
