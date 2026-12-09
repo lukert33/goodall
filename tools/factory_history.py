@@ -950,7 +950,18 @@ def make_factory_server(port: int) -> ThreadingHTTPServer:
     pages: dict[str, Page] = {"/": history_page, "/marks": factory_marking.current_page}
     forms: dict[str, Form] = {"/": switch_and_show, "/marks": factory_marking.save_and_show}
     streams: dict[str, Stream] = {"/events": lambda: events_from(refresher)}
-    return make_server(port, pages, forms, streams)
+    server = make_server(port, pages, forms, streams)
+    close_the_socket = server.server_close
+
+    def close_and_stop_watching() -> None:
+        """Closing the server also ends the watcher: left running, its heartbeat keeps starting `bd` in
+        whatever environment the process has by then, which in a test run was another test's home
+        folder (goodall-1z00)."""
+        changes.stop()
+        close_the_socket()
+
+    server.server_close = close_and_stop_watching  # type: ignore[method-assign]
+    return server
 
 
 def serve(port: int) -> str:
