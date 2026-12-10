@@ -126,15 +126,15 @@ def run_summary(terminal: Terminal, runner: Runner, clock: Callable[[], datetime
     except sqlite3.Error:
         terminal.show_failures([timeline_command.timeline_unreadable_failure(timeline_file)])
         return exit_codes.ERROR
+    if work_block_id is not None and not any_has_id(summaries, work_block_id):
+        terminal.show_failures([failure_for_an_id_not_listed(eval_reading, work_block_id, summaries)])
+        return exit_codes.ERROR
     if not summaries:
         terminal.show_failures([no_work_block_failure()])
         return exit_codes.ERROR
     selected_id = summaries[0].id
     if work_block_id is not None:
         selected_id = work_block_id
-        if not any_has_id(summaries, work_block_id):
-            terminal.show_failures([failure_for_an_id_not_listed(eval_reading, work_block_id, summaries)])
-            return exit_codes.ERROR
 
     one_time_code = pages.new_one_time_code()
     watch = pages.DownloadsWatch(pages.downloads_folder(), retrospective.EDIT_FILE_NAMES, {})
@@ -227,6 +227,10 @@ def failure_for_an_id_not_listed(
 ) -> Failure:
     """The failure for an id the page does not list: the file named when it cannot be read, else the latest ids.
 
+    The unreadable file is named even when the page lists no work block at
+    all, as when an eval's only record cannot be read; otherwise an empty
+    list says no work block has ended.
+
     Asked only now, not up front with refusal_for_a_work_block_not_ended:
     the timeline the page is read from reads a record more leniently than
     work_block_state does (one with no end state is listed), and such a
@@ -236,6 +240,8 @@ def failure_for_an_id_not_listed(
     state = work_block_state(eval_reading.local_settings.record_repo.path, log_directory, work_block_id)
     if isinstance(state, Unreadable):
         return work_block_unreadable_failure(state.path)
+    if not summaries:
+        return no_work_block_failure()
     return work_block_unknown_failure(summaries)
 
 
