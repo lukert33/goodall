@@ -6,6 +6,9 @@ poll comes, instead of waiting for the person's next goodall command
 (goodall-fs9.30.2, goodall-5wt). A few minutes before a deadline it shows
 one warning notification. Otherwise it does nothing, quickly.
 
+`goodall keep-recording` is tested here too: it is what the person runs
+after that warning, adding the time limit again (goodall-fs9.30.1).
+
 Each test drives goodall through `cli.main` in a pretend account inside
 tmp_path, with the fake runner, as tests/surfaces/test_background_notifications.py
 does: the notification is shown by the helper's program inside a pretend
@@ -273,7 +276,7 @@ def test_five_minutes_before_the_deadline_the_poll_warns_once(account: Account) 
         [
             "Recording stops soon",
             "On research. The work block reaches its time limit of 1 h at Mon 16 Nov 2026, 10:30 GMT, and goodall "
-            "stops recording then. To keep recording after that, start a new work block.",
+            "stops recording then. To keep recording past it, run goodall keep-recording.",
         ]
     ]
     assert second.exit_code == exit_codes.SUCCESS, second.everything_printed
@@ -290,10 +293,8 @@ def test_a_new_deadline_after_keeping_recording_is_warned_of_again(account: Acco
     assert isinstance(running, work_blocks.RunningWorkBlock)
     account.now = MONDAY_MORNING + timedelta(minutes=55)
     run_goodall(account, ["check-time-limit"], helper_exit_code=0)
-    # The person keeps recording (goodall-fs9.30.1 will write this line).
-    extensions_file = work_blocks.WorkBlockFiles(account.log_directory).time_limit_extensions_file(running.id)
-    extensions_file.parent.mkdir(parents=True, exist_ok=True)
-    extensions_file.write_text(json.dumps({"at": "2026-11-16T10:26:00Z"}) + "\n")
+    account.now = MONDAY_MORNING + timedelta(minutes=56)
+    run_goodall(account, ["keep-recording"])
     account.now = MONDAY_MORNING + timedelta(minutes=116)
 
     check = run_goodall(account, ["check-time-limit"], helper_exit_code=0)
@@ -352,3 +353,247 @@ def test_a_work_block_with_no_time_limit_is_never_warned_of(account: Account) ->
     assert check.exit_code == exit_codes.SUCCESS, check.everything_printed
     assert check.notifications() == []
     assert account.marker_file().exists()
+
+
+# ---------------------------------------------------------------------------
+# Keeping recording past the time limit (goodall keep-recording)
+# ---------------------------------------------------------------------------
+
+
+def keep_recording(account: Account) -> tuple[GoodallRun, dict[str, object]]:
+    """Run `goodall keep-recording --json`, and return the run and its JSON document."""
+    run = run_goodall(account, ["keep-recording", "--json"])
+    return run, json.loads(run.standard_output)
+
+
+KEEP_RECORDING_KEYS = [
+    "deadline",
+    "extended",
+    "extended_at",
+    "failures",
+    "stopped_at",
+    "time_limit_minutes",
+    "work_block_id",
+]
+
+
+def test_keep_recording_adds_the_time_limit_again_and_the_work_block_ends_at_the_new_deadline(
+    account: Account,
+) -> None:
+    account.set_time_limit(60)
+    run_goodall(account, ["start"])
+    running = work_blocks.read_marker(account.log_directory)
+    assert isinstance(running, work_blocks.RunningWorkBlock)
+    account.now = MONDAY_MORNING + timedelta(minutes=55)
+
+    kept, document = keep_recording(account)
+    account.heartbeat_every_ten_minutes(MONDAY_MORNING + timedelta(minutes=110))
+    account.now = MONDAY_MORNING + timedelta(minutes=121)
+    check = run_goodall(account, ["check-time-limit"], helper_exit_code=0)
+
+    assert kept.exit_code == exit_codes.SUCCESS, kept.everything_printed
+    assert sorted(document) == KEEP_RECORDING_KEYS
+    assert document["extended"] is True
+    assert document["work_block_id"] == running.id
+    assert document["time_limit_minutes"] == 60
+    assert document["deadline"] == "2026-11-16T11:30:00Z"
+    assert document["extended_at"] == ["2026-11-16T10:25:00Z"]
+    assert document["failures"] == []
+    assert check.exit_code == exit_codes.SUCCESS, check.everything_printed
+    [record] = account.work_block_records()
+    assert record["end_state"] == "timed_out"
+    assert record["ended_at"] == "2026-11-16T11:30:00Z"
+    assert record["time_limit_extended_at"] == ["2026-11-16T10:25:00Z"]
+
+
+def test_keep_recording_says_when_recording_now_stops_and_how_to_stop_sooner(account: Account) -> None:
+    account.set_time_limit(60)
+    run_goodall(account, ["start"])
+    account.now = MONDAY_MORNING + timedelta(minutes=55)
+
+    kept = run_goodall(account, ["keep-recording"])
+
+    assert kept.exit_code == exit_codes.SUCCESS, kept.everything_printed
+    assert "Mon 16 Nov 2026, 11:30 GMT" in kept.everything_printed
+    assert "goodall stop" in kept.everything_printed
+    assert kept.notifications() == []
+
+
+def test_keep_recording_can_be_run_again_each_time_adding_the_limit_once_more(account: Account) -> None:
+    account.set_time_limit(60)
+    run_goodall(account, ["start"])
+    account.now = MONDAY_MORNING + timedelta(minutes=55)
+    keep_recording(account)
+    account.now = MONDAY_MORNING + timedelta(minutes=115)
+
+    kept, document = keep_recording(account)
+
+    assert kept.exit_code == exit_codes.SUCCESS, kept.everything_printed
+    assert document["deadline"] == "2026-11-16T12:30:00Z"
+    assert document["extended_at"] == ["2026-11-16T10:25:00Z", "2026-11-16T11:25:00Z"]
+
+
+def test_a_damaged_line_in_the_extensions_file_is_not_counted_when_keeping_recording(account: Account) -> None:
+    account.set_time_limit(60)
+    run_goodall(account, ["start"])
+    running = work_blocks.read_marker(account.log_directory)
+    assert isinstance(running, work_blocks.RunningWorkBlock)
+    extensions_file = work_blocks.WorkBlockFiles(account.log_directory).time_limit_extensions_file(running.id)
+    extensions_file.parent.mkdir(parents=True, exist_ok=True)
+    extensions_file.write_text('{"at": "not a moment"}\n{"at": "2026-11-16T10:2')
+    account.now = MONDAY_MORNING + timedelta(minutes=55)
+
+    kept, document = keep_recording(account)
+
+    assert kept.exit_code == exit_codes.SUCCESS, kept.everything_printed
+    assert document["deadline"] == "2026-11-16T11:30:00Z"
+    assert document["extended_at"] == ["2026-11-16T10:25:00Z"]
+
+
+def test_keep_recording_after_the_deadline_ends_the_work_block_and_says_how_to_start_again(account: Account) -> None:
+    # The warning's button was clicked too late: the click must not look as if it worked.
+    account.set_time_limit(60)
+    run_goodall(account, ["start"])
+    account.now = MONDAY_MORNING + timedelta(minutes=61)
+
+    kept = run_goodall(account, ["keep-recording"], helper_exit_code=0)
+
+    assert kept.exit_code == exit_codes.ERROR
+    assert "reached its time limit" in kept.everything_printed
+    assert "goodall start" in kept.everything_printed
+    [record] = account.work_block_records()
+    assert record["end_state"] == "timed_out"
+    assert record["ended_at"] == "2026-11-16T10:30:00Z"
+    assert "time_limit_extended_at" not in record
+    assert not account.marker_file().exists()
+
+
+def test_keep_recording_after_the_poll_ended_the_work_block_says_how_to_start_again(account: Account) -> None:
+    account.set_time_limit(60)
+    run_goodall(account, ["start"])
+    account.now = MONDAY_MORNING + timedelta(minutes=61)
+    run_goodall(account, ["check-time-limit"], helper_exit_code=0)
+
+    kept, document = keep_recording(account)
+
+    assert kept.exit_code == exit_codes.ERROR
+    assert sorted(document) == KEEP_RECORDING_KEYS
+    assert document["extended"] is False
+    assert document["work_block_id"] is None
+    assert document["stopped_at"] is None
+    failures = document["failures"]
+    assert isinstance(failures, list)
+    assert len(failures) == 1
+    assert "goodall start" in json.dumps(failures[0])
+    assert len(account.work_block_records()) == 1
+
+
+def test_keep_recording_with_no_work_block_fails_and_says_how_to_start_one(account: Account) -> None:
+    kept = run_goodall(account, ["keep-recording"])
+
+    assert kept.exit_code == exit_codes.ERROR
+    assert "goodall start" in kept.everything_printed
+    assert not (account.log_directory / "work-blocks" / "time-limit-extensions").exists()
+
+
+def test_keep_recording_a_work_block_with_no_time_limit_changes_nothing_and_says_it_keeps_recording(
+    account: Account,
+) -> None:
+    run_goodall(account, ["start"])
+    running = work_blocks.read_marker(account.log_directory)
+    assert isinstance(running, work_blocks.RunningWorkBlock)
+    account.now = MONDAY_MORNING + timedelta(hours=3)
+
+    kept, document = keep_recording(account)
+
+    assert kept.exit_code == exit_codes.SUCCESS, kept.everything_printed
+    assert document["extended"] is False
+    assert document["work_block_id"] == running.id
+    assert document["time_limit_minutes"] is None
+    assert document["deadline"] is None
+    assert document["extended_at"] == []
+    assert not (account.log_directory / "work-blocks" / "time-limit-extensions").exists()
+    assert "no time limit" in run_goodall(account, ["keep-recording"]).everything_printed
+
+
+def test_keep_recording_inside_claude_code_is_refused_and_extends_nothing(
+    account: Account, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Keeping recording is the person's renewed consent to be recorded, so an agent may not give it.
+    account.set_time_limit(60)
+    run_goodall(account, ["start"])
+    account.now = MONDAY_MORNING + timedelta(minutes=55)
+    monkeypatch.setenv("CLAUDECODE", "1")
+
+    kept, document = keep_recording(account)
+
+    assert kept.exit_code == exit_codes.ERROR
+    assert document["extended"] is False
+    assert "Terminal app" in json.dumps(document["failures"])
+    assert not (account.log_directory / "work-blocks" / "time-limit-extensions").exists()
+
+
+def test_keeping_recording_counts_as_activity_so_the_work_block_is_not_then_ended_as_idle(account: Account) -> None:
+    # A four-hour limit, last activity at 1 h: without a heartbeat the block would be idle at 4 h and end at 1 h.
+    account.set_time_limit(240)
+    run_goodall(account, ["start"])
+    work_blocks.record_heartbeat(account.log_directory, MONDAY_MORNING + timedelta(hours=1))
+    account.now = MONDAY_MORNING + timedelta(hours=3, minutes=55)
+
+    kept, _ = keep_recording(account)
+    account.now = MONDAY_MORNING + timedelta(hours=4, minutes=5)
+    check = run_goodall(account, ["check-time-limit"])
+
+    assert kept.exit_code == exit_codes.SUCCESS, kept.everything_printed
+    assert check.exit_code == exit_codes.SUCCESS, check.everything_printed
+    assert account.marker_file().exists()
+    assert account.work_block_records() == []
+
+
+def test_keep_recording_after_the_deadline_names_in_json_the_work_block_and_when_it_stopped(account: Account) -> None:
+    account.set_time_limit(60)
+    run_goodall(account, ["start"])
+    running = work_blocks.read_marker(account.log_directory)
+    assert isinstance(running, work_blocks.RunningWorkBlock)
+    account.now = MONDAY_MORNING + timedelta(minutes=61)
+
+    run = run_goodall(account, ["keep-recording", "--json"], helper_exit_code=0)
+    document = json.loads(run.standard_output)
+
+    assert run.exit_code == exit_codes.ERROR
+    assert sorted(document) == KEEP_RECORDING_KEYS
+    assert document["extended"] is False
+    assert document["work_block_id"] == running.id
+    assert document["stopped_at"] == "2026-11-16T10:30:00Z"
+
+
+def test_keep_recording_a_work_block_left_idle_ends_it_at_its_last_activity_even_with_no_time_limit(
+    account: Account,
+) -> None:
+    run_goodall(account, ["start"])
+    account.now = MONDAY_MORNING + work_blocks.IDLE_LIMIT + timedelta(minutes=1)
+
+    kept = run_goodall(account, ["keep-recording", "--json"], helper_exit_code=0)
+    document = json.loads(kept.standard_output)
+
+    assert kept.exit_code == exit_codes.ERROR
+    assert document["stopped_at"] == "2026-11-16T09:30:00Z"
+    [record] = account.work_block_records()
+    assert record["end_state"] == "inferred"
+
+
+def test_an_extension_written_but_not_counted_says_so_rather_than_blaming_the_folder(
+    account: Account, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    account.set_time_limit(60)
+    run_goodall(account, ["start"])
+    account.now = MONDAY_MORNING + timedelta(minutes=55)
+    # The line lands, but reads back as a moment before the work block started (a clock set back, say).
+    monkeypatch.setattr(work_blocks, "read_time_limit_extensions", lambda extensions_file, started_at: ())
+
+    kept, document = keep_recording(account)
+
+    assert kept.exit_code == exit_codes.ERROR
+    failures = document["failures"]
+    assert isinstance(failures, list)
+    assert failures[0]["kind"] == "extension_not_counted"

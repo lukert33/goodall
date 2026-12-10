@@ -67,6 +67,7 @@ from goodall.capture.briefing_command import BriefingRequest, run_briefing_write
 from goodall.capture.delete_command import run_delete
 from goodall.capture.fixblock import run_fixblock
 from goodall.capture.hook import run_hook_words
+from goodall.capture.keep_recording_command import run_keep_recording
 from goodall.capture.logs_command import LogsRequest, run_logs
 from goodall.capture.mistake_command import MistakeRequest, run_mistake
 from goodall.capture.status import run_status
@@ -332,6 +333,22 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     check_time_limit.set_defaults(command_name="check-time-limit")
+
+    # Named for the warning it answers: "Recording stops soon" (goodall.capture.keep_recording_command).
+    keep_recording = commands.add_parser(
+        "keep-recording",
+        help="Add the time limit again to the work block that is recording, so it goes on past the time limit.",
+        description=(
+            "Add the work block's time limit again, counted from its current deadline, so goodall keeps "
+            "recording past it. Run it as often as you like before the deadline; each time is kept in the work "
+            "block's record. Once the deadline has passed the work block has stopped, and goodall start begins "
+            "a new one. Run it yourself in the Terminal app: it is refused inside Claude Code."
+        ),
+    )
+    keep_recording.add_argument(
+        "--json", action="store_true", help="Print the result as one JSON document on standard output."
+    )
+    keep_recording.set_defaults(command_name="keep-recording")
 
     # The menu bar icon's "Settings…" item runs this (ADR 0024).
     settings = commands.add_parser(
@@ -806,6 +823,10 @@ def main(
         return run_settings(terminal, runner, clock, arguments.plan)
     if command_name == "status":
         return run_status(
+            terminal, runner, clock, as_json=arguments.json, timeline_builder=build_timeline_after_work_block
+        )
+    if command_name == "keep-recording":
+        return run_keep_recording(
             terminal, runner, clock, as_json=arguments.json, timeline_builder=build_timeline_after_work_block
         )
     if command_name == "check-time-limit":
