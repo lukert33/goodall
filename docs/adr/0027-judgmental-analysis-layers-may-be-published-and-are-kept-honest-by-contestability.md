@@ -10,3 +10,4 @@ ADR 0018 kept judgments such as amplification, disempowerment, over-reliance and
 - Contestability needs event addresses that survive redaction. A release replaces paths and ids (ADR 0019), so it must replace them the same way everywhere in one export. Labels and events still join inside it, while nothing joins to the raw record outside it.
 - A judgmental layer used only as the person's own aid is never exported unless the person asks for it.
 - ADR 0018 is amended to point here.
+- Amended 2026-12-10, following ADR 0042: how a person asks for a judgmental layer in an export, what of it may leave, and what its stamp carries are set there.

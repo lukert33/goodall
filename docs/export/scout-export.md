@@ -240,9 +240,10 @@ What the counts cannot say:
   (work blocks, records outside them) get no counts.
 
 **Left out.** A layer folder holding run folders, or a database whose
-`kind` is `judgmental`, is a judgmental layer, and is left out: whether one
-may reach an export is the owner's decision (goodall-acp.10.7, "Decide
-whether and how a judgmental analysis layer may reach an export"). A
+`kind` is `judgmental`, is a judgmental layer, and is left out. ADR 0042
+lets a person ask for one by name, with only its fixed-list values and
+counts leaving until redaction covers text; that path is not built yet
+(goodall-acp.17). A
 database the export cannot read, or whose `layer` is not its folder's name,
 is left out with a warning saying to build it again. The command says which
 were left out and why; `--json` gives them as `analysis_layers_skipped`, a
