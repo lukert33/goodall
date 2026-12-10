@@ -25,6 +25,12 @@ Decisions a reader would otherwise reverse-engineer:
   copy may hold one. goodall.export.scout_import_folder cuts lines with
   `bytes.splitlines`, which ends them at the same three places; a test
   (tests/attribution/test_transcript_lines.py) holds the two together.
+- A compressed Codex rollout is decompressed into lines of bytes, each
+  ended at `\\n` alone (numbered_records_of_byte_lines). Each is decoded,
+  with any byte that is not UTF-8 replaced, and cut again at a bare `\\r`,
+  so its lines get the numbers the same file would get uncompressed. A
+  `\\n` byte is never inside a UTF-8 character, so decoding line by line
+  replaces the same bytes that decoding the whole file would.
 - A blank line, or one of spaces only, holds no record. It is counted, so
   the lines after it keep their numbers, and it is not yielded.
 - A line that is not a JSON object is yielded as an `UnreadableLine` with a
@@ -38,8 +44,9 @@ Decisions a reader would otherwise reverse-engineer:
   speed; they report no line numbers, so they are left as they are.
 """
 
+import io
 import json
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -63,10 +70,27 @@ def numbered_lines(transcript: Path) -> Iterator[tuple[int, str]]:
     those with record_of_line. Everyone else uses numbered_records.
     """
     with transcript.open(encoding="utf-8", errors="replace") as transcript_file:
-        for line_number, line in enumerate(transcript_file, start=1):
-            if line.strip() == "":
-                continue
-            yield line_number, line
+        yield from lines_that_hold_something(transcript_file)
+
+
+def lines_that_hold_something(text_lines: Iterable[str]) -> Iterator[tuple[int, str]]:
+    """Each of `text_lines` that holds something, with its number, counting every line from 1."""
+    for line_number, line in enumerate(text_lines, start=1):
+        if line.strip() == "":
+            continue
+        yield line_number, line
+
+
+def text_lines_of(byte_lines: Iterable[bytes]) -> Iterator[str]:
+    """Lines of bytes, each ended at `\\n` alone, as the lines a file opened as text would give.
+
+    A file opened as text also ends a line at a bare `\\r`, so each line is
+    cut there again; io.StringIO with `newline=None` cuts where a text file
+    does, and nowhere else.
+    """
+    for byte_line in byte_lines:
+        text = byte_line.decode("utf-8", errors="replace")
+        yield from io.StringIO(text, newline=None)
 
 
 def record_of_line(line: str) -> dict[str, Any] | UnreadableLine:
@@ -88,4 +112,20 @@ def numbered_records(transcript: Path) -> Iterator[tuple[int, dict[str, Any] | U
     Raises OSError when the file cannot be read.
     """
     for line_number, line in numbered_lines(transcript):
+        yield line_number, record_of_line(line)
+
+
+def numbered_lines_of_byte_lines(byte_lines: Iterable[bytes]) -> Iterator[tuple[int, str]]:
+    """As numbered_lines, for a file already open as lines of bytes. Raises whatever reading `byte_lines` raises."""
+    return lines_that_hold_something(text_lines_of(byte_lines))
+
+
+def numbered_records_of_byte_lines(
+    byte_lines: Iterable[bytes],
+) -> Iterator[tuple[int, dict[str, Any] | UnreadableLine]]:
+    """As numbered_records, for a file already open as lines of bytes: a compressed rollout, decompressed as it is read.
+
+    Raises whatever reading `byte_lines` raises.
+    """
+    for line_number, line in numbered_lines_of_byte_lines(byte_lines):
         yield line_number, record_of_line(line)

@@ -19,6 +19,7 @@ change what comes out, write the file again with
 and say why in the pull request.
 """
 
+import io
 import json
 import os
 import sqlite3
@@ -39,6 +40,7 @@ from goodall.attribution.transcript_lines import (
     UnreadableLine,
     numbered_lines,
     numbered_records,
+    numbered_records_of_byte_lines,
 )
 from goodall.export.scout_additions import KeptElsewhere, gather_additions, plain_value
 from goodall.export.scout_import_folder import lines_not_left_out, write_import_folder
@@ -328,6 +330,24 @@ def test_line_breaks_inside_a_string_that_str_splitlines_would_cut_at_do_not_end
     transcript.write_text('{"text":"one\u2028two\u0085three\x0cfour"}\n{"type":"user"}\n', encoding="utf-8")
 
     assert [line_number for line_number, _ in numbered_lines(transcript)] == [1, 2]
+
+
+def test_lines_read_as_bytes_are_numbered_as_the_same_file_read_from_the_disk_is(tmp_path: Path) -> None:
+    # A compressed Codex rollout is decompressed into lines of bytes, each
+    # ended at `\n` only; its lines must get the numbers the same file
+    # would get uncompressed, a bare `\r` and bytes that are not UTF-8 included.
+    contents = (
+        b'{"type":"user"}\r{"type":"assistant"}\r\n\n   \n'
+        b'{"text":"one\xe2\x80\xa8two"}\n{"text":"caf\xe9"}\n{"text":"cut \xe2\x82\n'
+        b'["an", "array"]\n{"type":"system"}'
+    )
+    transcript = tmp_path / "transcript.jsonl"
+    transcript.write_bytes(contents)
+
+    read_as_bytes = list(numbered_records_of_byte_lines(io.BytesIO(contents)))
+
+    assert read_as_bytes == list(numbered_records(transcript))
+    assert [line_number for line_number, _ in read_as_bytes] == [1, 2, 5, 6, 7, 8, 9]
 
 
 def test_bytes_that_are_not_utf8_are_replaced_and_the_record_is_still_read(tmp_path: Path) -> None:
