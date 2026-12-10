@@ -23,6 +23,7 @@ from typing import Any
 
 import pytest
 
+from goodall.capture.claude_telemetry_settings import FIXED_TELEMETRY_PORT, telemetry_environment
 from goodall.capture.hook import KNOWN_EVENTS
 from goodall.command_line import cli
 from goodall.core import exit_codes
@@ -285,12 +286,66 @@ def test_the_hooks_are_added_without_disturbing_existing_claude_code_settings(tm
     assert exit_code == exit_codes.SUCCESS, errors
     settings = json.loads(claude_settings_file().read_text())
     assert settings["model"] == "opus"
-    assert settings["env"] == {"SOME_SETTING": "kept"}
+    assert settings["env"] == {"SOME_SETTING": "kept", **telemetry_environment()}
     assert settings["hooks"]["PreToolUse"] == existing_settings["hooks"]["PreToolUse"]
     assert settings["hooks"]["Stop"][0] == existing_settings["hooks"]["Stop"][0]
     commands_by_event = goodall_hook_commands_by_event(settings["hooks"])
     for event in KNOWN_EVENTS:
         assert len(commands_by_event[event]) == 1
+
+
+def test_claude_code_is_told_to_send_its_telemetry_to_goodalls_fixed_receiver_port(tmp_path: Path) -> None:
+    answers_file = write_answers(tmp_path, answers_text(tmp_path))
+
+    exit_code, output, errors = run_goodall(["onboard", "--answers", str(answers_file)])
+
+    assert exit_code == exit_codes.SUCCESS, errors
+    env = json.loads(claude_settings_file().read_text())["env"]
+    assert env["CLAUDE_CODE_ENABLE_TELEMETRY"] == "1"
+    assert env["OTEL_LOGS_EXPORTER"] == "otlp"
+    assert env["OTEL_METRICS_EXPORTER"] == "otlp"
+    assert env["OTEL_EXPORTER_OTLP_PROTOCOL"] == "http/json"
+    assert env["OTEL_EXPORTER_OTLP_ENDPOINT"] == f"http://127.0.0.1:{FIXED_TELEMETRY_PORT}"
+    assert "telemetry" in output.lower()
+
+
+def test_onboard_never_tells_claude_code_to_put_prompts_or_tool_content_into_telemetry(tmp_path: Path) -> None:
+    answers_file = write_answers(tmp_path, answers_text(tmp_path))
+
+    exit_code, _, errors = run_goodall(["onboard", "--answers", str(answers_file)])
+
+    assert exit_code == exit_codes.SUCCESS, errors
+    env = json.loads(claude_settings_file().read_text())["env"]
+    for name in ["OTEL_LOG_USER_PROMPTS", "OTEL_LOG_TOOL_DETAILS", "OTEL_LOG_TOOL_CONTENT"]:
+        assert name not in env
+        assert name not in telemetry_environment()
+
+
+def test_a_telemetry_setting_of_the_persons_own_is_replaced_and_the_plan_says_so(tmp_path: Path) -> None:
+    claude_settings_file().write_text(json.dumps({"env": {"OTEL_EXPORTER_OTLP_ENDPOINT": "http://collector:4318"}}))
+    answers_file = write_answers(tmp_path, answers_text(tmp_path))
+
+    exit_code, output, errors = run_goodall(["onboard", "--answers", str(answers_file), "--json"])
+
+    assert exit_code == exit_codes.SUCCESS, errors
+    env = json.loads(claude_settings_file().read_text())["env"]
+    assert env["OTEL_EXPORTER_OTLP_ENDPOINT"] == f"http://127.0.0.1:{FIXED_TELEMETRY_PORT}"
+    [hooks_change] = [change for change in json.loads(output)["changes"] if change["id"] == "claude_code_hooks"]
+    assert any("OTEL_EXPORTER_OTLP_ENDPOINT" in detail for detail in hooks_change["details"])
+    assert "collector:4318" not in output
+
+
+def test_running_onboard_again_leaves_the_telemetry_environment_unchanged(tmp_path: Path) -> None:
+    answers_file = write_answers(tmp_path, answers_text(tmp_path))
+    run_goodall(["onboard", "--answers", str(answers_file)])
+    before = claude_settings_file().read_text()
+
+    exit_code, output, _ = run_goodall(["onboard", "--answers", str(answers_file), "--json"])
+
+    assert exit_code == exit_codes.SUCCESS
+    assert claude_settings_file().read_text() == before
+    [hooks_change] = [change for change in json.loads(output)["changes"] if change["id"] == "claude_code_hooks"]
+    assert hooks_change["action"] == "unchanged"
 
 
 def test_an_older_goodall_hook_is_replaced_not_doubled(tmp_path: Path) -> None:
