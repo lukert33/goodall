@@ -1146,6 +1146,7 @@ def record_document(work_block: ListedWorkBlock, eval_to_read: EvalToRead) -> di
             "telemetry_state": None,
             "claude_session_ids": [],
             "antigravity_conversation_ids": [],
+            "codex_thread_ids": [],
             "machine": None,
         }
     return {
@@ -1156,6 +1157,7 @@ def record_document(work_block: ListedWorkBlock, eval_to_read: EvalToRead) -> di
         "telemetry_state": record.telemetry,
         "claude_session_ids": list(record.claude_session_ids),
         "antigravity_conversation_ids": list(record.antigravity_conversation_ids),
+        "codex_thread_ids": list(record.codex_thread_ids),
         "machine": dataclasses.asdict(record.machine),
     }
 
