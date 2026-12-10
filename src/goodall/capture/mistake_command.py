@@ -1077,7 +1077,7 @@ def mistake_facts(mistake: records.Mistake) -> list[tuple[str, str]]:
         ("Id", mistake.id),
         ("Marked", describe_moment(mistake.marked_at)),
         ("Work block", mistake.work_block_id or "none"),
-        ("Impact", describe_value(mistake.impact)),
+        ("Mistake impact", describe_value(mistake.impact)),
         ("Made by", describe_value(mistake.made_by)),
         ("Caught", describe_value(mistake.caught)),
         ("Origin", origin),

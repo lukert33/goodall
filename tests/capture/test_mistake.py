@@ -515,6 +515,17 @@ def test_list_shows_each_mistake_with_its_impact_and_first_line(eval_account: Ev
     assert [mistake["id"] for mistake in document["mistakes"]] == [mistake_file.stem]
 
 
+def test_show_labels_the_impact_with_the_glossary_term_mistake_impact(eval_account: EvalAccount) -> None:
+    mistake_file = mark(eval_account)
+    run_goodall(["mistake", "change", mistake_file.stem, "--impact", "costly_fix"])
+
+    run = run_goodall(["mistake", "show", mistake_file.stem])
+
+    assert run.exit_code == exit_codes.SUCCESS, run.standard_error
+    assert "Mistake impact" in flattened(run.standard_output)
+    assert "costly fix" in flattened(run.standard_output)
+
+
 # ---------------------------------------------------------------------------
 # A mistake is the person's own account
 # ---------------------------------------------------------------------------

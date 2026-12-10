@@ -822,7 +822,7 @@ def show_detail(
                 relative_path_text(kept_mistake.path, record_repo),
             ]
         )
-    show_rows_or_none(terminal, ["Marked", "Impact", "File in the record repo"], mistake_rows)
+    show_rows_or_none(terminal, ["Marked", "Mistake impact", "File in the record repo"], mistake_rows)
 
     terminal.show_paragraph("Raw records in the log directory, with line counts (their contents are not shown):")
     raw_rows = []
