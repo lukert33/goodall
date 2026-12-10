@@ -171,6 +171,47 @@ def test_gates_that_are_still_running_or_not_yet_reported_on_a_new_head_wait(wor
     assert send_backs(workspace) == []
 
 
+def run(started_at: str, status: str, conclusion: str) -> dict[str, str]:
+    return {
+        "__typename": "CheckRun",
+        "workflowName": "Quality gates",
+        "name": "gates",
+        "startedAt": started_at,
+        "status": status,
+        "conclusion": conclusion,
+    }
+
+
+def test_a_cancelled_run_that_a_newer_passing_run_replaced_is_not_a_failure(workspace: FactoryWorkspace) -> None:
+    older_cancelled = run("2026-12-10T06:32:00Z", "COMPLETED", "CANCELLED")
+    newer_passing = run("2026-12-10T06:33:00Z", "COMPLETED", "SUCCESS")
+    add_pull_request(workspace, statusCheckRollup=[older_cancelled, newer_passing])
+
+    workspace.factory("tick")
+
+    assert send_backs(workspace) == []
+
+
+def test_a_cancelled_run_that_a_newer_run_still_in_progress_replaced_waits(workspace: FactoryWorkspace) -> None:
+    older_cancelled = run("2026-12-10T06:32:00Z", "COMPLETED", "CANCELLED")
+    newer_running = run("2026-12-10T06:33:00Z", "IN_PROGRESS", "")
+    add_pull_request(workspace, statusCheckRollup=[newer_running, older_cancelled])
+
+    workspace.factory("tick")
+
+    assert send_backs(workspace) == []
+
+
+def test_a_newer_failing_run_still_sends_it_back_even_after_an_older_pass(workspace: FactoryWorkspace) -> None:
+    older_passing = run("2026-12-10T06:32:00Z", "COMPLETED", "SUCCESS")
+    newer_failing = run("2026-12-10T06:33:00Z", "COMPLETED", "FAILURE")
+    add_pull_request(workspace, statusCheckRollup=[older_passing, newer_failing])
+
+    workspace.factory("tick")
+
+    assert len(send_backs(workspace)) == 1
+
+
 def test_a_head_committed_long_ago_but_pushed_just_now_has_time_for_its_gates(workspace: FactoryWorkspace) -> None:
     add_pull_request(workspace, statusCheckRollup=[], updatedAt="2999-01-01T00:00:00Z")
 
