@@ -52,6 +52,13 @@ let settingsArguments = ["settings"]  // goodall-command: settings
 let addNoteArguments = ["annotate", "--page"]  // goodall-command: annotate
 let markMistakeArguments = ["mistake", "mark", "--page"]  // goodall-command: mistake
 let workBlocksArguments = ["summary"]  // goodall-command: summary
+let checkTimeLimitArguments = ["check-time-limit"]  // goodall-command: check-time-limit
+let keepRecordingArguments = ["keep-recording", "--json"]  // goodall-command: keep-recording
+
+// The name of the Keep recording button on goodall's time limit warning. goodall names it
+// when it asks for the notification (src/goodall/surfaces/notifications.py).
+let keepRecordingButtonName = "keep-recording"
+let keepRecordingTitle = "Keep recording"
 
 func recordArguments(workstream: String) -> [String] {
     return ["start", "--workstream", workstream]  // goodall-command: start
@@ -66,6 +73,7 @@ let settingsBusyLine = "Opening settings…"
 let addNoteBusyLine = "Opening the note form…"
 let markMistakeBusyLine = "Opening the mistake form…"
 let workBlocksBusyLine = "Opening the work blocks page…"
+let keepRecordingBusyLine = "Keeping recording…"
 
 // The gray lines under the status line while a page waits for the person.
 let settingsWaitingLine = "Settings… is open in your browser."
@@ -224,6 +232,20 @@ struct MenuModel {
     // running at once, Pause working must not hide that Settings… failed meanwhile.
     var failureCount = 0
     var failureCountWhenRunningStarted = 0
+
+    // Whether the minute poll should run goodall check-time-limit now. goodall fails that
+    // command every minute when goodall is not set up here, so it waits for an answer
+    // saying setup is usable.
+    var shouldCheckTimeLimit: Bool {
+        return iconState?.setup.usable == true
+    }
+
+    // The command the Keep recording button on the time limit warning runs. It does not
+    // wait for the person, so it holds the menu while it runs, like Pause.
+    var keepRecordingCommand: MenuCommand {
+        return MenuCommand(
+            arguments: keepRecordingArguments, busyLine: keepRecordingBusyLine, itemTitle: keepRecordingTitle)
+    }
 
     // Whether this run of the helper has asked macOS for permission to show notifications.
     var notificationPermissionAsked = false

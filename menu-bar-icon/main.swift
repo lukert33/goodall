@@ -129,6 +129,12 @@ func runGoodall(_ arguments: [String], keepErrors: Bool) -> CommandResult {
     process.standardInput = FileHandle.nullDevice
     process.standardOutput = outputFile
     process.standardError = keepErrors ? outputFile : FileHandle.nullDevice
+    // goodall keep-recording is refused when CLAUDECODE is set, as it is inside a Claude
+    // Code session. This program may have been started from one, so it never passes the
+    // variable on to goodall.
+    var childEnvironment = ProcessInfo.processInfo.environment
+    childEnvironment["CLAUDECODE"] = nil
+    process.environment = childEnvironment
     do {
         try process.run()
     } catch {
@@ -172,7 +178,7 @@ func logPathForPeople() -> String {
 // The icon and its menu
 // ---------------------------------------------------------------------------------------
 
-final class MenuBarIcon: NSObject, NSApplicationDelegate, NSMenuDelegate {
+final class MenuBarIcon: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotificationCenterDelegate {
     // The icon itself. macOS calls an icon in the menu bar a "status item".
     var statusItem: NSStatusItem!
 
@@ -212,9 +218,14 @@ final class MenuBarIcon: NSObject, NSApplicationDelegate, NSMenuDelegate {
         draw()
         askGoodallForState()
 
+        // The Keep recording button on a notification is answered here, by this running
+        // program, whichever program showed the notification.
+        UNUserNotificationCenter.current().delegate = self
+        registerNotificationButtons()
+
         // The timer runs in ".common" mode so it keeps going while a menu is open.
         let slowPoll = Timer(timeInterval: slowPollSeconds, repeats: true) { [weak self] _ in
-            self?.askGoodallForState()
+            self?.checkTimeLimitThenAskGoodallForState()
         }
         slowPoll.tolerance = slowPollToleranceSeconds
         RunLoop.main.add(slowPoll, forMode: .common)
@@ -223,6 +234,23 @@ final class MenuBarIcon: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // -----------------------------------------------------------------------------------
     // Asking goodall
     // -----------------------------------------------------------------------------------
+
+    // Once a minute: have goodall end a work block that reached its time limit or was left
+    // idle, and warn before the time limit (goodall check-time-limit). goodall does the
+    // deciding; this only runs it. It runs ahead of the state question on the same queue, so
+    // the answer already shows what it settled. A failure goes in the log and nowhere else,
+    // since nobody chose this command and it runs every minute.
+    func checkTimeLimitThenAskGoodallForState() {
+        if model.shouldCheckTimeLimit {
+            goodallQueue.async {
+                let result = runGoodall(checkTimeLimitArguments, keepErrors: true)
+                if result.exitCode != 0 {
+                    writeToLog(title: "Check time limit", arguments: checkTimeLimitArguments, result: result)
+                }
+            }
+        }
+        askGoodallForState()
+    }
 
     func askGoodallForState() {
         goodallQueue.async {
@@ -477,16 +505,45 @@ func askForNotificationPermission() {
     UNUserNotificationCenter.current().requestAuthorization(options: [.alert]) { _, _ in }
 }
 
+// The Keep recording button goodall can ask for on a notification (the time limit warning).
+// macOS needs the button registered, by name, by every program that shows or answers a
+// notification with it: notify mode below and the running icon both call this.
+func registerNotificationButtons() {
+    let keepRecording = UNNotificationAction(identifier: keepRecordingButtonName, title: keepRecordingTitle, options: [])
+    let category = UNNotificationCategory(
+        identifier: keepRecordingButtonName, actions: [keepRecording], intentIdentifiers: [], options: [])
+    UNUserNotificationCenter.current().setNotificationCategories([category])
+}
+
+extension MenuBarIcon {
+    // The person chose a button on a notification. Keep recording runs goodall keep-recording
+    // like a menu item would, so a failure shows the same "!" and log line.
+    func userNotificationCenter(
+        _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+        withCompletionHandler completionHandler: @escaping () -> Void
+    ) {
+        if response.actionIdentifier == keepRecordingButtonName {
+            DispatchQueue.main.async {
+                self.runMenuCommand(self.model.keepRecordingCommand)
+            }
+        }
+        completionHandler()
+    }
+}
+
 // Notify mode. goodall shows a notification when a work block is started or stopped by
 // something other than the person (src/goodall/surfaces/notifications.py says when, and why this
 // way). It runs this same program a second time, as
 //
 //     goodall-menu-bar-icon --notify "Recording started" "On research, because you signed in."
 //
+// goodall may add a third argument, the name of a button (only "keep-recording" so far).
+// The button is pressed in the running icon, not in this run, which has left by then.
+//
 // That run shows the notification and leaves. It draws no icon, so it works the same
 // whether or not the icon is already running, and macOS shows the notification under
 // goodall's name and permission because it is the same application. The notification has
-// no buttons and asks nothing. The exit code tells goodall what happened:
+// no buttons unless goodall names one, and asks nothing. The exit code tells goodall what happened:
 let notifyArgument = "--notify"
 let notificationShownExitCode: Int32 = 0
 let notificationFailedExitCode: Int32 = 1
@@ -509,8 +566,8 @@ func printError(_ message: String) {
 }
 
 func showNotification(arguments: [String]) -> Int32 {
-    guard arguments.count == 2 else {
-        printError("--notify needs a title and a body, as two arguments.")
+    guard arguments.count == 2 || (arguments.count == 3 && arguments[2] == keepRecordingButtonName) else {
+        printError("--notify needs a title and a body, and may name one button after them.")
         return notificationUsageExitCode
     }
     let center = UNUserNotificationCenter.current()
@@ -539,6 +596,10 @@ func showNotification(arguments: [String]) -> Int32 {
     let content = UNMutableNotificationContent()
     content.title = arguments[0]
     content.body = arguments[1]
+    if arguments.count == 3 {
+        registerNotificationButtons()
+        content.categoryIdentifier = arguments[2]
+    }
     // No trigger means "show it now".
     let request = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
     center.add(request) { problem in

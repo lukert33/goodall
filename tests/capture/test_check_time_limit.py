@@ -276,7 +276,8 @@ def test_five_minutes_before_the_deadline_the_poll_warns_once(account: Account) 
         [
             "Recording stops soon",
             "On research. The work block reaches its time limit of 1 h at Mon 16 Nov 2026, 10:30 GMT, and goodall "
-            "stops recording then. To keep recording past it, run goodall keep-recording.",
+            "stops recording then. To keep recording past it, choose Keep recording, or run goodall keep-recording.",
+            "keep-recording",
         ]
     ]
     assert second.exit_code == exit_codes.SUCCESS, second.everything_printed
@@ -299,7 +300,7 @@ def test_a_new_deadline_after_keeping_recording_is_warned_of_again(account: Acco
 
     check = run_goodall(account, ["check-time-limit"], helper_exit_code=0)
 
-    [[title, body]] = check.notifications()
+    [[title, body, _button]] = check.notifications()
     assert title == "Recording stops soon"
     assert "at Mon 16 Nov 2026, 11:30 GMT" in body
 

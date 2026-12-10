@@ -60,7 +60,9 @@ def test_every_goodall_command_the_helper_runs_is_one_the_command_line_has() -> 
             command_names.append(line.split("// goodall-command:")[1].split()[0])
     assert sorted(command_names) == [
         "annotate",
+        "check-time-limit",
         "icon-state",
+        "keep-recording",
         "mistake",
         "pause",
         "settings",
@@ -77,6 +79,8 @@ def test_every_goodall_command_the_helper_runs_is_one_the_command_line_has() -> 
             parser.parse_args(["icon-state", "--json"])
         elif command_name == "annotate":
             assert parser.parse_args(["annotate", "--page"]).page is True
+        elif command_name == "keep-recording":
+            assert parser.parse_args(["keep-recording", "--json"]).json is True
         elif command_name == "mistake":
             assert parser.parse_args(["mistake", "mark", "--page"]).page is True
         else:
@@ -143,7 +147,8 @@ def test_a_command_that_waits_for_the_person_runs_apart_from_the_state_questions
     # and this checks that main.swift runs such a command on its own queue.
     source = (HELPER_FOLDER / "main.swift").read_text()
     assert "command.holdsTheMenu ? goodallQueue : waitingQueue" in source
-    assert source.count("goodallQueue.async") == 1  # the state question only
+    # The state question, and the minute poll's goodall check-time-limit (goodall-cbdy).
+    assert source.count("goodallQueue.async") == 2
 
 
 def test_the_helper_shows_notifications_itself_and_never_through_osascript() -> None:
@@ -156,12 +161,14 @@ def test_the_helper_shows_notifications_itself_and_never_through_osascript() -> 
     assert "NSAppleScript" not in source
 
 
-def test_a_notification_asks_nothing_and_has_no_buttons() -> None:
-    # The terminal never asks, and nor does a notification (ADR 0024): no
-    # actions, no categories that would carry them, and no text reply.
+def test_a_notification_asks_nothing_and_has_only_the_one_keep_recording_button() -> None:
+    # The terminal never asks, and nor does a notification (ADR 0024). The
+    # one exception, goodall-cbdy, is a Keep recording button on the time
+    # limit warning: it answers nothing the person was asked, it runs one
+    # goodall command. No other action, and no text reply.
     source = helper_source()
-    assert "UNNotificationAction" not in source
-    assert "UNNotificationCategory" not in source
+    assert source.count("UNNotificationAction(") == 1
+    assert source.count("UNNotificationCategory(") == 1
     assert "UNTextInputNotificationAction" not in source
 
 
@@ -238,3 +245,11 @@ def test_the_build_script_makes_a_signed_goodall_app_from_the_swift_source(tmp_p
     )
     assert wrong_use.returncode == 2
     assert "--notify needs a title and a body" in wrong_use.stderr
+
+
+def test_the_helper_removes_the_claude_code_marker_before_running_keep_recording() -> None:
+    # goodall keep-recording is refused when CLAUDECODE=1 is set
+    # (goodall.capture.keep_recording_command). The helper may have been
+    # started from a Claude Code session's shell, so it never passes it on.
+    source = (HELPER_FOLDER / "main.swift").read_text()
+    assert 'childEnvironment["CLAUDECODE"] = nil' in source

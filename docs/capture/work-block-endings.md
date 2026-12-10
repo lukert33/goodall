@@ -301,7 +301,7 @@ deadline is five minutes away or less:
 > **Recording stops soon**
 > On research. The work block reaches its time limit of 2 h at Mon 16 Nov
 > 2026, 11:30 GMT, and goodall stops recording then. To keep recording
-> past it, run goodall keep-recording.
+> past it, choose Keep recording, or run goodall keep-recording.
 
 It remembers which deadline it warned of in `work-blocks/time-limit-warning.json`
 in the log directory, so a deadline that moves later is warned of again. A

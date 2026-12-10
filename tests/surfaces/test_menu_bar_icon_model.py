@@ -841,3 +841,36 @@ def test_a_work_blocks_command_that_failed_names_work_blocks(driver: Path) -> No
         f"Details are in {LOG_PATH_FOR_PEOPLE}",
     ]
     assert row(renderings[-1], "Work blocks…")["enabled"] is True
+
+
+def keep_recording_chosen() -> dict[str, Any]:
+    """The event: the person chose Keep recording on the time limit warning notification."""
+    return {"event": "keep_recording_chosen"}
+
+
+def test_the_poll_checks_the_time_limit_only_while_setup_is_usable(driver: Path) -> None:
+    # goodall check-time-limit fails every minute when the eval cannot be read
+    # here (goodall.capture.time_limit_check), so the helper runs it only
+    # when the last answer said setup is usable (goodall-cbdy).
+    standard_output = io.StringIO()
+    terminal = Terminal(standard_output=standard_output, standard_error=io.StringIO())
+    cli.main(["icon-state", "--json"], terminal=terminal, runner=FakeRunner(real_programs=[]))
+
+    renderings = run_driver(
+        driver, [{"event": "menu_opened"}, answered(RECORDING), answered(standard_output.getvalue())]
+    )
+
+    checks = []
+    for rendering in renderings:
+        checks.append(rendering["check_time_limit"])
+    assert checks == [False, True, False]
+
+
+def test_choosing_keep_recording_runs_goodall_keep_recording_and_names_it_when_it_fails(driver: Path) -> None:
+    renderings = run_driver(
+        driver, [answered(RECORDING), keep_recording_chosen(), finished(1, ["keep-recording", "--json"])]
+    )
+
+    assert renderings[1]["running_arguments"] == ["keep-recording", "--json"]
+    assert renderings[2]["failure_mark"] is True
+    assert '"Keep recording" did not work.' in row_titles(renderings[2])

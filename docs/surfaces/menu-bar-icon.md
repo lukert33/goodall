@@ -154,6 +154,12 @@ It asks goodall for the state:
 - once a minute, in case a change was missed, and so that a work block left
   idle past the idle limit stops showing as recording.
 
+Each minute, just before it asks, it also runs `goodall check-time-limit`
+when the last answer said setup is usable. That command ends a work block
+that reached its time limit or was left idle, and warns before the time
+limit ([work-block-endings.md](../capture/work-block-endings.md)); the icon
+decides nothing about it, and a failure goes only in the log.
+
 Killing the helper ends nothing: a work block is a file in the log
 directory, and goodall's telemetry receiver is a separate program.
 
@@ -246,7 +252,15 @@ That second process posts the notification and exits at once. It draws no
 icon, so it works the same whether or not the icon is running, and macOS
 counts it as the same application, so the permission is goodall.app's
 alone. The words are goodall's (`src/goodall/surfaces/notifications.py`); the
-helper only passes them on. Its exit code tells goodall what happened:
+helper only passes them on. The time limit warning, "Recording stops soon",
+adds a third argument, `keep-recording`, which puts a **Keep recording**
+button on the notification. The button is answered by the running icon, not
+by the second process, which has left: the icon runs
+`goodall keep-recording --json`, as a menu command would, so a failure shows
+the same "!" and log line. It runs without `CLAUDECODE` in its environment,
+because goodall refuses to keep recording inside Claude Code. It shows no
+notification of its own on success. Its exit code tells goodall what
+happened:
 
 | Exit code | Meaning | What goodall does |
 | --- | --- | --- |
@@ -284,6 +298,11 @@ asking again shows nothing.
 
 **Known gaps.**
 
+- Not seen on a Mac yet: the Keep recording button on a notification (goodall-cbdy). Built
+  without a display; check by hand that the button shows (macOS hides
+  buttons on a banner until it is hovered or expanded), that choosing it
+  extends the work block, and that it works when the icon was restarted
+  after the notification was shown.
 - Not seen on a Mac yet: a notification shown by a directly run helper.
   On 2026-11-27 a build in a scratch folder, run directly and through
   `open -n`, both reported that macOS had not asked yet (exit code 4);
