@@ -132,6 +132,15 @@ class AppFamily:
       ones goodall found with a record inside the work block as it ended.
       A record that lists none leaves the family's sessions matched by
       their records' times alone.
+
+    For copying, which must tell goodall's own runs from a person's work
+    (goodall.capture.goodall_started_sessions):
+
+    - `opens_as_goodall_run(agent_session)` says whether the session's own
+      records bear out a record that goodall started it. Goodall starts
+      only Claude Code today, so every other family answers False, and a
+      record naming one of its sessions is noted as not borne out. Never
+      raises.
     """
 
     name: str
@@ -142,6 +151,7 @@ class AppFamily:
     find_copied_agent_sessions: Callable[[Path], FoundAgentSessions]
     copied_places: Callable[[Path, str], list[Path]]
     ids_named_in_record: Callable[[records.WorkBlockRecord], tuple[str, ...]]
+    opens_as_goodall_run: Callable[[AgentSession], bool]
 
 
 def is_inside_work_block(moment: datetime, started_at: datetime, ended_at: datetime) -> bool:

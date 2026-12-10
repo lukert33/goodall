@@ -16,12 +16,14 @@ What the history holds, as the report should see it:
 - notes: a folder that is no repository, so its session is unattributed.
 """
 
+import gzip
 import io
 import json
 import time
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path, PurePosixPath
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -35,6 +37,7 @@ from claude_code_history import (
 )
 from goodall.analysis import preview_report
 from goodall.attribution.timeline_entries import IN_CLAUDE_PROJECTS, RawRecordPointer, TimelineEntry
+from goodall.capture import codex_family
 from goodall.command_line.cli import main
 from goodall.core import exit_codes
 from goodall.core.fake_runner import FakeRunner
@@ -718,6 +721,49 @@ def test_codex_threads_are_read_and_counted_in_coverage(history: SyntheticHistor
     assert coverage["unattributed_codex_threads_left_out"] == 1
     assert coverage["sessions_found"] == 5
     assert coverage["range_found"]["last_record_at"].startswith("2026-12-04T09:35")
+
+
+def unreadable_line(output: str) -> str:
+    """The coverage fact that counts the Codex threads goodall could not read, its wrapped words joined.
+
+    It runs from its label to the next fact, "Not read".
+    """
+    joined = " ".join(output.split())
+    start = joined.index("Codex, unreadable")
+    return joined[start : joined.index("Not read", start)]
+
+
+def test_without_zstd_an_unreadable_codex_thread_is_put_down_to_this_python(
+    history: SyntheticHistory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Python 3.12 and 3.13 have no compression.zstd.
+    monkeypatch.setattr(codex_family, "standard_library_zstd", lambda: None)
+
+    exit_code, output, _ = run_report(WHOLE_HISTORY)
+
+    assert exit_code == exit_codes.SUCCESS
+    line = unreadable_line(output)
+    assert "1 thread (compressed by Codex, and goodall cannot read a compressed file on this version of Python)" in line
+    assert "yet" not in line
+
+
+def test_with_zstd_an_unreadable_codex_thread_is_put_down_to_a_damaged_file(
+    history: SyntheticHistory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A Python with compression.zstd, played by gzip, which every Python has.
+    # The synthetic history's compressed placeholder is not gzip data, so it reads as damaged.
+    stand_in = SimpleNamespace(
+        ZstdFile=lambda raw: gzip.GzipFile(fileobj=raw, mode="rb"),
+        ZstdError=gzip.BadGzipFile,
+    )
+    monkeypatch.setattr(codex_family, "standard_library_zstd", lambda: stand_in)
+
+    exit_code, output, _ = run_report(WHOLE_HISTORY)
+
+    assert exit_code == exit_codes.SUCCESS
+    line = unreadable_line(output)
+    assert "1 thread (compressed by Codex, and its file is cut short or damaged)" in line
+    assert "version of Python" not in line
 
 
 def test_each_repository_counts_its_codex_threads_and_their_days_and_hours(history: SyntheticHistory) -> None:

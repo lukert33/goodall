@@ -219,8 +219,8 @@ EXPECTED: dict[tuple[str, str], Expected] = {
             f"FAIL Goodall could not read the work block record <record repo>/work-blocks/{ASKED_ID}.json. "
             "Nothing was deleted. Why Which agent sessions belong to a work block is worked out from when "
             "it started and ended, so goodall deletes nothing it cannot read the times of, rather than "
-            "guess. Next Run goodall doctor, which says what is wrong with the file, then run this "
-            "command again."
+            "guess. Next Look at the file. If it is in the record repo, git log -p shows how it changed, "
+            "and git restore can put back the last committed version. Then run this command again."
         ),
     ),
     ("fixblock", RECORDED): Expected(
@@ -244,8 +244,8 @@ EXPECTED: dict[tuple[str, str], Expected] = {
         exit_codes.ERROR,
         (
             f"FAIL What work block {ASKED_ID} captured was deleted, on Mon 07 Dec 2026, 16:00 GMT. Nothing "
-            "was recorded. Why Its record in the record repo now says only that a work block was deleted, "
-            "and no longer counts towards any workstream, so there is nothing for a fix to correct. Next "
+            "was recorded. Why Its record now says only that a work block was deleted, and no longer "
+            "counts towards any workstream, so there is nothing for a fix to correct. Next "
             "Nothing needs doing for this work block. To fix another, run goodall status, which lists "
             "each of your work blocks still waiting for its workstream, with the command to run. Try "
             "goodall status"
@@ -255,8 +255,8 @@ EXPECTED: dict[tuple[str, str], Expected] = {
         exit_codes.ERROR,
         (
             f"FAIL What work block {ASKED_ID} captured was deleted, on Mon 07 Dec 2026, 16:00 GMT. Nothing "
-            "was recorded. Why Its record in the record repo now says only that a work block was deleted, "
-            "and no longer counts towards any workstream, so there is nothing for a fix to correct. Next "
+            "was recorded. Why Its record now says only that a work block was deleted, and no longer "
+            "counts towards any workstream, so there is nothing for a fix to correct. Next "
             "Nothing needs doing for this work block. To fix another, run goodall status, which lists "
             "each of your work blocks still waiting for its workstream, with the command to run. Try "
             "goodall status"

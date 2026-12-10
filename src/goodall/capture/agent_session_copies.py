@@ -71,6 +71,7 @@ import os
 import secrets
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from enum import Enum
 from pathlib import Path
 
 from goodall.capture import (
@@ -81,7 +82,7 @@ from goodall.capture import (
     records,
     work_blocks,
 )
-from goodall.capture.source_applications import AppFamily
+from goodall.capture.source_applications import AgentSession, AppFamily
 from goodall.capture.verbatim_copies import (
     FILE_PERMISSIONS,
     SYNC_FOLDER_NAME,
@@ -510,6 +511,53 @@ def describe_note_error(error: OSError | UnicodeDecodeError) -> str:
     return "it is not text goodall can read"
 
 
+class GoodallStartedCopy(Enum):
+    """How an agent session is copied, given whether a record says goodall started it (how_to_copy_goodall_started)."""
+
+    # No record says goodall started it: the person's, into the log directory's own copies.
+    AS_THE_PERSONS = "as the person's"
+    # A record says so, and its transcript bears that out: copy_goodall_started_session copies it.
+    PASS_OVER = "pass over"
+    # As PASS_OVER, but a person worked in it afterwards, so it is copied, into
+    # goodall_started_sessions.COPIES_FOLDER_NAME and never `transcripts/`.
+    APART = "apart"
+    # A record says so, and its transcript does not bear that out: the
+    # person's, copied as AS_THE_PERSONS is, and the record is noted.
+    AS_THE_PERSONS_AND_NOTED = "as the person's, and noted"
+
+
+def how_to_copy_goodall_started(
+    app_family: AppFamily,
+    agent_session: AgentSession,
+    goodall_started: set[tuple[str, str]],
+    resumed_by_the_person: set[tuple[str, str]],
+) -> GoodallStartedCopy:
+    """Say how to copy one agent session, by whether a record says goodall started it and whether that is borne out.
+
+    Both a work block's copying (copy_agent_sessions_inside) and the
+    running work block's timeline (goodall.attribution.timeline_active)
+    ask this, so the two cannot drift apart. `goodall_started` and
+    `resumed_by_the_person` hold (app family name, agent session id)
+    pairs. The timeline passes an empty `resumed_by_the_person`: it shows
+    goodall's session from its record instead, whoever worked in it.
+
+    A record could have been written by hand, and trusting it would take
+    the person's work out of `transcripts/`, and so out of the timeline
+    and the Scout export. So a record counts only when the family's
+    opens_as_goodall_run bears it out; goodall starts only Claude Code, so
+    for every other family it never is. Reads the transcript only when a
+    record names the session, and never raises.
+    """
+    key = (app_family.name, agent_session.id)
+    if key not in goodall_started:
+        return GoodallStartedCopy.AS_THE_PERSONS
+    if not app_family.opens_as_goodall_run(agent_session):
+        return GoodallStartedCopy.AS_THE_PERSONS_AND_NOTED
+    if key in resumed_by_the_person:
+        return GoodallStartedCopy.APART
+    return GoodallStartedCopy.PASS_OVER
+
+
 def copy_agent_sessions_inside(
     app_family: AppFamily,
     log_directory: Path,
@@ -536,26 +584,20 @@ def copy_agent_sessions_inside(
     goodall gave the model, which may hold a note's prose, so it never
     goes in `transcripts/` (ADR 0031).
 
-    Being in `goodall_started` counts only for a Claude session whose
-    transcript opens as goodall's own run does
-    (claude_family.opens_as_goodall_run). A record there could have been
-    written by hand, and would otherwise take the person's work out of
-    `transcripts/`, and so out of the timeline and the Scout export. Any
-    other session a record names is copied as the person's, and noted.
+    Being in `goodall_started` counts only for a session whose own
+    records bear it out (how_to_copy_goodall_started). Any other session
+    a record names is copied as the person's, and noted.
     """
     found = app_family.find_agent_sessions(log_directory)
     result.problems.extend(found.problems)
     for agent_session in found.agent_sessions:
         described = f"{app_family.name} agent session {agent_session.id}"
+        how_to_copy = how_to_copy_goodall_started(app_family, agent_session, goodall_started, resumed_by_the_person)
+        if how_to_copy is GoodallStartedCopy.PASS_OVER:
+            continue
         copies_root = log_directory
-        record_not_borne_out = False
-        if (app_family.name, agent_session.id) in goodall_started:
-            if app_family.name == claude_family.APP_FAMILY.name and claude_family.opens_as_goodall_run(agent_session):
-                if (app_family.name, agent_session.id) not in resumed_by_the_person:
-                    continue
-                copies_root = log_directory / goodall_started_sessions.COPIES_FOLDER_NAME
-            else:
-                record_not_borne_out = True
+        if how_to_copy is GoodallStartedCopy.APART:
+            copies_root = log_directory / goodall_started_sessions.COPIES_FOLDER_NAME
         was_deleted = (app_family.name, agent_session.id) in deleted
         try:
             if not app_family.has_record_inside(agent_session, started_at, ended_at):
@@ -563,7 +605,7 @@ def copy_agent_sessions_inside(
             if was_deleted:
                 result.deleted_agent_sessions_left_out += 1
                 continue
-            if record_not_borne_out:
+            if how_to_copy is GoodallStartedCopy.AS_THE_PERSONS_AND_NOTED:
                 note_goodall_started_not_matching(log_directory, agent_session.id, now, result)
             if copies_root != log_directory:
                 make_folders(log_directory, [goodall_started_sessions.COPIES_FOLDER_NAME])

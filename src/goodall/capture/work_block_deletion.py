@@ -978,7 +978,12 @@ def record_unreadable_failure(record_file: Path) -> Failure:
             "Which agent sessions belong to a work block is worked out from when it started and ended, so goodall "
             "deletes nothing it cannot read the times of, rather than guess."
         ),
-        what_to_do_next="Run goodall doctor, which says what is wrong with the file, then run this command again.",
+        # No goodall doctor check reads work block records, so the step is
+        # the one fixblock gives for the same file (goodall-9ufz).
+        what_to_do_next=(
+            "Look at the file. If it is in the record repo, git log -p shows how it changed, and git restore can "
+            "put back the last committed version. Then run this command again."
+        ),
     )
 
 

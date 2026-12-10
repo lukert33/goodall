@@ -66,11 +66,11 @@ Decisions a reader would otherwise reverse-engineer:
   `goodall-started-sessions/` is copied into the scratch folder, so it is
   one `goodall_started_session` entry, and its transcript is not copied,
   because what goodall gave the model is not the person's work. As
-  capture does when the work block ends, a session is goodall's only when
-  its transcript opens as goodall's own run does
-  (claude_family.opens_as_goodall_run); one that does not is copied as the
-  person's, and noted as not matching in the scratch folder only, so its
-  record makes no entry. Writing that note in the log directory is
+  capture does when the work block ends, and with the same function
+  (agent_session_copies.how_to_copy_goodall_started), a session is
+  goodall's only when its transcript opens as goodall's own run does; one
+  that does not is copied as the person's, and noted as not matching in
+  the scratch folder only, so its record makes no entry. Writing that note in the log directory is
   capture's, when the work block ends. Capture's own notes of records not
   borne out are copied too. One a person went on to work in during the
   work block is still passed over: once the work block ends it is copied
@@ -93,7 +93,6 @@ from goodall.attribution.timeline_entries import TimelineEntry
 from goodall.capture import (
     activitywatch_copies,
     agent_session_copies,
-    claude_family,
     goodall_started_sessions,
     work_blocks,
 )
@@ -249,17 +248,16 @@ def copy_agent_sessions(log_directory: Path, scratch_folder: Path, started_at: d
             if (app_family.name, agent_session.id) in deleted:
                 continue
             described = f"{app_family.name} agent session {agent_session.id}"
-            record_not_borne_out = False
-            if (app_family.name, agent_session.id) in goodall_started:
-                if app_family.name == claude_family.APP_FAMILY.name and claude_family.opens_as_goodall_run(
-                    agent_session
-                ):
-                    continue
-                record_not_borne_out = True
+            # No session is resumed here: goodall's own is shown from its record (copy_goodall_started_records).
+            how_to_copy = agent_session_copies.how_to_copy_goodall_started(
+                app_family, agent_session, goodall_started, set()
+            )
+            if how_to_copy is agent_session_copies.GoodallStartedCopy.PASS_OVER:
+                continue
             try:
                 if not app_family.has_record_inside(agent_session, started_at, now):
                     continue
-                if record_not_borne_out:
+                if how_to_copy is agent_session_copies.GoodallStartedCopy.AS_THE_PERSONS_AND_NOTED:
                     goodall_started_sessions.note_not_matching(scratch_folder, agent_session.id, now)
                 copying = app_family.copy_agent_session(agent_session, scratch_folder, now)
             except OSError as error:
