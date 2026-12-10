@@ -180,7 +180,9 @@ The page holds the words you and your agents wrote, so:
 Each failure says what to do next. With no work block ended yet the command
 says to run `goodall start` and `goodall stop`; with the id of a work block
 that is running, deleted, or not among the latest 30, it says so and lists
-the latest ids. If your Mac cannot open the page, the command warns, gives
+the latest ids. With the id of a work block whose record file is there but
+cannot be read, in the record repo or still waiting in the log directory,
+it names the file and says how to look at it and put it back. If your Mac cannot open the page, the command warns, gives
 the path, and still ends with exit code 0, as the page is written; open the
 file by double-clicking it in Finder.
 

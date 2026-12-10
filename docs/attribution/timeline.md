@@ -47,7 +47,7 @@ it stood when the command started (see "A work block still running" below).
 
 | Option | What it does |
 |---|---|
-| `<work block id>` | Given first, by itself, as for `goodall fixblock`: shows that work block instead. The id is the one `goodall stop` and `goodall timeline` show; the running work block's id shows it as it stands. A work block nobody stopped, which has had no activity for longer than three hours and is not closed yet, is not shown: it says to run `goodall status`, which closes it, and exits 1, with or without its id. For a deleted work block (`goodall delete`) it says that what the work block captured was deleted, and exits 1. |
+| `<work block id>` | Given first, by itself, as for `goodall fixblock`: shows that work block instead. The id is the one `goodall stop` and `goodall timeline` show; the running work block's id shows it as it stands. A work block nobody stopped, which has had no activity for longer than three hours and is not closed yet, is not shown: it says to run `goodall status`, which closes it, and exits 1, with or without its id. For a deleted work block (`goodall delete`) it says that what the work block captured was deleted, and exits 1. For an id the timeline does not hold whose record file is there but cannot be read, in the record repo or still waiting in the log directory, it names the file, says how to look at it and put it back, and exits 1. |
 | `--pointers` | Adds where each entry is in a raw record: the folder, the path inside it, the line or the event, and the content block. |
 | `--all` | Shows the bookkeeping lines of a transcript too (kind `entry`). |
 | `--rebuild` | Builds the timeline again from the raw records first. A running work block's is always built afresh. |

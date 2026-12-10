@@ -332,11 +332,11 @@ EXPECTED: dict[tuple[str, str], Expected] = {
     ("timeline", UNREADABLE): Expected(
         exit_codes.ERROR,
         (
-            "FAIL The id given is not the id of the running work block or of an ended one in the "
-            "timeline. Why A work block's id is shown by goodall stop and goodall timeline, and is the "
-            "name of its file in the record repo's work-blocks folder. Next Use one of the latest: "
-            f"{OTHER_ID}; or leave the id out to see the last one. If the work block ended a moment ago, "
-            f"run goodall timeline --rebuild first. Try goodall timeline {OTHER_ID}"
+            f"FAIL Goodall could not read the work block record <record repo>/work-blocks/{ASKED_ID}.json, so "
+            "there is nothing to show. Why The timeline is built from the work blocks' records, and a record "
+            "goodall cannot read is left out. Next Look at the file. If it is in the record repo, git log -p "
+            "shows how it changed, and git restore can put back the last committed version. Then build the "
+            f"timeline again with goodall timeline --rebuild. Try goodall timeline --rebuild {ASKED_ID}"
         ),
     ),
     ("summary", RECORDED): Expected(
@@ -380,11 +380,11 @@ EXPECTED: dict[tuple[str, str], Expected] = {
     ("summary", UNREADABLE): Expected(
         exit_codes.ERROR,
         (
-            "FAIL The id given is not one of the latest 1 work block that have ended, so no page was "
-            "written. Why A work block's id is shown by goodall stop and goodall timeline, and is the "
-            "name of its file in the record repo's work-blocks folder. The page lists only the latest "
-            f"work blocks. Next Use one of the latest: {OTHER_ID}; or leave the id out to see the newest. "
-            f"Try goodall summary {OTHER_ID}"
+            f"FAIL Goodall could not read the work block record <record repo>/work-blocks/{ASKED_ID}.json, so "
+            "no page was written. Why The page lists the work blocks in the timeline, which is built from "
+            "their records, and a record goodall cannot read is left out. Next Look at the file. If it is in "
+            "the record repo, git log -p shows how it changed, and git restore can put back the last "
+            f"committed version. Then run goodall summary again. Try goodall summary {ASKED_ID}"
         ),
     ),
     ("logs", RECORDED): Expected(
