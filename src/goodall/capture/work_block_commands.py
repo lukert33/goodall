@@ -72,7 +72,7 @@ import dataclasses
 import platform
 import re
 import socket
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -728,11 +728,15 @@ def end_work_block(
     # A clock set back (by hand, or by a time-zone mistake) must not make a
     # work block end before it began, which the records module refuses.
     ended_at = max(ended_at, running.record.started_at)
+    claude_session_ids = work_blocks.read_claude_sessions(log_directory, running.id)
     ended_record = dataclasses.replace(
         running.record,
         ended_at=ended_at,
         end_state=end_state,
-        claude_session_ids=work_blocks.read_claude_sessions(log_directory, running.id),
+        machine=machine_that_ran(
+            log_directory, running.record.machine, claude_session_ids, running.record.started_at, ended_at
+        ),
+        claude_session_ids=claude_session_ids,
         antigravity_conversation_ids=work_blocks.read_antigravity_conversations(log_directory, running.id),
         telemetry=telemetry,
         time_limit_extended_at=running.time_limit_extended_at,
@@ -1147,6 +1151,8 @@ def recover_work_block(
     log_directory = eval_reading.local_settings.log_directory.path
     heartbeat_file = work_blocks.WorkBlockFiles(log_directory).heartbeat_file(work_block_id)
     ended_at = work_blocks.read_last_heartbeat_at(heartbeat_file, started_at)
+    claude_session_ids = work_blocks.read_claude_sessions(log_directory, work_block_id)
+    machine = recover_machine_facts(runner, values.get("machine"))
     recovered = records.WorkBlockRecord(
         schema_version=records.SCHEMA_VERSION,
         id=work_block_id,
@@ -1155,8 +1161,8 @@ def recover_work_block(
         started_at=started_at,
         ended_at=ended_at,
         end_state="abnormal",
-        machine=recover_machine_facts(runner, values.get("machine")),
-        claude_session_ids=work_blocks.read_claude_sessions(log_directory, work_block_id),
+        machine=machine_that_ran(log_directory, machine, claude_session_ids, started_at, ended_at),
+        claude_session_ids=claude_session_ids,
         antigravity_conversation_ids=work_blocks.read_antigravity_conversations(log_directory, work_block_id),
         account_mode=account_mode,
         codex_thread_ids=agent_session_copies.codex_threads_to_copy(log_directory, started_at, ended_at),
@@ -1164,6 +1170,29 @@ def recover_work_block(
     if records.validate_record(recovered):
         return None
     return recovered
+
+
+def machine_that_ran(
+    log_directory: Path,
+    machine: records.MachineFacts,
+    claude_session_ids: Collection[str],
+    started_at: datetime,
+    ended_at: datetime,
+) -> records.MachineFacts:
+    """The machine facts of an ending work block, with the Claude Code version its own transcripts say ran.
+
+    `goodall start` asks `claude --version` (observe_machine_facts), which
+    finds only a `claude` on the PATH. The Claude desktop app runs its own
+    Claude Code, which is not (goodall-79i), and a terminal's `claude` may be
+    another version than the one that ran. So when the work block ends, the
+    version its Claude sessions' records carry replaces what start found,
+    and what start found stays only when no record says (a work block with
+    no Claude session, or one whose transcript cannot be read).
+    """
+    version_that_ran = claude_family.claude_code_version_inside(log_directory, claude_session_ids, started_at, ended_at)
+    if version_that_ran is None:
+        return machine
+    return dataclasses.replace(machine, claude_code_version=version_that_ran)
 
 
 def recover_machine_facts(runner: Runner, machine_values: object) -> records.MachineFacts:
@@ -1679,6 +1708,8 @@ def observe_machine_facts(runner: Runner) -> records.MachineFacts:
     The macOS version is None on any other system. Claude Code's version is
     asked of `claude --version` through the runner, and is None when it is
     not installed, does not answer in time, or prints no version number.
+    When the work block ends, the version its own transcripts carry
+    replaces it (machine_that_ran).
     """
     macos_version: str | None = platform.mac_ver()[0]
     if macos_version == "":

@@ -53,8 +53,10 @@ Decisions a reader would otherwise reverse-engineer:
   when the agent session was used and are passed over, as is a line that
   is not JSON. Nothing else is read from a record, except by
   opens_as_goodall_run, which reads the opening records' `type`,
-  `entrypoint` and the kinds of their content blocks. Nothing read from a
-  record is ever printed or stored.
+  `entrypoint` and the kinds of their content blocks, and by
+  claude_code_version_inside, which reads `version`. Nothing read from a
+  record is ever printed or stored, except that version, which goes into
+  the work block's record.
 - The records that count are those in the transcript and in its subagents'
   transcripts (`<session id>/subagents/`, at any depth). Other `.jsonl`
   files in the session's folder, such as a tool's saved output, are not
@@ -92,6 +94,7 @@ import json
 import os
 import secrets
 import stat
+from collections.abc import Collection
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -102,6 +105,8 @@ from goodall.capture.source_applications import (
     AppFamily,
     FoundAgentSessions,
     file_has_record_inside,
+    is_inside_work_block,
+    open_record_lines,
     time_under_key,
     zoned_time,
 )
@@ -459,6 +464,78 @@ def copy_agent_session(agent_session: AgentSession, log_directory: Path, now: da
     copying = copy_places(transcripts_mirror(projects_folder), log_directory, places_in_projects, now)
     copying.add(copy_places(claude_config_mirror(config_folder), log_directory, places_in_config_folder, now))
     return copying
+
+
+# ---------------------------------------------------------------------------
+# Which Claude Code ran (goodall.capture.work_block_commands)
+
+
+def claude_code_version_inside(
+    log_directory: Path, claude_session_ids: Collection[str], started_at: datetime, ended_at: datetime
+) -> str | None:
+    """The Claude Code version that wrote the newest record inside the work block, among these Claude sessions.
+
+    Every record Claude Code writes with a `timestamp` also carries the
+    `version` that wrote it. That is the version which really ran, which
+    `claude --version` cannot say: the Claude desktop app runs its own
+    Claude Code, kept in its own folder and not on the PATH (goodall-79i),
+    and a terminal's `claude` may be another version again. When several
+    versions wrote inside the work block (an update in the middle), the
+    newest record's wins, so a record says what the work block ended on.
+
+    Only the sessions' own transcripts are read, not their subagents', and
+    only the sessions named, which are those the hooks named while the work
+    block ran. Read from the application's files, not goodall's copies:
+    the record is saved before anything is copied (end_work_block), and the
+    copies are the same bytes. None when no record inside the work block
+    carries a version. Never raises: a transcript that cannot be read gives
+    no version, and the record keeps what `claude --version` said.
+    """
+    sessions_asked_about = set(claude_session_ids)
+    if not sessions_asked_about:
+        return None
+    found = find_agent_sessions(log_directory)
+    newest_moment: datetime | None = None
+    newest_version: str | None = None
+    for agent_session in found.agent_sessions:
+        if agent_session.id not in sessions_asked_about:
+            continue
+        transcript = agent_session.folder / f"{agent_session.id}.jsonl"
+        transcript_status = status_or_none(transcript)
+        if transcript_status is None or not stat.S_ISREG(transcript_status.st_mode):
+            continue
+        # As in file_has_record_inside: a file last changed before the work
+        # block began holds no record from inside it.
+        if transcript_status.st_mtime < started_at.timestamp():
+            continue
+        try:
+            with open_record_lines(transcript) as lines:
+                for line in lines:
+                    moment, version = moment_and_version(line)
+                    if moment is None or version is None:
+                        continue
+                    if not is_inside_work_block(moment, started_at, ended_at):
+                        continue
+                    if newest_moment is None or moment >= newest_moment:
+                        newest_moment = moment
+                        newest_version = version
+        except OSError:
+            continue
+    return newest_version
+
+
+def moment_and_version(line: bytes) -> tuple[datetime | None, str | None]:
+    """The time one transcript line carries and the Claude Code `version` that wrote it; None for either it lacks."""
+    try:
+        record = json.loads(line)
+    except (ValueError, RecursionError):
+        return None, None
+    if not isinstance(record, dict):
+        return None, None
+    version = record.get("version")
+    if not isinstance(version, str) or version == "":
+        version = None
+    return time_in_record(record), version
 
 
 # ---------------------------------------------------------------------------

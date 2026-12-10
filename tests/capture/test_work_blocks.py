@@ -2459,3 +2459,98 @@ def test_stop_after_the_deadline_says_the_work_block_reached_its_time_limit(eval
     assert "reached its time limit of 1 h" in stop.everything_printed
     [record] = eval_account.work_block_records()
     assert record["end_state"] == "timed_out"
+
+
+# ---------------------------------------------------------------------------
+# Which Claude Code ran: the version its own transcripts carry
+# ---------------------------------------------------------------------------
+
+
+def write_versioned_transcript(claude_session: str, lines: list[tuple[datetime, str]]) -> Path:
+    """A Claude Code transcript whose records each carry a time and the Claude Code `version` that wrote them."""
+    project_folder = Path(os.environ["CLAUDE_CONFIG_DIR"]) / "projects" / "-Users-ada-work"
+    project_folder.mkdir(parents=True, exist_ok=True)
+    transcript = project_folder / f"{claude_session}.jsonl"
+    text = ""
+    for written_at, version in lines:
+        timestamp = written_at.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+        text += json.dumps({"type": "user", "timestamp": timestamp, "version": version, "message": "synthetic"}) + "\n"
+    # A bookkeeping line with no time says nothing about which version ran.
+    text += json.dumps({"type": "last-prompt", "version": "9.9.9"}) + "\n"
+    transcript.write_text(text)
+    last_written_at = lines[-1][0]
+    os.utime(transcript, (last_written_at.timestamp(), last_written_at.timestamp()))
+    return transcript
+
+
+def test_stop_records_the_claude_code_version_its_transcripts_carry_when_none_is_on_the_path(
+    eval_account: EvalAccount,
+) -> None:
+    # The Claude desktop app keeps its own Claude Code, which is not on the PATH (goodall-79i).
+    eval_account.claude_code_version_output = None
+    run_goodall(eval_account, ["start"])
+    work_blocks.record_heartbeat(eval_account.log_directory, MONDAY_MORNING + timedelta(minutes=10), CLAUDE_SESSION)
+    write_versioned_transcript(
+        CLAUDE_SESSION,
+        [
+            # Resumed from the week before, when an older version ran.
+            (MONDAY_MORNING - timedelta(days=7), "2.1.330"),
+            (MONDAY_MORNING + timedelta(minutes=10), "2.1.335"),
+        ],
+    )
+    eval_account.clock.advance(timedelta(minutes=30))
+
+    stop = run_goodall(eval_account, ["stop"])
+
+    assert stop.exit_code == exit_codes.SUCCESS, stop.standard_error
+    [record] = eval_account.work_block_records()
+    assert record["machine"]["claude_code_version"] == "2.1.335"
+
+
+def test_the_version_in_the_transcripts_wins_over_the_claude_found_on_the_path(eval_account: EvalAccount) -> None:
+    # `claude --version` answers 2.3.4, but the session ran in the desktop app's own Claude Code.
+    run_goodall(eval_account, ["start"])
+    work_blocks.record_heartbeat(eval_account.log_directory, MONDAY_MORNING + timedelta(minutes=10), CLAUDE_SESSION)
+    work_blocks.record_heartbeat(
+        eval_account.log_directory, MONDAY_MORNING + timedelta(minutes=20), OTHER_CLAUDE_SESSION
+    )
+    write_versioned_transcript(CLAUDE_SESSION, [(MONDAY_MORNING + timedelta(minutes=10), "2.1.334")])
+    # Updated in between: the newest record inside the work block says which ran last.
+    write_versioned_transcript(OTHER_CLAUDE_SESSION, [(MONDAY_MORNING + timedelta(minutes=20), "2.1.335")])
+    eval_account.clock.advance(timedelta(minutes=30))
+
+    run_goodall(eval_account, ["stop"])
+
+    [record] = eval_account.work_block_records()
+    assert record["machine"]["claude_code_version"] == "2.1.335"
+
+
+def test_a_forgotten_work_block_records_the_claude_code_version_its_transcripts_carry(
+    eval_account: EvalAccount,
+) -> None:
+    eval_account.claude_code_version_output = None
+    run_goodall(eval_account, ["start"])
+    last_heartbeat = MONDAY_MORNING + timedelta(hours=1)
+    work_blocks.record_heartbeat(eval_account.log_directory, last_heartbeat, CLAUDE_SESSION)
+    write_versioned_transcript(CLAUDE_SESSION, [(last_heartbeat, "2.1.335")])
+    eval_account.clock.now = datetime(2026, 11, 17, 9, 0, tzinfo=UTC)
+
+    run_goodall(eval_account, ["start"])
+
+    [record] = eval_account.work_block_records()
+    assert record["end_state"] == "inferred"
+    assert record["machine"]["claude_code_version"] == "2.1.335"
+
+
+def test_a_work_block_with_no_versioned_transcript_keeps_no_claude_code_version_when_none_is_on_the_path(
+    eval_account: EvalAccount,
+) -> None:
+    eval_account.claude_code_version_output = None
+    run_goodall(eval_account, ["start"])
+    work_blocks.record_heartbeat(eval_account.log_directory, MONDAY_MORNING + timedelta(minutes=10), CLAUDE_SESSION)
+    eval_account.clock.advance(timedelta(minutes=30))
+
+    run_goodall(eval_account, ["stop"])
+
+    [record] = eval_account.work_block_records()
+    assert record["machine"]["claude_code_version"] is None

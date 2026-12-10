@@ -93,7 +93,7 @@ goodall writes, so it is JSON. Folder: `work-blocks/`.
 | `machine.hostname` | yes | The machine's name, as observed. |
 | `machine.macos_version` | no | As observed, for example `26.1`; `null` on a system that is not macOS. |
 | `machine.goodall_version` | yes | The goodall that wrote the record. |
-| `machine.claude_code_version` | no | `null` if Claude Code was not found. |
+| `machine.claude_code_version` | no | The Claude Code that ran. Once the work block has ended, the `version` carried by the newest record inside it in the transcripts of its Claude sessions; until then, and when no such record carries one, what `claude --version` said when it started. `null` if neither says. The Claude desktop app runs its own Claude Code, which is not on the PATH, so only its transcripts say which version it was. |
 | `claude_session_ids` | yes | The Claude Code session ids of the Claude sessions that fell inside the work block; `[]` if none. |
 | `antigravity_conversation_ids` | no | The ids of the Antigravity conversations whose hooks left a heartbeat inside the work block ([antigravity-hooks.md](antigravity-hooks.md)). Left out when there were none. A conversation used without goodall's hooks is still copied, but not listed here. PROVISIONAL. |
 | `telemetry` | no | Whether the work block's telemetry was captured: `captured` (telemetry requests were stored and goodall never found its receiver down), `incomplete` (requests were stored, but the receiver was down for part of the work block), or `missing` (no request was stored at all). Left out while running, and in records written before goodall captured telemetry, which say nothing either way. PROVISIONAL. |
