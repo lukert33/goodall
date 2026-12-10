@@ -711,7 +711,10 @@ def end_work_block(
 ) -> records.WorkBlockRecord:
     """End a running work block: save its finished record in the log directory, then remove its marker.
 
-    The record gets every Claude session its heartbeats carried, and
+    The record gets every Claude session its heartbeats carried, every
+    Codex thread with a record inside it (looked for now, because Codex
+    tells goodall nothing while a work block runs:
+    agent_session_copies.codex_threads_to_copy), and
     `telemetry`, which the caller works out once the work block's receiver
     has stopped (goodall.capture.telemetry_receivers.finish_telemetry). The order
     matters: first the note that its agent sessions are still to be copied
@@ -733,6 +736,7 @@ def end_work_block(
         antigravity_conversation_ids=work_blocks.read_antigravity_conversations(log_directory, running.id),
         telemetry=telemetry,
         time_limit_extended_at=running.time_limit_extended_at,
+        codex_thread_ids=agent_session_copies.codex_threads_to_copy(log_directory, running.record.started_at, ended_at),
     )
     agent_session_copies.note_work_block_to_copy(log_directory, ended_record.id, ended_record.started_at, ended_at)
     if activitywatch_included:
@@ -1113,6 +1117,9 @@ def recover_work_block(
       start goodall wrote would be invented and would look real.
     - The machine facts, if lost, are observed again now, on what is the
       same Mac. So is the account mode, read from local settings.
+    - The Codex threads are looked for as goodall stop looks for them
+      (agent_session_copies.codex_threads_to_copy), between the start and
+      the last heartbeat.
     """
     values = damaged.values
     workstream = values.get("workstream")
@@ -1139,18 +1146,20 @@ def recover_work_block(
 
     log_directory = eval_reading.local_settings.log_directory.path
     heartbeat_file = work_blocks.WorkBlockFiles(log_directory).heartbeat_file(work_block_id)
+    ended_at = work_blocks.read_last_heartbeat_at(heartbeat_file, started_at)
     recovered = records.WorkBlockRecord(
         schema_version=records.SCHEMA_VERSION,
         id=work_block_id,
         contributor_id=contributor,
         workstream=workstream,
         started_at=started_at,
-        ended_at=work_blocks.read_last_heartbeat_at(heartbeat_file, started_at),
+        ended_at=ended_at,
         end_state="abnormal",
         machine=recover_machine_facts(runner, values.get("machine")),
         claude_session_ids=work_blocks.read_claude_sessions(log_directory, work_block_id),
         antigravity_conversation_ids=work_blocks.read_antigravity_conversations(log_directory, work_block_id),
         account_mode=account_mode,
+        codex_thread_ids=agent_session_copies.codex_threads_to_copy(log_directory, started_at, ended_at),
     )
     if records.validate_record(recovered):
         return None

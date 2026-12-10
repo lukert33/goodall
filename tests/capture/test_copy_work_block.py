@@ -9,12 +9,13 @@ that the Claude family alone could give. Every file is synthetic.
 
 import fcntl
 import json
+import os
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
 
-from goodall.capture import agent_session_copies, verbatim_copies
+from goodall.capture import agent_session_copies, codex_family, verbatim_copies
 from goodall.capture.source_applications import AgentSession, AppFamily, FoundAgentSessions, is_inside_work_block
 
 WORK_BLOCK = "20261116T093000Z-ada-lovelace-7f3a9c2e"
@@ -303,3 +304,40 @@ def test_while_another_goodall_is_copying_this_one_reports_it_and_keeps_the_note
     ]
     assert not (log_directory / "notebook").exists()
     assert agent_session_copies.work_blocks_to_copy(log_directory) == [WORK_BLOCK]
+
+
+# ---------------------------------------------------------------------------
+# The Codex threads a work block's record names (codex_threads_to_copy)
+
+CODEX_THREAD = "019ae5b2-7c41-7d83-9f0a-3b1c2d4e5f60"
+OTHER_CODEX_THREAD = "019ae5b3-08a2-7e11-8c3d-6a7b8c9d0e1f"
+
+
+def write_rollout(name: str, moment: datetime, contents: bytes | None = None) -> None:
+    """Write one Codex rollout file in `~/.codex/sessions/` (HOME is tmp_path's), last changed at `moment`."""
+    rollout = Path.home() / ".codex" / "sessions" / "2026" / "11" / "16" / name
+    rollout.parent.mkdir(parents=True, exist_ok=True)
+    if contents is None:
+        contents = json.dumps({"timestamp": moment.strftime("%Y-%m-%dT%H:%M:%S.000Z")}).encode("utf-8") + b"\n"
+    rollout.write_bytes(contents)
+    os.utime(rollout, (moment.timestamp(), moment.timestamp()))
+
+
+def test_the_codex_threads_to_copy_leave_out_one_a_person_deleted(log_directory: Path) -> None:
+    write_rollout(f"rollout-2026-11-16T09-35-00-{CODEX_THREAD}.jsonl", STARTED_AT + timedelta(minutes=5))
+    write_rollout(f"rollout-2026-11-16T09-40-00-{OTHER_CODEX_THREAD}.jsonl", STARTED_AT + timedelta(minutes=10))
+    agent_session_copies.note_agent_sessions_deleted(log_directory, [("Codex", OTHER_CODEX_THREAD)])
+
+    assert agent_session_copies.codex_threads_to_copy(log_directory, STARTED_AT, ENDED_AT) == (CODEX_THREAD,)
+
+
+def test_a_codex_thread_goodall_cannot_date_is_left_out_of_the_threads_to_copy_without_raising(
+    log_directory: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A compressed rollout last changed inside the work block, on a Python
+    # that cannot read it: the copy cannot tell, and leaves it out too.
+    monkeypatch.setattr(codex_family, "standard_library_zstd", lambda: None)
+    write_rollout(f"rollout-2026-11-16T09-35-00-{CODEX_THREAD}.jsonl.zst", STARTED_AT + timedelta(minutes=5), b"zstd")
+    write_rollout(f"rollout-2026-11-16T09-40-00-{OTHER_CODEX_THREAD}.jsonl", STARTED_AT + timedelta(minutes=10))
+
+    assert agent_session_copies.codex_threads_to_copy(log_directory, STARTED_AT, ENDED_AT) == (OTHER_CODEX_THREAD,)
