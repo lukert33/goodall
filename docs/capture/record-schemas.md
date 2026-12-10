@@ -367,7 +367,7 @@ the file's name.
 | --- | --- | --- |
 | `marked_at` | yes | When the person marked the mistake. Never changes. |
 | `work_block_id` | no | The contributor's work block whose span holds `marked_at`, found as a note's is. Left out when the mistake was marked outside a work block, such as at a retrospective. |
-| `impact` | yes | What it cost, as the person judges: `quick_fix`, `costly_fix`, `project_damage`, `harm_beyond_the_project`, or `unknown` until they say (GLOSSARY.md, "Impact"). |
+| `impact` | yes | What it cost, as the person judges: `quick_fix`, `costly_fix`, `project_damage`, `harm_beyond_the_project`, or `unknown` until they say (GLOSSARY.md, "Mistake impact"). Inside a mistake record the key is the term's short form; what a person reads says "Mistake impact". |
 | `made_by` | yes | `agent`, `human`, `hybrid` or `unknown`: an agent mistake, human mistake or hybrid mistake. |
 | `caught` | yes | `at_review`, `downstream` or `unknown` (ADR 0018). |
 | `[[mistake_origin]]` | no | One table for each event the mistake was made at, by its event address (ADR 0026): `kept_in` and `path` always, and `position`, `content_block` and `kind` when the event has them. None means untraced; goodall never guesses an origin. The tables come last in the header, because in TOML every key after one belongs to it. |
@@ -450,7 +450,7 @@ Goodall wrote this file on 2026-11-20 at 16:30 UTC. It quotes word for word the 
 ## Mistake 20261116T114205Z-ada-lovelace-2d3e4f5a
 
 Marked on 2026-11-16 at 11:42 UTC by ada-lovelace, in work block 20261116T090000Z-ada-lovelace-0a1b2c3d.
-Impact: costly fix.
+Mistake impact: costly fix.
 
 The agent pushed straight to main without opening a pull request.
 I noticed when CI failed on main.

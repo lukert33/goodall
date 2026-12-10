@@ -687,6 +687,7 @@ def test_one_work_block_shows_its_record_fixes_notes_mistakes_and_raw_record_pat
     assert "Work block fixes" in printed
     assert "Notes" in printed
     assert "Mistakes" in printed
+    assert "Mistake impact" in printed
     assert recorded.morning_transcript in logs.standard_output
     assert f"telemetry/{recorded.morning_id}/logs.jsonl" in logs.standard_output
     assert "readable" in printed

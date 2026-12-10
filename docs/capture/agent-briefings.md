@@ -39,7 +39,7 @@ it quotes and which record holds its copy, and then, for each mistake, oldest
 first:
 
 - its id, when it was marked and by whom, and its work block;
-- its impact, as you judged it (`unknown` until you say);
+- its mistake impact, as you judged it (`unknown` until you say);
 - its prose, word for word;
 - its postmortem summary, word for word, under `### Postmortem summary`,
   when it has one.
