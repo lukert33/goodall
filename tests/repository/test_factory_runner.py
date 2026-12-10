@@ -263,6 +263,64 @@ def test_next_says_which_issues_are_reviews_and_which_were_sent_back(workspace: 
     assert "goodall-back (sent back with feedback on its pull request)" in result.stdout
 
 
+def add_sent_back_issue(workspace: FactoryWorkspace, pull_request_state: str, base: str = "main") -> None:
+    """A sent-back issue linked to pull request 7, which GitHub says is in this state."""
+    workspace.install_gh()
+    workspace.add_pull_request(7, [], state=pull_request_state, baseRefName=base)
+    add_queued_issue(
+        workspace,
+        "goodall-back",
+        "capture",
+        external_ref="https://github.com/example/goodall/pull/7",
+        metadata={"factory_send_back_branch": "factory/goodall-back"},
+    )
+
+
+def test_next_leaves_out_and_closes_a_sent_back_issue_whose_pull_request_merged(workspace: FactoryWorkspace) -> None:
+    add_sent_back_issue(workspace, "MERGED")
+    add_queued_issue(workspace, "goodall-fresh", "capture", priority=3)
+    workspace.factory("tick")
+
+    result = ask_what_is_next(workspace, "capture")
+
+    assert "goodall-back" not in result.stdout
+    assert "goodall-fresh" in result.stdout
+    assert workspace.issue("goodall-back")["status"] == "closed"
+
+
+def test_take_refuses_a_sent_back_issue_whose_pull_request_merged(workspace: FactoryWorkspace) -> None:
+    add_sent_back_issue(workspace, "MERGED")
+    add_queued_issue(workspace, "goodall-fresh", "capture")
+    workspace.factory("tick")
+
+    result = take(workspace, "capture", "goodall-back")
+
+    assert result.returncode == 1
+    assert "not in the capture seat's queue" in result.stderr
+
+
+def test_a_sent_back_issue_whose_pull_request_is_open_stays_in_the_queue(workspace: FactoryWorkspace) -> None:
+    add_sent_back_issue(workspace, "OPEN")
+    workspace.factory("tick")
+
+    result = ask_what_is_next(workspace, "capture")
+
+    assert "goodall-back (sent back with feedback on its pull request)" in result.stdout
+    assert workspace.issue("goodall-back")["status"] == "open"
+
+
+def test_a_sent_back_issue_whose_pull_request_merged_into_another_branch_stays_in_the_queue(
+    workspace: FactoryWorkspace,
+) -> None:
+    add_sent_back_issue(workspace, "MERGED", base="factory/goodall-base")
+    workspace.factory("tick")
+
+    result = ask_what_is_next(workspace, "capture")
+
+    assert "goodall-back" in result.stdout
+    assert workspace.issue("goodall-back")["status"] == "open"
+
+
 def test_next_says_to_hand_off_when_the_queue_is_empty(workspace: FactoryWorkspace) -> None:
     add_queued_issue(workspace, "goodall-aaa", "capture")
     start_and_take(workspace, "capture", "goodall-aaa")

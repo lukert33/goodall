@@ -483,7 +483,46 @@ def queue_of(seat_key: str) -> list[dict[str, object]]:
     for label in [READY_FOR_AGENT, NEEDS_AGENT_TRIAGE]:
         output = seat.bd_or_problem(["ready", "--assignee", seat_key, "--label", label, "--json", "--limit", "0"])
         ready += json.loads(output)
-    return queue_from(ready, seat_key)
+    return without_merged_send_backs(queue_from(ready, seat_key), seat_key)
+
+
+def without_merged_send_backs(queue: list[dict[str, object]], seat_key: str) -> list[dict[str, object]]:
+    """A queue without the sent-back issues whose pull request has merged into main, which it closes.
+
+    The trap: the owner merges on GitHub, and the hook that closes the issue
+    (`.claude/hooks/pull_request_status.py`) runs only when some Claude session starts or
+    prompts. Until then a sent-back issue (goodall-yg9p) is still queued, and a seat that took it
+    would re-run the suite on a dead branch. A pull request merged into another branch (a stack)
+    leaves its issue queued, as the hook does, and so does a GitHub that does not answer.
+    """
+    kept: list[dict[str, object]] = []
+    for issue in queue:
+        pull_request_url = str(issue.get("external_ref") or "")
+        if not metadata_of(issue).get(SEND_BACK_BRANCH_KEY) or "/pull/" not in pull_request_url:
+            kept.append(issue)
+            continue
+        succeeded, output, _complaint = run_program(
+            ["gh", "pr", "view", pull_request_url, "--json", "state,baseRefName"]
+        )
+        try:
+            answer = json.loads(output) if succeeded else {}
+        except json.JSONDecodeError:
+            answer = {}
+        if answer.get("state") != "MERGED" or answer.get("baseRefName") != "main":
+            kept.append(issue)
+            continue
+        seat.bd_or_problem(
+            [
+                "close",
+                str(issue.get("id")),
+                "--reason",
+                f"Its pull request {pull_request_url} merged into main.",
+                "--actor",
+                seat_key,
+                "--force",
+            ]
+        )
+    return kept
 
 
 def queue_from(ready: list[dict[str, object]], seat_key: str) -> list[dict[str, object]]:
