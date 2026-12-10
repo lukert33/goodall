@@ -25,6 +25,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
+from deeply_nested_json import nested_too_deep
 
 from goodall.capture import antigravity_hook, records, work_blocks
 from goodall.core.terminal import Terminal
@@ -234,18 +235,18 @@ def test_a_prompt_whose_input_cannot_be_read_is_still_refused_when_no_work_block
 def test_input_nested_too_deep_to_parse_is_unreadable_input_for_every_event(tmp_path: Path) -> None:
     # Python's json raises RecursionError on it, not the JSONDecodeError of
     # input that is cut short; the hook must still answer Antigravity.
-    nested_too_deep = '{"x": ' + "[" * 200_000 + "]" * 200_000 + "}"
+    too_deep = '{"x": ' + nested_too_deep() + "}"
     eval_account = make_eval_account(tmp_path)
     work_block = start_work_block(eval_account.log_directory)
 
-    printed = answer(run_hook(eval_account.config_directory, ["PreInvocation"], nested_too_deep))
+    printed = answer(run_hook(eval_account.config_directory, ["PreInvocation"], too_deep))
 
     assert "terminationBehavior" not in printed
     steps = printed["injectSteps"]
     assert isinstance(steps, list)
     assert "could not read" in steps[0]["errorMessage"]["userMessage"]
     for words in [["SessionStart"], ["PostToolUse"], ["Stop"], []]:
-        assert answer(run_hook(eval_account.config_directory, words, nested_too_deep)) == {}, words
+        assert answer(run_hook(eval_account.config_directory, words, too_deep)) == {}, words
     assert heartbeat_conversations(eval_account.log_directory, work_block) == [None] * 5
 
 

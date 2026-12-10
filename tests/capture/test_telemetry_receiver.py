@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
+from deeply_nested_json import nested_too_deep
 
 from goodall.capture import telemetry_receipts, telemetry_receiver
 from goodall.capture.telemetry_receiver import RunningReceiver
@@ -386,8 +387,8 @@ def test_body_shorter_than_its_declared_length_is_not_stored(receiver: RunningRe
         b'{"text":"\xff"}',
         b'\xef\xbb\xbf{"resourceLogs":[]}',
         b'{"text":"raw\ttab"}',
-        # Deep enough to make the parser raise RecursionError, not ValueError.
-        b'{"a":' * 50000 + b"1" + b"}" * 50000,
+        # Too deep for this Python to parse, in the receiver's thread too: RecursionError, not ValueError.
+        b'{"a":' + nested_too_deep().encode("utf-8") + b"}",
     ],
     ids=["not json", "truncated", "array", "string", "NaN", "not utf-8", "byte-order mark", "raw tab", "deep nesting"],
 )
@@ -398,6 +399,20 @@ def test_body_that_is_not_a_json_object_is_refused(receiver: RunningReceiver, tm
 
     assert response.status == 400
     assert_nothing_stored(tmp_path)
+
+
+def test_a_deep_body_this_python_can_parse_is_accepted_and_stored_verbatim(
+    receiver: RunningReceiver, tmp_path: Path
+) -> None:
+    # The receiver refuses for depth only what Python cannot parse; it sets
+    # no depth limit of its own, which would drop telemetry goodall keeps.
+    body = b'{"resourceLogs":[],"x":' + b"[" * 1_000 + b"]" * 1_000 + b"}"
+    headers = well_formed_headers(receiver.port, body)
+
+    response = send_raw_request(receiver.port, "POST", "/v1/logs", headers, body)
+
+    assert response.status == 200
+    assert stored_lines(tmp_path / "logs.jsonl") == [body]
 
 
 def test_refusal_does_not_echo_the_body(receiver: RunningReceiver) -> None:

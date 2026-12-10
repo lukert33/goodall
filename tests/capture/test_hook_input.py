@@ -2,11 +2,13 @@
 
 import json
 
+from deeply_nested_json import nested_too_deep
+
 from goodall.capture.hook import HookInput, event_named_in_input, read_hook_fields, read_hook_input
 
 CLAUDE_SESSION = "0f6c1d2e-3a4b-4c5d-8e9f-a0b1c2d3e4f5"
 
-NESTED_TOO_DEEP = "[" * 200_000 + "]" * 200_000
+NESTED_TOO_DEEP = nested_too_deep()
 
 
 def test_hook_input_gives_the_claude_session_and_transcript() -> None:

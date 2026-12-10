@@ -19,6 +19,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+from deeply_nested_json import nested_too_deep
+
 from goodall.capture import records, work_blocks
 
 CLAUDE_SESSION = "0f6c1d2e-3a4b-4c5d-8e9f-a0b1c2d3e4f5"
@@ -222,7 +224,7 @@ UNREADABLE_INPUT_NOTICE = (
 
 # JSON nested deeper than Python's json can parse: it raises RecursionError,
 # not the JSONDecodeError of input that is cut short.
-NESTED_TOO_DEEP = '{"prompt": "Private words", "x": ' + "[" * 200_000 + "]" * 200_000 + "}"
+NESTED_TOO_DEEP = '{"prompt": "Private words", "x": ' + nested_too_deep() + "}"
 
 # Input goodall cannot read, and the category each is noted under. The
 # prompt text in each must never reach the log directory.
