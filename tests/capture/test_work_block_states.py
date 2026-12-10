@@ -244,8 +244,8 @@ EXPECTED: dict[tuple[str, str], Expected] = {
         exit_codes.ERROR,
         (
             f"FAIL What work block {ASKED_ID} captured was deleted, on Mon 07 Dec 2026, 16:00 GMT. Nothing "
-            "was recorded. Why Its record in the record repo now says only that a work block was deleted, "
-            "and no longer counts towards any workstream, so there is nothing for a fix to correct. Next "
+            "was recorded. Why Its record now says only that a work block was deleted, and no longer "
+            "counts towards any workstream, so there is nothing for a fix to correct. Next "
             "Nothing needs doing for this work block. To fix another, run goodall status, which lists "
             "each of your work blocks still waiting for its workstream, with the command to run. Try "
             "goodall status"
@@ -255,8 +255,8 @@ EXPECTED: dict[tuple[str, str], Expected] = {
         exit_codes.ERROR,
         (
             f"FAIL What work block {ASKED_ID} captured was deleted, on Mon 07 Dec 2026, 16:00 GMT. Nothing "
-            "was recorded. Why Its record in the record repo now says only that a work block was deleted, "
-            "and no longer counts towards any workstream, so there is nothing for a fix to correct. Next "
+            "was recorded. Why Its record now says only that a work block was deleted, and no longer "
+            "counts towards any workstream, so there is nothing for a fix to correct. Next "
             "Nothing needs doing for this work block. To fix another, run goodall status, which lists "
             "each of your work blocks still waiting for its workstream, with the command to run. Try "
             "goodall status"
