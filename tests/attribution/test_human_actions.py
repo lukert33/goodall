@@ -10,6 +10,8 @@ contributor's private prompts and must never be copied into fixtures.
 import json
 from pathlib import Path
 
+from nested_too_deep import line_nested_too_deep
+
 from goodall.attribution.human_actions import (
     RULES_VERSION,
     BlockedPrompt,
@@ -835,15 +837,10 @@ def test_a_transcript_holding_no_entry_of_the_session_its_name_says_keeps_every_
     assert entry_ids == ["u-1", "u-2"]
 
 
-def line_nested_too_deep_to_read(innermost: str = "0") -> str:
-    """A JSON line nested so deep that Python's reader raises RecursionError rather than reading it."""
-    return "[" * 200_000 + innermost + "]" * 200_000 + "\n"
-
-
 def test_a_line_nested_too_deep_to_read_is_reported_as_unreadable_and_parsing_continues(tmp_path: Path) -> None:
     transcript = write_lines(tmp_path / "session-a.jsonl", [prompt_entry("u-1", "session-a", 1)])
     with transcript.open("a") as transcript_file:
-        transcript_file.write(line_nested_too_deep_to_read())
+        transcript_file.write(line_nested_too_deep())
         transcript_file.write(json.dumps(prompt_entry("u-3", "session-a", 3)) + "\n")
 
     result = parse_human_actions(transcript)
@@ -862,9 +859,7 @@ def test_a_line_nested_too_deep_to_read_that_names_the_session_does_not_stop_the
 ) -> None:
     # The cheap search for the session's id finds it in this line, so the line is read.
     transcript = tmp_path / "session-a.jsonl"
-    transcript.write_text(
-        line_nested_too_deep_to_read('"session-a"') + json.dumps(prompt_entry("u-2", "session-a", 2)) + "\n"
-    )
+    transcript.write_text(line_nested_too_deep('"session-a"') + json.dumps(prompt_entry("u-2", "session-a", 2)) + "\n")
 
     entry_ids = []
     for action in parse_human_actions(transcript).actions:

@@ -19,12 +19,15 @@ change what comes out, write the file again with
 and say why in the pull request.
 """
 
+import io
 import json
 import os
 import sqlite3
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+
+from nested_too_deep import line_nested_too_deep
 
 from goodall.analysis.analysis_layers.document_fidelity.delegated_edits import read_transcript_facts
 from goodall.attribution.actor_labels import label_transcript
@@ -37,6 +40,7 @@ from goodall.attribution.transcript_lines import (
     UnreadableLine,
     numbered_lines,
     numbered_records,
+    numbered_records_of_byte_lines,
 )
 from goodall.export.scout_additions import KeptElsewhere, gather_additions, plain_value
 from goodall.export.scout_import_folder import lines_not_left_out, write_import_folder
@@ -124,7 +128,7 @@ def edge_case_transcript() -> bytes:
             b'"caf"', b'"caf\xe9"'
         )
         + b"\n",
-        b"[" * 100_000 + b"]" * 100_000 + b"\n",
+        line_nested_too_deep("").encode(),
         b'"a string, not an entry"\n',
         b'{"type": "user", "uuid": \n',
         compact(copied_prompt) + b"\n",
@@ -312,7 +316,7 @@ def test_numbered_records_counts_blank_lines_but_yields_only_lines_that_hold_som
 
 def test_a_line_that_holds_no_record_is_yielded_with_a_reason_that_names_no_content(tmp_path: Path) -> None:
     transcript = tmp_path / "transcript.jsonl"
-    transcript.write_bytes(b'{"type": \n' + b"[" * 100_000 + b"]" * 100_000 + b'\n["an", "array"]\n')
+    transcript.write_bytes(b'{"type": \n' + line_nested_too_deep("").encode() + b'["an", "array"]\n')
 
     assert list(numbered_records(transcript)) == [
         (1, UnreadableLine(NOT_JSON)),
@@ -326,6 +330,24 @@ def test_line_breaks_inside_a_string_that_str_splitlines_would_cut_at_do_not_end
     transcript.write_text('{"text":"one\u2028two\u0085three\x0cfour"}\n{"type":"user"}\n', encoding="utf-8")
 
     assert [line_number for line_number, _ in numbered_lines(transcript)] == [1, 2]
+
+
+def test_lines_read_as_bytes_are_numbered_as_the_same_file_read_from_the_disk_is(tmp_path: Path) -> None:
+    # A compressed Codex rollout is decompressed into lines of bytes, each
+    # ended at `\n` only; its lines must get the numbers the same file
+    # would get uncompressed, a bare `\r` and bytes that are not UTF-8 included.
+    contents = (
+        b'{"type":"user"}\r{"type":"assistant"}\r\n\n   \n'
+        b'{"text":"one\xe2\x80\xa8two"}\n{"text":"caf\xe9"}\n{"text":"cut \xe2\x82\n'
+        b'["an", "array"]\n{"type":"system"}'
+    )
+    transcript = tmp_path / "transcript.jsonl"
+    transcript.write_bytes(contents)
+
+    read_as_bytes = list(numbered_records_of_byte_lines(io.BytesIO(contents)))
+
+    assert read_as_bytes == list(numbered_records(transcript))
+    assert [line_number for line_number, _ in read_as_bytes] == [1, 2, 5, 6, 7, 8, 9]
 
 
 def test_bytes_that_are_not_utf8_are_replaced_and_the_record_is_still_read(tmp_path: Path) -> None:
@@ -349,7 +371,7 @@ def test_the_document_fidelity_layer_reads_past_a_line_nested_too_deep_to_read(t
     # It caught only ValueError before it used the shared reader, and Python's
     # JSON reader raises RecursionError on such a line.
     transcript = tmp_path / "transcript.jsonl"
-    transcript.write_bytes(b"[" * 100_000 + b"]" * 100_000 + b"\n")
+    transcript.write_bytes(line_nested_too_deep("").encode())
 
     facts = read_transcript_facts(transcript)
 

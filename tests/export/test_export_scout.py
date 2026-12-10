@@ -1092,9 +1092,11 @@ def test_no_part_of_an_agent_briefing_record_reaches_the_scout_export(pretend_ev
 )
 def test_a_transcript_line_nested_too_deep_to_read_does_not_stop_the_export(pretend_eval: PretendEval) -> None:
     # Python's JSON reader raises RecursionError, not a JSONDecodeError, on a line nested this deep.
+    # Python 3.14 reads deeper than 3.12 does, so the line is as deep as
+    # tests/attribution/nested_too_deep.py's, which says why (goodall-dhq7).
     transcript = pretend_eval.log_directory / "transcripts" / PROJECT_FOLDER / f"{WORKING_SESSION}.jsonl"
     with transcript.open("a") as transcript_file:
-        transcript_file.write("[" * 200_000 + "]" * 200_000 + "\n")
+        transcript_file.write("[" * 1_000_000 + "]" * 1_000_000 + "\n")
 
     run = run_goodall(["export", "scout"])
 

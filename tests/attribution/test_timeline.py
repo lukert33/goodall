@@ -30,6 +30,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 import pytest
+from nested_too_deep import line_nested_too_deep
 
 from activitywatch_simulation import PORT, SimulatedActivityWatch
 from goodall.attribution import (
@@ -1292,7 +1293,7 @@ def test_a_transcript_line_nested_too_deep_to_read_is_counted_as_unreadable_and_
     last_written_at = eval_account.transcript.stat().st_mtime
     # Python's JSON reader raises RecursionError, not a JSONDecodeError, on a line nested this deep.
     with eval_account.transcript.open("a") as transcript:
-        transcript.write("[" * 200_000 + "]" * 200_000 + "\n")
+        transcript.write(line_nested_too_deep())
     os.utime(eval_account.transcript, (last_written_at, last_written_at))
 
     stop = run_goodall(["stop"], BLOCK_END)

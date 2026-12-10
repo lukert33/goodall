@@ -48,7 +48,7 @@ from goodall.attribution.human_actions import claude_code_markers
 from goodall.attribution.human_activity import PROVISIONAL_CATEGORIES, UNCATEGORIZED
 
 # The version of the rules that decide what a timeline entry holds.
-TIMELINE_RULES_VERSION = "15"
+TIMELINE_RULES_VERSION = "16"
 
 # Where a raw record is kept: the log directory (copies of each source
 # application's files, and of ActivityWatch's data), the record repo (what
@@ -479,6 +479,14 @@ class EventAddress:
     position: int | None
     content_block: int | None
     kind: str
+
+
+def positions_are_lines(path: PurePosixPath) -> bool:
+    """Whether a raw record's positions are line numbers: a transcript or a rollout file, compressed or not.
+
+    Elsewhere, as in ActivityWatch's copies, a position is an event's.
+    """
+    return path.name.endswith(".jsonl") or path.name.endswith(".jsonl.zst")
 
 
 def event_address(entry: TimelineEntry) -> EventAddress:

@@ -1,0 +1,126 @@
+"""`goodall export scout` and `goodall export metadata`: their arguments, and how each one runs.
+
+Called by goodall.command_line.cli, which lists this module among the command
+modules: `add_arguments` adds the `export` group to the parser, and `run`
+calls the command a person typed. This is the pilot of the one-module-per-group
+layout (goodall-j8ip); each other group follows it.
+
+The commands themselves live in goodall.export.scout_export and
+goodall.export.metadata_export. Help text, defaults and `--json` shapes belong
+to this module and are held still by tests/command_line/test_help_golden.py.
+"""
+
+import argparse
+from datetime import date
+from pathlib import Path
+
+from goodall.command_line.command_context import CommandContext
+from goodall.export.metadata_export import MetadataExportRequest, run_export_metadata
+from goodall.export.scout_export import run_export_scout
+
+# The full names this module runs, as `command_name` is stored in the parser's defaults.
+COMMAND_NAMES = ("export scout", "export metadata")
+
+
+def add_arguments(commands: argparse._SubParsersAction) -> None:  # type: ignore[type-arg]
+    """Add `goodall export` and its two subcommands to the parser's list of commands."""
+    export = commands.add_parser("export", help="Export the record for analysis.")
+    export.set_defaults(group_parser=export)
+    export_commands = export.add_subparsers(title="export commands", metavar="<export command>")
+
+    export_scout = export_commands.add_parser(
+        "scout",
+        help="Build an Inspect Scout database from the raw record.",
+        description=(
+            "Build an Inspect Scout database of this eval: the Claude Code transcripts in the log directory, "
+            "imported by Scout's own importer, with goodall's work blocks, notes, human actions and actor labels "
+            "added. The database is derived data: each export rebuilds it. Needs "
+            "goodall's optional scout extra (inspect-ai and inspect-scout)."
+        ),
+    )
+    export_scout.add_argument(
+        "--output",
+        metavar="<folder>",
+        type=Path,
+        help=(
+            "Where to put the database. Defaults to exports/scout in the log directory, or exports/scout-redacted "
+            "with --redact."
+        ),
+    )
+    export_scout.add_argument(
+        "--redact",
+        action="store_true",
+        help=(
+            "Build a separate database in which text matching redaction policy version 0 is replaced by "
+            "placeholders: secrets, email addresses, phone numbers, card numbers, IP addresses, the path and "
+            "query of URLs, the user name in home folder paths, and the terms in redaction-terms.txt in the "
+            "record repo. It matches patterns only and misses names and context, so read the database before "
+            "sharing it."
+        ),
+    )
+    export_scout.add_argument(
+        "--json",
+        action="store_true",
+        help="Print the result as one JSON document on standard output, for agents and scripts.",
+    )
+    export_scout.set_defaults(command_name="export scout")
+
+    # goodall export metadata (goodall.export.metadata_export).
+    export_metadata = export_commands.add_parser(
+        "metadata",
+        help="Write a copy of a timeline to share, holding no text you or your agents wrote.",
+        description=(
+            "Write a copy of a timeline that holds only times, durations and words from goodall's fixed lists: "
+            "no prompt, reply, tool output, note, title, address or path. With --since or --repo it is a preview "
+            "of Claude Code's history on this Mac, read in place; otherwise it is this eval's timeline. The "
+            "folder's README.md says what is in it and what it can still reveal."
+        ),
+    )
+    export_metadata.add_argument(
+        "--since",
+        metavar="<YYYY-MM-DD>",
+        type=date_argument,
+        help="Preview Claude Code's history from the start of this day, in this Mac's time zone.",
+    )
+    export_metadata.add_argument(
+        "--repo",
+        metavar="<folder>",
+        type=Path,
+        action="append",
+        default=[],
+        dest="repositories",
+        help="Preview only the sessions that worked in this git repository. Give it more than once for more.",
+    )
+    export_metadata.add_argument(
+        "--output",
+        metavar="<folder>",
+        type=Path,
+        help=(
+            "Where to write the export: a new or empty folder, or one an earlier export made. Required for a "
+            "preview; for an eval it defaults to exports/metadata in the log directory."
+        ),
+    )
+    export_metadata.add_argument(
+        "--json",
+        action="store_true",
+        help="Print the result as one JSON document on standard output, for agents and scripts.",
+    )
+    export_metadata.set_defaults(command_name="export metadata")
+
+
+def run(command_name: str, arguments: argparse.Namespace, context: CommandContext) -> int:
+    """Run the export command named `command_name` (one of COMMAND_NAMES) and return its exit code."""
+    if command_name == "export scout":
+        return run_export_scout(context.terminal, arguments.output, as_json=arguments.json, redact=arguments.redact)
+    metadata_request = MetadataExportRequest(
+        since=arguments.since, repositories=arguments.repositories, output=arguments.output, as_json=arguments.json
+    )
+    return run_export_metadata(context.terminal, context.runner, context.clock, metadata_request)
+
+
+def date_argument(text: str) -> date:
+    """A day given as YYYY-MM-DD, for argparse: anything else is a usage error that says the shape wanted."""
+    try:
+        return date.fromisoformat(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError("give a day as YYYY-MM-DD, such as 2026-12-01") from None

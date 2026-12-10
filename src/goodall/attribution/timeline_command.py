@@ -79,6 +79,7 @@ from goodall.attribution.timeline_entries import (
     RawRecordPointer,
     TimelineEntry,
     TimelineWorkBlock,
+    positions_are_lines,
 )
 from goodall.capture import records, work_blocks
 from goodall.capture.annotate_command import CORRECTING_THE_RECORD
@@ -463,7 +464,7 @@ def describe_pointer(entry: TimelineEntry) -> str:
     pointer = f"{entry.raw_record.kept_in}: {entry.raw_record.path}"
     if entry.position is None:
         return pointer
-    if entry.raw_record.path.suffix == ".jsonl":
+    if positions_are_lines(entry.raw_record.path):
         pointer = f"{pointer}, line {entry.position}"
     else:
         pointer = f"{pointer}, event {entry.position}"

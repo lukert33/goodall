@@ -1,0 +1,318 @@
+{
+  "goodall": {
+    "exit_code": 2,
+    "output": "usage:goodall[-h][--version]<command>...RecordwhatahumanandtheirAIagentseachdidduringanopen-worldeval.options:-h,--helpshowthishelpmessageandexit--versionshowprogram'sversionnumberandexitcommands:<command>onboardSetupthismacOSuseraccountforaneval,onasetuppageinyourbrowser.doctorCheckthisaccountandevalsetupwithoutchanginganything.startBeginaworkblock,whichopensthepromptgate.stopEndthecurrentworkblock,whichclosesthepromptgate.pauseEndthecurrentworkblock,meaningtocontinue:thenextgoodallstartnamesit.fixblockSaywhichworkstreamaworkblockwasreallyfor.deleteDeletewhatoneworkblockrecorded.Showswhatitwoulddeleteunless--delete-captured-dataisgiven.activitywatchAddActivityWatchtothisevalaccountaftersetup,ortakeitoutagain.statusShowwhetheraworkblockisactive.icon-stateShowwhatthemenubariconshows,changingnothing(calledbytheicon,everyminute).settingsOpenthesetuppagewithyourcurrentanswers,tochangethemoraddaworkstream.annotateWriteanotefortherecord:yourownaccountofamomentinthework.mistakeMarkamistakefortherecord,andchangeitlaterasyoulearnmore.briefingWriteyourmarkedmistakesintoafileforyouragents,andrecordthatyoudid.timelineShowoneworkblockintimeorder:whodidwhat,when,withnoprivatetext.Onestillrunningisshownuptothemomentyouask.summaryOpenapageinyourbrowserthatlistsyourworkblocksandshowswhatwasaskedanddoneineach.analyzeRunoneanalysislayerovertheeval'stimeline,intoadatabaseofitsown.reportShowapreviewreportoftheClaudeCodeandCodexhistoryonthisMac,readinplace,copyingnothing.hookHandleaClaudeCodehookevent(calledbyClaudeCode,notbypeople).sign-inSetuptheevalaccountatitsfirstsign-in,thenstartrecording(runatsign-in,notbypeople).syncNotbuiltyet.Copywhatendedworkblocksleftineachapplicationthatisnotyetinthelogdirectory.logsListthiseval'sworkblocksandwhateachrecorded,showone,orprintonerawrecord.Changesnothing.exportExporttherecordforanalysis.backfillWith--dry-run,listtheagenthistoryalreadyonthisMac,byrepository,copyingnothingandwritingnothing.Copyingitintoanevalisnotbuiltyet.dry-runCheckthatthelastfinishedworkblockrecordedeverythingitshouldhave,changingnothing.teardownRemovewhatgoodallinstalledoradded,nevertherecords.Onlyshowshowwithout--remove-setup.releaseNotbuiltyet.Preparetherecordrepoforpublication."
+  },
+  "goodall --help": {
+    "exit_code": 0,
+    "output": "usage:goodall[-h][--version]<command>...RecordwhatahumanandtheirAIagentseachdidduringanopen-worldeval.options:-h,--helpshowthishelpmessageandexit--versionshowprogram'sversionnumberandexitcommands:<command>onboardSetupthismacOSuseraccountforaneval,onasetuppageinyourbrowser.doctorCheckthisaccountandevalsetupwithoutchanginganything.startBeginaworkblock,whichopensthepromptgate.stopEndthecurrentworkblock,whichclosesthepromptgate.pauseEndthecurrentworkblock,meaningtocontinue:thenextgoodallstartnamesit.fixblockSaywhichworkstreamaworkblockwasreallyfor.deleteDeletewhatoneworkblockrecorded.Showswhatitwoulddeleteunless--delete-captured-dataisgiven.activitywatchAddActivityWatchtothisevalaccountaftersetup,ortakeitoutagain.statusShowwhetheraworkblockisactive.icon-stateShowwhatthemenubariconshows,changingnothing(calledbytheicon,everyminute).settingsOpenthesetuppagewithyourcurrentanswers,tochangethemoraddaworkstream.annotateWriteanotefortherecord:yourownaccountofamomentinthework.mistakeMarkamistakefortherecord,andchangeitlaterasyoulearnmore.briefingWriteyourmarkedmistakesintoafileforyouragents,andrecordthatyoudid.timelineShowoneworkblockintimeorder:whodidwhat,when,withnoprivatetext.Onestillrunningisshownuptothemomentyouask.summaryOpenapageinyourbrowserthatlistsyourworkblocksandshowswhatwasaskedanddoneineach.analyzeRunoneanalysislayerovertheeval'stimeline,intoadatabaseofitsown.reportShowapreviewreportoftheClaudeCodeandCodexhistoryonthisMac,readinplace,copyingnothing.hookHandleaClaudeCodehookevent(calledbyClaudeCode,notbypeople).sign-inSetuptheevalaccountatitsfirstsign-in,thenstartrecording(runatsign-in,notbypeople).syncNotbuiltyet.Copywhatendedworkblocksleftineachapplicationthatisnotyetinthelogdirectory.logsListthiseval'sworkblocksandwhateachrecorded,showone,orprintonerawrecord.Changesnothing.exportExporttherecordforanalysis.backfillWith--dry-run,listtheagenthistoryalreadyonthisMac,byrepository,copyingnothingandwritingnothing.Copyingitintoanevalisnotbuiltyet.dry-runCheckthatthelastfinishedworkblockrecordedeverythingitshouldhave,changingnothing.teardownRemovewhatgoodallinstalledoradded,nevertherecords.Onlyshowshowwithout--remove-setup.releaseNotbuiltyet.Preparetherecordrepoforpublication."
+  },
+  "goodall --no-such-flag": {
+    "exit_code": 2,
+    "output": "FAIL1argumentwasnotrecognizedWhyThecommandlinedidnotmatchwhatgoodallexpects.NextCheckwhatyoutypedagainstthehelp.Quoteanypaththatcontainsblanks.Trygoodall--help"
+  },
+  "goodall activitywatch": {
+    "exit_code": 2,
+    "output": "usage:goodallactivitywatch[-h]<activitywatchcommand>...ChangewhetherthisevalincludesActivityWatchonceitissetup.Bothsubcommandscanberunagainsafely;removekeepseverythingActivityWatchrecorded.options:-h,--helpshowthishelpmessageandexitactivitywatchcommands:<activitywatchcommand>addIncludeActivityWatch:installitifmissing,giveititsport,startit,recordthechoice.removeLeaveActivityWatchout:stopit,stopitstartingatsign-in,recordthechoice."
+  },
+  "goodall activitywatch --help": {
+    "exit_code": 0,
+    "output": "usage:goodallactivitywatch[-h]<activitywatchcommand>...ChangewhetherthisevalincludesActivityWatchonceitissetup.Bothsubcommandscanberunagainsafely;removekeepseverythingActivityWatchrecorded.options:-h,--helpshowthishelpmessageandexitactivitywatchcommands:<activitywatchcommand>addIncludeActivityWatch:installitifmissing,giveititsport,startit,recordthechoice.removeLeaveActivityWatchout:stopit,stopitstartingatsign-in,recordthechoice."
+  },
+  "goodall activitywatch add --help": {
+    "exit_code": 0,
+    "output": "usage:goodallactivitywatchadd[-h][--json]options:-h,--helpshowthishelpmessageandexit--jsonPrinttheresultasoneJSONdocument."
+  },
+  "goodall activitywatch add --no-such-flag": {
+    "exit_code": 2,
+    "output": "FAIL1argumentwasnotrecognizedWhyThecommandlinedidnotmatchwhatgoodallexpects.NextCheckwhatyoutypedagainstthehelp.Quoteanypaththatcontainsblanks.Trygoodall--help"
+  },
+  "goodall activitywatch remove --help": {
+    "exit_code": 0,
+    "output": "usage:goodallactivitywatchremove[-h][--json]options:-h,--helpshowthishelpmessageandexit--jsonPrinttheresultasoneJSONdocument."
+  },
+  "goodall activitywatch remove --no-such-flag": {
+    "exit_code": 2,
+    "output": "FAIL1argumentwasnotrecognizedWhyThecommandlinedidnotmatchwhatgoodallexpects.NextCheckwhatyoutypedagainstthehelp.Quoteanypaththatcontainsblanks.Trygoodall--help"
+  },
+  "goodall analyze --help": {
+    "exit_code": 0,
+    "output": "usage:goodallanalyze[-h][--json][--work-block<workblockid>]<layer>Runoneanalysislayerovertheeval'stimeline,intoadatabaseofitsownunderanalyses/inthelogdirectory,changingnothingitreads(docs/analysis/analysis-layers.md).positionalarguments:<layer>Theanalysislayer'sname,suchasdocument_fidelity.options:-h,--helpshowthishelpmessageandexit--jsonPrintwhatwasbuiltasoneJSONdocument.--work-block<workblockid>Forwork_block_summaryonly:theworkblockamodelyounamedinremote_modelistosummarize(docs/analysis/analysis-layers/work_block_summary.md)."
+  },
+  "goodall analyze --no-such-flag": {
+    "exit_code": 2,
+    "output": "FAILthefollowingargumentsarerequired:<layer>WhyThecommandlinedidnotmatchwhatgoodallexpects.NextCheckwhatyoutypedagainstthehelp.Quoteanypaththatcontainsblanks.Trygoodall--help"
+  },
+  "goodall annotate --help": {
+    "exit_code": 0,
+    "output": "usage:goodallannotate[-h][--file<path>][--at<time>][--json][--page][text]Writeanote:yourownproseaboutthework,tiedtoonemomentonthetimeline.Themomentisnow,unless--atnamesanearlierone.Saywhathappenedandwhoproposedordecidedwhat:forexampleeachtimeyoustepinfororoveranagent,andateachdecision.RunityourselfintheTerminalapp:itrefusestorunfrominsideClaudeCode,becauseanoteisyourownaccount.Anoteisneveredited:tocorrecttherecord,addanewnotewithgoodallannotate.positionalarguments:textWhathappened,andwhoproposedordecidedwhat.Leaveitouttopipethetextin.options:-h,--helpshowthishelpmessageandexit--file<path>Readthetextfromthisplaintextfile,foranotewritteninTextEditoranothereditor.--at<time>Themomentthenoteisabout,ifnotjustnow,onthisMac'sclock:atimesuchas14:05(themostrecent14:05),oradateandtimesuchas'2026-11-1614:05'.Neverlaterthannow.--jsonPrinttheresultasoneJSONdocumentonstandardoutput,foragentsandscripts.--pageWritethenoteonanoteforminyourbrowserinstead,asthemenubaricon'sAddnote\u2026does:goodallwaitsfortheform'sSavenote,thenrecordsthenote(docs/surfaces/note-form.md).Takesnotext.examples:goodallannotate\"TheagentproposedPostgres;Iagreedafterreadingitscomparison.\"pbpaste|goodallannotate(severallines,copiedfirst)goodallannotate--file~/Desktop/note.txtgoodallannotate--at14:05\"Istoppedtheagentdeletingafailingtest.\"goodallannotate--page(anoteforminyourbrowser,asAddnote\u2026opens)"
+  },
+  "goodall annotate --no-such-flag": {
+    "exit_code": 2,
+    "output": "FAIL1argumentwasnotrecognizedWhyThecommandlinedidnotmatchwhatgoodallexpects.NextCheckwhatyoutypedagainstthehelp.Quoteanypaththatcontainsblanks.Trygoodall--help"
+  },
+  "goodall backfill --help": {
+    "exit_code": 0,
+    "output": "usage:goodallbackfill[-h][--dry-run][--since<YYYY-MM-DD>][--until<YYYY-MM-DD>][--repo<folder>][--exclude<folder>][--include-unattributed][--json]options:-h,--helpshowthishelpmessageandexit--dry-runListwhatishereandchangenothing.Theonlywaytorunthiscommandtoday.--since<YYYY-MM-DD>Onlysessionswitharecordonorafterthisday,inthisMac'slocaltime.--until<YYYY-MM-DD>Onlysessionswitharecordonorbeforethisday,inthisMac'slocaltime.--repo<folder>Onlythisrepository,witheveryworktreeofitandeverythingthatworkedinsideitsfolder.Maybegivenmorethanonce.Afolderthatisnotarepository'smaincheckoutstandsforthesessionsthatworkedinitorinsideit.--exclude<folder>Leavethisrepositoryorfolderout,chosenas--repochooses.Maybegivenmorethanonce.--include-unattributedAlsolist,asonegroupwithnofoldernamed,thesessionsandCodexthreadswhoserepositorygoodallcouldnotname.Withoutittheyareonlycounted.--jsonPrinttheresultasoneJSONdocumentonstandardoutput,foragentsandscripts."
+  },
+  "goodall backfill --no-such-flag": {
+    "exit_code": 2,
+    "output": "FAIL1argumentwasnotrecognizedWhyThecommandlinedidnotmatchwhatgoodallexpects.NextCheckwhatyoutypedagainstthehelp.Quoteanypaththatcontainsblanks.Trygoodall--help"
+  },
+  "goodall briefing": {
+    "exit_code": 2,
+    "output": "usage:goodallbriefing[-h]<briefingcommand>...Anagentbriefingisafilegoodallwriteswhereyouchoose,foryoutogiveyouragents.Itquotesyourmarkedmistakeswordforword,aslastsaved,andgoodallrecordseachbriefingitwrites,withitsexacttext,intherecordrepo.RunityourselfintheTerminalapp:itrefusestorunfrominsideClaudeCode.options:-h,--helpshowthishelpmessageandexitbriefingcommands:<briefingcommand>writeWriteanagentbriefingofthemarkedmistakestoafile."
+  },
+  "goodall briefing --help": {
+    "exit_code": 0,
+    "output": "usage:goodallbriefing[-h]<briefingcommand>...Anagentbriefingisafilegoodallwriteswhereyouchoose,foryoutogiveyouragents.Itquotesyourmarkedmistakeswordforword,aslastsaved,andgoodallrecordseachbriefingitwrites,withitsexacttext,intherecordrepo.RunityourselfintheTerminalapp:itrefusestorunfrominsideClaudeCode.options:-h,--helpshowthishelpmessageandexitbriefingcommands:<briefingcommand>writeWriteanagentbriefingofthemarkedmistakestoafile."
+  },
+  "goodall briefing write --help": {
+    "exit_code": 0,
+    "output": "usage:goodallbriefingwrite[-h]--to<file>[--work-block<workblockid>][--replace][--json]options:-h,--helpshowthishelpmessageandexit--to<file>Thefiletowrite,outsidetherecordrepo.Afilealreadythereisrefused,unless--replace.--work-block<workblockid>Quoteonlythemistakesmarkedinthisworkblock.Giveitonceforeach;leaveitoutforall.--replaceWriteoverthefileifitisalreadythere.--jsonPrinttheresultasoneJSONdocumentonstandardoutput,foragentsandscripts.examples:goodallbriefingwrite--to~/Documents/agent-briefing.mdgoodallbriefingwrite--tobriefing.md--work-block20261116T093000Z-ada-lovelace-7f3a9c2egoodallbriefingwrite--to~/Documents/agent-briefing.md--replace"
+  },
+  "goodall briefing write --no-such-flag": {
+    "exit_code": 2,
+    "output": "FAILthefollowingargumentsarerequired:--toWhyThecommandlinedidnotmatchwhatgoodallexpects.NextCheckwhatyoutypedagainstthehelp.Quoteanypaththatcontainsblanks.Trygoodall--help"
+  },
+  "goodall delete --help": {
+    "exit_code": 0,
+    "output": "usage:goodalldelete[-h][--delete-captured-data][--json][<workblockid>]positionalarguments:<workblockid>Theidoftheworkblock.options:-h,--helpshowthishelpmessageandexit--delete-captured-dataReallydelete;withoutit,nothingis.--jsonPrinttheresultasoneJSONdocumentonstandardoutput."
+  },
+  "goodall delete --no-such-flag": {
+    "exit_code": 2,
+    "output": "FAIL1argumentwasnotrecognizedWhyThecommandlinedidnotmatchwhatgoodallexpects.NextCheckwhatyoutypedagainstthehelp.Quoteanypaththatcontainsblanks.Trygoodall--help"
+  },
+  "goodall doctor --help": {
+    "exit_code": 0,
+    "output": "usage:goodalldoctor[-h][--json]options:-h,--helpshowthishelpmessageandexit--jsonPrinttheresultsasoneJSONdocumentonstandardoutput,foragentsandscripts."
+  },
+  "goodall doctor --no-such-flag": {
+    "exit_code": 2,
+    "output": "FAIL1argumentwasnotrecognizedWhyThecommandlinedidnotmatchwhatgoodallexpects.NextCheckwhatyoutypedagainstthehelp.Quoteanypaththatcontainsblanks.Trygoodall--help"
+  },
+  "goodall dry-run --help": {
+    "exit_code": 0,
+    "output": "usage:goodalldry-run[-h][--json]Checkthelastfinishedworkblock:itsrecordiscommittedintherecordrepo,nocopyofitsagentsessionsiswaiting,eachappfamily'sagentsessionsinithavecopies,andanytelemetrythatarrivedhasasoundreceiptlog.Startandstopashortrealworkblockfirst:thisstartsnothingandwritesnothing.Anoteisnotrequired.Exit1whenalinefails.options:-h,--helpshowthishelpmessageandexit--jsonPrinttheresultsasoneJSONdocumentonstandardoutput,foragentsandscripts."
+  },
+  "goodall dry-run --no-such-flag": {
+    "exit_code": 2,
+    "output": "FAIL1argumentwasnotrecognizedWhyThecommandlinedidnotmatchwhatgoodallexpects.NextCheckwhatyoutypedagainstthehelp.Quoteanypaththatcontainsblanks.Trygoodall--help"
+  },
+  "goodall export": {
+    "exit_code": 2,
+    "output": "usage:goodallexport[-h]<exportcommand>...options:-h,--helpshowthishelpmessageandexitexportcommands:<exportcommand>scoutBuildanInspectScoutdatabasefromtherawrecord.metadataWriteacopyofatimelinetoshare,holdingnotextyouoryouragentswrote."
+  },
+  "goodall export --help": {
+    "exit_code": 0,
+    "output": "usage:goodallexport[-h]<exportcommand>...options:-h,--helpshowthishelpmessageandexitexportcommands:<exportcommand>scoutBuildanInspectScoutdatabasefromtherawrecord.metadataWriteacopyofatimelinetoshare,holdingnotextyouoryouragentswrote."
+  },
+  "goodall export metadata --help": {
+    "exit_code": 0,
+    "output": "usage:goodallexportmetadata[-h][--since<YYYY-MM-DD>][--repo<folder>][--output<folder>][--json]Writeacopyofatimelinethatholdsonlytimes,durationsandwordsfromgoodall'sfixedlists:noprompt,reply,tooloutput,note,title,addressorpath.With--sinceor--repoitisapreviewofClaudeCode'shistoryonthisMac,readinplace;otherwiseitisthiseval'stimeline.Thefolder'sREADME.mdsayswhatisinitandwhatitcanstillreveal.options:-h,--helpshowthishelpmessageandexit--since<YYYY-MM-DD>PreviewClaudeCode'shistoryfromthestartofthisday,inthisMac'stimezone.--repo<folder>Previewonlythesessionsthatworkedinthisgitrepository.Giveitmorethanonceformore.--output<folder>Wheretowritetheexport:aneworemptyfolder,oroneanearlierexportmade.Requiredforapreview;foranevalitdefaultstoexports/metadatainthelogdirectory.--jsonPrinttheresultasoneJSONdocumentonstandardoutput,foragentsandscripts."
+  },
+  "goodall export metadata --no-such-flag": {
+    "exit_code": 2,
+    "output": "FAIL1argumentwasnotrecognizedWhyThecommandlinedidnotmatchwhatgoodallexpects.NextCheckwhatyoutypedagainstthehelp.Quoteanypaththatcontainsblanks.Trygoodall--help"
+  },
+  "goodall export scout --help": {
+    "exit_code": 0,
+    "output": "usage:goodallexportscout[-h][--output<folder>][--redact][--json]BuildanInspectScoutdatabaseofthiseval:theClaudeCodetranscriptsinthelogdirectory,importedbyScout'sownimporter,withgoodall'sworkblocks,notes,humanactionsandactorlabelsadded.Thedatabaseisderiveddata:eachexportrebuildsit.Needsgoodall'soptionalscoutextra(inspect-aiandinspect-scout).options:-h,--helpshowthishelpmessageandexit--output<folder>Wheretoputthedatabase.Defaultstoexports/scoutinthelogdirectory,orexports/scout-redactedwith--redact.--redactBuildaseparatedatabaseinwhichtextmatchingredactionpolicyversion0isreplacedbyplaceholders:secrets,emailaddresses,phonenumbers,cardnumbers,IPaddresses,thepathandqueryofURLs,theusernameinhomefolderpaths,andthetermsinredaction-terms.txtintherecordrepo.Itmatchespatternsonlyandmissesnamesandcontext,soreadthedatabasebeforesharingit.--jsonPrinttheresultasoneJSONdocumentonstandardoutput,foragentsandscripts."
+  },
+  "goodall export scout --no-such-flag": {
+    "exit_code": 2,
+    "output": "FAIL1argumentwasnotrecognizedWhyThecommandlinedidnotmatchwhatgoodallexpects.NextCheckwhatyoutypedagainstthehelp.Quoteanypaththatcontainsblanks.Trygoodall--help"
+  },
+  "goodall fixblock --help": {
+    "exit_code": 0,
+    "output": "usage:goodallfixblock[-h][--workstream<name>][<workblockid>]Recordwhichworkstreamoneworkblockwasfor,inaworkblockfixkeptbesideitsrecord.Therecorditselfisneverchanged.Useitforaworkblockrecordedwiththeworkstreamunknown(goodallstatuslistseachonewiththecommandtorun),oronerecordedonthewrongworkstream.Fixingaworkblockagainisallowed:thelatestfixcounts,andeveryfixiskept.RunityourselfintheTerminalapp:itrefusestorunfrominsideClaudeCode,becausewhichworkstreamyourworkwasforisyourownaccount.positionalarguments:<workblockid>Theidoftheworkblock,suchasgoodallstatusshowsit.options:-h,--helpshowthishelpmessageandexit--workstream<name>Theworkstreamtheworkblockwasfor:oneoftheworkstreamsineval.toml,neverunknown.example:goodallfixblock20261116T093000Z-ada-lovelace-7f3a9c2e--workstreamresearchgoodallstatusshowseachofyourworkblockswaitingforitsworkstream,withthecommandtocopy."
+  },
+  "goodall fixblock --no-such-flag": {
+    "exit_code": 2,
+    "output": "FAIL1argumentwasnotrecognizedWhyThecommandlinedidnotmatchwhatgoodallexpects.NextCheckwhatyoutypedagainstthehelp.Quoteanypaththatcontainsblanks.Trygoodall--help"
+  },
+  "goodall hook --help": {
+    "exit_code": 0,
+    "output": "usage:goodallhook[-h][event_words...]positionalarguments:event_wordsTheClaudeCodehookevent,forexampleUserPromptSubmit,orantigravityandanAntigravityhookevent.options:-h,--helpshowthishelpmessageandexit"
+  },
+  "goodall hook --no-such-flag": {
+    "exit_code": 2,
+    "output": "FAIL1argumentwasnotrecognizedWhyThecommandlinedidnotmatchwhatgoodallexpects.NextCheckwhatyoutypedagainstthehelp.Quoteanypaththatcontainsblanks.Trygoodall--help"
+  },
+  "goodall icon-state --help": {
+    "exit_code": 0,
+    "output": "usage:goodallicon-state[-h][--json]Printwhethergoodallisrecording,pausedornotrecording,andwhatthemenubaricon'smenuoffers.Unlikegoodallstatusitonlyreads:itneverendsaworkblock,commitsorcopiesanything.Themenubariconrunsitwith--json.options:-h,--helpshowthishelpmessageandexit--jsonPrinttheresultasoneJSONdocumentonstandardoutput,whichiswhatthemenubariconreads."
+  },
+  "goodall icon-state --no-such-flag": {
+    "exit_code": 2,
+    "output": "FAIL1argumentwasnotrecognizedWhyThecommandlinedidnotmatchwhatgoodallexpects.NextCheckwhatyoutypedagainstthehelp.Quoteanypaththatcontainsblanks.Trygoodall--help"
+  },
+  "goodall logs --help": {
+    "exit_code": 0,
+    "output": "usage:goodalllogs[-h][--raw<path>][--json][<workblockid>]Withnoid,listthiseval'sworkblocks,newestfirst,withhowmanyrawrecordseachhas.Withaworkblock'sid,showitsrecord,fixes,notesandmistakes,andthepathandlinecountofeachofitsrawrecords,nevertheircontents.With--raw,printonefileinthelogdirectorybyteforbyte.positionalarguments:<workblockid>Theidofoneworkblocktoshow.options:-h,--helpshowthishelpmessageandexit--raw<path>Printthisonefileinthelogdirectory,byteforbyte:itspathrelativetothelogdirectory.--jsonPrintthelist,ortheoneworkblock,asoneJSONdocumentonstandardoutput."
+  },
+  "goodall logs --no-such-flag": {
+    "exit_code": 2,
+    "output": "FAIL1argumentwasnotrecognizedWhyThecommandlinedidnotmatchwhatgoodallexpects.NextCheckwhatyoutypedagainstthehelp.Quoteanypaththatcontainsblanks.Trygoodall--help"
+  },
+  "goodall mistake": {
+    "exit_code": 2,
+    "output": "usage:goodallmistake[-h]<mistakecommand>...Amarkedmistakeisyourownaccountofsomethingthatwentwrong:afileintherecordrepoyoumaychange,eachsaveacommit,thefirstversionalwayskept.Markonewithafewwordsasithappens;setitsimpact,whomadeit,whereitwascaught,whereitwasmadeandwhy,later.RunityourselfintheTerminalapp:markingandchangingrefusetorunfrominsideClaudeCode.options:-h,--helpshowthishelpmessageandexitmistakecommands:<mistakecommand>markMarkamistakewithafewwordsaboutwhatwentwrong.changeChangeamarkedmistake:itswords,impact,whomadeit,whereitwascaught,originorpostmortem.versionsListthesavedversionsofamarkedmistake.restorePutanearlierversionofamarkedmistakeback,asanewversion.showShowamarkedmistakeasitnowstands.listListthemarkedmistakesintherecordrepo."
+  },
+  "goodall mistake --help": {
+    "exit_code": 0,
+    "output": "usage:goodallmistake[-h]<mistakecommand>...Amarkedmistakeisyourownaccountofsomethingthatwentwrong:afileintherecordrepoyoumaychange,eachsaveacommit,thefirstversionalwayskept.Markonewithafewwordsasithappens;setitsimpact,whomadeit,whereitwascaught,whereitwasmadeandwhy,later.RunityourselfintheTerminalapp:markingandchangingrefusetorunfrominsideClaudeCode.options:-h,--helpshowthishelpmessageandexitmistakecommands:<mistakecommand>markMarkamistakewithafewwordsaboutwhatwentwrong.changeChangeamarkedmistake:itswords,impact,whomadeit,whereitwascaught,originorpostmortem.versionsListthesavedversionsofamarkedmistake.restorePutanearlierversionofamarkedmistakeback,asanewversion.showShowamarkedmistakeasitnowstands.listListthemarkedmistakesintherecordrepo."
+  },
+  "goodall mistake change --help": {
+    "exit_code": 0,
+    "output": "usage:goodallmistakechange[-h][--textTEXT][--postmortem-summary<text>][--impact{quick_fix,costly_fix,project_damage,harm_beyond_the_project,unknown}][--made-by{agent,human,hybrid,unknown}][--caught{at_review,downstream,unknown}][--origin<eventaddress>][--untraced][--json]<mistakeid>positionalarguments:<mistakeid>Theidofthemistake,asgoodallmistakelistshowsit.options:-h,--helpshowthishelpmessageandexit--textTEXTNewwordsforwhatwentwrong,inplaceoftheold.--postmortem-summary<text>Whyithappened,lookingback,suchasafivewhys.\"\"removesit.--impact{quick_fix,costly_fix,project_damage,harm_beyond_the_project,unknown}Whatthemistakecost,asyoujudgeit.--made-by{agent,human,hybrid,unknown}Whomadethemistake.--caught{at_review,downstream,unknown}Wherethemistakewascaught.--origin<eventaddress>Aneventthemistakewasmadeat,asJSONwithkept_in,path,position,content_blockandkind,copiedfromgoodalltimeline--json.Giveitonceforeachevent;togethertheyreplacetheorigin.--untracedSaywherethemistakewasmadeisnotknown.--jsonPrinttheresultasoneJSONdocumentonstandardoutput,foragentsandscripts.examples:goodallmistakechange20261116T093000Z-ada-lovelace-7f3a9c2e--impactcostly_fix--made-byhybridgoodallmistakechange20261116T093000Z-ada-lovelace-7f3a9c2e--caughtdownstream--postmortem-summary\"...\"goodallmistakechange20261116T093000Z-ada-lovelace-7f3a9c2e--origin'{\"kept_in\":\"...\",\"path\":\"...\"}'"
+  },
+  "goodall mistake change --no-such-flag": {
+    "exit_code": 2,
+    "output": "FAILthefollowingargumentsarerequired:<mistakeid>WhyThecommandlinedidnotmatchwhatgoodallexpects.NextCheckwhatyoutypedagainstthehelp.Quoteanypaththatcontainsblanks.Trygoodall--help"
+  },
+  "goodall mistake list --help": {
+    "exit_code": 0,
+    "output": "usage:goodallmistakelist[-h][--json]options:-h,--helpshowthishelpmessageandexit--jsonPrinttheresultasoneJSONdocumentonstandardoutput,foragentsandscripts."
+  },
+  "goodall mistake list --no-such-flag": {
+    "exit_code": 2,
+    "output": "FAIL1argumentwasnotrecognizedWhyThecommandlinedidnotmatchwhatgoodallexpects.NextCheckwhatyoutypedagainstthehelp.Quoteanypaththatcontainsblanks.Trygoodall--help"
+  },
+  "goodall mistake mark --help": {
+    "exit_code": 0,
+    "output": "usage:goodallmistakemark[-h][--json][--page][text]positionalarguments:textWhatwentwrong,inyourwords.Leaveitouttopipethetextin.options:-h,--helpshowthishelpmessageandexit--jsonPrinttheresultasoneJSONdocumentonstandardoutput,foragentsandscripts.--pageSaywhatwentwrongonamistakeforminyourbrowserinstead,asthemenubaricon'sMarkmistake\u2026does:themistakeismarkedatthemomentyouranthis,oncetheform'sSavemistakeispressed(docs/surfaces/mistake-form.md).Takesnotext.examples:goodallmistakemark\"Theagentpushedtomainwithoutasking.\"pbpaste|goodallmistakemarkgoodallmistakemark--page(amistakeforminyourbrowser,asMarkmistake\u2026opens)"
+  },
+  "goodall mistake mark --no-such-flag": {
+    "exit_code": 2,
+    "output": "FAIL1argumentwasnotrecognizedWhyThecommandlinedidnotmatchwhatgoodallexpects.NextCheckwhatyoutypedagainstthehelp.Quoteanypaththatcontainsblanks.Trygoodall--help"
+  },
+  "goodall mistake restore --help": {
+    "exit_code": 0,
+    "output": "usage:goodallmistakerestore[-h][--json]<mistakeid><version>positionalarguments:<mistakeid>Theidofthemistake.<version>Theversion,asgoodallmistakeversionsshowsit.options:-h,--helpshowthishelpmessageandexit--jsonPrinttheresultasoneJSONdocumentonstandardoutput,foragentsandscripts."
+  },
+  "goodall mistake restore --no-such-flag": {
+    "exit_code": 2,
+    "output": "FAILthefollowingargumentsarerequired:<mistakeid>,<version>WhyThecommandlinedidnotmatchwhatgoodallexpects.NextCheckwhatyoutypedagainstthehelp.Quoteanypaththatcontainsblanks.Trygoodall--help"
+  },
+  "goodall mistake show --help": {
+    "exit_code": 0,
+    "output": "usage:goodallmistakeshow[-h][--json]<mistakeid>positionalarguments:<mistakeid>Theidofthemistake.options:-h,--helpshowthishelpmessageandexit--jsonPrinttheresultasoneJSONdocumentonstandardoutput,foragentsandscripts."
+  },
+  "goodall mistake show --no-such-flag": {
+    "exit_code": 2,
+    "output": "FAILthefollowingargumentsarerequired:<mistakeid>WhyThecommandlinedidnotmatchwhatgoodallexpects.NextCheckwhatyoutypedagainstthehelp.Quoteanypaththatcontainsblanks.Trygoodall--help"
+  },
+  "goodall mistake versions --help": {
+    "exit_code": 0,
+    "output": "usage:goodallmistakeversions[-h][--json]<mistakeid>positionalarguments:<mistakeid>Theidofthemistake.options:-h,--helpshowthishelpmessageandexit--jsonPrinttheresultasoneJSONdocumentonstandardoutput,foragentsandscripts."
+  },
+  "goodall mistake versions --no-such-flag": {
+    "exit_code": 2,
+    "output": "FAILthefollowingargumentsarerequired:<mistakeid>WhyThecommandlinedidnotmatchwhatgoodallexpects.NextCheckwhatyoutypedagainstthehelp.Quoteanypaththatcontainsblanks.Trygoodall--help"
+  },
+  "goodall onboard --help": {
+    "exit_code": 0,
+    "output": "usage:goodallonboard[-h][--answers<file>][--plan][--json]SetupthismacOSuseraccountforaneval:therecordrepo,thelogdirectory,localsettings,theenvfileandtheClaudeCodehooks.GoodallopensasetuppageinyourbrowserwiththequestionsandwaitsherefortheanswersfileitsFinishsetupbuttonsaves(docs/surfaces/setup-page.md);with--answersitsetsupfromananswersfileyouwroteinstead(docs/setup/answers-file.md).Goodallshowseverychangebeforeitmakesany,andrunningitagainwiththesameanswerschangesnothing.options:-h,--helpshowthishelpmessageandexit--answers<file>Setupfromthisanswersfileinsteadofthesetuppage.Supplyingitisthego-ahead:goodallasksnothing.--planShoweverychangetheanswerscallfor,andmakenoneofthem.--jsonPrinttheresultasoneJSONdocumentonstandardoutput,foragentsandscripts."
+  },
+  "goodall onboard --no-such-flag": {
+    "exit_code": 2,
+    "output": "FAIL1argumentwasnotrecognizedWhyThecommandlinedidnotmatchwhatgoodallexpects.NextCheckwhatyoutypedagainstthehelp.Quoteanypaththatcontainsblanks.Trygoodall--help"
+  },
+  "goodall pause --help": {
+    "exit_code": 0,
+    "output": "usage:goodallpause[-h][--background<reason>]Endthecurrentworkblockandrememberthatrecordingispaused.Whilepausedgoodallisnotrecording,andthepromptgateisclosed(inmixedaccountmodeitstaysoff).goodallstartthenbeginsanewworkblockwhoserecordnamesthepausedone,onthesameworkstreamunless--workstreamnamesanother.goodallstopclearsthepauseinstead.options:-h,--helpshowthishelpmessageandexit--background<reason>Saythatthisworkblockisbeingpausedbysomethingotherthanyou,oneofscript,sogoodallshowsanotificationsayingso.Leaveitoutwhenyourunthecommandyourself."
+  },
+  "goodall pause --no-such-flag": {
+    "exit_code": 2,
+    "output": "FAIL1argumentwasnotrecognizedWhyThecommandlinedidnotmatchwhatgoodallexpects.NextCheckwhatyoutypedagainstthehelp.Quoteanypaththatcontainsblanks.Trygoodall--help"
+  },
+  "goodall release --help": {
+    "exit_code": 0,
+    "output": "usage:goodallrelease[-h]options:-h,--helpshowthishelpmessageandexit"
+  },
+  "goodall release --no-such-flag": {
+    "exit_code": 2,
+    "output": "FAIL1argumentwasnotrecognizedWhyThecommandlinedidnotmatchwhatgoodallexpects.NextCheckwhatyoutypedagainstthehelp.Quoteanypaththatcontainsblanks.Trygoodall--help"
+  },
+  "goodall report --help": {
+    "exit_code": 0,
+    "output": "usage:goodallreport[-h][--since<YYYY-MM-DD>][--until<YYYY-MM-DD>][--repo<folder>][--exclude<folder>][--include-unattributed][--json]ShowapreviewreportoftheClaudeCodeandCodexhistoryonthisMac:coverage,sessions,threadsanddaysbyrepository,theperson'sactionsbykind,andoversightmomentswiththefileandlineofeach.ItreadsClaudeCode'sandCodex'sownfolderswithoutchangingthem,copiesnotranscript,showsnopromptorreply,andneedsnoeval(docs/analysis/preview-report.md).options:-h,--helpshowthishelpmessageandexit--since<YYYY-MM-DD>Onlysessionswitharecordonorafterthisday,inthisMac'slocaltime.--until<YYYY-MM-DD>Onlysessionswitharecordonorbeforethisday,inthisMac'slocaltime.--repo<folder>Onlythisrepository,witheveryworktreeofitandeverythingthatworkedinsideitsfolder.Maybegivenmorethanonce.Afolderthatisnotarepository'smaincheckoutstandsforthesessionsthatworkedinitorinsideit.--exclude<folder>Leavethisrepositoryorfolderout,chosenas--repochooses.Maybegivenmorethanonce.--include-unattributedAlsocountsessionsgoodallcouldnotplaceinarepository.--jsonPrintthereportasoneJSONdocument."
+  },
+  "goodall report --no-such-flag": {
+    "exit_code": 2,
+    "output": "FAIL1argumentwasnotrecognizedWhyThecommandlinedidnotmatchwhatgoodallexpects.NextCheckwhatyoutypedagainstthehelp.Quoteanypaththatcontainsblanks.Trygoodall--help"
+  },
+  "goodall settings --help": {
+    "exit_code": 0,
+    "output": "usage:goodallsettings[-h][--plan]OpenthesetuppageinyourbrowserwiththismacOSuseraccount'scurrentanswersfilledin,waitfortheanswersfileitsSavesettingsbuttonsaves,andapplywhatchanged(docs/surfaces/setup-page.md).Theonethingitcanchangeintheevalconfigisitslistofworkstreams,byaddingtoit.options:-h,--helpshowthishelpmessageandexit--planShoweverychangetheanswerscallfor,andmakenoneofthem."
+  },
+  "goodall settings --no-such-flag": {
+    "exit_code": 2,
+    "output": "FAIL1argumentwasnotrecognizedWhyThecommandlinedidnotmatchwhatgoodallexpects.NextCheckwhatyoutypedagainstthehelp.Quoteanypaththatcontainsblanks.Trygoodall--help"
+  },
+  "goodall sign-in --help": {
+    "exit_code": 0,
+    "output": "usage:goodallsign-in[-h]Runbythefirst-runscriptthattheadministratorinstallputsinplace,ateverysign-intoeveryaccountonthisMac.Inanyaccountbuttheevalaccountitdoesnothing.Intheevalaccountitfinishessettingtheaccountupthefirsttime,fromtheanswersfiletheadministratorinstallstaged,andateverysign-instartsaworkblockonyourmainworkstream,withanotification,unlessoneisactiveorlocalsettingssaystart_at_sign_in=false.options:-h,--helpshowthishelpmessageandexit"
+  },
+  "goodall sign-in --no-such-flag": {
+    "exit_code": 2,
+    "output": "FAIL1argumentwasnotrecognizedWhyThecommandlinedidnotmatchwhatgoodallexpects.NextCheckwhatyoutypedagainstthehelp.Quoteanypaththatcontainsblanks.Trygoodall--help"
+  },
+  "goodall start --help": {
+    "exit_code": 0,
+    "output": "usage:goodallstart[-h][--workstream<name>][--telemetry-port<port>][--background<reason>]Beginaworkblock,whichopensthepromptgate.IftheevalincludesActivityWatch,goodallfirstchecksthatthisaccount'sActivityWatchanswersonitsport,andopensitifnothingdoes.AworkblockstartsevenwhenActivityWatchcannotbestarted;awarningthensayswhy.options:-h,--helpshowthishelpmessageandexit--workstream<name>Theworkstreamthisworkblockisfor.Defaultstoyourmainworkstreamfromlocalsettings.--telemetry-port<port>Theportgoodall'stelemetryreceiverlistenson,whichClaudeCode'sOTEL_EXPORTER_OTLP_ENDPOINTmustname.Defaultstoafreeport,whichgoodallshows.--background<reason>Saythatthisworkblockisbeingstartedbysomethingotherthanyou,oneofscript,sign-in,sogoodallshowsanotificationsayingso.Leaveitoutwhenyourunthecommandyourself."
+  },
+  "goodall start --no-such-flag": {
+    "exit_code": 2,
+    "output": "FAIL1argumentwasnotrecognizedWhyThecommandlinedidnotmatchwhatgoodallexpects.NextCheckwhatyoutypedagainstthehelp.Quoteanypaththatcontainsblanks.Trygoodall--help"
+  },
+  "goodall status --help": {
+    "exit_code": 0,
+    "output": "usage:goodallstatus[-h][--json]options:-h,--helpshowthishelpmessageandexit--jsonPrinttheresultasoneJSONdocumentonstandardoutput,foragentsandscripts."
+  },
+  "goodall status --no-such-flag": {
+    "exit_code": 2,
+    "output": "FAIL1argumentwasnotrecognizedWhyThecommandlinedidnotmatchwhatgoodallexpects.NextCheckwhatyoutypedagainstthehelp.Quoteanypaththatcontainsblanks.Trygoodall--help"
+  },
+  "goodall stop --help": {
+    "exit_code": 0,
+    "output": "usage:goodallstop[-h][--background<reason>]options:-h,--helpshowthishelpmessageandexit--background<reason>Saythatthisworkblockisbeingstoppedbysomethingotherthanyou,oneofscript,sign-out,sogoodallshowsanotificationsayingso.Leaveitoutwhenyourunthecommandyourself."
+  },
+  "goodall stop --no-such-flag": {
+    "exit_code": 2,
+    "output": "FAIL1argumentwasnotrecognizedWhyThecommandlinedidnotmatchwhatgoodallexpects.NextCheckwhatyoutypedagainstthehelp.Quoteanypaththatcontainsblanks.Trygoodall--help"
+  },
+  "goodall summary --help": {
+    "exit_code": 0,
+    "output": "usage:goodallsummary[-h][<workblockid>]Writetheworkblockpageandopenitinyourbrowser:alistofyourlatestworkblocksthathaveended,andfortheoneyoupick,intimeorder,whatyouasked,whatyouragentsdid,andthenotesandmistakesyoumarked,withthewordsofeachpromptandreply.Thepageholdsprivatewords,sogoodallkeepsitwhereonlyyourmacOSuseraccountcanreadit,andprintsnoneofthemhere.Thecommandthenwaits,uptoanhour,forthepage'ssavededitstoyourmarkedmistakes,andapplieseachone.FrominsideClaudeCodeitrefuses.Itiswhatthemenubaricon'sWorkblocks\u2026runs(docs/surfaces/work-block-page.md).positionalarguments:<workblockid>Theidoftheworkblocktoshowfirst,asgoodallstopshowsit.Leaveitoutforthelatestthatended.options:-h,--helpshowthishelpmessageandexitexamples:goodallsummary(thepage,withyourlatestworkblockopen)goodallsummary20261116T093000Z-ada-lovelace-7f3a9c2e(thepage,withthatworkblockopen)"
+  },
+  "goodall summary --no-such-flag": {
+    "exit_code": 2,
+    "output": "FAIL1argumentwasnotrecognizedWhyThecommandlinedidnotmatchwhatgoodallexpects.NextCheckwhatyoutypedagainstthehelp.Quoteanypaththatcontainsblanks.Trygoodall--help"
+  },
+  "goodall sync --help": {
+    "exit_code": 0,
+    "output": "usage:goodallsync[-h]options:-h,--helpshowthishelpmessageandexit"
+  },
+  "goodall sync --no-such-flag": {
+    "exit_code": 2,
+    "output": "FAIL1argumentwasnotrecognizedWhyThecommandlinedidnotmatchwhatgoodallexpects.NextCheckwhatyoutypedagainstthehelp.Quoteanypaththatcontainsblanks.Trygoodall--help"
+  },
+  "goodall teardown --help": {
+    "exit_code": 0,
+    "output": "usage:goodallteardown[-h][--remove-setup][--include-installed-goodall][--account-steps][--json]Removewhatgoodallinstalledoraddedforaneval:inthisaccount,recording(endedasgoodallstopendsit),themenubaricon,goodall'sClaudeCodeandAntigravityhooks,itslocalsettingsandenvfile;fromanadministratoraccount,alsowhattheadministratorinstallstaged.Therecordrepo,thelogdirectoryandActivityWatch'sdataarenevertouched.Without--remove-setupitshowseverystepandcommandandchangesnothing.options:-h,--helpshowthishelpmessageandexit--remove-setupReallyremovewhattheplanshows;withoutit,nothingis.--include-installed-goodallFromanadministratoraccount,alsoremovegoodallitselffrom/usr/local/goodallandthemenubariconfrom/Applications,whicheveryaccountonthisMacuses.--account-stepsWith--remove-setup,onceeverythingisremoved,openapagewhereyouconfirmorskipeachstepthatisyours(revokingtokensandAPIkeys,closingpaidaccounts,deletingtheevalaccount),andrecordwhatyouchose.Thefinalexportisnotbuiltyetandsaysso.--jsonPrinttheresultasoneJSONdocument."
+  },
+  "goodall teardown --no-such-flag": {
+    "exit_code": 2,
+    "output": "FAIL1argumentwasnotrecognizedWhyThecommandlinedidnotmatchwhatgoodallexpects.NextCheckwhatyoutypedagainstthehelp.Quoteanypaththatcontainsblanks.Trygoodall--help"
+  },
+  "goodall timeline --help": {
+    "exit_code": 0,
+    "output": "usage:goodalltimeline[-h][--rebuild][--all][--pointers][--json][<workblockid>]positionalarguments:<workblockid>Theidoftheworkblocktoshow,asgoodallstopandgoodalltimelineshowit.Leaveitoutfortheonerunning,orelsethelastonethatended.options:-h,--helpshowthishelpmessageandexit--rebuildBuildthetimelineagainfromtherawrecordsbeforeshowingit.Arunningworkblockalwaysis.--allShowbookkeepingentriestoo.--pointersShowwhereeachentryisinarawrecord:thefileandtheline.--jsonPrinttheentriesasoneJSONdocument."
+  },
+  "goodall timeline --no-such-flag": {
+    "exit_code": 2,
+    "output": "FAIL1argumentwasnotrecognizedWhyThecommandlinedidnotmatchwhatgoodallexpects.NextCheckwhatyoutypedagainstthehelp.Quoteanypaththatcontainsblanks.Trygoodall--help"
+  }
+}
