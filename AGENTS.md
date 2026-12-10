@@ -105,6 +105,17 @@ GitHub Issues. See `docs/agents/issue-tracker.md`.
 The five default triage labels, applied as Beads labels. See
 `docs/agents/triage-labels.md`.
 
+A seat that triages an issue needing a choice takes a default and says so,
+instead of asking, unless the choice is the owner's alone: what the owner's
+strategy briefs decide, anything in the "waits for the owner" list under
+"Git", contributions to another project, and what a person sees or feels
+directly (words shown on a screen or in a notification, what stops or starts
+recording, and notifications themselves). It writes the default in its
+triage, and `python3 tools/factory.py waiting` lists it under "Defaults taken
+for you" until the owner runs `factory.py defaults-seen`. The coordinator
+records its own defaults the same way (`factory.py default`). Details are in
+`docs/agents/triage-labels.md`.
+
 ### Domain docs
 
 Single-context: one `GLOSSARY.md` at the repo root and ADRs in `docs/adr/`.
