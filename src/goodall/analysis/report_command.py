@@ -39,7 +39,7 @@ from datetime import datetime
 
 from goodall.analysis import preview_report
 from goodall.analysis.preview_report import PreviewReport
-from goodall.capture import backfill_inventory, claude_family
+from goodall.capture import backfill_inventory, claude_family, codex_family
 from goodall.capture.backfill_command import goodall_started_from_settings, selection_from_flags
 from goodall.capture.work_block_commands import Clock
 from goodall.core import exit_codes
@@ -146,6 +146,25 @@ def show_report(terminal: Terminal, report: PreviewReport, since: str | None, un
     show_problems(terminal, report)
 
 
+def codex_unreadable_fact(thread_count: int) -> str:
+    """How many Codex threads goodall could not read, and why, in the backfill's words.
+
+    On a Python with compression.zstd (3.14 on), the inventory reads a
+    compressed rollout file, so the only ones left unread are cut short or
+    damaged (goodall.capture.backfill_inventory). Before 3.14 no compressed
+    file can be read at all.
+    """
+    if thread_count == 1:
+        counted = "1 thread"
+        files = "its file is"
+    else:
+        counted = f"{thread_count} threads"
+        files = "their files are"
+    if codex_family.standard_library_zstd() is None:
+        return f"{counted} (compressed by Codex, and goodall cannot read a compressed file on this version of Python)"
+    return f"{counted} (compressed by Codex, and {files} cut short or damaged)"
+
+
 def show_coverage(terminal: Terminal, report: PreviewReport, since: str | None, until: str | None) -> None:
     terminal.show_paragraph("Coverage")
     range_asked = f"{since or 'the first record'} to {until or 'now'}, local time"
@@ -162,10 +181,7 @@ def show_coverage(terminal: Terminal, report: PreviewReport, since: str | None, 
                 f"{report.sessions_known_to_be_gone} (the desktop app lists them; no transcript of them is here)",
             ),
             ("Codex threads found", str(report.codex_threads_found)),
-            (
-                "Codex, unreadable",
-                f"{report.codex_threads_unreadable} threads (compressed by Codex; goodall cannot read them yet)",
-            ),
+            ("Codex, unreadable", codex_unreadable_fact(report.codex_threads_unreadable)),
             ("Not read", ", ".join(preview_report.SOURCES_NOT_READ.values())),
         ]
     )
