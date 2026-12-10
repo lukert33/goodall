@@ -52,7 +52,7 @@ unexplained.
   and nothing else. That layout and those four keys were seen on a
   development account on 2026-12-08 (key names only).
 - Codex's folders: `$CODEX_HOME` and `~/.codex`, as goodall finds them
-  for a work block (`source-applications.md`). From each plain rollout file
+  for a work block (`source-applications.md`). From each rollout file it can read
   under `sessions/` and `archived_sessions/` it reads each record's own
   top-level `timestamp` and `type`, and the `cwd` in the payload of the
   file's first `session_meta` record, which is the thread's own. Nothing
@@ -113,13 +113,16 @@ where a Claude session's subagents are counted with their session. Then:
 - the threads whose repository goodall could not name: a count, or with
   `--include-unattributed` one group;
 - the threads found that goodall cannot read (`unreadable_thread_count`):
-  threads with no record inside the range in a plain rollout file, and a
-  compressed one (`.jsonl.zst`) that may hold one.
-  Codex compresses a rollout file nothing has written to for seven days,
-  and Python before 3.14 cannot read it (`goodall-fs9.44`). A compressed
+  threads with no record inside the range in a rollout file goodall read,
+  and a compressed one (`.jsonl.zst`) it could not read that may hold one.
+  Codex compresses a rollout file nothing has written to for seven days.
+  Goodall reads a compressed file as it reads a plain one when the Python
+  it runs on has `compression.zstd` (from 3.14), as it does when a work
+  block ends (`goodall-fs9.44`). Otherwise, or when the file is cut short
+  or damaged, it cannot read it, and the line says which. A compressed
   file last changed before the range began holds nothing from it, and is
   not counted. Only the range's start can rule a compressed file out, so
-  with `--until` alone every compressed thread is counted. Goodall cannot
+  with `--until` alone every such thread is counted. Goodall cannot
   read the folder such a thread worked in either, so it is counted once,
   in no repository and in no group, whatever `--repo` and `--exclude` say.
 
@@ -197,13 +200,13 @@ app family and id.
   (`found.sessions_in_more_than_one_project_folder_count`).
 - Only Claude Code's and Codex's history is listed. Cowork, chat and
   Antigravity are not read.
-- A listed Codex thread that also has a compressed rollout file is listed
-  by its plain files alone, so its days with activity may be fewer than it
-  had.
+- A listed Codex thread that also has a compressed rollout file goodall
+  cannot read is listed by the files it read alone, so its days with
+  activity may be fewer than it had.
 - A thread kept in two Codex folders (`$CODEX_HOME` and `~/.codex`) is
   read from the one where it was changed last, as for a work block. When
-  that copy is compressed and the other is plain, it is counted among the
-  threads goodall cannot read.
+  that copy is compressed, the other is plain, and goodall cannot read a
+  compressed file, it is counted among the threads goodall cannot read.
 - `goodall report` counts the Codex threads listed here too, each in its
   repository's line, and leaves out those goodall cannot read
   (docs/analysis/preview-report.md).

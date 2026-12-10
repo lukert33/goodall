@@ -74,8 +74,12 @@ page in the same edit as a rule, and raise the version.
    could list other sessions than the backfill. Codex threads are chosen
    by the inventory's rules for them
    ([the backfill's page](../capture/backfill.md)); a thread only a
-   compressed rollout file could place in the range is counted as not
-   read (`codex_threads_unreadable`), in no repository.
+   compressed rollout file goodall could not read could place in the
+   range is counted as not read (`codex_threads_unreadable`), in no
+   repository. On a Python with `compression.zstd` (3.14 on) a compressed
+   file is read like a plain one, and only one cut short or damaged is
+   left unread; before 3.14 none is read. The text says which of the two
+   reasons applies.
 2. **Lines copied from a parent.** Timeline entries of actor label rule
    `entry_copied_from_another_session` (a Claude fork's copies of its
    parent's lines) or `codex_replayed_from_parent` (the parent's history
@@ -258,7 +262,7 @@ place that were left out because `--include-unattributed` was not given
 (0 when it was), and `unattributed_codex_threads_left_out` the same for
 Codex threads. `codex_threads_found` counts the threads in the
 repositories listed, and `codex_threads_unreadable` the threads only a
-compressed rollout file could place in the range. `unmatched_folders`
+compressed rollout file goodall could not read could place in the range. `unmatched_folders`
 names each `--repo` or `--exclude` folder that covered no session or
 thread in the range. Version 3 added the three `codex_` keys of
 `coverage` and each repository's `codex_threads`, and took `codex` out of
@@ -279,9 +283,10 @@ preview could not be built, the document is `{"preview": true, "failures":
   counts it once from each copy (rule 11).
 - Who started a terminal session: it has no desktop file, so it counts as
   the person's.
-- What a compressed Codex rollout file holds: goodall cannot read one with
-  this Python, so such a thread is counted only as not read, and a listed
-  thread that also has one is counted by its plain files alone.
+- What a compressed Codex rollout file holds, on a Python before 3.14
+  (which has no `compression.zstd`), or when the file is cut short or
+  damaged: such a thread is counted only as not read, and a listed thread
+  that also has such a file is counted by its plain files alone.
 - Whether a Codex thread was interactive or headless, in the repository
   lines: only its prompts' labels say anything about who sent them.
 - Who wrote a prompt the transcript marks as the person's. The four lines

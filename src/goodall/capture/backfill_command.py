@@ -38,7 +38,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from goodall.capture import backfill_inventory, goodall_started_sessions
+from goodall.capture import backfill_inventory, codex_family, goodall_started_sessions
 from goodall.capture.backfill_inventory import Inventory, RepositoryHistory, Selection, ThreadHistory
 from goodall.capture.claude_family import claude_projects_folder
 from goodall.core import exit_codes
@@ -361,12 +361,22 @@ def show_codex_threads(terminal: Terminal, request: BackfillRequest, inventory: 
         unreadable_count = inventory.codex_unreadable_thread_count
         if unreadable_count == 1:
             about = "it holds a record from the range asked, or which repository it worked in, so it is"
+            files = "its file"
+            damaged = "it is"
         else:
             about = "they hold a record from the range asked, or which repository each worked in, so they are"
+            files = "their files"
+            damaged = "they are"
+        # With compression.zstd, the only compressed files left unread are
+        # those cut short or damaged (goodall.capture.backfill_inventory).
+        if codex_family.standard_library_zstd() is None:
+            why = "goodall cannot read a compressed file on this version of Python"
+        else:
+            why = f"{damaged} cut short or damaged"
         terminal.show_paragraph(
             f"{count_of(unreadable_count, 'Codex thread')} found that goodall cannot read: Codex compressed "
-            f"the file, and goodall cannot read a compressed file. Goodall cannot tell whether {about} in no "
-            "count above. Codex still holds the file."
+            f"{files}, and {why}. Goodall cannot tell whether {about} in no count above. Codex still holds "
+            f"{files}."
         )
 
 

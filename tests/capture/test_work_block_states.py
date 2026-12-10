@@ -219,8 +219,8 @@ EXPECTED: dict[tuple[str, str], Expected] = {
             f"FAIL Goodall could not read the work block record <record repo>/work-blocks/{ASKED_ID}.json. "
             "Nothing was deleted. Why Which agent sessions belong to a work block is worked out from when "
             "it started and ended, so goodall deletes nothing it cannot read the times of, rather than "
-            "guess. Next Run goodall doctor, which says what is wrong with the file, then run this "
-            "command again."
+            "guess. Next Look at the file. If it is in the record repo, git log -p shows how it changed, "
+            "and git restore can put back the last committed version. Then run this command again."
         ),
     ),
     ("fixblock", RECORDED): Expected(
