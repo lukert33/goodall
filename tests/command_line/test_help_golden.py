@@ -12,8 +12,9 @@ and review the diff of the golden file like any other change.
 Traps: argparse wraps help at the terminal's width, so the test pins COLUMNS;
 and it aligns the help column differently between Python 3.12 patch releases
 (CI has 3.12.3, a Mac may have 3.12.13). So the recorded output has every run
-of whitespace collapsed to one space: wording, order and defaults are
-compared, layout is not.
+of whitespace removed (older argparse also breaks a line after a hyphen
+inside a word, so a space cannot be trusted): wording, order and defaults
+are compared, layout is not.
 """
 
 import argparse
@@ -61,7 +62,7 @@ def capture(arguments: list[str]) -> dict[str, object]:
     captured_output = io.StringIO()
     with contextlib.redirect_stdout(captured_output), contextlib.redirect_stderr(captured_output):
         exit_code = cli.main(arguments, runner=FakeRunner())
-    return {"exit_code": exit_code, "output": " ".join(captured_output.getvalue().split())}
+    return {"exit_code": exit_code, "output": "".join(captured_output.getvalue().split())}
 
 
 def current_behavior() -> dict[str, dict[str, object]]:
