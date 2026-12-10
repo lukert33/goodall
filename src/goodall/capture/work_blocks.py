@@ -20,6 +20,7 @@ is active while nothing can be written.
         heartbeats/<id>.jsonl       one line per heartbeat of that work block
         time-limit-extensions/<id>.jsonl   one line each time the person kept recording past the time limit
         unrecorded/<id>.json        an ended work block's record, until it is in the record repo
+        time-limit-warning.json     which work block's deadline goodall check-time-limit last warned of
         damaged-markers/...         markers goodall could not read, moved aside and kept
 
 Decisions a reader would otherwise reverse-engineer (all PROVISIONAL):

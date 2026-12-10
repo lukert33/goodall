@@ -44,8 +44,8 @@ Goodall closes a work block on your behalf in one situation only.
    `goodall pause`, `goodall status` or `goodall check-time-limit`**, typed
    by you, chosen from the menu bar icon, or run by a script. Before doing
    its own job, that command notices the idle block and closes it.
-   `goodall check-time-limit` is made to be run every minute, so the block
-   is closed and its record committed within a minute of reaching the idle
+   `goodall check-time-limit` is made for the menu bar icon to run every
+   minute, so that a block is closed within a minute of reaching the idle
    limit. Not built yet: the menu bar icon running it (goodall-cbdy); until
    then, a block is closed when one of these commands next runs.
 
@@ -55,7 +55,8 @@ recorded as ending at 5 pm, so the night is not counted as work. Its end state
 is `inferred`.
 
 Goodall tells you when it does this, in two places. The command that
-noticed says, in words like these:
+noticed says, in words like these (`goodall check-time-limit` says it too,
+but the menu bar icon that runs it shows nobody what it prints):
 
 > Your work block on research, started Mon 16 Nov 2026, 14:05 GMT, was left
 > running: nobody ran goodall stop, and nothing happened in it for more than
@@ -295,7 +296,7 @@ last heartbeat as `inferred` instead, so idle time is never counted as
 work.
 
 `goodall check-time-limit` also warns, once for each deadline, when the
-deadline is less than five minutes away:
+deadline is five minutes away or less:
 
 > **Recording stops soon**
 > On research. The work block reaches its time limit of 2 h at Mon 16 Nov
@@ -303,8 +304,8 @@ deadline is less than five minutes away:
 > after that, start a new work block.
 
 It remembers which deadline it warned of in `work-blocks/time-limit-warning.json`
-in the log directory, so a deadline moved by keeping recording is warned of
-again. A warning that could not be shown (notifications turned off) is not
+in the log directory, so a deadline that moves later is warned of again. A
+warning that could not be shown (notifications turned off) is not
 tried again.
 
 Not built yet: a way to keep the same work block recording, and a **Keep
