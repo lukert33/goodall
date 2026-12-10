@@ -440,7 +440,7 @@ function drawMistake(mistake, block) {
     var item = element("li", null, versionWords(version, formatMoment));
     if (version.mistake) {
       item.appendChild(element("p", "words", version.mistake.text));
-      var facts = "Impact: " + valueWords(version.mistake.impact) + ". Made by: " + version.mistake.made_by +
+      var facts = "Mistake impact: " + valueWords(version.mistake.impact) + ". Made by: " + version.mistake.made_by +
         ". Caught: " + valueWords(version.mistake.caught) + ". " +
         (version.mistake.mistake_origin.length === 0 ? "Untraced." : "Traced to " + version.mistake.mistake_origin.length + (version.mistake.mistake_origin.length === 1 ? " entry." : " entries."));
       item.appendChild(element("p", "small muted", facts));
