@@ -30,6 +30,7 @@ from goodall.capture import (
     hook,
     records,
     work_block_deletion,
+    work_block_records,
     work_blocks,
 )
 from goodall.command_line import cli
@@ -1835,11 +1836,10 @@ def test_a_session_goodall_started_that_the_person_resumed_in_a_work_block_still
 
 def plan_for(eval_account: EvalAccount, work_block_id: str, now: datetime) -> work_block_deletion.DeletionPlan:
     """The plan `goodall delete` would make for one work block, without printing or deleting anything."""
-    found = work_block_deletion.find_work_block(eval_account.record_repo, eval_account.log_directory, work_block_id)
-    assert found.work_block is not None
-    return work_block_deletion.plan_deletion(
-        eval_account.record_repo, eval_account.log_directory, found.work_block, now
-    )
+    state = work_block_records.work_block_state(eval_account.record_repo, eval_account.log_directory, work_block_id)
+    assert isinstance(state, work_block_records.Recorded | work_block_records.Waiting)
+    work_block = work_block_deletion.work_block_to_delete(state)
+    return work_block_deletion.plan_deletion(eval_account.record_repo, eval_account.log_directory, work_block, now)
 
 
 def test_the_plan_takes_a_resumed_session_goodall_started_once_with_its_copies_and_its_note(

@@ -24,10 +24,12 @@ What the command does, in order:
    Every mistake is reported at once, exit 2, with whole commands to copy.
    Nothing typed is ever repeated back unless it has passed its check,
    in case something private was pasted.
-3. Find that work block's record in the record repo. When there is none,
-   exit 1 and say what to check; when its record is still waiting in the
-   log directory, say to run `goodall status` first, which writes it; when
-   it is a deleted work block (`goodall delete`), say that it was deleted.
+3. Find that work block's record in the record repo
+   (goodall.capture.work_block_records.work_block_state). When there is
+   none, exit 1 and say what to check; when its record is still waiting in
+   the log directory, say to run `goodall status` first, which writes it;
+   when it is a deleted work block (`goodall delete`), say that it was
+   deleted; when its file cannot be read, say which file.
 4. Build the fix, check it, and write it through goodall.capture.record_repo, as
    notes are written: exit 0 once committed, and 1 when it was not
    committed.
@@ -58,7 +60,17 @@ from pathlib import Path
 from goodall.capture import records, work_blocks
 from goodall.capture.record_repo import check_record, find_eval_for_this_account, write_record
 from goodall.capture.work_block_commands import Clock, describe_moment
-from goodall.capture.work_block_deletion import read_deleted_work_block
+from goodall.capture.work_block_records import (
+    Deleted,
+    Missing,
+    Recorded,
+    Unreadable,
+    Waiting,
+    WorkBlockState,
+    read_work_block_fixes,
+    sorted_json_files,
+    work_block_state,
+)
 from goodall.core import exit_codes
 from goodall.core.caller import was_started_by_claude_code
 from goodall.core.eval_config import EvalForThisAccount
@@ -87,17 +99,12 @@ def run_fixblock(
     assert work_block_id is not None and workstream is not None
 
     record_repo = eval_reading.local_settings.record_repo.path
-    work_block = read_work_block_record(record_repo, work_block_id)
-    if work_block is None:
-        log_directory = eval_reading.local_settings.log_directory.path
-        deleted = read_deleted_work_block(record_repo, work_block_id)
-        if deleted is not None:
-            terminal.show_failure(work_block_deleted_failure(deleted))
-        elif work_blocks.WorkBlockFiles(log_directory).unrecorded_file(work_block_id).exists():
-            terminal.show_failure(work_block_still_waiting_failure(work_block_id))
-        else:
-            terminal.show_failure(work_block_not_found_failure(work_block_id, record_repo))
+    log_directory = eval_reading.local_settings.log_directory.path
+    state = work_block_state(record_repo, log_directory, work_block_id)
+    if not isinstance(state, Recorded):
+        terminal.show_failure(not_recorded_failure(state, work_block_id, record_repo))
         return exit_codes.ERROR
+    work_block = state.record
     workstream_before = records.effective_workstreams([work_block], read_work_block_fixes(record_repo))[work_block.id]
 
     fix = records.build_work_block_fix(
@@ -240,36 +247,6 @@ def fixblock_commands(work_block_id: str, workstreams: list[str]) -> tuple[str, 
 # ---------------------------------------------------------------------------
 
 
-def read_work_block_record(record_repo: Path, work_block_id: str) -> records.WorkBlockRecord | None:
-    """The work block record with this id in the record repo, or None when there is none goodall can read.
-
-    `work_block_id` has already matched records.RECORD_ID_PATTERN, so it
-    cannot name a file outside the work-blocks folder.
-    """
-    record_file = record_repo / records.WORK_BLOCKS_FOLDER / f"{work_block_id}.json"
-    try:
-        text = record_file.read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError):
-        return None
-    record = records.parse_work_block_record(text).record
-    if record is None or record.id != work_block_id:
-        return None
-    return record
-
-
-def read_work_block_fixes(record_repo: Path) -> list[records.WorkBlockFix]:
-    """Every work block fix in the record repo that goodall can read; one it cannot is skipped."""
-    fixes = []
-    for fix_file in sorted_json_files(record_repo / records.WORK_BLOCK_FIXES_FOLDER):
-        try:
-            fix = records.parse_work_block_fix(fix_file.read_text(encoding="utf-8")).record
-        except (OSError, UnicodeDecodeError):
-            continue
-        if fix is not None:
-            fixes.append(fix)
-    return fixes
-
-
 def work_blocks_waiting_for_workstream(eval_for_this_account: EvalForThisAccount) -> list[records.WorkBlockRecord]:
     """This account's work blocks in the record repo that still count towards `unknown`, oldest first.
 
@@ -298,14 +275,6 @@ def work_blocks_waiting_for_workstream(eval_for_this_account: EvalForThisAccount
         if workstreams[record.id] == records.UNKNOWN_WORKSTREAM:
             waiting.append(record)
     return waiting
-
-
-def sorted_json_files(folder: Path) -> list[Path]:
-    """The .json files in `folder`, in name order (so in time order); none when it cannot be read."""
-    try:
-        return sorted(folder.glob("*.json"))
-    except OSError:
-        return []
 
 
 # ---------------------------------------------------------------------------
@@ -386,6 +355,18 @@ def must_be_run_by_a_person_failure() -> Failure:
     )
 
 
+def not_recorded_failure(state: WorkBlockState, work_block_id: str, record_repo: Path) -> Failure:
+    """Why no fix can be recorded for a work block whose record is not in the record repo, by its state."""
+    if isinstance(state, Deleted):
+        return work_block_deleted_failure(state.deleted)
+    if isinstance(state, Waiting):
+        return work_block_still_waiting_failure(work_block_id)
+    if isinstance(state, Unreadable):
+        return work_block_unreadable_failure(state.path)
+    assert isinstance(state, Missing)
+    return work_block_not_found_failure(work_block_id, record_repo)
+
+
 def work_block_not_found_failure(work_block_id: str, record_repo: Path) -> Failure:
     """The failure for a well-formed id with no work block record in the record repo.
 
@@ -424,6 +405,19 @@ def work_block_deleted_failure(deleted: records.DeletedWorkBlock) -> Failure:
             "your work blocks still waiting for its workstream, with the command to run."
         ),
         commands_to_try=("goodall status",),
+    )
+
+
+def work_block_unreadable_failure(record_file: Path) -> Failure:
+    """The failure for a work block whose file is there but cannot be read as a record."""
+    return Failure(
+        kind="fixblock_work_block_unreadable",
+        what_happened=f"Goodall could not read the work block record {record_file}. Nothing was recorded.",
+        why="A fix is recorded only for a work block goodall can read, so it never names one by guesswork.",
+        what_to_do_next=(
+            "Look at the file. If it is in the record repo, git log -p shows how it changed, and git restore can "
+            "put back the last committed version."
+        ),
     )
 
 
