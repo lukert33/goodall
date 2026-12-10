@@ -142,7 +142,8 @@ Decisions a reader would otherwise reverse-engineer:
   asked for one (goodall.attribution.timeline.is_current, which capture does not import), so nothing is lost. A
   timeline built again while the deletion was under way could still hold
   the work block; the commands that take a work block's id ask
-  `read_deleted_work_block` first, so they never show it.
+  goodall.capture.work_block_records.work_block_state first, so they never
+  show it.
 """
 
 import dataclasses
@@ -156,12 +157,12 @@ from pathlib import Path
 
 from goodall.capture import agent_session_copies, goodall_started_sessions, records, telemetry_capture, work_blocks
 from goodall.capture.activitywatch_copies import COPIES_FOLDER_NAME as ACTIVITYWATCH_COPIES_FOLDER_NAME
-from goodall.capture.antigravity_family import APP_FAMILY as ANTIGRAVITY_APP_FAMILY
 from goodall.capture.claude_family import APP_FAMILY as CLAUDE_APP_FAMILY
 from goodall.capture.claude_family import copied_places, earlier_shared_copies
 from goodall.capture.record_repo import RecordWriteOutcome, replace_with_deleted_work_block
 from goodall.capture.source_applications import AgentSession, AppFamily
 from goodall.capture.verbatim_copies import LinkedFolder, describe_error, held_lock, linked_folder_above
+from goodall.capture.work_block_records import Recorded, Waiting
 from goodall.core.derived_folders import (
     ANALYSES_FOLDER_NAME,
     DEFAULT_EXPORT_FOLDER,
@@ -275,63 +276,15 @@ class DeletionPlan:
 # Finding the work block
 
 
-@dataclass(frozen=True)
-class FoundWorkBlock:
-    """What goodall found under a work block id: the work block, a deleted work block, or a failure."""
+def work_block_to_delete(state: Recorded | Waiting) -> WorkBlockToDelete:
+    """The work block to delete, from its record in the record repo or the one still waiting in the log directory.
 
-    work_block: WorkBlockToDelete | None = None
-    already_deleted: records.DeletedWorkBlock | None = None
-    failure: Failure | None = None
-
-
-def find_work_block(record_repo: Path, log_directory: Path, work_block_id: str) -> FoundWorkBlock:
-    """Find the work block with this id: its record in the record repo, or the one still waiting in the log directory.
-
-    `work_block_id` has already matched records.RECORD_ID_PATTERN, so it
-    cannot name a file outside the folders it is looked for in.
+    Which of the two it is comes from goodall.capture.work_block_records.work_block_state,
+    the one rule every command that takes a work block's id follows.
     """
-    record_file = record_repo / records.WORK_BLOCKS_FOLDER / f"{work_block_id}.json"
-    waiting_file = work_blocks.WorkBlockFiles(log_directory).unrecorded_file(work_block_id)
-    for candidate in [record_file, waiting_file]:
-        try:
-            text = candidate.read_text(encoding="utf-8")
-        except FileNotFoundError:
-            continue
-        except (OSError, UnicodeDecodeError):
-            return FoundWorkBlock(failure=record_unreadable_failure(candidate))
-        if records.json_record_type(text) == records.DELETED_WORK_BLOCK_RECORD_TYPE:
-            deleted = records.parse_deleted_work_block(text).record
-            if deleted is not None and deleted.id == work_block_id:
-                return FoundWorkBlock(already_deleted=deleted)
-        record = records.parse_work_block_record(text).record
-        if record is None or record.id != work_block_id or record.ended_at is None:
-            return FoundWorkBlock(failure=record_unreadable_failure(candidate))
-        if candidate == record_file:
-            return FoundWorkBlock(work_block=WorkBlockToDelete(record, record_file, None))
-        return FoundWorkBlock(work_block=WorkBlockToDelete(record, None, waiting_file))
-    return FoundWorkBlock()
-
-
-def read_deleted_work_block(record_repo: Path, work_block_id: str) -> records.DeletedWorkBlock | None:
-    """The deleted work block with this id in the record repo, or None when the id names no deleted work block.
-
-    For the commands that take a work block's id (`goodall timeline`,
-    `goodall fixblock`), so that they can say the work block was deleted
-    instead of saying they cannot find it. `work_block_id` has already
-    matched records.RECORD_ID_PATTERN, so it cannot name a file outside the
-    work-blocks folder.
-    """
-    record_file = record_repo / records.WORK_BLOCKS_FOLDER / f"{work_block_id}.json"
-    try:
-        text = record_file.read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError):
-        return None
-    if records.json_record_type(text) != records.DELETED_WORK_BLOCK_RECORD_TYPE:
-        return None
-    deleted = records.parse_deleted_work_block(text).record
-    if deleted is None or deleted.id != work_block_id:
-        return None
-    return deleted
+    if isinstance(state, Recorded):
+        return WorkBlockToDelete(state.record, state.path, None)
+    return WorkBlockToDelete(state.record, None, state.path)
 
 
 def is_active(log_directory: Path, work_block_id: str) -> bool:
@@ -365,7 +318,12 @@ def plan_deletion(record_repo: Path, log_directory: Path, work_block: WorkBlockT
 
     telemetry_files = telemetry_capture.TelemetryFiles(log_directory, work_block.id)
     add_kind(plan, TELEMETRY, [telemetry_files.telemetry_directory])
-    add_kind(plan, HEARTBEATS, [work_blocks.WorkBlockFiles(log_directory).heartbeat_file(work_block.id)])
+    work_block_files = work_blocks.WorkBlockFiles(log_directory)
+    add_kind(
+        plan,
+        HEARTBEATS,
+        [work_block_files.heartbeat_file(work_block.id), work_block_files.time_limit_extensions_file(work_block.id)],
+    )
     bookkeeping = [
         telemetry_files.receiver_record,
         telemetry_files.receiver_down_notes,
@@ -469,7 +427,7 @@ def plan_agent_sessions(
             add_sessions_inside(plan, app_family, not_goodalls, record, found)
         # The agent sessions the work block's heartbeats named, whose copies
         # may not hold a record inside it (a copy that failed).
-        for agent_session_id in ids_named_in_record(app_family, record):
+        for agent_session_id in app_family.ids_named_in_record(record):
             if agent_session_id in goodall_started:
                 continue
             if agent_session_id not in found:
@@ -568,15 +526,6 @@ def add_sessions_inside(
             plan.problems.append(f"{app_family.name} agent session {candidate.id}: {describe_error(error)}.")
 
 
-def ids_named_in_record(app_family: AppFamily, record: records.WorkBlockRecord) -> tuple[str, ...]:
-    """The ids of this app family's agent sessions that a work block's record lists, from its heartbeats."""
-    if app_family.name == CLAUDE_APP_FAMILY.name:
-        return record.claude_session_ids
-    if app_family.name == ANTIGRAVITY_APP_FAMILY.name:
-        return record.antigravity_conversation_ids
-    return ()
-
-
 def copied_session_named(copied: list[AgentSession], agent_session_id: str) -> AgentSession | None:
     """The copied agent session with this id, or None when it has no copy."""
     for agent_session in copied:
@@ -593,7 +542,7 @@ def shares_agent_session(
     other: records.WorkBlockRecord,
 ) -> bool:
     """True when another work block also holds this agent session: its record lists it, or a record is inside it."""
-    if agent_session_id in ids_named_in_record(app_family, other):
+    if agent_session_id in app_family.ids_named_in_record(other):
         return True
     if agent_session is None or other.ended_at is None:
         return False

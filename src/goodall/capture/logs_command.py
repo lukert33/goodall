@@ -68,16 +68,15 @@ import os
 import shlex
 import stat
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from goodall.capture import agent_session_copies, records, telemetry_capture, telemetry_receipts, work_blocks
-from goodall.capture.fixblock import read_work_block_fixes, sorted_json_files
 from goodall.capture.mistake_command import failures_as_json, read_mistake_file
 from goodall.capture.source_applications import AgentSession, AppFamily, reading_each_record_file_once
 from goodall.capture.verbatim_copies import describe_error
-from goodall.capture.work_block_commands import Clock, describe_moment
-from goodall.capture.work_block_deletion import ids_named_in_record
+from goodall.capture.work_block_commands import Clock, describe_duration, describe_moment
+from goodall.capture.work_block_records import read_record_file, read_work_block_fixes, sorted_json_files
 from goodall.core import exit_codes
 from goodall.core.eval_config import EvalForThisAccount, read_eval_for_this_account
 from goodall.core.eval_finder import find_settings_with_record_repo
@@ -88,6 +87,7 @@ from goodall.core.terminal import Failure, Terminal
 # What a listed work block is, one fixed word each, as `state` in --json.
 ACTIVE = "active"  # recording now
 OVERDUE = "overdue"  # nobody stopped it, and it has been idle past work_blocks.IDLE_LIMIT
+PAST_TIME_LIMIT = "past_time_limit"  # it has reached its time limit's deadline, and nobody has settled it yet
 WAITING = "waiting"  # ended, and its record is still in the log directory, not yet in the record repo
 ENDED = "ended"  # ended, and its record is in the record repo
 DELETED = "deleted"  # what it captured was deleted with `goodall delete`
@@ -164,7 +164,8 @@ class ListedWorkBlock:
     `record` is its work block record, or None for a deleted work block,
     which has `deleted` instead. For a work block still running, `record`
     is its marker with the agent sessions its heartbeats named so far, and
-    `last_heartbeat_at` the last moment goodall saw work in it.
+    `last_heartbeat_at` the last moment goodall saw work in it, and
+    `deadline` when its time limit ends it, None without one.
     `record_path` is the file the record was read from, or None for the
     marker. `workstream` is the effective workstream, fixes applied.
     """
@@ -175,6 +176,7 @@ class ListedWorkBlock:
     deleted: records.DeletedWorkBlock | None = None
     record_path: Path | None = None
     last_heartbeat_at: datetime | None = None
+    deadline: datetime | None = None
     workstream: str | None = None
     agent_sessions: dict[str, list[AgentSession]] = field(default_factory=dict)
     telemetry: TelemetryCounts = field(default_factory=TelemetryCounts)
@@ -396,40 +398,22 @@ def warn_about_unparsed_fixes(record_repo: Path, fixes: list[records.WorkBlockFi
             warnings.append(record_unreadable_failure(fix_file))
 
 
-def read_record_file(record_file: Path) -> records.WorkBlockRecord | records.DeletedWorkBlock | None:
-    """A work block record, or a deleted work block, from its file; None when goodall cannot read it as either.
-
-    The id inside must be the file's name, as goodall writes it. Only an
-    ended work block's record is written to a file (the record repo, or the
-    log directory while it waits), so one with no end is not readable as a
-    record, as goodall.capture.work_block_deletion.find_work_block also decides.
-    """
-    try:
-        text = record_file.read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError):
-        return None
-    if records.json_record_type(text) == records.DELETED_WORK_BLOCK_RECORD_TYPE:
-        deleted = records.parse_deleted_work_block(text).record
-        if deleted is None or deleted.id != record_file.stem:
-            return None
-        return deleted
-    record = records.parse_work_block_record(text).record
-    if record is None or record.id != record_file.stem or record.ended_at is None or record.end_state is None:
-        return None
-    return record
-
-
 def add_work_blocks_in_log_directory(
     listed: dict[str, ListedWorkBlock], log_directory: Path, now: datetime, warnings: list[Failure]
 ) -> None:
     """Add the records waiting in the log directory and the running work block, without settling either."""
     for waiting_file in work_blocks.unrecorded_files(log_directory):
         waiting = read_record_file(waiting_file)
-        if not isinstance(waiting, records.WorkBlockRecord):
+        if waiting is None:
             warnings.append(record_unreadable_failure(waiting_file))
             continue
-        # Already in the record repo: only the waiting file's removal was interrupted.
-        if waiting.id not in listed:
+        # Already in the record repo: only the waiting file's removal was interrupted, and the record
+        # repo's file is the one that counts (goodall.capture.work_block_records.work_block_state).
+        if waiting.id in listed:
+            continue
+        if isinstance(waiting, records.DeletedWorkBlock):
+            listed[waiting.id] = ListedWorkBlock(waiting.id, DELETED, None, deleted=waiting, record_path=waiting_file)
+        else:
             listed[waiting.id] = ListedWorkBlock(waiting.id, WAITING, waiting, record_path=waiting_file)
 
     try:
@@ -446,7 +430,10 @@ def add_work_blocks_in_log_directory(
     if marker is None or marker.id in listed:
         return
     state = ACTIVE
-    if marker.is_overdue(now):
+    self_ending = marker.self_ending(now)
+    if self_ending is not None and self_ending.end_state == records.TIMED_OUT_END_STATE:
+        state = PAST_TIME_LIMIT
+    elif self_ending is not None:
         state = OVERDUE
     # The marker never changes, so the agent sessions are read from the heartbeats, as the end would.
     running_record = dataclasses.replace(
@@ -454,7 +441,9 @@ def add_work_blocks_in_log_directory(
         claude_session_ids=work_blocks.read_claude_sessions(log_directory, marker.id),
         antigravity_conversation_ids=work_blocks.read_antigravity_conversations(log_directory, marker.id),
     )
-    listed[marker.id] = ListedWorkBlock(marker.id, state, running_record, last_heartbeat_at=marker.last_heartbeat_at)
+    listed[marker.id] = ListedWorkBlock(
+        marker.id, state, running_record, last_heartbeat_at=marker.last_heartbeat_at, deadline=marker.deadline
+    )
 
 
 def read_notes(record_repo: Path, warnings: list[Failure]) -> list[KeptNote]:
@@ -526,9 +515,11 @@ def sessions_of(
     ended_at = record.ended_at
     if ended_at is None and work_block.state == OVERDUE:
         ended_at = work_block.last_heartbeat_at
+    if ended_at is None and work_block.state == PAST_TIME_LIMIT:
+        ended_at = work_block.deadline
     if ended_at is None:
         ended_at = now
-    named = ids_named_in_record(app_family, record)
+    named = app_family.ids_named_in_record(record)
     belonging = []
     for agent_session in copied:
         if agent_session.id in named:
@@ -789,7 +780,7 @@ def show_list(terminal: Terminal, eval_to_read: EvalToRead, listed: list[ListedW
     unsettled = 0
     for work_block in listed:
         terminal.show_facts(work_block_facts(work_block))
-        if work_block.state in (OVERDUE, WAITING):
+        if work_block.state in (OVERDUE, PAST_TIME_LIMIT, WAITING):
             unsettled += 1
     terminal.show_paragraph(
         "To see one work block's raw records, with their paths and line counts, run goodall logs and its id."
@@ -911,6 +902,8 @@ def describe_state(work_block: ListedWorkBlock) -> str:
         return "active: recording now"
     if work_block.state == OVERDUE:
         return "overdue: nobody stopped it, and goodall status will close it at its last heartbeat"
+    if work_block.state == PAST_TIME_LIMIT:
+        return "past its time limit: goodall status will end it at its deadline"
     if work_block.state == WAITING:
         return "waiting: ended, and its record is still in the log directory, for goodall status to record"
     return "ended"
@@ -941,6 +934,9 @@ def describe_end(record: records.WorkBlockRecord, last_heartbeat_at: datetime | 
         return f"{ended}, inferred: nobody stopped it, so goodall closed it at its last heartbeat"
     if record.end_state == "abnormal":
         return f"{ended}, abnormal: goodall could not read its marker"
+    if record.end_state == records.TIMED_OUT_END_STATE and record.time_limit_minutes is not None:
+        time_limit = describe_duration(timedelta(minutes=record.time_limit_minutes))
+        return f"{ended}, timed out: goodall stopped it at its time limit of {time_limit}"
     return ended
 
 

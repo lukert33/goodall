@@ -1,4 +1,4 @@
-# The timeline: rules version 15, schema version 7
+# The timeline: rules version 16, schema version 7
 
 The timeline is a derived record, one for each eval, that lists in time order
 what happened: what the person did in each application, what they asked an
@@ -47,7 +47,7 @@ it stood when the command started (see "A work block still running" below).
 
 | Option | What it does |
 |---|---|
-| `<work block id>` | Given first, by itself, as for `goodall fixblock`: shows that work block instead. The id is the one `goodall stop` and `goodall timeline` show; the running work block's id shows it as it stands. A work block nobody stopped, which has had no activity for longer than three hours and is not closed yet, is not shown: it says to run `goodall status`, which closes it, and exits 1, with or without its id. For a deleted work block (`goodall delete`) it says that what the work block captured was deleted, and exits 1. |
+| `<work block id>` | Given first, by itself, as for `goodall fixblock`: shows that work block instead. The id is the one `goodall stop` and `goodall timeline` show; the running work block's id shows it as it stands. A work block nobody stopped, which has had no activity for longer than three hours and is not closed yet, is not shown: it says to run `goodall status`, which closes it, and exits 1, with or without its id. For a deleted work block (`goodall delete`) it says that what the work block captured was deleted, and exits 1. For an id the timeline does not hold whose record file is there but cannot be read, in the record repo or still waiting in the log directory, it names the file, says how to look at it and put it back, and exits 1. |
 | `--pointers` | Adds where each entry is in a raw record: the folder, the path inside it, the line or the event, and the content block. |
 | `--all` | Shows the bookkeeping lines of a transcript too (kind `entry`). |
 | `--rebuild` | Builds the timeline again from the raw records first. A running work block's is always built afresh. |
@@ -282,7 +282,7 @@ fails, names the address, and leaves the last good timeline in place.
 | `purpose` | New in schema version 6. For a `goodall_started_session`, what goodall started it for: `work_block_summary`, or `other_purpose` for a purpose goodall does not list; empty for everything else |
 | `work_block_id` | New in schema version 6. For a `goodall_started_session`, the `work_blocks` row of the work block it is about, when that work block is in the timeline; empty for everything else. `goodall timeline --json` gives it as the work block's id |
 | `in_subagent` | 1 for a line of a Claude subagent's transcript, or of a Codex rollout whose own `session_meta` says an agent started it (Codex rule 8); otherwise 0 |
-| `raw_record_id`, `position` | The pointer: the raw record, and the place in it. A transcript line's number, counting from 1; an event's place in its file's list, counting from 0; empty for a record that is one file |
+| `raw_record_id`, `position` | The pointer: the raw record, and the place in it. A transcript line's number, counting from 1 as `goodall.attribution.transcript_lines` counts them; an event's place in its file's list, counting from 0; empty for a record that is one file |
 | `content_block` | For an entry made from one content block of a transcript line (a `tool_call`, `tool_result`, `message_text` or `thinking`, or a human action a rule read from one tool result, such as a `tool_call_rejection`), the block's place in the line's `message.content` list, counting from 0 as Claude Code numbered it. Empty for anything else: a human action read from the line as a whole (a prompt, a marker, a permission decision), a whole line, a line whose content is text, an ActivityWatch event, a record in the record repo |
 
 **`briefed_work_blocks`**: new in schema version 7. For an `agent_briefing`
@@ -333,7 +333,8 @@ by the same rules.
 
 1. A line with no time is in no entry. The time is the line's top-level
    `timestamp`. Titles, modes and other bookkeeping lines carry none; they are
-   counted in `records_without_a_time`, as is a line that is not JSON.
+   counted in `records_without_a_time`, as is a line that is not JSON or is
+   nested too deep for Python's JSON reader.
 2. Each human action the human-action rules find on the line is an entry
    whose actor is `human` and whose kind is the action's kind. A prompt sent
    through the SDK (`sdk_prompt`) has no actor: whether that is the person is
@@ -405,8 +406,8 @@ the same rules.
 Who each entry is by is decided by the rules in `actor-label-rules.md`,
 "The Codex family".
 
-1. A line with no time (its top-level `timestamp`), or that is not JSON, is in
-   no entry and is counted in `records_without_a_time`.
+1. A line with no time (its top-level `timestamp`), or that is not JSON or is
+   nested too deep to read, is in no entry and is counted in `records_without_a_time`.
 2. Only `response_item` records, and from version 10 `compacted` records
    (rule 10), give entries. Each turn is in the file twice, as
    `response_item` and as `event_msg` (`item_completed`); reading both
@@ -432,8 +433,23 @@ Who each entry is by is decided by the rules in `actor-label-rules.md`,
    command failed (the `event_msg` copy does, but is not read).
 6. A file in both `sessions/` and `archived_sessions/` (a thread copied before
    and after it was archived) is read only from `archived_sessions/`.
-7. A compressed file (`.jsonl.zst`) is not read, because Python before 3.14
-   cannot, and each build says how many were passed over (`goodall-fs9.44`).
+7. Changed in version 16. A compressed file (`.jsonl.zst`) is read, with
+   Python's own `compression.zstd`, as the same file uncompressed would be:
+   its lines get the same numbers, so an event address into it is the
+   compressed file's path and the line's number. Python before 3.14 has no
+   `compression.zstd`, so there each compressed file is passed over, as
+   every one was before version 16, and each build says how many. A
+   compressed file that cannot be decompressed, because it is cut short or
+   damaged, gives no entries, not even from the lines before the damage, and
+   a problem says so without naming the file. Damage zstd does not notice
+   (a changed byte inside the data, with no checksum to catch it) can give
+   wrong or missing entries and no problem. A rollout kept both plain and
+   compressed (Codex compressed it after goodall copied it plain) is read
+   once, from the plain file, on every Python: its event addresses stay the
+   same after Codex compresses it, and a damaged compressed file does not
+   hide a good plain one. What this cannot know: lines Codex wrote after
+   goodall's last plain copy are only in the compressed file, and are left
+   out. Rule 6 then picks `archived_sessions/` over `sessions/`.
 8. New in version 8. A rollout's origin, its application and whether an
    agent started it, comes from its own `session_meta`: the first one in
    the file. Later `session_meta` records are passed over. A subagent's
@@ -622,8 +638,9 @@ range of time and a folder to write in.
   `archived_sessions/<the same name>`.
 - Only the sessions given are read, each with its subagents, and only the
   Codex threads given, by id. A compressed rollout file (`.jsonl.zst`) of a
-  thread given is found and not read (Codex rule 7), and one problem says
-  how many there were. Only the entries any part of which is inside the
+  thread given is read only where Python has `compression.zstd` (Codex
+  rule 7); elsewhere it is found and not read, and one problem says how
+  many there were. Only the entries any part of which is inside the
   range are kept, the whole of the range's last second included.
 - It is written to `preview/timeline.sqlite3` inside the folder the caller
   names, readable only by this account, so it never replaces an eval's

@@ -154,7 +154,10 @@ class StartingAnswers:
     activitywatch: bool = False
     contributor_id: str = ""
     display_name: str = ""
-    main_workstream: str = ""
+    # The first default workstream is preselected, so a new eval does not open
+    # with "Your main workstream" unanswered and counted as a problem
+    # (goodall-ayy.28). An existing eval's own main workstream replaces it.
+    main_workstream: str = DEFAULT_WORKSTREAMS[0]
     record_repo: str = ""
     log_directory: str = ""
     secret_references: dict[str, str] = field(default_factory=dict)
@@ -163,6 +166,9 @@ class StartingAnswers:
     # The model named for use of a remote model provider (ADR 0038), or None
     # while it is off, which is what a page for a new setup starts as.
     remote_model: str | None = None
+    # The work block time limit's length in minutes as local settings writes it (0 is off), or None
+    # when local settings leave it out, which the page shows as an empty field.
+    work_block_time_limit_minutes: int | None = None
     # True for `goodall settings`: the page then lets the person add
     # workstreams to the eval already on this Mac, and says how it ends
     # without a terminal in view (goodall.surfaces.settings_command).
@@ -211,6 +217,7 @@ def starting_answers_from_this_account() -> StartingAnswers:
         goodall_program=program_the_hooks_run(),
         known_workstreams=known_workstreams,
         remote_model=settings.remote_model,
+        work_block_time_limit_minutes=settings.work_block_time_limit_minutes,
     )
 
 
@@ -253,6 +260,13 @@ def page_template_text() -> str:
     return pages.packaged_text("setup_page.html")
 
 
+def time_limit_as_typed(minutes: int | None) -> str:
+    """The time limit as the page's field holds it: the minutes as text, or empty when none is set."""
+    if minutes is None:
+        return ""
+    return str(minutes)
+
+
 def page_document(starting: StartingAnswers, one_time_code: str, page_title: str) -> dict[str, object]:
     """Everything the page's script reads when it opens, as one JSON document."""
     secret_references = []
@@ -286,6 +300,8 @@ def page_document(starting: StartingAnswers, one_time_code: str, page_title: str
             "secret_references": secret_references,
             "goodall_program": starting.goodall_program,
             "remote_model": {"use": starting.remote_model is not None, "model": starting.remote_model or ""},
+            # Text, because the field is: empty means left out of the answers file.
+            "work_block": {"time_limit_minutes": time_limit_as_typed(starting.work_block_time_limit_minutes)},
         },
     }
 

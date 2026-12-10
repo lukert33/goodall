@@ -14,6 +14,7 @@ address, a domain name, a file path, a workstream's name, a note. None of
 them may reach the timeline, in any column, or the terminal.
 """
 
+import dataclasses
 import io
 import json
 import os
@@ -29,6 +30,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 import pytest
+from nested_too_deep import line_nested_too_deep
 
 from activitywatch_simulation import PORT, SimulatedActivityWatch
 from goodall.attribution import (
@@ -37,6 +39,7 @@ from goodall.attribution import (
     timeline_active,
     timeline_activitywatch,
     timeline_claude,
+    timeline_command,
     timeline_entries,
 )
 from goodall.attribution.human_actions import Interruption, ParseResult
@@ -1131,6 +1134,93 @@ def test_an_id_picks_an_earlier_work_block_an_unknown_one_lists_the_latest_and_a
     assert "SYNTHETIC" not in not_an_id.everything_printed
 
 
+def test_an_id_whose_record_in_the_record_repo_cannot_be_read_names_the_file_rather_than_an_unknown_id(
+    eval_account: EvalAccount,
+) -> None:
+    run_a_work_block(eval_account)
+    afternoon = BLOCK_START + timedelta(hours=5)
+    assert run_goodall(["start"], afternoon).exit_code == 0
+    assert run_goodall(["stop"], afternoon + timedelta(hours=1)).exit_code == 0
+    record_files = sorted((eval_account.record_repo / "work-blocks").glob("*.json"))
+    morning_record = record_files[0]
+    # Cut short, as a file edited by hand or half written may be.
+    morning_record.write_text('{"record_type": "work_block", "id": ')
+
+    as_text = run_goodall(["timeline", "--rebuild", morning_record.stem], afternoon + timedelta(hours=2))
+    as_json = run_goodall(["timeline", "--rebuild", "--json", morning_record.stem], afternoon + timedelta(hours=2))
+
+    assert as_text.exit_code == 1, as_text.everything_printed
+    printed = " ".join(as_text.standard_error.split())
+    assert f"Goodall could not read the work block record {morning_record}" in printed
+    assert "git log -p shows how it changed, and git restore can put back the last committed version" in printed
+    assert "is not the id of the running work block" not in printed
+    assert as_json.exit_code == 1, as_json.everything_printed
+    failures = json.loads(as_json.standard_output)["failures"]
+    assert [failure["kind"] for failure in failures] == ["timeline_work_block_unreadable"]
+    assert str(morning_record) in failures[0]["what_happened"]
+
+
+def test_an_id_whose_waiting_record_cannot_be_read_names_the_file_in_the_log_directory(
+    eval_account: EvalAccount,
+) -> None:
+    run_a_work_block(eval_account)
+    waiting_id = "20261116T113000Z-ada-lovelace-7f3a9c2e"
+    waiting_file = work_blocks.WorkBlockFiles(eval_account.log_directory).unrecorded_file(waiting_id)
+    waiting_file.parent.mkdir(parents=True, exist_ok=True)
+    waiting_file.write_text("not a record at all\n")
+
+    as_text = run_goodall(["timeline", waiting_id], BLOCK_END + timedelta(hours=3))
+    as_json = run_goodall(["timeline", "--json", waiting_id], BLOCK_END + timedelta(hours=3))
+
+    assert as_text.exit_code == 1, as_text.everything_printed
+    printed = " ".join(as_text.standard_error.split())
+    assert f"Goodall could not read the work block record {waiting_file}" in printed
+    assert "If it is in the record repo, git log -p shows how it changed" in printed
+    assert as_json.exit_code == 1, as_json.everything_printed
+    failures = json.loads(as_json.standard_output)["failures"]
+    assert [failure["kind"] for failure in failures] == ["timeline_work_block_unreadable"]
+    assert str(waiting_file) in failures[0]["what_happened"]
+
+
+def test_an_id_whose_only_record_cannot_be_read_names_the_file_rather_than_saying_no_work_block_ended(
+    eval_account: EvalAccount,
+) -> None:
+    run_a_work_block(eval_account)
+    [record_file] = (eval_account.record_repo / "work-blocks").glob("*.json")
+    record_file.write_text('{"record_type": "work_block", "id": ')
+
+    as_text = run_goodall(["timeline", "--rebuild", record_file.stem], BLOCK_END + timedelta(hours=1))
+    as_json = run_goodall(["timeline", "--rebuild", "--json", record_file.stem], BLOCK_END + timedelta(hours=1))
+    without_an_id = run_goodall(["timeline", "--json"], BLOCK_END + timedelta(hours=1))
+
+    assert as_text.exit_code == 1, as_text.everything_printed
+    printed = " ".join(as_text.standard_error.split())
+    assert f"Goodall could not read the work block record {record_file}" in printed
+    assert as_json.exit_code == 1, as_json.everything_printed
+    failures = json.loads(as_json.standard_output)["failures"]
+    assert [failure["kind"] for failure in failures] == ["timeline_work_block_unreadable"]
+    # Without an id there is no record to name, so it still says no work block has ended.
+    assert without_an_id.exit_code == 1, without_an_id.everything_printed
+    other_failures = json.loads(without_an_id.standard_output)["failures"]
+    assert [failure["kind"] for failure in other_failures] != ["timeline_work_block_unreadable"]
+
+
+def test_a_record_with_no_end_state_is_still_shown_in_the_timeline_by_its_id(eval_account: EvalAccount) -> None:
+    # goodall.capture.work_block_records calls such a record unreadable; the
+    # timeline's own reader has always shown it, with its end state "not recorded".
+    run_a_work_block(eval_account)
+    [record_file] = (eval_account.record_repo / "work-blocks").glob("*.json")
+    record = json.loads(record_file.read_text())
+    del record["end_state"]
+    record_file.write_text(json.dumps(record))
+
+    run = run_goodall(["timeline", "--rebuild", record_file.stem], BLOCK_END + timedelta(hours=1))
+
+    assert run.exit_code == 0, run.everything_printed
+    assert record_file.stem in run.standard_output
+    assert "not recorded" in run.standard_output
+
+
 def test_with_no_work_block_running_or_ended_goodall_timeline_says_so_and_exits_1(eval_account: EvalAccount) -> None:
     timeline_run = run_goodall(["timeline"], BLOCK_START)
 
@@ -1193,6 +1283,34 @@ def test_a_transcript_goodall_cannot_read_is_a_warning_at_stop_and_the_rest_is_s
     assert "5b8e2a71-9c04-4d3f-b6a2-17e0c9d4f8a3.jsonl: Permission denied." in everything
     assert "goodall timeline --rebuild" in everything
     assert len(rows_shown(run_goodall(["timeline"], BLOCK_END + timedelta(minutes=1)))) == 8
+
+
+def test_a_transcript_line_nested_too_deep_to_read_is_counted_as_unreadable_and_the_rest_is_still_in_the_timeline(
+    eval_account: EvalAccount,
+) -> None:
+    assert run_goodall(["start"], BLOCK_START).exit_code == 0
+    write_claude_session(eval_account, BLOCK_START + timedelta(minutes=5))
+    last_written_at = eval_account.transcript.stat().st_mtime
+    # Python's JSON reader raises RecursionError, not a JSONDecodeError, on a line nested this deep.
+    with eval_account.transcript.open("a") as transcript:
+        transcript.write(line_nested_too_deep())
+    os.utime(eval_account.transcript, (last_written_at, last_written_at))
+
+    stop = run_goodall(["stop"], BLOCK_END)
+    timeline = run_goodall(["timeline"], BLOCK_END + timedelta(minutes=1))
+
+    assert stop.exit_code == 0
+    assert "The timeline could not be built." not in " ".join(stop.everything_printed.split())
+    assert timeline.exit_code == 0, timeline.standard_error
+    assert rows_shown(timeline) == [
+        "human typed_prompt claude_desktop_code_tab",
+        "ai thinking claude_desktop_code_tab",
+        "ai tool_call WebSearch claude_desktop_code_tab",
+        "harness tool_result WebSearch ok claude_desktop_code_tab",
+        "ai tool_call mcp_tool claude_desktop_code_tab",
+        "harness tool_result mcp_tool error claude_desktop_code_tab",
+        "ai message_text claude_desktop_code_tab",
+    ]
 
 
 def make_the_build_meet_an_error_nobody_expected(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1925,3 +2043,26 @@ def test_marking_agent_memory_moves_no_entrys_event_address_and_changes_nothing_
             marked_count += 1
         assert {**entry, "memory_access": None} == without_the_rule[address]
     assert marked_count == 6
+
+
+def test_a_work_block_left_idle_before_its_deadline_is_not_said_to_have_reached_its_time_limit() -> None:
+    # Two-hour limit, last heartbeat at 09:40, asked at 13:00: the next settling closes it at 09:40 as
+    # inferred, so the failure must not say it reached its time limit (goodall-fs9.30).
+    started_at = datetime(2026, 11, 16, 9, 30, tzinfo=UTC)
+    running_record = records.build_work_block_record(
+        contributor_id="ada-lovelace",
+        workstream="research",
+        started_at=started_at,
+        machine=records.MachineFacts("ada-mac", "26.1", "0.1.0", None),
+        time_limit_minutes=120,
+    )
+    forgotten = work_blocks.RunningWorkBlock(running_record, last_heartbeat_at=started_at + timedelta(minutes=10))
+
+    idle = timeline_command.work_block_not_closed_failure(forgotten, started_at + timedelta(hours=3, minutes=30))
+    timed_out = timeline_command.work_block_not_closed_failure(
+        dataclasses.replace(forgotten, last_heartbeat_at=started_at + timedelta(minutes=115)),
+        started_at + timedelta(hours=2, minutes=30),
+    )
+
+    assert "was left running" in idle.what_happened
+    assert "reached its time limit" in timed_out.what_happened

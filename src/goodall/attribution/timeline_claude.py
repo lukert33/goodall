@@ -66,7 +66,6 @@ is never kept. No text of a prompt, a reply, a tool's input or its output
 is kept, or shown in a problem.
 """
 
-import json
 from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import datetime
@@ -103,6 +102,7 @@ from goodall.attribution.timeline_entries import (
     listed_source_application,
     listed_tool,
 )
+from goodall.attribution.transcript_lines import UnreadableLine, numbered_records
 from goodall.capture import claude_family
 from goodall.capture.verbatim_copies import describe_error, list_files_at, list_folders
 
@@ -269,9 +269,9 @@ def entries_from_transcript(
 
     `parse_result` is the transcript's human actions, and
     `first_transcript_by_entry` says which transcript keeps an entry found
-    in more than one of those read together (rule 6). The file is read as
-    goodall.attribution.actor_labels reads it, so that the line numbers
-    here, in the labels and in the human actions agree.
+    in more than one of those read together (rule 6). Its lines are
+    numbered by goodall.attribution.transcript_lines, as the labels' and
+    the human actions' are, so the three agree.
     """
     labels_by_line: dict[int, EntryLabel] = {}
     for label in label_transcript(transcript).labels:
@@ -283,39 +283,34 @@ def entries_from_transcript(
     gathered = SourceEntries()
     # Each tool call the model made, by the id its result names.
     tool_calls_by_id: dict[str, RememberedToolCall] = {}
-    with transcript.open(encoding="utf-8", errors="replace") as lines:
-        for line_number, line in enumerate(lines, start=1):
-            if line.strip() == "":
-                continue
-            try:
-                record = json.loads(line)
-            except ValueError:
-                gathered.without_a_time += 1
-                continue
-            started_at = claude_family.time_in_record(record)
-            if not isinstance(record, dict) or started_at is None:
-                gathered.without_a_time += 1
-                continue
-            content_blocks = numbered_content_blocks(record)
-            # A tool call's name is remembered even from a line counted
-            # elsewhere, because a later line here may hold its result.
-            remember_tool_calls(content_blocks, tool_calls_by_id)
-            entry_identity = parse_result.counted_entries_by_line.get(line_number)
-            if is_counted_in_another_transcript(entry_identity, transcript, first_transcript_by_entry):
-                continue
-            gathered.entries.extend(
-                entries_from_line(
-                    record,
-                    content_blocks,
-                    started_at,
-                    labels_by_line.get(line_number),
-                    actions_by_line.get(line_number, []),
-                    tool_calls_by_id,
-                    raw_record,
-                    line_number,
-                    in_subagent,
-                )
+    for line_number, record in numbered_records(transcript):
+        if isinstance(record, UnreadableLine):
+            gathered.without_a_time += 1
+            continue
+        started_at = claude_family.time_in_record(record)
+        if started_at is None:
+            gathered.without_a_time += 1
+            continue
+        content_blocks = numbered_content_blocks(record)
+        # A tool call's name is remembered even from a line counted
+        # elsewhere, because a later line here may hold its result.
+        remember_tool_calls(content_blocks, tool_calls_by_id)
+        entry_identity = parse_result.counted_entries_by_line.get(line_number)
+        if is_counted_in_another_transcript(entry_identity, transcript, first_transcript_by_entry):
+            continue
+        gathered.entries.extend(
+            entries_from_line(
+                record,
+                content_blocks,
+                started_at,
+                labels_by_line.get(line_number),
+                actions_by_line.get(line_number, []),
+                tool_calls_by_id,
+                raw_record,
+                line_number,
+                in_subagent,
             )
+        )
     return gathered
 
 

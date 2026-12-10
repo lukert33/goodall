@@ -230,7 +230,9 @@ holds the page to it.
   its construct, and, in an eval account, whether it includes
   ActivityWatch. It does not ask which repositories the work is in:
   whatever is cloned or made in the account is recorded.
-- About you: your display name, contributor id and main workstream.
+- About you: your display name, contributor id and main workstream. A new
+  eval starts with three workstreams and the first, engineering, already
+  chosen as yours, so the page does not open with that answer missing.
 - **Model-written summaries** (ADR 0038): whether a model may write a
   summary of a work block when you ask for one, and which model. Off until
   turned on. Its text says what is sent and to whom: the words of every
@@ -242,6 +244,17 @@ holds the page to it.
   ([answers-file.md](../setup/answers-file.md)) and, in local settings, as
   `remote_model`. The work blocks page asks the same question when you ask
   for a summary while it is off.
+- **Time limit for a work block**: the longest a work block may run, in
+  minutes, from 15 to 1440 (a day), or 0 for no time limit
+  ([work-block-endings.md](../capture/work-block-endings.md), "The time
+  limit"). A text box labeled "Longest a work block may run, in minutes".
+  Left empty it is saved as nothing, so the setting stays as it is: 120
+  minutes in mixed account mode, off in dedicated; the help text under the
+  box says which. A length is saved as `[work_block] time_limit_minutes` in
+  the answers file and, in local settings, as
+  `work_block_time_limit_minutes`; the box shows the length already there.
+  A length outside the range, or not a whole number, shows a problem line
+  and holds Finish setup back.
 - For the eval already on this Mac: where its record repo and log
   directory are.
 
@@ -268,8 +281,7 @@ install it ([administrator-install.md](../setup/administrator-install.md),
 person. An eval's choice of ActivityWatch can be changed after setup with
 `goodall activitywatch add` and `goodall activitywatch remove`, which ask
 nothing in the terminal; a choice on the settings page is not built yet
-(goodall-jc2b). It does not ask, yet, the mixed
-account mode timeout.
+(goodall-jc2b).
 
 ### "Create it for me": the eval account that does not exist yet
 

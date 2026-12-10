@@ -48,6 +48,18 @@ def add_queued_issue(workspace: FactoryWorkspace, issue_id: str, seat_key: str, 
     workspace.add_issue(issue_id, assignee=seat_key, labels=["ready-for-agent"], **fields)
 
 
+def add_blocked_issue(workspace: FactoryWorkspace, issue_id: str, seat_key: str, blocked_by: str) -> None:
+    """A queued issue that depends on an open one. The stand-in `bd ready` leaves out a status `blocked`."""
+    workspace.add_issue(blocked_by)
+    workspace.add_issue(
+        issue_id,
+        assignee=seat_key,
+        labels=["ready-for-agent"],
+        status="blocked",
+        dependencies=[{"issue_id": issue_id, "depends_on_id": blocked_by, "type": "blocks"}],
+    )
+
+
 def factory_folder(workspace: FactoryWorkspace) -> Path:
     """Where the runner keeps its own files: inside the repository's `.git`, shared by every worktree."""
     return workspace.working_directory / ".git" / "goodall-factory"
@@ -495,7 +507,9 @@ def test_a_session_that_does_not_answer_the_last_request_is_stopped(workspace: F
     assert workspace.issue("goodall-bbb")["status"] == "open"
     # The seat is freed, and its record says no note was left, so it is skipped until the owner looks.
     assert "held_session" not in workspace.metadata("goodall-seat-capture")
-    assert "[seat] no-handoff" in workspace.comment_texts("goodall-seat-capture")[-1]
+    comments = workspace.comment_texts("goodall-seat-capture")
+    assert "[seat] no-handoff" in comments[-2]
+    assert comments[-1].startswith("[seat] factory-note")
     assert session_in_flight(workspace, "capture") == ""
     assert "factory_last_handoff_asked_at" not in workspace.metadata("goodall-seat-capture")
 
@@ -617,6 +631,36 @@ def test_status_says_when_a_seat_waits_because_its_session_declined_the_queue(wo
     assert "waiting: its last agent session took nothing from this queue" in in_words.stdout
     seats = {seat["seat"]: seat for seat in as_json["seats"]}
     assert seats["capture"]["state"] == "waiting"
+
+
+def test_a_seat_whose_queue_holds_only_blocked_issues_is_not_started(workspace: FactoryWorkspace) -> None:
+    add_blocked_issue(workspace, "goodall-aaa", "capture", blocked_by="goodall-open")
+
+    workspace.factory("tick")
+
+    assert "goodall-capture" not in workspace.tmux_sessions()
+
+
+def test_status_says_which_open_issues_block_a_seat_with_nothing_ready(workspace: FactoryWorkspace) -> None:
+    add_blocked_issue(workspace, "goodall-aaa", "capture", blocked_by="goodall-open")
+
+    in_words = workspace.factory("status")
+    as_json = json.loads(workspace.factory("status", "--json").stdout)
+
+    assert "0 in its queue, all blocked by goodall-open" in in_words.stdout
+    seats = {seat["seat"]: seat for seat in as_json["seats"]}
+    assert seats["capture"]["blocked_by"] == ["goodall-open"]
+    assert seats["analysis"]["blocked_by"] == []
+
+
+def test_status_ignores_a_blocker_that_is_closed(workspace: FactoryWorkspace) -> None:
+    add_blocked_issue(workspace, "goodall-aaa", "capture", blocked_by="goodall-done")
+    workspace.update_issue("goodall-done", status="closed")
+
+    as_json = json.loads(workspace.factory("status", "--json").stdout)
+
+    seats = {seat["seat"]: seat for seat in as_json["seats"]}
+    assert seats["capture"]["blocked_by"] == []
 
 
 def test_a_seat_whose_session_took_an_issue_is_started_again_at_once(workspace: FactoryWorkspace) -> None:
@@ -1017,6 +1061,7 @@ def test_status_says_what_each_seat_is_doing(workspace: FactoryWorkspace) -> Non
         "handoff_asked": "",
         "tmux_session": "goodall-capture",
         "queue_length": 1,
+        "blocked_by": [],
         "queue": [{"issue_id": "goodall-ccc", "issue_title": "The title of goodall-ccc"}],
         "held_since": seats["capture"]["held_since"],
         "held_worktree": seats["capture"]["held_worktree"],
@@ -1024,6 +1069,7 @@ def test_status_says_what_each_seat_is_doing(workspace: FactoryWorkspace) -> Non
         "started_by_factory": True,
         "started_at": seats["capture"]["started_at"],
         "attempts": 1,
+        "retried_after_api_error": False,
         "model": "",
         "session": session_in_flight(workspace, "capture"),
         "loose_work": [],
@@ -1187,3 +1233,144 @@ def test_tick_says_when_a_calibration_is_due(workspace: FactoryWorkspace) -> Non
     result = workspace.factory("tick")
 
     assert "python3 tools/factory.py calibrate" in result.stdout
+
+
+# --- A session that ended on an API error ---------------------------------------
+
+
+def write_session_output(workspace: FactoryWorkspace, session: str, lines: list[dict[str, object]]) -> None:
+    """What Claude Code's print mode leaves in the session's output file."""
+    output_file = factory_folder(workspace) / "sessions" / f"{session}.output.jsonl"
+    output_file.write_text("\n".join(json.dumps(line) for line in lines) + "\n")
+
+
+API_ERROR_RESULT: dict[str, object] = {
+    "type": "result",
+    "subtype": "success",
+    "is_error": True,
+    "terminal_reason": "api_error",
+    "result": "API Error: 529 overloaded",
+}
+INIT_LINE: dict[str, object] = {"type": "system", "subtype": "init", "model": "claude-fake-1"}
+
+
+def end_on_an_api_error(workspace: FactoryWorkspace, seat_key: str, lines: list[dict[str, object]]) -> str:
+    """End the seat's session with no handoff note and the given output. Returns the session's id."""
+    session = end_with_no_note(workspace, seat_key)
+    write_session_output(workspace, session, lines)
+    return session
+
+
+def test_a_session_that_ended_on_an_api_error_does_not_count_an_attempt_and_is_started_again(
+    workspace: FactoryWorkspace,
+) -> None:
+    add_queued_issue(workspace, "goodall-aaa", "capture")
+    start_and_take(workspace, "capture", "goodall-aaa")
+    dead_session = end_on_an_api_error(workspace, "capture", [INIT_LINE, API_ERROR_RESULT])
+
+    result = workspace.factory("tick")
+    taken_again = take(workspace, "capture", "goodall-aaa")
+
+    assert "API error" in result.stdout
+    assert "failed" not in result.stdout
+    assert session_in_flight(workspace, "capture") not in ["", dead_session]
+    assert taken_again.returncode == 0, taken_again.stderr
+    assert workspace.metadata("goodall-aaa")["factory_attempts"] == "1"
+    assert workspace.labels("goodall-aaa") == ["ready-for-agent"]
+
+
+def test_a_session_with_output_and_no_result_line_is_retried_like_an_api_error(workspace: FactoryWorkspace) -> None:
+    add_queued_issue(workspace, "goodall-aaa", "capture")
+    start_and_take(workspace, "capture", "goodall-aaa")
+    end_on_an_api_error(workspace, "capture", [INIT_LINE])
+
+    result = workspace.factory("tick")
+
+    assert "no result" in result.stdout
+    assert "failed" not in result.stdout
+    assert "goodall-capture" in workspace.tmux_sessions()
+
+
+def test_status_says_when_a_seat_is_being_retried_for_an_api_error(workspace: FactoryWorkspace) -> None:
+    add_queued_issue(workspace, "goodall-aaa", "capture")
+    start_and_take(workspace, "capture", "goodall-aaa")
+    end_on_an_api_error(workspace, "capture", [INIT_LINE, API_ERROR_RESULT])
+    workspace.factory("tick")
+
+    as_json = json.loads(workspace.factory("status", "--json").stdout)
+    (seat_entry,) = [entry for entry in as_json["seats"] if entry["seat"] == "capture"]
+
+    assert seat_entry["retried_after_api_error"] is True
+    assert "API error" in workspace.factory("status").stdout
+
+
+def test_a_second_api_error_in_a_row_counts_an_attempt_as_usual(workspace: FactoryWorkspace) -> None:
+    add_queued_issue(workspace, "goodall-aaa", "capture")
+    start_and_take(workspace, "capture", "goodall-aaa")
+    end_on_an_api_error(workspace, "capture", [INIT_LINE, API_ERROR_RESULT])
+    workspace.factory("tick")
+    take(workspace, "capture", "goodall-aaa")
+    end_on_an_api_error(workspace, "capture", [INIT_LINE, API_ERROR_RESULT])
+
+    result = workspace.factory("tick")
+
+    assert "attempt 1 at goodall-aaa failed" in result.stdout
+
+
+def test_an_issue_with_a_pull_request_stands_when_its_session_ended_on_an_api_error(
+    workspace: FactoryWorkspace,
+) -> None:
+    add_queued_issue(workspace, "goodall-aaa", "capture")
+    start_and_take(workspace, "capture", "goodall-aaa")
+    workspace.update_issue("goodall-aaa", external_ref="https://github.com/example/pull/7")
+    end_on_an_api_error(workspace, "capture", [INIT_LINE, API_ERROR_RESULT])
+
+    result = workspace.factory("tick")
+
+    assert "finished goodall-aaa" in result.stdout
+    assert workspace.metadata("goodall-aaa")["factory_attempts"] == "1"
+
+
+def test_a_session_that_left_no_note_gets_one_written_for_it_from_what_git_and_beads_show(
+    workspace: FactoryWorkspace,
+) -> None:
+    add_queued_issue(workspace, "goodall-aaa", "capture")
+    start_and_take(workspace, "capture", "goodall-aaa")
+    worktree = worktree_of_issue(workspace, "goodall-aaa")
+    (worktree / "work.txt").write_text("committed, not pushed\n")
+    workspace.git("add", "work.txt", folder=worktree)
+    workspace.git("commit", "--no-verify", "-m", "Work that was never pushed", folder=worktree)
+    (worktree / "notes.txt").write_text("not committed\n")
+    dead_session = end_with_no_note(workspace, "capture")
+    output_file = factory_folder(workspace) / "sessions" / f"{dead_session}.output.jsonl"
+    output_file.write_text(
+        json.dumps({"type": "result", "result": "I ran out of turns before opening the pull request."}) + "\n"
+    )
+    head_before = workspace.git("rev-parse", "HEAD", folder=worktree)
+
+    workspace.factory("tick")
+
+    note = workspace.comment_texts("goodall-seat-capture")[-1]
+    first_line = note.splitlines()[0]
+    assert first_line.startswith("[seat] factory-note")
+    assert f"session={dead_session}" in first_line
+    assert "written by the factory" in note
+    assert str(worktree) in note
+    assert "factory/goodall-aaa" in note
+    assert "Work that was never pushed" in note
+    assert "notes.txt" in note
+    assert "goodall-aaa" in note
+    assert "I ran out of turns before opening the pull request." in note
+    assert workspace.git("rev-parse", "HEAD", folder=worktree) == head_before
+    assert "notes.txt" in workspace.git("status", "--porcelain", folder=worktree)
+
+
+def test_a_session_that_left_a_note_of_its_own_gets_no_factory_note(workspace: FactoryWorkspace) -> None:
+    add_queued_issue(workspace, "goodall-aaa", "capture")
+    start_and_take(workspace, "capture", "goodall-aaa")
+    finish_session(workspace, "capture", "goodall-aaa", with_pull_request=True)
+
+    workspace.factory("tick")
+
+    comments = workspace.comment_texts("goodall-seat-capture")
+    assert [comment for comment in comments if comment.startswith("[seat] factory-note")] == []

@@ -62,6 +62,7 @@ SHARDS: dict[str, list[str]] = {
         "tests/repository/test_seat_command.py",
         "tests/repository/test_factory_waiting.py",
         "tests/repository/test_factory_unmergeable.py",
+        "tests/repository/test_factory_stacked.py",
         "tests/repository/test_factory_reported_models.py",
         "tests/repository/test_factory_switch.py",
         "tests/repository/test_factory_router.py",

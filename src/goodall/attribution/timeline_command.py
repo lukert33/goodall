@@ -51,6 +51,14 @@ can be. `goodall delete` deletes the timeline, so a timeline built since
 does not hold the work block; asking the record repo first means that even
 a timeline that somehow still does is never shown for it.
 
+An id the timeline does not hold, whose record file is there but cannot be
+read (goodall.capture.work_block_records.Unreadable), names that file,
+exit 1, rather than saying the id is unknown. Unlike a deletion, this is
+asked only once the id is not found: the timeline reads a record more
+leniently (one with no end state is shown, with its end state "not
+recorded"), and a timeline built before the file was damaged still holds
+the work block, so both are shown.
+
 How this sits beside the planned `logs` command (Beads issue goodall-acp.5,
 still a stub here): that command is to say what was recorded and whether
 it is intact, reading only. This one says what happened, in order, and may
@@ -71,6 +79,7 @@ from goodall.attribution.timeline_entries import (
     RawRecordPointer,
     TimelineEntry,
     TimelineWorkBlock,
+    positions_are_lines,
 )
 from goodall.capture import records, work_blocks
 from goodall.capture.annotate_command import CORRECTING_THE_RECORD
@@ -81,7 +90,7 @@ from goodall.capture.work_block_commands import (
     describe_moment,
     find_eval_for_work_blocks,
 )
-from goodall.capture.work_block_deletion import read_deleted_work_block
+from goodall.capture.work_block_records import Deleted, Unreadable, WorkBlockState, work_block_state
 from goodall.core import exit_codes
 from goodall.core.eval_config import EvalForThisAccount
 from goodall.core.runner import Runner
@@ -201,11 +210,14 @@ def run_timeline(terminal: Terminal, runner: Runner, clock: Clock, request: Time
         return show_running_work_block(terminal, runner, request, eval_reading, running, now)
     forgotten = work_block_not_closed(log_directory, now)
     if forgotten is not None and request.work_block_id in (None, forgotten.id):
-        return show_failures(terminal, request, [work_block_not_closed_failure(forgotten)], exit_codes.ERROR)
+        return show_failures(terminal, request, [work_block_not_closed_failure(forgotten, now)], exit_codes.ERROR)
     timeline_file = timeline.timeline_file_in(log_directory)
     deleted = None
+    state: WorkBlockState | None = None
     if request.work_block_id is not None:
-        deleted = read_deleted_work_block(eval_reading.local_settings.record_repo.path, request.work_block_id)
+        state = work_block_state(eval_reading.local_settings.record_repo.path, log_directory, request.work_block_id)
+        if isinstance(state, Deleted):
+            deleted = state.deleted
     warnings = []
     if request.rebuild or not timeline.is_current(timeline_file):
         build = build_timeline(eval_reading, now)
@@ -218,11 +230,20 @@ def run_timeline(terminal: Terminal, runner: Runner, clock: Clock, request: Time
         if deleted is not None:
             failure = work_block_deleted_failure(deleted, work_blocks_not_deleted(ended_work_blocks, deleted.id))
             return show_failures(terminal, request, [failure], exit_codes.ERROR)
+        # Asked only once the timeline does not hold the id, not up front as for a deleted work
+        # block: the timeline reads a record more leniently than work_block_state does, and one
+        # built before the file was damaged still holds the work block. Both of those are shown.
+        # It comes before "no work block has ended", which is all an eval whose only record
+        # cannot be read would otherwise be told.
+        chosen = None
+        if request.work_block_id is not None:
+            chosen = find_work_block(ended_work_blocks, request.work_block_id)
+            if chosen is None and isinstance(state, Unreadable):
+                return show_failures(terminal, request, [work_block_unreadable_failure(state.path)], exit_codes.ERROR)
         if not ended_work_blocks:
             return show_failures(terminal, request, [no_work_block_failure()], exit_codes.ERROR)
         work_block = ended_work_blocks[-1]
         if request.work_block_id is not None:
-            chosen = find_work_block(ended_work_blocks, request.work_block_id)
             if chosen is None:
                 return show_failures(
                     terminal, request, [work_block_unknown_failure(ended_work_blocks)], exit_codes.ERROR
@@ -443,7 +464,7 @@ def describe_pointer(entry: TimelineEntry) -> str:
     pointer = f"{entry.raw_record.kept_in}: {entry.raw_record.path}"
     if entry.position is None:
         return pointer
-    if entry.raw_record.path.suffix == ".jsonl":
+    if positions_are_lines(entry.raw_record.path):
         pointer = f"{pointer}, line {entry.position}"
     else:
         pointer = f"{pointer}, event {entry.position}"
@@ -525,24 +546,41 @@ def work_block_not_closed(log_directory: Path, now: datetime) -> work_blocks.Run
     work block in its place, or calling its id unknown, would mislead.
     """
     marker = work_blocks.read_marker(log_directory)
-    if isinstance(marker, work_blocks.RunningWorkBlock) and marker.is_overdue(now):
+    if isinstance(marker, work_blocks.RunningWorkBlock) and marker.is_over(now):
         return marker
     return None
 
 
-def work_block_not_closed_failure(forgotten: work_blocks.RunningWorkBlock) -> Failure:
-    """The failure for a work block nobody stopped, which goodall status closes before it can be shown."""
+def work_block_not_closed_failure(forgotten: work_blocks.RunningWorkBlock, now: datetime) -> Failure:
+    """The failure for a work block nobody stopped, which goodall status closes before it can be shown.
+
+    It was left idle, or it has reached its time limit (goodall-fs9.30); the
+    two are said differently, because only the first means nobody worked.
+    """
+    what_happened = (
+        f"Work block {forgotten.id} was left running: nobody has worked in it since "
+        f"{describe_moment(forgotten.last_heartbeat_at)}, and it has not been closed yet, so it is not shown."
+    )
+    why = (
+        "A work block with no activity for longer than "
+        f"{describe_idle_limit()} stops recording, and is closed at its last activity by the next goodall "
+        "status, start or stop. Its copies are made and its timeline built then."
+    )
+    self_ending = forgotten.self_ending(now)
+    if self_ending is not None and self_ending.end_state == records.TIMED_OUT_END_STATE:
+        what_happened = (
+            f"Work block {forgotten.id} reached its time limit at {describe_moment(self_ending.ended_at)}, and has "
+            "not been "
+            "ended yet, so it is not shown."
+        )
+        why = (
+            "A work block stops recording at its time limit, and is ended at its deadline by the next goodall "
+            "status, start or stop. Its copies are made and its timeline built then."
+        )
     return Failure(
         kind="timeline_work_block_not_closed",
-        what_happened=(
-            f"Work block {forgotten.id} was left running: nobody has worked in it since "
-            f"{describe_moment(forgotten.last_heartbeat_at)}, and it has not been closed yet, so it is not shown."
-        ),
-        why=(
-            "A work block with no activity for longer than "
-            f"{describe_idle_limit()} stops recording, and is closed at its last activity by the next goodall "
-            "status, start or stop. Its copies are made and its timeline built then."
-        ),
+        what_happened=what_happened,
+        why=why,
         what_to_do_next="Run goodall status, which closes it, then goodall timeline.",
         commands_to_try=("goodall status", "goodall timeline"),
     )
@@ -584,6 +622,24 @@ def work_block_unknown_failure(work_blocks: list[TimelineWorkBlock]) -> Failure:
             "work block ended a moment ago, run goodall timeline --rebuild first."
         ),
         commands_to_try=(f"goodall timeline {latest_ids[-1]}",),
+    )
+
+
+def work_block_unreadable_failure(record_file: Path) -> Failure:
+    """The failure for an id not in the timeline whose record file is there but cannot be read as a record.
+
+    `record_file` may be in the record repo or still waiting in the log
+    directory, so what to do next says what to do in either place.
+    """
+    return Failure(
+        kind="timeline_work_block_unreadable",
+        what_happened=f"Goodall could not read the work block record {record_file}, so there is nothing to show.",
+        why="The timeline is built from the work blocks' records, and a record goodall cannot read is left out.",
+        what_to_do_next=(
+            "Look at the file. If it is in the record repo, git log -p shows how it changed, and git restore can "
+            "put back the last committed version. Then build the timeline again with goodall timeline --rebuild."
+        ),
+        commands_to_try=(f"goodall timeline --rebuild {record_file.stem}",),
     )
 
 

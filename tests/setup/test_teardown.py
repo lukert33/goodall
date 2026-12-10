@@ -760,6 +760,7 @@ def test_teardown_json_has_the_same_keys_for_a_plan_and_a_removal(tmp_path: Path
     removal_document = json.loads(removal.output)
     assert sorted(plan_document) == sorted(removal_document)
     assert sorted(plan_document) == [
+        "account_steps",
         "by_hand",
         "changes",
         "confirm_command",

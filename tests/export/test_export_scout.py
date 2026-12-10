@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from telemetry_account_details import ACCOUNT_DETAILS, write_telemetry_with_account_details
 
 from goodall.attribution.actor_labels import ACTOR_LABEL_RULES_VERSION
 from goodall.attribution.human_actions import RULES_VERSION as HUMAN_ACTION_RULES_VERSION
@@ -726,6 +727,37 @@ def test_a_notes_prose_appears_nowhere_in_the_export(pretend_eval: PretendEval) 
     assert event.metadata["goodall_note_prose"] == "left_out"
 
 
+@needs_scout
+def test_telemetrys_account_details_appear_nowhere_in_the_export(pretend_eval: PretendEval) -> None:
+    # goodall-wa0b: Claude Code's telemetry carries the person's email
+    # address and account and organization ids on every record. The raw
+    # files keep them (invariant 2); no export may carry them.
+    telemetry_directory = write_telemetry_with_account_details(
+        pretend_eval.log_directory, pretend_eval.research_block, WORKING_SESSION
+    )
+    telemetry_before = everything_in(telemetry_directory)
+
+    run = run_goodall(["export", "scout"])
+
+    assert run.exit_code == exit_codes.SUCCESS, run.standard_error
+    everything = everything_in(pretend_eval.default_database)
+    for transcript in read_transcripts(pretend_eval.default_database).values():
+        everything += transcript.model_dump_json()
+    for value in ACCOUNT_DETAILS:
+        assert value not in everything
+        assert value not in run.standard_output + run.standard_error
+    assert everything_in(telemetry_directory) == telemetry_before
+
+
+def everything_in(folder: Path) -> str:
+    """Every file under `folder`, as one text."""
+    texts = []
+    for path in sorted(folder.rglob("*")):
+        if path.is_file():
+            texts.append(path.read_bytes().decode("utf-8", errors="replace"))
+    return "\n".join(texts)
+
+
 # A second project folder Claude Code kept the working session under too,
 # as it sometimes does when a session's working folder moves. It sorts after
 # PROJECT_FOLDER, so PROJECT_FOLDER's copy is the first by path.
@@ -1047,3 +1079,26 @@ def test_no_part_of_an_agent_briefing_record_reaches_the_scout_export(pretend_ev
         version,
     ]:
         assert private_value not in everything
+
+
+@needs_scout
+@pytest.mark.xfail(
+    strict=True,
+    raises=AssertionError,
+    reason=(
+        "goodall's own readers skip the line, but inspect_scout 0.6.2's claude_code importer raises "
+        "RecursionError on it: goodall-atkb (upstream) and goodall-94m5 (workaround in goodall)"
+    ),
+)
+def test_a_transcript_line_nested_too_deep_to_read_does_not_stop_the_export(pretend_eval: PretendEval) -> None:
+    # Python's JSON reader raises RecursionError, not a JSONDecodeError, on a line nested this deep.
+    # Python 3.14 reads deeper than 3.12 does, so the line is as deep as
+    # tests/attribution/nested_too_deep.py's, which says why (goodall-dhq7).
+    transcript = pretend_eval.log_directory / "transcripts" / PROJECT_FOLDER / f"{WORKING_SESSION}.jsonl"
+    with transcript.open("a") as transcript_file:
+        transcript_file.write("[" * 1_000_000 + "]" * 1_000_000 + "\n")
+
+    run = run_goodall(["export", "scout"])
+
+    assert run.exit_code == exit_codes.SUCCESS, run.standard_error
+    assert WORKING_SESSION in read_transcripts(pretend_eval.default_database)

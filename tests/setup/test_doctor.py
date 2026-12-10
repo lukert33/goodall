@@ -1515,6 +1515,19 @@ def test_a_missing_shared_env_file_is_a_warning_with_a_next_step(healthy_account
     assert f"Next: Add a {healthy_account.shared_env_file.name} file to the record repo" in report_text
 
 
+def test_a_missing_shared_env_file_passes_when_the_eval_uses_no_secrets(healthy_account: EvalAccount) -> None:
+    # An eval with no env file uses no secrets, so nothing needs the shared
+    # env file either (goodall-1j8).
+    healthy_account.env_file.unlink()
+    healthy_account.shared_env_file.unlink()
+
+    exit_code, standard_output, _ = run_goodall(["doctor"])
+
+    assert exit_code == exit_codes.SUCCESS
+    assert "  pass        The shared env file holds no secrets\n" in standard_output
+    assert "  warn        The shared env file holds no secrets" not in standard_output
+
+
 def test_a_secret_reference_inside_a_shared_env_file_value_fails_like_one_on_its_own(
     healthy_account: EvalAccount,
 ) -> None:

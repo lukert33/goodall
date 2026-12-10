@@ -65,7 +65,7 @@ Decisions a reader would otherwise reverse-engineer:
   read from the record repo, not from the timeline, which does not hold it.
 """
 
-import json
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -89,7 +89,8 @@ from goodall.attribution.timeline_entries import (
     TimelineEntry,
     TimelineWorkBlock,
 )
-from goodall.capture import records
+from goodall.attribution.transcript_lines import numbered_lines, numbered_lines_of_byte_lines, record_of_line
+from goodall.capture import codex_family, records
 
 # How many characters of one text are kept, and how many rows of one work block.
 MAXIMUM_TEXT_CHARACTERS = 1500
@@ -477,31 +478,41 @@ class RawTextReader:
                 set_words(row, note.body)
 
     def read_lines(self, file: Path, file_rows: list[SummaryRow]) -> None:
-        """Read the transcript lines the rows point at, going through the file once."""
+        """Read the transcript lines the rows point at, going through the file once.
+
+        Lines are numbered by goodall.attribution.transcript_lines, as the
+        timeline numbered them when it made the pointers.
+        """
         rows_by_line: dict[int, list[SummaryRow]] = {}
         for row in file_rows:
             if row.pointer is not None and row.pointer[1] is not None:
                 rows_by_line.setdefault(row.pointer[1], []).append(row)
             else:
                 row.problem = WORDS_NOT_FOUND
-        with file.open(encoding="utf-8", errors="replace") as lines:
-            for line_number, line in enumerate(lines, start=1):
-                line_rows = rows_by_line.pop(line_number, None)
-                if line_rows is None:
-                    continue
-                try:
-                    record = json.loads(line)
-                except ValueError:
-                    record = None
-                for row in line_rows:
-                    words = words_in_line(record, row)
-                    if words is None:
-                        row.problem = WORDS_NOT_FOUND
-                    else:
-                        set_words(row, words)
+        # Only the lines pointed at are parsed: a transcript may be large and the rows few.
+        if file.name.endswith(codex_family.COMPRESSED_SUFFIX):
+            # A compressed Codex rollout (timeline rule 7), decompressed in memory as it is read.
+            with codex_family.compressed_rollout_lines(file) as byte_lines:
+                self.fill_in_lines(numbered_lines_of_byte_lines(byte_lines), rows_by_line)
+        else:
+            self.fill_in_lines(numbered_lines(file), rows_by_line)
         for missing_rows in rows_by_line.values():
             for row in missing_rows:
                 row.problem = WORDS_NOT_FOUND
+
+    def fill_in_lines(self, lines: Iterable[tuple[int, str]], rows_by_line: dict[int, list[SummaryRow]]) -> None:
+        """Give the rows pointing at each numbered line their words, taking them out of `rows_by_line`."""
+        for line_number, line in lines:
+            line_rows = rows_by_line.pop(line_number, None)
+            if line_rows is None:
+                continue
+            record = record_of_line(line)
+            for row in line_rows:
+                words = words_in_line(record, row)
+                if words is None:
+                    row.problem = WORDS_NOT_FOUND
+                else:
+                    set_words(row, words)
 
 
 def set_words(row: SummaryRow, words: str) -> None:

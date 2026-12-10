@@ -1202,7 +1202,7 @@ def wanted_local_settings(answers: Answers) -> dict[str, TomlValue]:
     """The local settings the answers call for, in the order goodall writes them.
 
     Folders are kept as the answers wrote them, so `~/` stays `~/`. A setting
-    the answers do not give (the ActivityWatch ones) is left out, so a value
+    the answers do not give (the ActivityWatch ones, the time limit) is left out, so a value
     already in the file stays as it is. When the answers leave the
     ActivityWatch ones out, onboarding finds them by asking ActivityWatch
     (plan_activitywatch) and records them in a step of their own.
@@ -1222,6 +1222,8 @@ def wanted_local_settings(answers: Answers) -> dict[str, TomlValue]:
         wanted["activitywatch_device_id"] = answers.activitywatch_device_id
     if answers.remote_model is not None and answers.remote_model.use and answers.remote_model.model is not None:
         wanted["remote_model"] = answers.remote_model.model
+    if answers.work_block_time_limit_minutes is not None:
+        wanted["work_block_time_limit_minutes"] = answers.work_block_time_limit_minutes
     return wanted
 
 

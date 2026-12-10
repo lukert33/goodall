@@ -326,8 +326,10 @@ def work_block_spans(
     running = work_blocks.read_marker(log_directory)
     if isinstance(running, work_blocks.RunningWorkBlock):
         running_end: datetime | None = None
-        if running.is_overdue(now):
-            running_end = running.last_heartbeat_at
+        self_ending = running.self_ending(now)
+        if self_ending is not None:
+            # Left idle or past its time limit: it has ended where settling will end it.
+            running_end = self_ending.ended_at
         spans.append((running.record.started_at, running_end, running.id, running.record.contributor_id))
     return spans
 

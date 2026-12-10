@@ -204,6 +204,7 @@ def run_start(
         machine=observe_machine_facts(runner),
         account_mode=eval_reading.local_settings.account_mode,
         continues_work_block_id=continues_work_block_id,
+        time_limit_minutes=eval_reading.local_settings.time_limit_minutes(),
     )
     created = work_blocks.create_marker(log_directory, running_record)
     if not created:
@@ -472,8 +473,8 @@ def run_stop(
         show_activitywatch_copy(terminal, copy_activitywatch(runner, eval_reading, now))
     if active is None and settling.closings:
         terminal.show_warnings(build_timeline(timeline_builder, eval_reading, now).warnings)
-        # The work block the person meant to stop had been forgotten, and
-        # settling has just closed it at its last heartbeat and said so.
+        # The work block the person meant to stop had been forgotten or had
+        # reached its time limit, and settling has just closed it and said so.
         # That is what they asked for. If its record could not be written
         # yet, settling has already shown that as a warning, and the record
         # waits safely, so this is still success.
@@ -554,7 +555,7 @@ def run_pause(
     # earlier copy that failed, may still want its ActivityWatch copy.
     show_activitywatch_copy(terminal, copy_activitywatch(runner, eval_reading, now))
     forgotten = marker_before_settling
-    if isinstance(forgotten, work_blocks.RunningWorkBlock) and forgotten.is_overdue(now) and settling.closings:
+    if isinstance(forgotten, work_blocks.RunningWorkBlock) and forgotten.is_over(now) and settling.closings:
         work_blocks.write_pause(log_directory, forgotten.id, forgotten.record.workstream, now)
         terminal.show_paragraph(recording_is_paused(eval_reading) + HOW_TO_RECORD_AGAIN)
         return exit_codes.SUCCESS
@@ -738,6 +739,7 @@ def end_work_block(
         claude_session_ids=work_blocks.read_claude_sessions(log_directory, running.id),
         antigravity_conversation_ids=work_blocks.read_antigravity_conversations(log_directory, running.id),
         telemetry=telemetry,
+        time_limit_extended_at=running.time_limit_extended_at,
     )
     agent_session_copies.note_work_block_to_copy(log_directory, ended_record.id, ended_record.started_at, ended_at)
     if activitywatch_included:
@@ -915,7 +917,10 @@ def settle(
     1. A work block that is overdue (no heartbeat for longer than
        work_blocks.IDLE_LIMIT) was forgotten: it is closed at its last
        heartbeat, with the end state `inferred`, so a forgotten goodall stop
-       does not count the night as work.
+       does not count the night as work. One that has reached its time
+       limit's deadline is ended at the deadline, with the end state
+       `timed_out` (ADR 0021); when both apply, the earlier end wins
+       (work_blocks.RunningWorkBlock.self_ending).
     2. Every ended work block's record still waiting in the log directory
        is written into the record repo.
     3. The agent sessions of every ended work block that are still to be
@@ -953,26 +958,23 @@ def settle(
         closing = close_damaged_work_block(runner, eval_reading, marker, now)
         if closing is not None:
             closings.append(closing)
-    if isinstance(marker, work_blocks.RunningWorkBlock) and marker.is_overdue(now):
+    self_ending = None
+    if isinstance(marker, work_blocks.RunningWorkBlock):
+        self_ending = marker.self_ending(now)
+    if isinstance(marker, work_blocks.RunningWorkBlock) and self_ending is not None:
         telemetry = telemetry_receivers.finish_telemetry(runner, log_directory, marker.id, now)
         end_work_block(
             log_directory,
             marker,
-            marker.last_heartbeat_at,
-            "inferred",
+            self_ending.ended_at,
+            self_ending.end_state,
             telemetry,
             activitywatch_is_used_by(eval_reading),
         )
-        idle_limit = describe_duration(work_blocks.IDLE_LIMIT)
-        last_heartbeat = describe_moment(marker.last_heartbeat_at)
-        paragraph = (
-            f"Your work block on {marker.record.workstream}, started {describe_moment(marker.record.started_at)}, "
-            f"was left running: nobody ran goodall stop, and nothing happened in it for more than "
-            f"{idle_limit}. Goodall closed it at its last heartbeat, "
-            f"{last_heartbeat}, so the time after that is not counted as work."
-        )
-        notification = notifications.closed_when_idle(marker.record.workstream, idle_limit, last_heartbeat)
-        closings.append(Closing(paragraph, notification))
+        if self_ending.end_state == records.TIMED_OUT_END_STATE:
+            closings.append(timed_out_closing(marker, self_ending.ended_at))
+        else:
+            closings.append(idle_closing(marker))
     # Shown as soon as the work blocks are closed, before the slower copies.
     notification_warnings = []
     for closing in closings:
@@ -1006,6 +1008,33 @@ def settle(
         built = build_timeline(timeline_builder, eval_reading, now).warnings
         settling = dataclasses.replace(settling, timeline_warnings=built)
     return settling
+
+
+def idle_closing(marker: work_blocks.RunningWorkBlock) -> Closing:
+    """What is said about a work block goodall closed at its last heartbeat because it was left idle."""
+    idle_limit = describe_duration(work_blocks.IDLE_LIMIT)
+    last_heartbeat = describe_moment(marker.last_heartbeat_at)
+    paragraph = (
+        f"Your work block on {marker.record.workstream}, started {describe_moment(marker.record.started_at)}, "
+        f"was left running: nobody ran goodall stop, and nothing happened in it for more than "
+        f"{idle_limit}. Goodall closed it at its last heartbeat, "
+        f"{last_heartbeat}, so the time after that is not counted as work."
+    )
+    return Closing(paragraph, notifications.closed_when_idle(marker.record.workstream, idle_limit, last_heartbeat))
+
+
+def timed_out_closing(marker: work_blocks.RunningWorkBlock, deadline: datetime) -> Closing:
+    """What is said about a work block goodall ended at its time limit's deadline (ADR 0021)."""
+    # The checks in work_blocks guarantee a timed-out block has a time limit.
+    assert marker.record.time_limit_minutes is not None
+    time_limit = describe_duration(timedelta(minutes=marker.record.time_limit_minutes))
+    ended = describe_moment(deadline)
+    paragraph = (
+        f"Your work block on {marker.record.workstream}, started {describe_moment(marker.record.started_at)}, "
+        f"reached its time limit of {time_limit}, so goodall stopped recording at {ended}. To keep recording, "
+        "start a new work block."
+    )
+    return Closing(paragraph, notifications.closed_at_time_limit(marker.record.workstream, time_limit, ended))
 
 
 def build_timeline(

@@ -66,7 +66,7 @@ from goodall.attribution import timeline, timeline_command, work_block_summary
 from goodall.capture import records, work_blocks
 from goodall.capture.verbatim_copies import make_folders
 from goodall.capture.work_block_commands import find_eval_for_work_blocks
-from goodall.capture.work_block_deletion import read_deleted_work_block
+from goodall.capture.work_block_records import Deleted, Unreadable, work_block_state
 from goodall.core import exit_codes
 from goodall.core.caller import was_started_by_claude_code
 from goodall.core.derived_folders import TIMELINE_FOLDER_NAME, WORK_BLOCK_PAGE_FOLDER_NAME
@@ -126,15 +126,15 @@ def run_summary(terminal: Terminal, runner: Runner, clock: Callable[[], datetime
     except sqlite3.Error:
         terminal.show_failures([timeline_command.timeline_unreadable_failure(timeline_file)])
         return exit_codes.ERROR
+    if work_block_id is not None and not any_has_id(summaries, work_block_id):
+        terminal.show_failures([failure_for_an_id_not_listed(eval_reading, work_block_id, summaries)])
+        return exit_codes.ERROR
     if not summaries:
         terminal.show_failures([no_work_block_failure()])
         return exit_codes.ERROR
     selected_id = summaries[0].id
     if work_block_id is not None:
         selected_id = work_block_id
-        if not any_has_id(summaries, work_block_id):
-            terminal.show_failures([work_block_unknown_failure(summaries)])
-            return exit_codes.ERROR
 
     one_time_code = pages.new_one_time_code()
     watch = pages.DownloadsWatch(pages.downloads_folder(), retrospective.EDIT_FILE_NAMES, {})
@@ -222,6 +222,29 @@ def any_has_id(summaries: list[work_block_summary.WorkBlockSummary], work_block_
     return False
 
 
+def failure_for_an_id_not_listed(
+    eval_reading: EvalForThisAccount, work_block_id: str, summaries: list[work_block_summary.WorkBlockSummary]
+) -> Failure:
+    """The failure for an id the page does not list: the file named when it cannot be read, else the latest ids.
+
+    The unreadable file is named even when the page lists no work block at
+    all, as when an eval's only record cannot be read; otherwise an empty
+    list says no work block has ended.
+
+    Asked only now, not up front with refusal_for_a_work_block_not_ended:
+    the timeline the page is read from reads a record more leniently than
+    work_block_state does (one with no end state is listed), and such a
+    work block is shown.
+    """
+    log_directory = eval_reading.local_settings.log_directory.path
+    state = work_block_state(eval_reading.local_settings.record_repo.path, log_directory, work_block_id)
+    if isinstance(state, Unreadable):
+        return work_block_unreadable_failure(state.path)
+    if not summaries:
+        return no_work_block_failure()
+    return work_block_unknown_failure(summaries)
+
+
 def describe_count(count: int) -> str:
     """ "1 work block" or "3 work blocks"."""
     if count == 1:
@@ -239,10 +262,10 @@ def refusal_for_a_work_block_not_ended(
         return work_block_still_running_failure()
     forgotten = timeline_command.work_block_not_closed(log_directory, now)
     if forgotten is not None and forgotten.id == work_block_id:
-        return timeline_command.work_block_not_closed_failure(forgotten)
-    deleted = read_deleted_work_block(eval_reading.local_settings.record_repo.path, work_block_id)
-    if deleted is not None:
-        return work_block_deleted_failure(deleted)
+        return timeline_command.work_block_not_closed_failure(forgotten, now)
+    state = work_block_state(eval_reading.local_settings.record_repo.path, log_directory, work_block_id)
+    if isinstance(state, Deleted):
+        return work_block_deleted_failure(state.deleted)
     return None
 
 
@@ -441,6 +464,27 @@ def work_block_unknown_failure(summaries: list[work_block_summary.WorkBlockSumma
         ),
         what_to_do_next=f"Use one of the latest: {', '.join(latest_ids)}; or leave the id out to see the newest.",
         commands_to_try=(f"goodall summary {latest_ids[0]}",),
+    )
+
+
+def work_block_unreadable_failure(record_file: Path) -> Failure:
+    """The failure for an id the page does not list whose record file is there but cannot be read as a record.
+
+    `record_file` may be in the record repo or still waiting in the log
+    directory, so what to do next says what to do in either place.
+    """
+    return Failure(
+        kind="summary_work_block_unreadable",
+        what_happened=f"Goodall could not read the work block record {record_file}, so no page was written.",
+        why=(
+            "The page lists the work blocks in the timeline, which is built from their records, and a record "
+            "goodall cannot read is left out."
+        ),
+        what_to_do_next=(
+            "Look at the file. If it is in the record repo, git log -p shows how it changed, and git restore can "
+            "put back the last committed version. Then run goodall summary again."
+        ),
+        commands_to_try=(f"goodall summary {record_file.stem}",),
     )
 
 

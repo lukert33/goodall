@@ -244,45 +244,40 @@ class GateDecision:
     notice: str | None = None
 
 
-def unreadable_input_category(text: str | None) -> str | None:
-    """Which of hook_problems.INPUT_PROBLEMS makes `text` unreadable, or None when it can be read.
+def read_hook_fields(text: str | None) -> dict[str, object] | str:
+    """The JSON object Claude Code sent, or the hook_problems.INPUT_PROBLEMS word for why there is none.
 
-    The answer is one fixed word, so what is noted holds nothing of the
-    input, which carries the person's prompt.
+    The only place hook input is parsed. Never raises: input nested too
+    deep for Python's json raises RecursionError, not JSONDecodeError, and
+    is taken as `not_json` like any other input that is not JSON. The word
+    is fixed, so what is noted holds nothing of the input, which carries
+    the person's prompt.
     """
     if text is None or text.strip() == "":
         return "empty"
     try:
         fields = json.loads(text)
-    except json.JSONDecodeError:
+    except (json.JSONDecodeError, RecursionError):
         return "not_json"
     if not isinstance(fields, dict):
         return "not_json"
+    return fields
+
+
+def read_hook_input(text: str | None) -> HookInput | str:
+    """Read the JSON Claude Code sent, or give the hook_problems.INPUT_PROBLEMS word for why it is not usable.
+
+    Usable means a JSON object whose `session_id` is a Claude session id (a
+    lowercase UUID). Never raises.
+    """
+    fields = read_hook_fields(text)
+    if isinstance(fields, str):
+        return fields
     if "session_id" not in fields:
         return "no_session_id"
     claude_session = fields["session_id"]
     if not isinstance(claude_session, str) or not records.CLAUDE_SESSION_ID_PATTERN.fullmatch(claude_session):
         return "session_id_not_uuid"
-    return None
-
-
-def read_hook_input(text: str | None) -> HookInput | None:
-    """Read the JSON Claude Code sent, or None when it is not usable.
-
-    Usable means a JSON object whose `session_id` is a Claude session id (a
-    lowercase UUID). Never raises.
-    """
-    if text is None:
-        return None
-    try:
-        fields = json.loads(text)
-    except json.JSONDecodeError:
-        return None
-    if not isinstance(fields, dict):
-        return None
-    claude_session = fields.get("session_id")
-    if not isinstance(claude_session, str) or not records.CLAUDE_SESSION_ID_PATTERN.fullmatch(claude_session):
-        return None
     transcript_path = None
     transcript_text = fields.get("transcript_path")
     if isinstance(transcript_text, str) and transcript_text != "":
@@ -338,7 +333,7 @@ def run_hook_without_event_name(terminal: Terminal, clock: Clock) -> int:
         hook_input_text = terminal.read_piped_text(HOOK_INPUT_LIMIT)
     except Exception:
         hook_input_text = None
-    event_name, problem = event_named_in_input(hook_input_text)
+    event_name, problem = event_named_in_input(read_hook_fields(hook_input_text))
     if event_name is not None:
         return handle_event(event_name, lambda: hook_input_text, terminal, clock)
     if terminal.standard_input is not None and terminal.standard_input.isatty():
@@ -353,17 +348,17 @@ def run_hook_without_event_name(terminal: Terminal, clock: Clock) -> int:
     return exit_codes.ERROR
 
 
-def event_named_in_input(hook_input_text: str | None) -> tuple[str | None, str]:
-    """The known event `hook_event_name` names, or None with the hook_problems word for why not."""
-    try:
-        fields = json.loads(hook_input_text or "")
-    except json.JSONDecodeError:
+def event_named_in_input(fields: dict[str, object] | str) -> tuple[str | None, str]:
+    """The known event `hook_event_name` names, or None with the hook_problems word for why not.
+
+    `fields` is read_hook_fields' answer, so the input is parsed only once.
+    """
+    if isinstance(fields, str) or not isinstance(fields.get("hook_event_name"), str):
         return None, "no_event_name"
-    if not isinstance(fields, dict) or not isinstance(fields.get("hook_event_name"), str):
-        return None, "no_event_name"
-    if fields["hook_event_name"] not in KNOWN_EVENTS:
+    event_name = str(fields["hook_event_name"])
+    if event_name not in KNOWN_EVENTS:
         return None, "event_not_known"
-    return fields["hook_event_name"], ""
+    return event_name, ""
 
 
 def note_hook_problem(now: datetime, event_name: str | None, problem: str) -> None:
@@ -505,7 +500,7 @@ def check_prompt(hook_input_text: str | None, now: datetime) -> GateDecision:
     """
     hook_input = read_hook_input(hook_input_text)
     claude_session = None
-    if hook_input is not None:
+    if isinstance(hook_input, HookInput):
         claude_session = hook_input.claude_session
 
     outcome = decide_gate(
@@ -518,13 +513,8 @@ def check_prompt(hook_input_text: str | None, now: datetime) -> GateDecision:
     log_directory = outcome.log_directory
     work_block = outcome.work_block
     notices = []
-    if hook_input is None:
-        problem = unreadable_input_category(hook_input_text)
-        if problem is None:
-            # Readable JSON that read_hook_input still refused cannot happen
-            # today; noted under the broadest word rather than not at all.
-            problem = "not_json"
-        hook_problems.record_hook_problem(log_directory, now, PROMPT_GATE_EVENT, work_block.id, problem)
+    if isinstance(hook_input, str):
+        hook_problems.record_hook_problem(log_directory, now, PROMPT_GATE_EVENT, work_block.id, hook_input)
         notices.append(UNREADABLE_INPUT_NOTICE)
     if receiver_newly_down(log_directory, work_block.id, now):
         notices.append(RECEIVER_DOWN_NOTICE)
@@ -568,7 +558,7 @@ def record_activity(event_name: str, hook_input_text: str | None, now: datetime)
     log_directory = settings.log_directory.path
     hook_input = read_hook_input(hook_input_text)
     claude_session = None
-    if hook_input is not None:
+    if isinstance(hook_input, HookInput):
         claude_session = hook_input.claude_session
     active = None
     try:

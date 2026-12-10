@@ -797,3 +797,48 @@ def test_answers_that_do_not_mention_a_remote_model_leave_a_setting_already_on(t
     settings = read_local_settings()
     assert isinstance(settings, LocalSettings)
     assert settings.remote_model == "sonnet"
+
+
+def test_an_answer_that_gives_a_time_limit_writes_it_to_local_settings(tmp_path: Path) -> None:
+    extra = "\n[work_block]\ntime_limit_minutes = 90\n"
+
+    exit_code, _, errors = run_goodall(
+        ["onboard", "--answers", str(write_answers(tmp_path, answers_text(tmp_path, extra=extra)))]
+    )
+
+    assert exit_code == exit_codes.SUCCESS, errors
+    settings = read_local_settings()
+    assert isinstance(settings, LocalSettings)
+    assert settings.work_block_time_limit_minutes == 90
+
+
+def test_an_answer_of_zero_writes_zero_so_the_time_limit_is_off(tmp_path: Path) -> None:
+    extra = "\n[work_block]\ntime_limit_minutes = 0\n"
+
+    exit_code, _, errors = run_goodall(
+        ["onboard", "--answers", str(write_answers(tmp_path, answers_text(tmp_path, extra=extra)))]
+    )
+
+    assert exit_code == exit_codes.SUCCESS, errors
+    settings = read_local_settings()
+    assert isinstance(settings, LocalSettings)
+    assert settings.work_block_time_limit_minutes == 0
+    assert settings.time_limit_minutes() is None
+
+
+def test_answers_that_leave_out_the_time_limit_write_none_and_keep_one_already_set(tmp_path: Path) -> None:
+    exit_code, _, errors = run_goodall(["onboard", "--answers", str(write_answers(tmp_path, answers_text(tmp_path)))])
+    assert exit_code == exit_codes.SUCCESS, errors
+    fresh = read_local_settings()
+    assert isinstance(fresh, LocalSettings)
+    assert fresh.work_block_time_limit_minutes is None
+    assert "work_block_time_limit_minutes" not in (config_folder() / "local-settings.toml").read_text()
+
+    extra = "\n[work_block]\ntime_limit_minutes = 90\n"
+    run_goodall(["onboard", "--answers", str(write_answers(tmp_path, answers_text(tmp_path, extra=extra)))])
+    exit_code, _, errors = run_goodall(["onboard", "--answers", str(write_answers(tmp_path, answers_text(tmp_path)))])
+
+    assert exit_code == exit_codes.SUCCESS, errors
+    settings = read_local_settings()
+    assert isinstance(settings, LocalSettings)
+    assert settings.work_block_time_limit_minutes == 90

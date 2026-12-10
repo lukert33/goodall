@@ -260,6 +260,11 @@ def copied_places(log_directory: Path, conversation: str) -> list[Path]:
 
 
 # What the baseline needs to know about the Antigravity family (goodall.capture.agent_session_copies).
+def ids_named_in_record(record: records.WorkBlockRecord) -> tuple[str, ...]:
+    """The ids of the Antigravity conversations its hooks named while it ran (`antigravity_conversation_ids`)."""
+    return record.antigravity_conversation_ids
+
+
 APP_FAMILY = AppFamily(
     name="Antigravity",
     copies_folder_names=(COPIES_FOLDER_NAME,),
@@ -268,4 +273,5 @@ APP_FAMILY = AppFamily(
     copy_agent_session=copy_agent_session,
     find_copied_agent_sessions=find_copied_agent_sessions,
     copied_places=copied_places,
+    ids_named_in_record=ids_named_in_record,
 )

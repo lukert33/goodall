@@ -43,30 +43,39 @@ Decisions a reader would otherwise reverse-engineer:
   its name alone (ROLLOUT_NAME_PATTERN): the folders also hold Codex's
   temporary files.
 - Codex compresses a rollout file that nothing has written to for seven
-  days, to `.jsonl.zst`, and makes it plain again before it appends to it
-  (checked on 2026-12-03). Python before 3.14 cannot read that form with
-  the standard library, and goodall adds no package for it
-  (goodall-fs9.44). So a compressed file is never evidence that a thread
-  belongs to a work block. Its modification time can rule it out, as a
-  plain file's does: last changed before the work block began, it holds
-  nothing from inside it. Last changed since, goodall cannot tell. A time
-  inside the work block is not taken as proof, because a file that was
-  restored from a backup or touched has such a time and nothing from the
-  work block, and copying it would record work done outside one.
-  - In Codex's folder, a thread with such a file and no record inside the
-    work block in a plain file is not copied, and goodall says it cannot
-    tell (CannotDateRollout), each time it tries. That takes a work block
-    whose copy has waited more than a week, or a file something touched.
-  - A thread that does have a record inside the work block in a plain
-    file is copied whole, its compressed files included, as they are.
-  - Among the copies in the log directory, a compressed file is passed
-    over without a word (AgentSession.is_copy). A copy never becomes
-    plain, so "cannot tell" there would stop `goodall delete` for good.
-    Had its thread a record inside the work block when that work block
-    ended, the file was still plain then and its plain copy is there to
-    say so. Trap: when that copy waited more than a week and the thread
-    was copied for another work block, `goodall delete` of the first
-    leaves the compressed copy in place.
+  days, to `.jsonl.zst` (zstd), and makes it plain again before it
+  appends to it (checked on 2026-12-03). Python reads zstd with the
+  standard library only from 3.14 (`compression.zstd`), and goodall
+  requires 3.12 and adds no package for it. So goodall reads a compressed
+  file when the Python it runs on has that module, and only then
+  (goodall-fs9.44, a default the owner may reverse; standard_library_zstd).
+  - Read, a compressed file is dated by its records exactly as a plain
+    one is, a line at a time, its modification time first ruling it out
+    as for a plain file. Only the decompressed lines are looked at, in
+    memory: the copy is still the compressed file, byte for byte, and no
+    decompressed copy is ever written.
+  - Unread (an older Python, or a file that cannot be decompressed), a
+    compressed file is never evidence that a thread belongs to a work
+    block. Its modification time can rule it out: last changed before the
+    work block began, it holds nothing from inside it. Last changed since,
+    goodall cannot tell. A time inside the work block is not taken as
+    proof, because a file that was restored from a backup or touched has
+    such a time and nothing from the work block, and copying it would
+    record work done outside one. In Codex's folder, a thread with such a
+    file and no record inside the work block in another file is not
+    copied, and goodall says it cannot tell (CannotDateRollout), each time
+    it tries. That takes a work block whose copy has waited more than a
+    week, or a file something touched.
+  - A thread that has a record inside the work block in any file it can
+    read is copied whole, its compressed files included, as they are.
+  - Among the copies in the log directory, a compressed file goodall
+    cannot read is passed over without a word (AgentSession.is_copy). A
+    copy never changes, so "cannot tell" there would stop `goodall
+    delete` for good. Trap, on an older Python only: when a work block's
+    copy waited more than a week and its thread was copied for another
+    work block, `goodall delete` of the first leaves the compressed copy
+    in place. Where the module is there, the copy is read and the thread
+    is deleted with the first work block too.
 - Goodall copies rollout files and opens no other file in Codex's folder: never
   `auth.json` (the sign-in), `config.toml`, the SQLite databases Codex
   keeps for every thread at once (`state_*.sqlite`, `thread_history_*.sqlite`,
@@ -100,11 +109,15 @@ Decisions a reader would otherwise reverse-engineer:
   as that walk; a file moved after it is noted when the copy cannot find it.
 """
 
+import contextlib
+import importlib
 import os
 import re
 import stat
+from collections.abc import Iterable, Iterator
 from datetime import datetime
 from pathlib import Path
+from types import ModuleType
 
 from goodall.capture import records
 from goodall.capture.source_applications import (
@@ -112,6 +125,7 @@ from goodall.capture.source_applications import (
     AppFamily,
     FoundAgentSessions,
     file_has_record_inside,
+    open_record_file,
     time_under_key,
 )
 from goodall.capture.verbatim_copies import (
@@ -152,6 +166,50 @@ ROLLOUT_NAME_PATTERN = re.compile(
 
 class CannotDateRollout(OSError):
     """A thread whose only possible record inside the work block is in a compressed file goodall cannot read."""
+
+
+class CannotDecompressRollout(OSError):
+    """A compressed rollout file that is not whole zstd data: cut short, or not compressed by zstd at all.
+
+    An OSError, as a plain file that cannot be read raises, so
+    goodall.capture.source_applications keeps it when it reads a file
+    once for many work blocks.
+    """
+
+
+def standard_library_zstd() -> ModuleType | None:
+    """The standard library's `compression.zstd`, or None on a Python before 3.14, which does not have it.
+
+    Imported by name at run time, not with an `import` statement, so the
+    module loads on 3.12 and mypy, checking for 3.12, does not look for a
+    module that version lacks. Tests replace this function to play a
+    Python with the module, or without it, on any Python.
+    """
+    try:
+        return importlib.import_module("compression.zstd")
+    except ImportError:
+        return None
+
+
+@contextlib.contextmanager
+def compressed_rollout_lines(rollout_file: Path) -> Iterator[Iterable[bytes]]:
+    """A compressed rollout file, opened to be read a line at a time, decompressed as it is read.
+
+    Only to be called when standard_library_zstd gives the module. The
+    file is opened as a plain one is (refusing a symbolic link put in its
+    place), and the lines are decompressed in memory: nothing is written.
+    zstd's own errors, and the end of a file cut short, become
+    CannotDecompressRollout, even when they come while the caller reads.
+    """
+    zstd = standard_library_zstd()
+    if zstd is None:
+        raise CannotDecompressRollout(f"{rollout_file.name}: this Python cannot read zstd")
+    with os.fdopen(open_record_file(rollout_file), "rb") as compressed:
+        try:
+            with zstd.ZstdFile(compressed) as lines:
+                yield lines
+        except (zstd.ZstdError, EOFError) as error:
+            raise CannotDecompressRollout(f"{rollout_file.name}: {error}") from error
 
 
 def codex_home() -> Path:
@@ -309,31 +367,47 @@ def rollouts_of(agent_session: AgentSession) -> list[Path]:
 
 
 def has_record_inside(agent_session: AgentSession, started_at: datetime, ended_at: datetime) -> bool:
-    """True when the thread has a record inside the work block, in any of its plain rollout files.
+    """True when the thread has a record inside the work block, in any of its rollout files goodall can read.
 
-    A compressed file cannot be read, so it is never the reason for True
-    (see the top of this file). When no plain file settles it and a
-    compressed one was last changed since the work block began, this raises
-    CannotDateRollout for a thread in Codex's folder, so the baseline
-    reports it, and returns False for a copy in the log directory. Raises
-    OSError, too, when a rollout file is there but cannot be read.
+    A compressed file is read when this Python has `compression.zstd`
+    (standard_library_zstd), and is otherwise never the reason for True
+    (see the top of this file). When no file read settles it and a
+    compressed one goodall could not read was last changed since the work
+    block began, this raises CannotDateRollout for a thread in Codex's
+    folder, so the baseline reports it, and returns False for a copy in the
+    log directory. Raises OSError, too, when a rollout file is there but
+    cannot be read.
     """
+    zstd = standard_library_zstd()
     unreadable_rollout: Path | None = None
     for rollout in rollouts_of(agent_session):
         rollout_file = agent_session.folder / rollout
-        if rollout.name.endswith(COMPRESSED_SUFFIX):
+        if not rollout.name.endswith(COMPRESSED_SUFFIX):
+            if file_has_record_inside(rollout_file, started_at, ended_at, record_time):
+                return True
+        elif zstd is None:
             if unreadable_rollout is None and was_changed_since(rollout_file, started_at):
                 unreadable_rollout = rollout_file
-        elif file_has_record_inside(rollout_file, started_at, ended_at, record_time):
-            return True
+        else:
+            try:
+                if file_has_record_inside(rollout_file, started_at, ended_at, record_time, compressed_rollout_lines):
+                    return True
+            except CannotDecompressRollout:
+                # Only a file last changed since the work block began is
+                # opened, so this one is such a file.
+                if unreadable_rollout is None:
+                    unreadable_rollout = rollout_file
     if unreadable_rollout is None or agent_session.is_copy:
         return False
+    if zstd is None:
+        why = "and goodall cannot read a compressed file on this version of Python"
+    else:
+        why = "and goodall could not read it: the file is cut short or damaged"
     # The baseline puts the agent session's id before this and a full stop after it.
     raise CannotDateRollout(
-        f"Codex has compressed its file {unreadable_rollout.name}, and goodall cannot read a compressed file. So "
-        "goodall cannot tell whether this agent session has anything from inside the work block, and has not "
-        "copied it. Nothing is lost: Codex still holds the file. There is nothing to fix on this Mac; tell the "
-        "researcher who runs the eval"
+        f"Codex has compressed its file {unreadable_rollout.name}, {why}. So goodall cannot tell whether this "
+        "agent session has anything from inside the work block, and has not copied it. Nothing is lost: Codex "
+        "still holds the file. There is nothing to fix on this Mac; tell the researcher who runs the eval"
     )
 
 
@@ -400,8 +474,8 @@ def find_copied_agent_sessions(log_directory: Path) -> FoundAgentSessions:
 
     The copies keep Codex's layout and each file's modification time, so
     has_record_inside reads a copy as it reads the original, except for a
-    compressed one (see the top of this file), which is why each is marked
-    as a copy. Earlier copies kept aside are not listed: a thread's current
+    compressed one it cannot read (see the top of this file), which is why
+    each is marked as a copy. Earlier copies kept aside are not listed: a thread's current
     copy is always there beside them.
     """
     copies_folder = log_directory / COPIES_FOLDER_NAME
@@ -440,6 +514,17 @@ def copied_places(log_directory: Path, thread: str) -> list[Path]:
 
 
 # What the baseline needs to know about the Codex family (goodall.capture.agent_session_copies).
+def ids_named_in_record(record: records.WorkBlockRecord) -> tuple[str, ...]:
+    """None: a work block's record names no Codex session, so Codex sessions are matched by their records' times alone.
+
+    Goodall hears nothing from Codex while a work block runs until it uses
+    Codex's hooks (goodall-fs9.46, "Codex family: a prompt gate and
+    heartbeats through Codex's hooks"). When it does, the record gains a
+    field for them, and this returns it.
+    """
+    return ()
+
+
 APP_FAMILY = AppFamily(
     name="Codex",
     copies_folder_names=(COPIES_FOLDER_NAME,),
@@ -448,4 +533,5 @@ APP_FAMILY = AppFamily(
     copy_agent_session=copy_agent_session,
     find_copied_agent_sessions=find_copied_agent_sessions,
     copied_places=copied_places,
+    ids_named_in_record=ids_named_in_record,
 )

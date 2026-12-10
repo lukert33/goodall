@@ -21,7 +21,7 @@ import re
 import subprocess
 import sys
 import tomllib
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -525,7 +525,7 @@ def test_a_malformed_record_id_is_reported() -> None:
 
 
 def test_a_record_from_a_newer_goodall_is_reported() -> None:
-    record = good_note(schema_version=3)
+    record = good_note(schema_version=records.SCHEMA_VERSION + 1)
 
     assert "newer goodall" in problem_with(record, "schema_version").message
 
@@ -747,6 +747,65 @@ def test_a_teardown_naming_something_goodall_never_installs_is_invalid() -> None
     assert problem.field == "removed"
 
 
+def test_a_teardown_records_each_account_step_as_confirmed_skipped_or_not_built() -> None:
+    teardown = records.build_teardown(
+        contributor_id=ADA,
+        removed_at=LATER,
+        removed=["env_file"],
+        left_in_place=[],
+        account_steps=[
+            records.AccountStep("final_export", "not_built"),
+            records.AccountStep("revoke_secrets", "confirmed"),
+            records.AccountStep("close_paid_accounts", "skipped"),
+        ],
+        suffix="5e6f7a8b",
+    )
+
+    text = records.render_record(teardown)
+    parsed = records.parse_teardown(text)
+
+    assert parsed.problems == []
+    assert parsed.record == teardown
+    assert json.loads(text)["account_steps"] == [
+        {"step": "final_export", "outcome": "not_built"},
+        {"step": "revoke_secrets", "outcome": "confirmed"},
+        {"step": "close_paid_accounts", "outcome": "skipped"},
+    ]
+    assert records.validate_record(teardown) == []
+
+
+def test_a_teardown_file_with_no_account_steps_is_read_as_having_none() -> None:
+    teardown = records.build_teardown(
+        contributor_id=ADA, removed_at=LATER, removed=["env_file"], left_in_place=[], suffix="5e6f7a8b"
+    )
+    earlier = json.loads(records.render_record(teardown))
+    del earlier["account_steps"]
+
+    parsed = records.parse_teardown(json.dumps(earlier))
+
+    assert parsed.problems == []
+    assert parsed.record is not None
+    assert parsed.record.account_steps == ()
+
+
+def test_a_teardown_with_an_unknown_account_step_or_outcome_is_invalid() -> None:
+    teardown = records.build_teardown(
+        contributor_id=ADA,
+        removed_at=LATER,
+        removed=["env_file"],
+        left_in_place=[],
+        account_steps=[
+            records.AccountStep("sell_the_laptop", "confirmed"),
+            records.AccountStep("final_export", "done"),
+        ],
+        suffix="5e6f7a8b",
+    )
+
+    problems = records.validate_record(teardown)
+
+    assert [problem.field for problem in problems] == ["account_steps.step", "account_steps.outcome"]
+
+
 def test_a_teardown_written_by_a_newer_goodall_is_refused() -> None:
     teardown = records.build_teardown(
         contributor_id=ADA, removed_at=LATER, removed=["env_file"], left_in_place=[], suffix="5e6f7a8b"
@@ -904,9 +963,42 @@ def test_a_version_2_file_that_uses_a_version_1_name_is_reported() -> None:
     assert sorted(problem.field for problem in parsed.problems) == ["contributor", "contributor_id", "work_block"]
 
 
-@pytest.mark.parametrize("schema_version", [0, 3])
+def test_the_current_schema_version_is_3() -> None:
+    # Version 3 added the end state `timed_out` (goodall-fs9.30); a version 2
+    # goodall would refuse such a record as invalid rather than ask for an upgrade.
+    assert records.SCHEMA_VERSION == 3
+
+
+def test_a_version_2_work_block_record_reads_as_the_current_version() -> None:
+    text = records.render_record(good_work_block()).replace('"schema_version": 3', '"schema_version": 2')
+
+    parsed = records.parse_work_block_record(text)
+
+    assert parsed.problems == []
+    assert parsed.record == good_work_block()
+    assert records.validate_record(parsed.record, contributor_ids=ROSTER, workstreams=WORKSTREAMS) == []
+
+
+def test_a_version_2_note_reads_as_the_current_version() -> None:
+    text = records.render_record(good_note()).replace("schema_version = 3", "schema_version = 2")
+
+    parsed = records.parse_note(text)
+
+    assert parsed.problems == []
+    assert parsed.record == good_note()
+
+
+def test_a_version_1_file_is_upgraded_through_every_version_to_the_current_one() -> None:
+    upgraded = records.upgrade_to_current_schema({"schema_version": 1, "contributor": ADA})
+
+    assert upgraded == {"schema_version": records.SCHEMA_VERSION, "contributor_id": ADA}
+
+
+@pytest.mark.parametrize("schema_version", [0, 4])
 def test_a_file_of_a_schema_version_goodall_does_not_know_is_reported(schema_version: int) -> None:
-    text = records.render_record(good_fix()).replace('"schema_version": 2', f'"schema_version": {schema_version}')
+    text = records.render_record(good_fix()).replace(
+        f'"schema_version": {records.SCHEMA_VERSION}', f'"schema_version": {schema_version}'
+    )
 
     parsed = records.parse_work_block_fix(text)
 
@@ -1474,3 +1566,73 @@ def test_the_documented_agent_briefing_example_parses_validates_and_is_what_good
     assert parsed.record is not None
     assert records.validate_record(parsed.record, contributor_ids=ROSTER) == []
     assert records.render_record(parsed.record) == example
+
+
+# ---------------------------------------------------------------------------
+# A work block's time limit (goodall-fs9.30)
+# ---------------------------------------------------------------------------
+
+
+def timed_out_work_block() -> records.WorkBlockRecord:
+    """A work block with a two-hour limit, extended once, that goodall ended at its deadline."""
+    extended_at = MORNING + timedelta(minutes=115)
+    return good_work_block(
+        ended_at=MORNING + timedelta(hours=4),
+        end_state="timed_out",
+        time_limit_minutes=120,
+        time_limit_extended_at=(extended_at,),
+    )
+
+
+def test_a_timed_out_work_block_with_its_limit_and_extensions_is_written_and_read_back_unchanged() -> None:
+    work_block = timed_out_work_block()
+
+    text = records.render_record(work_block)
+    parsed = records.parse_work_block_record(text)
+
+    values = json.loads(text)
+    assert values["end_state"] == "timed_out"
+    assert values["time_limit_minutes"] == 120
+    assert values["time_limit_extended_at"] == [(MORNING + timedelta(minutes=115)).strftime("%Y-%m-%dT%H:%M:%SZ")]
+    assert parsed.problems == []
+    assert parsed.record == work_block
+    assert records.validate_record(work_block, contributor_ids=ROSTER, workstreams=WORKSTREAMS) == []
+
+
+def test_a_work_block_without_a_time_limit_leaves_its_fields_out() -> None:
+    values = json.loads(records.render_record(good_work_block()))
+
+    assert "time_limit_minutes" not in values
+    assert "time_limit_extended_at" not in values
+
+
+def test_a_work_block_that_timed_out_without_a_time_limit_is_invalid() -> None:
+    work_block = good_work_block(end_state="timed_out")
+
+    assert "time_limit_minutes" in problem_with(work_block, "end_state").message
+
+
+def test_a_time_limit_of_zero_minutes_is_invalid() -> None:
+    work_block = good_work_block(time_limit_minutes=0)
+
+    assert "whole number of minutes" in problem_with(work_block, "time_limit_minutes").message
+
+
+def test_an_extension_without_a_time_limit_is_invalid() -> None:
+    work_block = good_work_block(time_limit_extended_at=(LATER,))
+
+    assert "time_limit_minutes" in problem_with(work_block, "time_limit_extended_at").message
+
+
+def test_an_extension_before_the_work_block_started_is_invalid() -> None:
+    work_block = good_work_block(time_limit_minutes=120, time_limit_extended_at=(MORNING - timedelta(minutes=1),))
+
+    assert "before started_at" in problem_with(work_block, "time_limit_extended_at").message
+
+
+@pytest.mark.parametrize("minutes", [1441, 5_000_000_000])
+def test_a_time_limit_longer_than_a_day_is_invalid(minutes: int) -> None:
+    # A huge value would overflow the deadline on the hook path; refused, the marker reads as damaged instead.
+    work_block = good_work_block(time_limit_minutes=minutes)
+
+    assert "from 1 to 1440" in problem_with(work_block, "time_limit_minutes").message

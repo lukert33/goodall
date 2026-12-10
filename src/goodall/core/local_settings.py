@@ -86,6 +86,16 @@ model's name or alias: letters, digits, dots, dashes, underscores and
 square brackets, starting with a letter or digit. It lives here because
 the person turns it on for themselves, on one account (ADR 0009).
 
+One more is optional: `work_block_time_limit_minutes`, how long a work
+block may run before goodall stops it by itself (ADR 0021, goodall-fs9.30):
+a safeguard against consent drift in an account the person also uses for
+other things. Left out, it means two hours in mixed account mode and no
+limit in dedicated account mode, as the owner chose. `0` turns it off;
+otherwise it is 15 to 1440 minutes (a day). Fewer than 15 would leave no
+room for the warning a few minutes before. `LocalSettings.time_limit_minutes`
+gives the limit to use. It lives here because it is about one account
+(ADR 0009).
+
 The file's shape is provisional by the owner's instruction (goodall-xes.8);
 `schema_version` is there so it can change.
 """
@@ -141,7 +151,16 @@ KNOWN_SETTING_NAMES = [
     "account_mode",
     "start_at_sign_in",
     "remote_model",
+    "work_block_time_limit_minutes",
 ]
+
+# A work block's time limit when local settings do not give one: two hours
+# in mixed account mode (the owner's starting guess, ADR 0021), none in
+# dedicated account mode. The bounds of a limit that is given, other than 0,
+# which turns it off.
+MIXED_ACCOUNT_DEFAULT_TIME_LIMIT_MINUTES = 120
+SHORTEST_TIME_LIMIT_MINUTES = 15
+LONGEST_TIME_LIMIT_MINUTES = 1440
 
 # What a model's name or alias in `remote_model` may look like, such as
 # `sonnet` or `claude-sonnet-5-5[1m]`. It never starts with a dash, which
@@ -227,7 +246,8 @@ class LocalSettings:
     ACCOUNT_MODES, and is DEDICATED_ACCOUNT_MODE when the file does not say.
     `start_at_sign_in` is True when the file does not say. `remote_model`
     is None when the file does not say, which means use of a remote model
-    provider is off.
+    provider is off. `work_block_time_limit_minutes` is the value as written,
+    None when the file does not say; `time_limit_minutes()` is the limit to use.
     """
 
     settings_file: Path
@@ -242,6 +262,17 @@ class LocalSettings:
     account_mode: str = DEDICATED_ACCOUNT_MODE
     start_at_sign_in: bool = True
     remote_model: str | None = None
+    work_block_time_limit_minutes: int | None = None
+
+    def time_limit_minutes(self) -> int | None:
+        """The time limit a work block started now gets, in minutes, or None for no limit."""
+        if self.work_block_time_limit_minutes is None:
+            if self.account_mode == MIXED_ACCOUNT_MODE:
+                return MIXED_ACCOUNT_DEFAULT_TIME_LIMIT_MINUTES
+            return None
+        if self.work_block_time_limit_minutes == 0:
+            return None
+        return self.work_block_time_limit_minutes
 
 
 class RelativeConfigDirectoryError(ValueError):
@@ -415,6 +446,7 @@ def check_settings_table(settings_file: Path, settings_table: dict[str, object])
     account_mode = read_account_mode(settings_file, settings_table, problems)
     start_at_sign_in = read_start_at_sign_in(settings_file, settings_table, problems)
     remote_model = read_remote_model(settings_file, settings_table, problems)
+    work_block_time_limit_minutes = read_work_block_time_limit(settings_file, settings_table, problems)
 
     if problems:
         return problems
@@ -433,6 +465,7 @@ def check_settings_table(settings_file: Path, settings_table: dict[str, object])
         account_mode=account_mode,
         start_at_sign_in=start_at_sign_in,
         remote_model=remote_model,
+        work_block_time_limit_minutes=work_block_time_limit_minutes,
     )
 
 
@@ -543,6 +576,31 @@ def read_remote_model(settings_file: Path, settings_table: dict[str, object], pr
             )
         )
         return None
+    return value
+
+
+def read_work_block_time_limit(
+    settings_file: Path, settings_table: dict[str, object], problems: list[Failure]
+) -> int | None:
+    """The time limit as written, in minutes; None when the file does not say, or on a problem."""
+    if "work_block_time_limit_minutes" not in settings_table:
+        return None
+    value = settings_table["work_block_time_limit_minutes"]
+    in_range = is_whole_number(value) and (
+        value == 0 or SHORTEST_TIME_LIMIT_MINUTES <= value <= LONGEST_TIME_LIMIT_MINUTES
+    )
+    if not in_range:
+        problems.append(
+            value_invalid_failure(
+                settings_file,
+                "work_block_time_limit_minutes",
+                f"must be a whole number of minutes without quotes, from {SHORTEST_TIME_LIMIT_MINUTES} to "
+                f"{LONGEST_TIME_LIMIT_MINUTES} (a day), or 0 for no time limit",
+                f"work_block_time_limit_minutes = {MIXED_ACCOUNT_DEFAULT_TIME_LIMIT_MINUTES}",
+            )
+        )
+        return None
+    assert isinstance(value, int)
     return value
 
 

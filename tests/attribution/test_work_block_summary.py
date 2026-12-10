@@ -5,14 +5,17 @@ timeline is built from it by goodall's own code, so these tests also
 prove that an entry's pointer leads back to the text it stands for.
 """
 
+import gzip
 import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
 from goodall.attribution import timeline, work_block_summary
+from goodall.capture import codex_family
 from work_block_account import (
     MISTAKE_TEXT,
     NOTE_TEXT,
@@ -173,6 +176,30 @@ def test_a_codex_threads_prompt_and_replies_are_read_from_its_rollout_file(accou
         ("reply", "Fixture answer, part two."),
     ]
     assert "Fixture harness instructions." not in json.dumps(work_block_summary.as_json(summary))
+
+
+def test_a_codex_threads_prompt_is_read_from_its_compressed_rollout_file(
+    account: Account, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A Python with compression.zstd (3.14 and later), played by gzip as in
+    # tests/attribution/test_timeline_codex.py.
+    stand_in = SimpleNamespace(
+        ZstdFile=lambda raw: gzip.GzipFile(fileobj=raw, mode="rb"),
+        ZstdError=gzip.BadGzipFile,
+    )
+    monkeypatch.setattr(codex_family, "standard_library_zstd", lambda: stand_in)
+    rollout_name = "rollout-2026-11-16T09-35-00-019ae5b2-7c41-7d83-9f0a-3b1c2d4e5f60.jsonl.zst"
+    fixture = Path(__file__).parent.parent / "fixtures" / "codex_rollouts" / "tui_thread.jsonl"
+    rollout = account.log_directory / "codex" / "sessions" / "2026" / "11" / "16" / rollout_name
+    rollout.parent.mkdir(parents=True)
+    rollout.write_bytes(gzip.compress(fixture.read_bytes()))
+    write_work_block(account, datetime(2026, 11, 16, 9, 30, 0, tzinfo=UTC), session_id=LATER_SESSION_ID)
+
+    [summary] = summaries_of(account)
+
+    texts = [row.text for row in summary.rows]
+    assert "Fixture prompt: say hello." in texts
+    assert "Fixture answer, part two." in texts
 
 
 FORK_SESSION_ID = "5e6f7a8b-9c0d-4e1f-8a2b-3c4d5e6f7a8b"

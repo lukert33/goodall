@@ -28,7 +28,9 @@ family's own functions know the rest.
 
 Every family so far keeps its records as JSON lines, each carrying its time
 under a key of its own, so reading a file of them for a time inside the
-work block is here (file_has_record_inside), with the key passed in.
+work block is here (file_has_record_inside), with the key passed in. A
+family whose files are compressed passes the way to open one as well
+(goodall.capture.codex_family).
 
 A command that asks about many work blocks at once (`goodall logs`,
 `goodall delete`) wraps its matching in reading_each_record_file_once, so
@@ -46,11 +48,12 @@ import contextvars
 import json
 import os
 import stat
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from goodall.capture import records
 from goodall.capture.verbatim_copies import Copying, status_or_none
 
 
@@ -89,7 +92,7 @@ class FoundAgentSessions:
 
 @dataclass(frozen=True)
 class AppFamily:
-    """One app family, as the baseline sees it: a name, where its copies go, and three functions.
+    """One app family, as the baseline sees it: a name, where its copies go, and the functions below.
 
     - `name` is how goodall names the family to a person: `Claude`.
     - `copies_folder_names` are the folders, directly inside the log
@@ -118,6 +121,15 @@ class AppFamily:
       session and of nothing else, earlier copies kept aside included.
       Deleting them deletes the agent session's copies whole. No family
       copies anything that several agent sessions share (ADR 0015).
+
+    For `goodall delete` and `goodall logs`, which match copies to a work block:
+
+    - `ids_named_in_record(record)` returns the ids of this family's agent
+      sessions that a work block's record lists, the ones its hooks named
+      while it ran, so a session whose copy holds no record inside the work
+      block (a copy that failed) still belongs to it. A family whose
+      application tells goodall nothing while a work block runs returns
+      none, and its sessions are matched by their records' times alone.
     """
 
     name: str
@@ -127,6 +139,7 @@ class AppFamily:
     copy_agent_session: Callable[[AgentSession, Path, datetime], Copying]
     find_copied_agent_sessions: Callable[[Path], FoundAgentSessions]
     copied_places: Callable[[Path, str], list[Path]]
+    ids_named_in_record: Callable[[records.WorkBlockRecord], tuple[str, ...]]
 
 
 def is_inside_work_block(moment: datetime, started_at: datetime, ended_at: datetime) -> bool:
@@ -168,10 +181,16 @@ class RecordTimes:
         return False
 
 
+# How a record file is opened to be read a line at a time: given its path,
+# something to use in a `with` that gives its lines as bytes. Every family
+# uses open_record_lines below, except where a file is compressed.
+OpenLines = Callable[[Path], contextlib.AbstractContextManager[Iterable[bytes]]]
+
 # A record file is the same file for as long as these say it is: its device,
 # its inode, its modification time in nanoseconds and its size. The app
-# family's rule for reading a time is part of it too.
-RecordFileKey = tuple[Path, int, int, int, int, Callable[[bytes], datetime | None]]
+# family's rule for reading a time is part of it too, and so is the way the
+# file is opened.
+RecordFileKey = tuple[Path, int, int, int, int, Callable[[bytes], datetime | None], OpenLines]
 
 # The record times read so far in this run, or None outside
 # reading_each_record_file_once, where every question reads the file again.
@@ -197,15 +216,26 @@ def reading_each_record_file_once() -> Iterator[None]:
         RECORD_TIMES_READ.reset(token)
 
 
+def open_record_lines(record_file: Path) -> contextlib.AbstractContextManager[Iterable[bytes]]:
+    """A plain record file, opened to be read a line at a time as bytes. May raise OSError."""
+    return os.fdopen(open_record_file(record_file), "rb")
+
+
 def file_has_record_inside(
-    record_file: Path, started_at: datetime, ended_at: datetime, record_time: Callable[[bytes], datetime | None]
+    record_file: Path,
+    started_at: datetime,
+    ended_at: datetime,
+    record_time: Callable[[bytes], datetime | None],
+    open_lines: OpenLines = open_record_lines,
 ) -> bool:
     """True when one file of records, a JSON object on each line, has a record whose time is inside the work block.
 
     `record_time` is the app family's own rule for the time one line
-    carries, or None when it carries none. A file that is missing, is not a
-    regular file, or was last changed before the work block began is not
-    opened: a record from inside the work block was written inside it or
+    carries, or None when it carries none. `open_lines` opens the file to
+    be read; it differs from open_record_lines only for a compressed file,
+    and must raise an OSError for one that cannot be decompressed. A file
+    that is missing, is not a regular file, or was last changed before the
+    work block began is not opened: a record from inside the work block was written inside it or
     later, so the file's modification time would say so. This keeps `goodall
     stop` from reading every record file in the account each time. Trap: a
     file copied from another Mac by a tool that kept an old modification
@@ -228,7 +258,7 @@ def file_has_record_inside(
         return False
     record_times_read = RECORD_TIMES_READ.get()
     if record_times_read is None:
-        return any_record_inside(record_file, started_at, ended_at, record_time)
+        return any_record_inside(record_file, started_at, ended_at, record_time, open_lines)
     key = (
         record_file,
         file_status.st_dev,
@@ -236,10 +266,11 @@ def file_has_record_inside(
         file_status.st_mtime_ns,
         file_status.st_size,
         record_time,
+        open_lines,
     )
     record_times = record_times_read.get(key)
     if record_times is None:
-        record_times = read_record_times(record_file, record_time)
+        record_times = read_record_times(record_file, record_time, open_lines)
         record_times_read[key] = record_times
     return record_times.has_time_inside(started_at, ended_at)
 
@@ -251,10 +282,14 @@ def open_record_file(record_file: Path) -> int:
 
 
 def any_record_inside(
-    record_file: Path, started_at: datetime, ended_at: datetime, record_time: Callable[[bytes], datetime | None]
+    record_file: Path,
+    started_at: datetime,
+    ended_at: datetime,
+    record_time: Callable[[bytes], datetime | None],
+    open_lines: OpenLines = open_record_lines,
 ) -> bool:
     """Read a record file a line at a time, and stop at the first record inside the work block. May raise OSError."""
-    with os.fdopen(open_record_file(record_file), "rb") as lines:
+    with open_lines(record_file) as lines:
         for line in lines:
             moment = record_time(line)
             if moment is not None and is_inside_work_block(moment, started_at, ended_at):
@@ -262,12 +297,14 @@ def any_record_inside(
     return False
 
 
-def read_record_times(record_file: Path, record_time: Callable[[bytes], datetime | None]) -> RecordTimes:
+def read_record_times(
+    record_file: Path, record_time: Callable[[bytes], datetime | None], open_lines: OpenLines = open_record_lines
+) -> RecordTimes:
     """Every time a record file's lines carry, sorted, keeping the error that stopped the reading instead of raising."""
     times: list[datetime] = []
     error: OSError | None = None
     try:
-        with os.fdopen(open_record_file(record_file), "rb") as lines:
+        with open_lines(record_file) as lines:
             for line in lines:
                 moment = record_time(line)
                 if moment is not None:

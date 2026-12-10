@@ -11,14 +11,15 @@ your own command starts or stops recording (signing in or out, a script or
 schedule, or goodall closing a work block by itself), goodall shows a
 notification saying so, with the reason and the workstream. A start or stop
 you type, or choose from the menu bar icon, shows none, because you already
-know.
+know. The one time goodall ends a work block you may still be working in is
+when it reaches its time limit, which you set (see "The time limit" below).
 
-Goodall closes a work block by itself only when it has been left idle, or
-when it cannot read the block's marker, and only at the moment a goodall
-command next runs: `goodall start`, `goodall stop`, `goodall pause` or
-`goodall status`.
+Goodall closes a work block by itself only when it has been left idle, when
+it has reached its time limit, or when it cannot read the block's marker,
+and only at the moment a goodall command next runs: `goodall start`,
+`goodall stop`, `goodall pause` or `goodall status`.
 
-## The three ways
+## The four ways
 
 Every work block record carries an end state saying which of these happened.
 
@@ -26,6 +27,7 @@ Every work block record carries an end state saying which of these happened.
 | --- | --- | --- |
 | `clean` | You ran `goodall stop` or `goodall pause`. | The moment you ran it. |
 | `inferred` | Nobody ran `goodall stop`, and the block sat idle for longer than the idle limit. Goodall closed it for you. | Its last heartbeat: the last moment goodall saw work in it. |
+| `timed_out` | The block reached its time limit, and goodall stopped it (see "The time limit" below). | Its deadline: the moment the time limit ran out. |
 | `abnormal` | Goodall could not read the block's marker, so it could not tell whether the block was still running. It recorded what it could recover, keeps the damaged marker, and, if the marker no longer said which workstream, records the workstream as `unknown` for you to fix (below). | Its last heartbeat, or failing that the last time the marker file changed. |
 
 ## When goodall closes a work block for you
@@ -234,14 +236,62 @@ workstream, with one command per workstream, ready to copy:
 goodall fixblock 20261116T093000Z-ada-lovelace-7f3a9c2e --workstream research
 ```
 
-Run the one that names the workstream the block was for. The record is
-never changed (records are never rewritten); goodall writes a small
-**work block fix** beside it in the record repo, naming the block and the
+Run the one that names the workstream the block was for, yourself in the
+Terminal app: like `goodall annotate`, it refuses to run from inside Claude
+Code, because which workstream your work was for is your own account. The
+record is never changed (records are never rewritten); goodall writes a
+small **work block fix** beside it in the record repo, naming the block and the
 workstream, and analysis reads the two together. You can also use
 `goodall fixblock` on a block recorded on the wrong workstream, and you can
 fix a block again: every fix is kept, and the latest one counts. The
 fix's file format is in `docs/capture/record-schemas.md`, and the reasons are in
 ADR 0014.
+
+## The time limit
+
+A work block can have a time limit: a length after which goodall stops
+recording by itself. It is a safeguard for an account you also use for
+other things (mixed account mode, ADR 0021), so that a work block you
+started this morning does not quietly record your afternoon.
+
+- **Mixed account mode:** on, at two hours, unless you set otherwise.
+- **Dedicated account mode** (an eval account): off, unless you set one.
+
+Set it in local settings, in minutes, from 15 to 1440 (a day), or `0` to
+turn it off:
+
+```toml
+work_block_time_limit_minutes = 90
+```
+
+The limit is counted from when the work block started, not from your last
+activity, and a work block keeps the limit it started with: a change to
+the setting applies from your next work block. Each time you choose to keep
+recording, the limit is added again, so a two-hour block you keep once
+ends after four hours. The record keeps the limit and each time you kept
+recording (`time_limit_minutes` and `time_limit_extended_at`,
+`docs/capture/record-schemas.md`).
+
+At its deadline the work block stops being active, just as an idle one
+does: the menu bar icon shows that goodall is not recording, and in an
+eval account the prompt gate closes. The next `goodall start`, `stop`,
+`pause` or `status` ends it at the deadline, with the end state
+`timed_out`, says so, and shows a notification:
+
+> **Recording stopped**
+> On research. The work block reached its time limit of 2 h, so goodall
+> stopped recording at Mon 16 Nov 2026, 11:30 GMT. Start a new work block
+> to keep recording.
+
+If the block was also left idle before its deadline, it is closed at its
+last heartbeat as `inferred` instead, so idle time is never counted as
+work.
+
+Not built yet: the warning a few minutes before the deadline, with a
+**Keep recording** button, and the menu bar icon checking the time limit
+every minute, so that the stop happens on time rather than at the next
+goodall command (goodall-fs9.30.1 and goodall-fs9.30.2). The setup page and
+the answers file set the length ([work_block] `time_limit_minutes`).
 
 ## The idle limit
 

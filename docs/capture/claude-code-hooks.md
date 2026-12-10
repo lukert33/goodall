@@ -331,6 +331,15 @@ goes through, and goodall:
 
 Transcripts are copied as usual throughout.
 
+Claude Code puts the person's email address (`user.email`), account id
+(`user.account_uuid`) and organization id (`organization.id`) on every
+telemetry record, and the receiver keeps them verbatim in the log
+directory, readable by this macOS user account only. Telemetry's account
+details are never exported: `tests/export/test_export_scout.py` and
+`tests/export/test_export_metadata.py` fail if any of them reaches the
+Scout or metadata export (`docs/export/scout-export.md`,
+`docs/export/metadata-export.md`).
+
 ## Exit codes Claude Code sees
 
 - `0`: carry on. Every event except `UserPromptSubmit` always exits 0, even
