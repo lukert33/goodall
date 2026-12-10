@@ -28,8 +28,7 @@ from datetime import datetime
 from pathlib import Path
 
 from goodall.capture import agent_session_copies, records, work_blocks
-from goodall.capture.fixblock import sorted_json_files
-from goodall.capture.logs_command import read_record_file
+from goodall.capture.work_block_records import read_record_file, sorted_json_files
 
 
 @dataclass(frozen=True)

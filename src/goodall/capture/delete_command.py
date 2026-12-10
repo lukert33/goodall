@@ -61,6 +61,7 @@ from goodall.capture.record_repo import check_record_repo_ready
 from goodall.capture.source_applications import reading_each_record_file_once
 from goodall.capture.work_block_commands import Clock, describe_moment, find_eval_for_work_blocks
 from goodall.capture.work_block_deletion import DeletionPlan
+from goodall.capture.work_block_records import Deleted, Missing, Unreadable, work_block_state
 from goodall.core import exit_codes
 from goodall.core.runner import Runner
 from goodall.core.terminal import Failure, Terminal
@@ -92,14 +93,15 @@ def run_delete(
     now = clock()
     if work_block_deletion.is_active(log_directory, work_block_id):
         return report.failures([still_recording_failure(work_block_id)], exit_codes.ERROR)
-    found = work_block_deletion.find_work_block(record_repo, log_directory, work_block_id)
-    if found.failure is not None:
-        return report.failures([found.failure], exit_codes.ERROR)
-    if found.already_deleted is not None:
-        return report.already_deleted(found.already_deleted)
-    if found.work_block is None:
+    state = work_block_state(record_repo, log_directory, work_block_id)
+    if isinstance(state, Unreadable):
+        return report.failures([work_block_deletion.record_unreadable_failure(state.path)], exit_codes.ERROR)
+    if isinstance(state, Deleted):
+        return report.already_deleted(state.deleted)
+    if isinstance(state, Missing):
         return report.failures([not_found_failure(work_block_id, record_repo)], exit_codes.ERROR)
-    if found.work_block.record.contributor_id != eval_reading.contributor.id:
+    work_block = work_block_deletion.work_block_to_delete(state)
+    if work_block.record.contributor_id != eval_reading.contributor.id:
         return report.failures([not_yours_failure(work_block_id)], exit_codes.ERROR)
     if telemetry_capture.receiver_is_listening(log_directory, work_block_id):
         return report.failures([receiver_running_failure(work_block_id)], exit_codes.ERROR)
@@ -107,7 +109,7 @@ def run_delete(
     # Planning checks every copied agent session against this work block and each other one, so each
     # record file is read once for the whole plan.
     with reading_each_record_file_once():
-        plan = work_block_deletion.plan_deletion(record_repo, log_directory, found.work_block, now)
+        plan = work_block_deletion.plan_deletion(record_repo, log_directory, work_block, now)
     if plan.problems:
         return report.failures([plan_problems_failure(plan.problems)], exit_codes.ERROR)
     if not confirmed:

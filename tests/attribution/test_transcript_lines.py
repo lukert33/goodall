@@ -27,6 +27,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from nested_too_deep import line_nested_too_deep
+
 from goodall.analysis.analysis_layers.document_fidelity.delegated_edits import read_transcript_facts
 from goodall.attribution.actor_labels import label_transcript
 from goodall.attribution.human_actions import parse_human_actions
@@ -126,7 +128,7 @@ def edge_case_transcript() -> bytes:
             b'"caf"', b'"caf\xe9"'
         )
         + b"\n",
-        b"[" * 100_000 + b"]" * 100_000 + b"\n",
+        line_nested_too_deep("").encode(),
         b'"a string, not an entry"\n',
         b'{"type": "user", "uuid": \n',
         compact(copied_prompt) + b"\n",
@@ -314,7 +316,7 @@ def test_numbered_records_counts_blank_lines_but_yields_only_lines_that_hold_som
 
 def test_a_line_that_holds_no_record_is_yielded_with_a_reason_that_names_no_content(tmp_path: Path) -> None:
     transcript = tmp_path / "transcript.jsonl"
-    transcript.write_bytes(b'{"type": \n' + b"[" * 100_000 + b"]" * 100_000 + b'\n["an", "array"]\n')
+    transcript.write_bytes(b'{"type": \n' + line_nested_too_deep("").encode() + b'["an", "array"]\n')
 
     assert list(numbered_records(transcript)) == [
         (1, UnreadableLine(NOT_JSON)),
@@ -369,7 +371,7 @@ def test_the_document_fidelity_layer_reads_past_a_line_nested_too_deep_to_read(t
     # It caught only ValueError before it used the shared reader, and Python's
     # JSON reader raises RecursionError on such a line.
     transcript = tmp_path / "transcript.jsonl"
-    transcript.write_bytes(b"[" * 100_000 + b"]" * 100_000 + b"\n")
+    transcript.write_bytes(line_nested_too_deep("").encode())
 
     facts = read_transcript_facts(transcript)
 
