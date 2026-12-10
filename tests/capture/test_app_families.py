@@ -15,20 +15,21 @@ from goodall.capture.source_applications import AppFamily
 
 CLAUDE_SESSION_ID = "3f2a9c1e-7b4d-4e8a-9f10-2c3d4e5f6a7b"
 ANTIGRAVITY_CONVERSATION_ID = "8d1e2f3a-4b5c-4d6e-8f7a-9b0c1d2e3f4a"
+CODEX_THREAD_ID = "019ae5b2-7c41-7d83-9f0a-3b1c2d4e5f60"
 
 # What each family reads from a work block record that names one agent
-# session of each family that has a field in the record. Codex has none:
-# goodall hears nothing from Codex while a work block runs (no hooks yet),
-# so its sessions are matched by the times in their records alone.
+# session of each family.
 IDS_NAMED_FOR_EACH_FAMILY = {
     "Claude": (CLAUDE_SESSION_ID,),
     "Antigravity": (ANTIGRAVITY_CONVERSATION_ID,),
-    "Codex": (),
+    "Codex": (CODEX_THREAD_ID,),
 }
 
 
 def ended_record(
-    claude_session_ids: tuple[str, ...], antigravity_conversation_ids: tuple[str, ...]
+    claude_session_ids: tuple[str, ...],
+    antigravity_conversation_ids: tuple[str, ...],
+    codex_thread_ids: tuple[str, ...],
 ) -> records.WorkBlockRecord:
     return records.build_work_block_record(
         contributor_id="ada-lovelace",
@@ -39,6 +40,7 @@ def ended_record(
         end_state="stopped",
         claude_session_ids=claude_session_ids,
         antigravity_conversation_ids=antigravity_conversation_ids,
+        codex_thread_ids=codex_thread_ids,
     )
 
 
@@ -52,13 +54,13 @@ def test_every_app_family_has_its_answer_written_down_here() -> None:
 
 @pytest.mark.parametrize("app_family", APP_FAMILIES, ids=lambda app_family: app_family.name)
 def test_each_app_family_reads_only_its_own_agent_sessions_from_a_work_block_record(app_family: AppFamily) -> None:
-    record = ended_record((CLAUDE_SESSION_ID,), (ANTIGRAVITY_CONVERSATION_ID,))
+    record = ended_record((CLAUDE_SESSION_ID,), (ANTIGRAVITY_CONVERSATION_ID,), (CODEX_THREAD_ID,))
 
     assert app_family.ids_named_in_record(record) == IDS_NAMED_FOR_EACH_FAMILY[app_family.name]
 
 
 @pytest.mark.parametrize("app_family", APP_FAMILIES, ids=lambda app_family: app_family.name)
 def test_a_work_block_record_that_names_no_agent_session_names_none_for_any_app_family(app_family: AppFamily) -> None:
-    record = ended_record((), ())
+    record = ended_record((), (), ())
 
     assert app_family.ids_named_in_record(record) == ()

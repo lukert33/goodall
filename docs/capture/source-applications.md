@@ -273,8 +273,9 @@ was read in Codex's source instead, is in Beads memory
 - **A prompt gate.** Goodall has no hooks in Codex yet (`goodall-fs9.46`).
   Goodall does not refuse a Codex prompt sent outside a work block. A
   thread used only outside work blocks is not copied. A thread also used
-  inside one is copied whole. A work block's record lists no Codex thread
-  ids; which threads belong to it is read from the copies.
+  inside one is copied whole. A work block's record lists, under
+  `codex_thread_ids`, the threads that had a record inside it when it
+  ended, found then because Codex tells goodall nothing while it runs.
 - **An interactive thread, checked.** Every thread seen was started by
   script. What the desktop window writes, and what a subagent, a revert, a
   fork and compaction leave, is a human test (`goodall-fs9.43`).

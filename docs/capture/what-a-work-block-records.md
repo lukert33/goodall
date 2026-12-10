@@ -70,6 +70,12 @@ The Antigravity and Codex families copy only files that belong to one
 conversation already, and goodall has no hook in either that could copy
 what they load by themselves.
 
+A work block's record names the agent sessions of every family that
+belong to it: `claude_session_ids` and `antigravity_conversation_ids` from
+what hooks told goodall while it ran, and `codex_thread_ids` from what
+goodall found as it ended, since Codex tells goodall nothing while a work
+block runs ([record-schemas.md](record-schemas.md)).
+
 ## What was looked at
 
 On 2026-12-04, in one account's own Claude config folder, counting only:

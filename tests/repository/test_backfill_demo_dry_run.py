@@ -55,3 +55,40 @@ def test_the_redacted_scout_export_is_a_beat_that_must_make_its_folder(tmp_path:
     assert beat.extra_environment["GOODALL_CONFIG_DIR"] == str(tmp_path / "goodall-config")
     # The export holds the made-up prompts on purpose (patterns only), so its files are not marker-checked.
     assert beat.exported_folder is None
+
+
+def typed_command(tape: Path) -> str:
+    """The command a tape types for the viewer: its last `Type` line."""
+    typed_lines = []
+    for line in tape.read_text().splitlines():
+        if line.startswith('Type "'):
+            typed_lines.append(line[len('Type "') : -1])
+    return typed_lines[-1]
+
+
+def test_every_beat_has_a_tape_that_types_its_command(tmp_path: Path) -> None:
+    script = load_script()
+    beats = script.beats_of_the_demo(tmp_path, tmp_path / "shown", tmp_path / "left-out", "2026-11-01")
+    variables = script.tape_variables(tmp_path, tmp_path / "shown", tmp_path / "left-out", "2026-11-01", "python")
+    for beat in beats:
+        tape = script.TAPES_FOLDER / f"{beat.tape}.tape"
+        assert tape.is_file(), beat.name
+        typed = typed_command(tape)
+        for name, value in variables.items():
+            typed = typed.replace(f"${name}", value)
+        assert typed == "goodall " + " ".join(beat.arguments), beat.name
+
+
+def test_each_tape_is_sized_for_1280_by_720(tmp_path: Path) -> None:
+    script = load_script()
+    for tape in sorted(script.TAPES_FOLDER.glob("*.tape")):
+        text = tape.read_text()
+        assert "Set Width 1280" in text, tape.name
+        assert "Set Height 720" in text, tape.name
+
+
+def test_render_reports_each_tape_that_failed(tmp_path: Path) -> None:
+    script = load_script()
+    failures = script.render_tapes(RealRunner(), ["no-such-program-vhs"], tmp_path / "out", {})
+    assert len(failures) == len(list(script.TAPES_FOLDER.glob("*.tape")))
+    assert "no-such-program-vhs" in failures[0]

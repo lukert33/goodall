@@ -6,6 +6,11 @@ against a made-up Claude Code history instead, so a broken step is found
 before recording and not on camera. It exits 0 when every beat passes and
 1 when any fails, naming the beat and the issue that builds it.
 
+Tapes. docs/outreach/tapes/ holds one VHS tape per beat. Unless run with
+--skip-render, this script renders each to a GIF in a new temporary folder
+(printed, never committed) and names each tape that failed. The tapes find
+the made-up history through DEMO_* variables set by tape_variables.
+
 Who runs it. A person, by hand, with no schedule (goodall-tean), from the
 repository's root:
 
@@ -66,11 +71,15 @@ WORDS_NEVER_SHOWN = ["anonymous", "you worked"]
 
 DAYS_OF_HISTORY = 14
 
+# The VHS tapes that record the beats' terminal segments, one per beat, next to this script.
+TAPES_FOLDER = Path(__file__).resolve().parent / "tapes"
+
 
 @dataclass
 class Beat:
     name: str
     built_by: str  # the issue that builds it, by id and title
+    tape: str  # the VHS tape in docs/outreach/tapes/ that records it, without ".tape"
     arguments: list[str]  # after `goodall`
     must_say: list[str] = field(default_factory=list)
     must_not_say: list[str] = field(default_factory=list)
@@ -187,12 +196,14 @@ def beats_of_the_demo(home: Path, shown: Path, left_out: Path, since: str) -> li
         Beat(
             "1. History already on the Mac",
             'goodall-1wj.3 ("List the agent history on this Mac with goodall backfill --dry-run")',
+            "1-history-inventory",
             ["backfill", "--dry-run", *selection],
             must_say=[str(shown)],
         ),
         Beat(
             "2. Leaving a folder out",
             'goodall-1wj.3 ("List the agent history on this Mac with goodall backfill --dry-run")',
+            "2-leaving-a-folder-out",
             # No --repo here: with one, the left-out repository would be missing whether --exclude worked or not.
             ["backfill", "--dry-run", "--since", since, "--exclude", str(left_out)],
             must_say=[str(shown)],
@@ -201,12 +212,14 @@ def beats_of_the_demo(home: Path, shown: Path, left_out: Path, since: str) -> li
         Beat(
             "3. A preview report",
             'goodall-1wj.5 ("Show a preview report of agent history with goodall report")',
+            "3-preview-report",
             ["report", *selection],
             must_say=["preview"],
         ),
         Beat(
             "4. Sharing with no text anyone wrote",
             'goodall-1wj.6 ("Share a timeline with no text anyone wrote: goodall export metadata")',
+            "4-no-text-share",
             # goodall-1wj.6 names no flags: --output is a guess, to check when it merges.
             ["export", "metadata", *selection, "--output", str(export_folder)],
             exported_folder=export_folder,
@@ -214,6 +227,7 @@ def beats_of_the_demo(home: Path, shown: Path, left_out: Path, since: str) -> li
         Beat(
             "4b. A redacted Scout export (stretch)",
             'goodall-1wj.9 ("Redact a Scout export with pattern rules, version 0")',
+            "4b-redacted-scout-export",
             ["export", "scout", "--redact"],
             must_say=["redaction policy version 0"],
             must_create=home / "eval-logs" / "exports" / "scout-redacted",
@@ -274,7 +288,51 @@ def run_beat(runner: Runner, beat: Beat, environment: dict[str, str], working_fo
     return BeatResult(beat, problems)
 
 
+def tape_variables(home: Path, shown: Path, left_out: Path, since: str, python: str) -> dict[str, str]:
+    """The DEMO_* variables the tapes' commands name, so a tape shows `$DEMO_APP` and not a long path.
+
+    tests/repository/test_backfill_demo_dry_run.py swaps these into each
+    tape's typed command and compares it with its beat's arguments, so a
+    tape and its beat cannot drift apart.
+    """
+    return {
+        "DEMO_SINCE": since,
+        "DEMO_APP": str(shown),
+        "DEMO_LEFT_OUT": str(left_out),
+        "DEMO_EXPORT": str(home / "demo-export"),
+        "DEMO_CONFIG": str(home / "goodall-config"),
+        "DEMO_PYTHON": python,
+    }
+
+
+def render_tapes(runner: Runner, vhs_command: list[str], output_folder: Path, environment: dict[str, str]) -> list[str]:
+    """Render every tape to a GIF in output_folder. Returns one line for each tape that failed.
+
+    Rendered files are never committed. A missing vhs, or ttyd which vhs
+    needs, fails every tape and says so, so the problem shows once per tape
+    and not as a silent skip.
+    """
+    output_folder.mkdir(parents=True, exist_ok=True)
+    failures: list[str] = []
+    for tape in sorted(TAPES_FOLDER.glob("*.tape")):
+        command = Command(
+            [*vhs_command, str(tape), "--output", str(output_folder / f"{tape.stem}.gif")],
+            extra_environment=environment,
+            timeout_seconds=300,
+        )
+        result = runner.run(command)
+        if result.succeeded:
+            print(f"rendered {tape.stem}")
+            continue
+        output = (result.standard_output + result.standard_error).strip().splitlines()
+        reason = output[-1] if output else str(result.outcome)
+        failures.append(f"{tape.stem}: `{vhs_command[0]}` did not render it ({reason})")
+    return failures
+
+
 def main() -> int:
+    skip_render = "--skip-render" in sys.argv[1:]
+    render_failures: list[str] = []
     with tempfile.TemporaryDirectory(prefix="goodall-demo-") as temporary:
         runner = RealRunner()
         home = Path(temporary).resolve()
@@ -283,6 +341,14 @@ def main() -> int:
         since = (datetime.now() - timedelta(days=DAYS_OF_HISTORY)).strftime("%Y-%m-%d")
         # On top of this script's own environment; goodall reads both to find Claude Code's records.
         environment = {"HOME": str(home), "CLAUDE_CONFIG_DIR": str(home / ".claude")}
+
+        if not skip_render:
+            variables = tape_variables(home, shown, left_out, since, sys.executable)
+            # On top of the runner's own environment, as for the beats.
+            tape_environment = {**environment, **variables}
+            render_folder = Path(tempfile.mkdtemp(prefix="goodall-demo-tapes-"))
+            print(f"Rendering the tapes into {render_folder} (they are not committed).")
+            render_failures = render_tapes(runner, ["vhs"], render_folder, tape_environment)
 
         failed = 0
         for beat in beats_of_the_demo(home, shown, left_out, since):
@@ -295,8 +361,13 @@ def main() -> int:
             for problem in result.problems:
                 print("        " + problem.replace("\n", "\n        "))
 
+    for failure in render_failures:
+        print(f"FAILED  tape {failure}")
+    if render_failures:
+        print(f"\n{len(render_failures)} tape(s) failed to render. Install vhs and ttyd (brew install vhs ttyd).")
     if failed:
         print(f"\n{failed} beat(s) failed. Cut each from the recording, or fix it and run this again.")
+    if failed or render_failures:
         return 1
     print("\nEvery terminal beat passed. The menu bar icon beat is checked by hand.")
     return 0

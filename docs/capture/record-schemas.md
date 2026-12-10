@@ -93,7 +93,7 @@ goodall writes, so it is JSON. Folder: `work-blocks/`.
 | `machine.hostname` | yes | The machine's name, as observed. |
 | `machine.macos_version` | no | As observed, for example `26.1`; `null` on a system that is not macOS. |
 | `machine.goodall_version` | yes | The goodall that wrote the record. |
-| `machine.claude_code_version` | no | `null` if Claude Code was not found. |
+| `machine.claude_code_version` | no | The Claude Code that ran. Once the work block has ended, the `version` carried by the newest record inside it in the transcripts of its Claude sessions; until then, and when no such record carries one, what `claude --version` said when it started. `null` if neither says. The Claude desktop app runs its own Claude Code, which is not on the PATH, so only its transcripts say which version it was. |
 | `claude_session_ids` | yes | The Claude Code session ids of the Claude sessions that fell inside the work block; `[]` if none. |
 | `antigravity_conversation_ids` | no | The ids of the Antigravity conversations whose hooks left a heartbeat inside the work block ([antigravity-hooks.md](antigravity-hooks.md)). Left out when there were none. A conversation used without goodall's hooks is still copied, but not listed here. PROVISIONAL. |
 | `telemetry` | no | Whether the work block's telemetry was captured: `captured` (telemetry requests were stored and goodall never found its receiver down), `incomplete` (requests were stored, but the receiver was down for part of the work block), or `missing` (no request was stored at all). Left out while running, and in records written before goodall captured telemetry, which say nothing either way. PROVISIONAL. |
@@ -102,6 +102,7 @@ goodall writes, so it is JSON. Folder: `work-blocks/`.
 
 | `time_limit_minutes` | no | The time limit the work block started with, in minutes, from local settings' `work_block_time_limit_minutes` (ADR 0021). Left out when it had none. A later change to the setting does not change it. PROVISIONAL. |
 | `time_limit_extended_at` | no | When the person chose to keep recording, each time adding the limit again, so the deadline is `started_at` plus `time_limit_minutes` times one more than the number of extensions. Left out when there were none. PROVISIONAL. |
+| `codex_thread_ids` | no | The ids of the Codex threads that had a record inside the work block when it ended: the threads its copy takes, sorted ([source-applications.md](source-applications.md)). Codex tells goodall nothing while a work block runs, so goodall looks for them as the work block ends, before the copy is made; a thread goodall could not read then is left out here, as the copy leaves it out and reports it. Left out when there were none, and in records written before goodall listed them. PROVISIONAL. |
 
 The machine facts are observed, never configured (ADR 0009). There is no
 billing field: goodall does not track billing.
@@ -116,11 +117,12 @@ ActivityWatch data was copied is worked out from the log directory instead
 in the log directory").
 
 `telemetry`, `account_mode`, `continues_work_block_id`,
-`antigravity_conversation_ids`, `time_limit_minutes` and
-`time_limit_extended_at` were added after records were already being
-written. Each is optional and left out when it has nothing to say, so files
-already written still read. The first four needed no new `schema_version`;
-the end state `timed_out` raised it to 3 (see "Older versions"). A work block started after a pause carries both
+`antigravity_conversation_ids`, `time_limit_minutes`,
+`time_limit_extended_at` and `codex_thread_ids` were added after records
+were already being written. Each is optional and left out when it has
+nothing to say, so files already written still read. The first four needed
+no new `schema_version`; the end state `timed_out` raised it to 3 (see
+"Older versions"). `codex_thread_ids`, added at version 3, needed none. A work block started after a pause carries both
 `account_mode` and `continues_work_block_id`.
 
 <!-- example: work_block -->
