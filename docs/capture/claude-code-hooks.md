@@ -309,6 +309,18 @@ on that port. Start a new Claude Code session after onboarding: one already
 running keeps the settings it started with. `goodall doctor` warns, naming
 the entries and never their values, when the file does not hold them.
 
+Every telemetry event Claude Code sends carries your email address
+(`user.email`), your account id (`user.account_uuid`) and your organization
+id (`organization.id`), and goodall's receiver keeps it verbatim in the
+work block's raw records. Those details never reach a Scout or metadata
+export. Claude Code can also put prompt text and tool content into its
+telemetry when `OTEL_LOG_USER_PROMPTS`, `OTEL_LOG_TOOL_DETAILS` or
+`OTEL_LOG_TOOL_CONTENT` is turned on (set to `1`, `true`, `yes` or `on`,
+in any case). Goodall never sets those
+three, and `goodall doctor` warns when any of them is turned on, in the
+`env` table of this settings file or in the environment doctor runs in,
+and says how to remove it.
+
 ## When goodall's telemetry receiver has stopped
 
 `goodall start` also starts goodall's telemetry receiver for the work block,

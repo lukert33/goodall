@@ -342,6 +342,7 @@ Claude Code
   pass        Claude Code's user settings run goodall's hooks
   pass        The goodall that the hooks run starts
   pass        Claude Code's user settings send telemetry to goodall's receiver
+  pass        Claude Code's telemetry leaves out prompt text and tool content
 
 Antigravity
   pass        Antigravity runs goodall's hooks
@@ -388,7 +389,7 @@ First sign-in
               administrator install has not been run.
 
 All checks passed. One thing goodall cannot check without reading a secret.
-34 passed, 0 warned, 0 failed, 0 skipped, 1 unverified
+35 passed, 0 warned, 0 failed, 0 skipped, 1 unverified
 """
 
 
@@ -449,9 +450,9 @@ First sign-in
               nothing to check: this account was set up by hand, or the
               administrator install has not been run.
 
-  skip        28 checks, waiting for: Local settings are found
+  skip        29 checks, waiting for: Local settings are found
 
-6 passed, 0 warned, 1 failed, 28 skipped, 0 unverified
+6 passed, 0 warned, 1 failed, 29 skipped, 0 unverified
 """
 
 
@@ -518,6 +519,7 @@ ALL_CHECK_IDS = [
     "claude_code.hooks_installed",
     "claude_code.hooks_run_goodall",
     "claude_code.telemetry_points_at_receiver",
+    "claude_code.telemetry_leaves_out_content",
     "antigravity.hooks_installed",
     "telemetry.receiver_running",
     "activitywatch.server_is_this_accounts",
@@ -537,7 +539,7 @@ def test_healthy_setup_as_json_gives_the_same_results(healthy_account: EvalAccou
 
     assert exit_code == exit_codes.SUCCESS
     assert document["schema_version"] == 2
-    assert document["summary"] == {"passed": 34, "warned": 0, "failed": 0, "skipped": 0, "unverified": 1}
+    assert document["summary"] == {"passed": 35, "warned": 0, "failed": 0, "skipped": 0, "unverified": 1}
     checks = document["checks"]
     assert isinstance(checks, list)
     assert checks[0] == {
@@ -563,7 +565,7 @@ def test_missing_local_settings_as_json_names_what_each_skip_waited_for(settings
     exit_code, document = doctor_json()
 
     assert exit_code == exit_codes.ERROR
-    assert document["summary"] == {"passed": 6, "warned": 0, "failed": 1, "skipped": 28, "unverified": 0}
+    assert document["summary"] == {"passed": 6, "warned": 0, "failed": 1, "skipped": 29, "unverified": 0}
     checks = document["checks"]
     assert isinstance(checks, list)
     failed_check = checks[0]
@@ -598,8 +600,8 @@ def test_invalid_local_settings_fail_once_and_name_every_problem(healthy_account
     assert "have no contributor" in standard_output
     assert "favorite_color" in standard_output
     assert standard_output.count("        Next: ") == 2
-    assert "  skip        27 checks, waiting for: Local settings are valid\n" in standard_output
-    assert standard_output.endswith("7 passed, 0 warned, 1 failed, 27 skipped, 0 unverified\n")
+    assert "  skip        28 checks, waiting for: Local settings are valid\n" in standard_output
+    assert standard_output.endswith("7 passed, 0 warned, 1 failed, 28 skipped, 0 unverified\n")
 
 
 def test_relative_settings_folder_override_fails_the_found_check(
@@ -666,6 +668,7 @@ def test_missing_record_repo_skips_the_eval_config_but_still_checks_the_log_dire
         "claude_code.hooks_installed": "pass",
         "claude_code.hooks_run_goodall": "pass",
         "claude_code.telemetry_points_at_receiver": "pass",
+        "claude_code.telemetry_leaves_out_content": "pass",
         "antigravity.hooks_installed": "pass",
         # The receiver writes to the log directory, not the record repo.
         "telemetry.receiver_running": "pass",
@@ -800,7 +803,7 @@ def test_unreachable_log_directory_is_a_warning_with_a_next_step_and_exits_0(hea
     assert exit_code == exit_codes.SUCCESS
     assert "  warn        The log directory can be written to\n              Not recording:" in standard_output
     assert "        Next: If the log directory is on an external drive, connect it." in standard_output
-    assert standard_output.endswith("33 passed, 1 warned, 0 failed, 0 skipped, 1 unverified\n")
+    assert standard_output.endswith("34 passed, 1 warned, 0 failed, 0 skipped, 1 unverified\n")
 
     json_exit_code, document = doctor_json()
     assert json_exit_code == exit_code
@@ -827,7 +830,7 @@ def test_contributor_and_main_workstream_are_reported_as_separate_checks(healthy
     exit_code, document = doctor_json()
 
     assert exit_code == exit_codes.ERROR
-    assert document["summary"] == {"passed": 32, "warned": 0, "failed": 2, "skipped": 0, "unverified": 1}
+    assert document["summary"] == {"passed": 33, "warned": 0, "failed": 2, "skipped": 0, "unverified": 1}
     checks = document["checks"]
     assert isinstance(checks, list)
     assert [failure["kind"] for failure in checks[6]["failures"]] == ["contributor_not_in_roster"]
@@ -997,7 +1000,7 @@ def test_missing_git_is_one_failure_and_the_record_repo_check_waits_for_it(healt
 
     assert exit_code == exit_codes.ERROR
     document = json.loads(standard_output)
-    assert document["summary"] == {"passed": 31, "warned": 0, "failed": 1, "skipped": 2, "unverified": 1}
+    assert document["summary"] == {"passed": 32, "warned": 0, "failed": 1, "skipped": 2, "unverified": 1}
     git_check = check_document(document, "tools.git_installed")
     assert git_check["status"] == "fail"
     assert isinstance(git_check["next_step"], str)
@@ -1013,7 +1016,7 @@ def test_missing_op_fails_the_secrets_manager_check_naming_1password(healthy_acc
 
     assert exit_code == exit_codes.ERROR
     document = json.loads(standard_output)
-    assert document["summary"] == {"passed": 31, "warned": 0, "failed": 1, "skipped": 3, "unverified": 0}
+    assert document["summary"] == {"passed": 32, "warned": 0, "failed": 1, "skipped": 3, "unverified": 0}
     secrets_manager_check = check_document(document, "tools.secrets_manager_installed")
     assert secrets_manager_check["status"] == "fail"
     assert isinstance(secrets_manager_check["detail"], str)
@@ -1092,7 +1095,7 @@ def test_an_administrator_account_fails_with_why_a_standard_account_is_required(
     # It says what the account's rights are, and predicts nothing about what an agent will do or reach.
     assert "safe to hand to an agent" not in report_text
     assert "cannot reach other accounts' files" not in report_text
-    assert standard_output.endswith("33 passed, 0 warned, 1 failed, 0 skipped, 1 unverified\n")
+    assert standard_output.endswith("34 passed, 0 warned, 1 failed, 0 skipped, 1 unverified\n")
 
 
 def test_an_administrator_account_with_no_setup_is_pointed_at_onboard_to_create_a_standard_account(
@@ -1152,7 +1155,7 @@ def test_in_mixed_account_mode_an_administrator_account_is_a_warning_that_recomm
     assert "is an administrator (it is in the admin group)" in report_text
     assert "mixed account mode" in report_text
     assert "An eval account is the recommended setup" in report_text
-    assert standard_output.endswith("33 passed, 1 warned, 0 failed, 0 skipped, 1 unverified\n")
+    assert standard_output.endswith("34 passed, 1 warned, 0 failed, 0 skipped, 1 unverified\n")
 
 
 def test_in_mixed_account_mode_a_standard_account_passes(healthy_account: EvalAccount) -> None:
@@ -1199,7 +1202,7 @@ def test_a_record_repo_folder_that_is_not_a_git_repository_fails(healthy_account
 
     assert exit_code == exit_codes.ERROR
     document = json.loads(standard_output)
-    assert document["summary"] == {"passed": 32, "warned": 0, "failed": 1, "skipped": 1, "unverified": 1}
+    assert document["summary"] == {"passed": 33, "warned": 0, "failed": 1, "skipped": 1, "unverified": 1}
     git_repository_check = check_document(document, "record_repo.is_git_repository")
     assert git_repository_check["status"] == "fail"
     assert isinstance(git_repository_check["detail"], str)
@@ -1272,7 +1275,7 @@ def test_an_account_check_that_never_finishes_is_reported_as_timed_out_and_docto
     assert isinstance(account_check["detail"], str)
     assert "`/usr/bin/id -Gn` timed out after 10 s" in account_check["detail"]
     # Every other check still ran.
-    assert document["summary"] == {"passed": 33, "warned": 0, "failed": 1, "skipped": 0, "unverified": 1}
+    assert document["summary"] == {"passed": 34, "warned": 0, "failed": 1, "skipped": 0, "unverified": 1}
 
 
 # A recognisable fake key. If any part of it shows up in goodall's output,
@@ -1880,7 +1883,7 @@ def test_a_report_whose_only_unverified_check_needs_a_secret_reads_as_healthy(he
     last_lines = standard_output.splitlines()[-2:]
     assert last_lines == [
         "All checks passed. One thing goodall cannot check without reading a secret.",
-        "34 passed, 0 warned, 0 failed, 0 skipped, 1 unverified",
+        "35 passed, 0 warned, 0 failed, 0 skipped, 1 unverified",
     ]
     # The check itself keeps its status and says when a wrong field shows up.
     assert "  unverified  Each secret reference names a field that exists\n" in standard_output
@@ -1889,7 +1892,7 @@ def test_a_report_whose_only_unverified_check_needs_a_secret_reads_as_healthy(he
         report_text
     )
     # --json is unchanged: the count is still there, and nothing calls it a pass.
-    assert document["summary"] == {"passed": 34, "warned": 0, "failed": 0, "skipped": 0, "unverified": 1}
+    assert document["summary"] == {"passed": 35, "warned": 0, "failed": 0, "skipped": 0, "unverified": 1}
     assert check_document(document, "secrets.referenced_fields_exist")["status"] == "unverified"
 
 
@@ -1914,7 +1917,7 @@ def test_a_report_with_a_warning_has_no_all_passed_line(healthy_account: EvalAcc
 
     assert exit_code == exit_codes.SUCCESS
     assert "All checks passed" not in standard_output
-    assert standard_output.splitlines()[-1] == "33 passed, 1 warned, 0 failed, 0 skipped, 1 unverified"
+    assert standard_output.splitlines()[-1] == "34 passed, 1 warned, 0 failed, 0 skipped, 1 unverified"
 
 
 def test_an_env_file_with_no_references_has_no_field_to_leave_unverified(healthy_account: EvalAccount) -> None:
@@ -2380,7 +2383,7 @@ def test_doctor_passes_on_a_mac_without_gh_and_never_runs_it(healthy_account: Ev
     exit_code, document = doctor_json(runner)
 
     assert exit_code == exit_codes.SUCCESS
-    assert document["summary"] == {"passed": 34, "warned": 0, "failed": 0, "skipped": 0, "unverified": 1}
+    assert document["summary"] == {"passed": 35, "warned": 0, "failed": 0, "skipped": 0, "unverified": 1}
     for command in runner.calls:
         assert Path(command.arguments[0]).name != "gh"
 
@@ -2503,6 +2506,77 @@ def test_an_endpoint_that_names_another_port_warns_without_showing_its_value(hea
     assert check["status"] == "warn"
     assert "OTEL_EXPORTER_OTLP_ENDPOINT" in str(check["detail"])
     assert "127.0.0.1:1" not in json.dumps(document)
+
+
+# Claude Code's telemetry keeps prompt text and tool content out unless a
+# person turns them on; goodall never does, and doctor warns when one is on.
+
+CONTENT_CHECK = "claude_code.telemetry_leaves_out_content"
+
+
+def test_telemetry_that_leaves_out_prompts_and_tool_content_passes_that_check(healthy_account: EvalAccount) -> None:
+    _, document = doctor_json()
+
+    assert check_document(document, CONTENT_CHECK)["status"] == "pass"
+
+
+def test_prompt_logging_turned_on_in_claude_codes_settings_warns_that_goodall_would_keep_prompt_text(
+    healthy_account: EvalAccount,
+) -> None:
+    settings = claude_code_settings()
+    env = settings["env"]
+    assert isinstance(env, dict)
+    env["OTEL_LOG_USER_PROMPTS"] = "1"
+    healthy_account.write_claude_settings(settings)
+
+    exit_code, standard_output, _ = run_goodall(["doctor"])
+    _, document = doctor_json()
+
+    assert exit_code == exit_codes.SUCCESS
+    check = check_document(document, CONTENT_CHECK)
+    assert check["status"] == "warn"
+    assert failure_kinds(document, CONTENT_CHECK) == ["claude_code_telemetry_logs_content"]
+    detail = str(check["detail"])
+    assert "OTEL_LOG_USER_PROMPTS" in detail
+    assert "prompt text" in detail
+    assert "verbatim" in detail
+    next_step = str(check["next_step"])
+    assert "OTEL_LOG_USER_PROMPTS" in next_step
+    assert str(healthy_account.claude_settings_file) in next_step
+    assert SYNTHETIC_SETTINGS_KEY not in standard_output + json.dumps(document)
+
+
+def test_tool_content_logging_turned_on_in_doctors_environment_warns_and_says_to_unset_it(
+    healthy_account: EvalAccount, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("OTEL_LOG_TOOL_CONTENT", "true")
+    monkeypatch.setenv("OTEL_LOG_TOOL_DETAILS", "TRUE")
+
+    _, document = doctor_json()
+
+    check = check_document(document, CONTENT_CHECK)
+    assert check["status"] == "warn"
+    detail = str(check["detail"])
+    assert "OTEL_LOG_TOOL_DETAILS" in detail
+    assert "OTEL_LOG_TOOL_CONTENT" in detail
+    assert "environment" in detail
+    assert "unset OTEL_LOG_TOOL_DETAILS OTEL_LOG_TOOL_CONTENT" in str(check["next_step"])
+
+
+def test_content_logging_set_to_a_false_value_passes(
+    healthy_account: EvalAccount, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings = claude_code_settings()
+    env = settings["env"]
+    assert isinstance(env, dict)
+    env["OTEL_LOG_USER_PROMPTS"] = "0"
+    env["OTEL_LOG_TOOL_DETAILS"] = "false"
+    healthy_account.write_claude_settings(settings)
+    monkeypatch.setenv("OTEL_LOG_TOOL_CONTENT", "")
+
+    _, document = doctor_json()
+
+    assert check_document(document, CONTENT_CHECK)["status"] == "pass"
 
 
 def hooks_of(settings: dict[str, object]) -> dict[str, list[dict[str, object]]]:
@@ -3246,7 +3320,7 @@ def test_a_healthy_activitywatch_passes_every_check(healthy_account: EvalAccount
     assert exit_code == exit_codes.SUCCESS
     assert activitywatch_statuses(document) == ["pass", "pass", "pass", "pass"]
     assert statuses(document)[STARTED_AT_SIGN_IN_CHECK] == "pass"
-    assert document["summary"] == {"passed": 34, "warned": 0, "failed": 0, "skipped": 0, "unverified": 1}
+    assert document["summary"] == {"passed": 35, "warned": 0, "failed": 0, "skipped": 0, "unverified": 1}
 
 
 def test_a_missing_activitywatch_launch_agent_is_a_warning_with_a_next_step(healthy_account: EvalAccount) -> None:

@@ -83,6 +83,18 @@ def not_inside_claude_code(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
+def no_telemetry_content_logging(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Start every test without the variables that make Claude Code log prompts or tool content.
+
+    `goodall doctor` warns when one is set in its environment
+    (goodall.setup.claude_code_checks), so one left in a developer's shell
+    would change what the doctor tests see; tests of that warning set it.
+    """
+    for name in ["OTEL_LOG_USER_PROMPTS", "OTEL_LOG_TOOL_DETAILS", "OTEL_LOG_TOOL_CONTENT"]:
+        monkeypatch.delenv(name, raising=False)
+
+
+@pytest.fixture(autouse=True)
 def isolated_home_folder(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> None:
     home_folder = tmp_path_factory.mktemp("isolated-home")
     monkeypatch.setenv("HOME", str(Path(home_folder)))

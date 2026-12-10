@@ -309,6 +309,18 @@ def test_claude_code_is_told_to_send_its_telemetry_to_goodalls_fixed_receiver_po
     assert "telemetry" in output.lower()
 
 
+def test_onboard_never_tells_claude_code_to_put_prompts_or_tool_content_into_telemetry(tmp_path: Path) -> None:
+    answers_file = write_answers(tmp_path, answers_text(tmp_path))
+
+    exit_code, _, errors = run_goodall(["onboard", "--answers", str(answers_file)])
+
+    assert exit_code == exit_codes.SUCCESS, errors
+    env = json.loads(claude_settings_file().read_text())["env"]
+    for name in ["OTEL_LOG_USER_PROMPTS", "OTEL_LOG_TOOL_DETAILS", "OTEL_LOG_TOOL_CONTENT"]:
+        assert name not in env
+        assert name not in telemetry_environment()
+
+
 def test_a_telemetry_setting_of_the_persons_own_is_replaced_and_the_plan_says_so(tmp_path: Path) -> None:
     claude_settings_file().write_text(json.dumps({"env": {"OTEL_EXPORTER_OTLP_ENDPOINT": "http://collector:4318"}}))
     answers_file = write_answers(tmp_path, answers_text(tmp_path))
