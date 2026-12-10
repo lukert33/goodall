@@ -29,7 +29,13 @@ Design decisions a reader might otherwise reverse-engineer:
 
 - The parser is built with plain `argparse` calls, one block per command, so
   the whole command surface can be read top to bottom in `build_parser`. There
-  is deliberately no registry or plugin mechanism.
+  is deliberately no registry or plugin mechanism. A command group is moving
+  out of this file into its own module (goodall-j8ip), starting with
+  goodall.command_line.export_command: such a module has `add_arguments` and
+  `run`, and this file names it explicitly, never finding it by search. The
+  reason is that one file holding every command's arguments and a long chain
+  of `if` branches was edited by nearly every pull request, and merges of it
+  conflicted. `export_command` is the pilot; its pattern spreads once it holds.
 - argparse normally calls `sys.exit` on a usage error (and after `--help`
   or `--version`). `main` catches that `SystemExit` and returns its code, so
   callers always get a number back.
@@ -44,7 +50,7 @@ Design decisions a reader might otherwise reverse-engineer:
 """
 
 import argparse
-from datetime import UTC, date, datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import NoReturn
 
@@ -65,11 +71,11 @@ from goodall.capture.logs_command import LogsRequest, run_logs
 from goodall.capture.mistake_command import MistakeRequest, run_mistake
 from goodall.capture.status import run_status
 from goodall.capture.work_block_commands import Clock, run_pause, run_start, run_stop
+from goodall.command_line import export_command
+from goodall.command_line.command_context import CommandContext
 from goodall.core import exit_codes
 from goodall.core.runner import RealRunner, Runner
 from goodall.core.terminal import Failure, Terminal
-from goodall.export.metadata_export import MetadataExportRequest, run_export_metadata
-from goodall.export.scout_export import run_export_scout
 from goodall.setup.activitywatch_command import run_activitywatch_add, run_activitywatch_remove
 from goodall.setup.doctor import run_doctor
 from goodall.setup.dry_run import run_dry_run
@@ -540,88 +546,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     logs.set_defaults(command_name="logs")
 
-    export = commands.add_parser("export", help="Export the record for analysis.")
-    export.set_defaults(group_parser=export)
-    export_commands = export.add_subparsers(title="export commands", metavar="<export command>")
-
-    export_scout = export_commands.add_parser(
-        "scout",
-        help="Build an Inspect Scout database from the raw record.",
-        description=(
-            "Build an Inspect Scout database of this eval: the Claude Code transcripts in the log directory, "
-            "imported by Scout's own importer, with goodall's work blocks, notes, human actions and actor labels "
-            "added. The database is derived data: each export rebuilds it. Needs "
-            "goodall's optional scout extra (inspect-ai and inspect-scout)."
-        ),
-    )
-    export_scout.add_argument(
-        "--output",
-        metavar="<folder>",
-        type=Path,
-        help=(
-            "Where to put the database. Defaults to exports/scout in the log directory, or exports/scout-redacted "
-            "with --redact."
-        ),
-    )
-    export_scout.add_argument(
-        "--redact",
-        action="store_true",
-        help=(
-            "Build a separate database in which text matching redaction policy version 0 is replaced by "
-            "placeholders: secrets, email addresses, phone numbers, card numbers, IP addresses, the path and "
-            "query of URLs, the user name in home folder paths, and the terms in redaction-terms.txt in the "
-            "record repo. It matches patterns only and misses names and context, so read the database before "
-            "sharing it."
-        ),
-    )
-    export_scout.add_argument(
-        "--json",
-        action="store_true",
-        help="Print the result as one JSON document on standard output, for agents and scripts.",
-    )
-    export_scout.set_defaults(command_name="export scout")
-
-    # goodall export metadata (goodall.export.metadata_export).
-    export_metadata = export_commands.add_parser(
-        "metadata",
-        help="Write a copy of a timeline to share, holding no text you or your agents wrote.",
-        description=(
-            "Write a copy of a timeline that holds only times, durations and words from goodall's fixed lists: "
-            "no prompt, reply, tool output, note, title, address or path. With --since or --repo it is a preview "
-            "of Claude Code's history on this Mac, read in place; otherwise it is this eval's timeline. The "
-            "folder's README.md says what is in it and what it can still reveal."
-        ),
-    )
-    export_metadata.add_argument(
-        "--since",
-        metavar="<YYYY-MM-DD>",
-        type=date_argument,
-        help="Preview Claude Code's history from the start of this day, in this Mac's time zone.",
-    )
-    export_metadata.add_argument(
-        "--repo",
-        metavar="<folder>",
-        type=Path,
-        action="append",
-        default=[],
-        dest="repositories",
-        help="Preview only the sessions that worked in this git repository. Give it more than once for more.",
-    )
-    export_metadata.add_argument(
-        "--output",
-        metavar="<folder>",
-        type=Path,
-        help=(
-            "Where to write the export: a new or empty folder, or one an earlier export made. Required for a "
-            "preview; for an eval it defaults to exports/metadata in the log directory."
-        ),
-    )
-    export_metadata.add_argument(
-        "--json",
-        action="store_true",
-        help="Print the result as one JSON document on standard output, for agents and scripts.",
-    )
-    export_metadata.set_defaults(command_name="export metadata")
+    export_command.add_arguments(commands)
 
     # goodall backfill (goodall.capture.backfill_command): only --dry-run is built, and it needs no eval.
     backfill = commands.add_parser(
@@ -828,6 +753,7 @@ def main(
     if clock is None:
         clock = real_clock
     parser = build_parser()
+    context = CommandContext(terminal=terminal, runner=runner, clock=clock)
 
     try:
         arguments = parser.parse_args(argv)
@@ -926,13 +852,8 @@ def main(
         )
         return run_briefing_write(terminal, runner, clock, briefing_request)
 
-    if command_name == "export scout":
-        return run_export_scout(terminal, arguments.output, as_json=arguments.json, redact=arguments.redact)
-    if command_name == "export metadata":
-        metadata_request = MetadataExportRequest(
-            since=arguments.since, repositories=arguments.repositories, output=arguments.output, as_json=arguments.json
-        )
-        return run_export_metadata(terminal, runner, clock, metadata_request)
+    if command_name in export_command.COMMAND_NAMES:
+        return export_command.run(command_name, arguments, context)
 
     if command_name == "timeline":
         timeline_request = TimelineRequest(
@@ -1166,14 +1087,6 @@ def mistake_request(command_name: str, arguments: argparse.Namespace) -> Mistake
         origins=tuple(getattr(arguments, "origin", [])),
         untraced=getattr(arguments, "untraced", False),
     )
-
-
-def date_argument(text: str) -> date:
-    """A day given as YYYY-MM-DD, for argparse: anything else is a usage error that says the shape wanted."""
-    try:
-        return date.fromisoformat(text)
-    except ValueError:
-        raise argparse.ArgumentTypeError("give a day as YYYY-MM-DD, such as 2026-12-01") from None
 
 
 def real_clock() -> datetime:

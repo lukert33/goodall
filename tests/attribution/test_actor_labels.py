@@ -12,6 +12,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from nested_too_deep import line_nested_too_deep
+
 from goodall.attribution.actor_labels import (
     ACTOR_LABEL_RULES,
     ACTOR_LABEL_RULES_VERSION,
@@ -322,7 +324,7 @@ def test_a_line_nested_too_deep_to_read_is_reported_and_labeling_continues(tmp_p
         "origin": {"kind": "human"},
         "message": {"role": "user", "content": "Example prompt."},
     }
-    transcript.write_text("[" * 200_000 + "]" * 200_000 + "\n" + json.dumps(prompt) + "\n")
+    transcript.write_text(line_nested_too_deep() + json.dumps(prompt) + "\n")
 
     result = label_transcript(transcript)
 
