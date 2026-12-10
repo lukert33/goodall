@@ -205,3 +205,20 @@ def test_an_edit_not_saved_names_the_work_block_pages_own_buttons(failure_kind: 
     else:
         assert "still holds your words" in notification.body
     assert "eval" not in (notification.title + notification.body).lower()
+
+
+def test_the_time_limit_warning_asks_the_helper_for_a_keep_recording_button(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(menu_bar_icon, "APPLICATIONS_FOLDER", tmp_path)
+    (tmp_path / "goodall.app").mkdir()
+    program = tmp_path / "goodall.app" / "Contents" / "MacOS" / "goodall-menu-bar-icon"
+    runner = FakeRunner(real_programs=[])
+    notification = notifications.time_limit_near("research", "1 h", "Mon 16 Nov 2026, 10:30 GMT")
+    runner.answer([str(program), "--notify", notification.title, notification.body, "keep-recording"])
+
+    warning = notifications.show(runner, notification)
+
+    assert warning is None
+    assert "Keep recording" in notification.body
+    assert "goodall keep-recording" in notification.body

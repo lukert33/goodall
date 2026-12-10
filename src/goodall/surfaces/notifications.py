@@ -192,6 +192,9 @@ RECORDING_STOPPED = "Recording stopped"
 RECORDING_STOPS_SOON = "Recording stops soon"
 ACTIVITYWATCH_NOT_RECORDING = "ActivityWatch is not recording"
 
+# The button on the time limit warning, by the name the helper knows it by.
+KEEP_RECORDING_BUTTON = "keep-recording"
+
 # The reasons a command may give with --background, and the words the body
 # gives for each. A start, a stop and a pause each have their own, because
 # signing in starts and signing out stops.
@@ -209,6 +212,11 @@ class Notification:
 
     title: str
     body: str
+    # The name of a button the helper puts on the notification, or None for
+    # none. Today only KEEP_RECORDING_BUTTON: the helper registers it by name
+    # (menu-bar-icon/main.swift) and runs goodall keep-recording when it is
+    # chosen.
+    button: str | None = None
 
     @property
     def what_it_said(self) -> str:
@@ -269,14 +277,17 @@ def time_limit_near(workstream: str, time_limit: str, deadline: str) -> Notifica
     """The warning a few minutes before a work block reaches its time limit (goodall.capture.time_limit_check).
 
     `time_limit` and `deadline` come already worded, as the stopped
-    notification words them. It names `goodall keep-recording`
-    (goodall.capture.keep_recording_command), which adds the time limit
-    again; the warning has no button that runs it yet (goodall-cbdy).
+    notification words them. It carries a Keep recording button, which the
+    helper answers by running `goodall keep-recording`
+    (goodall.capture.keep_recording_command, which adds the time limit
+    again), and the body names the command too, for a banner whose buttons
+    macOS hides until it is expanded.
     """
     return Notification(
         RECORDING_STOPS_SOON,
         f"On {workstream}. The work block reaches its time limit of {time_limit} at {deadline}, and goodall stops "
-        "recording then. To keep recording past it, run goodall keep-recording.",
+        "recording then. To keep recording past it, choose Keep recording, or run goodall keep-recording.",
+        button=KEEP_RECORDING_BUTTON,
     )
 
 
@@ -420,12 +431,10 @@ def show(runner: Runner, notification: Notification) -> Failure | None:
     helper = menu_bar_icon.installed_helper()
     if helper is None:
         return notification_not_shown_failure(notification, "the menu bar icon is not installed on this Mac")
-    result = runner.run(
-        Command(
-            [str(helper / HELPER_PROGRAM), NOTIFY_ARGUMENT, notification.title, notification.body],
-            timeout_seconds=NOTIFY_TIMEOUT_SECONDS,
-        )
-    )
+    arguments = [str(helper / HELPER_PROGRAM), NOTIFY_ARGUMENT, notification.title, notification.body]
+    if notification.button is not None:
+        arguments.append(notification.button)
+    result = runner.run(Command(arguments, timeout_seconds=NOTIFY_TIMEOUT_SECONDS))
     if result.succeeded:
         return None
     if result.outcome == CommandOutcome.COMPLETED and result.exit_code == NOT_ALLOWED:

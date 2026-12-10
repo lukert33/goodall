@@ -15,6 +15,7 @@
 //
 // ("arguments", which may be left out, say which command ended when several run at once.)
 //     {"event": "menu_opened"}
+//     {"event": "keep_recording_chosen"}   (the Keep recording button on a notification)
 //
 // It hands each event to the model exactly as main.swift does, and prints a JSON list with
 // one entry per event: the menu and icon as they would be drawn right after it, and
@@ -121,6 +122,8 @@ for event in events {
         }
     case "menu_opened":
         model.menuOpened()
+    case "keep_recording_chosen":
+        model.commandStarted(model.keepRecordingCommand)
     default:
         stop("Unknown event: \(event)")
     }
@@ -138,6 +141,7 @@ for event in events {
         "waiting_arguments": model.waitingCommands.map { $0.command.arguments },
         "quit": quit,
         "ask_notification_permission": askNotificationPermission,
+        "check_time_limit": model.shouldCheckTimeLimit,
     ])
 }
 
