@@ -2003,7 +2003,7 @@ def test_a_telemetry_request_sent_during_a_work_block_is_kept_as_one_verbatim_li
     assert receipt_check.problems() == []
     [record] = eval_account.work_block_records()
     assert record["telemetry"] == "captured"
-    assert "Telemetry captured, 1 request" in stop.everything_printed
+    assert "Telemetry recorded, 1 request" in stop.everything_printed
     # The receiver is gone, and so is goodall's record of it.
     assert telemetry_capture.receiver_record_files(eval_account.log_directory) == []
 

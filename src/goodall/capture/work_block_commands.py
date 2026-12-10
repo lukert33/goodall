@@ -671,7 +671,7 @@ def end_active_work_block(
     facts = [
         ("Id", ended_record.id),
         ("File", str(write_of_this_block.path)),
-        ("Claude sessions", str(len(ended_record.claude_session_ids))),
+        ("Claude Code sessions", str(len(ended_record.claude_session_ids))),
         ("Agent sessions copied", str(copies.agent_sessions_copied)),
     ]
     if copies.deleted_agent_sessions_left_out > 0:
@@ -700,7 +700,7 @@ def describe_telemetry(log_directory: Path, record: records.WorkBlockRecord) -> 
     if request_count == 1:
         requests = "1 request"
     if record.telemetry == "captured":
-        return f"captured, {requests}"
+        return f"recorded, {requests}"
     if record.telemetry == "incomplete":
         return f"incomplete: the receiver was not running for part of the work block; {requests} kept"
     if record.telemetry == "missing":

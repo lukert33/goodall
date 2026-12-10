@@ -910,7 +910,7 @@ def notes_left_failure(note_count: int) -> Failure:
     return Failure(
         kind="notes_left",
         what_happened=f"{note_count} note file(s) in the record repo name this work block.",
-        why="They are what you wrote on purpose, not what goodall captured, so goodall leaves them as they are.",
+        why="They are what you wrote on purpose, not what goodall recorded, so goodall leaves them as they are.",
         what_to_do_next=(
             "A note is never edited: to correct the record, add a new note with goodall annotate. If you want a "
             "note gone, delete its file from the record repo yourself and commit."
@@ -924,7 +924,7 @@ def mistakes_left_failure(mistake_count: int) -> Failure:
         kind="mistakes_left",
         what_happened=f"{mistake_count} marked mistake(s) in the record repo name this work block.",
         why=(
-            "They are your own account of what went wrong, not what goodall captured, so goodall leaves them as "
+            "They are your own account of what went wrong, not what goodall recorded, so goodall leaves them as "
             "they are."
         ),
         what_to_do_next=(

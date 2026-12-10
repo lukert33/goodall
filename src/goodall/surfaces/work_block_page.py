@@ -493,7 +493,7 @@ def work_block_deleted_failure(deleted: records.DeletedWorkBlock) -> Failure:
     return Failure(
         kind="summary_work_block_deleted",
         what_happened=(
-            f"What work block {deleted.id} captured was deleted, so there is nothing of it to show and no page "
+            f"What work block {deleted.id} recorded was deleted, so there is nothing of it to show and no page "
             "was written."
         ),
         why="goodall delete removed its transcripts and telemetry, and the page is read from them.",

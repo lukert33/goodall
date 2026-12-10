@@ -1,6 +1,6 @@
-"""`goodall delete <work block id>`: show, and with `--delete-captured-data` delete, what one work block captured.
+"""`goodall delete <work block id>`: show, and with `--delete-captured-data` delete, what one work block recorded.
 
-Called by `cli.main`. A person may delete what one work block captured
+Called by `cli.main`. A person may delete what one work block recorded
 (ADR 0021); goodall.capture.work_block_deletion works out which files that is and
 deletes them. This module reads what was typed, refuses what must not be
 deleted, and says what would happen or what did.
@@ -70,14 +70,14 @@ CONFIRMING_FLAG = "--delete-captured-data"
 
 
 def confirm_command(work_block_id: str) -> str:
-    """The exact command that deletes what this work block captured."""
+    """The exact command that deletes what this work block recorded."""
     return f"goodall delete {work_block_id} {CONFIRMING_FLAG}"
 
 
 def run_delete(
     terminal: Terminal, runner: Runner, clock: Clock, work_block_id: str | None, confirmed: bool, as_json: bool
 ) -> int:
-    """Show or delete what one work block captured, say what happened, and return the exit code."""
+    """Show or delete what one work block recorded, say what happened, and return the exit code."""
     report = Report(terminal, as_json)
     eval_reading = find_eval_for_work_blocks()
     if isinstance(eval_reading, list):
@@ -133,7 +133,7 @@ def check_id_typed(work_block_id: str | None) -> Failure | None:
         return Failure(
             kind="delete_work_block_missing",
             what_happened="No work block id was given. Nothing was deleted.",
-            why="goodall delete deletes what one work block captured, named by its id.",
+            why="goodall delete deletes what one work block recorded, named by its id.",
             what_to_do_next="Put the work block's id after goodall delete, as the record repo's file names show it.",
             commands_to_try=(confirm_command(records.EXAMPLE_RECORD_ID).removesuffix(" " + CONFIRMING_FLAG),),
         )
@@ -229,7 +229,7 @@ class Report:
             self.terminal.write_json(self.document(None, already_deleted=True))
             return exit_codes.SUCCESS
         self.terminal.show_paragraph(
-            f"What work block {deleted.id} captured was already deleted, on {describe_moment(deleted.deleted_at)}. "
+            f"What work block {deleted.id} recorded was already deleted, on {describe_moment(deleted.deleted_at)}. "
             "There is nothing left to delete."
         )
         return exit_codes.SUCCESS
@@ -268,7 +268,7 @@ class Report:
         if not committed:
             committed_sentence = "That is written in the record repo but not committed yet; see below."
         self.terminal.show_paragraph(
-            f"Deleted what work block {plan.work_block.id} captured. Its record in the record repo now says only "
+            f"Deleted what work block {plan.work_block.id} recorded. Its record in the record repo now says only "
             f"that a work block was deleted at your request, and when. {committed_sentence}"
         )
         self.show_kinds(plan)
@@ -281,7 +281,7 @@ class Report:
         for kind in plan.kinds:
             facts.append((work_block_deletion.KIND_LABELS[kind.kind], describe_kind(plan, kind)))
         if not facts:
-            facts.append(("Captured data", "none found in the log directory"))
+            facts.append(("Recorded data", "none found in the log directory"))
         other_work_block_ids = plan.other_work_block_ids_that_lost_transcripts
         if other_work_block_ids:
             facts.append(("Other work blocks", f"{len(other_work_block_ids)}, which lose a transcript too, whole:"))
@@ -334,7 +334,7 @@ def still_recording_failure(work_block_id: str) -> Failure:
     return Failure(
         kind="delete_work_block_active",
         what_happened=f"Work block {work_block_id} is the active work block, so nothing was deleted.",
-        why="Goodall is still recording it: what it captures is not all copied yet, and more may be on the way.",
+        why="Goodall is still recording it: what it records is not all copied yet, and more may be on the way.",
         what_to_do_next="Stop it first with goodall stop, then run this command again.",
         commands_to_try=("goodall stop", confirm_command(work_block_id)),
     )
@@ -347,7 +347,7 @@ def not_found_failure(work_block_id: str, record_repo: Path) -> Failure:
             f"No work block with the id {work_block_id} is in the record repo at {record_repo}, or waiting in the log "
             "directory. Nothing was deleted."
         ),
-        why="Goodall deletes only what a work block it can find captured, so it never deletes by guesswork.",
+        why="Goodall deletes only what a work block it can find recorded, so it never deletes by guesswork.",
         what_to_do_next="Check the id against the file names in the work-blocks folder of the record repo.",
     )
 
@@ -356,7 +356,7 @@ def not_yours_failure(work_block_id: str) -> Failure:
     return Failure(
         kind="delete_work_block_not_yours",
         what_happened=f"Work block {work_block_id} is another contributor's, so nothing was deleted.",
-        why="What a work block captured is its contributor's to delete, from their own eval account.",
+        why="What a work block recorded is its contributor's to delete, from their own eval account.",
         what_to_do_next="Ask that contributor to run goodall delete in their own eval account.",
     )
 
@@ -376,7 +376,7 @@ def receiver_running_failure(work_block_id: str) -> Failure:
 def plan_problems_failure(problems: list[str]) -> Failure:
     return Failure(
         kind="delete_cannot_tell",
-        what_happened="Goodall could not read everything it needs to tell what this work block captured: "
+        what_happened="Goodall could not read everything it needs to tell what this work block recorded: "
         + " ".join(problems)
         + " Nothing was deleted.",
         why="A deletion that guessed could leave a transcript behind, so goodall deletes nothing until it can tell.",

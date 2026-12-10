@@ -669,7 +669,7 @@ def work_block_deleted_failure(deleted: records.DeletedWorkBlock, work_blocks: l
     return Failure(
         kind="timeline_work_block_deleted",
         what_happened=(
-            f"What work block {deleted.id} captured was deleted, on {describe_moment(deleted.deleted_at)}, so "
+            f"What work block {deleted.id} recorded was deleted, on {describe_moment(deleted.deleted_at)}, so "
             "there is nothing of it to show."
         ),
         why=(
