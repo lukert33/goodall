@@ -747,6 +747,7 @@ def end_work_block(
         antigravity_conversation_ids=work_blocks.read_antigravity_conversations(log_directory, running.id),
         telemetry=telemetry,
         time_limit_extended_at=running.time_limit_extended_at,
+        time_limit_lifted_at=running.time_limit_lifted_at,
         codex_thread_ids=agent_session_copies.codex_threads_to_copy(log_directory, running.record.started_at, ended_at),
     )
     agent_session_copies.note_work_block_to_copy(log_directory, ended_record.id, ended_record.started_at, ended_at)

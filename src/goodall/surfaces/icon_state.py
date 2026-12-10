@@ -33,8 +33,11 @@ The document, which is a stable contract with the helper
     workstreams         [{name, main}], the contributor's main workstream first
     enabled             {record_work_block, pause, stop_recording, add_note, mark_mistake, work_blocks,
                         keep_recording}: which menu items make sense now
-    time_limit          {stops_at, near} while recording a work block that has a time limit, else
-                        null: when it stops (UTC), and whether that is within the warning window
+    time_limit          {stops_at, near, keep_for_label} while recording a work block that has a
+                        time limit, else null: when it stops (UTC), whether that is within the
+                        warning window, and the words for the menu's first Keep recording choice
+                        ("For another 2 h, until 15:47"). Null too once the person chose to keep
+                        recording until they stop
     setup               {usable, reason}: reason is null when usable, else a sentence for a person
     watch_folder        the folder whose changes mean "ask again", or null
     ask_notification_permission   true once goodall is set up here: the icon may ask macOS
@@ -94,11 +97,11 @@ Decisions a reader would otherwise reverse-engineer:
   document is printed either way, and the helper reads the document.
 """
 
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from goodall.capture import work_blocks
 from goodall.capture.time_limit_check import WARNING_BEFORE
-from goodall.capture.work_block_commands import Clock, find_eval_for_work_blocks
+from goodall.capture.work_block_commands import Clock, describe_duration, find_eval_for_work_blocks
 from goodall.core import exit_codes
 from goodall.core.eval_config import EvalForThisAccount
 from goodall.core.terminal import Failure, Terminal
@@ -147,6 +150,11 @@ def setup_reason(document: dict[str, object]) -> str | None:
     return None
 
 
+def local_clock(moment: datetime) -> str:
+    """A moment as the Mac's local time, such as 15:47, as the status line words it."""
+    return moment.astimezone().strftime("%H:%M")
+
+
 def icon_state_document(eval_for_this_account: EvalForThisAccount, now: datetime) -> dict[str, object]:
     """The document when goodall can be used in this account. Times are UTC, as in records."""
     settings = eval_for_this_account.local_settings
@@ -172,9 +180,16 @@ def icon_state_document(eval_for_this_account: EvalForThisAccount, now: datetime
         deadline = active.deadline
         if deadline is not None:
             near = now >= deadline - WARNING_BEFORE
-            time_limit = {"stops_at": work_blocks.format_timestamp(deadline), "near": near}
+            limit = timedelta(minutes=active.record.time_limit_minutes or 0)
+            new_stop = deadline + limit
+            time_limit = {
+                "stops_at": work_blocks.format_timestamp(deadline),
+                "near": near,
+                # Words and local time are goodall's to write: the helper holds no logic of its own (ADR 0024).
+                "keep_for_label": f"For another {describe_duration(limit)}, until {local_clock(new_stop)}",
+            }
             if near:
-                status_line += f". Stops at {deadline.astimezone().strftime('%H:%M')}."
+                status_line += f". Stops at {local_clock(deadline)}."
         work_block = {
             "id": active.id,
             "workstream": active.record.workstream,

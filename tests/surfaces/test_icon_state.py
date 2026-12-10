@@ -531,7 +531,11 @@ def test_a_time_limit_far_off_is_named_but_not_near_and_keep_recording_is_offere
 
     document = run_icon_state(account).document
 
-    assert document["time_limit"] == {"stops_at": "2026-11-16T10:30:00Z", "near": False}
+    assert document["time_limit"] == {
+        "stops_at": "2026-11-16T10:30:00Z",
+        "near": False,
+        "keep_for_label": "For another 1 h, until 11:30",
+    }
     assert document["enabled"]["keep_recording"] is True
     assert document["status_line"] == "Recording research since 09:30"
 
@@ -542,7 +546,11 @@ def test_inside_the_warning_window_the_status_line_names_the_stop_time_in_local_
 
     document = run_icon_state(account).document
 
-    assert document["time_limit"] == {"stops_at": "2026-11-16T10:30:00Z", "near": True}
+    assert document["time_limit"] == {
+        "stops_at": "2026-11-16T10:30:00Z",
+        "near": True,
+        "keep_for_label": "For another 1 h, until 11:30",
+    }
     assert document["status_line"] == "Recording research since 09:30. Stops at 10:30."
 
 
@@ -564,7 +572,11 @@ def test_keeping_recording_moves_the_stop_time_and_the_window_with_it(account: A
 
     document = run_icon_state(account).document
 
-    assert document["time_limit"] == {"stops_at": "2026-11-16T11:30:00Z", "near": False}
+    assert document["time_limit"] == {
+        "stops_at": "2026-11-16T11:30:00Z",
+        "near": False,
+        "keep_for_label": "For another 1 h, until 12:30",
+    }
 
 
 def test_a_paused_work_block_has_no_time_limit_and_no_keep_recording(account: Account) -> None:
@@ -575,3 +587,15 @@ def test_a_paused_work_block_has_no_time_limit_and_no_keep_recording(account: Ac
 
     assert document["time_limit"] is None
     assert document["enabled"]["keep_recording"] is False
+
+
+def test_a_time_limit_the_person_lifted_is_not_shown_and_keep_recording_is_not_offered(account: Account) -> None:
+    start_with_time_limit(account)
+    account.now = MONDAY_MORNING + timedelta(minutes=57)
+    run_work_block_command(account, ["keep-recording", "--until-stopped"])
+
+    document = run_icon_state(account).document
+
+    assert document["time_limit"] is None
+    assert document["enabled"]["keep_recording"] is False
+    assert document["status_line"] == "Recording research since 09:30"

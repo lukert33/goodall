@@ -59,7 +59,10 @@ Decisions a reader would otherwise reverse-engineer (all PROVISIONAL):
   end wins: it is closed at its last heartbeat as `inferred`
   (`RunningWorkBlock.self_ending`). Which of the two a block left idle gets
   can depend on when settling runs: idle limit and time limit are counted
-  from different moments.
+  from different moments. The person may also choose to keep recording
+  until they stop (`goodall keep-recording --until-stopped`): one line
+  with `until_stopped` in the same file, which removes the deadline for
+  this work block (`time_limit_lifted_at`). The idle limit still ends it.
 - An ended work block's record is first saved in `unrecorded/`, and only
   then is the marker removed, so the work is never lost if the record repo
   cannot take it yet. A marker whose work block already has an unrecorded
@@ -183,11 +186,15 @@ class RunningWorkBlock:
     active: its last heartbeat, or its start when it has none.
     `time_limit_extended_at` holds each moment the person chose to keep
     recording past the time limit, oldest first; empty when there were none.
+    `time_limit_lifted_at` is the moment the person chose to keep recording
+    until they stop it, which removes the deadline for this work block only;
+    None when they did not. The idle limit still applies.
     """
 
     record: records.WorkBlockRecord
     last_heartbeat_at: datetime
     time_limit_extended_at: tuple[datetime, ...] = ()
+    time_limit_lifted_at: datetime | None = None
 
     @property
     def id(self) -> str:
@@ -195,8 +202,12 @@ class RunningWorkBlock:
 
     @property
     def deadline(self) -> datetime | None:
-        """When its time limit ends it: the start plus the limit once, and once more per extension; None without one."""
-        if self.record.time_limit_minutes is None:
+        """When its time limit ends it: the start plus the limit once, and once more per extension.
+
+        None without a time limit, and None once the person chose to keep
+        recording until they stop it (`time_limit_lifted_at`).
+        """
+        if self.record.time_limit_minutes is None or self.time_limit_lifted_at is not None:
             return None
         periods = 1 + len(self.time_limit_extended_at)
         return self.record.started_at + timedelta(minutes=self.record.time_limit_minutes * periods)
@@ -280,12 +291,16 @@ def read_marker(log_directory: Path) -> RunningWorkBlock | DamagedMarker | None:
         return None
     last_heartbeat_at = read_last_heartbeat_at(files.heartbeat_file(running_record.id), running_record.started_at)
     time_limit_extended_at: tuple[datetime, ...] = ()
+    time_limit_lifted_at = None
     if running_record.time_limit_minutes is not None:
-        time_limit_extended_at = read_time_limit_extensions(
-            files.time_limit_extensions_file(running_record.id), running_record.started_at
-        )
+        extensions_file = files.time_limit_extensions_file(running_record.id)
+        time_limit_extended_at = read_time_limit_extensions(extensions_file, running_record.started_at)
+        time_limit_lifted_at = read_time_limit_lifted_at(extensions_file, running_record.started_at)
     return RunningWorkBlock(
-        record=running_record, last_heartbeat_at=last_heartbeat_at, time_limit_extended_at=time_limit_extended_at
+        record=running_record,
+        last_heartbeat_at=last_heartbeat_at,
+        time_limit_extended_at=time_limit_extended_at,
+        time_limit_lifted_at=time_limit_lifted_at,
     )
 
 
@@ -305,13 +320,50 @@ def read_time_limit_extensions(extensions_file: Path, started_at: datetime) -> t
     moments = []
     for line in text.splitlines():
         moment, _ = parse_heartbeat_line(line)
-        if moment is not None and moment >= started_at:
+        if moment is not None and moment >= started_at and not is_until_stopped_line(line):
             moments.append(moment)
     return tuple(sorted(moments))
 
 
-def record_time_limit_extension(log_directory: Path, work_block_id: str, now: datetime) -> bool:
+def is_until_stopped_line(line: str) -> bool:
+    """True for the line that says "keep recording until I stop", not one more extension."""
+    try:
+        values = json.loads(line)
+    except json.JSONDecodeError:
+        return False
+    return isinstance(values, dict) and values.get("until_stopped") is True
+
+
+def read_time_limit_lifted_at(extensions_file: Path, started_at: datetime) -> datetime | None:
+    """The moment the person chose to keep recording until they stop, from the extensions file; None when they did not.
+
+    The same trust as `read_time_limit_extensions`: a line goodall cannot
+    read, or one before the work block started, does not count, because
+    lifting the deadline keeps recording going without the person's consent
+    if it is not really there. The earliest such line wins.
+    """
+    try:
+        text = extensions_file.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+    moments = []
+    for line in text.splitlines():
+        moment, _ = parse_heartbeat_line(line)
+        if moment is not None and moment >= started_at and is_until_stopped_line(line):
+            moments.append(moment)
+    if not moments:
+        return None
+    return min(moments)
+
+
+def record_time_limit_extension(
+    log_directory: Path, work_block_id: str, now: datetime, until_stopped: bool = False
+) -> bool:
     """Note that the person chose, at `now`, to keep recording past the time limit; False when it could not be written.
+
+    With `until_stopped`, the line says the person chose to keep recording
+    until they stop it: it adds no period, it removes the deadline
+    (`RunningWorkBlock.time_limit_lifted_at`).
 
     `goodall keep-recording` (goodall.capture.keep_recording_command) calls
     this. One short line, appended in a single write as a heartbeat is, so
@@ -324,7 +376,10 @@ def record_time_limit_extension(log_directory: Path, work_block_id: str, now: da
     join the torn one and never count. So a newline goes first in that case.
     """
     files = WorkBlockFiles(log_directory)
-    line = json.dumps({"at": format_timestamp(now)}) + "\n"
+    values: dict[str, object] = {"at": format_timestamp(now)}
+    if until_stopped:
+        values["until_stopped"] = True
+    line = json.dumps(values) + "\n"
     extensions_file = files.time_limit_extensions_file(work_block_id)
     try:
         files.folder.mkdir(mode=FOLDER_PERMISSIONS, exist_ok=True)

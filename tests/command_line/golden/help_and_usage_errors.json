@@ -157,7 +157,7 @@
   },
   "goodall keep-recording --help": {
     "exit_code": 0,
-    "output": "usage:goodallkeep-recording[-h][--json]Addtheworkblock'stimelimitagain,countedfromitscurrentdeadline,sogoodallkeepsrecordingpastit.Runitasoftenasyoulikebeforethedeadline;eachtimeiskeptintheworkblock'srecord.Oncethedeadlinehaspassedtheworkblockhasstopped,andgoodallstartbeginsanewone.RunityourselfintheTerminalapp:itisrefusedinsideClaudeCode.options:-h,--helpshowthishelpmessageandexit--jsonPrinttheresultasoneJSONdocumentonstandardoutput."
+    "output": "usage:goodallkeep-recording[-h][--until-stopped][--json]Addtheworkblock'stimelimitagain,countedfromitscurrentdeadline,sogoodallkeepsrecordingpastit.Runitasoftenasyoulikebeforethedeadline;eachtimeiskeptintheworkblock'srecord.Oncethedeadlinehaspassedtheworkblockhasstopped,andgoodallstartbeginsanewone.RunityourselfintheTerminalapp:itisrefusedinsideClaudeCode.options:-h,--helpshowthishelpmessageandexit--until-stoppedRemovethetimelimitforthisworkblockinsteadofaddingitagain,soitrecordsuntilyoustopit.Theidlelimitstillendsit.--jsonPrinttheresultasoneJSONdocumentonstandardoutput."
   },
   "goodall keep-recording --no-such-flag": {
     "exit_code": 2,

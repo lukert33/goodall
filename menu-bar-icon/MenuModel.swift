@@ -54,11 +54,15 @@ let markMistakeArguments = ["mistake", "mark", "--page"]  // goodall-command: mi
 let workBlocksArguments = ["summary"]  // goodall-command: summary
 let checkTimeLimitArguments = ["check-time-limit"]  // goodall-command: check-time-limit
 let keepRecordingArguments = ["keep-recording", "--json"]  // goodall-command: keep-recording
+// Same command as above, with the choice to go on until the person stops (not listed again as a command).
+let keepRecordingUntilStoppedArguments = ["keep-recording", "--until-stopped", "--json"]
 
 // The name of the Keep recording button on goodall's time limit warning. goodall names it
 // when it asks for the notification (src/goodall/surfaces/notifications.py).
 let keepRecordingButtonName = "keep-recording"
 let keepRecordingTitle = "Keep recording"
+// The second choice under Keep recording: no time limit for this work block, by the person's choice.
+let keepRecordingUntilStoppedTitle = "Until I stop"
 
 func recordArguments(workstream: String) -> [String] {
     return ["start", "--workstream", workstream]  // goodall-command: start
@@ -116,6 +120,8 @@ struct IconState: Decodable {
 struct TimeLimit: Decodable {
     let stopsAt: String
     let near: Bool
+    // The words for the first Keep recording choice, written by goodall: "For another 2 h, until 15:47".
+    let keepForLabel: String
 }
 
 struct WorkBlock: Decodable {
@@ -257,9 +263,16 @@ struct MenuModel {
             arguments: keepRecordingArguments, busyLine: keepRecordingBusyLine, itemTitle: keepRecordingTitle)
     }
 
-    // The menu's Keep recording item. Same command as the notification's button.
+    // The menu's Keep recording submenu: the first choice is the same command as the
+    // notification's button; the second removes the time limit for this work block.
     var keepRecordingMenuItemShown: Bool {
-        return iconState?.enabled.keepRecording == true
+        return iconState?.enabled.keepRecording == true && iconState?.timeLimit != nil
+    }
+
+    var keepRecordingUntilStoppedCommand: MenuCommand {
+        return MenuCommand(
+            arguments: keepRecordingUntilStoppedArguments, busyLine: keepRecordingBusyLine,
+            itemTitle: keepRecordingTitle)
     }
 
     // The mark beside the icon inside the warning window: a stop is coming.
@@ -433,10 +446,17 @@ struct MenuModel {
             MenuRow(
                 title: stopTitle, enabled: canRunCommands && (iconState?.enabled.stopRecording ?? false), command: stop))
 
-        // Keep recording adds the time limit again. goodall offers it while a time limit applies to
-        // the work block that is recording, so a person whose notifications are off can still extend.
-        if keepRecordingMenuItemShown {
-            rows.append(MenuRow(title: keepRecordingTitle, enabled: canRunCommands, command: keepRecordingCommand))
+        // Keep recording: add the time limit again, or go on until the person stops. goodall
+        // offers it while a time limit applies to the work block that is recording, so a person
+        // whose notifications are off can still extend.
+        if keepRecordingMenuItemShown, let timeLimit = iconState?.timeLimit {
+            let keepForRow = MenuRow(
+                title: timeLimit.keepForLabel, enabled: canRunCommands, command: keepRecordingCommand)
+            let untilStoppedRow = MenuRow(
+                title: keepRecordingUntilStoppedTitle, enabled: canRunCommands,
+                command: keepRecordingUntilStoppedCommand)
+            rows.append(
+                MenuRow(title: keepRecordingTitle, enabled: canRunCommands, submenu: [keepForRow, untilStoppedRow]))
         }
 
         // goodall enables Add note… whenever it is set up here, recording or not: a note may be
