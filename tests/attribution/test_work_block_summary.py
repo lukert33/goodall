@@ -64,6 +64,15 @@ def test_a_work_block_is_summarized_in_time_order_with_what_was_asked_done_and_b
     assert times == sorted(times)
 
 
+def test_a_marked_mistakes_row_names_its_impact_as_mistake_impact(account: Account) -> None:
+    write_work_block(account, STARTED_AT, with_mistake=True)
+
+    [summary] = summaries_of(account)
+
+    [mistake_row] = [row for row in summary.rows if row.kind == "mistake"]
+    assert mistake_row.detail == "Mistake impact: unknown. Made by: unknown. Caught: unknown."
+
+
 def test_consecutive_tool_calls_become_one_row_naming_each_tool_and_counting_failures(account: Account) -> None:
     write_work_block(account, STARTED_AT)
 

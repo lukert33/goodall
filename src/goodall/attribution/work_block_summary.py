@@ -392,7 +392,7 @@ def mistake_row(mistake: records.Mistake) -> SummaryRow:
         text=text,
         text_cut=cut,
         detail=(
-            f"Impact: {mistake.impact.replace('_', ' ')}. Made by: {mistake.made_by}. "
+            f"Mistake impact: {mistake.impact.replace('_', ' ')}. Made by: {mistake.made_by}. "
             f"Caught: {mistake.caught.replace('_', ' ')}."
         ),
     )
