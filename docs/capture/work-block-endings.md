@@ -334,10 +334,13 @@ With `--json` it prints `extended`, `work_block_id`, `time_limit_minutes`,
 `stopped_at` (when the work block had already stopped, or null) and
 `failures`, with the same keys whether or not anything was extended.
 
-Not built yet: a **Keep recording** button on the warning, and the menu bar
-icon running `goodall check-time-limit` every minute, so that the stop and
-the warning come on time rather than at the next goodall command
-(goodall-cbdy). The setup page and the answers file set the length
+The menu bar icon shows the stop too, for a person whose notifications are
+off or hidden by Focus: inside the same five minutes (one constant,
+`WARNING_BEFORE`) a `⏱` sits beside the icon and the menu's first line says
+"Stops at 10:30.", and a **Keep recording** item, in the menu whenever the work
+block has a time limit, runs `goodall keep-recording --json`
+(`goodall icon-state --json` carries `time_limit` and `enabled.keep_recording`;
+goodall-ec0k). The setup page and the answers file set the length
 ([work_block] `time_limit_minutes`).
 
 ## The idle limit

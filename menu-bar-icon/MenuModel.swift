@@ -108,6 +108,14 @@ struct IconState: Decodable {
     let setup: Setup
     let watchFolder: String?
     let askNotificationPermission: Bool
+    // Added with the time limit (goodall-ec0k); absent in an older goodall's answer.
+    let timeLimit: TimeLimit?
+}
+
+// When the work block that is recording stops, and whether that is inside the warning window.
+struct TimeLimit: Decodable {
+    let stopsAt: String
+    let near: Bool
 }
 
 struct WorkBlock: Decodable {
@@ -126,6 +134,8 @@ struct EnabledItems: Decodable {
     let addNote: Bool
     let markMistake: Bool
     let workBlocks: Bool
+    // Keep recording is in the menu only when goodall says so (a time limit applies).
+    let keepRecording: Bool?
 }
 
 struct Setup: Decodable {
@@ -245,6 +255,16 @@ struct MenuModel {
     var keepRecordingCommand: MenuCommand {
         return MenuCommand(
             arguments: keepRecordingArguments, busyLine: keepRecordingBusyLine, itemTitle: keepRecordingTitle)
+    }
+
+    // The menu's Keep recording item. Same command as the notification's button.
+    var keepRecordingMenuItemShown: Bool {
+        return iconState?.enabled.keepRecording == true
+    }
+
+    // The mark beside the icon inside the warning window: a stop is coming.
+    var showsTimeLimitMark: Bool {
+        return iconState?.timeLimit?.near == true
     }
 
     // Whether this run of the helper has asked macOS for permission to show notifications.
@@ -412,6 +432,12 @@ struct MenuModel {
         rows.append(
             MenuRow(
                 title: stopTitle, enabled: canRunCommands && (iconState?.enabled.stopRecording ?? false), command: stop))
+
+        // Keep recording adds the time limit again. goodall offers it while a time limit applies to
+        // the work block that is recording, so a person whose notifications are off can still extend.
+        if keepRecordingMenuItemShown {
+            rows.append(MenuRow(title: keepRecordingTitle, enabled: canRunCommands, command: keepRecordingCommand))
+        }
 
         // goodall enables Add note… whenever it is set up here, recording or not: a note may be
         // about a moment outside any work block.

@@ -24,6 +24,13 @@ to read which workstream is being recorded and since when.
 A `!` beside the icon means the last thing you chose from the menu did not
 work. It goes away when you open the menu.
 
+A `⏱` beside the icon means the work block's time limit is five minutes away
+or less: recording stops soon. The first line of the menu then names the stop
+time, such as "Recording research since 09:30. Stops at 10:30." It goes away
+once you choose **Keep recording** (the stop moves a whole time limit later)
+or the work block ends. It is there for a person who turned goodall's
+notifications off, or whose Focus mode hides them.
+
 ## The menu
 
 | Item | The one command it runs |
@@ -32,6 +39,7 @@ work. It goes away when you open the menu.
 | **Record work block** ▸ one item per workstream, your main workstream first | `goodall start --workstream NAME` |
 | **Pause** | `goodall pause` |
 | **Stop recording** | `goodall stop` |
+| **Keep recording**, only while the work block has a time limit | `goodall keep-recording --json` |
 | **Add note…** | `goodall annotate --page` |
 | **Mark mistake…** | `goodall mistake mark --page` |
 | **Work blocks…** | `goodall summary` |
@@ -49,6 +57,12 @@ work. It goes away when you open the menu.
   The three items that need answers each open one of goodall's own pages in
   your browser instead (ADR 0030), and **Work blocks…** opens a fourth page,
   where you complete marked mistakes.
+- **Keep recording** adds the time limit again, as the button on the warning
+  notification does, and is in the menu whenever recording a work block that
+  has a time limit, not only inside the five minutes: a person who sees the
+  limit coming may extend early. Like Pause it holds the menu while it runs
+  ("Keeping recording…"), and a failure shows the usual `!` and log line.
+  Each choice adds the full time limit, with no cap.
 - **Quit goodall** stops any recording cleanly, exactly as **Stop recording**
   would, and then removes the icon. If stopping fails the icon stays, because
   goodall would still be recording with nothing on screen to say so. The
@@ -195,7 +209,8 @@ The document is printed either way.
     {"name": "research", "main": true},
     {"name": "engineering", "main": false}
   ],
-  "enabled": {"record_work_block": false, "pause": true, "stop_recording": true, "add_note": true, "mark_mistake": true, "work_blocks": true},
+  "enabled": {"record_work_block": false, "pause": true, "stop_recording": true, "add_note": true, "mark_mistake": true, "work_blocks": true, "keep_recording": true},
+  "time_limit": {"stops_at": "2026-11-16T10:30:00Z", "near": false},
   "setup": {"usable": true, "reason": null},
   "watch_folder": "/Volumes/EvalLogs/goodall-pilot/work-blocks",
   "ask_notification_permission": true
@@ -211,7 +226,8 @@ The document is printed either way.
 | `work_block` | While recording: the active work block's `id`, `workstream` and `started_at` (UTC). Otherwise `null`. |
 | `paused_work_block` | While paused: the paused work block's `id`, `workstream` and `paused_at` (UTC). Otherwise `null`. |
 | `workstreams` | Every workstream in the eval config, as `name` and `main`. The contributor's main workstream is first and is the only one with `main` true. Empty when setup is not usable. |
-| `enabled` | Which menu items make sense now: `record_work_block`, `pause`, `stop_recording`, `add_note`, `mark_mistake`, `work_blocks`. `add_note`, `mark_mistake` and `work_blocks` are true whenever setup is usable, recording or not. All false when setup is not usable. |
+| `enabled` | Which menu items make sense now: `record_work_block`, `pause`, `stop_recording`, `add_note`, `mark_mistake`, `work_blocks`, `keep_recording`. `keep_recording` is true while recording a work block that has a time limit. `add_note`, `mark_mistake` and `work_blocks` are true whenever setup is usable, recording or not. All false when setup is not usable. |
+| `time_limit` | While recording a work block that has a time limit: `stops_at` (UTC, the deadline as it stands, moved by each Keep recording) and `near`, true when that is within the five minutes the warning notification uses (one constant, `WARNING_BEFORE`). Otherwise `null`; a paused work block has none. When `near`, `status_line` ends "Stops at 10:30." in local time. |
 | `setup` | `usable` is false when goodall cannot record in this account at all, for example with no local settings or an unreachable log directory. `reason` is then one sentence for a person, which points at `goodall status`; otherwise `null`. |
 | `watch_folder` | The folder whose changes mean "ask again": the one holding `active-work-block.json` and `pause.json`, or, before the first work block has made that folder, the log directory it will appear in. `null` when setup is not usable. |
 | `ask_notification_permission` | `true` when setup is usable, `false` otherwise. The first time the helper reads `true` in a run, it asks macOS whether goodall may show notifications (see "Notifications" below). |

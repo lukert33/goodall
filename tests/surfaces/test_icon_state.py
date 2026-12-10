@@ -207,7 +207,9 @@ def test_icon_state_when_not_recording_gives_the_whole_documented_shape(account:
             "add_note": True,
             "mark_mistake": True,
             "work_blocks": True,
+            "keep_recording": False,
         },
+        "time_limit": None,
         "setup": {"usable": True, "reason": None},
         # No work block has ever started, so the folder that will hold the
         # marker is not there yet: the icon watches the one it will appear in.
@@ -240,6 +242,7 @@ def test_icon_state_while_recording_names_the_work_block_its_workstream_and_its_
         "add_note": True,
         "mark_mistake": True,
         "work_blocks": True,
+        "keep_recording": False,
     }
     assert document["watch_folder"] == str(account.work_blocks_folder)
 
@@ -268,6 +271,7 @@ def test_icon_state_while_paused_names_the_paused_work_block(account: Account) -
         "add_note": True,
         "mark_mistake": True,
         "work_blocks": True,
+        "keep_recording": False,
     }
 
 
@@ -321,6 +325,7 @@ def test_a_work_block_idle_past_the_idle_limit_is_shown_as_not_recording(account
         "add_note": True,
         "mark_mistake": True,
         "work_blocks": True,
+        "keep_recording": False,
     }
 
 
@@ -408,7 +413,9 @@ def test_icon_state_without_local_settings_says_setup_is_not_usable_and_exits_1(
             "add_note": False,
             "mark_mistake": False,
             "work_blocks": False,
+            "keep_recording": False,
         },
+        "time_limit": None,
         "setup": {
             "usable": False,
             "reason": (
@@ -440,6 +447,7 @@ def test_icon_state_with_an_unreachable_log_directory_says_goodall_cannot_record
         "add_note": False,
         "mark_mistake": False,
         "work_blocks": False,
+        "keep_recording": False,
     }
 
 
@@ -500,3 +508,70 @@ def test_a_work_block_past_its_time_limit_is_shown_as_not_recording(account: Acc
 
     assert document["state"] == "not_recording"
     assert document["work_block"] is None
+
+
+def start_with_time_limit(account: Account, minutes: int = 60) -> None:
+    settings_file = account.config_directory / "local-settings.toml"
+    settings_file.write_text(settings_file.read_text() + f"work_block_time_limit_minutes = {minutes}\n")
+    run_work_block_command(account, ["start"])
+
+
+def test_a_work_block_without_a_time_limit_has_no_time_limit_and_no_keep_recording(account: Account) -> None:
+    run_work_block_command(account, ["start"])
+
+    document = run_icon_state(account).document
+
+    assert document["time_limit"] is None
+    assert document["enabled"]["keep_recording"] is False
+
+
+def test_a_time_limit_far_off_is_named_but_not_near_and_keep_recording_is_offered(account: Account) -> None:
+    start_with_time_limit(account)
+    account.now = MONDAY_MORNING + timedelta(minutes=20)
+
+    document = run_icon_state(account).document
+
+    assert document["time_limit"] == {"stops_at": "2026-11-16T10:30:00Z", "near": False}
+    assert document["enabled"]["keep_recording"] is True
+    assert document["status_line"] == "Recording research since 09:30"
+
+
+def test_inside_the_warning_window_the_status_line_names_the_stop_time_in_local_time(account: Account) -> None:
+    start_with_time_limit(account)
+    account.now = MONDAY_MORNING + timedelta(minutes=57)
+
+    document = run_icon_state(account).document
+
+    assert document["time_limit"] == {"stops_at": "2026-11-16T10:30:00Z", "near": True}
+    assert document["status_line"] == "Recording research since 09:30. Stops at 10:30."
+
+
+def test_the_warning_window_is_the_one_check_time_limit_uses(account: Account) -> None:
+    from goodall.capture.time_limit_check import WARNING_BEFORE
+
+    start_with_time_limit(account)
+    deadline = MONDAY_MORNING + timedelta(minutes=60)
+    account.now = deadline - WARNING_BEFORE - timedelta(seconds=1)
+    assert run_icon_state(account).document["time_limit"]["near"] is False
+    account.now = deadline - WARNING_BEFORE
+    assert run_icon_state(account).document["time_limit"]["near"] is True
+
+
+def test_keeping_recording_moves_the_stop_time_and_the_window_with_it(account: Account) -> None:
+    start_with_time_limit(account)
+    account.now = MONDAY_MORNING + timedelta(minutes=57)
+    run_work_block_command(account, ["keep-recording"])
+
+    document = run_icon_state(account).document
+
+    assert document["time_limit"] == {"stops_at": "2026-11-16T11:30:00Z", "near": False}
+
+
+def test_a_paused_work_block_has_no_time_limit_and_no_keep_recording(account: Account) -> None:
+    start_with_time_limit(account)
+    run_work_block_command(account, ["pause"])
+
+    document = run_icon_state(account).document
+
+    assert document["time_limit"] is None
+    assert document["enabled"]["keep_recording"] is False
