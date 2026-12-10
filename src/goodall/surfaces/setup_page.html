@@ -250,8 +250,8 @@ function timeLimitItemBody() {
 }
 
 function evalItemBody() {
-  var html = textField("new_eval.name", "Project name", "A short name used in file names and reports.", "book-venture") +
-    textField("new_eval.description", "What the work is", "One sentence, shown beside the project's name. It goes in a file that is made to be published, so no email addresses.", "Building a product to first recurring revenue with AI agents.") +
+  var html = textField("new_eval.name", "Project name", "A short name used in file names and reports.", "river-survey") +
+    textField("new_eval.description", "What the work is", "One sentence, shown beside the project's name. It goes in a file that is made to be published, so no email addresses.", "Mapping a river's water quality with a small team and AI agents.") +
     chipsField("new_eval.workstreams", "Workstreams", "The divisions of the work, used to attribute effort and cost. Lowercase, with hyphens: go-to-market.", "Add a workstream", "new_eval.workstreams");
   if (state.account_mode === "dedicated") {
     html += activityWatchField();
@@ -276,7 +276,7 @@ function activityWatchItemBody() {
 function constructItemBody() {
   var id = fieldId("new_eval.construct");
   return '<div class="field">' + fieldHeading(id, "What do you want to learn about AI's impact on this project?", "Try to be specific: a clear question makes the record easier to analyze and learn from. You can refine it later; its history is kept.") +
-    "<textarea" + namedBy(id) + ' data-field="new_eval.construct" placeholder="Which parts of the work needed to reach first recurring revenue can be delegated to AI agents, and which human interventions are indispensable?">' +
+    "<textarea" + namedBy(id) + ' data-field="new_eval.construct" placeholder="Which parts of the survey can AI agents do on their own, and where does a person have to step in?">' +
     escapeHtml(state.new_eval.construct) + "</textarea>" + problemLine("new_eval.construct") + "</div>";
 }
 
@@ -309,8 +309,8 @@ function whoItemBody() {
 // and in goodall settings: a new project's folders take their suggested
 // places without a question (foldersToSave in the portable part).
 function whereItemBody() {
-  return textField("folders.record_repo", "Record folder", "The folder of this project's record on this Mac.", "~/projects/book-venture-records") +
-    textField("folders.log_directory", "Raw records folder", "The folder for raw records: conversations and telemetry. Only this macOS user account can open it. A name ending in .noindex keeps Spotlight out of it.", "~/projects/book-venture-logs.noindex") +
+  return textField("folders.record_repo", "Record folder", "The folder of this project's record on this Mac.", "~/projects/river-survey-records") +
+    textField("folders.log_directory", "Raw records folder", "The folder for raw records: conversations and telemetry. Only this macOS user account can open it. A name ending in .noindex keeps Spotlight out of it.", "~/projects/river-survey-logs.noindex") +
     '<div class="note caution">This page cannot look at your Mac, so it cannot tell whether these folders exist. Goodall checks them when you finish, and tells you in Terminal.</div>';
 }
 
@@ -463,7 +463,7 @@ function evalAccountItem() {
     html += '<p class="small muted" data-account-kind-note>Goodall chose this because the account you are in now is a standard account.</p>';
   }
   if (state.eval_account.choice === "create") {
-    html += textField("eval_account.name", "The new account's name", "Its short name, as macOS shows it: a lowercase letter, then lowercase letters, digits and hyphens. No account on this Mac may have it yet.", "book-venture");
+    html += textField("eval_account.name", "The new account's name", "Its short name, as macOS shows it: a lowercase letter, then lowercase letters, digits and hyphens. No account on this Mac may have it yet.", "study-account");
   }
   return html + problemLine("eval_account.choice") + "</div></div>";
 }

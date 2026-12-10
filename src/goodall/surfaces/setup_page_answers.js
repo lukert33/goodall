@@ -213,12 +213,12 @@ function problemsIn(state) {
   if (isNewEval) {
     var newEval = state.new_eval;
     if (!newEval.name.trim()) {
-      problems["new_eval.name"] = "Give the project a short name, such as book-venture.";
+      problems["new_eval.name"] = "Give the project a short name, such as river-survey.";
     } else if (!isName(newEval.name.trim())) {
-      problems["new_eval.name"] = "Use lowercase letters, digits and hyphens only, such as book-venture.";
+      problems["new_eval.name"] = "Use lowercase letters, digits and hyphens only, such as river-survey.";
     }
     if (!newEval.description.trim()) {
-      problems["new_eval.description"] = "Say in a sentence what the work is, such as: Building a product to first recurring revenue with AI agents.";
+      problems["new_eval.description"] = "Say in a sentence what the work is, such as: Mapping a river's water quality with a small team and AI agents.";
     } else if (EMAIL_ADDRESS_PATTERN.test(newEval.description)) {
       problems["new_eval.description"] = "Take the email address out: this sentence goes in a file that is made to be published.";
     }
@@ -313,9 +313,9 @@ function problemsIn(state) {
     if (evalAccount.choice !== CREATE_EVAL_ACCOUNT && evalAccount.choice !== EVAL_ACCOUNT_ALREADY_MADE) {
       problems["eval_account.choice"] = "Say whether goodall should create the account for this project, or you already made it and are signed in to it.";
     } else if (evalAccount.choice === CREATE_EVAL_ACCOUNT && !accountName) {
-      problems["eval_account.name"] = "Give the new account a short name, such as book-venture.";
+      problems["eval_account.name"] = "Give the new account a short name, such as study-account.";
     } else if (evalAccount.choice === CREATE_EVAL_ACCOUNT && !ACCOUNT_NAME_PATTERN.test(accountName)) {
-      problems["eval_account.name"] = "Use a lowercase letter, then lowercase letters, digits and single hyphens, not ending in a hyphen, such as book-venture.";
+      problems["eval_account.name"] = "Use a lowercase letter, then lowercase letters, digits and single hyphens, not ending in a hyphen, such as study-account.";
     } else if (evalAccount.choice === CREATE_EVAL_ACCOUNT && accountName === state.this_account_name) {
       problems["eval_account.name"] = "That is the account you are in now. Give the new account a name of its own.";
     }
