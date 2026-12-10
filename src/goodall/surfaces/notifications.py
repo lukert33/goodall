@@ -269,14 +269,14 @@ def time_limit_near(workstream: str, time_limit: str, deadline: str) -> Notifica
     """The warning a few minutes before a work block reaches its time limit (goodall.capture.time_limit_check).
 
     `time_limit` and `deadline` come already worded, as the stopped
-    notification words them. It names no way to keep the same work block
-    going, because none is built yet (goodall-fs9.30.1, `goodall
-    keep-recording`); when it is, this is where it is named.
+    notification words them. It names `goodall keep-recording`
+    (goodall.capture.keep_recording_command), which adds the time limit
+    again; the warning has no button that runs it yet (goodall-cbdy).
     """
     return Notification(
         RECORDING_STOPS_SOON,
         f"On {workstream}. The work block reaches its time limit of {time_limit} at {deadline}, and goodall stops "
-        "recording then. To keep recording after that, start a new work block.",
+        "recording then. To keep recording past it, run goodall keep-recording.",
     )
 
 

@@ -301,17 +301,37 @@ deadline is five minutes away or less:
 > **Recording stops soon**
 > On research. The work block reaches its time limit of 2 h at Mon 16 Nov
 > 2026, 11:30 GMT, and goodall stops recording then. To keep recording
-> after that, start a new work block.
+> past it, run goodall keep-recording.
 
 It remembers which deadline it warned of in `work-blocks/time-limit-warning.json`
 in the log directory, so a deadline that moves later is warned of again. A
 warning that could not be shown (notifications turned off) is not
 tried again.
 
-Not built yet: a way to keep the same work block recording, and a **Keep
-recording** button on the warning (goodall-fs9.30.1), and the menu bar icon
-running `goodall check-time-limit` every minute, so that the stop and the
-warning come on time rather than at the next goodall command
+### Keeping recording past the time limit
+
+`goodall keep-recording`, run before the deadline, adds the time limit
+again: a two-hour block kept at 1 h 55 min now stops at four hours. Run it
+as often as you like. Each time is one line in
+`work-blocks/time-limit-extensions/<work block id>.jsonl` in the log
+directory, and the work block's record lists every one
+(`time_limit_extended_at`). A line goodall cannot read is not counted.
+
+- **After the deadline** the work block has already stopped, so nothing is
+  extended: goodall ends it at its deadline, if nothing has yet, says so,
+  and exits 1. Run `goodall start` to start a new work block.
+- **A work block with no time limit** keeps recording until you stop it,
+  so nothing is changed, and it exits 0.
+- **Inside Claude Code** it is refused: keeping recording is your choice
+  to go on being recorded, made in the Terminal app.
+
+With `--json` it prints `extended`, `work_block_id`, `time_limit_minutes`,
+`deadline` (the new one), `extended_at` (each moment, oldest first) and
+`failures`, with the same keys whether or not anything was extended.
+
+Not built yet: a **Keep recording** button on the warning, and the menu bar
+icon running `goodall check-time-limit` every minute, so that the stop and
+the warning come on time rather than at the next goodall command
 (goodall-cbdy). The setup page and the answers file set the length
 ([work_block] `time_limit_minutes`).
 

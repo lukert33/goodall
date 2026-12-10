@@ -2312,11 +2312,34 @@ def set_time_limit(eval_account: EvalAccount, minutes: int) -> None:
 
 
 def keep_recording_at(eval_account: EvalAccount, work_block_id: str, moment: datetime) -> None:
-    """Leave an extension as `goodall keep-recording` (goodall-fs9.30.1) will: one line in the extensions file."""
-    extensions_file = work_blocks.WorkBlockFiles(eval_account.log_directory).time_limit_extensions_file(work_block_id)
-    extensions_file.parent.mkdir(parents=True, exist_ok=True)
-    with extensions_file.open("a") as opened_file:
-        opened_file.write(json.dumps({"at": work_blocks.format_timestamp(moment)}) + "\n")
+    """Leave an extension as `goodall keep-recording` does: one line in the extensions file."""
+    assert work_blocks.record_time_limit_extension(eval_account.log_directory, work_block_id, moment)
+
+
+def test_each_time_limit_extension_is_one_owner_only_line_in_its_work_blocks_file(tmp_path: Path) -> None:
+    work_block_id = "20261116T093000Z-ada-lovelace-7f3a9c2e"
+    started_at = datetime(2026, 11, 16, 9, 30, tzinfo=UTC)
+    first = datetime(2026, 11, 16, 10, 25, tzinfo=UTC)
+    second = datetime(2026, 11, 16, 11, 25, tzinfo=UTC)
+
+    assert work_blocks.record_time_limit_extension(tmp_path, work_block_id, first)
+    assert work_blocks.record_time_limit_extension(tmp_path, work_block_id, second)
+
+    extensions_file = work_blocks.WorkBlockFiles(tmp_path).time_limit_extensions_file(work_block_id)
+    assert extensions_file.read_text() == '{"at": "2026-11-16T10:25:00Z"}\n{"at": "2026-11-16T11:25:00Z"}\n'
+    assert stat.S_IMODE(extensions_file.stat().st_mode) == 0o600
+    assert stat.S_IMODE(extensions_file.parent.stat().st_mode) == 0o700
+    assert work_blocks.read_time_limit_extensions(extensions_file, started_at) == (first, second)
+
+
+def test_an_extension_that_cannot_be_written_returns_false_rather_than_raising(tmp_path: Path) -> None:
+    (tmp_path / "work-blocks").write_text("a file where the folder should be")
+
+    written = work_blocks.record_time_limit_extension(
+        tmp_path, "20261116T093000Z-ada-lovelace-7f3a9c2e", datetime(2026, 11, 16, 10, 25, tzinfo=UTC)
+    )
+
+    assert written is False
 
 
 def heartbeat_every_ten_minutes(eval_account: EvalAccount, until: datetime) -> None:

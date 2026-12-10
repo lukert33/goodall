@@ -310,6 +310,40 @@ def read_time_limit_extensions(extensions_file: Path, started_at: datetime) -> t
     return tuple(sorted(moments))
 
 
+def record_time_limit_extension(log_directory: Path, work_block_id: str, now: datetime) -> bool:
+    """Note that the person chose, at `now`, to keep recording past the time limit; False when it could not be written.
+
+    `goodall keep-recording` (goodall.capture.keep_recording_command) calls
+    this. One short line, appended in a single write as a heartbeat is, so
+    the marker is never rewritten and two writers never interleave. The
+    caller reads the work block back to learn its new deadline, which counts
+    only the lines that parse (`read_time_limit_extensions`).
+
+    The trap: a file whose last line was cut short (a full disk, a crash)
+    has no newline at its end, and a line appended straight after it would
+    join the torn one and never count. So a newline goes first in that case.
+    """
+    files = WorkBlockFiles(log_directory)
+    line = json.dumps({"at": format_timestamp(now)}) + "\n"
+    extensions_file = files.time_limit_extensions_file(work_block_id)
+    try:
+        files.folder.mkdir(mode=FOLDER_PERMISSIONS, exist_ok=True)
+        extensions_file.parent.mkdir(mode=FOLDER_PERMISSIONS, exist_ok=True)
+        descriptor = os.open(extensions_file, os.O_RDWR | os.O_APPEND | os.O_CREAT, FILE_PERMISSIONS)
+    except OSError:
+        return False
+    try:
+        size = os.fstat(descriptor).st_size
+        if size > 0 and os.pread(descriptor, 1, size - 1) != b"\n":
+            line = "\n" + line
+        os.write(descriptor, line.encode("utf-8"))
+    except OSError:
+        return False
+    finally:
+        os.close(descriptor)
+    return True
+
+
 def damaged_marker(marker: Path, marker_text: str) -> DamagedMarker:
     """Describe a marker that is not a running work block, keeping whatever it held."""
     values: dict[str, object] = {}
