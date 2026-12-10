@@ -23,6 +23,7 @@ from typing import Any
 
 import pytest
 
+from goodall.capture import work_blocks
 from goodall.command_line import cli
 from goodall.core import exit_codes
 from goodall.core.derived_folders import TIMELINE_FOLDER_NAME
@@ -192,6 +193,56 @@ def test_an_unknown_id_lists_the_latest_and_a_malformed_one_is_a_usage_error(acc
     assert unknown.opened_pages == []
     assert malformed.exit_code == exit_codes.USAGE_ERROR
     assert malformed.opened_pages == []
+
+
+def test_an_id_whose_record_in_the_record_repo_cannot_be_read_names_the_file_rather_than_an_unknown_id(
+    account: Account,
+) -> None:
+    first_id = write_work_block(account, FIRST_STARTED_AT)
+    second_id = write_work_block(account, SECOND_STARTED_AT, session_id=SECOND_SESSION_ID)
+    record_file = account.record_repo / "work-blocks" / f"{first_id}.json"
+    # Cut short, as a file edited by hand or half written may be.
+    record_file.write_text('{"record_type": "work_block", "id": ')
+
+    run = run_goodall(["summary", first_id])
+
+    assert run.exit_code == exit_codes.ERROR, run.everything_printed
+    printed = " ".join(run.standard_error.split())
+    assert f"Goodall could not read the work block record {record_file}" in printed
+    assert "git log -p shows how it changed, and git restore can put back the last committed version" in printed
+    assert second_id not in printed, "the latest ids are for an id that is unknown, and this one is not"
+    assert run.opened_pages == []
+
+
+def test_an_id_whose_waiting_record_cannot_be_read_names_the_file_in_the_log_directory(account: Account) -> None:
+    write_work_block(account, FIRST_STARTED_AT)
+    waiting_id = "20261207T140000Z-ada-lovelace-7f3a9c2e"
+    waiting_file = work_blocks.WorkBlockFiles(account.log_directory).unrecorded_file(waiting_id)
+    waiting_file.parent.mkdir(parents=True, exist_ok=True)
+    waiting_file.write_text("not a record at all\n")
+
+    run = run_goodall(["summary", waiting_id])
+
+    assert run.exit_code == exit_codes.ERROR, run.everything_printed
+    printed = " ".join(run.standard_error.split())
+    assert f"Goodall could not read the work block record {waiting_file}" in printed
+    assert "If it is in the record repo, git log -p shows how it changed" in printed
+    assert run.opened_pages == []
+
+
+def test_a_record_with_no_end_state_is_still_listed_and_shown_by_its_id(account: Account) -> None:
+    # goodall.capture.work_block_records calls such a record unreadable; the
+    # timeline the page is read from has always listed it.
+    work_block_id = write_work_block(account, FIRST_STARTED_AT)
+    record_file = account.record_repo / "work-blocks" / f"{work_block_id}.json"
+    record = json.loads(record_file.read_text())
+    del record["end_state"]
+    record_file.write_text(json.dumps(record))
+
+    run = run_goodall(["summary", work_block_id])
+
+    assert run.exit_code == exit_codes.SUCCESS, run.everything_printed
+    assert page_document(run.page_texts[0])["selected_work_block_id"] == work_block_id
 
 
 def test_with_no_work_block_that_has_ended_it_says_so_and_what_to_do_next(account: Account) -> None:
