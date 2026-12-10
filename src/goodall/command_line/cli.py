@@ -13,12 +13,12 @@ exit code, so `main` returns a number instead of calling `sys.exit` itself.
 `goodall mistake` (goodall.command_line.mistake_command),
 `goodall briefing write` (goodall.command_line.briefing_command),
 `goodall sign-in` (goodall.setup.sign_in), `goodall timeline`
-(goodall.attribution.timeline_command), `goodall summary` (goodall.surfaces.work_block_page),
-`goodall analyze` (goodall.analysis.analyze_command),
-`goodall report` (goodall.analysis.report_command), `goodall export scout`
+(goodall.command_line.timeline_command), `goodall summary` (goodall.command_line.summary_command),
+`goodall analyze` (goodall.command_line.analyze_command),
+`goodall report` (goodall.command_line.report_command), `goodall export scout`
 (goodall.export.scout_export), `goodall export metadata` (goodall.export.metadata_export),
 `goodall teardown` (goodall.setup.teardown), `goodall backfill --dry-run`
-(goodall.capture.backfill_command), and `goodall hook` (goodall.capture.hook)
+(goodall.command_line.backfill_command), and `goodall hook` (goodall.capture.hook)
 are built. The `goodall` command itself starts in goodall.command_line.entry_point, which sends `goodall hook`
 to goodall.capture.hook without loading this module, for speed; `main` routes it there too, so both agree.
 Every other subcommand is still a stub: it reports that it is not
@@ -31,7 +31,7 @@ Design decisions a reader might otherwise reverse-engineer:
   the whole command surface can be read top to bottom in `build_parser`. There
   is deliberately no registry or plugin mechanism. A command group is moving
   out of this file into its own module (goodall-j8ip), starting with
-  goodall.command_line.export_command, mistake_command and briefing_command: such a module has
+  goodall.command_line.export_command and the other `*_command` modules beside it: such a module has
   `add_arguments`, `run` and `COMMAND_NAMES`, and this file names it explicitly, never finding it by search. The
   reason is that one file holding every command's arguments and a long chain
   of `if` branches was edited by nearly every pull request, and merges of it
@@ -55,14 +55,9 @@ from pathlib import Path
 from typing import NoReturn
 
 from goodall import __version__
-from goodall.analysis import model_written_summary
-from goodall.analysis.analyze_command import AnalyzeRequest, run_analyze
-from goodall.analysis.model_written_summary import SummaryRequest, run_work_block_summary
-from goodall.analysis.report_command import ReportRequest, run_report
-from goodall.attribution.timeline_command import TimelineRequest, build_timeline_after_work_block, run_timeline
+from goodall.attribution.timeline_command import build_timeline_after_work_block
 from goodall.capture import records
 from goodall.capture.annotate_command import CORRECTING_THE_RECORD, NoteRequest, run_annotate
-from goodall.capture.backfill_command import BackfillRequest, run_backfill
 from goodall.capture.delete_command import run_delete
 from goodall.capture.fixblock import run_fixblock
 from goodall.capture.hook import run_hook_words
@@ -71,7 +66,16 @@ from goodall.capture.logs_command import LogsRequest, run_logs
 from goodall.capture.status import run_status
 from goodall.capture.time_limit_check import run_check_time_limit
 from goodall.capture.work_block_commands import Clock, run_pause, run_start, run_stop
-from goodall.command_line import briefing_command, export_command, mistake_command
+from goodall.command_line import (
+    analyze_command,
+    backfill_command,
+    briefing_command,
+    export_command,
+    mistake_command,
+    report_command,
+    summary_command,
+    timeline_command,
+)
 from goodall.command_line.command_context import CommandContext
 from goodall.core import exit_codes
 from goodall.core.runner import RealRunner, Runner
@@ -87,7 +91,6 @@ from goodall.surfaces.icon_state import run_icon_state
 from goodall.surfaces.note_form import run_note_form
 from goodall.surfaces.settings_command import run_settings
 from goodall.surfaces.setup_page import run_setup_page_onboarding
-from goodall.surfaces.work_block_page import run_summary
 
 UNRECOGNIZED_ARGUMENTS_PREFIX = "unrecognized arguments: "
 
@@ -418,103 +421,13 @@ def build_parser() -> argparse.ArgumentParser:
     mistake_command.add_arguments(commands)
     briefing_command.add_arguments(commands)
 
-    timeline = commands.add_parser(
-        "timeline",
-        help=(
-            "Show one work block in time order: who did what, when, with no private text. One still running is "
-            "shown up to the moment you ask."
-        ),
-    )
-    # Named as goodall fixblock names one: the id by itself, first.
-    timeline.add_argument(
-        "work_block_id",
-        nargs="?",
-        metavar="<work block id>",
-        help=(
-            "The id of the work block to show, as goodall stop and goodall timeline show it. Leave it out for the "
-            "one running, or else the last one that ended."
-        ),
-    )
-    timeline.add_argument(
-        "--rebuild",
-        action="store_true",
-        help="Build the timeline again from the raw records before showing it. A running work block always is.",
-    )
-    timeline.add_argument("--all", dest="show_all", action="store_true", help="Show bookkeeping entries too.")
-    timeline.add_argument(
-        "--pointers", action="store_true", help="Show where each entry is in a raw record: the file and the line."
-    )
-    timeline.add_argument("--json", action="store_true", help="Print the entries as one JSON document.")
-    timeline.set_defaults(command_name="timeline")
+    timeline_command.add_arguments(commands)
 
-    summary = commands.add_parser(
-        "summary",
-        help="Open a page in your browser that lists your work blocks and shows what was asked and done in each.",
-        description=(
-            "Write the work block page and open it in your browser: a list of your latest work blocks that have "
-            "ended, and for the one you pick, in time order, what you asked, what your agents did, and the notes "
-            "and mistakes you marked, with the words of each prompt and reply. The page holds private words, so "
-            "goodall keeps it where only your macOS user account can read it, and prints none of them here. "
-            "The command then waits, up to an hour, for the page's saved edits to your marked mistakes, and applies "
-            "each one. From inside Claude Code it refuses. It is what the menu bar icon's Work blocks… runs "
-            "(docs/surfaces/work-block-page.md)."
-        ),
-        formatter_class=argparse.RawDescriptionHelpFormatter,
-        epilog=(
-            "examples:\n"
-            "  goodall summary                  (the page, with your latest work block open)\n"
-            f"  goodall summary {records.EXAMPLE_RECORD_ID}   (the page, with that work block open)"
-        ),
-    )
-    summary.add_argument(
-        "work_block_id",
-        nargs="?",
-        metavar="<work block id>",
-        help=(
-            "The id of the work block to show first, as goodall stop shows it. Leave it out for the latest that ended."
-        ),
-    )
-    summary.set_defaults(command_name="summary")
+    summary_command.add_arguments(commands)
 
-    analyze = commands.add_parser(
-        "analyze",
-        help="Run one analysis layer over the eval's timeline, into a database of its own.",
-        description=(
-            "Run one analysis layer over the eval's timeline, into a database of its own under analyses/ in the "
-            "log directory, changing nothing it reads (docs/analysis/analysis-layers.md)."
-        ),
-    )
-    analyze.add_argument("layer_name", metavar="<layer>", help="The analysis layer's name, such as document_fidelity.")
-    analyze.add_argument("--json", action="store_true", help="Print what was built as one JSON document.")
-    analyze.add_argument(
-        "--work-block",
-        dest="work_block_id",
-        metavar="<work block id>",
-        help=(
-            "For work_block_summary only: the work block a model you named in remote_model is to summarize "
-            "(docs/analysis/analysis-layers/work_block_summary.md)."
-        ),
-    )
-    analyze.set_defaults(command_name="analyze")
+    analyze_command.add_arguments(commands)
 
-    report = commands.add_parser(
-        "report",
-        help="Show a preview report of the Claude Code and Codex history on this Mac, read in place, copying nothing.",
-        description=(
-            "Show a preview report of the Claude Code and Codex history on this Mac: coverage, sessions, threads "
-            "and days by repository, the person's actions by kind, and oversight moments with the file and line "
-            "of each. It reads Claude Code's and Codex's own folders without changing them, copies no transcript, "
-            "shows no prompt or reply, and needs no eval (docs/analysis/preview-report.md)."
-        ),
-    )
-    add_history_selection_arguments(report)
-    report.add_argument(
-        "--include-unattributed",
-        action="store_true",
-        help="Also count sessions goodall could not place in a repository.",
-    )
-    report.add_argument("--json", action="store_true", help="Print the report as one JSON document.")
-    report.set_defaults(command_name="report")
+    report_command.add_arguments(commands)
 
     hook = commands.add_parser("hook", help="Handle a Claude Code hook event (called by Claude Code, not by people).")
     # Optional to argparse so a missing event name is reported by
@@ -578,34 +491,7 @@ def build_parser() -> argparse.ArgumentParser:
     export_command.add_arguments(commands)
 
     # goodall backfill (goodall.capture.backfill_command): only --dry-run is built, and it needs no eval.
-    backfill = commands.add_parser(
-        "backfill",
-        help=(
-            "With --dry-run, list the agent history already on this Mac, by repository, copying nothing "
-            "and writing nothing. Copying it into an eval is not built yet."
-        ),
-    )
-    backfill.add_argument(
-        "--dry-run",
-        action="store_true",
-        help="List what is here and change nothing. The only way to run this command today.",
-    )
-    add_history_selection_arguments(backfill)
-    backfill.add_argument(
-        "--include-unattributed",
-        action="store_true",
-        help=(
-            "Also list, as one group with no folder named, the sessions and Codex threads whose repository goodall "
-            "could not name. "
-            "Without it they are only counted."
-        ),
-    )
-    backfill.add_argument(
-        "--json",
-        action="store_true",
-        help="Print the result as one JSON document on standard output, for agents and scripts.",
-    )
-    backfill.set_defaults(command_name="backfill")
+    backfill_command.add_arguments(commands)
 
     # goodall dry-run (goodall.setup.dry_run): a read-only check of the last finished work block.
     dry_run = commands.add_parser(
@@ -683,45 +569,6 @@ def add_background_argument(parser: argparse.ArgumentParser, reasons: dict[str, 
             f"{', '.join(reason_names)}, so goodall shows a notification saying so. Leave it out when you run the "
             "command yourself."
         ),
-    )
-
-
-def add_history_selection_arguments(parser: argparse.ArgumentParser) -> None:
-    """Add the flags that choose which history on this Mac a command is about.
-
-    `goodall backfill --dry-run` takes them, and so does any command that
-    works on the same sessions; goodall.capture.backfill_command.selection_from_flags
-    turns what was typed into the sessions chosen, so they all choose alike.
-    """
-    parser.add_argument(
-        "--since",
-        metavar="<YYYY-MM-DD>",
-        help="Only sessions with a record on or after this day, in this Mac's local time.",
-    )
-    parser.add_argument(
-        "--until",
-        metavar="<YYYY-MM-DD>",
-        help="Only sessions with a record on or before this day, in this Mac's local time.",
-    )
-    parser.add_argument(
-        "--repo",
-        action="append",
-        default=[],
-        dest="repos",
-        metavar="<folder>",
-        help=(
-            "Only this repository, with every worktree of it and everything that worked inside its folder. May "
-            "be given more than once. A folder that is not a repository's main checkout stands for the sessions "
-            "that worked in it or inside it."
-        ),
-    )
-    parser.add_argument(
-        "--exclude",
-        action="append",
-        default=[],
-        dest="excludes",
-        metavar="<folder>",
-        help="Leave this repository or folder out, chosen as --repo chooses. May be given more than once.",
     )
 
 
@@ -880,50 +727,16 @@ def main(
     if command_name in export_command.COMMAND_NAMES:
         return export_command.run(command_name, arguments, context)
 
-    if command_name == "timeline":
-        timeline_request = TimelineRequest(
-            work_block_id=arguments.work_block_id,
-            rebuild=arguments.rebuild,
-            show_all=arguments.show_all,
-            show_pointers=arguments.pointers,
-            as_json=arguments.json,
-        )
-        return run_timeline(terminal, runner, clock, timeline_request)
-
-    if command_name == "summary":
-        return run_summary(terminal, runner, clock, arguments.work_block_id)
-
-    if command_name == "analyze":
-        if arguments.layer_name == model_written_summary.LAYER_NAME:
-            summary_request = SummaryRequest(work_block_id=arguments.work_block_id, as_json=arguments.json)
-            return run_work_block_summary(terminal, runner, clock, summary_request)
-        analyze_request = AnalyzeRequest(
-            layer_name=arguments.layer_name, as_json=arguments.json, work_block_id=arguments.work_block_id
-        )
-        return run_analyze(terminal, clock, analyze_request)
-
-    if command_name == "report":
-        report_request = ReportRequest(
-            since=arguments.since,
-            until=arguments.until,
-            repos=tuple(arguments.repos),
-            excludes=tuple(arguments.excludes),
-            include_unattributed=arguments.include_unattributed,
-            as_json=arguments.json,
-        )
-        return run_report(terminal, runner, clock, report_request)
-
-    if command_name == "backfill":
-        backfill_request = BackfillRequest(
-            dry_run=arguments.dry_run,
-            since=arguments.since,
-            until=arguments.until,
-            repos=tuple(arguments.repos),
-            excludes=tuple(arguments.excludes),
-            include_unattributed=arguments.include_unattributed,
-            as_json=arguments.json,
-        )
-        return run_backfill(terminal, runner, backfill_request)
+    if command_name in timeline_command.COMMAND_NAMES:
+        return timeline_command.run(command_name, arguments, context)
+    if command_name in summary_command.COMMAND_NAMES:
+        return summary_command.run(command_name, arguments, context)
+    if command_name in analyze_command.COMMAND_NAMES:
+        return analyze_command.run(command_name, arguments, context)
+    if command_name in report_command.COMMAND_NAMES:
+        return report_command.run(command_name, arguments, context)
+    if command_name in backfill_command.COMMAND_NAMES:
+        return backfill_command.run(command_name, arguments, context)
 
     if command_name == "hook":
         return run_hook_words(arguments.event_words, terminal, clock)
