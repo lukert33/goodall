@@ -661,6 +661,11 @@ def earlier_shared_copies(log_directory: Path) -> list[Path]:
 
 
 # What the baseline needs to know about the Claude family (goodall.capture.agent_session_copies).
+def ids_named_in_record(record: records.WorkBlockRecord) -> tuple[str, ...]:
+    """The ids of the Claude Code sessions its hooks named while it ran (`claude_session_ids`)."""
+    return record.claude_session_ids
+
+
 APP_FAMILY = AppFamily(
     name="Claude",
     copies_folder_names=(TRANSCRIPTS_FOLDER_NAME, CLAUDE_CONFIG_COPIES_FOLDER_NAME),
@@ -669,4 +674,5 @@ APP_FAMILY = AppFamily(
     copy_agent_session=copy_agent_session,
     find_copied_agent_sessions=find_copied_agent_sessions,
     copied_places=copied_places,
+    ids_named_in_record=ids_named_in_record,
 )
