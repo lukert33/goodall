@@ -4,8 +4,10 @@ What already exists that does part of what goodall does, what goodall adds,
 and what we have and have not checked. Read this before claiming anything is
 new.
 
-Facts below were checked on **2026-11-19** against the pages named. Where a
-page was read only in part, or a claim came from a summary, it says so.
+Facts below were checked on **2026-11-19** against the pages named, apart
+from the section "Transcript-analysis and provenance tools (checked
+2026-12-10)", which was checked on **2026-12-10**. Where a page was read
+only in part, or a claim came from a summary, it says so.
 
 ## A correction
 
@@ -177,6 +179,130 @@ in full on 2026-11-20 from a PDF of the post.
   strong the competitive pressure is. A firm-level record is the kind of
   concrete evidence it says is missing, though it does not ask for one.
 
+## Transcript-analysis and provenance tools (checked 2026-12-10)
+
+Six groups of tools named in a consulting survey of 2026-12-10, each checked
+that day against its own page. The fetch tool returns an answer to a question
+about a page, not the page itself, so "read" below means that answer; no page
+was read in full unless it says so. Anything the page did not confirm is
+marked **unverified** and should not be cited.
+
+### Inspect Scout and Transect
+
+- [Inspect Scout](https://github.com/meridianlabs-ai/inspect_scout) is
+  published by the `meridianlabs-ai` GitHub organization (not by the UK AI
+  Security Institute, as the survey had it), MIT license, described as
+  "In-depth analysis of AI agent transcripts". Its
+  [documentation](https://meridianlabs-ai.github.io/inspect_scout/) lists
+  transcript sources: Inspect, Arize Phoenix, LangSmith, Logfire, MLflow,
+  W&B Weave, Claude Code and Harbor. The page on database importing says
+  Phoenix, LangSmith, Logfire, Weave and Claude Code import with
+  `inspect_scout.sources` (for example `claude_code()`), and MLflow through
+  a separate `inspect-mlflow` package. Transcript databases use Parquet
+  ([transcripts page](https://meridianlabs-ai.github.io/inspect_scout/transcripts.html)).
+  **Unverified:** DuckDB; no page I read mentions it.
+- [Transect](https://github.com/AI-Safety-Institute/transect) (MIT license;
+  the repository is under the `AI-Safety-Institute` organization) says it is
+  "built on Inspect Scout". It places a long-horizon run on one turn-based
+  timeline with layers: phase labels from judge models, token use, context
+  compactions, human interventions and sub-agent activity, shown in an HTML
+  report. It has no releases listed. Read from the README only.
+- **How goodall relates.** Both analyze transcripts a tool already wrote.
+  Goodall's Scout export feeds Scout; it does not compete with it. What
+  goodall adds is on the capture side: sources beyond one agent, the person's
+  off-agent activity (ActivityWatch), work blocks, actor labels computed by
+  versioned rules, and the verbatim raw records behind them. Transect shows
+  that human interventions inside a transcript are already a layer others
+  draw; goodall's interventions outside the transcript are not.
+
+### Docent and Kura
+
+- [Docent](https://github.com/TransluceAI/docent) (Transluce): "an AI agent
+  analysis platform". Its LICENSE file is Apache License 2.0, copyright
+  Clarity AI Research Inc. (Transluce), read from the raw file. Its
+  [docs](https://docs.transluce.org) say it explains "what failure modes or
+  environment issues are driving your team's evaluation results". **Unverified:**
+  "clustering", DQL and "Reading Plans"; none of the pages I read named them.
+- [Kura](https://github.com/jxnl/kura) (MIT license): a Python library that
+  clusters conversations to surface patterns; the repository calls itself a
+  "simple reproduction of the CLIO paper". It claims privacy-first design;
+  the README does not say how that is verified, so treat it as the project's
+  own claim. Release date and last commit were not shown.
+
+### Anthropic Insights external researcher pilot
+
+[Anthropic's post](https://www.anthropic.com/news/enabling-independent-research)
+(26 August 2026): three groups (Stanford SALT Lab, Oxford's Human
+Information Processing Lab, METR) each analyzed roughly 250,000
+"Claude.ai or Claude Code conversations from April-May 2026" through
+Anthropic Insights. "Researchers never accessed raw conversations"; they saw
+aggregated outputs, and Anthropic is releasing the aggregate data. An
+Imperial College London audit checked the privacy protections. METR used
+Claude Code conversations. A search summary said each group used about
+250,000 conversations from a mix of consumer and Claude Code data; the post's
+per-group split was not confirmed. Contrast with goodall: the data holder
+keeps the raw record and releases only aggregates, where goodall's
+contributor keeps the raw record and chooses what leaves in an export.
+
+### Claude Code /insights and local self-reflection tools
+
+- [`/insights`](https://code.claude.com/docs/en/costs.md) (the "Analyze your
+  usage patterns" section, read 2026-12-10): analyzes up to 200 recent
+  sessions on this machine, writes an HTML report to
+  `~/.claude/usage-data/report.html`, and runs "through the same provider and
+  account as your regular sessions". **Unverified:** the survey's claim of
+  Haiku and Sonnet facet extraction; the page names no models.
+- [ccusage](https://github.com/ryoppippi/ccusage) (MIT): token use and cost
+  from local data of many coding-agent CLIs.
+- [SpecStory](https://github.com/specstoryai/getspecstory) (Apache-2.0): saves
+  sessions locally in `.specstory/history/`; optional cloud sync after
+  sign-in.
+- AgentsView and cass: **not checked.**
+- These show a developer their own use. None records verbatim raw files
+  or the person's off-agent activity, or produces an export for an
+  independent researcher. This comparison rests on the descriptions read
+  above, not on running them.
+
+### git-ai and Agent Trace
+
+- [git-ai](https://github.com/git-ai-project/git-ai) (Apache 2.0): records
+  line-level AI attribution (agent, model, session) in Git Notes, and says
+  attribution is preserved across `git rebase`. The page did not name the
+  ref `refs/notes/ai`; it shows `git log --show-notes="ai"`.
+- [Agent Trace](https://agent-trace.dev): an RFC-stage open specification,
+  version 0.1.0, January 2026, for recording AI contributions alongside human
+  authorship, per file and line range with a contributor type of human, ai,
+  mixed or unknown. Storage is left to implementations. The page thanks Amp,
+  Amplitude, Cline, Cloudflare, Cognition, git-ai, Jules, OpenCode, Tapes and
+  Vercel. **Not confirmed:** that Cursor sponsors it (it is hosted in
+  Cursor's GitHub repository) or that Google is a backer.
+- Goodall's attribution is built on top of git blame style tools and does not
+  try to rebuild rebase-safe line attribution. Agent Trace records are a
+  possible future input; nothing is decided.
+
+### Data donation and redaction
+
+- [OSD2F](https://github.com/uvacw/osd2f) (AGPL-3.0): a web framework for
+  collecting participants' platform data exports under GDPR rights. **The
+  repository was archived on 2024-05-20.** The page mentions PORT only as a
+  separate tool at datadonation.eu. It does not say whether processing is
+  client-side.
+- **AI-TRACE: unverified.** A search found nothing under that name. Nearby
+  work found: the Zurich [Data Donation Lab](https://www.datadonation.uzh.ch/)
+  and University of Amsterdam papers on data donation packages and Port.
+- Redaction references: [TruffleHog](https://github.com/trufflesecurity/trufflehog)
+  (AGPL-3.0); [Presidio](https://github.com/microsoft/presidio) (MIT);
+  [RedAct](https://arxiv.org/pdf/2606.10813) (arXiv 2606.10813, June 2026),
+  a protected trace-release framework, known only from a search summary;
+  [LLM-Redactor](https://arxiv.org/pdf/2604.12064) (arXiv 2604.12064), which
+  per its title evaluates techniques for privacy-preserving LLM requests, and
+  is not about traces. betterleaks has a repository at
+  <https://github.com/betterleaks/betterleaks> that was not fetched; it is
+  described only in search results. "GLiNER-PII" names at least three
+  different models (NVIDIA, Knowledgator, Fastino); none was read, and
+  licenses differ. **Unverified:** that SWE-chat used Presidio.
+  All of these are leads for `goodall release`, not decisions.
+
 ## What goodall adds
 
 Goodall is **not the first measurement of human oversight of AI agents in
@@ -188,6 +314,10 @@ person cannot match. What is new in goodall:
 - **Off-agent activity.** What the person did outside any agent session:
   searching, reading, writing instructions for agents. Captured with
   ActivityWatch (ADR 0016).
+- **Capture rather than analysis.** Inspect Scout and Transect analyze
+  transcripts that an agent or tracing tool already wrote, and Scout can
+  import Claude Code's own logs. Goodall keeps verbatim raw records and
+  what the person did outside any agent, and exports to Scout.
 - **Mistakes under real stakes.** Where each mistake was caught: before it
   left the person's hands, or after it had effects (ADR 0018).
 - **One eval, start to finish, with a pre-registered construct**, in the
