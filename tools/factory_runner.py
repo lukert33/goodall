@@ -1418,21 +1418,27 @@ def take(seat_key: str, session: str, issue_id: str) -> str:
     attempt = attempts_so_far(issue) + 1
     branch_to_change = metadata_of(issue).get(SEND_BACK_BRANCH_KEY, "")
     retrying_after_api_error = API_RETRY_KEY in metadata_of(issue)
-    try:
-        worktree, branch = make_worktree(issue_id, attempt, branch_to_change, retrying_after_api_error)
-    except RunnerProblem as problem:
-        raise RunnerProblem(
-            f"{issue_id} was not taken: {problem}. Take another issue, or hand off and say so in your note."
-        ) from problem
-
+    # Claim first, then make the worktree (goodall-4dsz). A fresh worktree is clean and its commit is
+    # already on origin's main, so the only thing that stops `factory_prune` removing it is that the issue
+    # is in progress and recorded as taken; a prune that ran between making it and claiming removed it.
     stamps = ["--set-metadata", f"factory_attempts={attempt}", "--set-metadata", f"{TAKEN_FOR_KEY}={BUILD}"]
     if retrying_after_api_error:
         stamps += ["--unset-metadata", API_RETRY_KEY]
     if "factory_feedback_seen_at" not in metadata_of(issue):
         # Feedback on the pull request this session opens is looked for from now on (`factory_feedback.py`).
         stamps += ["--set-metadata", f"factory_feedback_seen_at={seat.now_in_utc()}"]
+    earlier_status = str(issue.get("status") or "open")
     seat.bd_or_problem(["update", issue_id, "--assignee", seat_key, "--status", "in_progress", *stamps])
     set_seat_metadata(seat_key, {"factory_taken": ",".join([*in_flight.taken, issue_id])})
+    try:
+        worktree, branch = make_worktree(issue_id, attempt, branch_to_change, retrying_after_api_error)
+    except RunnerProblem as problem:
+        give_back_the_claim(
+            seat_key, in_flight, issue_id, earlier_status, attempt - 1, metadata_of(issue).get(API_RETRY_KEY, "")
+        )
+        raise RunnerProblem(
+            f"{issue_id} was not taken: {problem}. Take another issue, or hand off and say so in your note."
+        ) from problem
     model = remember_model(seat_key, session)
     record(
         "issue_taken",
@@ -1446,6 +1452,21 @@ def take(seat_key: str, session: str, issue_id: str) -> str:
         model=model,
     )
     return steps_for(seat_key, issue, session, worktree, branch, attempt, branch_to_change)
+
+
+def give_back_the_claim(
+    seat_key: str, in_flight: InFlight, issue_id: str, earlier_status: str, earlier_attempts: int, api_retry_value: str
+) -> None:
+    """Undo the claim `take` made when its worktree could not be made, so nothing is left half-taken."""
+    undo = ["update", issue_id, "--status", earlier_status, "--unset-metadata", TAKEN_FOR_KEY]
+    if earlier_attempts > 0:
+        undo += ["--set-metadata", f"factory_attempts={earlier_attempts}"]
+    else:
+        undo += ["--unset-metadata", "factory_attempts"]
+    if api_retry_value:
+        undo += ["--set-metadata", f"{API_RETRY_KEY}={api_retry_value}"]
+    seat.bd_or_problem(undo)
+    set_seat_metadata(seat_key, {"factory_taken": ",".join(in_flight.taken)})
 
 
 def take_for_triage(seat_key: str, session: str, issue: dict[str, object], in_flight: InFlight) -> str:

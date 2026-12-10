@@ -20,6 +20,7 @@ in a small repository made for each test.
 from __future__ import annotations
 
 import json
+import shutil
 import subprocess
 import time
 from pathlib import Path
@@ -1432,3 +1433,44 @@ def test_a_session_that_left_a_note_of_its_own_gets_no_factory_note(workspace: F
 
     comments = workspace.comment_texts("goodall-seat-capture")
     assert [comment for comment in comments if comment.startswith("[seat] factory-note")] == []
+
+
+def test_take_marks_the_issue_in_progress_before_it_makes_the_worktree(
+    workspace: FactoryWorkspace, tmp_path: Path
+) -> None:
+    """goodall-4dsz: a prune between the two steps removed a fresh, clean worktree and its branch."""
+    add_queued_issue(workspace, "goodall-aaa", "capture")
+    real_git = shutil.which("git")
+    seen_file = tmp_path / "state-when-the-worktree-was-made.json"
+    wrapper = workspace.fake_bin / "git"
+    wrapper.write_text(
+        "#!/bin/sh\n"
+        'if [ "$1" = "worktree" ] && [ "$2" = "add" ]; then\n'
+        f'  cp "$FAKE_BD_STATE" "{seen_file}"\n'
+        "fi\n"
+        f'exec "{real_git}" "$@"\n'
+    )
+    wrapper.chmod(0o755)
+
+    start_and_take(workspace, "capture", "goodall-aaa")
+
+    state = json.loads(seen_file.read_text())
+    issue_then = state["issues"]["goodall-aaa"]
+    assert issue_then["status"] == "in_progress"
+    assert issue_then["assignee"] == "capture"
+    assert state["issues"]["goodall-seat-capture"]["metadata"]["factory_taken"] == "goodall-aaa"
+
+
+def test_a_take_whose_worktree_cannot_be_made_leaves_the_issue_unclaimed(workspace: FactoryWorkspace) -> None:
+    add_queued_issue(workspace, "goodall-aaa", "capture")
+    workspace.git("branch", "factory/goodall-aaa")
+
+    workspace.factory("tick")
+    result = take(workspace, "capture", "goodall-aaa")
+
+    assert result.returncode == 1
+    assert "was not taken" in result.stderr
+    issue = workspace.issue("goodall-aaa")
+    assert issue["status"] == "open"
+    assert not workspace.metadata("goodall-seat-capture").get("factory_taken")
+    assert "factory_attempts" not in workspace.metadata("goodall-aaa")

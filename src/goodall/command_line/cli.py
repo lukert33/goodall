@@ -5,37 +5,25 @@ Called by the `goodall` console script (see pyproject.toml) and by
 directly with a captured terminal and a fake runner, and check the returned
 exit code, so `main` returns a number instead of calling `sys.exit` itself.
 
-`goodall status` (goodall.capture.status), `goodall icon-state` (goodall.surfaces.icon_state),
-`goodall doctor` (goodall.setup.doctor), `goodall dry-run` (goodall.setup.dry_run),
-`goodall annotate` (goodall.capture.annotate_command, and goodall.surfaces.note_form for `--page`),
-`goodall start`, `goodall pause` and `goodall stop` (goodall.capture.work_block_commands),
-`goodall fixblock` (goodall.capture.fixblock),
-`goodall mistake` (goodall.command_line.mistake_command),
-`goodall briefing write` (goodall.command_line.briefing_command),
-`goodall sign-in` (goodall.setup.sign_in), `goodall timeline`
-(goodall.attribution.timeline_command), `goodall summary` (goodall.surfaces.work_block_page),
-`goodall analyze` (goodall.analysis.analyze_command),
-`goodall report` (goodall.analysis.report_command), `goodall export scout`
-(goodall.export.scout_export), `goodall export metadata` (goodall.export.metadata_export),
-`goodall teardown` (goodall.setup.teardown), `goodall backfill --dry-run`
-(goodall.capture.backfill_command), and `goodall hook` (goodall.capture.hook)
-are built. The `goodall` command itself starts in goodall.command_line.entry_point, which sends `goodall hook`
-to goodall.capture.hook without loading this module, for speed; `main` routes it there too, so both agree.
+Every command except the stubs lives in its own module beside this one, in goodall.command_line
+(`setup_commands`, `work_block_command`, `recording_commands`, `timeline_command`, `export_command` and so on),
+and the module's own docstring says which package holds the command itself. The `goodall` command starts in
+goodall.command_line.entry_point, which sends `goodall hook` to goodall.capture.hook without loading this module,
+for speed; `main` routes it there too (through `automatic_commands`), so both agree.
 Every other subcommand is still a stub: it reports that it is not
 built yet and returns `ERROR` (1), not `USAGE_ERROR` (2), because the
 command line was valid and the feature is missing.
 
 Design decisions a reader might otherwise reverse-engineer:
 
-- The parser is built with plain `argparse` calls, one block per command, so
-  the whole command surface can be read top to bottom in `build_parser`. There
-  is deliberately no registry or plugin mechanism. A command group is moving
-  out of this file into its own module (goodall-j8ip), starting with
-  goodall.command_line.export_command, mistake_command and briefing_command: such a module has
-  `add_arguments`, `run` and `COMMAND_NAMES`, and this file names it explicitly, never finding it by search. The
-  reason is that one file holding every command's arguments and a long chain
-  of `if` branches was edited by nearly every pull request, and merges of it
-  conflicted. `export_command` was the pilot; the other groups follow its pattern as they move.
+- The parser is built with plain `argparse` calls, and `build_parser` lists the command modules in the order
+  their commands show in `goodall --help`, so the whole command surface can be read top to bottom. There is
+  deliberately no registry or plugin mechanism: each module in goodall.command_line has `add_arguments`, `run`
+  and `COMMAND_NAMES`, and this file names it explicitly, in `build_parser` and again in `main`, never finding
+  it by search. The ordered list replaced one file holding every command's arguments and a long chain of `if`
+  branches (goodall-j8ip): nearly every pull request edited that file, and the merges conflicted. Now a new
+  command adds a module and one line in each place. What is left here is the stubs (`sync`, `release`), the
+  usage-error handling, and `main`.
 - argparse normally calls `sys.exit` on a usage error (and after `--help`
   or `--version`). `main` catches that `SystemExit` and returns its code, so
   callers always get a number back.
@@ -51,43 +39,31 @@ Design decisions a reader might otherwise reverse-engineer:
 
 import argparse
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import NoReturn
 
 from goodall import __version__
-from goodall.analysis import model_written_summary
-from goodall.analysis.analyze_command import AnalyzeRequest, run_analyze
-from goodall.analysis.model_written_summary import SummaryRequest, run_work_block_summary
-from goodall.analysis.report_command import ReportRequest, run_report
-from goodall.attribution.timeline_command import TimelineRequest, build_timeline_after_work_block, run_timeline
-from goodall.capture import records
-from goodall.capture.annotate_command import CORRECTING_THE_RECORD, NoteRequest, run_annotate
-from goodall.capture.backfill_command import BackfillRequest, run_backfill
-from goodall.capture.delete_command import run_delete
-from goodall.capture.fixblock import run_fixblock
-from goodall.capture.hook import run_hook_words
-from goodall.capture.keep_recording_command import run_keep_recording
-from goodall.capture.logs_command import LogsRequest, run_logs
-from goodall.capture.status import run_status
-from goodall.capture.time_limit_check import run_check_time_limit
-from goodall.capture.work_block_commands import Clock, run_pause, run_start, run_stop
-from goodall.command_line import briefing_command, export_command, mistake_command
+from goodall.capture.work_block_commands import Clock
+from goodall.command_line import (
+    activitywatch_command,
+    analyze_command,
+    automatic_commands,
+    backfill_command,
+    briefing_command,
+    end_of_eval_commands,
+    export_command,
+    logs_command,
+    mistake_command,
+    recording_commands,
+    report_command,
+    setup_commands,
+    summary_command,
+    timeline_command,
+    work_block_command,
+)
 from goodall.command_line.command_context import CommandContext
 from goodall.core import exit_codes
 from goodall.core.runner import RealRunner, Runner
 from goodall.core.terminal import Failure, Terminal
-from goodall.setup.activitywatch_command import run_activitywatch_add, run_activitywatch_remove
-from goodall.setup.doctor import run_doctor
-from goodall.setup.dry_run import run_dry_run
-from goodall.setup.onboard import run_onboard
-from goodall.setup.sign_in import run_sign_in
-from goodall.setup.teardown import run_teardown
-from goodall.surfaces import notifications
-from goodall.surfaces.icon_state import run_icon_state
-from goodall.surfaces.note_form import run_note_form
-from goodall.surfaces.settings_command import run_settings
-from goodall.surfaces.setup_page import run_setup_page_onboarding
-from goodall.surfaces.work_block_page import run_summary
 
 UNRECOGNIZED_ARGUMENTS_PREFIX = "unrecognized arguments: "
 
@@ -140,415 +116,27 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version=f"goodall {__version__}")
     commands = parser.add_subparsers(title="commands", metavar="<command>")
 
-    onboard = commands.add_parser(
-        "onboard",
-        help="Set up this macOS user account for an eval, on a setup page in your browser.",
-        description=(
-            "Set up this macOS user account for an eval: the record repo, the log directory, local settings, the "
-            "env file and the Claude Code hooks. Goodall opens a setup page in your browser with the questions and "
-            "waits here for the answers file its Finish setup button saves (docs/surfaces/setup-page.md); with "
-            "--answers it sets up from an answers file you wrote instead (docs/setup/answers-file.md). Goodall shows "
-            "every change before it makes any, and running it again with the same answers changes nothing."
-        ),
-    )
-    onboard.add_argument(
-        "--answers",
-        metavar="<file>",
-        type=Path,
-        help=(
-            "Set up from this answers file instead of the setup page. "
-            "Supplying it is the go-ahead: goodall asks nothing."
-        ),
-    )
-    onboard.add_argument(
-        "--plan", action="store_true", help="Show every change the answers call for, and make none of them."
-    )
-    onboard.add_argument(
-        "--json",
-        action="store_true",
-        help="Print the result as one JSON document on standard output, for agents and scripts.",
-    )
-    onboard.set_defaults(command_name="onboard")
+    setup_commands.add_arguments(commands)
 
-    doctor = commands.add_parser("doctor", help="Check this account and eval setup without changing anything.")
-    doctor.add_argument(
-        "--json",
-        action="store_true",
-        help="Print the results as one JSON document on standard output, for agents and scripts.",
-    )
-    doctor.set_defaults(command_name="doctor")
+    # The work-block commands are top-level, not grouped, because a contributor types them every day.
+    work_block_command.add_arguments(commands)
 
-    # The three work-block commands are top-level, not grouped, because a
-    # contributor types them every day and the shortest names win.
-    start = commands.add_parser(
-        "start",
-        help="Begin a work block, which opens the prompt gate.",
-        description=(
-            "Begin a work block, which opens the prompt gate. If the eval includes ActivityWatch, goodall first "
-            "checks that this account's ActivityWatch answers on its port, and opens it if nothing does. A work "
-            "block starts even when ActivityWatch cannot be started; a warning then says why."
-        ),
-    )
-    start.add_argument(
-        "--workstream",
-        metavar="<name>",
-        help="The workstream this work block is for. Defaults to your main workstream from local settings.",
-    )
-    start.add_argument(
-        "--telemetry-port",
-        metavar="<port>",
-        type=int,
-        help=(
-            "The port goodall's telemetry receiver listens on, which Claude Code's OTEL_EXPORTER_OTLP_ENDPOINT "
-            "must name. Defaults to a free port, which goodall shows."
-        ),
-    )
-    add_background_argument(start, notifications.BACKGROUND_STARTS, "started")
-    start.set_defaults(command_name="start")
+    activitywatch_command.add_arguments(commands)
 
-    stop = commands.add_parser("stop", help="End the current work block, which closes the prompt gate.")
-    add_background_argument(stop, notifications.BACKGROUND_STOPS, "stopped")
-    stop.set_defaults(command_name="stop")
-
-    pause = commands.add_parser(
-        "pause",
-        help="End the current work block, meaning to continue: the next goodall start names it.",
-        description=(
-            "End the current work block and remember that recording is paused. While paused goodall is not "
-            "recording, and the prompt gate is closed (in mixed account mode it stays off). goodall start then "
-            "begins a new work block whose record names the paused one, on the same workstream unless --workstream "
-            "names another. goodall stop clears the pause instead."
-        ),
-    )
-    add_background_argument(pause, notifications.BACKGROUND_PAUSES, "paused")
-    pause.set_defaults(command_name="pause")
-
-    fixblock = commands.add_parser(
-        "fixblock",
-        help="Say which workstream a work block was really for.",
-        description=(
-            "Record which workstream one work block was for, in a work block fix kept beside its record. The "
-            "record itself is never changed. Use it for a work block recorded with the workstream unknown (goodall "
-            "status lists each one with the command to run), or one recorded on the wrong workstream. Fixing a "
-            "work block again is allowed: the latest fix counts, and every fix is kept. Run it yourself in the "
-            "Terminal app: it refuses to run from inside Claude Code, because which workstream your work was for "
-            "is your own account."
-        ),
-        epilog=(
-            "example:\n"
-            f"  goodall fixblock {records.EXAMPLE_RECORD_ID} --workstream research\n"
-            "\n"
-            "goodall status shows each of your work blocks waiting for its workstream, with the command to copy."
-        ),
-        formatter_class=argparse.RawDescriptionHelpFormatter,
-    )
-    # Optional to argparse so goodall reports a missing id itself, with
-    # whole commands to copy, rather than argparse's bare usage line.
-    fixblock.add_argument(
-        "work_block_id",
-        nargs="?",
-        metavar="<work block id>",
-        help="The id of the work block, such as goodall status shows it.",
-    )
-    fixblock.add_argument(
-        "--workstream",
-        metavar="<name>",
-        help="The workstream the work block was for: one of the workstreams in eval.toml, never unknown.",
-    )
-    fixblock.set_defaults(command_name="fixblock")
-
-    # goodall delete (goodall.capture.delete_command): optional id, so goodall reports a missing one itself.
-    delete = commands.add_parser(
-        "delete",
-        help="Delete what one work block recorded. Shows what it would delete unless --delete-captured-data is given.",
-    )
-    delete.add_argument("work_block_id", nargs="?", metavar="<work block id>", help="The id of the work block.")
-    delete.add_argument("--delete-captured-data", action="store_true", help="Really delete; without it, nothing is.")
-    delete.add_argument("--json", action="store_true", help="Print the result as one JSON document on standard output.")
-    delete.set_defaults(command_name="delete")
-
-    # goodall activitywatch (goodall.setup.activitywatch_command): add ActivityWatch to this eval account, or remove it.
-    activitywatch = commands.add_parser(
-        "activitywatch",
-        help="Add ActivityWatch to this eval account after setup, or take it out again.",
-        description=(
-            "Change whether this eval includes ActivityWatch once it is set up. Both subcommands can be run "
-            "again safely; remove keeps everything ActivityWatch recorded."
-        ),
-    )
-    activitywatch.set_defaults(group_parser=activitywatch)
-    activitywatch_commands = activitywatch.add_subparsers(
-        title="activitywatch commands", metavar="<activitywatch command>"
-    )
-    activitywatch_add = activitywatch_commands.add_parser(
-        "add", help="Include ActivityWatch: install it if missing, give it its port, start it, record the choice."
-    )
-    activitywatch_add.add_argument("--json", action="store_true", help="Print the result as one JSON document.")
-    activitywatch_add.set_defaults(command_name="activitywatch add")
-    activitywatch_remove = activitywatch_commands.add_parser(
-        "remove", help="Leave ActivityWatch out: stop it, stop it starting at sign-in, record the choice."
-    )
-    activitywatch_remove.add_argument("--json", action="store_true", help="Print the result as one JSON document.")
-    activitywatch_remove.set_defaults(command_name="activitywatch remove")
-
-    status = commands.add_parser("status", help="Show whether a work block is active.")
-    status.add_argument(
-        "--json",
-        action="store_true",
-        help="Print the result as one JSON document on standard output, for agents and scripts.",
-    )
-    status.set_defaults(command_name="status")
-
-    # Named for its caller, as `hook` is: the menu bar icon asks this every
-    # minute, so unlike `status` it only reads (goodall.surfaces.icon_state).
-    icon_state = commands.add_parser(
-        "icon-state",
-        help="Show what the menu bar icon shows, changing nothing (called by the icon, every minute).",
-        description=(
-            "Print whether goodall is recording, paused or not recording, and what the menu bar icon's menu "
-            "offers. Unlike goodall status it only reads: it never ends a work block, commits or copies "
-            "anything. The menu bar icon runs it with --json."
-        ),
-    )
-    icon_state.add_argument(
-        "--json",
-        action="store_true",
-        help="Print the result as one JSON document on standard output, which is what the menu bar icon reads.",
-    )
-    icon_state.set_defaults(command_name="icon-state")
-
-    # Named for its caller's question, as `icon-state` is: the menu bar icon
-    # runs it every minute so a work block ends on time (goodall.capture.time_limit_check).
-    check_time_limit = commands.add_parser(
-        "check-time-limit",
-        help="End a work block that reached its time limit or was left idle, or warn before its deadline "
-        "(called by the menu bar icon, every minute).",
-        description=(
-            "End the active work block if it has reached its time limit or been idle longer than the idle limit, "
-            "as goodall status would, and show a notification. A few minutes before a time limit, show a warning "
-            "notification once. Otherwise do nothing."
-        ),
-    )
-    check_time_limit.set_defaults(command_name="check-time-limit")
-
-    # Named for the warning it answers: "Recording stops soon" (goodall.capture.keep_recording_command).
-    keep_recording = commands.add_parser(
-        "keep-recording",
-        help="Add the time limit again to the work block that is recording, so it goes on past the time limit.",
-        description=(
-            "Add the work block's time limit again, counted from its current deadline, so goodall keeps "
-            "recording past it. Run it as often as you like before the deadline; each time is kept in the work "
-            "block's record. Once the deadline has passed the work block has stopped, and goodall start begins "
-            "a new one. Run it yourself in the Terminal app: it is refused inside Claude Code."
-        ),
-    )
-    keep_recording.add_argument(
-        "--until-stopped",
-        action="store_true",
-        help=(
-            "Remove the time limit for this work block instead of adding it again, so it records until you "
-            "stop it. The idle limit still ends it."
-        ),
-    )
-    keep_recording.add_argument(
-        "--json", action="store_true", help="Print the result as one JSON document on standard output."
-    )
-    keep_recording.set_defaults(command_name="keep-recording")
-
-    # The menu bar icon's "Settings…" item runs this (ADR 0024).
-    settings = commands.add_parser(
-        "settings",
-        help="Open the setup page with your current answers, to change them or add a workstream.",
-        description=(
-            "Open the setup page in your browser with this macOS user account's current answers filled in, wait "
-            "for the answers file its Save settings button saves, and apply what changed "
-            "(docs/surfaces/setup-page.md). The one thing it can change in the eval config is its list of "
-            "workstreams, by adding to it."
-        ),
-    )
-    settings.add_argument(
-        "--plan", action="store_true", help="Show every change the answers call for, and make none of them."
-    )
-    settings.set_defaults(command_name="settings")
-
-    annotate = commands.add_parser(
-        "annotate",
-        help="Write a note for the record: your own account of a moment in the work.",
-        description=(
-            "Write a note: your own prose about the work, tied to one moment on the timeline. The moment is now, "
-            "unless --at names an earlier one. Say what happened and who proposed or decided what: for example "
-            "each time you step in for or over an agent, and at each decision. Run it yourself in the Terminal "
-            "app: it refuses to run from inside Claude Code, because a note is your own account.\n\n"
-            + CORRECTING_THE_RECORD
-        ),
-        epilog=(
-            "examples:\n"
-            '  goodall annotate "The agent proposed Postgres; I agreed after reading its comparison."\n'
-            "  pbpaste | goodall annotate              (several lines, copied first)\n"
-            "  goodall annotate --file ~/Desktop/note.txt\n"
-            '  goodall annotate --at 14:05 "I stopped the agent deleting a failing test."\n'
-            "  goodall annotate --page                 (a note form in your browser, as Add note… opens)"
-        ),
-        formatter_class=argparse.RawDescriptionHelpFormatter,
-    )
-    annotate.add_argument(
-        "text", nargs="?", help="What happened, and who proposed or decided what. Leave it out to pipe the text in."
-    )
-    annotate.add_argument(
-        "--file",
-        metavar="<path>",
-        type=Path,
-        help="Read the text from this plain text file, for a note written in TextEdit or another editor.",
-    )
-    annotate.add_argument(
-        "--at",
-        metavar="<time>",
-        help=(
-            "The moment the note is about, if not just now, on this Mac's clock: a time such as 14:05 (the most "
-            "recent 14:05), or a date and time such as '2026-11-16 14:05'. Never later than now."
-        ),
-    )
-    annotate.add_argument(
-        "--json",
-        action="store_true",
-        help="Print the result as one JSON document on standard output, for agents and scripts.",
-    )
-    annotate.add_argument(
-        "--page",
-        action="store_true",
-        help=(
-            "Write the note on a note form in your browser instead, as the menu bar icon's Add note… does: goodall "
-            "waits for the form's Save note, then records the note (docs/surfaces/note-form.md). Takes no text."
-        ),
-    )
-    annotate.set_defaults(command_name="annotate")
+    recording_commands.add_arguments(commands)
 
     mistake_command.add_arguments(commands)
     briefing_command.add_arguments(commands)
 
-    timeline = commands.add_parser(
-        "timeline",
-        help=(
-            "Show one work block in time order: who did what, when, with no private text. One still running is "
-            "shown up to the moment you ask."
-        ),
-    )
-    # Named as goodall fixblock names one: the id by itself, first.
-    timeline.add_argument(
-        "work_block_id",
-        nargs="?",
-        metavar="<work block id>",
-        help=(
-            "The id of the work block to show, as goodall stop and goodall timeline show it. Leave it out for the "
-            "one running, or else the last one that ended."
-        ),
-    )
-    timeline.add_argument(
-        "--rebuild",
-        action="store_true",
-        help="Build the timeline again from the raw records before showing it. A running work block always is.",
-    )
-    timeline.add_argument("--all", dest="show_all", action="store_true", help="Show bookkeeping entries too.")
-    timeline.add_argument(
-        "--pointers", action="store_true", help="Show where each entry is in a raw record: the file and the line."
-    )
-    timeline.add_argument("--json", action="store_true", help="Print the entries as one JSON document.")
-    timeline.set_defaults(command_name="timeline")
+    timeline_command.add_arguments(commands)
 
-    summary = commands.add_parser(
-        "summary",
-        help="Open a page in your browser that lists your work blocks and shows what was asked and done in each.",
-        description=(
-            "Write the work block page and open it in your browser: a list of your latest work blocks that have "
-            "ended, and for the one you pick, in time order, what you asked, what your agents did, and the notes "
-            "and mistakes you marked, with the words of each prompt and reply. The page holds private words, so "
-            "goodall keeps it where only your macOS user account can read it, and prints none of them here. "
-            "The command then waits, up to an hour, for the page's saved edits to your marked mistakes, and applies "
-            "each one. From inside Claude Code it refuses. It is what the menu bar icon's Work blocks… runs "
-            "(docs/surfaces/work-block-page.md)."
-        ),
-        formatter_class=argparse.RawDescriptionHelpFormatter,
-        epilog=(
-            "examples:\n"
-            "  goodall summary                  (the page, with your latest work block open)\n"
-            f"  goodall summary {records.EXAMPLE_RECORD_ID}   (the page, with that work block open)"
-        ),
-    )
-    summary.add_argument(
-        "work_block_id",
-        nargs="?",
-        metavar="<work block id>",
-        help=(
-            "The id of the work block to show first, as goodall stop shows it. Leave it out for the latest that ended."
-        ),
-    )
-    summary.set_defaults(command_name="summary")
+    summary_command.add_arguments(commands)
 
-    analyze = commands.add_parser(
-        "analyze",
-        help="Run one analysis layer over the eval's timeline, into a database of its own.",
-        description=(
-            "Run one analysis layer over the eval's timeline, into a database of its own under analyses/ in the "
-            "log directory, changing nothing it reads (docs/analysis/analysis-layers.md)."
-        ),
-    )
-    analyze.add_argument("layer_name", metavar="<layer>", help="The analysis layer's name, such as document_fidelity.")
-    analyze.add_argument("--json", action="store_true", help="Print what was built as one JSON document.")
-    analyze.add_argument(
-        "--work-block",
-        dest="work_block_id",
-        metavar="<work block id>",
-        help=(
-            "For work_block_summary only: the work block a model you named in remote_model is to summarize "
-            "(docs/analysis/analysis-layers/work_block_summary.md)."
-        ),
-    )
-    analyze.set_defaults(command_name="analyze")
+    analyze_command.add_arguments(commands)
 
-    report = commands.add_parser(
-        "report",
-        help="Show a preview report of the Claude Code and Codex history on this Mac, read in place, copying nothing.",
-        description=(
-            "Show a preview report of the Claude Code and Codex history on this Mac: coverage, sessions, threads "
-            "and days by repository, the person's actions by kind, and oversight moments with the file and line "
-            "of each. It reads Claude Code's and Codex's own folders without changing them, copies no transcript, "
-            "shows no prompt or reply, and needs no eval (docs/analysis/preview-report.md)."
-        ),
-    )
-    add_history_selection_arguments(report)
-    report.add_argument(
-        "--include-unattributed",
-        action="store_true",
-        help="Also count sessions goodall could not place in a repository.",
-    )
-    report.add_argument("--json", action="store_true", help="Print the report as one JSON document.")
-    report.set_defaults(command_name="report")
+    report_command.add_arguments(commands)
 
-    hook = commands.add_parser("hook", help="Handle a Claude Code hook event (called by Claude Code, not by people).")
-    # Optional to argparse so a missing event name is reported by
-    # goodall.capture.hook, which exits 1 rather than argparse's 2: Claude Code reads
-    # 2 as "refuse the prompt" or "do not stop" (see goodall.capture.hook).
-    hook.add_argument(
-        "event_words",
-        nargs="*",
-        help="The Claude Code hook event, for example UserPromptSubmit, or antigravity and an Antigravity hook event.",
-    )
-    hook.set_defaults(command_name="hook")
-
-    # Named for its caller, as `hook` is: the first-run script runs it at
-    # every sign-in to every account (goodall.setup.sign_in, ADR 0022).
-    sign_in = commands.add_parser(
-        "sign-in",
-        help="Set up the eval account at its first sign-in, then start recording (run at sign-in, not by people).",
-        description=(
-            "Run by the first-run script that the administrator install puts in place, at every sign-in to every "
-            "account on this Mac. In any account but the eval account it does nothing. In the eval account it "
-            "finishes setting the account up the first time, from the answers file the administrator install "
-            "staged, and at every sign-in starts a work block on your main workstream, with a notification, unless "
-            "one is active or local settings say start_at_sign_in = false."
-        ),
-    )
-    sign_in.set_defaults(command_name="sign-in")
+    automatic_commands.add_arguments(commands)
 
     sync = commands.add_parser(
         "sync",
@@ -558,179 +146,19 @@ def build_parser() -> argparse.ArgumentParser:
     )
     sync.set_defaults(command_name="sync")
 
-    # goodall logs (goodall.capture.logs_command): reads only, so it is never handed the runner.
-    logs = commands.add_parser(
-        "logs",
-        help="List this eval's work blocks and what each recorded, show one, or print one raw record. Changes nothing.",
-        description=(
-            "With no id, list this eval's work blocks, newest first, with how many raw records each has. With a "
-            "work block's id, show its record, fixes, notes and mistakes, and the path and line count of each of its "
-            "raw records, never their contents. With --raw, print one file in the log directory byte for byte."
-        ),
-    )
-    # Optional, so goodall reports a malformed id itself, without repeating it.
-    logs.add_argument("work_block_id", nargs="?", metavar="<work block id>", help="The id of one work block to show.")
-    logs.add_argument(
-        "--raw",
-        metavar="<path>",
-        dest="raw_path",
-        help="Print this one file in the log directory, byte for byte: its path relative to the log directory.",
-    )
-    logs.add_argument(
-        "--json",
-        action="store_true",
-        help="Print the list, or the one work block, as one JSON document on standard output.",
-    )
-    logs.set_defaults(command_name="logs")
+    logs_command.add_arguments(commands)
 
     export_command.add_arguments(commands)
 
     # goodall backfill (goodall.capture.backfill_command): only --dry-run is built, and it needs no eval.
-    backfill = commands.add_parser(
-        "backfill",
-        help=(
-            "With --dry-run, list the agent history already on this Mac, by repository, copying nothing "
-            "and writing nothing. Copying it into an eval is not built yet."
-        ),
-    )
-    backfill.add_argument(
-        "--dry-run",
-        action="store_true",
-        help="List what is here and change nothing. The only way to run this command today.",
-    )
-    add_history_selection_arguments(backfill)
-    backfill.add_argument(
-        "--include-unattributed",
-        action="store_true",
-        help=(
-            "Also list, as one group with no folder named, the sessions and Codex threads whose repository goodall "
-            "could not name. "
-            "Without it they are only counted."
-        ),
-    )
-    backfill.add_argument(
-        "--json",
-        action="store_true",
-        help="Print the result as one JSON document on standard output, for agents and scripts.",
-    )
-    backfill.set_defaults(command_name="backfill")
+    backfill_command.add_arguments(commands)
 
-    # goodall dry-run (goodall.setup.dry_run): a read-only check of the last finished work block.
-    dry_run = commands.add_parser(
-        "dry-run",
-        help="Check that the last finished work block recorded everything it should have, changing nothing.",
-        description=(
-            "Check the last finished work block: its record is committed in the record repo, no copy of its agent "
-            "sessions is waiting, each app family's agent sessions in it have copies, and any telemetry that "
-            "arrived has a sound receipt log. Start and stop a short real work block first: this starts nothing "
-            "and writes nothing. A note is not required. Exit 1 when a line fails."
-        ),
-    )
-    dry_run.add_argument(
-        "--json",
-        action="store_true",
-        help="Print the results as one JSON document on standard output, for agents and scripts.",
-    )
-    dry_run.set_defaults(command_name="dry-run")
-
-    # goodall teardown (goodall.setup.teardown): shows its plan unless --remove-setup is given, as goodall delete does.
-    teardown = commands.add_parser(
-        "teardown",
-        help="Remove what goodall installed or added, never the records. Only shows how without --remove-setup.",
-        description=(
-            "Remove what goodall installed or added for an eval: in this account, recording (ended as goodall stop "
-            "ends it), the menu bar icon, goodall's Claude Code and Antigravity hooks, its local settings and env "
-            "file; from an administrator account, also what the administrator install staged. The record repo, the "
-            "log directory and ActivityWatch's data are never touched. Without --remove-setup it shows every step "
-            "and command and changes nothing."
-        ),
-    )
-    teardown.add_argument(
-        "--remove-setup", action="store_true", help="Really remove what the plan shows; without it, nothing is."
-    )
-    teardown.add_argument(
-        "--include-installed-goodall",
-        action="store_true",
-        help=(
-            "From an administrator account, also remove goodall itself from /usr/local/goodall and the menu bar "
-            "icon from /Applications, which every account on this Mac uses."
-        ),
-    )
-    teardown.add_argument(
-        "--account-steps",
-        action="store_true",
-        help=(
-            "With --remove-setup, once everything is removed, open a page where you confirm or skip each step that "
-            "is yours (revoking tokens and API keys, closing paid accounts, deleting the eval account), and record "
-            "what you chose. The final export is not built yet and says so."
-        ),
-    )
-    teardown.add_argument("--json", action="store_true", help="Print the result as one JSON document.")
-    teardown.set_defaults(command_name="teardown")
+    end_of_eval_commands.add_arguments(commands)
 
     release = commands.add_parser("release", help="Not built yet. Prepare the record repo for publication.")
     release.set_defaults(command_name="release")
 
     return parser
-
-
-def add_background_argument(parser: argparse.ArgumentParser, reasons: dict[str, str], done_word: str) -> None:
-    """Add --background, which a LaunchAgent, script or schedule passes so that goodall shows a notification.
-
-    A person never needs it: a command they type, or choose from the menu
-    bar icon, shows no notification, because they already know what they
-    did (ADR 0021, goodall.surfaces.notifications).
-    """
-    reason_names = sorted(reasons)
-    parser.add_argument(
-        "--background",
-        choices=reason_names,
-        metavar="<reason>",
-        help=(
-            f"Say that this work block is being {done_word} by something other than you, one of "
-            f"{', '.join(reason_names)}, so goodall shows a notification saying so. Leave it out when you run the "
-            "command yourself."
-        ),
-    )
-
-
-def add_history_selection_arguments(parser: argparse.ArgumentParser) -> None:
-    """Add the flags that choose which history on this Mac a command is about.
-
-    `goodall backfill --dry-run` takes them, and so does any command that
-    works on the same sessions; goodall.capture.backfill_command.selection_from_flags
-    turns what was typed into the sessions chosen, so they all choose alike.
-    """
-    parser.add_argument(
-        "--since",
-        metavar="<YYYY-MM-DD>",
-        help="Only sessions with a record on or after this day, in this Mac's local time.",
-    )
-    parser.add_argument(
-        "--until",
-        metavar="<YYYY-MM-DD>",
-        help="Only sessions with a record on or before this day, in this Mac's local time.",
-    )
-    parser.add_argument(
-        "--repo",
-        action="append",
-        default=[],
-        dest="repos",
-        metavar="<folder>",
-        help=(
-            "Only this repository, with every worktree of it and everything that worked inside its folder. May "
-            "be given more than once. A folder that is not a repository's main checkout stands for the sessions "
-            "that worked in it or inside it."
-        ),
-    )
-    parser.add_argument(
-        "--exclude",
-        action="append",
-        default=[],
-        dest="excludes",
-        metavar="<folder>",
-        help="Leave this repository or folder out, chosen as --repo chooses. May be given more than once.",
-    )
 
 
 # What a person does by hand while a stub is not built. Working rule in
@@ -820,71 +248,20 @@ def main(
         group_parser.print_help(terminal.standard_error)
         return exit_codes.USAGE_ERROR
 
-    if command_name == "onboard" and arguments.answers is None:
-        return run_setup_page_onboarding(terminal, runner, clock, arguments.plan, arguments.json)
-    if command_name == "onboard":
-        return run_onboard(terminal, runner, clock, arguments.answers, arguments.plan, arguments.json)
-    if command_name == "settings":
-        return run_settings(terminal, runner, clock, arguments.plan)
-    if command_name == "status":
-        return run_status(
-            terminal, runner, clock, as_json=arguments.json, timeline_builder=build_timeline_after_work_block
-        )
-    if command_name == "keep-recording":
-        return run_keep_recording(
-            terminal,
-            runner,
-            clock,
-            as_json=arguments.json,
-            timeline_builder=build_timeline_after_work_block,
-            until_stopped=arguments.until_stopped,
-        )
-    if command_name == "check-time-limit":
-        return run_check_time_limit(terminal, runner, clock, timeline_builder=build_timeline_after_work_block)
-    if command_name == "icon-state":
-        return run_icon_state(terminal, clock, as_json=arguments.json)
-    if command_name == "start":
-        return run_start(
-            terminal,
-            runner,
-            clock,
-            workstream=arguments.workstream,
-            telemetry_port=arguments.telemetry_port,
-            background=arguments.background,
-            timeline_builder=build_timeline_after_work_block,
-        )
-    if command_name == "stop":
-        return run_stop(
-            terminal, runner, clock, background=arguments.background, timeline_builder=build_timeline_after_work_block
-        )
-    if command_name == "pause":
-        return run_pause(
-            terminal, runner, clock, background=arguments.background, timeline_builder=build_timeline_after_work_block
-        )
-    if command_name == "fixblock":
-        return run_fixblock(terminal, runner, clock, arguments.work_block_id, arguments.workstream)
-    if command_name == "delete":
-        return run_delete(
-            terminal, runner, clock, arguments.work_block_id, arguments.delete_captured_data, arguments.json
-        )
-    if command_name == "logs":
-        return run_logs(terminal, clock, LogsRequest(arguments.work_block_id, arguments.raw_path, arguments.json))
-    if command_name == "activitywatch add":
-        return run_activitywatch_add(terminal, runner, clock, arguments.json)
-    if command_name == "activitywatch remove":
-        return run_activitywatch_remove(terminal, runner, clock, arguments.json)
-    if command_name == "doctor":
-        return run_doctor(terminal, runner, clock, as_json=arguments.json)
-
-    if command_name == "dry-run":
-        return run_dry_run(terminal, runner, clock, as_json=arguments.json)
-    if command_name == "annotate":
-        note_request = NoteRequest(
-            text=arguments.text, as_json=arguments.json, text_file=arguments.file, at=arguments.at
-        )
-        if arguments.page:
-            return run_note_form(terminal, runner, clock, note_request)
-        return run_annotate(terminal, runner, clock, note_request)
+    if command_name in setup_commands.COMMAND_NAMES:
+        return setup_commands.run(command_name, arguments, context)
+    if command_name in work_block_command.COMMAND_NAMES:
+        return work_block_command.run(command_name, arguments, context)
+    if command_name in activitywatch_command.COMMAND_NAMES:
+        return activitywatch_command.run(command_name, arguments, context)
+    if command_name in recording_commands.COMMAND_NAMES:
+        return recording_commands.run(command_name, arguments, context)
+    if command_name in logs_command.COMMAND_NAMES:
+        return logs_command.run(command_name, arguments, context)
+    if command_name in end_of_eval_commands.COMMAND_NAMES:
+        return end_of_eval_commands.run(command_name, arguments, context)
+    if command_name in automatic_commands.COMMAND_NAMES:
+        return automatic_commands.run(command_name, arguments, context)
 
     if command_name in mistake_command.COMMAND_NAMES:
         return mistake_command.run(command_name, arguments, context)
@@ -893,67 +270,16 @@ def main(
     if command_name in export_command.COMMAND_NAMES:
         return export_command.run(command_name, arguments, context)
 
-    if command_name == "timeline":
-        timeline_request = TimelineRequest(
-            work_block_id=arguments.work_block_id,
-            rebuild=arguments.rebuild,
-            show_all=arguments.show_all,
-            show_pointers=arguments.pointers,
-            as_json=arguments.json,
-        )
-        return run_timeline(terminal, runner, clock, timeline_request)
-
-    if command_name == "summary":
-        return run_summary(terminal, runner, clock, arguments.work_block_id)
-
-    if command_name == "analyze":
-        if arguments.layer_name == model_written_summary.LAYER_NAME:
-            summary_request = SummaryRequest(work_block_id=arguments.work_block_id, as_json=arguments.json)
-            return run_work_block_summary(terminal, runner, clock, summary_request)
-        analyze_request = AnalyzeRequest(
-            layer_name=arguments.layer_name, as_json=arguments.json, work_block_id=arguments.work_block_id
-        )
-        return run_analyze(terminal, clock, analyze_request)
-
-    if command_name == "report":
-        report_request = ReportRequest(
-            since=arguments.since,
-            until=arguments.until,
-            repos=tuple(arguments.repos),
-            excludes=tuple(arguments.excludes),
-            include_unattributed=arguments.include_unattributed,
-            as_json=arguments.json,
-        )
-        return run_report(terminal, runner, clock, report_request)
-
-    if command_name == "backfill":
-        backfill_request = BackfillRequest(
-            dry_run=arguments.dry_run,
-            since=arguments.since,
-            until=arguments.until,
-            repos=tuple(arguments.repos),
-            excludes=tuple(arguments.excludes),
-            include_unattributed=arguments.include_unattributed,
-            as_json=arguments.json,
-        )
-        return run_backfill(terminal, runner, backfill_request)
-
-    if command_name == "hook":
-        return run_hook_words(arguments.event_words, terminal, clock)
-
-    if command_name == "sign-in":
-        return run_sign_in(terminal, runner, clock)
-
-    if command_name == "teardown":
-        return run_teardown(
-            terminal,
-            runner,
-            clock,
-            remove=arguments.remove_setup,
-            include_installed_goodall=arguments.include_installed_goodall,
-            as_json=arguments.json,
-            account_steps=arguments.account_steps,
-        )
+    if command_name in timeline_command.COMMAND_NAMES:
+        return timeline_command.run(command_name, arguments, context)
+    if command_name in summary_command.COMMAND_NAMES:
+        return summary_command.run(command_name, arguments, context)
+    if command_name in analyze_command.COMMAND_NAMES:
+        return analyze_command.run(command_name, arguments, context)
+    if command_name in report_command.COMMAND_NAMES:
+        return report_command.run(command_name, arguments, context)
+    if command_name in backfill_command.COMMAND_NAMES:
+        return backfill_command.run(command_name, arguments, context)
 
     return run_stub(command_name, terminal)
 
