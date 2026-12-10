@@ -323,9 +323,11 @@ def test_reading_codex_threads_for_a_preview_changes_nothing_in_codexs_folder_an
             assert text not in problem
 
 
-def test_a_compressed_codex_rollout_is_found_but_not_read_and_says_so(
-    history: SyntheticHistory, output_folder: Path
+def test_without_zstd_a_compressed_codex_rollout_is_found_but_not_read_and_says_so(
+    history: SyntheticHistory, output_folder: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # A Python before 3.14 has no compression.zstd (Codex rule 7).
+    monkeypatch.setattr(codex_family, "standard_library_zstd", lambda: None)
     compressed_thread = codex_family.thread_of_rollout(history.compressed_codex_rollout)
     assert compressed_thread is not None
 
