@@ -51,6 +51,14 @@ can be. `goodall delete` deletes the timeline, so a timeline built since
 does not hold the work block; asking the record repo first means that even
 a timeline that somehow still does is never shown for it.
 
+An id the timeline does not hold, whose record file is there but cannot be
+read (goodall.capture.work_block_records.Unreadable), names that file,
+exit 1, rather than saying the id is unknown. Unlike a deletion, this is
+asked only once the id is not found: the timeline reads a record more
+leniently (one with no end state is shown, with its end state "not
+recorded"), and a timeline built before the file was damaged still holds
+the work block, so both are shown.
+
 How this sits beside the planned `logs` command (Beads issue goodall-acp.5,
 still a stub here): that command is to say what was recorded and whether
 it is intact, reading only. This one says what happened, in order, and may
@@ -81,7 +89,7 @@ from goodall.capture.work_block_commands import (
     describe_moment,
     find_eval_for_work_blocks,
 )
-from goodall.capture.work_block_records import Deleted, work_block_state
+from goodall.capture.work_block_records import Deleted, Unreadable, WorkBlockState, work_block_state
 from goodall.core import exit_codes
 from goodall.core.eval_config import EvalForThisAccount
 from goodall.core.runner import Runner
@@ -204,6 +212,7 @@ def run_timeline(terminal: Terminal, runner: Runner, clock: Clock, request: Time
         return show_failures(terminal, request, [work_block_not_closed_failure(forgotten, now)], exit_codes.ERROR)
     timeline_file = timeline.timeline_file_in(log_directory)
     deleted = None
+    state: WorkBlockState | None = None
     if request.work_block_id is not None:
         state = work_block_state(eval_reading.local_settings.record_repo.path, log_directory, request.work_block_id)
         if isinstance(state, Deleted):
@@ -226,6 +235,13 @@ def run_timeline(terminal: Terminal, runner: Runner, clock: Clock, request: Time
         if request.work_block_id is not None:
             chosen = find_work_block(ended_work_blocks, request.work_block_id)
             if chosen is None:
+                # Asked only now, not up front as for a deleted work block: the timeline reads a record
+                # more leniently than work_block_state does, and one built before the file was damaged
+                # still holds the work block. Both of those are shown.
+                if isinstance(state, Unreadable):
+                    return show_failures(
+                        terminal, request, [work_block_unreadable_failure(state.path)], exit_codes.ERROR
+                    )
                 return show_failures(
                     terminal, request, [work_block_unknown_failure(ended_work_blocks)], exit_codes.ERROR
                 )
@@ -603,6 +619,24 @@ def work_block_unknown_failure(work_blocks: list[TimelineWorkBlock]) -> Failure:
             "work block ended a moment ago, run goodall timeline --rebuild first."
         ),
         commands_to_try=(f"goodall timeline {latest_ids[-1]}",),
+    )
+
+
+def work_block_unreadable_failure(record_file: Path) -> Failure:
+    """The failure for an id not in the timeline whose record file is there but cannot be read as a record.
+
+    `record_file` may be in the record repo or still waiting in the log
+    directory, so what to do next says what to do in either place.
+    """
+    return Failure(
+        kind="timeline_work_block_unreadable",
+        what_happened=f"Goodall could not read the work block record {record_file}, so there is nothing to show.",
+        why="The timeline is built from the work blocks' records, and a record goodall cannot read is left out.",
+        what_to_do_next=(
+            "Look at the file. If it is in the record repo, git log -p shows how it changed, and git restore can "
+            "put back the last committed version. Then build the timeline again with goodall timeline --rebuild."
+        ),
+        commands_to_try=(f"goodall timeline --rebuild {record_file.stem}",),
     )
 
 

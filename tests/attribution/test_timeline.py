@@ -1133,6 +1133,70 @@ def test_an_id_picks_an_earlier_work_block_an_unknown_one_lists_the_latest_and_a
     assert "SYNTHETIC" not in not_an_id.everything_printed
 
 
+def test_an_id_whose_record_in_the_record_repo_cannot_be_read_names_the_file_rather_than_an_unknown_id(
+    eval_account: EvalAccount,
+) -> None:
+    run_a_work_block(eval_account)
+    afternoon = BLOCK_START + timedelta(hours=5)
+    assert run_goodall(["start"], afternoon).exit_code == 0
+    assert run_goodall(["stop"], afternoon + timedelta(hours=1)).exit_code == 0
+    record_files = sorted((eval_account.record_repo / "work-blocks").glob("*.json"))
+    morning_record = record_files[0]
+    # Cut short, as a file edited by hand or half written may be.
+    morning_record.write_text('{"record_type": "work_block", "id": ')
+
+    as_text = run_goodall(["timeline", "--rebuild", morning_record.stem], afternoon + timedelta(hours=2))
+    as_json = run_goodall(["timeline", "--rebuild", "--json", morning_record.stem], afternoon + timedelta(hours=2))
+
+    assert as_text.exit_code == 1, as_text.everything_printed
+    printed = " ".join(as_text.standard_error.split())
+    assert f"Goodall could not read the work block record {morning_record}" in printed
+    assert "git log -p shows how it changed, and git restore can put back the last committed version" in printed
+    assert "is not the id of the running work block" not in printed
+    assert as_json.exit_code == 1, as_json.everything_printed
+    failures = json.loads(as_json.standard_output)["failures"]
+    assert [failure["kind"] for failure in failures] == ["timeline_work_block_unreadable"]
+    assert str(morning_record) in failures[0]["what_happened"]
+
+
+def test_an_id_whose_waiting_record_cannot_be_read_names_the_file_in_the_log_directory(
+    eval_account: EvalAccount,
+) -> None:
+    run_a_work_block(eval_account)
+    waiting_id = "20261116T113000Z-ada-lovelace-7f3a9c2e"
+    waiting_file = work_blocks.WorkBlockFiles(eval_account.log_directory).unrecorded_file(waiting_id)
+    waiting_file.parent.mkdir(parents=True, exist_ok=True)
+    waiting_file.write_text("not a record at all\n")
+
+    as_text = run_goodall(["timeline", waiting_id], BLOCK_END + timedelta(hours=3))
+    as_json = run_goodall(["timeline", "--json", waiting_id], BLOCK_END + timedelta(hours=3))
+
+    assert as_text.exit_code == 1, as_text.everything_printed
+    printed = " ".join(as_text.standard_error.split())
+    assert f"Goodall could not read the work block record {waiting_file}" in printed
+    assert "If it is in the record repo, git log -p shows how it changed" in printed
+    assert as_json.exit_code == 1, as_json.everything_printed
+    failures = json.loads(as_json.standard_output)["failures"]
+    assert [failure["kind"] for failure in failures] == ["timeline_work_block_unreadable"]
+    assert str(waiting_file) in failures[0]["what_happened"]
+
+
+def test_a_record_with_no_end_state_is_still_shown_in_the_timeline_by_its_id(eval_account: EvalAccount) -> None:
+    # goodall.capture.work_block_records calls such a record unreadable; the
+    # timeline's own reader has always shown it, with its end state "not recorded".
+    run_a_work_block(eval_account)
+    [record_file] = (eval_account.record_repo / "work-blocks").glob("*.json")
+    record = json.loads(record_file.read_text())
+    del record["end_state"]
+    record_file.write_text(json.dumps(record))
+
+    run = run_goodall(["timeline", "--rebuild", record_file.stem], BLOCK_END + timedelta(hours=1))
+
+    assert run.exit_code == 0, run.everything_printed
+    assert record_file.stem in run.standard_output
+    assert "not recorded" in run.standard_output
+
+
 def test_with_no_work_block_running_or_ended_goodall_timeline_says_so_and_exits_1(eval_account: EvalAccount) -> None:
     timeline_run = run_goodall(["timeline"], BLOCK_START)
 
