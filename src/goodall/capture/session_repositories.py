@@ -70,6 +70,8 @@ Decisions a reader would otherwise reverse-engineer:
 """
 
 import json
+import os
+import stat
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -153,14 +155,20 @@ def cut_at_worktrees_folder(folder: Path) -> Path:
 def folder_exists(folder: Path) -> bool | None:
     """True when `folder` is a folder, False when it is not there, None when this account may not look.
 
-    Trap: Path.is_dir raises, rather than answering False, for a folder
-    inside one this account cannot open (another person's home folder, or
-    one macOS protects), and one such folder must not stop a whole run.
+    Trap: this asks `os.stat`, not Path.is_dir. For a folder inside one this
+    account cannot open (another person's home folder, or one macOS
+    protects), Path.is_dir raises PermissionError up to Python 3.13 and
+    answers False from 3.14 on, which would read as "gone" and place the
+    folder by its path. `os.stat` raises on every version, so the answer is
+    None, and one such folder still does not stop a whole run.
     """
     try:
-        return folder.is_dir()
+        folder_status = os.stat(folder)
+    except (FileNotFoundError, NotADirectoryError):
+        return False
     except OSError:
         return None
+    return stat.S_ISDIR(folder_status.st_mode)
 
 
 def innermost_repository_holding(folder: Path, repositories: Sequence[Path]) -> Path | None:
