@@ -18,7 +18,15 @@ import pytest
 from factory_workspace import FACTORY_COMMAND, FactoryWorkspace
 
 MOST_BD_CALLS_FOR_ONE_VIEW = 8
-SEAT_KEYS = ["analysis", "attribution-and-export", "capture", "foundations", "outreach", "setup-and-surfaces"]
+SEAT_KEYS = [
+    "analysis",
+    "attribution-and-export",
+    "capture",
+    "factory",
+    "foundations",
+    "outreach",
+    "setup-and-surfaces",
+]
 
 
 @pytest.fixture
