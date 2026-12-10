@@ -904,6 +904,7 @@ def settle(
     now: datetime,
     copy_activitywatch_now: bool = True,
     timeline_builder: TimelineBuilder | None = None,
+    take_hook_problems: bool = True,
 ) -> Settling:
     """Tidy up what earlier work blocks left behind, before start, stop or status does its own work.
 
@@ -926,7 +927,9 @@ def settle(
        whose copy failed earlier. `goodall stop` passes
        `copy_activitywatch_now=False`, because it takes that copy itself
        after ending the work block.
-    5. What hooks noted they could not do is taken, to be reported once.
+    5. What hooks noted they could not do is taken, to be reported once,
+       unless `take_hook_problems` is False: `goodall check-time-limit`,
+       whose output nobody reads, leaves it for a command a person reads.
     6. The notes that a record of a session goodall started did not match
        the session (goodall.capture.goodall_started_sessions) are read, to
        be warned of each time until a person deletes them.
@@ -979,6 +982,9 @@ def settle(
     if active is not None:
         active_work_block_id = active.id
     telemetry_receivers.stop_receivers_left_running(runner, log_directory, active_work_block_id, now)
+    noted_hook_problems = None
+    if take_hook_problems:
+        noted_hook_problems = hook_problems.take_hook_problems(log_directory, now)
     activitywatch = activitywatch_copies.CopyResult()
     if copy_activitywatch_now:
         activitywatch = copy_activitywatch(runner, eval_reading, now)
@@ -987,7 +993,7 @@ def settle(
         writes=write_unrecorded_records(runner, eval_reading),
         copies=agent_session_copies.copy_ended_work_blocks(log_directory, now),
         activitywatch=activitywatch,
-        noted_hook_problems=hook_problems.take_hook_problems(log_directory, now),
+        noted_hook_problems=noted_hook_problems,
         notification_warnings=notification_warnings,
     )
     # Read after the copies, which may have just written one.

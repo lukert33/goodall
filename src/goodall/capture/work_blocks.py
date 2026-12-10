@@ -102,6 +102,7 @@ PAUSE_FILE_NAME = "pause.json"
 PAUSE_SCHEMA_VERSION = 2
 HEARTBEATS_FOLDER_NAME = "heartbeats"
 TIME_LIMIT_EXTENSIONS_FOLDER_NAME = "time-limit-extensions"
+TIME_LIMIT_WARNING_FILE_NAME = "time-limit-warning.json"
 UNRECORDED_FOLDER_NAME = "unrecorded"
 DAMAGED_MARKERS_FOLDER_NAME = "damaged-markers"
 
@@ -156,6 +157,12 @@ class WorkBlockFiles:
 
     def unrecorded_file(self, work_block_id: str) -> Path:
         return self.unrecorded_folder / f"{work_block_id}.json"
+
+    @property
+    def time_limit_warning(self) -> Path:
+        # Which deadline `goodall check-time-limit` last warned of
+        # (goodall.capture.time_limit_check). `.json`, never `.jsonl`.
+        return self.folder / TIME_LIMIT_WARNING_FILE_NAME
 
 
 @dataclass(frozen=True)
