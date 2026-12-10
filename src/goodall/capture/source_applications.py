@@ -53,6 +53,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from goodall.capture import records
 from goodall.capture.verbatim_copies import Copying, status_or_none
 
 
@@ -91,7 +92,7 @@ class FoundAgentSessions:
 
 @dataclass(frozen=True)
 class AppFamily:
-    """One app family, as the baseline sees it: a name, where its copies go, and three functions.
+    """One app family, as the baseline sees it: a name, where its copies go, and the functions below.
 
     - `name` is how goodall names the family to a person: `Claude`.
     - `copies_folder_names` are the folders, directly inside the log
@@ -120,6 +121,15 @@ class AppFamily:
       session and of nothing else, earlier copies kept aside included.
       Deleting them deletes the agent session's copies whole. No family
       copies anything that several agent sessions share (ADR 0015).
+
+    For `goodall delete` and `goodall logs`, which match copies to a work block:
+
+    - `ids_named_in_record(record)` returns the ids of this family's agent
+      sessions that a work block's record lists, the ones its hooks named
+      while it ran, so a session whose copy holds no record inside the work
+      block (a copy that failed) still belongs to it. A family whose
+      application tells goodall nothing while a work block runs returns
+      none, and its sessions are matched by their records' times alone.
     """
 
     name: str
@@ -129,6 +139,7 @@ class AppFamily:
     copy_agent_session: Callable[[AgentSession, Path, datetime], Copying]
     find_copied_agent_sessions: Callable[[Path], FoundAgentSessions]
     copied_places: Callable[[Path, str], list[Path]]
+    ids_named_in_record: Callable[[records.WorkBlockRecord], tuple[str, ...]]
 
 
 def is_inside_work_block(moment: datetime, started_at: datetime, ended_at: datetime) -> bool:

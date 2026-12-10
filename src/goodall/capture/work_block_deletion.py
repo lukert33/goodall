@@ -156,7 +156,6 @@ from pathlib import Path
 
 from goodall.capture import agent_session_copies, goodall_started_sessions, records, telemetry_capture, work_blocks
 from goodall.capture.activitywatch_copies import COPIES_FOLDER_NAME as ACTIVITYWATCH_COPIES_FOLDER_NAME
-from goodall.capture.antigravity_family import APP_FAMILY as ANTIGRAVITY_APP_FAMILY
 from goodall.capture.claude_family import APP_FAMILY as CLAUDE_APP_FAMILY
 from goodall.capture.claude_family import copied_places, earlier_shared_copies
 from goodall.capture.record_repo import RecordWriteOutcome, replace_with_deleted_work_block
@@ -474,7 +473,7 @@ def plan_agent_sessions(
             add_sessions_inside(plan, app_family, not_goodalls, record, found)
         # The agent sessions the work block's heartbeats named, whose copies
         # may not hold a record inside it (a copy that failed).
-        for agent_session_id in ids_named_in_record(app_family, record):
+        for agent_session_id in app_family.ids_named_in_record(record):
             if agent_session_id in goodall_started:
                 continue
             if agent_session_id not in found:
@@ -573,15 +572,6 @@ def add_sessions_inside(
             plan.problems.append(f"{app_family.name} agent session {candidate.id}: {describe_error(error)}.")
 
 
-def ids_named_in_record(app_family: AppFamily, record: records.WorkBlockRecord) -> tuple[str, ...]:
-    """The ids of this app family's agent sessions that a work block's record lists, from its heartbeats."""
-    if app_family.name == CLAUDE_APP_FAMILY.name:
-        return record.claude_session_ids
-    if app_family.name == ANTIGRAVITY_APP_FAMILY.name:
-        return record.antigravity_conversation_ids
-    return ()
-
-
 def copied_session_named(copied: list[AgentSession], agent_session_id: str) -> AgentSession | None:
     """The copied agent session with this id, or None when it has no copy."""
     for agent_session in copied:
@@ -598,7 +588,7 @@ def shares_agent_session(
     other: records.WorkBlockRecord,
 ) -> bool:
     """True when another work block also holds this agent session: its record lists it, or a record is inside it."""
-    if agent_session_id in ids_named_in_record(app_family, other):
+    if agent_session_id in app_family.ids_named_in_record(other):
         return True
     if agent_session is None or other.ended_at is None:
         return False

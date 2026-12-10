@@ -77,7 +77,6 @@ from goodall.capture.mistake_command import failures_as_json, read_mistake_file
 from goodall.capture.source_applications import AgentSession, AppFamily, reading_each_record_file_once
 from goodall.capture.verbatim_copies import describe_error
 from goodall.capture.work_block_commands import Clock, describe_duration, describe_moment
-from goodall.capture.work_block_deletion import ids_named_in_record
 from goodall.core import exit_codes
 from goodall.core.eval_config import EvalForThisAccount, read_eval_for_this_account
 from goodall.core.eval_finder import find_settings_with_record_repo
@@ -538,7 +537,7 @@ def sessions_of(
         ended_at = work_block.deadline
     if ended_at is None:
         ended_at = now
-    named = ids_named_in_record(app_family, record)
+    named = app_family.ids_named_in_record(record)
     belonging = []
     for agent_session in copied:
         if agent_session.id in named:

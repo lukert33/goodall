@@ -514,6 +514,17 @@ def copied_places(log_directory: Path, thread: str) -> list[Path]:
 
 
 # What the baseline needs to know about the Codex family (goodall.capture.agent_session_copies).
+def ids_named_in_record(record: records.WorkBlockRecord) -> tuple[str, ...]:
+    """None: a work block's record names no Codex session, so Codex sessions are matched by their records' times alone.
+
+    Goodall hears nothing from Codex while a work block runs until it uses
+    Codex's hooks (goodall-fs9.46, "Codex family: a prompt gate and
+    heartbeats through Codex's hooks"). When it does, the record gains a
+    field for them, and this returns it.
+    """
+    return ()
+
+
 APP_FAMILY = AppFamily(
     name="Codex",
     copies_folder_names=(COPIES_FOLDER_NAME,),
@@ -522,4 +533,5 @@ APP_FAMILY = AppFamily(
     copy_agent_session=copy_agent_session,
     find_copied_agent_sessions=find_copied_agent_sessions,
     copied_places=copied_places,
+    ids_named_in_record=ids_named_in_record,
 )
