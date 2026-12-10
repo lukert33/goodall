@@ -10,8 +10,8 @@ exit code, so `main` returns a number instead of calling `sys.exit` itself.
 `goodall annotate` (goodall.capture.annotate_command, and goodall.surfaces.note_form for `--page`),
 `goodall start`, `goodall pause` and `goodall stop` (goodall.capture.work_block_commands),
 `goodall fixblock` (goodall.capture.fixblock),
-`goodall mistake` (goodall.capture.mistake_command, and goodall.surfaces.mistake_form for `mark --page`),
-`goodall briefing write` (goodall.capture.briefing_command),
+`goodall mistake` (goodall.command_line.mistake_command),
+`goodall briefing write` (goodall.command_line.briefing_command),
 `goodall sign-in` (goodall.setup.sign_in), `goodall timeline`
 (goodall.attribution.timeline_command), `goodall summary` (goodall.surfaces.work_block_page),
 `goodall analyze` (goodall.analysis.analyze_command),
@@ -31,11 +31,11 @@ Design decisions a reader might otherwise reverse-engineer:
   the whole command surface can be read top to bottom in `build_parser`. There
   is deliberately no registry or plugin mechanism. A command group is moving
   out of this file into its own module (goodall-j8ip), starting with
-  goodall.command_line.export_command: such a module has `add_arguments` and
-  `run`, and this file names it explicitly, never finding it by search. The
+  goodall.command_line.export_command, mistake_command and briefing_command: such a module has
+  `add_arguments`, `run` and `COMMAND_NAMES`, and this file names it explicitly, never finding it by search. The
   reason is that one file holding every command's arguments and a long chain
   of `if` branches was edited by nearly every pull request, and merges of it
-  conflicted. `export_command` is the pilot; its pattern spreads once it holds.
+  conflicted. `export_command` was the pilot; the other groups follow its pattern as they move.
 - argparse normally calls `sys.exit` on a usage error (and after `--help`
   or `--version`). `main` catches that `SystemExit` and returns its code, so
   callers always get a number back.
@@ -63,17 +63,15 @@ from goodall.attribution.timeline_command import TimelineRequest, build_timeline
 from goodall.capture import records
 from goodall.capture.annotate_command import CORRECTING_THE_RECORD, NoteRequest, run_annotate
 from goodall.capture.backfill_command import BackfillRequest, run_backfill
-from goodall.capture.briefing_command import BriefingRequest, run_briefing_write
 from goodall.capture.delete_command import run_delete
 from goodall.capture.fixblock import run_fixblock
 from goodall.capture.hook import run_hook_words
 from goodall.capture.keep_recording_command import run_keep_recording
 from goodall.capture.logs_command import LogsRequest, run_logs
-from goodall.capture.mistake_command import MistakeRequest, run_mistake
 from goodall.capture.status import run_status
 from goodall.capture.time_limit_check import run_check_time_limit
 from goodall.capture.work_block_commands import Clock, run_pause, run_start, run_stop
-from goodall.command_line import export_command
+from goodall.command_line import briefing_command, export_command, mistake_command
 from goodall.command_line.command_context import CommandContext
 from goodall.core import exit_codes
 from goodall.core.runner import RealRunner, Runner
@@ -86,7 +84,6 @@ from goodall.setup.sign_in import run_sign_in
 from goodall.setup.teardown import run_teardown
 from goodall.surfaces import notifications
 from goodall.surfaces.icon_state import run_icon_state
-from goodall.surfaces.mistake_form import run_mistake_form
 from goodall.surfaces.note_form import run_note_form
 from goodall.surfaces.settings_command import run_settings
 from goodall.surfaces.setup_page import run_setup_page_onboarding
@@ -418,8 +415,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     annotate.set_defaults(command_name="annotate")
 
-    add_mistake_commands(commands)
-    add_briefing_commands(commands)
+    mistake_command.add_arguments(commands)
+    briefing_command.add_arguments(commands)
 
     timeline = commands.add_parser(
         "timeline",
@@ -876,20 +873,10 @@ def main(
             return run_note_form(terminal, runner, clock, note_request)
         return run_annotate(terminal, runner, clock, note_request)
 
-    if command_name == "mistake mark" and arguments.page:
-        return run_mistake_form(terminal, runner, clock, mistake_request(command_name, arguments))
-    if command_name is not None and command_name.startswith("mistake "):
-        return run_mistake(terminal, runner, clock, mistake_request(command_name, arguments))
-
-    if command_name == "briefing write":
-        briefing_request = BriefingRequest(
-            destination=arguments.to,
-            work_block_ids=tuple(arguments.work_block),
-            replace=arguments.replace,
-            as_json=arguments.json,
-        )
-        return run_briefing_write(terminal, runner, clock, briefing_request)
-
+    if command_name in mistake_command.COMMAND_NAMES:
+        return mistake_command.run(command_name, arguments, context)
+    if command_name in briefing_command.COMMAND_NAMES:
+        return briefing_command.run(command_name, arguments, context)
     if command_name in export_command.COMMAND_NAMES:
         return export_command.run(command_name, arguments, context)
 
@@ -956,175 +943,6 @@ def main(
         )
 
     return run_stub(command_name, terminal)
-
-
-def add_mistake_commands(commands: argparse._SubParsersAction) -> None:  # type: ignore[type-arg]
-    """Add `goodall mistake` and its subcommands (goodall.capture.mistake_command, ADR 0039)."""
-    mistake = commands.add_parser(
-        "mistake",
-        help="Mark a mistake for the record, and change it later as you learn more.",
-        description=(
-            "A marked mistake is your own account of something that went wrong: a file in the record repo you may "
-            "change, each save a commit, the first version always kept. Mark one with a few words as it happens; "
-            "set its impact, who made it, where it was caught, where it was made and why, later. Run it yourself "
-            "in the Terminal app: marking and changing refuse to run from inside Claude Code."
-        ),
-    )
-    mistake.set_defaults(group_parser=mistake)
-    mistake_commands = mistake.add_subparsers(title="mistake commands", metavar="<mistake command>")
-
-    mark = mistake_commands.add_parser(
-        "mark",
-        help="Mark a mistake with a few words about what went wrong.",
-        epilog=(
-            "examples:\n"
-            '  goodall mistake mark "The agent pushed to main without asking."\n'
-            "  pbpaste | goodall mistake mark\n"
-            "  goodall mistake mark --page             (a mistake form in your browser, as Mark mistake… opens)"
-        ),
-        formatter_class=argparse.RawDescriptionHelpFormatter,
-    )
-    mark.add_argument("text", nargs="?", help="What went wrong, in your words. Leave it out to pipe the text in.")
-    add_json_argument(mark)
-    mark.add_argument(
-        "--page",
-        action="store_true",
-        help=(
-            "Say what went wrong on a mistake form in your browser instead, as the menu bar icon's Mark mistake… "
-            "does: the mistake is marked at the moment you ran this, once the form's Save mistake is pressed "
-            "(docs/surfaces/mistake-form.md). Takes no text."
-        ),
-    )
-    mark.set_defaults(command_name="mistake mark")
-
-    change = mistake_commands.add_parser(
-        "change",
-        help="Change a marked mistake: its words, impact, who made it, where it was caught, origin or postmortem.",
-        epilog=(
-            "examples:\n"
-            f"  goodall mistake change {records.EXAMPLE_RECORD_ID} --impact costly_fix --made-by hybrid\n"
-            f'  goodall mistake change {records.EXAMPLE_RECORD_ID} --caught downstream --postmortem-summary "..."\n'
-            f'  goodall mistake change {records.EXAMPLE_RECORD_ID} --origin \'{{"kept_in": "...", "path": "..."}}\''
-        ),
-        formatter_class=argparse.RawDescriptionHelpFormatter,
-    )
-    change.add_argument(
-        "mistake_id", metavar="<mistake id>", help="The id of the mistake, as goodall mistake list shows it."
-    )
-    change.add_argument("--text", help="New words for what went wrong, in place of the old.")
-    change.add_argument(
-        "--postmortem-summary",
-        metavar="<text>",
-        help='Why it happened, looking back, such as a five whys. "" removes it.',
-    )
-    change.add_argument("--impact", choices=records.IMPACTS, help="What the mistake cost, as you judge it.")
-    change.add_argument("--made-by", choices=records.MADE_BY, help="Who made the mistake.")
-    change.add_argument("--caught", choices=records.CAUGHT, help="Where the mistake was caught.")
-    change.add_argument(
-        "--origin",
-        action="append",
-        default=[],
-        metavar="<event address>",
-        help=(
-            "An event the mistake was made at, as JSON with kept_in, path, position, content_block and kind, "
-            "copied from goodall timeline --json. Give it once for each event; together they replace the origin."
-        ),
-    )
-    change.add_argument("--untraced", action="store_true", help="Say where the mistake was made is not known.")
-    add_json_argument(change)
-    change.set_defaults(command_name="mistake change")
-
-    versions = mistake_commands.add_parser("versions", help="List the saved versions of a marked mistake.")
-    versions.add_argument("mistake_id", metavar="<mistake id>", help="The id of the mistake.")
-    add_json_argument(versions)
-    versions.set_defaults(command_name="mistake versions")
-
-    restore = mistake_commands.add_parser(
-        "restore", help="Put an earlier version of a marked mistake back, as a new version."
-    )
-    restore.add_argument("mistake_id", metavar="<mistake id>", help="The id of the mistake.")
-    restore.add_argument("version", metavar="<version>", help="The version, as goodall mistake versions shows it.")
-    add_json_argument(restore)
-    restore.set_defaults(command_name="mistake restore")
-
-    show = mistake_commands.add_parser("show", help="Show a marked mistake as it now stands.")
-    show.add_argument("mistake_id", metavar="<mistake id>", help="The id of the mistake.")
-    add_json_argument(show)
-    show.set_defaults(command_name="mistake show")
-
-    mistake_list = mistake_commands.add_parser("list", help="List the marked mistakes in the record repo.")
-    add_json_argument(mistake_list)
-    mistake_list.set_defaults(command_name="mistake list")
-
-
-def add_briefing_commands(commands: argparse._SubParsersAction) -> None:  # type: ignore[type-arg]
-    """Add `goodall briefing` and its one subcommand (goodall.capture.briefing_command)."""
-    briefing = commands.add_parser(
-        "briefing",
-        help="Write your marked mistakes into a file for your agents, and record that you did.",
-        description=(
-            "An agent briefing is a file goodall writes where you choose, for you to give your agents. It quotes "
-            "your marked mistakes word for word, as last saved, and goodall records each briefing it writes, with "
-            "its exact text, in the record repo. Run it yourself in the Terminal app: it refuses to run from "
-            "inside Claude Code."
-        ),
-    )
-    briefing.set_defaults(group_parser=briefing)
-    briefing_commands = briefing.add_subparsers(title="briefing commands", metavar="<briefing command>")
-
-    write = briefing_commands.add_parser(
-        "write",
-        help="Write an agent briefing of the marked mistakes to a file.",
-        epilog=(
-            "examples:\n"
-            "  goodall briefing write --to ~/Documents/agent-briefing.md\n"
-            f"  goodall briefing write --to briefing.md --work-block {records.EXAMPLE_RECORD_ID}\n"
-            "  goodall briefing write --to ~/Documents/agent-briefing.md --replace"
-        ),
-        formatter_class=argparse.RawDescriptionHelpFormatter,
-    )
-    write.add_argument(
-        "--to",
-        required=True,
-        metavar="<file>",
-        help="The file to write, outside the record repo. A file already there is refused, unless --replace.",
-    )
-    write.add_argument(
-        "--work-block",
-        action="append",
-        default=[],
-        metavar="<work block id>",
-        help="Quote only the mistakes marked in this work block. Give it once for each; leave it out for all.",
-    )
-    write.add_argument("--replace", action="store_true", help="Write over the file if it is already there.")
-    add_json_argument(write)
-    write.set_defaults(command_name="briefing write")
-
-
-def add_json_argument(parser: argparse.ArgumentParser) -> None:
-    """Add the --json flag every command agents call offers."""
-    parser.add_argument(
-        "--json",
-        action="store_true",
-        help="Print the result as one JSON document on standard output, for agents and scripts.",
-    )
-
-
-def mistake_request(command_name: str, arguments: argparse.Namespace) -> MistakeRequest:
-    """Gather a `goodall mistake` subcommand's arguments into one request."""
-    return MistakeRequest(
-        action=command_name.removeprefix("mistake "),
-        as_json=arguments.json,
-        mistake_id=getattr(arguments, "mistake_id", None),
-        text=getattr(arguments, "text", None),
-        version=getattr(arguments, "version", None),
-        postmortem_summary=getattr(arguments, "postmortem_summary", None),
-        impact=getattr(arguments, "impact", None),
-        made_by=getattr(arguments, "made_by", None),
-        caught=getattr(arguments, "caught", None),
-        origins=tuple(getattr(arguments, "origin", [])),
-        untraced=getattr(arguments, "untraced", False),
-    )
 
 
 def real_clock() -> datetime:
