@@ -231,7 +231,7 @@ def test_write_quotes_every_marked_mistake_word_for_word_and_records_its_exact_t
     assert run.exit_code == exit_codes.SUCCESS, run.standard_error
     assert run.standard_error == ""
     briefing_text = destination.read_text(encoding="utf-8")
-    for words in [FIRST_WORDS, SECOND_WORDS, POSTMORTEM, "costly fix"]:
+    for words in [FIRST_WORDS, SECOND_WORDS, POSTMORTEM, "Mistake impact: costly fix."]:
         assert words in briefing_text
     assert briefing_text.index(FIRST_WORDS) < briefing_text.index(SECOND_WORDS)
 

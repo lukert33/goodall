@@ -535,7 +535,7 @@ def briefing_text(
                 f"## Mistake {mistake.id}",
                 "",
                 f"Marked on {describe_utc(mistake.marked_at)} by {mistake.contributor_id}, {where}.",
-                f"Impact: {describe_value(mistake.impact)}.",
+                f"Mistake impact: {describe_value(mistake.impact)}.",
                 "",
                 mistake.text,
             ]

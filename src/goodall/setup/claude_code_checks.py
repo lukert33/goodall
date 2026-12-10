@@ -1,7 +1,7 @@
 """The diagnostic checks of Claude Code's hooks, under the heading "Claude Code".
 
 `goodall doctor` runs `CLAUDE_CODE_CHECKS` last (goodall.setup.doctor). Two
-checks:
+checks of the hooks (and a third, below):
 
 - "Claude Code's user settings run goodall's hooks": Claude Code's user
   settings file has a `goodall hook <event>` command for every event goodall
@@ -24,7 +24,7 @@ not read either; hooks put there would be reported missing (a judgment
 call recorded for the owner).
 
 What is read, and what is never shown: from the whole settings file, only
-`hooks` and `disableAllHooks` are looked at. The file also holds things
+`hooks`, `disableAllHooks` and the telemetry variables in `env` are looked at. The file also holds things
 such as environment variables, which may include keys, so no value from it
 ever appears in a message: not a command, not the path of the goodall a
 command names, not the line JSON could not read. Messages name the
@@ -50,6 +50,20 @@ Two things work but warn:
   `~/` counts as a full path, because Claude Code runs hook commands
   through a shell, which expands it.
 
+A third check, "Claude Code's user settings send telemetry to goodall's
+receiver", warns when the `env` table of the same file does not hold the
+variables goodall.capture.claude_telemetry_settings lists. Only variable names
+are shown, never values.
+
+A fourth, "Claude Code's telemetry leaves out prompt text and tool content",
+warns when OTEL_LOG_USER_PROMPTS, OTEL_LOG_TOOL_DETAILS or
+OTEL_LOG_TOOL_CONTENT is turned on, in that `env` table or in the
+environment doctor runs in (which a terminal's Claude Code shares). Goodall
+never sets them, but a person may have, and then the receiver keeps prompt
+text or tool content verbatim beside the transcripts. A warning, not a
+failure: recording still works, and whether to keep that content is the
+person's call.
+
 Like every check, these only look (AGENTS.md invariant 5): the settings
 file is read and never written, and `goodall --version` changes nothing.
 Both wait for valid local settings, because hooks matter only in an
@@ -58,11 +72,17 @@ failure.
 """
 
 import json
+import os
 import shlex
 from dataclasses import dataclass
 from pathlib import Path
 
 from goodall.capture.claude_family import claude_config_folder
+from goodall.capture.claude_telemetry_settings import (
+    FIXED_TELEMETRY_PORT,
+    content_logging_turned_on,
+    variables_not_set_for_goodall,
+)
 from goodall.capture.hook import KNOWN_EVENTS
 from goodall.core.runner import Command, CommandOutcome, CommandResult, OutputMode
 from goodall.core.terminal import Failure
@@ -73,6 +93,8 @@ GROUP = "Claude Code"
 
 HOOKS_INSTALLED = "claude_code.hooks_installed"
 HOOKS_RUN_GOODALL = "claude_code.hooks_run_goodall"
+TELEMETRY_POINTS_AT_RECEIVER = "claude_code.telemetry_points_at_receiver"
+TELEMETRY_LEAVES_OUT_CONTENT = "claude_code.telemetry_leaves_out_content"
 
 # The name of Claude Code's user settings file, inside its own folder.
 CLAUDE_SETTINGS_FILE_NAME = "settings.json"
@@ -417,6 +439,99 @@ def hook_goodall_does_not_start_failure(settings_file: Path, events: list[str], 
     )
 
 
+def check_telemetry_points_at_receiver(context: CheckContext) -> CheckOutcome:
+    """Claude Code's user settings tell it to send telemetry to goodall's receiver, on goodall's fixed port.
+
+    A warning, not a failure: without it the work block still records, and
+    its transcripts are still copied, but every work block's telemetry is
+    missing (goodall-1mq). Only the names of the variables are shown.
+    """
+    settings_file = claude_user_settings_file()
+    reading = read_claude_settings(settings_file)
+    if isinstance(reading, Failure):
+        return failed([reading])
+    names = variables_not_set_for_goodall(reading.get("env"))
+    if not names:
+        return passed()
+    return warned([telemetry_not_pointed_failure(settings_file, names)])
+
+
+def telemetry_not_pointed_failure(settings_file: Path, names: list[str]) -> Failure:
+    """The warning for Claude Code settings that do not send telemetry to goodall's receiver."""
+    return Failure(
+        kind="claude_code_telemetry_not_pointed_at_receiver",
+        what_happened=(
+            f"Claude Code's user settings file {settings_file} does not set {names_joined(names)} in its env "
+            f"table as goodall needs, so Claude Code sends no telemetry to goodall's receiver (port "
+            f"{FIXED_TELEMETRY_PORT}) and every work block's telemetry will be recorded as missing."
+        ),
+        why=(
+            "Claude Code reads where to send telemetry from its settings or environment, and sends it nowhere "
+            "otherwise. The transcripts are still copied when a work block ends."
+        ),
+        what_to_do_next=(
+            "Run goodall onboard again, which adds them to that file and keeps everything else in it. Then start "
+            "a new Claude Code session, because a running one keeps the settings it started with, and run "
+            "goodall doctor again."
+        ),
+    )
+
+
+def check_telemetry_leaves_out_content(context: CheckContext) -> CheckOutcome:
+    """Neither Claude Code's user settings nor doctor's environment turn on prompt or tool content logging.
+
+    The environment is read because Claude Code started from a terminal
+    inherits it, so a variable exported in a shell startup file reaches
+    every session started there.
+    """
+    settings_file = claude_user_settings_file()
+    reading = read_claude_settings(settings_file)
+    if isinstance(reading, Failure):
+        return failed([reading])
+    names_in_settings = content_logging_turned_on(reading.get("env"))
+    names_in_environment = content_logging_turned_on(os.environ)
+    if not names_in_settings and not names_in_environment:
+        return passed()
+    return warned([telemetry_logs_content_failure(settings_file, names_in_settings, names_in_environment)])
+
+
+def telemetry_logs_content_failure(
+    settings_file: Path, names_in_settings: list[str], names_in_environment: list[str]
+) -> Failure:
+    """The warning for content-logging variables turned on in Claude Code's settings, doctor's environment, or both."""
+    places = []
+    steps = []
+    if names_in_settings:
+        places.append(f"by {names_joined(names_in_settings)} in the env table of {settings_file}")
+        steps.append(
+            f"Open {settings_file} in a text editor and delete {names_joined(names_in_settings)} from its env table."
+        )
+    if names_in_environment:
+        places.append(f"by {names_joined(names_in_environment)} in the environment goodall doctor runs in")
+        steps.append(
+            f"Run unset {' '.join(names_in_environment)} in this terminal, and delete the line that sets each one "
+            "from your shell's startup file (such as ~/.zshrc)."
+        )
+    return Failure(
+        kind="claude_code_telemetry_logs_content",
+        what_happened=(
+            f"Claude Code is told to put prompt text or tool content into its telemetry, {', and '.join(places)}. "
+            "Goodall's receiver keeps that telemetry verbatim in the work "
+            "block's raw records."
+        ),
+        why=(
+            "Goodall never sets these variables: Claude Code's telemetry already carries your email address, "
+            "account id and organization id, and the prompt text and tool content are in the transcripts goodall "
+            "copies, where an export can treat them with care. A second copy in telemetry is one more place to "
+            "look after."
+        ),
+        what_to_do_next=(
+            " ".join(steps) + " Then start a new Claude Code session, because a running one keeps the settings it "
+            "started with, and run goodall doctor again."
+        ),
+    )
+
+
 CLAUDE_CODE_CHECKS = [
     Check(
         id=HOOKS_INSTALLED,
@@ -431,5 +546,19 @@ CLAUDE_CODE_CHECKS = [
         summary="The goodall that the hooks run starts",
         prerequisites=[HOOKS_INSTALLED],
         run=check_hooks_run_goodall,
+    ),
+    Check(
+        id=TELEMETRY_POINTS_AT_RECEIVER,
+        group=GROUP,
+        summary="Claude Code's user settings send telemetry to goodall's receiver",
+        prerequisites=[HOOKS_INSTALLED],
+        run=check_telemetry_points_at_receiver,
+    ),
+    Check(
+        id=TELEMETRY_LEAVES_OUT_CONTENT,
+        group=GROUP,
+        summary="Claude Code's telemetry leaves out prompt text and tool content",
+        prerequisites=[HOOKS_INSTALLED],
+        run=check_telemetry_leaves_out_content,
     ),
 ]

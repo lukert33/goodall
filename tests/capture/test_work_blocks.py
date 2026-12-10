@@ -34,6 +34,7 @@ from typing import Any
 import pytest
 
 from goodall.capture import records, telemetry_capture, telemetry_receipts, work_block_commands, work_blocks
+from goodall.capture.claude_telemetry_settings import FIXED_TELEMETRY_PORT
 from goodall.capture.in_process_telemetry_receiver import InProcessTelemetryReceiver
 from goodall.command_line import cli
 from goodall.core import exit_codes
@@ -2113,6 +2114,21 @@ def test_a_work_block_whose_receiver_cannot_start_still_captures_transcripts_and
     assert record["telemetry"] == "missing"
     copied = eval_account.log_directory / "transcripts" / "-Users-ada-work" / transcript.name
     assert copied.read_bytes() == transcript.read_bytes()
+
+
+def test_start_asks_the_receiver_for_the_fixed_port_claude_codes_settings_name(
+    eval_account: EvalAccount, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(work_block_commands, "FIXED_TELEMETRY_PORT", FIXED_TELEMETRY_PORT)
+    eval_account.failing_receiver = PretendProgram(ready_line=json.dumps({"port": FIXED_TELEMETRY_PORT}))
+
+    start = run_goodall(eval_account, ["start"])
+
+    assert start.exit_code == exit_codes.SUCCESS, start.standard_error
+    receiver_commands = [call.arguments for call in start.runner.calls if "--port" in call.arguments]
+    [receiver_command] = receiver_commands
+    assert receiver_command[receiver_command.index("--port") + 1] == str(FIXED_TELEMETRY_PORT)
+    assert f"OTEL_EXPORTER_OTLP_ENDPOINT is http://127.0.0.1:{FIXED_TELEMETRY_PORT}" in start.everything_printed
 
 
 def test_status_shows_where_the_receiver_listens_while_a_work_block_is_active(eval_account: EvalAccount) -> None:

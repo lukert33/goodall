@@ -286,10 +286,45 @@ This holds in mixed account mode too: the session is goodall's own work,
 done because you asked for it, so it is recorded and copied even outside a
 work block.
 
+## Telling Claude Code where to send its telemetry
+
+Claude Code sends telemetry nowhere unless told, and drops it silently when
+nothing listens. `goodall onboard` writes these entries into the `env` table
+of the same user settings file as the hooks, keeping every other entry (a
+value of your own for one of these names is replaced, and the plan says so):
+
+```json
+"env": {
+  "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
+  "OTEL_LOGS_EXPORTER": "otlp",
+  "OTEL_METRICS_EXPORTER": "otlp",
+  "OTEL_EXPORTER_OTLP_PROTOCOL": "http/json",
+  "OTEL_EXPORTER_OTLP_ENDPOINT": "http://127.0.0.1:48318"
+}
+```
+
+The port is fixed (ADR 0041) because the settings are read when a Claude
+Code session starts, and `goodall start` starts every work block's receiver
+on that port. Start a new Claude Code session after onboarding: one already
+running keeps the settings it started with. `goodall doctor` warns, naming
+the entries and never their values, when the file does not hold them.
+
+Every telemetry event Claude Code sends carries your email address
+(`user.email`), your account id (`user.account_uuid`) and your organization
+id (`organization.id`), and goodall's receiver keeps it verbatim in the
+work block's raw records. Those details never reach a Scout or metadata
+export. Claude Code can also put prompt text and tool content into its
+telemetry when `OTEL_LOG_USER_PROMPTS`, `OTEL_LOG_TOOL_DETAILS` or
+`OTEL_LOG_TOOL_CONTENT` is turned on (set to `1`, `true`, `yes` or `on`,
+in any case). Goodall never sets those
+three, and `goodall doctor` warns when any of them is turned on, in the
+`env` table of this settings file or in the environment doctor runs in,
+and says how to remove it.
+
 ## When goodall's telemetry receiver has stopped
 
 `goodall start` also starts goodall's telemetry receiver for the work block,
-and shows the port it listens on (choose one with `--telemetry-port`).
+and shows the port it listens on (goodall's fixed port unless `--telemetry-port` chooses another, which Claude Code's settings do not name).
 Claude Code drops its telemetry silently when nothing is listening, so the
 prompt gate checks, before each prompt, that the receiver is still running.
 It does so without running any program or making any network call: the

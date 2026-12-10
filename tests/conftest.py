@@ -54,6 +54,7 @@ from pathlib import Path
 
 import pytest
 
+from goodall.capture import telemetry_receivers, work_block_commands
 from goodall.setup import every_account_install, system_places
 from goodall.surfaces import menu_bar_icon
 
@@ -79,6 +80,18 @@ def not_inside_claude_code(monkeypatch: pytest.MonkeyPatch) -> None:
     (goodall.core.caller); tests of that refusal set the variable themselves.
     """
     monkeypatch.delenv("CLAUDECODE", raising=False)
+
+
+@pytest.fixture(autouse=True)
+def no_telemetry_content_logging(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Start every test without the variables that make Claude Code log prompts or tool content.
+
+    `goodall doctor` warns when one is set in its environment
+    (goodall.setup.claude_code_checks), so one left in a developer's shell
+    would change what the doctor tests see; tests of that warning set it.
+    """
+    for name in ["OTEL_LOG_USER_PROMPTS", "OTEL_LOG_TOOL_DETAILS", "OTEL_LOG_TOOL_CONTENT"]:
+        monkeypatch.delenv(name, raising=False)
 
 
 @pytest.fixture(autouse=True)
@@ -121,6 +134,16 @@ def isolated_homebrew(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pyt
 def no_known_clone(monkeypatch: pytest.MonkeyPatch) -> None:
     """Have goodall find no clone it was installed from, so no test builds or installs from the real checkout."""
     monkeypatch.setattr(every_account_install, "folder_goodall_was_installed_from", lambda: None)
+
+
+@pytest.fixture(autouse=True)
+def receiver_listens_on_any_free_port(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Have `goodall start` ask for any free port, not goodall's fixed one, so no test depends on one port being free.
+
+    The fixed port is what Claude Code's settings name (ADR 0041); a test of
+    that sets it back itself.
+    """
+    monkeypatch.setattr(work_block_commands, "FIXED_TELEMETRY_PORT", telemetry_receivers.ANY_FREE_PORT)
 
 
 STUB_BD_SCRIPT = """#!/bin/sh

@@ -31,6 +31,7 @@ from pathlib import Path
 import pytest
 
 from goodall.capture import records
+from goodall.capture.claude_telemetry_settings import telemetry_environment
 from goodall.command_line import cli
 from goodall.core import exit_codes
 from goodall.core.fake_runner import FakeRunner, PretendProgram, ScriptedAnswer
@@ -807,6 +808,19 @@ def test_a_hook_sharing_a_matcher_group_with_goodalls_stays_when_goodalls_goes()
     [step] = removal.steps
     assert isinstance(step, teardown.WriteFile)
     assert json.loads(step.text) == {"hooks": {"PostToolUse": [{"matcher": "*", "hooks": [other_hook]}]}}
+
+
+def test_teardown_removes_the_telemetry_environment_goodall_wrote_and_keeps_the_persons_own() -> None:
+    env = {"SOME_SETTING": "kept", **telemetry_environment(), "OTEL_LOGS_EXPORTER": "console"}
+    write_json(claude_settings_file(), {"env": env, "model": "opus"})
+
+    removal = teardown.plan_claude_code_hooks()
+
+    assert isinstance(removal, teardown.Removal)
+    [step] = removal.steps
+    assert isinstance(step, teardown.WriteFile)
+    # OTEL_LOGS_EXPORTER no longer holds goodall's value, so it is the person's now.
+    assert json.loads(step.text) == {"env": {"SOME_SETTING": "kept", "OTEL_LOGS_EXPORTER": "console"}, "model": "opus"}
 
 
 def test_settings_with_no_goodall_hook_need_no_removal() -> None:
