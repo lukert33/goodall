@@ -585,3 +585,64 @@ def test_a_session_with_no_transcript_or_an_empty_one_does_not_open_as_goodalls_
 
     folders.transcript.write_bytes(b"")
     assert not claude_family.opens_as_goodall_run(folders.agent_session)
+
+
+# ---------------------------------------------------------------------------
+# The Claude Code version a work block's sessions ran (goodall-79i)
+
+
+def versioned_line(written_at: datetime, version: object) -> str:
+    timestamp = written_at.strftime("%Y-%m-%dT%H:%M:%S.000Z")
+    return json.dumps({"type": "assistant", "timestamp": timestamp, "version": version}) + "\n"
+
+
+def test_the_version_is_that_of_the_newest_record_inside_the_work_block(folders: Folders) -> None:
+    folders.transcript.write_text(
+        versioned_line(STARTED_AT + timedelta(minutes=40), "2.1.335")
+        + versioned_line(STARTED_AT + timedelta(minutes=10), "2.1.334")
+        # After the work block ended: an agent still writing after goodall stop.
+        + versioned_line(ENDED_AT + timedelta(minutes=5), "2.1.336")
+    )
+
+    version = claude_family.claude_code_version_inside(folders.log_directory, (CLAUDE_SESSION,), STARTED_AT, ENDED_AT)
+
+    assert version == "2.1.335"
+
+
+def test_lines_that_say_nothing_of_a_version_are_passed_over(folders: Folders) -> None:
+    folders.transcript.write_text(
+        versioned_line(STARTED_AT + timedelta(minutes=10), "2.1.335")
+        + "not json\n"
+        + "[" * 200_000
+        + "\n"
+        + versioned_line(STARTED_AT + timedelta(minutes=20), 2)
+        + versioned_line(STARTED_AT + timedelta(minutes=30), "")
+        + json.dumps({"type": "last-prompt", "version": "9.9.9"})
+        + "\n"
+    )
+
+    version = claude_family.claude_code_version_inside(folders.log_directory, (CLAUDE_SESSION,), STARTED_AT, ENDED_AT)
+
+    assert version == "2.1.335"
+
+
+def test_only_the_sessions_asked_about_are_read(folders: Folders) -> None:
+    other_transcript = folders.project_folder / f"{OTHER_SESSION}.jsonl"
+    other_transcript.write_text(versioned_line(STARTED_AT + timedelta(minutes=10), "2.1.335"))
+
+    version = claude_family.claude_code_version_inside(folders.log_directory, (CLAUDE_SESSION,), STARTED_AT, ENDED_AT)
+
+    assert version is None
+
+
+def test_an_unreadable_transcript_gives_no_version_and_raises_nothing(folders: Folders) -> None:
+    folders.transcript.write_text(versioned_line(STARTED_AT + timedelta(minutes=10), "2.1.335"))
+    folders.transcript.chmod(0)
+    try:
+        version = claude_family.claude_code_version_inside(
+            folders.log_directory, (CLAUDE_SESSION,), STARTED_AT, ENDED_AT
+        )
+    finally:
+        folders.transcript.chmod(0o600)
+
+    assert version is None
