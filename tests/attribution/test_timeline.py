@@ -1182,6 +1182,29 @@ def test_an_id_whose_waiting_record_cannot_be_read_names_the_file_in_the_log_dir
     assert str(waiting_file) in failures[0]["what_happened"]
 
 
+def test_an_id_whose_only_record_cannot_be_read_names_the_file_rather_than_saying_no_work_block_ended(
+    eval_account: EvalAccount,
+) -> None:
+    run_a_work_block(eval_account)
+    [record_file] = (eval_account.record_repo / "work-blocks").glob("*.json")
+    record_file.write_text('{"record_type": "work_block", "id": ')
+
+    as_text = run_goodall(["timeline", "--rebuild", record_file.stem], BLOCK_END + timedelta(hours=1))
+    as_json = run_goodall(["timeline", "--rebuild", "--json", record_file.stem], BLOCK_END + timedelta(hours=1))
+    without_an_id = run_goodall(["timeline", "--json"], BLOCK_END + timedelta(hours=1))
+
+    assert as_text.exit_code == 1, as_text.everything_printed
+    printed = " ".join(as_text.standard_error.split())
+    assert f"Goodall could not read the work block record {record_file}" in printed
+    assert as_json.exit_code == 1, as_json.everything_printed
+    failures = json.loads(as_json.standard_output)["failures"]
+    assert [failure["kind"] for failure in failures] == ["timeline_work_block_unreadable"]
+    # Without an id there is no record to name, so it still says no work block has ended.
+    assert without_an_id.exit_code == 1, without_an_id.everything_printed
+    other_failures = json.loads(without_an_id.standard_output)["failures"]
+    assert [failure["kind"] for failure in other_failures] != ["timeline_work_block_unreadable"]
+
+
 def test_a_record_with_no_end_state_is_still_shown_in_the_timeline_by_its_id(eval_account: EvalAccount) -> None:
     # goodall.capture.work_block_records calls such a record unreadable; the
     # timeline's own reader has always shown it, with its end state "not recorded".

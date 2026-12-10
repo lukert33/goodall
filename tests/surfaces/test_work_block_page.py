@@ -230,6 +230,21 @@ def test_an_id_whose_waiting_record_cannot_be_read_names_the_file_in_the_log_dir
     assert run.opened_pages == []
 
 
+def test_an_id_whose_only_record_cannot_be_read_names_the_file_rather_than_saying_no_work_block_ended(
+    account: Account,
+) -> None:
+    work_block_id = write_work_block(account, FIRST_STARTED_AT)
+    record_file = account.record_repo / "work-blocks" / f"{work_block_id}.json"
+    record_file.write_text('{"record_type": "work_block", "id": ')
+
+    run = run_goodall(["summary", work_block_id])
+
+    assert run.exit_code == exit_codes.ERROR, run.everything_printed
+    printed = " ".join(run.standard_error.split())
+    assert f"Goodall could not read the work block record {record_file}" in printed
+    assert run.opened_pages == []
+
+
 def test_a_record_with_no_end_state_is_still_listed_and_shown_by_its_id(account: Account) -> None:
     # goodall.capture.work_block_records calls such a record unreadable; the
     # timeline the page is read from has always listed it.

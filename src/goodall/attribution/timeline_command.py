@@ -230,19 +230,21 @@ def run_timeline(terminal: Terminal, runner: Runner, clock: Clock, request: Time
         if deleted is not None:
             failure = work_block_deleted_failure(deleted, work_blocks_not_deleted(ended_work_blocks, deleted.id))
             return show_failures(terminal, request, [failure], exit_codes.ERROR)
+        # Asked only once the timeline does not hold the id, not up front as for a deleted work
+        # block: the timeline reads a record more leniently than work_block_state does, and one
+        # built before the file was damaged still holds the work block. Both of those are shown.
+        # It comes before "no work block has ended", which is all an eval whose only record
+        # cannot be read would otherwise be told.
+        chosen = None
+        if request.work_block_id is not None:
+            chosen = find_work_block(ended_work_blocks, request.work_block_id)
+            if chosen is None and isinstance(state, Unreadable):
+                return show_failures(terminal, request, [work_block_unreadable_failure(state.path)], exit_codes.ERROR)
         if not ended_work_blocks:
             return show_failures(terminal, request, [no_work_block_failure()], exit_codes.ERROR)
         work_block = ended_work_blocks[-1]
         if request.work_block_id is not None:
-            chosen = find_work_block(ended_work_blocks, request.work_block_id)
             if chosen is None:
-                # Asked only now, not up front as for a deleted work block: the timeline reads a record
-                # more leniently than work_block_state does, and one built before the file was damaged
-                # still holds the work block. Both of those are shown.
-                if isinstance(state, Unreadable):
-                    return show_failures(
-                        terminal, request, [work_block_unreadable_failure(state.path)], exit_codes.ERROR
-                    )
                 return show_failures(
                     terminal, request, [work_block_unknown_failure(ended_work_blocks)], exit_codes.ERROR
                 )
