@@ -3,7 +3,8 @@
 # manages a commit-msg hook. It lives here because this directory is the
 # repository's git hooks directory (core.hooksPath), which Beads set up.
 #
-# It refuses an AI-authored commit that does not name its seat (ADR 0032).
+# It refuses an AI-authored commit that does not name its seat (ADR 0032),
+# or the coordinator (ADR 0045).
 # The check itself is tools/seat_trailer.py, found beside this checkout. In
 # a checkout from before seats existed there is no such file, and the commit
 # is allowed.

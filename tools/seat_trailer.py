@@ -30,6 +30,8 @@ Design decisions a reader would otherwise have to reverse-engineer:
 - A commit counts as AI-authored when its message has a `Co-Authored-By`
   trailer, because AGENTS.md ("Git") requires every AI-authored commit to
   keep one. The owner's own commits have none and need no seat.
+- The coordinator's key is accepted beside the seats' (ADR 0045), though it
+  has no charter: it is the one session that commits without holding a seat.
 - The key is what is checked: it must be one of the seats that has a charter
   in `docs/seats/`. The name is whatever the seat was called at the time, so
   a seat can change its name without any list of old names to keep.
@@ -61,6 +63,11 @@ CHARTERS_DIRECTORY = REPOSITORY_ROOT / "docs" / "seats"
 AI_TRAILER = re.compile(r"^co-authored-by:", re.IGNORECASE | re.MULTILINE)
 # `Seat: Lark (capture)`: a name, then the key in brackets, alone on a line.
 SEAT_TRAILER = re.compile(r"^Seat: (?P<name>[^()\n]*[^()\s])\s+\((?P<key>[^()\n]+)\)\s*$", re.MULTILINE)
+
+# The coordinator (ADR 0045) holds no seat and so has no charter, yet it commits
+# small fixes to a seat's branch and signs them `Seat: Coordinator (coordinator)`.
+# Its key is accepted here, and it is not a seat: `seat_keys()` stays the charters.
+COORDINATOR_KEY = "coordinator"
 
 # 2026-12-04T00:00:00Z, in seconds since 1970: the day after the last pull
 # request that built seats. A commit authored before it needs no trailer.
@@ -96,7 +103,7 @@ def problem_with_message(message: str) -> str:
     if not trailers:
         return NO_SEAT_PROBLEM
     for trailer in trailers:
-        if trailer.group("key") not in keys:
+        if trailer.group("key") not in keys and trailer.group("key") != COORDINATOR_KEY:
             return f"it names a seat that does not exist, `{trailer.group('key')}`"
     return ""
 
@@ -121,7 +128,8 @@ def what_to_add() -> str:
         "above the Co-Authored-By trailer:\n"
         "  Seat: <your name> (<key>)\n"
         f"The keys are: {', '.join(seat_keys())}. Your name is the one your seat chose; "
-        "`python3 tools/seat.py roster` shows it. A subagent uses the seat of the agent that directs it."
+        "`python3 tools/seat.py roster` shows it. A subagent uses the seat of the agent that directs it. "
+        f"The coordinator (ADR 0045) signs `Seat: Coordinator ({COORDINATOR_KEY})`."
     )
 
 
