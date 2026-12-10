@@ -446,6 +446,7 @@ def make_notebook_family(application_folder: Path) -> AppFamily:
         find_copied_agent_sessions=find_copied_agent_sessions,
         copied_places=copied_places,
         ids_named_in_record=lambda record: (),
+        opens_as_goodall_run=lambda agent_session: False,
     )
 
 
