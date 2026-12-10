@@ -116,25 +116,32 @@ Claude session's subagents are counted with it.
   range, as a Claude session is, with the same saving for a file last
   changed before the range began. The same folder rules, the same
   repository finder and the same unattributed group apply.
-- A compressed rollout file (`.jsonl.zst`) cannot be read before Python
-  3.14 (goodall-fs9.44), so nothing is guessed from it. A thread with no
-  record inside the range in a plain file, and a compressed file that may
-  hold one (last changed since the range began, or any compressed file
-  when the range has no start), is counted as found and unreadable: in no
-  repository and no group, since its folder cannot be read either. Trap: a
-  listed thread with a compressed file as well is listed by its plain
-  files alone, so its days may be fewer than it had. Only the range's
-  start can rule a compressed file out, so with --until alone every
-  compressed thread is counted, and --repo and --exclude cannot apply.
+- A compressed rollout file (`.jsonl.zst`) is read as a plain one is
+  when this Python has `compression.zstd`
+  (codex_family.standard_library_zstd, from 3.14), decompressed in memory
+  a line at a time (codex_family.compressed_rollout_lines), as a work
+  block reads it (goodall-fs9.44). Otherwise, or when the file is cut
+  short or damaged, nothing is guessed from it. A thread with no record
+  inside the range in a file read, and a compressed file not read that
+  may hold one (last changed since the range began, or any compressed
+  file when the range has no start), is counted as found and unreadable:
+  in no repository and no group, since its folder cannot be read either.
+  Trap: a listed thread with a compressed file not read is listed by what
+  goodall could read alone (the lines of a damaged file before the damage
+  included), so its days may be fewer than it had. Only the
+  range's start can rule a compressed file out, so with --until alone
+  every such thread is counted, and --repo and --exclude cannot apply.
 - A thread kept in two Codex folders is read from the one where it was
-  changed last, as for a work block. Trap: when that copy is compressed and
-  the other is plain, the thread is counted unreadable.
+  changed last, as for a work block. Trap: when that copy is compressed,
+  the other is plain, and this Python cannot read zstd, the thread is
+  counted unreadable.
 """
 
+import contextlib
 import json
 import os
 import stat
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -295,7 +302,7 @@ class FoundThread:
     - `folder` is the Codex folder it is kept in (AgentSession.folder),
       which `goodall report` reads it from.
     - The times and `active_days` are of its records inside the range, read
-      from its plain rollout files; the days are in local time.
+      from the rollout files goodall could read; the days are in local time.
     """
 
     id: str
@@ -347,8 +354,8 @@ class Inventory:
       session or thread in the range.
     - `codex_repositories` and `codex_unattributed` are the Codex threads,
       grouped as the Claude sessions are, and `codex_unreadable_thread_count`
-      the threads found that only a compressed file could place in the
-      range (see the top of this file).
+      the threads found that only a compressed file goodall could not read
+      could place in the range (see the top of this file).
     - `goodall_started_session_count` and `codex_goodall_started_thread_count`
       are the sessions and threads chosen by the folders asked for that
       were left out as goodall's own (see the top of this file).
@@ -729,33 +736,56 @@ def add_record_time(times: RecordTimes, moment: datetime, entrypoint: object) ->
 
 
 def threads_in_range(selection: Selection, problems: list[str]) -> tuple[list[FoundThread], int]:
-    """Every Codex thread with a record inside the range, and how many more only a compressed file could place there."""
+    """Every Codex thread with a record inside the range, and how many more an unread compressed file may place there.
+
+    A compressed file is unread when this Python has no `compression.zstd`
+    or the file is cut short or damaged (read_thread).
+    """
     found = codex_family.find_threads()
     problems.extend(found.problems)
     threads: list[FoundThread] = []
     unreadable_count = 0
     for agent_session in found.agent_sessions:
-        thread = read_thread(agent_session, selection, problems)
+        compressed_files_not_read: list[Path] = []
+        thread = read_thread(agent_session, selection, problems, compressed_files_not_read)
         if thread is not None:
             threads.append(thread)
-        elif has_compressed_file_that_may_be_in_range(agent_session, selection):
+        elif has_compressed_file_that_may_be_in_range(compressed_files_not_read, selection):
             unreadable_count += 1
     return threads, unreadable_count
 
 
-def read_thread(agent_session: AgentSession, selection: Selection, problems: list[str]) -> FoundThread | None:
-    """What the inventory keeps of one Codex thread; None when no plain rollout file has a record inside the range."""
-    plain_files = []
+def read_thread(
+    agent_session: AgentSession, selection: Selection, problems: list[str], compressed_files_not_read: list[Path]
+) -> FoundThread | None:
+    """What the inventory keeps of one Codex thread; None when no rollout file read has a record inside the range.
+
+    A compressed file is read only when this Python has `compression.zstd`.
+    Each compressed file left unread, for want of it or because it is cut
+    short or damaged, is added to `compressed_files_not_read`, so the
+    caller can count the thread as unreadable.
+    """
+    zstd = codex_family.standard_library_zstd()
+    # In the order they were listed, compressed or not, so that Codex
+    # compressing a file never changes which one names the thread's folder.
+    files_to_read = []
     for rollout in agent_session.files or ():
-        if not rollout.name.endswith(codex_family.COMPRESSED_SUFFIX):
-            plain_files.append(agent_session.folder / rollout)
+        rollout_file = agent_session.folder / rollout
+        if rollout.name.endswith(codex_family.COMPRESSED_SUFFIX) and zstd is None:
+            compressed_files_not_read.append(rollout_file)
+        else:
+            files_to_read.append(rollout_file)
     times = RecordTimes()
-    for rollout_file in plain_files:
+    for rollout_file in files_to_read:
         try:
             read_rollout_records(rollout_file, selection, times)
         except FileNotFoundError:
             # Codex moved the file (archived or compressed it) after the folder was listed.
             continue
+        except codex_family.CannotDecompressRollout:
+            # Cut short or damaged. The lines read before the damage are
+            # whole records, and their times are kept.
+            compressed_files_not_read.append(rollout_file)
         except OSError as error:
             problems.append(f"Could not read {rollout_file} ({type(error).__name__}).")
     if times.first_record_at is None or times.last_record_at is None:
@@ -767,10 +797,10 @@ def read_thread(agent_session: AgentSession, selection: Selection, problems: lis
         active_days=times.active_days,
         folder=agent_session.folder,
     )
-    # Read from every plain file, whatever its age: the file that names the
+    # Read from every file, whatever its age: the file that names the
     # folder may be older than the range, and a reverted thread's later
     # file may hold records and no `session_meta`.
-    for rollout_file in plain_files:
+    for rollout_file in files_to_read:
         thread.cwd = read_rollout_cwd(rollout_file)
         if thread.cwd is not None:
             break
@@ -780,13 +810,14 @@ def read_thread(agent_session: AgentSession, selection: Selection, problems: lis
 def read_rollout_records(rollout_file: Path, selection: Selection, times: RecordTimes) -> None:
     """Add to `times` each record in one rollout file whose own `timestamp` is inside the range.
 
-    Raises OSError when the file cannot be read. A file last changed before
-    the range began is not opened, as for a Claude transcript
-    (read_record_times).
+    Raises OSError when the file cannot be read. A compressed file that is
+    cut short or damaged raises codex_family.CannotDecompressRollout, a
+    kind of OSError, after its lines before the damage are added. A file last changed before the range began is
+    not opened, as for a Claude transcript (read_record_times).
     """
     if selection.started_at is not None and rollout_file.stat().st_mtime < selection.started_at.timestamp():
         return
-    with rollout_file.open("rb") as lines:
+    with rollout_lines(rollout_file) as lines:
         for line in lines:
             if b'"timestamp"' not in line:
                 continue
@@ -803,7 +834,7 @@ def read_rollout_cwd(rollout_file: Path) -> Path | None:
     read. Only each line's top-level `type` is looked at until that record.
     """
     try:
-        with rollout_file.open("rb") as lines:
+        with rollout_lines(rollout_file) as lines:
             for line in lines:
                 if b'"session_meta"' not in line:
                     continue
@@ -818,6 +849,17 @@ def read_rollout_cwd(rollout_file: Path) -> Path | None:
     return None
 
 
+def rollout_lines(rollout_file: Path) -> contextlib.AbstractContextManager[Iterable[bytes]]:
+    """One rollout file, opened to be read a line at a time: decompressed in memory when Codex compressed it.
+
+    Called only for a compressed file when this Python has
+    `compression.zstd` (read_thread). Raises OSError.
+    """
+    if rollout_file.name.endswith(codex_family.COMPRESSED_SUFFIX):
+        return codex_family.compressed_rollout_lines(rollout_file)
+    return rollout_file.open("rb")
+
+
 def cwd_of_session_meta(record: dict[str, object]) -> Path | None:
     """The absolute folder a `session_meta` record's payload names as `cwd`; None for anything else."""
     payload = record.get("payload")
@@ -829,19 +871,17 @@ def cwd_of_session_meta(record: dict[str, object]) -> Path | None:
     return None
 
 
-def has_compressed_file_that_may_be_in_range(agent_session: AgentSession, selection: Selection) -> bool:
-    """True when a thread has a compressed rollout file that may hold a record inside the range.
+def has_compressed_file_that_may_be_in_range(compressed_files_not_read: list[Path], selection: Selection) -> bool:
+    """True when one of a thread's compressed rollout files goodall did not read may hold a record inside the range.
 
     A file last changed before the range began holds nothing from it, as
     goodall.capture.codex_family.was_changed_since says for a work block.
-    Any other regular file may, and goodall cannot read it to tell; nor
+    Any other regular file may, and goodall could not read it to tell; nor
     can it tell when the file's own time cannot be read.
     """
-    for rollout in agent_session.files or ():
-        if not rollout.name.endswith(codex_family.COMPRESSED_SUFFIX):
-            continue
+    for rollout_file in compressed_files_not_read:
         try:
-            file_status = status_or_none(agent_session.folder / rollout)
+            file_status = status_or_none(rollout_file)
         except OSError:
             return True
         if file_status is None or not stat.S_ISREG(file_status.st_mode):

@@ -11,14 +11,17 @@ This Mac's local time is set to UTC unless a test says otherwise, so a
 date given to --since or --until has a known meaning.
 """
 
+import gzip
 import io
 import json
 import os
 import shutil
 import time
+import zlib
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -33,7 +36,7 @@ from claude_code_history import (
     write_goodall_started_record,
     write_synthetic_history,
 )
-from goodall.capture import backfill_inventory
+from goodall.capture import backfill_inventory, codex_family
 from goodall.capture.backfill_inventory import FoundSession, Inventory, Selection, find_history, merged_session
 from goodall.command_line import cli
 from goodall.core import exit_codes
@@ -1134,6 +1137,37 @@ def test_a_codex_thread_whose_folder_is_no_repository_is_unattributed(history: S
     assert not output.startswith("/work/example") and " /work/example" not in output
 
 
+@pytest.fixture
+def without_zstd(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Goodall runs on a Python without compression.zstd, as on 3.12 and 3.13."""
+    monkeypatch.setattr(codex_family, "standard_library_zstd", lambda: None)
+
+
+@pytest.fixture
+def with_zstd_stand_in(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Goodall runs on a Python with compression.zstd, played here by gzip, which every Python has."""
+    stand_in = SimpleNamespace(
+        ZstdFile=lambda raw: gzip.GzipFile(fileobj=raw, mode="rb"),
+        ZstdError=gzip.BadGzipFile,
+    )
+    monkeypatch.setattr(codex_family, "standard_library_zstd", lambda: stand_in)
+
+
+def compress_rollout(rollout: Path) -> Path:
+    """Compress a plain rollout file as Codex does after seven days, with gzip standing in for zstd.
+
+    The plain file is replaced by `<name>.zst`, last changed when the plain
+    one was.
+    """
+    last_changed = rollout.stat().st_mtime
+    compressed = rollout.with_name(rollout.name + ".zst")
+    compressed.write_bytes(gzip.compress(rollout.read_bytes()))
+    rollout.unlink()
+    os.utime(compressed, (last_changed, last_changed))
+    return compressed
+
+
+@pytest.mark.usefixtures("without_zstd")
 def test_a_compressed_codex_thread_is_found_and_unreadable_never_guessed(history: SyntheticHistory) -> None:
     exit_code, output, _ = run_goodall(["backfill", "--dry-run"])
     everything = backfill_json([])
@@ -1145,9 +1179,124 @@ def test_a_compressed_codex_thread_is_found_and_unreadable_never_guessed(history
     assert after_it_changed["codex"]["unreadable_thread_count"] == 0
     joined = " ".join(output.split())
     assert "1 Codex thread found that goodall cannot read" in joined
+    assert "goodall cannot read a compressed file on this version of Python" in joined
     # It is in no repository and no count of threads listed.
     assert everything["codex"]["found"]["thread_count"] == 0
     assert everything["codex"]["unattributed_thread_count"] == 1
+
+
+@pytest.mark.usefixtures("with_zstd_stand_in")
+def test_with_zstd_a_compressed_codex_thread_is_listed_by_its_repository_from_its_records(
+    history: SyntheticHistory,
+) -> None:
+    first_worktree = history.sessions["first_worktree"].cwd
+    compress_rollout(
+        write_rollout(
+            history.codex_home,
+            CODEX_THREAD_IN_APP,
+            first_worktree,
+            [datetime(2026, 11, 20, 14, 0, tzinfo=UTC), datetime(2026, 11, 21, 15, 30, tzinfo=UTC)],
+        )
+    )
+
+    document = backfill_json(["--since", "2026-11-21"])
+
+    assert codex_repositories_by_path(document) == {
+        str(example_app(history)): {
+            "repository": str(example_app(history)),
+            "thread_count": 1,
+            "first_record_at": "2026-11-21T15:30:00+00:00",
+            "last_record_at": "2026-11-21T15:30:00+00:00",
+            "active_days": ["2026-11-21"],
+        }
+    }
+    # The synthetic history's placeholder is not compressed data, so it alone is unreadable.
+    assert document["codex"]["unreadable_thread_count"] == 1
+
+
+@pytest.mark.usefixtures("with_zstd_stand_in")
+def test_with_zstd_a_listed_codex_thread_counts_the_days_in_its_compressed_file_too(
+    history: SyntheticHistory,
+) -> None:
+    # A reverted thread: an older file Codex compressed, and a later plain one.
+    first_worktree = history.sessions["first_worktree"].cwd
+    compress_rollout(
+        write_rollout(
+            history.codex_home, CODEX_THREAD_IN_APP, first_worktree, [datetime(2026, 11, 20, 14, 0, tzinfo=UTC)]
+        )
+    )
+    write_rollout(history.codex_home, CODEX_THREAD_IN_APP, first_worktree, [datetime(2026, 11, 30, 9, 0, tzinfo=UTC)])
+
+    document = backfill_json([])
+
+    app_thread = codex_repositories_by_path(document)[str(example_app(history))]
+    assert app_thread["thread_count"] == 1
+    assert app_thread["active_days"] == ["2026-11-20", "2026-11-30"]
+
+
+@pytest.mark.usefixtures("with_zstd_stand_in")
+def test_with_zstd_a_compressed_file_that_is_not_whole_is_unreadable_and_says_so(history: SyntheticHistory) -> None:
+    exit_code, output, _ = run_goodall(["backfill", "--dry-run"])
+    everything = backfill_json([])
+    after_it_changed = backfill_json(["--since", "2026-12-03"])
+
+    assert exit_code == exit_codes.SUCCESS
+    assert everything["codex"]["unreadable_thread_count"] == 1
+    assert after_it_changed["codex"]["unreadable_thread_count"] == 0
+    joined = " ".join(output.split())
+    assert "1 Codex thread found that goodall cannot read" in joined
+    assert "cut short or damaged" in joined
+    assert "on this version of Python" not in joined
+
+
+@pytest.mark.usefixtures("with_zstd_stand_in")
+def test_with_zstd_a_compressed_file_cut_short_is_listed_by_the_records_before_the_cut_and_counted_unreadable(
+    history: SyntheticHistory,
+) -> None:
+    first_worktree = history.sessions["first_worktree"].cwd
+    compressed = compress_rollout(
+        write_rollout(
+            history.codex_home,
+            CODEX_THREAD_IN_APP,
+            first_worktree,
+            [datetime(2026, 11, 20, 14, 0, tzinfo=UTC), datetime(2026, 11, 21, 15, 30, tzinfo=UTC)],
+        )
+    )
+    last_changed = compressed.stat().st_mtime
+    whole = compressed.read_bytes()
+    # gzip writes its data in one block, so cut the compressed bytes and rebuild a
+    # stream that holds the first line whole and then ends without its trailer.
+    plain = gzip.decompress(whole)
+    first_line = plain.split(b"\n", 1)[0] + b"\n"
+    compressor = zlib.compressobj(wbits=31)
+    compressed.write_bytes(compressor.compress(first_line) + compressor.flush(zlib.Z_SYNC_FLUSH))
+    os.utime(compressed, (last_changed, last_changed))
+
+    document = backfill_json([])
+
+    app_thread = codex_repositories_by_path(document)[str(example_app(history))]
+    assert app_thread["active_days"] == ["2026-11-20"]
+    # Listed, so not among the unreadable: only the synthetic history's placeholder is.
+    assert document["codex"]["unreadable_thread_count"] == 1
+
+
+@pytest.mark.usefixtures("with_zstd_stand_in")
+def test_with_zstd_a_compressed_thread_with_nothing_in_range_is_neither_listed_nor_unreadable(
+    history: SyntheticHistory,
+) -> None:
+    first_worktree = history.sessions["first_worktree"].cwd
+    compressed = compress_rollout(
+        write_rollout(
+            history.codex_home, CODEX_THREAD_IN_APP, first_worktree, [datetime(2026, 11, 20, 14, 0, tzinfo=UTC)]
+        )
+    )
+    # Touched after its last record, so its time alone cannot rule it out.
+    set_modification_time(compressed, datetime(2026, 12, 5, tzinfo=UTC))
+
+    document = backfill_json(["--since", "2026-12-04"])
+
+    assert document["codex"]["repositories"] == []
+    assert document["codex"]["unreadable_thread_count"] == 0
 
 
 def test_repo_and_exclude_choose_codex_threads_too(history: SyntheticHistory) -> None:
