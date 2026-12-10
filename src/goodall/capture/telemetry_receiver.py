@@ -188,6 +188,14 @@ def refusal_for_body(body: bytes) -> Refusal | None:
     it rejects a byte-order mark, raw control characters inside strings,
     and NaN or Infinity, none of which are JSON. Very deep nesting makes the
     parser raise RecursionError rather than ValueError, so both are caught.
+
+    The trap: how deep is too deep depends on the Python and the thread.
+    Python 3.12 gives up at 100,000 deep; 3.14 checks against the C stack
+    and reads 50,000 deep in this handler's thread (goodall-iv7p). The
+    receiver sets no depth limit of its own, since that would drop
+    telemetry goodall keeps, so a stored line may be deeper than another
+    Python can read. Anything that reads stored telemetry as JSON must
+    catch RecursionError.
     """
     refusal = Refusal(400, "Refused: the body must be one OTLP JSON object, encoded as UTF-8.")
     try:

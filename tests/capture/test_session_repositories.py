@@ -9,6 +9,7 @@ import json
 from pathlib import Path
 
 import pytest
+from deeply_nested_json import nested_too_deep
 
 from claude_code_history import SyntheticHistory, write_synthetic_history
 from goodall.capture.session_repositories import (
@@ -317,7 +318,7 @@ def test_lines_that_are_not_json_are_passed_over(tmp_path: Path) -> None:
 
 def test_a_line_nested_too_deeply_to_parse_is_passed_over(tmp_path: Path) -> None:
     transcript = tmp_path / "session.jsonl"
-    too_deep = '{"cwd": ' + "[" * 200_000 + "]" * 200_000 + "}"
+    too_deep = '{"cwd": ' + nested_too_deep() + "}"
     transcript.write_text(too_deep + '\n{"cwd": "/example/real"}\n', encoding="utf-8")
 
     assert read_session_cwd(transcript) == Path("/example/real")
