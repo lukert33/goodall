@@ -242,10 +242,12 @@ EXPECTED: dict[tuple[str, str], Expected] = {
     ("fixblock", DELETED_WHILE_WAITING): Expected(
         exit_codes.ERROR,
         (
-            f"FAIL The record of the work block {ASKED_ID} is still waiting on this Mac and has not "
-            "reached the record repo yet, so it cannot be fixed yet. Nothing was recorded. Why A fix is "
-            "kept beside the work block's record in the record repo. Next First run goodall status, which "
-            "writes waiting records into the record repo, then run this command again."
+            f"FAIL What work block {ASKED_ID} captured was deleted, on Mon 07 Dec 2026, 16:00 GMT. Nothing "
+            "was recorded. Why Its record in the record repo now says only that a work block was deleted, "
+            "and no longer counts towards any workstream, so there is nothing for a fix to correct. Next "
+            "Nothing needs doing for this work block. To fix another, run goodall status, which lists "
+            "each of your work blocks still waiting for its workstream, with the command to run. Try "
+            "goodall status"
         ),
     ),
     ("fixblock", MISSING): Expected(
@@ -261,11 +263,10 @@ EXPECTED: dict[tuple[str, str], Expected] = {
     ("fixblock", UNREADABLE): Expected(
         exit_codes.ERROR,
         (
-            f"FAIL No work block record with the id {ASKED_ID} is in the record repo at <record repo>. "
-            "Nothing was recorded. Why A fix is recorded only for a work block goodall can find, so it "
-            "never names one that does not exist. Next Check the id against goodall status, which lists "
-            "each of your work blocks still waiting for its workstream. If the work block was recorded on "
-            "another Mac, bring this Mac's copy of the record repo up to date first."
+            f"FAIL Goodall could not read the work block record <record repo>/work-blocks/{ASKED_ID}.json. "
+            "Nothing was recorded. Why A fix is recorded only for a work block goodall can read, so it "
+            "never names one by guesswork. Next Look at the file. If it is in the record repo, git log -p "
+            "shows how it changed, and git restore can put back the last committed version."
         ),
     ),
     ("timeline", RECORDED): Expected(
@@ -298,11 +299,12 @@ EXPECTED: dict[tuple[str, str], Expected] = {
     ("timeline", DELETED_WHILE_WAITING): Expected(
         exit_codes.ERROR,
         (
-            "FAIL The id given is not the id of the running work block or of an ended one in the "
-            "timeline. Why A work block's id is shown by goodall stop and goodall timeline, and is the "
-            "name of its file in the record repo's work-blocks folder. Next Use one of the latest: "
-            f"{OTHER_ID}; or leave the id out to see the last one. If the work block ended a moment ago, "
-            f"run goodall timeline --rebuild first. Try goodall timeline {OTHER_ID}"
+            f"FAIL What work block {ASKED_ID} captured was deleted, on Mon 07 Dec 2026, 16:00 GMT, so "
+            "there is nothing of it to show. Why goodall delete deleted its transcripts and telemetry, "
+            "and its record in the record repo now says only that a work block was deleted, and when. The "
+            "timeline is built from those, so it no longer holds the work block. Next Nothing needs "
+            "doing. To see another work block, give its id, or leave the id out to see the last one that "
+            f"ended. Try goodall timeline {OTHER_ID}"
         ),
     ),
     ("timeline", MISSING): Expected(
@@ -347,11 +349,10 @@ EXPECTED: dict[tuple[str, str], Expected] = {
     ("summary", DELETED_WHILE_WAITING): Expected(
         exit_codes.ERROR,
         (
-            "FAIL The id given is not one of the latest 1 work block that have ended, so no page was "
-            "written. Why A work block's id is shown by goodall stop and goodall timeline, and is the "
-            "name of its file in the record repo's work-blocks folder. The page lists only the latest "
-            f"work blocks. Next Use one of the latest: {OTHER_ID}; or leave the id out to see the newest. "
-            f"Try goodall summary {OTHER_ID}"
+            f"FAIL What work block {ASKED_ID} captured was deleted, so there is nothing of it to show and "
+            "no page was written. Why goodall delete removed its transcripts and telemetry, and the page "
+            "is read from them. Next Nothing needs doing. Leave the id out to see the latest work block "
+            "that ended. Try goodall summary"
         ),
     ),
     ("summary", MISSING): Expected(
@@ -402,17 +403,14 @@ EXPECTED: dict[tuple[str, str], Expected] = {
         ),
     ),
     ("logs", DELETED_WHILE_WAITING): Expected(
-        exit_codes.ERROR,
+        exit_codes.SUCCESS,
         (
-            f"FAIL No work block in this eval has the id {ASKED_ID}. Why goodall logs looks in the record "
-            "repo's work-blocks folder, and in the log directory for a work block still running or a "
-            "record still waiting. Next List the work blocks, copy the id of the one you mean, and run "
-            "goodall logs with it. Try goodall logs WARN The file <log "
-            f"directory>/work-blocks/unrecorded/{ASKED_ID}.json cannot be read as a goodall record, so it "
-            "is left out. Why Goodall reads each record in the shape it wrote it; a file edited by hand, "
-            "or cut short, may not be. Next Look at the file. If it is in the record repo, git log -p "
-            "shows how it changed, and git restore can put back the last committed version. If it cannot "
-            "be mended, tell the researcher who runs the eval."
+            "Eval garden-pilot Record repo <record repo> Log directory <log directory> Work block "
+            f"{ASKED_ID} State deleted Mon 07 Dec 2026, 16:00 GMT, with goodall delete Notes 0 Mistakes 0 "
+            "Record <log directory>/work-blocks/unrecorded/"
+            f"{ASKED_ID}.json Work block fixes: none Notes: none "
+            "Mistakes: none Raw records in the log directory, with line counts (their contents are not "
+            "shown): none"
         ),
     ),
     ("logs", MISSING): Expected(

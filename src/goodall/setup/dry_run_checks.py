@@ -52,7 +52,7 @@ from goodall.capture import (
 from goodall.capture.logs_command import count_telemetry
 from goodall.capture.record_repo import file_versions, run_git
 from goodall.capture.source_applications import AppFamily
-from goodall.capture.work_block_records import read_record_file
+from goodall.capture.work_block_records import Missing, Recorded, work_block_state
 from goodall.core.folders import describe_folder_problem, log_directory_unreachable_failure
 from goodall.core.terminal import Failure
 from goodall.setup.checks import (
@@ -134,12 +134,13 @@ def check_record_committed(context: CheckContext) -> CheckOutcome:
     relative_path = PurePosixPath(records.WORK_BLOCKS_FOLDER) / f"{work_block.id}.json"
     record_file = record_repo / relative_path
 
-    if not record_file.exists():
-        waiting_file = log_directory / "work-blocks" / "unrecorded" / f"{work_block.id}.json"
-        if waiting_file.exists():
-            return failed([record_waiting_failure(work_block.id)])
+    state = work_block_state(record_repo, log_directory, work_block.id)
+    if isinstance(state, Missing):
         return failed([record_missing_failure(work_block.id, relative_path)])
-    if not isinstance(read_record_file(record_file), records.WorkBlockRecord):
+    if state.path != record_file:
+        # Only the log directory has a file for it: the record has not reached the record repo yet.
+        return failed([record_waiting_failure(work_block.id)])
+    if not isinstance(state, Recorded):
         return failed([record_unreadable_failure(work_block.id, relative_path)])
 
     status = run_git(

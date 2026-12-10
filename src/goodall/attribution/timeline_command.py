@@ -81,7 +81,7 @@ from goodall.capture.work_block_commands import (
     describe_moment,
     find_eval_for_work_blocks,
 )
-from goodall.capture.work_block_records import read_deleted_work_block
+from goodall.capture.work_block_records import Deleted, work_block_state
 from goodall.core import exit_codes
 from goodall.core.eval_config import EvalForThisAccount
 from goodall.core.runner import Runner
@@ -205,7 +205,9 @@ def run_timeline(terminal: Terminal, runner: Runner, clock: Clock, request: Time
     timeline_file = timeline.timeline_file_in(log_directory)
     deleted = None
     if request.work_block_id is not None:
-        deleted = read_deleted_work_block(eval_reading.local_settings.record_repo.path, request.work_block_id)
+        state = work_block_state(eval_reading.local_settings.record_repo.path, log_directory, request.work_block_id)
+        if isinstance(state, Deleted):
+            deleted = state.deleted
     warnings = []
     if request.rebuild or not timeline.is_current(timeline_file):
         build = build_timeline(eval_reading, now)

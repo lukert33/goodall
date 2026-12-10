@@ -405,11 +405,16 @@ def add_work_blocks_in_log_directory(
     """Add the records waiting in the log directory and the running work block, without settling either."""
     for waiting_file in work_blocks.unrecorded_files(log_directory):
         waiting = read_record_file(waiting_file)
-        if not isinstance(waiting, records.WorkBlockRecord):
+        if waiting is None:
             warnings.append(record_unreadable_failure(waiting_file))
             continue
-        # Already in the record repo: only the waiting file's removal was interrupted.
-        if waiting.id not in listed:
+        # Already in the record repo: only the waiting file's removal was interrupted, and the record
+        # repo's file is the one that counts (goodall.capture.work_block_records.work_block_state).
+        if waiting.id in listed:
+            continue
+        if isinstance(waiting, records.DeletedWorkBlock):
+            listed[waiting.id] = ListedWorkBlock(waiting.id, DELETED, None, deleted=waiting, record_path=waiting_file)
+        else:
             listed[waiting.id] = ListedWorkBlock(waiting.id, WAITING, waiting, record_path=waiting_file)
 
     try:

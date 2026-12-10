@@ -66,7 +66,7 @@ from goodall.attribution import timeline, timeline_command, work_block_summary
 from goodall.capture import records, work_blocks
 from goodall.capture.verbatim_copies import make_folders
 from goodall.capture.work_block_commands import find_eval_for_work_blocks
-from goodall.capture.work_block_records import read_deleted_work_block
+from goodall.capture.work_block_records import Deleted, work_block_state
 from goodall.core import exit_codes
 from goodall.core.caller import was_started_by_claude_code
 from goodall.core.derived_folders import TIMELINE_FOLDER_NAME, WORK_BLOCK_PAGE_FOLDER_NAME
@@ -240,9 +240,9 @@ def refusal_for_a_work_block_not_ended(
     forgotten = timeline_command.work_block_not_closed(log_directory, now)
     if forgotten is not None and forgotten.id == work_block_id:
         return timeline_command.work_block_not_closed_failure(forgotten, now)
-    deleted = read_deleted_work_block(eval_reading.local_settings.record_repo.path, work_block_id)
-    if deleted is not None:
-        return work_block_deleted_failure(deleted)
+    state = work_block_state(eval_reading.local_settings.record_repo.path, log_directory, work_block_id)
+    if isinstance(state, Deleted):
+        return work_block_deleted_failure(state.deleted)
     return None
 
 

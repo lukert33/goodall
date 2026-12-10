@@ -142,8 +142,8 @@ Decisions a reader would otherwise reverse-engineer:
   asked for one (goodall.attribution.timeline.is_current, which capture does not import), so nothing is lost. A
   timeline built again while the deletion was under way could still hold
   the work block; the commands that take a work block's id ask
-  goodall.capture.work_block_records.read_deleted_work_block first, so they
-  never show it.
+  goodall.capture.work_block_records.work_block_state first, so they never
+  show it.
 """
 
 import dataclasses
@@ -163,6 +163,7 @@ from goodall.capture.claude_family import copied_places, earlier_shared_copies
 from goodall.capture.record_repo import RecordWriteOutcome, replace_with_deleted_work_block
 from goodall.capture.source_applications import AgentSession, AppFamily
 from goodall.capture.verbatim_copies import LinkedFolder, describe_error, held_lock, linked_folder_above
+from goodall.capture.work_block_records import Recorded, Waiting
 from goodall.core.derived_folders import (
     ANALYSES_FOLDER_NAME,
     DEFAULT_EXPORT_FOLDER,
@@ -276,41 +277,15 @@ class DeletionPlan:
 # Finding the work block
 
 
-@dataclass(frozen=True)
-class FoundWorkBlock:
-    """What goodall found under a work block id: the work block, a deleted work block, or a failure."""
+def work_block_to_delete(state: Recorded | Waiting) -> WorkBlockToDelete:
+    """The work block to delete, from its record in the record repo or the one still waiting in the log directory.
 
-    work_block: WorkBlockToDelete | None = None
-    already_deleted: records.DeletedWorkBlock | None = None
-    failure: Failure | None = None
-
-
-def find_work_block(record_repo: Path, log_directory: Path, work_block_id: str) -> FoundWorkBlock:
-    """Find the work block with this id: its record in the record repo, or the one still waiting in the log directory.
-
-    `work_block_id` has already matched records.RECORD_ID_PATTERN, so it
-    cannot name a file outside the folders it is looked for in.
+    Which of the two it is comes from goodall.capture.work_block_records.work_block_state,
+    the one rule every command that takes a work block's id follows.
     """
-    record_file = record_repo / records.WORK_BLOCKS_FOLDER / f"{work_block_id}.json"
-    waiting_file = work_blocks.WorkBlockFiles(log_directory).unrecorded_file(work_block_id)
-    for candidate in [record_file, waiting_file]:
-        try:
-            text = candidate.read_text(encoding="utf-8")
-        except FileNotFoundError:
-            continue
-        except (OSError, UnicodeDecodeError):
-            return FoundWorkBlock(failure=record_unreadable_failure(candidate))
-        if records.json_record_type(text) == records.DELETED_WORK_BLOCK_RECORD_TYPE:
-            deleted = records.parse_deleted_work_block(text).record
-            if deleted is not None and deleted.id == work_block_id:
-                return FoundWorkBlock(already_deleted=deleted)
-        record = records.parse_work_block_record(text).record
-        if record is None or record.id != work_block_id or record.ended_at is None:
-            return FoundWorkBlock(failure=record_unreadable_failure(candidate))
-        if candidate == record_file:
-            return FoundWorkBlock(work_block=WorkBlockToDelete(record, record_file, None))
-        return FoundWorkBlock(work_block=WorkBlockToDelete(record, None, waiting_file))
-    return FoundWorkBlock()
+    if isinstance(state, Recorded):
+        return WorkBlockToDelete(state.record, state.path, None)
+    return WorkBlockToDelete(state.record, None, state.path)
 
 
 def is_active(log_directory: Path, work_block_id: str) -> bool:
