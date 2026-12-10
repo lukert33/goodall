@@ -265,6 +265,11 @@ def ids_named_in_record(record: records.WorkBlockRecord) -> tuple[str, ...]:
     return record.antigravity_conversation_ids
 
 
+def opens_as_goodall_run(agent_session: AgentSession) -> bool:
+    """Always False: goodall never starts a Antigravity conversation, so no record that it did can be borne out."""
+    return False
+
+
 APP_FAMILY = AppFamily(
     name="Antigravity",
     copies_folder_names=(COPIES_FOLDER_NAME,),
@@ -274,4 +279,5 @@ APP_FAMILY = AppFamily(
     find_copied_agent_sessions=find_copied_agent_sessions,
     copied_places=copied_places,
     ids_named_in_record=ids_named_in_record,
+    opens_as_goodall_run=opens_as_goodall_run,
 )

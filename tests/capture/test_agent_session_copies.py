@@ -881,13 +881,15 @@ def headless_run_lines(claude_session: str, moment: datetime) -> bytes:
     return contents
 
 
-def write_goodall_started_record(eval_account: EvalAccount, claude_session: str, started_at: datetime) -> Path:
+def write_goodall_started_record(
+    eval_account: EvalAccount, claude_session: str, started_at: datetime, app_family: str = "Claude"
+) -> Path:
     """Write, by hand, a record that goodall started `claude_session`, as anything writing the log directory could."""
     record_file = eval_account.log_directory / "goodall-started-sessions" / f"{claude_session}.json"
     record_file.parent.mkdir(parents=True, exist_ok=True)
     values = {
         "schema_version": 1,
-        "app_family": "Claude",
+        "app_family": app_family,
         "agent_session_id": claude_session,
         "started_at": started_at.strftime("%Y-%m-%dT%H:%M:%SZ"),
         "purpose": "work_block_summary",
@@ -945,6 +947,35 @@ def test_a_forged_record_of_a_session_goodall_started_does_not_take_a_persons_se
     (notes_folder / f"{TERMINAL_SESSION}.json").unlink()
     later = run_goodall(eval_account, monkeypatch, ["status", "--json"], BLOCK_END + timedelta(minutes=2))
     assert json.loads(later.standard_output)["warnings"] == []
+
+
+def test_a_record_that_goodall_started_an_antigravity_conversation_is_not_borne_out_and_it_is_copied_as_the_persons(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Goodall starts only Claude Code, so a record naming a conversation of
+    # another family cannot be borne out by its transcript: the person's
+    # conversation is copied where Antigravity's copies go, and the record
+    # is noted and warned of, as a forged Claude record is.
+    eval_account = make_eval_account(tmp_path)
+    home_folder = tmp_path / "home"
+    monkeypatch.setenv("HOME", str(home_folder))
+    record_file = write_goodall_started_record(
+        eval_account, APP_CONVERSATION, BLOCK_START - timedelta(hours=1), app_family="Antigravity"
+    )
+    run_goodall(eval_account, monkeypatch, ["start"], BLOCK_START)
+    app_files = write_antigravity_conversation(
+        home_folder / ".gemini", "antigravity", APP_CONVERSATION, [BLOCK_START + timedelta(minutes=5)]
+    )
+
+    stop = run_goodall(eval_account, monkeypatch, ["stop"], BLOCK_END)
+
+    assert stop.exit_code == 0, stop.standard_error
+    assert files_and_bytes(eval_account.log_directory / "gemini") == app_files
+    assert not (eval_account.log_directory / "goodall-started-session-copies").exists()
+    assert stop.everything_printed.count("A record in the log directory says goodall started") == 1
+    assert str(record_file) in stop.everything_printed
+    notes_folder = eval_account.log_directory / "transcript-sync" / "goodall-started-sessions-not-matching"
+    assert (notes_folder / f"{APP_CONVERSATION}.json").is_file()
 
 
 def test_a_session_goodall_started_and_a_person_resumed_in_the_work_block_is_still_kept_apart(
