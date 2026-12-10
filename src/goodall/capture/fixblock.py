@@ -396,9 +396,11 @@ def work_block_deleted_failure(deleted: records.DeletedWorkBlock) -> Failure:
             f"What work block {deleted.id} captured was deleted, on {describe_moment(deleted.deleted_at)}. "
             "Nothing was recorded."
         ),
+        # The record is not placed: it is usually in the record repo, but may
+        # be waiting in the log directory (goodall-3u9k).
         why=(
-            "Its record in the record repo now says only that a work block was deleted, and no longer counts "
-            "towards any workstream, so there is nothing for a fix to correct."
+            "Its record now says only that a work block was deleted, and no longer counts towards any "
+            "workstream, so there is nothing for a fix to correct."
         ),
         what_to_do_next=(
             "Nothing needs doing for this work block. To fix another, run goodall status, which lists each of "
