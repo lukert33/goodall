@@ -29,6 +29,8 @@ fixed clock. Everything is made up.
 """
 
 import io
+import time
+from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -130,6 +132,16 @@ def run_goodall(account: Account, arguments: list[str]) -> GoodallRun:
     printed = printed.replace(str(account.record_repo), "<record repo>")
     printed = printed.replace(str(account.log_directory), "<log directory>")
     return GoodallRun(exit_code, printed)
+
+
+@pytest.fixture(autouse=True)
+def london_time(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Show times in Europe/London, GMT in December, so the pinned text is the same on every machine and in CI."""
+    monkeypatch.setenv("TZ", "Europe/London")
+    time.tzset()
+    yield
+    monkeypatch.undo()
+    time.tzset()
 
 
 @pytest.fixture(autouse=True)
