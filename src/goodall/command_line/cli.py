@@ -70,6 +70,7 @@ from goodall.capture.hook import run_hook_words
 from goodall.capture.logs_command import LogsRequest, run_logs
 from goodall.capture.mistake_command import MistakeRequest, run_mistake
 from goodall.capture.status import run_status
+from goodall.capture.time_limit_check import run_check_time_limit
 from goodall.capture.work_block_commands import Clock, run_pause, run_start, run_stop
 from goodall.command_line import export_command
 from goodall.command_line.command_context import CommandContext
@@ -317,6 +318,20 @@ def build_parser() -> argparse.ArgumentParser:
         help="Print the result as one JSON document on standard output, which is what the menu bar icon reads.",
     )
     icon_state.set_defaults(command_name="icon-state")
+
+    # Named for its caller's question, as `icon-state` is: the menu bar icon
+    # runs it every minute so a work block ends on time (goodall.capture.time_limit_check).
+    check_time_limit = commands.add_parser(
+        "check-time-limit",
+        help="End a work block that reached its time limit or was left idle, or warn before its deadline "
+        "(called by the menu bar icon, every minute).",
+        description=(
+            "End the active work block if it has reached its time limit or been idle longer than the idle limit, "
+            "as goodall status would, and show a notification. A few minutes before a time limit, show a warning "
+            "notification once. Otherwise do nothing."
+        ),
+    )
+    check_time_limit.set_defaults(command_name="check-time-limit")
 
     # The menu bar icon's "Settings…" item runs this (ADR 0024).
     settings = commands.add_parser(
@@ -793,6 +808,8 @@ def main(
         return run_status(
             terminal, runner, clock, as_json=arguments.json, timeline_builder=build_timeline_after_work_block
         )
+    if command_name == "check-time-limit":
+        return run_check_time_limit(terminal, runner, clock, timeline_builder=build_timeline_after_work_block)
     if command_name == "icon-state":
         return run_icon_state(terminal, clock, as_json=arguments.json)
     if command_name == "start":

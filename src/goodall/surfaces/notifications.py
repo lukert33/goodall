@@ -189,6 +189,7 @@ MENU_BAR_ICON_LOG = "~/Library/Logs/goodall/menu-bar-icon.log"
 
 RECORDING_STARTED = "Recording started"
 RECORDING_STOPPED = "Recording stopped"
+RECORDING_STOPS_SOON = "Recording stops soon"
 ACTIVITYWATCH_NOT_RECORDING = "ActivityWatch is not recording"
 
 # The reasons a command may give with --background, and the words the body
@@ -261,6 +262,21 @@ def closed_at_time_limit(workstream: str, time_limit: str, deadline: str) -> Not
         RECORDING_STOPPED,
         f"On {workstream}. The work block reached its time limit of {time_limit}, so goodall stopped recording at "
         f"{deadline}. Start a new work block to keep recording.",
+    )
+
+
+def time_limit_near(workstream: str, time_limit: str, deadline: str) -> Notification:
+    """The warning a few minutes before a work block reaches its time limit (goodall.capture.time_limit_check).
+
+    `time_limit` and `deadline` come already worded, as the stopped
+    notification words them. It names no way to keep the same work block
+    going, because none is built yet (goodall-fs9.30.1, `goodall
+    keep-recording`); when it is, this is where it is named.
+    """
+    return Notification(
+        RECORDING_STOPS_SOON,
+        f"On {workstream}. The work block reaches its time limit of {time_limit} at {deadline}, and goodall stops "
+        "recording then. To keep recording after that, start a new work block.",
     )
 
 

@@ -41,9 +41,13 @@ Goodall closes a work block on your behalf in one situation only.
    Claude Code, each time Claude uses a tool, and each time Claude finishes a
    reply. Three hours is the idle limit.
 3. **A goodall command then runs: `goodall start`, `goodall stop`,
-   `goodall pause` or `goodall status`**, typed by you, chosen from the menu
-   bar icon, or run by a script. Before doing its own job, that command
-   notices the idle block and closes it.
+   `goodall pause`, `goodall status` or `goodall check-time-limit`**, typed
+   by you, chosen from the menu bar icon, or run by a script. Before doing
+   its own job, that command notices the idle block and closes it.
+   `goodall check-time-limit` is made for the menu bar icon to run every
+   minute, so that a block is closed within a minute of reaching the idle
+   limit. Not built yet: the menu bar icon running it (goodall-cbdy); until
+   then, a block is closed when one of these commands next runs.
 
 The block is recorded as ending at its **last heartbeat**, not at the moment
 you ran the command. A block you forgot at 5 pm and found the next morning is
@@ -51,7 +55,8 @@ recorded as ending at 5 pm, so the night is not counted as work. Its end state
 is `inferred`.
 
 Goodall tells you when it does this, in two places. The command that
-noticed says, in words like these:
+noticed says, in words like these (`goodall check-time-limit` says it too,
+but the menu bar icon that runs it shows nobody what it prints):
 
 > Your work block on research, started Mon 16 Nov 2026, 14:05 GMT, was left
 > running: nobody ran goodall stop, and nothing happened in it for more than
@@ -148,9 +153,12 @@ nothing.
 
 ## What goodall does not do
 
-- **Nothing runs on a timer.** If you never run a goodall command again, an
-  idle block is never closed and its record is never written. Run
-  `goodall status` when you come back to a machine.
+- **Nothing runs on a timer yet.** If you never run a goodall command
+  again, an idle block is never closed and its record is never written.
+  Run `goodall status` when you come back to a machine. Goodall starts no
+  background process of its own for this: `goodall check-time-limit` is
+  for the menu bar icon to run every minute, which it does not do yet
+  (goodall-cbdy).
 - **An idle block cannot be picked up again.** Once a block has been idle
   for more than three hours, sending a prompt does not revive it. Claude Code
   refuses the prompt and tells you to run `goodall start`, which closes the
@@ -275,8 +283,8 @@ recording (`time_limit_minutes` and `time_limit_extended_at`,
 At its deadline the work block stops being active, just as an idle one
 does: the menu bar icon shows that goodall is not recording, and in an
 eval account the prompt gate closes. The next `goodall start`, `stop`,
-`pause` or `status` ends it at the deadline, with the end state
-`timed_out`, says so, and shows a notification:
+`pause`, `status` or `check-time-limit` ends it at the deadline, with the
+end state `timed_out`, says so, and shows a notification:
 
 > **Recording stopped**
 > On research. The work block reached its time limit of 2 h, so goodall
@@ -287,11 +295,25 @@ If the block was also left idle before its deadline, it is closed at its
 last heartbeat as `inferred` instead, so idle time is never counted as
 work.
 
-Not built yet: the warning a few minutes before the deadline, with a
-**Keep recording** button, and the menu bar icon checking the time limit
-every minute, so that the stop happens on time rather than at the next
-goodall command (goodall-fs9.30.1 and goodall-fs9.30.2). The setup page and
-the answers file set the length ([work_block] `time_limit_minutes`).
+`goodall check-time-limit` also warns, once for each deadline, when the
+deadline is five minutes away or less:
+
+> **Recording stops soon**
+> On research. The work block reaches its time limit of 2 h at Mon 16 Nov
+> 2026, 11:30 GMT, and goodall stops recording then. To keep recording
+> after that, start a new work block.
+
+It remembers which deadline it warned of in `work-blocks/time-limit-warning.json`
+in the log directory, so a deadline that moves later is warned of again. A
+warning that could not be shown (notifications turned off) is not
+tried again.
+
+Not built yet: a way to keep the same work block recording, and a **Keep
+recording** button on the warning (goodall-fs9.30.1), and the menu bar icon
+running `goodall check-time-limit` every minute, so that the stop and the
+warning come on time rather than at the next goodall command
+(goodall-cbdy). The setup page and the answers file set the length
+([work_block] `time_limit_minutes`).
 
 ## The idle limit
 
