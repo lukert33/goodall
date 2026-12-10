@@ -67,6 +67,27 @@ HOLDS_UNCOVERED_WORK = "it now holds work its author's verdict did not cover"
 FIELDS = "number,url,state,isDraft,headRefName,baseRefName,headRefOid,mergeable,statusCheckRollup,commits,updatedAt"
 
 
+def latest_run_of_each_check(rollup: list[dict[str, object]]) -> list[dict[str, object]]:
+    """Keep only the newest run of each check, so a run a newer one replaced does not count.
+
+    The trap (goodall-ll92): when a seat pushes twice quickly, GitHub cancels the first run and the rollup
+    lists it beside the second. Read alone, the cancelled run looked like a failure and a passing head was
+    sent back. A check is identified by its workflow and name; the newest has the latest `startedAt` (UTC
+    text in one format, so comparing text compares moments). A run with no start time is kept as it is.
+    """
+    newest: dict[tuple[str, str], dict[str, object]] = {}
+    kept: list[dict[str, object]] = []
+    for check in rollup:
+        started_at = str(check.get("startedAt") or "")
+        if check.get("__typename") == "StatusContext" or not started_at:
+            kept.append(check)
+            continue
+        key = (str(check.get("workflowName") or ""), str(check.get("name") or ""))
+        if key not in newest or started_at > str(newest[key].get("startedAt")):
+            newest[key] = check
+    return kept + list(newest.values())
+
+
 def gate_state(rollup: list[dict[str, object]], head_committed_at: str) -> str:
     """What the gates on the head say: "failed", "absent", "running" or "passing"."""
     if not rollup:
@@ -77,7 +98,7 @@ def gate_state(rollup: list[dict[str, object]], head_committed_at: str) -> str:
             return "running"
         return "absent"
     running = False
-    for check in rollup:
+    for check in latest_run_of_each_check(rollup):
         if check.get("__typename") == "StatusContext":
             if check.get("state") in FAILED_STATES:
                 return "failed"
