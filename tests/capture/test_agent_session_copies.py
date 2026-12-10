@@ -724,6 +724,87 @@ def test_a_work_block_with_codex_in_the_app_and_in_a_terminal_ends_with_both_thr
     assert "Agent sessions copied 2" in stop.everything_printed
 
 
+def committed_work_block_records(eval_account: EvalAccount) -> list[dict[str, object]]:
+    """Every work block record in the record repo, oldest first, as the JSON it was written as."""
+    found = []
+    for record_file in sorted((eval_account.record_repo / "work-blocks").glob("*.json")):
+        found.append(json.loads(record_file.read_text(encoding="utf-8")))
+    return found
+
+
+def test_goodall_stop_lists_the_codex_threads_of_the_work_block_in_its_record_and_no_other(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Codex tells goodall nothing while a work block runs, so the record
+    # names its threads only because goodall stop looks for them.
+    eval_account = make_eval_account(tmp_path)
+    codex_home = Path.home() / ".codex"
+    write_codex_thread(
+        codex_home,
+        f"sessions/2026/11/15/rollout-2026-11-15T19-30-00-{EARLIER_THREAD}.jsonl",
+        [BLOCK_START - timedelta(hours=14)],
+    )
+
+    start = run_goodall(eval_account, monkeypatch, ["start"], BLOCK_START)
+    write_codex_thread(
+        codex_home,
+        f"archived_sessions/rollout-2026-11-16T10-00-00-{COMMAND_LINE_THREAD}.jsonl",
+        [BLOCK_START + timedelta(minutes=30)],
+    )
+    write_codex_thread(
+        codex_home,
+        f"sessions/2026/11/16/rollout-2026-11-16T09-35-00-{APP_THREAD}.jsonl",
+        [BLOCK_START + timedelta(minutes=5)],
+    )
+    stop = run_goodall(eval_account, monkeypatch, ["stop"], BLOCK_END)
+
+    assert (start.exit_code, stop.exit_code) == (0, 0), start.standard_error + stop.standard_error
+    [record] = committed_work_block_records(eval_account)
+    assert record["codex_thread_ids"] == [APP_THREAD, COMMAND_LINE_THREAD]
+
+
+def test_a_work_block_with_no_codex_thread_has_a_record_without_the_codex_field(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    eval_account = make_eval_account(tmp_path)
+    run_goodall(eval_account, monkeypatch, ["start"], BLOCK_START)
+    stop = run_goodall(eval_account, monkeypatch, ["stop"], BLOCK_END)
+
+    assert stop.exit_code == 0, stop.standard_error
+    [record] = committed_work_block_records(eval_account)
+    assert "codex_thread_ids" not in record
+
+
+def test_a_work_block_nobody_stopped_lists_its_codex_threads_in_its_record(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    eval_account = make_eval_account(tmp_path)
+    codex_home = Path.home() / ".codex"
+    run_goodall(eval_account, monkeypatch, ["start"], BLOCK_START)
+    last_activity = BLOCK_START + timedelta(minutes=40)
+    write_claude_session(eval_account, CODE_TAB_SESSION, [last_activity], CODE_TAB_ENTRYPOINT)
+    assert run_hook(eval_account, monkeypatch, "Stop", last_activity) == 0
+    write_codex_thread(
+        codex_home,
+        f"sessions/2026/11/16/rollout-2026-11-16T09-35-00-{APP_THREAD}.jsonl",
+        [BLOCK_START + timedelta(minutes=5)],
+    )
+    # That evening a thread ran with no work block active: it has no record
+    # inside the one goodall closes at its last heartbeat.
+    write_codex_thread(
+        codex_home,
+        f"sessions/2026/11/16/rollout-2026-11-16T19-30-00-{COMMAND_LINE_THREAD}.jsonl",
+        [BLOCK_START + timedelta(hours=10)],
+    )
+
+    next_morning = run_goodall(eval_account, monkeypatch, ["start"], BLOCK_START + timedelta(hours=24))
+
+    assert next_morning.exit_code == 0, next_morning.standard_error
+    [record] = committed_work_block_records(eval_account)
+    assert record["end_state"] == "inferred"
+    assert record["codex_thread_ids"] == [APP_THREAD]
+
+
 def zstd_played_by_gzip(monkeypatch: pytest.MonkeyPatch) -> None:
     """Give goodall a compression.zstd, played by gzip, so a test runs the same on Python 3.12 as on 3.14."""
     stand_in = SimpleNamespace(

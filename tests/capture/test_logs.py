@@ -747,6 +747,7 @@ def test_one_work_block_json_has_a_stable_shape(tmp_path: Path, monkeypatch: pyt
         "continues_work_block_id",
         "telemetry_state",
         "antigravity_conversation_ids",
+        "codex_thread_ids",
         "machine",
     ]:
         assert key in work_block
@@ -763,6 +764,27 @@ def test_one_work_block_json_has_a_stable_shape(tmp_path: Path, monkeypatch: pyt
         paths.append(raw_record["path"])
     assert recorded.morning_transcript in paths
     assert f"telemetry/{recorded.morning_id}/receipts.jsonl" in paths
+
+
+def test_one_work_block_json_lists_the_codex_threads_its_record_names(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    eval_account = make_eval_account(tmp_path)
+    run_goodall(eval_account, monkeypatch, ["start"], MORNING_START)
+    rollout_name = f"rollout-2026-11-16T09-35-00-{CODEX_THREAD}.jsonl"
+    write_copy(
+        Path.home() / ".codex" / "sessions" / "2026" / "11" / "16" / rollout_name,
+        [timed_line("timestamp", MORNING_START + timedelta(minutes=5))],
+        MORNING_START + timedelta(minutes=5),
+    )
+    stop = run_goodall(eval_account, monkeypatch, ["stop"], MORNING_END)
+    assert stop.exit_code == 0, stop.everything_printed
+    [morning_id] = work_block_ids(eval_account)
+
+    logs = run_logs(eval_account, monkeypatch, [morning_id, "--json"])
+
+    assert logs.exit_code == exit_codes.SUCCESS, logs.everything_printed
+    assert json.loads(logs.standard_output)["work_block"]["codex_thread_ids"] == [CODEX_THREAD]
 
 
 def test_a_deleted_work_block_is_shown_as_deleted(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

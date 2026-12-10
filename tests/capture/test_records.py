@@ -1389,6 +1389,60 @@ def test_an_antigravity_conversation_id_that_is_not_a_uuid_makes_the_record_inva
     assert [problem.field for problem in problems] == ["antigravity_conversation_ids"]
 
 
+def test_a_work_block_record_with_codex_threads_reads_back_as_written() -> None:
+    machine = records.MachineFacts("eval-mac-01", "26.1", "0.0.1", None)
+    record = records.build_work_block_record(
+        "ada-lovelace",
+        "research",
+        datetime(2026, 11, 16, 9, 30, tzinfo=UTC),
+        machine,
+        ended_at=datetime(2026, 11, 16, 10, 30, tzinfo=UTC),
+        end_state="clean",
+        codex_thread_ids=["019ae5b2-7c41-7d83-9f0a-3b1c2d4e5f60"],
+    )
+
+    rendered = records.render_record(record)
+    parsed = records.parse_work_block_record(rendered)
+
+    assert json.loads(rendered)["codex_thread_ids"] == ["019ae5b2-7c41-7d83-9f0a-3b1c2d4e5f60"]
+    assert parsed.problems == []
+    assert parsed.record == record
+    assert records.validate_record(record) == []
+
+
+def test_a_work_block_record_with_no_codex_thread_is_written_without_the_field() -> None:
+    machine = records.MachineFacts("eval-mac-01", "26.1", "0.0.1", None)
+    record = records.build_work_block_record(
+        "ada-lovelace",
+        "research",
+        datetime(2026, 11, 16, 9, 30, tzinfo=UTC),
+        machine,
+        ended_at=datetime(2026, 11, 16, 10, 30, tzinfo=UTC),
+        end_state="clean",
+    )
+
+    rendered = records.render_record(record)
+
+    assert "codex_thread_ids" not in json.loads(rendered)
+    assert records.parse_work_block_record(rendered).record == record
+
+
+def test_a_codex_thread_id_that_is_not_a_uuid_makes_the_record_invalid() -> None:
+    machine = records.MachineFacts("eval-mac-01", "26.1", "0.0.1", None)
+    record = records.build_work_block_record(
+        "ada-lovelace",
+        "research",
+        datetime(2026, 11, 16, 9, 30, tzinfo=UTC),
+        machine,
+        codex_thread_ids=["rollout-2026-11-16T09-35-00"],
+    )
+
+    problems = records.validate_record(record)
+
+    assert [problem.field for problem in problems] == ["codex_thread_ids"]
+    assert "Codex thread id" in problems[0].message
+
+
 # ---------------------------------------------------------------------------
 # Marked mistakes (ADR 0039)
 # ---------------------------------------------------------------------------

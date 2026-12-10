@@ -103,8 +103,8 @@ log, as for telemetry an OpenTelemetry Collector wrote.
 
 - `work_block`: the entry above, with `record_path`, `record_kept_in`, `account_mode`,
   `continues_work_block_id`, `telemetry_state` (the record's own
-  `telemetry`), `claude_session_ids`, `antigravity_conversation_ids` and
-  `machine` added.
+  `telemetry`), `claude_session_ids`, `antigravity_conversation_ids`,
+  `codex_thread_ids` and `machine` added.
   `record_path` is relative to the folder `record_kept_in` names:
   `record_repo`, or `log_directory` for a record still waiting there. Both
   are null for a work block still running, whose record is its marker.

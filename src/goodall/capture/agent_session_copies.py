@@ -581,6 +581,42 @@ def copy_agent_sessions_inside(
         result.earlier_copies_kept += copying.earlier_copies_kept()
 
 
+def codex_threads_to_copy(log_directory: Path, started_at: datetime, ended_at: datetime) -> tuple[str, ...]:
+    """The ids of the Codex threads the copy of this work block takes, sorted, for its record to name.
+
+    Codex tells goodall nothing while a work block runs, so goodall.capture.
+    work_block_commands asks this as the work block ends, before its record
+    is saved, and writes the answer into the record's `codex_thread_ids`.
+    The copy itself comes later, so this chooses exactly as
+    copy_agent_sessions_inside does: a thread with a record inside the work
+    block, read with the very same test, less any a person deleted. Being a
+    session goodall started never leaves a Codex thread out there (only a
+    Claude session's transcript can bear that out), so it does not here.
+
+    Never raises, and never stops a work block from ending: a thread that
+    cannot be read is left out, as the copy leaves it out, and the copy
+    reports it to the person. Trap: when the list of deleted agent sessions
+    cannot be read, no thread is left out for being deleted, because the
+    copy waits until it can read the list and a record is written only
+    once; a thread deleted earlier may then be named with no copy of it.
+    """
+    deleted = read_deleted_agent_sessions(log_directory)
+    if deleted is None:
+        deleted = set()
+    found = codex_family.APP_FAMILY.find_agent_sessions(log_directory)
+    thread_ids = []
+    for agent_session in found.agent_sessions:
+        if (codex_family.APP_FAMILY.name, agent_session.id) in deleted:
+            continue
+        try:
+            if not codex_family.APP_FAMILY.has_record_inside(agent_session, started_at, ended_at):
+                continue
+        except OSError:
+            continue
+        thread_ids.append(agent_session.id)
+    return tuple(sorted(thread_ids))
+
+
 def note_goodall_started_not_matching(
     log_directory: Path, agent_session_id: str, now: datetime, result: CopyResult
 ) -> None:

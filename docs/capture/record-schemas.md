@@ -102,6 +102,7 @@ goodall writes, so it is JSON. Folder: `work-blocks/`.
 
 | `time_limit_minutes` | no | The time limit the work block started with, in minutes, from local settings' `work_block_time_limit_minutes` (ADR 0021). Left out when it had none. A later change to the setting does not change it. PROVISIONAL. |
 | `time_limit_extended_at` | no | When the person chose to keep recording, each time adding the limit again, so the deadline is `started_at` plus `time_limit_minutes` times one more than the number of extensions. Left out when there were none. PROVISIONAL. |
+| `codex_thread_ids` | no | The ids of the Codex threads that had a record inside the work block when it ended: the threads its copy takes, sorted ([source-applications.md](source-applications.md)). Codex tells goodall nothing while a work block runs, so goodall looks for them as the work block ends, before the copy is made; a thread goodall could not read then is left out here, as the copy leaves it out and reports it. Left out when there were none, and in records written before goodall listed them. PROVISIONAL. |
 
 The machine facts are observed, never configured (ADR 0009). There is no
 billing field: goodall does not track billing.
@@ -116,11 +117,12 @@ ActivityWatch data was copied is worked out from the log directory instead
 in the log directory").
 
 `telemetry`, `account_mode`, `continues_work_block_id`,
-`antigravity_conversation_ids`, `time_limit_minutes` and
-`time_limit_extended_at` were added after records were already being
-written. Each is optional and left out when it has nothing to say, so files
-already written still read. The first four needed no new `schema_version`;
-the end state `timed_out` raised it to 3 (see "Older versions"). A work block started after a pause carries both
+`antigravity_conversation_ids`, `time_limit_minutes`,
+`time_limit_extended_at` and `codex_thread_ids` were added after records
+were already being written. Each is optional and left out when it has
+nothing to say, so files already written still read. The first four needed
+no new `schema_version`; the end state `timed_out` raised it to 3 (see
+"Older versions"). `codex_thread_ids`, added at version 3, needed none. A work block started after a pause carries both
 `account_mode` and `continues_work_block_id`.
 
 <!-- example: work_block -->
