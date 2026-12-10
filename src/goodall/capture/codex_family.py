@@ -32,6 +32,11 @@ program.
 
 Decisions a reader would otherwise reverse-engineer:
 
+- A work block's record names its threads (`codex_thread_ids`), though
+  Codex tells goodall nothing while a work block runs: goodall looks for
+  them as the work block ends, before its record is saved, choosing what
+  the copy will take (agent_session_copies.codex_threads_to_copy), since
+  the copy itself comes later.
 - A record's time is its top-level `timestamp`, which Codex writes on
   every record, in UTC to the millisecond (`2026-11-16T09:35:00.123Z`).
   Nothing else is read from a record, and nothing read from one is ever
@@ -515,14 +520,17 @@ def copied_places(log_directory: Path, thread: str) -> list[Path]:
 
 # What the baseline needs to know about the Codex family (goodall.capture.agent_session_copies).
 def ids_named_in_record(record: records.WorkBlockRecord) -> tuple[str, ...]:
-    """None: a work block's record names no Codex session, so Codex sessions are matched by their records' times alone.
+    """The ids of the Codex threads that had a record inside the work block when it ended, as its record lists them.
 
-    Goodall hears nothing from Codex while a work block runs until it uses
+    Codex tells goodall nothing while a work block runs, until goodall uses
     Codex's hooks (goodall-fs9.46, "Codex family: a prompt gate and
-    heartbeats through Codex's hooks"). When it does, the record gains a
-    field for them, and this returns it.
+    heartbeats through Codex's hooks"). So goodall looks for the threads as
+    the work block ends, choosing those its copy takes
+    (goodall.capture.agent_session_copies.codex_threads_to_copy), and writes
+    them into the record. A record written before that names none, and its
+    threads are matched by their records' times alone.
     """
-    return ()
+    return record.codex_thread_ids
 
 
 APP_FAMILY = AppFamily(

@@ -1185,6 +1185,34 @@ def test_a_damaged_marker_is_kept_aside_and_what_can_be_recovered_is_recorded_as
     assert "Started a work block" in start.everything_printed
 
 
+def test_a_damaged_marker_records_the_codex_threads_used_before_its_last_heartbeat(
+    eval_account: EvalAccount,
+) -> None:
+    codex_thread = "019ae5b2-7c41-7d83-9f0a-3b1c2d4e5f60"
+    later_thread = "019ae5b3-08a2-7e11-8c3d-6a7b8c9d0e1f"
+    run_goodall(eval_account, ["start"])
+    work_blocks.record_heartbeat(eval_account.log_directory, MONDAY_MORNING + timedelta(minutes=40), CLAUDE_SESSION)
+    sessions_day = Path.home() / ".codex" / "sessions" / "2026" / "11" / "16"
+    sessions_day.mkdir(parents=True)
+    for thread, moment in [
+        (codex_thread, MONDAY_MORNING + timedelta(minutes=20)),
+        (later_thread, MONDAY_MORNING + timedelta(minutes=50)),
+    ]:
+        rollout = sessions_day / f"rollout-2026-11-16T09-35-00-{thread}.jsonl"
+        rollout.write_text(json.dumps({"timestamp": moment.strftime("%Y-%m-%dT%H:%M:%S.000Z")}) + "\n")
+        os.utime(rollout, (moment.timestamp(), moment.timestamp()))
+    marker = json.loads(marker_file(eval_account).read_text())
+    del marker["machine"]
+    marker_file(eval_account).write_text(json.dumps(marker))
+    eval_account.clock.advance(timedelta(hours=1))
+
+    run_goodall(eval_account, ["status"])
+
+    [record] = eval_account.work_block_records()
+    assert record["end_state"] == "abnormal"
+    assert record["codex_thread_ids"] == [codex_thread]
+
+
 def test_a_marker_cut_short_is_kept_aside_and_recorded_with_an_unknown_workstream(eval_account: EvalAccount) -> None:
     run_goodall(eval_account, ["start"])
     marker_file(eval_account).write_text('{"schema_version": 1, "record_type": "work_bl')

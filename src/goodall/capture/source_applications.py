@@ -125,11 +125,13 @@ class AppFamily:
     For `goodall delete` and `goodall logs`, which match copies to a work block:
 
     - `ids_named_in_record(record)` returns the ids of this family's agent
-      sessions that a work block's record lists, the ones its hooks named
-      while it ran, so a session whose copy holds no record inside the work
-      block (a copy that failed) still belongs to it. A family whose
-      application tells goodall nothing while a work block runs returns
-      none, and its sessions are matched by their records' times alone.
+      sessions that a work block's record lists, so a session whose copy
+      holds no record inside the work block (a copy that failed) still
+      belongs to it. For a family with hooks they are the ones its hooks
+      named while it ran; for Codex, which tells goodall nothing then, the
+      ones goodall found with a record inside the work block as it ended.
+      A record that lists none leaves the family's sessions matched by
+      their records' times alone.
     """
 
     name: str

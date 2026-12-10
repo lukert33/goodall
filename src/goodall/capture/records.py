@@ -305,7 +305,11 @@ class WorkBlockRecord:
     ADR 0021). None for a work block that continues none, which is most of
     them. `antigravity_conversation_ids` holds the ids of the Antigravity
     conversations whose hooks left a heartbeat in it (goodall.capture.antigravity_hook),
-    empty when there were none.
+    empty when there were none. `codex_thread_ids` holds the ids of the Codex
+    threads that had a record inside the work block when it ended, the very
+    threads its copy takes (goodall.capture.agent_session_copies), sorted,
+    and empty when there were none. Codex tells goodall nothing while a work
+    block runs, so they are looked for when it ends, not heard as it runs.
 
     `time_limit_minutes` is the time limit the work block started with, from
     local settings (ADR 0021), or None when it had none. It is set at the
@@ -331,6 +335,7 @@ class WorkBlockRecord:
     antigravity_conversation_ids: tuple[str, ...] = ()
     time_limit_minutes: int | None = None
     time_limit_extended_at: tuple[datetime, ...] = ()
+    codex_thread_ids: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -586,6 +591,7 @@ def build_work_block_record(
     continues_work_block_id: str | None = None,
     antigravity_conversation_ids: Collection[str] = (),
     time_limit_minutes: int | None = None,
+    codex_thread_ids: Collection[str] = (),
 ) -> WorkBlockRecord:
     """Build a work block record, giving it an id from the time it started.
 
@@ -612,6 +618,7 @@ def build_work_block_record(
         continues_work_block_id=continues_work_block_id,
         antigravity_conversation_ids=tuple(antigravity_conversation_ids),
         time_limit_minutes=time_limit_minutes,
+        codex_thread_ids=tuple(codex_thread_ids),
     )
 
 
@@ -756,12 +763,14 @@ def _render_work_block_record(record: WorkBlockRecord) -> str:
     Unlike TOML, JSON has null, so an empty optional field is written as null
     rather than left out: a reader sees every field the schema has. The
     exceptions are `telemetry`, `account_mode`, `continues_work_block_id`,
-    `antigravity_conversation_ids`, `time_limit_minutes` and
-    `time_limit_extended_at`, added after records were already being
-    written: each is left out when it has nothing to say (a list when it is
-    empty), so a record without it looks exactly as before. The first four
-    did not need `schema_version` raised; the time limit's end state
-    `timed_out` did (version 3).
+    `antigravity_conversation_ids`, `time_limit_minutes`,
+    `time_limit_extended_at` and `codex_thread_ids`, added after records were
+    already being written: each is left out when it has nothing to say (a
+    list when it is empty), so a record without it looks exactly as before.
+    The first four did not need `schema_version` raised; the time limit's
+    end state `timed_out` did (version 3). `codex_thread_ids`, added at
+    version 3, did not need it raised either: a reader that does not know it
+    finds it only where there is a Codex thread to name.
     """
     ended_at = None
     if record.ended_at is not None:
@@ -798,6 +807,8 @@ def _render_work_block_record(record: WorkBlockRecord) -> str:
         for moment in record.time_limit_extended_at:
             extended_at.append(_format_timestamp(moment))
         values["time_limit_extended_at"] = extended_at
+    if record.codex_thread_ids:
+        values["codex_thread_ids"] = list(record.codex_thread_ids)
     return json.dumps(values, indent=2, ensure_ascii=False) + "\n"
 
 
@@ -1437,6 +1448,7 @@ def parse_work_block_record(text: str) -> ParseResult[WorkBlockRecord]:
     antigravity_conversation_ids = reader.optional_text_list("antigravity_conversation_ids")
     time_limit_minutes = reader.optional_whole_number("time_limit_minutes")
     time_limit_extended_at = reader.optional_timestamp_list("time_limit_extended_at")
+    codex_thread_ids = reader.optional_text_list("codex_thread_ids")
     reader.report_unknown_keys()
 
     required_values = [schema_version, record_id, contributor_id, workstream, started_at, machine, claude_session_ids]
@@ -1462,6 +1474,7 @@ def parse_work_block_record(text: str) -> ParseResult[WorkBlockRecord]:
         antigravity_conversation_ids=tuple(antigravity_conversation_ids or ()),
         time_limit_minutes=time_limit_minutes,
         time_limit_extended_at=tuple(time_limit_extended_at or ()),
+        codex_thread_ids=tuple(codex_thread_ids or ()),
     )
     return ParseResult(record=work_block, problems=problems)
 
@@ -1729,7 +1742,9 @@ EXAMPLE_RECORD_ID = "20261116T093000Z-ada-lovelace-7f3a9c2e"
 # that uses SHA-256. Git writes them in lowercase.
 COMMIT_ID_PATTERN = re.compile(r"[0-9a-f]{40}([0-9a-f]{24})?")
 
-# A Claude Code session id, which is a UUID.
+# A Claude Code session id, which is a UUID. An Antigravity conversation id and
+# a Codex thread id have the same form, so they are checked against it too
+# (goodall.capture.codex_family takes its THREAD_ID_PATTERN from here).
 CLAUDE_SESSION_ID_PATTERN = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
 # Something that looks like an email address. No structured value in a
@@ -1831,6 +1846,8 @@ def _validate_work_block_record(
         checker.claude_session("claude_session_ids", claude_session)
     for conversation in record.antigravity_conversation_ids:
         checker.antigravity_conversation("antigravity_conversation_ids", conversation)
+    for thread in record.codex_thread_ids:
+        checker.codex_thread("codex_thread_ids", thread)
     if record.telemetry is not None and record.telemetry not in TELEMETRY_STATES:
         checker.add(
             "telemetry",
@@ -2076,6 +2093,16 @@ class _Checker:
                 field,
                 f"{field} must hold an Antigravity conversation id, a lowercase UUID like "
                 "1e0d7dfc-3e57-4071-a268-b61dedefea2e; copy it from the conversation's folder name in brain/.",
+            )
+
+    def codex_thread(self, field: str, value: str) -> None:
+        if not self.publishable(field, value):
+            return
+        if not CLAUDE_SESSION_ID_PATTERN.fullmatch(value):
+            self.add(
+                field,
+                f"{field} must hold a Codex thread id, a lowercase UUID like "
+                "019ae5b2-7c41-7d83-9f0a-3b1c2d4e5f60; copy it from the end of the thread's rollout file name.",
             )
 
     def required_text(self, field: str, value: str) -> None:
