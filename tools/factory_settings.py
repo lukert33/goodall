@@ -66,3 +66,13 @@ LABELS_THE_ROUTER_MAY_APPLY = {
 # request, and a seat is told to open its pull request, link it, and go on to its next issue. To turn the
 # peer reviews back on, set it to False.
 PEER_REVIEWS_PAUSED = True
+
+# The factory starts no new seat session once the seven-day usage window is past this fraction (0.9 is 90%).
+# Sessions already running finish their issue and hand off as usual, and starts resume when the window resets
+# (goodall-y44a). Seats run on the owner's subscription with extra usage turned off, so this window is the
+# real limit, not a dollar cost. Set it to 1.0 to never pause.
+USAGE_STOP_AT = 0.9
+
+# How old a usage reading may be and still count, in seconds. The reading comes from the newest session
+# output; with none newer than this the factory starts sessions as it always did and says so in `status`.
+USAGE_READING_FRESH_FOR_SECONDS = 6 * 60 * 60
