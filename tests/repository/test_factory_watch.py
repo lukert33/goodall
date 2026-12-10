@@ -47,6 +47,10 @@ PYTHON_STARTUP_ALLOWANCE_SECONDS = 0.5
 # loose on purpose, because under load it measures interpreter shutdown, not goodall's code.
 SECONDS_WATCH_MAY_TAKE_TO_STOP = 4
 
+# How long the test waits before it gives up and reports a watch that never stopped. It is under the
+# 10 seconds the slow bd sleeps for, so a watch that sat through the read cannot pass.
+SECONDS_TO_WAIT_FOR_WATCH_TO_STOP = 8
+
 
 def hours_ago(hours: float) -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - hours * 60 * 60))
@@ -336,18 +340,25 @@ def test_ctrl_c_stops_watch_without_waiting_for_a_slow_read(workspace: FactoryWo
     workspace.make_bd_slow(10)
     process = start_watching(workspace)
     assert process.stdout is not None
+    assert process.stderr is not None
     process.stdout.readline()
 
     process.send_signal(signal.SIGINT)
     stopped = time.monotonic()
     try:
-        exit_code = process.wait(timeout=8)
-    finally:
+        exit_code = process.wait(timeout=SECONDS_TO_WAIT_FOR_WATCH_TO_STOP)
+    except subprocess.TimeoutExpired:
         process.kill()
+        process.wait()
+        stderr = process.stderr.read()
+        raise AssertionError(
+            f"watch was still running {SECONDS_TO_WAIT_FOR_WATCH_TO_STOP} s after Ctrl-C. stderr: {stderr!r}"
+        ) from None
     waited = time.monotonic() - stopped
+    stderr = process.stderr.read()
 
-    assert exit_code == 0
-    assert waited < SECONDS_WATCH_MAY_TAKE_TO_STOP
+    assert exit_code == 0, f"watch exited with {exit_code} after {waited:.2f} s. stderr: {stderr!r}"
+    assert waited < SECONDS_WATCH_MAY_TAKE_TO_STOP, f"watch took {waited:.2f} s to stop. stderr: {stderr!r}"
 
 
 def test_the_first_frame_says_beads_is_being_read_and_the_screen_fills_in_after(
