@@ -191,6 +191,19 @@ it exports, holds the made-up prompt or reply text, says "anonymous", or
 says "you worked", in any mix of capitals. The report must say "preview",
 also in any mix of capitals.
 
+### The tapes
+
+`docs/outreach/tapes/` holds one VHS tape per beat (`1-history-inventory`,
+`2-leaving-a-folder-out`, `3-preview-report`, `4-no-text-share`,
+`4b-redacted-scout-export`), each 1280 by 720, typing the beat's command and
+pausing on the result. The dry run renders each to a GIF in a new temporary
+folder, whose address it prints, and lists the tapes that failed; rendered
+files are never committed. Rendering needs `vhs` and `ttyd`
+(`brew install vhs ttyd`); without them every tape fails and says so. Pass
+`--skip-render` to run the beats alone. A test checks that each tape types
+the same command as its beat. The tapes read `DEMO_*` variables that only the
+dry run sets, so run them through it, not with `vhs` alone.
+
 Nothing runs it on a schedule: a person runs it by hand before recording
 (goodall-tean, decided 2026-12-09), and a failing run is expected until the
 sprint's pieces merge.
