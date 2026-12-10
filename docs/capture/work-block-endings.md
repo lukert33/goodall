@@ -317,16 +317,21 @@ as often as you like. Each time is one line in
 directory, and the work block's record lists every one
 (`time_limit_extended_at`). A line goodall cannot read is not counted.
 
-- **After the deadline** the work block has already stopped, so nothing is
-  extended: goodall ends it at its deadline, if nothing has yet, says so,
-  and exits 1. Run `goodall start` to start a new work block.
-- **A work block with no time limit** keeps recording until you stop it,
-  so nothing is changed, and it exits 0.
+It also counts as activity, as a prompt does, so a work block you keep is
+not then ended as idle.
+
+- **After the deadline, or once the block was left idle** past the idle
+  limit, the work block has already stopped, so nothing is extended:
+  goodall ends it at its deadline or its last activity, if nothing has
+  yet, says so, and exits 1. Run `goodall start` to start a new work block.
+- **A work block with no time limit** that is still recording keeps
+  recording until you stop it, so nothing is changed, and it exits 0.
 - **Inside Claude Code** it is refused: keeping recording is your choice
   to go on being recorded, made in the Terminal app.
 
 With `--json` it prints `extended`, `work_block_id`, `time_limit_minutes`,
-`deadline` (the new one), `extended_at` (each moment, oldest first) and
+`deadline` (the new one), `extended_at` (each moment, oldest first),
+`stopped_at` (when the work block had already stopped, or null) and
 `failures`, with the same keys whether or not anything was extended.
 
 Not built yet: a **Keep recording** button on the warning, and the menu bar

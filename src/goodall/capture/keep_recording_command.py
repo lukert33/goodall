@@ -34,6 +34,13 @@ Decisions a reader would otherwise reverse-engineer:
 - A work block with no time limit is left alone, with exit 0: it already
   keeps recording until the person stops it, so what was asked is true and
   there is nothing to redo (AGENTS.md, "Command-line conventions").
+- Running it counts as activity: it leaves a heartbeat with the extension,
+  so a work block quiet for most of the idle limit is not ended as idle
+  minutes after the person was told it continues.
+- No lock is taken. Run in the same instant as the deadline passes, it can
+  say recording continues while another command ends the work block at the
+  old deadline; the record then shows no extension. The window is the few
+  milliseconds between the two reads, and a lock on every hook would cost more.
 - It never takes what hooks noted they could not do (`take_hook_problems=False`),
   as `goodall check-time-limit` does not: when the warning's button runs it,
   nobody reads its output, and the report would be lost.
@@ -68,13 +75,16 @@ class KeepRecordingResult:
     """What one `goodall keep-recording` did, shown as text or as JSON with the same keys every time.
 
     `work_block` is the active work block as it stands afterwards, with its
-    new deadline; None when no work block was active. `paragraphs` are
+    new deadline; None when no work block was active. `stopped_at` is set
+    when the work block had already ended itself and this command settled
+    it: when it stopped, at its deadline or its last activity. `paragraphs` are
     shown before any failure: what settling closed, then what this command did.
     """
 
     exit_code: int
     extended: bool = False
     work_block: work_blocks.RunningWorkBlock | None = None
+    stopped_at: datetime | None = None
     paragraphs: list[str] = field(default_factory=list)
     failures: list[Failure] = field(default_factory=list)
 
@@ -108,12 +118,17 @@ def keep_recording(
         # No work block, or a damaged marker, which goodall status recovers and explains.
         return KeepRecordingResult(exit_codes.ERROR, failures=[nothing_recording_failure()])
 
-    if marker.self_ending(now) is not None:
+    ending = marker.self_ending(now)
+    if ending is not None:
         settling = settle(runner, eval_reading, now, timeline_builder=timeline_builder, take_hook_problems=False)
         # Settling's warnings go to standard error, so they are shown even with --json.
         terminal.show_warnings(settling.warnings)
         return KeepRecordingResult(
-            exit_codes.ERROR, paragraphs=list(settling.paragraphs), failures=[already_stopped_failure(marker, now)]
+            exit_codes.ERROR,
+            work_block=marker,
+            stopped_at=ending.ended_at,
+            paragraphs=list(settling.paragraphs),
+            failures=[already_stopped_failure(marker, ending.ended_at)],
         )
 
     if marker.record.time_limit_minutes is None:
@@ -131,17 +146,19 @@ def keep_recording(
         return KeepRecordingResult(
             exit_codes.ERROR, work_block=marker, failures=[could_not_write_failure(marker, log_directory)]
         )
+    # Running this is the person at work, so it counts as activity: without
+    # a heartbeat, a work block quiet for most of the idle limit would be
+    # ended as idle minutes after being told it continues.
+    work_blocks.record_heartbeat(log_directory, now)
 
     extended = work_blocks.read_marker(log_directory)
     if not isinstance(extended, work_blocks.RunningWorkBlock) or extended.id != marker.id:
         # Another goodall command ended the work block between the two reads.
         return KeepRecordingResult(exit_codes.ERROR, failures=[nothing_recording_failure()])
     if old_deadline is not None and extended.deadline is not None and extended.deadline <= old_deadline:
-        # The line was written but does not count: it is not readable as a
-        # moment after the work block started (the Mac's clock, say).
-        return KeepRecordingResult(
-            exit_codes.ERROR, work_block=extended, failures=[could_not_write_failure(extended, log_directory)]
-        )
+        # The line was written but does not count: it does not read back as
+        # a moment after the work block started (the Mac's clock set back, say).
+        return KeepRecordingResult(exit_codes.ERROR, work_block=extended, failures=[not_counted_failure(extended)])
     time_limit = describe_duration(timedelta(minutes=marker.record.time_limit_minutes))
     assert extended.deadline is not None
     return KeepRecordingResult(
@@ -179,6 +196,9 @@ def result_as_json(result: KeepRecordingResult) -> dict[str, object]:
             deadline = work_blocks.format_timestamp(result.work_block.deadline)
         for moment in result.work_block.time_limit_extended_at:
             extended_at.append(work_blocks.format_timestamp(moment))
+    stopped_at = None
+    if result.stopped_at is not None:
+        stopped_at = work_blocks.format_timestamp(result.stopped_at)
     failures = []
     for failure in result.failures:
         failures.append(failure.as_json())
@@ -188,6 +208,7 @@ def result_as_json(result: KeepRecordingResult) -> dict[str, object]:
         "time_limit_minutes": time_limit_minutes,
         "deadline": deadline,
         "extended_at": extended_at,
+        "stopped_at": stopped_at,
         "failures": failures,
     }
 
@@ -221,15 +242,13 @@ def nothing_recording_failure() -> Failure:
     )
 
 
-def already_stopped_failure(marker: work_blocks.RunningWorkBlock, now: datetime) -> Failure:
+def already_stopped_failure(marker: work_blocks.RunningWorkBlock, stopped_at: datetime) -> Failure:
     """The failure when the work block ended itself before this ran: at its deadline, or left idle."""
-    ending = marker.self_ending(now)
-    assert ending is not None
     return Failure(
         kind="work_block_already_stopped",
         what_happened=(
             f"The work block {describe_workstream(marker.record)} had already stopped recording at "
-            f"{describe_moment(ending.ended_at)}, so nothing was extended."
+            f"{describe_moment(stopped_at)}, so nothing was extended."
         ),
         why=(
             f"{KEEP_RECORDING_COMMAND} works only before a work block stops. Adding time after that would record "
@@ -253,5 +272,26 @@ def could_not_write_failure(marker: work_blocks.RunningWorkBlock, log_directory:
         what_to_do_next=(
             f"Check that the log directory exists and that you can write in it, then run {KEEP_RECORDING_COMMAND} "
             f"again before {describe_moment(deadline)}."
+        ),
+    )
+
+
+def not_counted_failure(marker: work_blocks.RunningWorkBlock) -> Failure:
+    """The failure when the extension was written but does not count, so the deadline did not move."""
+    deadline = marker.deadline
+    assert deadline is not None
+    return Failure(
+        kind="extension_not_counted",
+        what_happened=(
+            "goodall noted that you are keeping recording, but the note does not count, so the work block still "
+            f"stops at {describe_moment(deadline)}."
+        ),
+        why=(
+            "An extension counts only when it reads back as a moment after the work block started. Usually this "
+            "means the Mac's clock was set back while the work block was recording."
+        ),
+        what_to_do_next=(
+            "Check the Mac's date and time in System Settings. To keep recording after the deadline, run goodall "
+            "start then, which starts a new work block."
         ),
     )

@@ -366,7 +366,15 @@ def keep_recording(account: Account) -> tuple[GoodallRun, dict[str, object]]:
     return run, json.loads(run.standard_output)
 
 
-KEEP_RECORDING_KEYS = ["deadline", "extended", "extended_at", "failures", "time_limit_minutes", "work_block_id"]
+KEEP_RECORDING_KEYS = [
+    "deadline",
+    "extended",
+    "extended_at",
+    "failures",
+    "stopped_at",
+    "time_limit_minutes",
+    "work_block_id",
+]
 
 
 def test_keep_recording_adds_the_time_limit_again_and_the_work_block_ends_at_the_new_deadline(
@@ -472,6 +480,7 @@ def test_keep_recording_after_the_poll_ended_the_work_block_says_how_to_start_ag
     assert sorted(document) == KEEP_RECORDING_KEYS
     assert document["extended"] is False
     assert document["work_block_id"] is None
+    assert document["stopped_at"] is None
     failures = document["failures"]
     assert isinstance(failures, list)
     assert len(failures) == 1
@@ -522,3 +531,69 @@ def test_keep_recording_inside_claude_code_is_refused_and_extends_nothing(
     assert document["extended"] is False
     assert "Terminal app" in json.dumps(document["failures"])
     assert not (account.log_directory / "work-blocks" / "time-limit-extensions").exists()
+
+
+def test_keeping_recording_counts_as_activity_so_the_work_block_is_not_then_ended_as_idle(account: Account) -> None:
+    # A four-hour limit, last activity at 1 h: without a heartbeat the block would be idle at 4 h and end at 1 h.
+    account.set_time_limit(240)
+    run_goodall(account, ["start"])
+    work_blocks.record_heartbeat(account.log_directory, MONDAY_MORNING + timedelta(hours=1))
+    account.now = MONDAY_MORNING + timedelta(hours=3, minutes=55)
+
+    kept, _ = keep_recording(account)
+    account.now = MONDAY_MORNING + timedelta(hours=4, minutes=5)
+    check = run_goodall(account, ["check-time-limit"])
+
+    assert kept.exit_code == exit_codes.SUCCESS, kept.everything_printed
+    assert check.exit_code == exit_codes.SUCCESS, check.everything_printed
+    assert account.marker_file().exists()
+    assert account.work_block_records() == []
+
+
+def test_keep_recording_after_the_deadline_names_in_json_the_work_block_and_when_it_stopped(account: Account) -> None:
+    account.set_time_limit(60)
+    run_goodall(account, ["start"])
+    running = work_blocks.read_marker(account.log_directory)
+    assert isinstance(running, work_blocks.RunningWorkBlock)
+    account.now = MONDAY_MORNING + timedelta(minutes=61)
+
+    run = run_goodall(account, ["keep-recording", "--json"], helper_exit_code=0)
+    document = json.loads(run.standard_output)
+
+    assert run.exit_code == exit_codes.ERROR
+    assert sorted(document) == KEEP_RECORDING_KEYS
+    assert document["extended"] is False
+    assert document["work_block_id"] == running.id
+    assert document["stopped_at"] == "2026-11-16T10:30:00Z"
+
+
+def test_keep_recording_a_work_block_left_idle_ends_it_at_its_last_activity_even_with_no_time_limit(
+    account: Account,
+) -> None:
+    run_goodall(account, ["start"])
+    account.now = MONDAY_MORNING + work_blocks.IDLE_LIMIT + timedelta(minutes=1)
+
+    kept = run_goodall(account, ["keep-recording", "--json"], helper_exit_code=0)
+    document = json.loads(kept.standard_output)
+
+    assert kept.exit_code == exit_codes.ERROR
+    assert document["stopped_at"] == "2026-11-16T09:30:00Z"
+    [record] = account.work_block_records()
+    assert record["end_state"] == "inferred"
+
+
+def test_an_extension_written_but_not_counted_says_so_rather_than_blaming_the_folder(
+    account: Account, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    account.set_time_limit(60)
+    run_goodall(account, ["start"])
+    account.now = MONDAY_MORNING + timedelta(minutes=55)
+    # The line lands, but reads back as a moment before the work block started (a clock set back, say).
+    monkeypatch.setattr(work_blocks, "read_time_limit_extensions", lambda extensions_file, started_at: ())
+
+    kept, document = keep_recording(account)
+
+    assert kept.exit_code == exit_codes.ERROR
+    failures = document["failures"]
+    assert isinstance(failures, list)
+    assert failures[0]["kind"] == "extension_not_counted"

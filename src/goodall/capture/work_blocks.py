@@ -336,12 +336,13 @@ def record_time_limit_extension(log_directory: Path, work_block_id: str, now: da
         size = os.fstat(descriptor).st_size
         if size > 0 and os.pread(descriptor, 1, size - 1) != b"\n":
             line = "\n" + line
-        os.write(descriptor, line.encode("utf-8"))
+        encoded = line.encode("utf-8")
+        written = os.write(descriptor, encoded)
     except OSError:
         return False
     finally:
         os.close(descriptor)
-    return True
+    return written == len(encoded)
 
 
 def damaged_marker(marker: Path, marker_text: str) -> DamagedMarker:
