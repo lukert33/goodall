@@ -20,7 +20,7 @@ import pytest
 from factory_workspace import FactoryWorkspace
 
 PULL_REQUEST = "https://github.com/example/goodall/pull/7"
-OTHER_SEATS = ["analysis", "attribution-and-export", "foundations", "outreach", "setup-and-surfaces"]
+OTHER_SEATS = ["analysis", "attribution-and-export", "factory", "foundations", "outreach", "setup-and-surfaces"]
 
 
 @pytest.fixture
@@ -138,7 +138,7 @@ def test_review_then_asks_the_seats_with_the_shortest_queues(workspace: FactoryW
 
     workspace.factory("review", "7")
 
-    assert reviewers(workspace) == ["foundations", "outreach"]
+    assert reviewers(workspace) == ["factory", "foundations"]
 
 
 def test_review_asks_only_once_for_one_pull_request(workspace: FactoryWorkspace) -> None:

@@ -318,6 +318,9 @@ class WorkBlockRecord:
     recording, each adding the limit again (goodall.capture.work_blocks says
     how the deadline is counted); it is filled in only when the record ends,
     because the running record (the marker) is never rewritten.
+    `time_limit_lifted_at` is the moment the person chose to keep recording
+    until they stopped it, which removed the deadline for this work block
+    only; None when they did not. Filled in the same way.
     """
 
     schema_version: int
@@ -336,6 +339,7 @@ class WorkBlockRecord:
     time_limit_minutes: int | None = None
     time_limit_extended_at: tuple[datetime, ...] = ()
     codex_thread_ids: tuple[str, ...] = ()
+    time_limit_lifted_at: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -764,7 +768,7 @@ def _render_work_block_record(record: WorkBlockRecord) -> str:
     rather than left out: a reader sees every field the schema has. The
     exceptions are `telemetry`, `account_mode`, `continues_work_block_id`,
     `antigravity_conversation_ids`, `time_limit_minutes`,
-    `time_limit_extended_at` and `codex_thread_ids`, added after records were
+    `time_limit_extended_at`, `time_limit_lifted_at` and `codex_thread_ids`, added after records were
     already being written: each is left out when it has nothing to say (a
     list when it is empty), so a record without it looks exactly as before.
     The first four did not need `schema_version` raised; the time limit's
@@ -807,6 +811,8 @@ def _render_work_block_record(record: WorkBlockRecord) -> str:
         for moment in record.time_limit_extended_at:
             extended_at.append(_format_timestamp(moment))
         values["time_limit_extended_at"] = extended_at
+    if record.time_limit_lifted_at is not None:
+        values["time_limit_lifted_at"] = _format_timestamp(record.time_limit_lifted_at)
     if record.codex_thread_ids:
         values["codex_thread_ids"] = list(record.codex_thread_ids)
     return json.dumps(values, indent=2, ensure_ascii=False) + "\n"
@@ -1448,6 +1454,7 @@ def parse_work_block_record(text: str) -> ParseResult[WorkBlockRecord]:
     antigravity_conversation_ids = reader.optional_text_list("antigravity_conversation_ids")
     time_limit_minutes = reader.optional_whole_number("time_limit_minutes")
     time_limit_extended_at = reader.optional_timestamp_list("time_limit_extended_at")
+    time_limit_lifted_at = reader.optional_timestamp("time_limit_lifted_at")
     codex_thread_ids = reader.optional_text_list("codex_thread_ids")
     reader.report_unknown_keys()
 
@@ -1475,6 +1482,7 @@ def parse_work_block_record(text: str) -> ParseResult[WorkBlockRecord]:
         time_limit_minutes=time_limit_minutes,
         time_limit_extended_at=tuple(time_limit_extended_at or ()),
         codex_thread_ids=tuple(codex_thread_ids or ()),
+        time_limit_lifted_at=time_limit_lifted_at,
     )
     return ParseResult(record=work_block, problems=problems)
 
@@ -1886,6 +1894,7 @@ def _validate_time_limit(checker: "_Checker", record: WorkBlockRecord, started_a
             "end_state is timed_out, but the record has no time_limit_minutes; a work block times out only at its "
             "time limit, so add it or correct end_state.",
         )
+    _validate_time_limit_lifted(checker, record, started_at_valid)
     if not record.time_limit_extended_at:
         return
     if record.time_limit_minutes is None:
@@ -1904,6 +1913,32 @@ def _validate_time_limit(checker: "_Checker", record: WorkBlockRecord, started_a
                 "An extension in time_limit_extended_at is before started_at; correct whichever time is wrong.",
             )
             return
+
+
+def _validate_time_limit_lifted(checker: "_Checker", record: WorkBlockRecord, started_at_valid: bool) -> None:
+    """Check `time_limit_lifted_at`: only a work block with a limit has one, and not before it started."""
+    lifted_at = record.time_limit_lifted_at
+    if lifted_at is None:
+        return
+    if record.time_limit_minutes is None:
+        checker.add(
+            "time_limit_lifted_at",
+            "time_limit_lifted_at says the time limit was lifted, but the record has no time_limit_minutes; add it "
+            "or remove time_limit_lifted_at.",
+        )
+        return
+    if not checker.timestamp("time_limit_lifted_at", lifted_at):
+        return
+    if started_at_valid and lifted_at < record.started_at:
+        checker.add(
+            "time_limit_lifted_at", "time_limit_lifted_at is before started_at; correct whichever time is wrong."
+        )
+    if record.end_state == TIMED_OUT_END_STATE:
+        checker.add(
+            "end_state",
+            "end_state is timed_out, but time_limit_lifted_at says the time limit was lifted, so there was no "
+            "deadline to time out at; correct whichever is wrong.",
+        )
 
 
 def _validate_work_block_fix(checker: "_Checker", record: WorkBlockFix, workstreams: Collection[str] | None) -> None:

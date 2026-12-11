@@ -44,6 +44,9 @@ contributor.
     take an issue), not to run `factory.py` or `seat.py` for the owner or
     to answer a question: a session used only as an interface to those
     commands holds no seat, and hands one off if it took one by mistake.
+  - The **coordinator** (ADR 0045) is a session the owner starts that holds
+    no seat and is not consulting: it acts within the limits that ADR sets,
+    and signs its commits `Seat: Coordinator (coordinator)`.
   - A **consulting session** (ADR 0040) also holds no seat, and the interface
     session above is one: it reads, reports, discusses and files issues,
     makes no commits and writes no handoff note. It labels what it files `seat:<key>` and

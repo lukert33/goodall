@@ -355,7 +355,11 @@ final class MenuBarIcon: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUser
         guard let button = statusItem.button else { return }
         button.image = binocularsImage(look: model.look, description: model.lookDescription)
         button.imagePosition = .imageLeading
-        button.title = model.showsFailureMark ? " !" : ""
+        // "!" says a command failed; the clock says a time limit stop is near. Both may show.
+        var marks = ""
+        if model.showsFailureMark { marks += " !" }
+        if model.showsTimeLimitMark { marks += " ⏱" }
+        button.title = marks
         button.toolTip = model.toolTip
     }
 

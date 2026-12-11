@@ -135,6 +135,7 @@ for event in events {
     renderings.append([
         "look": model.look.rawValue,
         "failure_mark": model.showsFailureMark,
+        "time_limit_mark": model.showsTimeLimitMark,
         "tool_tip": model.toolTip,
         "rows": rows,
         "running_arguments": model.runningCommand?.arguments ?? NSNull(),

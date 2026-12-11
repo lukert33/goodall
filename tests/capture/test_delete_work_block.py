@@ -1107,7 +1107,7 @@ def test_goodall_timeline_says_a_deleted_work_block_was_deleted_and_shows_the_ot
     last = run_goodall(eval_account, monkeypatch, ["timeline", "--json"], later)
 
     assert asked_for_deleted.exit_code == 1
-    assert f"What work block {deleted_id} captured was deleted" in asked_for_deleted.everything_printed
+    assert f"What work block {deleted_id} recorded was deleted" in asked_for_deleted.everything_printed
     assert "is not the id of an ended work block" not in asked_for_deleted.everything_printed
     assert f"goodall timeline {kept_id}" in asked_for_deleted.everything_printed
     assert as_json.exit_code == 1
@@ -1142,7 +1142,7 @@ def test_a_timeline_that_still_holds_a_deleted_work_block_does_not_show_it(
     timeline = run_goodall(eval_account, monkeypatch, ["timeline", work_block_id], AFTERNOON_START)
 
     assert timeline.exit_code == 1
-    assert f"What work block {work_block_id} captured was deleted" in timeline.everything_printed
+    assert f"What work block {work_block_id} recorded was deleted" in timeline.everything_printed
 
 
 def test_after_a_deletion_a_later_goodall_stop_and_a_rebuild_report_no_timeline_problem(
@@ -1174,7 +1174,7 @@ def test_goodall_fixblock_says_a_deleted_work_block_was_deleted(
     )
 
     assert fixblock.exit_code == 1
-    assert f"What work block {work_block_id} captured was deleted" in fixblock.everything_printed
+    assert f"What work block {work_block_id} recorded was deleted" in fixblock.everything_printed
     assert "No work block record with the id" not in fixblock.everything_printed
     assert git(eval_account.record_repo, "rev-list", "--count", "HEAD") == commits_before
 
