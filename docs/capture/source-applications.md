@@ -18,6 +18,9 @@ Copying is one half. For an app family's agent sessions to be in the
 timeline too, a module turns its copies into entries
 (`docs/attribution/timeline.md`). The Claude family and the Codex family have one. The Antigravity
 family (`goodall-fs9.36`) does not yet: its agent sessions are copied but are not in the timeline.
+A preview timeline, which `goodall report` and the metadata export's preview build from the
+person's own folders, reads Antigravity's conversations coarsely in place: one entry per step,
+with no actor (`goodall-r6f9`, `docs/attribution/timeline.md`).
 
 ## What is built for each app family
 
@@ -38,7 +41,8 @@ behavior reads its rows. A feature with no row is not yet counted: add one.
 | Entries in the timeline | attribution-and-export | built | not built (`goodall-fs9.36`) | built | `src/goodall/attribution/timeline_claude.py`, `src/goodall/attribution/timeline_codex.py` |
 | Actor labels | attribution-and-export | built | not built (`goodall-fs9.36`) | built | `src/goodall/attribution/actor_labels.py`, `src/goodall/attribution/actor_labels_codex.py` |
 | Work-block summary of its sessions | attribution-and-export | built | not built (`goodall-fs9.36`) | built | `src/goodall/attribution/work_block_summary.py` |
-| Preview report from the application's own folder | analysis | built | not built (`goodall-fs9.36`) | built | `src/goodall/analysis/report_command.py` |
+| Preview report from the application's own folder | analysis | built | built | built | `src/goodall/analysis/report_command.py`, `src/goodall/attribution/timeline_preview_antigravity.py` |
+| Backfill inventory (`goodall backfill --dry-run`) | capture | built | built | built | `src/goodall/capture/backfill_inventory.py` |
 | Doctor check that its hooks are installed | setup-and-surfaces | built | built | not built (`goodall-fs9.46`) | `src/goodall/setup/claude_code_checks.py`, `src/goodall/setup/antigravity_checks.py` |
 
 Goodall writes copies only into real folders of the log directory. A

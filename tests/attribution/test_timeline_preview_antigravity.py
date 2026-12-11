@@ -1,4 +1,4 @@
-"""Unit tests for goodall.attribution.timeline_antigravity: Antigravity's steps as coarse timeline entries.
+"""Unit tests for goodall.attribution.timeline_preview_antigravity: Antigravity's steps as coarse timeline entries.
 
 Every conversation is made up (tests/antigravity_history.py) and written
 inside `tmp_path`. The preview timeline's own tests
@@ -18,7 +18,7 @@ from antigravity_history import (
     write_antigravity_conversation,
     write_lines,
 )
-from goodall.attribution import timeline_antigravity
+from goodall.attribution import timeline_preview_antigravity
 from goodall.attribution.timeline_entries import IN_GEMINI_FOLDER, SourceEntries, entry_problems
 
 FIRST = datetime(2026, 12, 1, 10, 0, tzinfo=UTC)
@@ -27,7 +27,7 @@ THIRD = datetime(2026, 12, 1, 10, 9, tzinfo=UTC)
 
 
 def read(home: Path, conversations: list[tuple[str, str]] | None = None) -> SourceEntries:
-    return timeline_antigravity.entries_from_gemini_folder(
+    return timeline_preview_antigravity.entries_from_gemini_folder(
         home / ".gemini", IN_GEMINI_FOLDER, PurePosixPath(), conversations
     )
 

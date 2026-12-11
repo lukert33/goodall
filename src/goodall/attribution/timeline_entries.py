@@ -16,7 +16,7 @@ as a refused entry and not as a leak.
 
 Who calls it: the modules that turn raw records into entries
 (goodall.attribution.timeline_claude, goodall.attribution.timeline_codex,
-goodall.attribution.timeline_antigravity, goodall.attribution.timeline_activitywatch,
+goodall.attribution.timeline_preview_antigravity, goodall.attribution.timeline_activitywatch,
 goodall.attribution.timeline_records) build `TimelineEntry` values with the helpers
 here, and goodall.attribution.timeline checks and stores them. Standard library only.
 

@@ -539,7 +539,7 @@ A reverted thread's second rollout file is read like any other. Whether it
 repeats the first file's records has not been seen, so its entries may be
 there twice, at different addresses.
 
-### Antigravity conversations, in a preview timeline only (`src/goodall/attribution/timeline_antigravity.py`)
+### Antigravity conversations, in a preview timeline only (`src/goodall/attribution/timeline_preview_antigravity.py`)
 
 From version 17, a preview timeline (below) reads Antigravity's
 conversations in place, from `~/.gemini`. These rules are a coarse stand-in

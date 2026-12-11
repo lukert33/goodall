@@ -10,7 +10,7 @@ readers as an eval's timeline (goodall.attribution.timeline).
 What it holds is what an eval's timeline holds, by the same rules and the
 same column rule, from Claude sessions and Codex threads, plus coarse
 entries from Antigravity conversations, one per step, which an eval's
-timeline does not hold yet (goodall.attribution.timeline_antigravity): no
+timeline does not hold yet (goodall.attribution.timeline_preview_antigravity): no
 ActivityWatch, no notes and no work blocks, because none of those are read.
 A Claude entry's pointer has `kept_in` `claude_projects` and the
 transcript's path inside the projects folder; a Codex entry's has
@@ -43,7 +43,7 @@ from collections.abc import Collection
 from datetime import datetime, timedelta
 from pathlib import Path, PurePosixPath
 
-from goodall.attribution import timeline, timeline_antigravity, timeline_claude, timeline_codex
+from goodall.attribution import timeline, timeline_claude, timeline_codex, timeline_preview_antigravity
 from goodall.attribution.timeline import BuildResult
 from goodall.attribution.timeline_entries import IN_CLAUDE_PROJECTS, IN_CODEX_HOME, IN_GEMINI_FOLDER, TimelineEntry
 from goodall.capture.verbatim_copies import make_folders
@@ -132,7 +132,7 @@ def build_preview_timeline(
             )
         if gemini_folder is not None:
             gathered.add(
-                timeline_antigravity.entries_from_gemini_folder(
+                timeline_preview_antigravity.entries_from_gemini_folder(
                     gemini_folder, IN_GEMINI_FOLDER, PurePosixPath(), antigravity_conversations
                 )
             )
