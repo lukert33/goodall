@@ -36,6 +36,7 @@ SEAT_MODEL_DEFAULT = "opus"
 # moved down from fable for the same reason. Put a seat back on the default by taking it out of the table.
 SEAT_MODELS: dict[str, str] = {
     "capture": "opus",
+    "factory": "sonnet",
     "foundations": "sonnet",
     "outreach": "sonnet",
     "setup-and-surfaces": "sonnet",

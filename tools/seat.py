@@ -82,7 +82,15 @@ from pathlib import Path
 REPOSITORY_ROOT = Path(__file__).resolve().parent.parent
 CHARTERS_DIRECTORY = REPOSITORY_ROOT / "docs" / "seats"
 
-SEAT_KEYS = ["analysis", "attribution-and-export", "capture", "foundations", "outreach", "setup-and-surfaces"]
+SEAT_KEYS = [
+    "analysis",
+    "attribution-and-export",
+    "capture",
+    "factory",
+    "foundations",
+    "outreach",
+    "setup-and-surfaces",
+]
 
 # How this command is written in what it prints, so an agent can copy it.
 COMMAND = "python3 tools/seat.py"
