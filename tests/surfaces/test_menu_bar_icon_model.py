@@ -81,6 +81,8 @@ def icon_state_output(
     add_note: bool = True,
     mark_mistake: bool = True,
     work_blocks: bool = True,
+    keep_recording: bool | None = None,
+    time_limit: dict[str, Any] | None = None,
 ) -> str:
     """What `goodall icon-state --json` prints, for an account whose eval has two workstreams."""
     document = {
@@ -103,6 +105,9 @@ def icon_state_output(
         "watch_folder": "/Volumes/EvalLogs/goodall-pilot/work-blocks",
         "ask_notification_permission": True,
     }
+    if keep_recording is not None:
+        document["enabled"]["keep_recording"] = keep_recording  # type: ignore[index]
+        document["time_limit"] = time_limit
     if state == "recording":
         document["work_block"] = {
             "id": "20261116T093000Z-ada-lovelace-1a2b3c4d",
@@ -874,3 +879,102 @@ def test_choosing_keep_recording_runs_goodall_keep_recording_and_names_it_when_i
     assert renderings[1]["running_arguments"] == ["keep-recording", "--json"]
     assert renderings[2]["failure_mark"] is True
     assert '"Keep recording" did not work.' in row_titles(renderings[2])
+
+
+WITH_LIMIT_FAR_OFF = icon_state_output(
+    "recording",
+    "Recording research since 09:30",
+    False,
+    True,
+    True,
+    keep_recording=True,
+    time_limit={"stops_at": "2026-11-16T10:30:00Z", "near": False, "keep_for_label": "For another 1 h, until 11:30"},
+)
+WITH_LIMIT_NEAR = icon_state_output(
+    "recording",
+    "Recording research since 09:30. Stops at 10:30.",
+    False,
+    True,
+    True,
+    keep_recording=True,
+    time_limit={"stops_at": "2026-11-16T10:30:00Z", "near": True, "keep_for_label": "For another 1 h, until 11:30"},
+)
+
+
+def test_keep_recording_is_a_submenu_only_while_goodall_enables_it(driver: Path) -> None:
+    without_limit, far_off, near = run_driver(
+        driver, [answered(RECORDING), answered(WITH_LIMIT_FAR_OFF), answered(WITH_LIMIT_NEAR)]
+    )
+
+    assert "Keep recording" not in row_titles(without_limit)
+    for rendering in (far_off, near):
+        keep = row(rendering, "Keep recording")
+        assert keep["enabled"] is True
+        assert keep["arguments"] is None
+        assert [item["title"] for item in keep["submenu"]] == ["For another 1 h, until 11:30", "Until I stop"]
+        assert keep["submenu"][0]["arguments"] == ["keep-recording", "--json"]
+        assert keep["submenu"][1]["arguments"] == ["keep-recording", "--until-stopped", "--json"]
+        assert all(item["enabled"] for item in keep["submenu"])
+
+
+def test_the_icon_shows_a_time_limit_mark_only_inside_the_warning_window_and_apart_from_the_failure_mark(
+    driver: Path,
+) -> None:
+    far_off, near, _, failed_near = run_driver(
+        driver,
+        [answered(WITH_LIMIT_FAR_OFF), answered(WITH_LIMIT_NEAR), chosen("Pause"), finished(1)],
+    )
+
+    assert far_off["time_limit_mark"] is False
+    assert near["time_limit_mark"] is True
+    assert near["failure_mark"] is False
+    assert failed_near["time_limit_mark"] is True
+    assert failed_near["failure_mark"] is True
+
+
+def test_the_menu_status_line_names_the_stop_time_inside_the_window(driver: Path) -> None:
+    [rendering] = run_driver(driver, [answered(WITH_LIMIT_NEAR)])
+
+    assert row_titles(rendering)[0] == "Recording research since 09:30. Stops at 10:30."
+
+
+def test_choosing_keep_recording_for_another_period_holds_the_menu_and_a_failure_names_the_submenu(
+    driver: Path,
+) -> None:
+    renderings = run_driver(
+        driver,
+        [
+            answered(WITH_LIMIT_NEAR),
+            chosen("Keep recording", "For another 1 h, until 11:30"),
+            finished(1, ["keep-recording", "--json"]),
+        ],
+    )
+
+    assert renderings[1]["running_arguments"] == ["keep-recording", "--json"]
+    assert row_titles(renderings[1])[0] == "Keeping recording…"
+    assert '"Keep recording" did not work.' in row_titles(renderings[2])
+
+
+def test_choosing_until_i_stop_runs_keep_recording_until_stopped_and_a_failure_names_the_submenu(
+    driver: Path,
+) -> None:
+    renderings = run_driver(
+        driver,
+        [
+            answered(WITH_LIMIT_NEAR),
+            chosen("Keep recording", "Until I stop"),
+            finished(1, ["keep-recording", "--until-stopped", "--json"]),
+        ],
+    )
+
+    assert renderings[1]["running_arguments"] == ["keep-recording", "--until-stopped", "--json"]
+    assert row_titles(renderings[1])[0] == "Keeping recording…"
+    assert '"Keep recording" did not work.' in row_titles(renderings[2])
+    assert renderings[2]["failure_mark"] is True
+    assert '"Keep recording" did not work.' in row_titles(renderings[2])
+
+
+def test_keep_recording_leaves_the_menu_when_the_work_block_is_paused_or_stopped(driver: Path) -> None:
+    [rendering] = run_driver(driver, [answered(PAUSED)])
+
+    assert "Keep recording" not in row_titles(rendering)

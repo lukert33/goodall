@@ -17,6 +17,13 @@ lists every moment in `time_limit_extended_at`.
 
 Decisions a reader would otherwise reverse-engineer:
 
+- `--until-stopped` is the other choice the menu bar icon offers: it removes
+  the deadline for this work block only, by the person's choice
+  (the owner, 2026-12-10). It writes one line with `until_stopped` to the
+  same extensions file, which `RunningWorkBlock.time_limit_lifted_at` reads
+  back and the work block record keeps as `time_limit_lifted_at`. The idle
+  limit still ends the work block, so a person who walks away is not
+  recorded for ever. Once lifted, running either form again changes nothing.
 - It refuses inside Claude Code (goodall.core.caller). An extension is the
   person's renewed consent to be recorded, which an agent cannot give for
   them, and the time limit exists so that recording does not run on
@@ -69,12 +76,16 @@ from goodall.core.terminal import Failure, Terminal
 # The command as a person types it, for messages to offer.
 KEEP_RECORDING_COMMAND = "goodall keep-recording"
 
+# What still ends a work block with no deadline.
+IDLE_SENTENCE = f"A work block with no activity for {describe_duration(work_blocks.IDLE_LIMIT)} still ends by itself."
+
 
 @dataclass
 class KeepRecordingResult:
     """What one `goodall keep-recording` did, shown as text or as JSON with the same keys every time.
 
-    `work_block` is the active work block as it stands afterwards, with its
+    `until_stopped` is true when the work block's deadline has been removed,
+    by this run or an earlier one. `work_block` is the active work block as it stands afterwards, with its
     new deadline; None when no work block was active. `stopped_at` is set
     when the work block had already ended itself and this command settled
     it: when it stopped, at its deadline or its last activity. `paragraphs` are
@@ -83,6 +94,7 @@ class KeepRecordingResult:
 
     exit_code: int
     extended: bool = False
+    until_stopped: bool = False
     work_block: work_blocks.RunningWorkBlock | None = None
     stopped_at: datetime | None = None
     paragraphs: list[str] = field(default_factory=list)
@@ -95,20 +107,26 @@ def run_keep_recording(
     clock: Clock,
     as_json: bool = False,
     timeline_builder: TimelineBuilder | None = None,
+    until_stopped: bool = False,
 ) -> int:
-    """Extend the active work block by its time limit, say what happened, and return the exit code."""
+    """Extend the active work block by its time limit, or remove its deadline, and return the exit code."""
     if was_started_by_claude_code(os.environ):
         result = KeepRecordingResult(exit_codes.ERROR, failures=[must_be_run_by_a_person_failure()])
     else:
-        result = keep_recording(terminal, runner, clock(), as_json, timeline_builder)
+        result = keep_recording(terminal, runner, clock(), as_json, timeline_builder, until_stopped)
     show_result(terminal, result, as_json)
     return result.exit_code
 
 
 def keep_recording(
-    terminal: Terminal, runner: Runner, now: datetime, as_json: bool, timeline_builder: TimelineBuilder | None
+    terminal: Terminal,
+    runner: Runner,
+    now: datetime,
+    as_json: bool,
+    timeline_builder: TimelineBuilder | None,
+    until_stopped: bool = False,
 ) -> KeepRecordingResult:
-    """Add one extension to the active work block, or say why there is none to add to."""
+    """Add one extension to the active work block, or remove its deadline, or say why neither can be done."""
     eval_reading = find_eval_for_work_blocks()
     if isinstance(eval_reading, list):
         return KeepRecordingResult(exit_codes.ERROR, failures=eval_reading)
@@ -141,8 +159,19 @@ def keep_recording(
             ],
         )
 
+    if marker.time_limit_lifted_at is not None:
+        return KeepRecordingResult(
+            exit_codes.SUCCESS,
+            until_stopped=True,
+            work_block=marker,
+            paragraphs=[
+                f"The work block {describe_workstream(marker.record)} already keeps recording until you stop it, "
+                f"and nothing was changed. {IDLE_SENTENCE} To stop recording, run goodall stop."
+            ],
+        )
+
     old_deadline = marker.deadline
-    if not work_blocks.record_time_limit_extension(log_directory, marker.id, now):
+    if not work_blocks.record_time_limit_extension(log_directory, marker.id, now, until_stopped=until_stopped):
         return KeepRecordingResult(
             exit_codes.ERROR, work_block=marker, failures=[could_not_write_failure(marker, log_directory)]
         )
@@ -155,6 +184,20 @@ def keep_recording(
     if not isinstance(extended, work_blocks.RunningWorkBlock) or extended.id != marker.id:
         # Another goodall command ended the work block between the two reads.
         return KeepRecordingResult(exit_codes.ERROR, failures=[nothing_recording_failure()])
+    if until_stopped:
+        if extended.time_limit_lifted_at is None:
+            return KeepRecordingResult(exit_codes.ERROR, work_block=extended, failures=[not_counted_failure(extended)])
+        return KeepRecordingResult(
+            exit_codes.SUCCESS,
+            extended=True,
+            until_stopped=True,
+            work_block=extended,
+            paragraphs=[
+                f"Recording continues: the work block {describe_workstream(extended.record)} no longer has a time "
+                f"limit, so it keeps recording until you stop it. {IDLE_SENTENCE} To stop recording, run "
+                "goodall stop."
+            ],
+        )
     if old_deadline is not None and extended.deadline is not None and extended.deadline <= old_deadline:
         # The line was written but does not count: it does not read back as
         # a moment after the work block started (the Mac's clock set back, say).
@@ -204,6 +247,7 @@ def result_as_json(result: KeepRecordingResult) -> dict[str, object]:
         failures.append(failure.as_json())
     return {
         "extended": result.extended,
+        "until_stopped": result.until_stopped,
         "work_block_id": work_block_id,
         "time_limit_minutes": time_limit_minutes,
         "deadline": deadline,

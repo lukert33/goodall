@@ -374,6 +374,7 @@ KEEP_RECORDING_KEYS = [
     "failures",
     "stopped_at",
     "time_limit_minutes",
+    "until_stopped",
     "work_block_id",
 ]
 
@@ -598,3 +599,125 @@ def test_an_extension_written_but_not_counted_says_so_rather_than_blaming_the_fo
     failures = document["failures"]
     assert isinstance(failures, list)
     assert failures[0]["kind"] == "extension_not_counted"
+
+
+# ---------------------------------------------------------------------------
+# Keeping recording until the person stops (goodall keep-recording --until-stopped)
+# ---------------------------------------------------------------------------
+
+
+def test_until_stopped_removes_the_deadline_so_the_work_block_is_not_ended_at_the_time_limit(
+    account: Account,
+) -> None:
+    account.set_time_limit(60)
+    run_goodall(account, ["start"])
+    account.now = MONDAY_MORNING + timedelta(minutes=55)
+
+    kept = run_goodall(account, ["keep-recording", "--until-stopped", "--json"])
+    document = json.loads(kept.standard_output)
+    account.heartbeat_every_ten_minutes(MONDAY_MORNING + timedelta(minutes=170))
+    account.now = MONDAY_MORNING + timedelta(minutes=175)
+    check = run_goodall(account, ["check-time-limit"], helper_exit_code=0)
+
+    assert kept.exit_code == exit_codes.SUCCESS, kept.everything_printed
+    assert sorted(document) == KEEP_RECORDING_KEYS
+    assert document["extended"] is True
+    assert document["until_stopped"] is True
+    assert document["deadline"] is None
+    assert check.exit_code == exit_codes.SUCCESS, check.everything_printed
+    assert check.notifications() == []
+    assert account.work_block_records() == []
+    assert isinstance(work_blocks.read_marker(account.log_directory), work_blocks.RunningWorkBlock)
+
+
+def test_until_stopped_is_recorded_in_the_work_block_record_when_it_ends(account: Account) -> None:
+    account.set_time_limit(60)
+    run_goodall(account, ["start"])
+    account.now = MONDAY_MORNING + timedelta(minutes=55)
+    run_goodall(account, ["keep-recording", "--until-stopped"])
+    account.now = MONDAY_MORNING + timedelta(minutes=100)
+
+    stopped = run_goodall(account, ["stop"])
+
+    assert stopped.exit_code == exit_codes.SUCCESS, stopped.everything_printed
+    [record] = account.work_block_records()
+    assert record["end_state"] == "clean"
+    assert record["time_limit_lifted_at"] == "2026-11-16T10:25:00Z"
+
+
+def test_until_stopped_still_ends_the_work_block_left_idle(account: Account) -> None:
+    account.set_time_limit(60)
+    run_goodall(account, ["start"])
+    account.now = MONDAY_MORNING + timedelta(minutes=55)
+    run_goodall(account, ["keep-recording", "--until-stopped"])
+    account.now = MONDAY_MORNING + timedelta(hours=5)
+
+    check = run_goodall(account, ["check-time-limit"], helper_exit_code=0)
+
+    assert check.exit_code == exit_codes.SUCCESS, check.everything_printed
+    [record] = account.work_block_records()
+    assert record["end_state"] == "inferred"
+
+
+def test_until_stopped_says_recording_goes_on_until_the_person_stops_and_that_idle_still_ends_it(
+    account: Account,
+) -> None:
+    account.set_time_limit(60)
+    run_goodall(account, ["start"])
+    account.now = MONDAY_MORNING + timedelta(minutes=55)
+
+    kept = run_goodall(account, ["keep-recording", "--until-stopped"])
+
+    assert kept.exit_code == exit_codes.SUCCESS, kept.everything_printed
+    assert "until you stop it" in kept.everything_printed
+    assert "goodall stop" in kept.everything_printed
+    assert "3 h" in kept.everything_printed
+
+
+def test_until_stopped_run_twice_notes_it_once_and_still_succeeds(account: Account) -> None:
+    account.set_time_limit(60)
+    run_goodall(account, ["start"])
+    account.now = MONDAY_MORNING + timedelta(minutes=55)
+    run_goodall(account, ["keep-recording", "--until-stopped"])
+    account.now = MONDAY_MORNING + timedelta(minutes=60)
+
+    again = run_goodall(account, ["keep-recording", "--until-stopped", "--json"])
+
+    assert again.exit_code == exit_codes.SUCCESS, again.everything_printed
+    assert json.loads(again.standard_output)["until_stopped"] is True
+    running = work_blocks.read_marker(account.log_directory)
+    assert isinstance(running, work_blocks.RunningWorkBlock)
+    assert running.time_limit_lifted_at == MONDAY_MORNING + timedelta(minutes=55)
+
+
+def test_keep_recording_for_another_period_after_until_stopped_changes_nothing(account: Account) -> None:
+    account.set_time_limit(60)
+    run_goodall(account, ["start"])
+    account.now = MONDAY_MORNING + timedelta(minutes=55)
+    run_goodall(account, ["keep-recording", "--until-stopped"])
+
+    kept = run_goodall(account, ["keep-recording"])
+
+    assert kept.exit_code == exit_codes.SUCCESS, kept.everything_printed
+    assert "until you stop it" in kept.everything_printed
+
+
+def test_until_stopped_on_a_work_block_without_a_time_limit_changes_nothing(account: Account) -> None:
+    run_goodall(account, ["start"])
+
+    kept = run_goodall(account, ["keep-recording", "--until-stopped"])
+
+    assert kept.exit_code == exit_codes.SUCCESS, kept.everything_printed
+    assert "no time limit" in kept.everything_printed
+    assert not (account.log_directory / "work-blocks" / "time-limit-extensions").exists()
+
+
+def test_until_stopped_after_the_deadline_does_not_extend(account: Account) -> None:
+    account.set_time_limit(60)
+    run_goodall(account, ["start"])
+    account.now = MONDAY_MORNING + timedelta(minutes=61)
+
+    kept = run_goodall(account, ["keep-recording", "--until-stopped"], helper_exit_code=0)
+
+    assert kept.exit_code == exit_codes.ERROR
+    assert "goodall start" in kept.everything_printed

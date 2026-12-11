@@ -324,20 +324,33 @@ not then ended as idle.
   limit, the work block has already stopped, so nothing is extended:
   goodall ends it at its deadline or its last activity, if nothing has
   yet, says so, and exits 1. Run `goodall start` to start a new work block.
+- **`goodall keep-recording --until-stopped`** removes the time limit for
+  this work block only, by your choice: it then records until you run
+  `goodall stop`, and `check-time-limit` stops warning of a stop. It
+  is one line in the same extensions file, and the record gets
+  `time_limit_lifted_at`. The idle limit still applies: a work block with no
+  activity for three hours still ends by itself. Run again, or with the
+  plain form, it changes nothing and exits 0.
 - **A work block with no time limit** that is still recording keeps
   recording until you stop it, so nothing is changed, and it exits 0.
 - **Inside Claude Code** it is refused: keeping recording is your choice
   to go on being recorded, made in the Terminal app.
 
-With `--json` it prints `extended`, `work_block_id`, `time_limit_minutes`,
-`deadline` (the new one), `extended_at` (each moment, oldest first),
+With `--json` it prints `extended`, `until_stopped` (true once the time limit
+was removed, now or earlier), `work_block_id`, `time_limit_minutes`,
+`deadline` (the new one, null after `--until-stopped`), `extended_at` (each moment, oldest first),
 `stopped_at` (when the work block had already stopped, or null) and
 `failures`, with the same keys whether or not anything was extended.
 
-Not built yet: a **Keep recording** button on the warning, and the menu bar
-icon running `goodall check-time-limit` every minute, so that the stop and
-the warning come on time rather than at the next goodall command
-(goodall-cbdy). The setup page and the answers file set the length
+The menu bar icon shows the stop too, for a person whose notifications are
+off or hidden by Focus: inside the same five minutes (one constant,
+`WARNING_BEFORE`) a `⏱` sits beside the icon and the menu's first line says
+"Stops at 10:30.", and a **Keep recording** submenu, in the menu whenever the
+work block has a time limit, offers "For another 2 h, until 15:47", which runs
+`goodall keep-recording --json`, and "Until I stop", which runs
+`goodall keep-recording --until-stopped --json`
+(`goodall icon-state --json` carries `time_limit` and `enabled.keep_recording`;
+goodall-ec0k). The setup page and the answers file set the length
 ([work_block] `time_limit_minutes`).
 
 ## The idle limit
