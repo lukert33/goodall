@@ -79,12 +79,14 @@ def test_every_beat_has_a_tape_that_types_its_command(tmp_path: Path) -> None:
         assert typed == "goodall " + " ".join(beat.arguments), beat.name
 
 
-def test_each_tape_is_sized_for_1280_by_720(tmp_path: Path) -> None:
+def test_each_tape_is_sized_for_1280_wide_and_720_high_except_the_tall_one(tmp_path: Path) -> None:
+    """4b is taller: its redaction summary is about 40 lines and must fit the last frame."""
     script = load_script()
     for tape in sorted(script.TAPES_FOLDER.glob("*.tape")):
         text = tape.read_text()
         assert "Set Width 1280" in text, tape.name
-        assert "Set Height 720" in text, tape.name
+        height = "1000" if tape.name == "4b-redacted-scout-export.tape" else "720"
+        assert f"Set Height {height}" in text, tape.name
 
 
 def test_render_reports_each_tape_that_failed(tmp_path: Path) -> None:
@@ -97,8 +99,8 @@ def test_render_reports_each_tape_that_failed(tmp_path: Path) -> None:
 def test_redacted_export_tape_waits_for_its_result_not_a_fixed_time() -> None:
     """The scout export is slow, so the tape waits for the last line it prints.
 
-    The output is taller than the 720-pixel screen, so its opening lines
-    scroll away; only the closing viewer command is always on screen.
+    The tape's screen is tall enough for the whole summary, but the wait is
+    on the closing viewer command, the one line that is last whatever the size.
     """
     script = load_script()
     text = (script.TAPES_FOLDER / "4b-redacted-scout-export.tape").read_text()

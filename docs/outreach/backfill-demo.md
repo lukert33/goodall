@@ -195,7 +195,9 @@ also in any mix of capitals.
 
 `docs/outreach/tapes/` holds one VHS tape per beat (`1-history-inventory`,
 `2-leaving-a-folder-out`, `3-preview-report`, `4-no-text-share`,
-`4b-redacted-scout-export`), each 1280 by 720, typing the beat's command and
+`4b-redacted-scout-export`), each 1280 by 720 except 4b, which is 1280 by
+1000 so its whole redaction summary fits in the last frame (scale the clip when
+editing), typing the beat's command and
 pausing on the result. The dry run renders each to a GIF in a new temporary
 folder, whose address it prints, and lists the tapes that failed; rendered
 files are never committed. Rendering needs `vhs` and `ttyd`

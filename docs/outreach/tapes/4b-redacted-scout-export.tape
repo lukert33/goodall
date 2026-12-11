@@ -6,8 +6,10 @@
 
 Set Shell bash
 Set Width 1280
-Set Height 720
-Set FontSize 22
+# Taller and smaller than the other tapes: the redaction summary is about 40 lines, and
+# the last frame has to show it from its first line to the viewer command.
+Set Height 1000
+Set FontSize 18
 Set TypingSpeed 40ms
 
 # Setup the viewer never sees: a short prompt, a plain `goodall`, the made-up home folder.

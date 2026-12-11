@@ -333,7 +333,7 @@ def render_tapes(runner: Runner, vhs_command: list[str], output_folder: Path, en
 def main() -> int:
     skip_render = "--skip-render" in sys.argv[1:]
     render_failures: list[str] = []
-    with tempfile.TemporaryDirectory(prefix="goodall-demo-") as temporary:
+    with tempfile.TemporaryDirectory(prefix="demo-", dir="/tmp") as temporary:
         runner = RealRunner()
         home = Path(temporary).resolve()
         shown, left_out = write_made_up_history(runner, home)
