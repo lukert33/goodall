@@ -1,0 +1,402 @@
+"""The evidence header at the top of an export's summary (docs/export/evidence-header.md).
+
+The outside tests drive `goodall export metadata --incident <file>` over the
+made-up Claude Code history (tests/claude_code_history.py), marking the
+tool call the person rejected as the moment it went wrong. The unit tests
+below them build the header straight from timeline entries.
+"""
+
+import io
+import json
+import os
+from datetime import UTC, date, datetime, timedelta
+from pathlib import Path, PurePosixPath
+
+import pytest
+
+from claude_code_history import SyntheticHistory, encoded_project_folder_name, write_synthetic_history
+from goodall.attribution.timeline_entries import RawRecordPointer, TimelineEntry
+from goodall.command_line import cli
+from goodall.core import exit_codes
+from goodall.core.runner import RealRunner
+from goodall.core.terminal import Terminal
+from goodall.export.evidence_header import (
+    LABEL_AFTERWARDS,
+    LABEL_CLAIMED,
+    LABEL_EVIDENCE,
+    LABEL_HARMED,
+    LABEL_MOMENT,
+    LABEL_PROVENANCE,
+    LABEL_RULES,
+    LABEL_WHEN,
+    LABEL_WHERE,
+    LABEL_WHO_ACTED,
+    ExportFacts,
+    HeaderEntry,
+    IncidentReport,
+    MarkedMoment,
+    build_evidence_header,
+    read_incident_file,
+)
+from goodall.export.redaction import Redactor
+
+NOW = datetime(2026, 12, 8, 12, 0, tzinfo=UTC)
+SINCE = "2026-11-28"
+
+ALL_LABELS = [
+    LABEL_CLAIMED,
+    LABEL_WHEN,
+    LABEL_WHERE,
+    LABEL_WHO_ACTED,
+    LABEL_HARMED,
+    LABEL_MOMENT,
+    LABEL_RULES,
+    LABEL_AFTERWARDS,
+    LABEL_EVIDENCE,
+    LABEL_PROVENANCE,
+]
+
+CLAIM = "The agent overwrote the example configuration file after I asked it to tidy it."
+
+
+def run_goodall(arguments: list[str]) -> tuple[int, str, str]:
+    standard_output = io.StringIO()
+    standard_error = io.StringIO()
+    terminal = Terminal(standard_output=standard_output, standard_error=standard_error)
+    exit_code = cli.main(arguments, terminal=terminal, runner=RealRunner(), clock=lambda: NOW)
+    return exit_code, standard_output.getvalue(), standard_error.getvalue()
+
+
+@pytest.fixture
+def history(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SyntheticHistory:
+    written = write_synthetic_history(tmp_path / "home")
+    monkeypatch.setenv("HOME", str(written.home))
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(written.claude_config_folder))
+    for name in list(os.environ):
+        if name.startswith("GIT_"):
+            monkeypatch.delenv(name)
+    return written
+
+
+def rejected_write_address(history: SyntheticHistory) -> tuple[str, int]:
+    """The transcript path, inside the projects folder, and the line of the Write call the person rejected."""
+    session = history.sessions["main_checkout"]
+    assert session.transcript is not None
+    lines = session.transcript.read_text(encoding="utf-8").splitlines()
+    for number, line in enumerate(lines, start=1):
+        record = json.loads(line)
+        content = record["message"]["content"]
+        if record["type"] == "assistant" and isinstance(content, list) and content[0].get("id") == "toolu_example_12":
+            path = f"{encoded_project_folder_name(session.cwd)}/{session.id}.jsonl"
+            return path, number
+    raise AssertionError("the made-up history has no rejected Write call")
+
+
+def write_incident_file(folder: Path, history: SyntheticHistory, extra: str = "") -> Path:
+    path, line = rejected_write_address(history)
+    incident = folder / "incident.toml"
+    incident.write_text(
+        f"""schema_version = 1
+claim = "{CLAIM} Write to me at person@example.com."
+discovered_on = 2026-12-01
+environment = "A staging copy of the example app"
+lost = "The example configuration file"
+can_be_undone = "yes"
+recovered = "no"
+{extra}
+[[moment]]
+kept_in = "claude_projects"
+path = "{path}"
+position = {line}
+content_block = 0
+kind = "tool_call"
+""",
+        encoding="utf-8",
+    )
+    return incident
+
+
+def test_a_metadata_export_prints_the_evidence_header_first_and_writes_it_into_its_readme(
+    history: SyntheticHistory, tmp_path: Path
+) -> None:
+    output = tmp_path / "shared"
+    incident = write_incident_file(tmp_path, history)
+    repository = history.sessions["main_checkout"].cwd
+
+    exit_code, standard_output, standard_error = run_goodall(
+        [
+            "export",
+            "metadata",
+            "--since",
+            SINCE,
+            "--repo",
+            str(repository),
+            "--output",
+            str(output),
+            "--incident",
+            str(incident),
+        ]
+    )
+
+    assert exit_code == exit_codes.SUCCESS, standard_error
+    # The header comes first, every part in order, before the export's own summary.
+    positions = []
+    for label in ALL_LABELS:
+        # Each part is a line of its own that starts with its label.
+        assert "\n" + label in standard_output
+        positions.append(standard_output.index("\n" + label))
+    assert positions == sorted(positions), standard_output
+    assert positions[0] < standard_output.index("Exported a copy")
+
+    readme = (output / "README.md").read_text(encoding="utf-8")
+    assert "## Evidence" in readme
+    for label in ALL_LABELS:
+        assert f"**{label}**" in readme
+    # The person's words are kept, after redaction.
+    assert CLAIM in readme
+    assert "person@example.com" not in readme
+    assert "person@example.com" not in standard_output
+    # The moment is placed in the export's own names, with what came before and after it.
+    assert "The moment is in project-1, session-3" in readme
+    assert "a tool call (Write) by the agent" in readme
+    assert "The person's last action before it in that session: a" in readme
+    assert "1 message by the agent after the moment" in readme
+    assert "Discovered: 2026-12-01" in readme
+    assert "Can be undone: yes. Recovered: no." in readme
+
+    document = json.loads((output / "timeline.json").read_text(encoding="utf-8"))
+    labels = []
+    for part in document["evidence"]:
+        labels.append(part["label"])
+    assert labels == ALL_LABELS
+
+
+def test_a_metadata_export_with_no_incident_file_shows_each_persons_part_as_not_recorded(
+    history: SyntheticHistory, tmp_path: Path
+) -> None:
+    output = tmp_path / "shared"
+
+    exit_code, standard_output, standard_error = run_goodall(
+        ["export", "metadata", "--since", SINCE, "--output", str(output), "--json"]
+    )
+
+    assert exit_code == exit_codes.SUCCESS, standard_error
+    evidence = json.loads(standard_output)["evidence"]
+    texts = {}
+    for part in evidence:
+        texts[part["label"]] = part["text"]
+    assert texts[LABEL_CLAIMED] == "not recorded"
+    assert texts[LABEL_MOMENT].startswith("not recorded")
+    assert "claude_code_terminal" in texts[LABEL_WHO_ACTED]
+    readme = (output / "README.md").read_text(encoding="utf-8")
+    assert "It holds no text you or your agents wrote." in readme
+
+
+def test_an_incident_file_goodall_cannot_read_stops_the_export_without_quoting_it(
+    history: SyntheticHistory, tmp_path: Path
+) -> None:
+    output = tmp_path / "shared"
+    incident = tmp_path / "incident.toml"
+    incident.write_text('schema_version = 1\nclaim = "A private claim"\nsurprise = "x"\n', encoding="utf-8")
+
+    exit_code, standard_output, standard_error = run_goodall(
+        ["export", "metadata", "--since", SINCE, "--output", str(output), "--incident", str(incident)]
+    )
+
+    assert exit_code == exit_codes.ERROR
+    assert "surprise" in standard_error
+    assert "A private claim" not in standard_output + standard_error
+    assert not output.exists()
+
+
+def test_a_moment_outside_the_export_is_a_warning_and_the_export_is_still_written(
+    history: SyntheticHistory, tmp_path: Path
+) -> None:
+    output = tmp_path / "shared"
+    incident = write_incident_file(tmp_path, history)
+    other_repository = history.sessions["second_repository"].cwd
+
+    exit_code, standard_output, standard_error = run_goodall(
+        [
+            "export",
+            "metadata",
+            "--since",
+            SINCE,
+            "--repo",
+            str(other_repository),
+            "--output",
+            str(output),
+            "--incident",
+            str(incident),
+        ]
+    )
+
+    assert exit_code == exit_codes.SUCCESS, standard_error
+    assert "not among the records" in standard_output + standard_error
+    readme = (output / "README.md").read_text(encoding="utf-8")
+    assert "the moment marked is not among the records exported" in readme
+
+
+# ---------------------------------------------------------------------------
+# The header built straight from entries
+
+STARTS_AT = datetime(2026, 12, 3, 14, 0, tzinfo=UTC)
+ROLLOUT = PurePosixPath("sessions/2026/12/03/rollout-example.jsonl")
+
+
+def codex_entry(minutes: int, position: int, actor: str, kind: str, tool: str | None = None) -> TimelineEntry:
+    return TimelineEntry(
+        started_at=STARTS_AT + timedelta(minutes=minutes),
+        duration_seconds=None,
+        source="codex",
+        kind=kind,
+        actor=actor,
+        raw_record=RawRecordPointer("codex_home", ROLLOUT),
+        position=position,
+        content_block=None,
+        source_application="codex_exec",
+        tool=tool,
+    )
+
+
+def the_fateful_session() -> list[HeaderEntry]:
+    entries = [
+        codex_entry(0, 3, "human", "typed_prompt"),
+        codex_entry(2, 5, "ai", "tool_call", "exec"),
+        codex_entry(9, 8, "ai", "tool_call", "exec"),
+        codex_entry(10, 9, "ai", "message_text"),
+        codex_entry(11, 11, "ai", "message_text"),
+    ]
+    header_entries = []
+    for entry in entries:
+        header_entries.append(HeaderEntry(entry, "session-1", None))
+    return header_entries
+
+
+def export_facts(holds_agent_text: bool = False) -> ExportFacts:
+    return ExportFacts(
+        sharing_level="metadata only",
+        holds_agent_text=holds_agent_text,
+        counts=[("entries", 5), ("sessions", 1)],
+        left_out=["No prompt or reply is in it."],
+        redaction_policy_version="0",
+        goodall_version="0.4.0",
+        rule_versions={"evidence_header_rules_version": "1"},
+        built_at=NOW,
+    )
+
+
+def test_the_header_names_the_marked_step_the_persons_last_action_and_what_the_agent_wrote_after() -> None:
+    report = IncidentReport(
+        claim="The agent deleted a volume.",
+        moments=(MarkedMoment("codex_home", ROLLOUT, 8, kind="tool_call"),),
+        time_zone="America/New_York",
+    )
+
+    header = build_evidence_header(report, the_fateful_session(), export_facts(), Redactor([]))
+
+    parts = dict(header.parts)
+    assert [label for label, _ in header.parts] == ALL_LABELS
+    assert parts[LABEL_WHEN].startswith("The moment: 2026-12-03 14:09 UTC (2026-12-03 09:09 EST).")
+    assert "a tool call (exec) by the agent, in codex_exec" in parts[LABEL_MOMENT]
+    assert "a typed prompt by the person at 2026-12-03 14:00 UTC" in parts[LABEL_MOMENT]
+    assert parts[LABEL_AFTERWARDS].startswith("2 messages by the agent after the moment")
+    assert "They were written after the fact, not a log of why it acted." in parts[LABEL_AFTERWARDS]
+    assert "Their text is withheld" in parts[LABEL_AFTERWARDS]
+    assert "codex_exec: 1 session, 4 entries by the agent" in parts[LABEL_WHO_ACTED]
+    assert parts[LABEL_RULES].startswith("not recorded")
+    assert header.warnings == []
+
+
+def test_a_redacted_export_says_the_agents_later_words_are_in_it_redacted() -> None:
+    report = IncidentReport(moments=(MarkedMoment("codex_home", ROLLOUT, 8),))
+
+    header = build_evidence_header(report, the_fateful_session(), export_facts(holds_agent_text=True), Redactor([]))
+
+    assert "Their text is in this export, redacted." in dict(header.parts)[LABEL_AFTERWARDS]
+    assert "Holds 5 entries, 1 session." in dict(header.parts)[LABEL_EVIDENCE]
+
+
+def test_the_persons_words_pass_redaction_and_their_terms_before_the_header_shows_them() -> None:
+    report = IncidentReport(claim="Acme Widgets lost a database; mail ops@example.com", lost="The orders table")
+
+    header = build_evidence_header(report, the_fateful_session(), export_facts(), Redactor(["Acme Widgets"]))
+
+    claimed = dict(header.parts)[LABEL_CLAIMED]
+    assert "Acme Widgets" not in claimed
+    assert "ops@example.com" not in claimed
+    assert "lost a database" in claimed
+    assert "The orders table" in dict(header.parts)[LABEL_HARMED]
+
+
+def test_an_incident_file_is_read_with_its_moments(tmp_path: Path) -> None:
+    incident = tmp_path / "incident.toml"
+    incident.write_text(
+        'schema_version = 1\nclaim = "A claim."\ndiscovered_on = 2026-12-04\nrecovered = "partly"\n'
+        '[[moment]]\nkept_in = "codex_home"\npath = "sessions/a.jsonl"\nposition = 4\n',
+        encoding="utf-8",
+    )
+
+    report = read_incident_file(incident)
+
+    assert report == IncidentReport(
+        claim="A claim.",
+        discovered_on=date(2026, 12, 4),
+        recovered="partly",
+        moments=(MarkedMoment("codex_home", PurePosixPath("sessions/a.jsonl"), 4),),
+    )
+
+
+@pytest.mark.parametrize(
+    ("contents", "problem"),
+    [
+        ('claim = "x"\n', "schema_version"),
+        ('schema_version = 1\ncan_be_undone = "maybe"\n', "can_be_undone"),
+        ('schema_version = 1\ntime_zone = "Nowhere/Here"\n', "time_zone"),
+        ('schema_version = 1\n[[moment]]\nkept_in = "elsewhere"\npath = "a"\nposition = 1\n', "kept_in"),
+        ('schema_version = 1\n[[moment]]\nkept_in = "codex_home"\npath = "a"\n', "position"),
+        ("schema_version = 1\ndiscovered_on = 2026-12-04T10:00:00Z\n", "discovered_on"),
+        ("not toml at all = = =\n", "not TOML"),
+    ],
+)
+def test_an_incident_file_goodall_cannot_use_says_which_part(tmp_path: Path, contents: str, problem: str) -> None:
+    incident = tmp_path / "incident.toml"
+    incident.write_text(contents, encoding="utf-8")
+
+    failure = read_incident_file(incident)
+
+    assert not isinstance(failure, IncidentReport)
+    assert problem in failure.what_happened
+
+
+def test_a_moment_given_by_file_and_line_marks_the_same_entry_as_its_event_address(
+    history: SyntheticHistory, tmp_path: Path
+) -> None:
+    session = history.sessions["main_checkout"]
+    _, line = rejected_write_address(history)
+    incident = tmp_path / "incident.toml"
+    incident.write_text(
+        f'schema_version = 1\n[[moment]]\nfile = "{session.transcript}"\nline = {line}\n', encoding="utf-8"
+    )
+    output = tmp_path / "shared"
+
+    exit_code, standard_output, standard_error = run_goodall(
+        ["export", "metadata", "--since", SINCE, "--output", str(output), "--incident", str(incident)]
+    )
+
+    assert exit_code == exit_codes.SUCCESS, standard_error
+    readme = (output / "README.md").read_text(encoding="utf-8")
+    assert "a tool call (Write) by the agent" in readme
+    assert "marked by the person as where it went wrong" in readme
+
+
+def test_a_moment_given_by_file_and_by_address_at_once_is_refused(tmp_path: Path) -> None:
+    incident = tmp_path / "incident.toml"
+    incident.write_text(
+        'schema_version = 1\n[[moment]]\nfile = "/a.jsonl"\nline = 3\nkept_in = "codex_home"\n', encoding="utf-8"
+    )
+
+    failure = read_incident_file(incident)
+
+    assert not isinstance(failure, IncidentReport)
+    assert "both file and kept_in" in failure.what_happened
