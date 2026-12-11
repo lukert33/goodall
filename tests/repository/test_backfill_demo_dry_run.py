@@ -92,3 +92,14 @@ def test_render_reports_each_tape_that_failed(tmp_path: Path) -> None:
     failures = script.render_tapes(RealRunner(), ["no-such-program-vhs"], tmp_path / "out", {})
     assert len(failures) == len(list(script.TAPES_FOLDER.glob("*.tape")))
     assert "no-such-program-vhs" in failures[0]
+
+
+def test_redacted_export_tape_waits_for_its_result_not_a_fixed_time() -> None:
+    """The scout export is slow, so the tape waits for the last line it prints.
+
+    The output is taller than the 720-pixel screen, so its opening lines
+    scroll away; only the closing viewer command is always on screen.
+    """
+    script = load_script()
+    text = (script.TAPES_FOLDER / "4b-redacted-scout-export.tape").read_text()
+    assert "Wait+Screen@90s /scout view -T/" in text

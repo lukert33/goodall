@@ -27,6 +27,9 @@ Show
 Type "goodall export scout --redact"
 Sleep 500ms
 Enter
-Sleep 8s
+# The redacted Scout export loads the scout extra and takes far longer than a
+# fixed sleep can promise. Wait for the last thing it prints, the viewer command:
+# the output is taller than the screen, so its first lines scroll away.
+Wait+Screen@90s /scout view -T/
 # A pause on the result.
 Sleep 4s
