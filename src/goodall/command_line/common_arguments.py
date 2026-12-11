@@ -5,6 +5,8 @@ Called by the modules in goodall.command_line that build a command group's parse
 
 import argparse
 
+from goodall.capture.backfill_command import ANTIGRAVITY_NOT_CHOSEN_BY_FOLDER
+
 
 def add_json_argument(parser: argparse.ArgumentParser) -> None:
     """Add the --json flag every command agents call offers."""
@@ -41,7 +43,7 @@ def add_history_selection_arguments(parser: argparse.ArgumentParser) -> None:
         help=(
             "Only this repository, with every worktree of it and everything that worked inside its folder. May "
             "be given more than once. A folder that is not a repository's main checkout stands for the sessions "
-            "that worked in it or inside it."
+            "that worked in it or inside it. " + ANTIGRAVITY_NOT_CHOSEN_BY_FOLDER
         ),
     )
     parser.add_argument(

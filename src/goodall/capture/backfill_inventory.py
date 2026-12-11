@@ -135,6 +135,29 @@ Claude session's subagents are counted with it.
   changed last, as for a work block. Trap: when that copy is compressed,
   the other is plain, and this Python cannot read zstd, the thread is
   counted unreadable.
+
+Antigravity conversations (Beads issue goodall-r6f9) are found where the
+Antigravity family finds them for a work block
+(goodall.capture.antigravity_family): each application folder in
+`~/.gemini` (`antigravity/`, `antigravity-cli/`, `antigravity-ide/`), a
+conversation for each `brain/<id>/` or `conversations/<id>.db`. What is
+read, and nothing else: each step's `created_at`, in the whole transcript
+(`transcript_full.jsonl`) and its chunks.
+
+- A conversation is in range when one of its steps carries a time inside
+  the range, with the same saving for a file last changed before the range
+  began. A line that is not a step with a time is passed over; a file that
+  cannot be read is one of the `problems`, naming the file.
+- Antigravity keeps no folder for a conversation: nothing in a step says
+  where it worked. So a conversation is placed in no repository, and
+  --repo, --exclude and --include-unattributed do not choose it: every
+  conversation in range is listed, in one group of its own
+  (`Inventory.antigravity`), whatever folders were given. It never makes a
+  given folder matched or unmatched.
+- An application folder that is a symbolic link is not followed, and is
+  one of the problems, as for a work block.
+- Goodall never starts an Antigravity conversation itself, so none is left
+  out as goodall's own.
 """
 
 import contextlib
@@ -146,7 +169,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from pathlib import Path
 
-from goodall.capture import claude_family, codex_family
+from goodall.capture import antigravity_family, claude_family, codex_family
 from goodall.capture.claude_family import list_claude_sessions
 from goodall.capture.session_repositories import HowFound, RepositoryFinder, read_session_cwd
 from goodall.capture.source_applications import AgentSession, time_under_key, zoned_time
@@ -341,6 +364,51 @@ class ThreadHistory:
 
 
 @dataclass
+class FoundConversation:
+    """One Antigravity conversation with a step inside the range.
+
+    - `application_folder_name` is the folder in `~/.gemini` that holds it
+      (`antigravity`, `antigravity-cli` or `antigravity-ide`), and
+      `application_folder` that folder's path, which `goodall report` reads
+      it from.
+    - The times and `active_days` are of its steps inside the range; the
+      days are in local time.
+    """
+
+    id: str
+    application_folder_name: str
+    application_folder: Path
+    first_record_at: datetime
+    last_record_at: datetime
+    active_days: set[date]
+
+
+@dataclass
+class ConversationHistory:
+    """The Antigravity conversations in range: one group, in no repository, since Antigravity keeps no folder."""
+
+    conversations: list[FoundConversation] = field(default_factory=list)
+
+    def first_record_at(self) -> datetime | None:
+        moments = []
+        for conversation in self.conversations:
+            moments.append(conversation.first_record_at)
+        return min(moments, default=None)
+
+    def last_record_at(self) -> datetime | None:
+        moments = []
+        for conversation in self.conversations:
+            moments.append(conversation.last_record_at)
+        return max(moments, default=None)
+
+    def active_days(self) -> list[date]:
+        days: set[date] = set()
+        for conversation in self.conversations:
+            days.update(conversation.active_days)
+        return sorted(days)
+
+
+@dataclass
 class Inventory:
     """What `find_history` found.
 
@@ -359,6 +427,8 @@ class Inventory:
     - `goodall_started_session_count` and `codex_goodall_started_thread_count`
       are the sessions and threads chosen by the folders asked for that
       were left out as goodall's own (see the top of this file).
+    - `antigravity` is every Antigravity conversation in the range, whatever
+      folders were asked for (see the top of this file).
     """
 
     repositories: list[RepositoryHistory] = field(default_factory=list)
@@ -370,6 +440,7 @@ class Inventory:
     codex_unreadable_thread_count: int = 0
     goodall_started_session_count: int = 0
     codex_goodall_started_thread_count: int = 0
+    antigravity: ConversationHistory = field(default_factory=ConversationHistory)
 
     def listed_histories(self, include_unattributed: bool) -> list[RepositoryHistory]:
         """The groups a command given the same flags works on: each repository, then the unattributed group.
@@ -400,7 +471,7 @@ def find_history(
     desktop_sessions: Path,
     goodall_started: Collection[tuple[str, str]] = frozenset(),
 ) -> Inventory:
-    """List the Claude sessions and Codex threads on this Mac that `selection` asks for, by repository.
+    """List the Claude sessions, Codex threads and Antigravity conversations on this Mac that `selection` asks for.
 
     `projects_folder` is Claude Code's projects folder and `desktop_sessions`
     the desktop app's folder of session files (desktop_sessions_folder);
@@ -408,7 +479,8 @@ def find_history(
     goodall started itself, each as (app family, agent session id), read by
     the caller from goodall's records (goodall.capture.goodall_started_sessions):
     they are left out and counted, by the rule at the top of this file. Codex's folders are found from the environment
-    (goodall.capture.codex_family). Git is asked, through `runner`, which
+    (goodall.capture.codex_family), and Antigravity's from the home folder
+    (goodall.capture.antigravity_family). Git is asked, through `runner`, which
     repository each session's folder belongs to. Never raises for what it
     cannot read.
     """
@@ -416,6 +488,8 @@ def find_history(
     sessions, every_session_id = sessions_in_range(projects_folder, selection, inventory.problems)
     gone_sessions = gone_sessions_in_range(desktop_sessions, every_session_id, selection)
     threads, inventory.codex_unreadable_thread_count = threads_in_range(selection, inventory.problems)
+    # Antigravity keeps no folder for a conversation, so no folder chooses one.
+    inventory.antigravity.conversations = conversations_in_range(selection, inventory.problems)
 
     folders: list[Path] = []
     for session in sessions:
@@ -889,6 +963,73 @@ def has_compressed_file_that_may_be_in_range(compressed_files_not_read: list[Pat
         if selection.started_at is None or file_status.st_mtime >= selection.started_at.timestamp():
             return True
     return False
+
+
+def conversations_in_range(selection: Selection, problems: list[str]) -> list[FoundConversation]:
+    """Every Antigravity conversation with a step inside the range, in the order the family lists them."""
+    found = antigravity_family.find_conversations()
+    problems.extend(found.problems)
+    conversations: list[FoundConversation] = []
+    for agent_session in found.agent_sessions:
+        conversation = read_conversation(agent_session, selection, problems)
+        if conversation is not None:
+            conversations.append(conversation)
+    return conversations
+
+
+def read_conversation(
+    agent_session: AgentSession, selection: Selection, problems: list[str]
+) -> FoundConversation | None:
+    """What the inventory keeps of one Antigravity conversation; None when none of its steps is inside the range.
+
+    A step may be in the whole transcript and in a chunk too; reading both
+    changes nothing kept, since only times and days are.
+    """
+    application_folder = agent_session.folder
+    try:
+        record_files = antigravity_family.record_files_of(application_folder, agent_session.id)
+    except OSError as error:
+        problems.append(
+            f"Could not look inside {application_folder / 'brain' / agent_session.id} ({type(error).__name__})."
+        )
+        return None
+    times = RecordTimes()
+    for record_file in record_files:
+        try:
+            read_step_times(application_folder / record_file, selection, times)
+        except FileNotFoundError:
+            # A conversation with its database alone, or its steps in chunks alone.
+            continue
+        except OSError as error:
+            problems.append(f"Could not read {application_folder / record_file} ({type(error).__name__}).")
+    if times.first_record_at is None or times.last_record_at is None:
+        return None
+    return FoundConversation(
+        id=agent_session.id,
+        application_folder_name=application_folder.name,
+        application_folder=application_folder,
+        first_record_at=times.first_record_at,
+        last_record_at=times.last_record_at,
+        active_days=times.active_days,
+    )
+
+
+def read_step_times(record_file: Path, selection: Selection, times: RecordTimes) -> None:
+    """Add to `times` each step in one Antigravity transcript file whose `created_at` is inside the range.
+
+    Raises OSError when the file cannot be read. A file last changed before
+    the range began is not opened, as for a Claude transcript
+    (read_record_times). Only `created_at` is read from a step.
+    """
+    if selection.started_at is not None and record_file.stat().st_mtime < selection.started_at.timestamp():
+        return
+    with record_file.open("rb") as lines:
+        for line in lines:
+            if b'"created_at"' not in line:
+                continue
+            moment = antigravity_family.record_time(line)
+            if moment is not None and selection.holds(moment):
+                add_record_time(times, moment, None)
 
 
 def gone_sessions_in_range(

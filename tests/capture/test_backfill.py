@@ -11,6 +11,7 @@ This Mac's local time is set to UTC unless a test says otherwise, so a
 date given to --since or --until has a known meaning.
 """
 
+import contextlib
 import gzip
 import io
 import json
@@ -26,6 +27,12 @@ from typing import Any
 
 import pytest
 
+from antigravity_history import (
+    CONVERSATION,
+    MADE_UP_CONTENT,
+    OTHER_CONVERSATION,
+    write_antigravity_conversation,
+)
 from claude_code_history import (
     SyntheticHistory,
     make_repository,
@@ -128,6 +135,7 @@ def test_dry_run_json_has_a_stable_shape(history: SyntheticHistory) -> None:
     document = backfill_json([])
 
     assert sorted(document) == [
+        "antigravity",
         "asked",
         "codex",
         "dry_run",
@@ -1423,3 +1431,152 @@ def test_a_codex_rollout_gone_between_listing_and_reading_is_passed_over_without
     document = backfill_json([])
 
     assert document["problems"] == []
+
+
+# ---------------------------------------------------------------------------
+# Antigravity conversations (Beads issue goodall-r6f9)
+
+
+def test_dry_run_lists_antigravity_conversations_in_one_group_of_their_own(history: SyntheticHistory) -> None:
+    write_antigravity_conversation(
+        history.home, [datetime(2026, 12, 1, 10, 0, tzinfo=UTC), datetime(2026, 12, 1, 10, 5, tzinfo=UTC)]
+    )
+    write_antigravity_conversation(
+        history.home,
+        [datetime(2026, 12, 2, 16, 0, tzinfo=UTC), datetime(2026, 12, 2, 16, 30, tzinfo=UTC)],
+        conversation=OTHER_CONVERSATION,
+        application_folder_name="antigravity-cli",
+    )
+
+    exit_code, output, standard_error = run_goodall(["backfill", "--dry-run"])
+    document = backfill_json([])
+
+    assert exit_code == exit_codes.SUCCESS
+    assert standard_error == ""
+    joined = " ".join(output.split())
+    assert "Antigravity conversations on this Mac" in joined
+    assert "Antigravity keeps no folder for a conversation" in joined
+    assert "2 (2026-12-01, 2026-12-02)" in joined
+    assert document["antigravity"] == {
+        "found": {
+            "conversation_count": 2,
+            "first_record_at": "2026-12-01T10:00:00+00:00",
+            "last_record_at": "2026-12-02T16:30:00+00:00",
+        },
+        "active_days": ["2026-12-01", "2026-12-02"],
+    }
+
+
+def test_repo_and_exclude_do_not_choose_antigravity_conversations(history: SyntheticHistory) -> None:
+    write_antigravity_conversation(history.home, [datetime(2026, 12, 1, 10, 0, tzinfo=UTC)])
+
+    only_library = backfill_json(["--repo", str(example_library(history))])
+    without_app = backfill_json(["--exclude", str(example_app(history))])
+
+    assert only_library["antigravity"]["found"]["conversation_count"] == 1
+    assert without_app["antigravity"]["found"]["conversation_count"] == 1
+
+
+def test_an_antigravity_conversation_is_in_range_by_its_steps_times(history: SyntheticHistory) -> None:
+    write_antigravity_conversation(
+        history.home, [datetime(2026, 11, 30, 10, 0, tzinfo=UTC), datetime(2026, 12, 2, 10, 0, tzinfo=UTC)]
+    )
+
+    last_day = backfill_json(["--since", "2026-12-02"])
+    between = backfill_json(["--since", "2026-12-01", "--until", "2026-12-01"])
+
+    assert last_day["antigravity"]["found"]["conversation_count"] == 1
+    assert last_day["antigravity"]["active_days"] == ["2026-12-02"]
+    assert between["antigravity"]["found"]["conversation_count"] == 0
+
+
+def test_an_antigravity_conversation_with_its_steps_in_chunks_alone_is_listed(history: SyntheticHistory) -> None:
+    write_antigravity_conversation(history.home, [datetime(2026, 12, 1, 10, 0, tzinfo=UTC)], in_chunks_only=True)
+
+    document = backfill_json([])
+
+    assert document["antigravity"]["found"]["conversation_count"] == 1
+
+
+def test_dry_run_never_prints_what_an_antigravity_step_holds_nor_its_conversation_id(
+    history: SyntheticHistory,
+) -> None:
+    transcript = write_antigravity_conversation(history.home, [datetime(2026, 12, 1, 10, 0, tzinfo=UTC)])
+
+    _, output, standard_error = run_goodall(["backfill", "--dry-run", "--include-unattributed"])
+    _, json_output, _ = run_goodall(["backfill", "--dry-run", "--json"])
+
+    for printed in (output, standard_error, json_output):
+        assert MADE_UP_CONTENT not in printed
+        assert CONVERSATION not in printed
+        assert str(transcript) not in printed
+
+
+def test_an_antigravity_transcript_that_cannot_be_read_is_a_warning_naming_the_file(
+    history: SyntheticHistory,
+) -> None:
+    transcript = write_antigravity_conversation(history.home, [datetime(2026, 12, 1, 10, 0, tzinfo=UTC)])
+    transcript.chmod(0)
+    try:
+        exit_code, output, standard_error = run_goodall(["backfill", "--dry-run"])
+    finally:
+        transcript.chmod(0o600)
+
+    assert exit_code == exit_codes.SUCCESS
+    assert str(transcript) in standard_error
+    assert MADE_UP_CONTENT not in standard_error
+    assert "No Antigravity conversations were found" in " ".join(output.split())
+
+
+def test_an_antigravity_folder_that_is_a_symbolic_link_is_not_followed(
+    history: SyntheticHistory, tmp_path: Path
+) -> None:
+    elsewhere = tmp_path / "elsewhere"
+    write_antigravity_conversation(elsewhere, [datetime(2026, 12, 1, 10, 0, tzinfo=UTC)])
+    (history.home / ".gemini").mkdir()
+    (history.home / ".gemini" / "antigravity").symlink_to(elsewhere / ".gemini" / "antigravity")
+
+    document = backfill_json([])
+
+    assert document["antigravity"]["found"]["conversation_count"] == 0
+    assert len(document["problems"]) == 1
+    assert "symbolic link" in document["problems"][0]
+
+
+def test_dry_run_with_no_antigravity_folder_says_none_were_found(history: SyntheticHistory) -> None:
+    exit_code, output, _ = run_goodall(["backfill", "--dry-run"])
+    document = backfill_json([])
+
+    assert exit_code == exit_codes.SUCCESS
+    assert "No Antigravity conversations were found" in " ".join(output.split())
+    assert document["antigravity"] == {
+        "found": {"conversation_count": 0, "first_record_at": None, "last_record_at": None},
+        "active_days": [],
+    }
+
+
+def test_find_history_keeps_where_each_antigravity_conversation_is(history: SyntheticHistory) -> None:
+    write_antigravity_conversation(
+        history.home, [datetime(2026, 12, 1, 10, 0, tzinfo=UTC)], application_folder_name="antigravity-ide"
+    )
+
+    inventory = find_history(
+        Selection(), FakeRunner(), history.projects_folder, backfill_inventory.desktop_sessions_folder()
+    )
+
+    [conversation] = inventory.antigravity.conversations
+    assert conversation.id == CONVERSATION
+    assert conversation.application_folder_name == "antigravity-ide"
+    assert conversation.application_folder == history.home / ".gemini" / "antigravity-ide"
+
+
+@pytest.mark.parametrize("command", ["backfill", "report"])
+def test_help_says_folders_do_not_choose_antigravity_conversations(command: str) -> None:
+    help_output = io.StringIO()
+    with contextlib.redirect_stdout(help_output):
+        cli.main([command, "--help"], runner=FakeRunner())
+
+    assert (
+        "Antigravity keeps no folder for a conversation, so --repo and --exclude do not choose its conversations"
+        in " ".join(help_output.getvalue().split())
+    )
