@@ -127,6 +127,7 @@ from pathlib import Path
 import factory_log
 import factory_settings
 import factory_snapshot
+import factory_usage
 import seat
 
 # --- The stops, and the settings the owner may want to change --------------------
@@ -1829,9 +1830,17 @@ def start_session(seat_key: str, queue: list[dict[str, object]], report: PassRep
 # --- One pass ------------------------------------------------------------------
 
 
+def current_usage() -> dict[str, object]:
+    """The weekly usage reading and whether starts are paused, in the shape `status --json` prints (goodall-y44a)."""
+    return factory_usage.as_status(factory_usage.newest_reading(factory_folder() / "sessions"))
+
+
 def one_pass() -> PassReport:
     """Settle every agent session that has ended, then start each free seat whose queue is not empty."""
     report = PassReport()
+    usage = current_usage()
+    usage_is_paused = bool(usage["paused"])
+    pause_sentence = factory_usage.pause_sentence(usage) if usage_is_paused else ""
     for seat_key in seat.SEAT_KEYS:
         metadata = seat_metadata(seat_key)
         in_flight = in_flight_for(metadata)
@@ -1856,6 +1865,9 @@ def one_pass() -> PassReport:
                     f"{seat_key}: has work, but its last agent session left no handoff note, so it is skipped "
                     f"until you have looked. Then run `{COMMAND} looked {seat_key}`."
                 )
+            continue
+        if usage_is_paused:
+            report.lines.append(f"{seat_key}: has work, but {pause_sentence}")
             continue
         if metadata.get("factory_declined_queue"):
             forget_the_declined_queue(seat_key)
@@ -2058,7 +2070,12 @@ def status(snapshot: factory_snapshot.Snapshot | None = None) -> dict[str, objec
             }
         )
     running = tmux_session_exists(LOOP_TMUX_SESSION)
-    return {"running": running, "run_started_at": run_started_at() if running else "", "seats": seats}
+    return {
+        "running": running,
+        "run_started_at": run_started_at() if running else "",
+        "seats": seats,
+        "usage": current_usage(),
+    }
 
 
 def how_long_since(utc_time: str) -> str:
@@ -2092,6 +2109,18 @@ def status_in_words(current: dict[str, object]) -> str:
         lines.append(f"The factory is running. This run started at {current['run_started_at']}.")
     else:
         lines.append(f"The factory is not running. Turn it on with `{COMMAND} start`.")
+
+    usage = current["usage"]
+    assert isinstance(usage, dict)
+    if usage["paused"]:
+        lines.append(f"Starts are paused for usage. {factory_usage.pause_sentence(usage)}")
+    elif usage["utilization"] is None:
+        lines.append("There is no recent usage reading, so sessions start as usual.")
+    else:
+        lines.append(
+            f"Weekly usage is at {factory_usage.percent(float(usage['utilization']))}, under the "
+            f"{factory_usage.percent(float(usage['stop_at']))} stop."
+        )
 
     seats = current["seats"]
     assert isinstance(seats, list)

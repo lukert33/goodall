@@ -65,6 +65,7 @@ import factory_router
 import factory_runner
 import factory_shared_snapshot
 import factory_snapshot
+import factory_usage
 import seat
 
 SECONDS_BETWEEN_REDRAWS = 5
@@ -392,6 +393,11 @@ def draw(view: dict[str, object], color: bool = False) -> str:
     lines.append("")
     problems = list(view["failures"]) + quiet_lines(view) + lines_for_the_limit(seats)  # type: ignore[call-overload]
     lines += counter_lines(view, len(problems))
+    usage = current.get("usage")
+    if isinstance(usage, dict) and usage["paused"]:
+        lines.append("Usage    " + factory_usage.pause_sentence(usage))
+    elif isinstance(usage, dict) and usage["utilization"] is not None:
+        lines.append(f"Usage    {factory_usage.percent(float(usage['utilization']))} of the week's window")
     lines.append("")
     lines += seat_table(view, color)
     lines.append("")
