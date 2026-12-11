@@ -19,7 +19,11 @@ It works on two kinds of timeline:
   started itself (ADR 0038) sits in that folder beside the person's and is
   left out, by its record in this account's log directory
   (goodall.capture.goodall_started_sessions), when its transcript bears
-  that record out.
+  that record out. The Codex threads on this Mac are read too, in place
+  from Codex's own folders, chosen as goodall backfill and goodall report
+  choose them (goodall.capture.backfill_inventory): since the start of the
+  --since day and, with --repo, in a repository given. Each is in no
+  project.
 - this account's eval's timeline otherwise, built again first when it is
   missing or was built by other rules, as `goodall timeline` does. The
   default folder is `exports/metadata` in the log directory. An entry from
@@ -83,6 +87,7 @@ from goodall.attribution.timeline_entries import (
     APPLICATIONS,
     CATEGORIES,
     IN_CLAUDE_PROJECTS,
+    IN_CODEX_HOME,
     IN_LOG_DIRECTORY,
     KINDS,
     OUTCOMES,
@@ -95,7 +100,7 @@ from goodall.attribution.timeline_entries import (
     TimelineEntry,
     TimelineWorkBlock,
 )
-from goodall.capture import claude_family, goodall_started_sessions
+from goodall.capture import backfill_inventory, claude_family, goodall_started_sessions
 from goodall.capture.records import END_STATES
 from goodall.capture.session_repositories import RepositoryFinder, repositories_of_sessions
 from goodall.capture.source_applications import AgentSession
@@ -118,7 +123,7 @@ from goodall.export.redaction import REDACTION_POLICY_VERSION, TERM_LIST_FILE_NA
 
 # The version of the rules in docs/export/metadata-export.md: what an entry
 # keeps, how ids are given and how times are cut.
-METADATA_EXPORT_RULES_VERSION = "4"
+METADATA_EXPORT_RULES_VERSION = "5"
 
 # The files an export folder holds.
 TIMELINE_FILE_NAME = "timeline.json"
@@ -134,6 +139,10 @@ SET_ASIDE_SUFFIX = ".goodall-earlier"
 
 # What made the folder, in timeline.json and in the marker file.
 MADE_BY = "goodall export metadata"
+
+# The label rule of a Codex subagent's replay of its parent's history
+# (goodall.attribution.actor_labels_codex): the parent already holds it.
+CODEX_REPLAYED_FROM_PARENT = "codex_replayed_from_parent"
 
 # What `made_from` says.
 MADE_FROM_PREVIEW = "preview"
@@ -162,7 +171,7 @@ class MetadataExportRequest:
 
     @property
     def is_preview(self) -> bool:
-        """True when the person asked for a preview of Claude Code's history rather than this eval's timeline."""
+        """True when the person asked for a preview of the history on this Mac rather than this eval's timeline."""
         return self.since is not None or len(self.repositories) > 0
 
 
@@ -365,24 +374,93 @@ def read_preview(
     if request.since is not None:
         started_at = datetime(request.since.year, request.since.month, request.since.day).astimezone()
     now = clock()
+    problems: list[str] = []
+    threads_by_folder = codex_threads_chosen(finder, given_folders, request.since is not None, started_at, problems)
+
+    # build_preview_timeline reads one Codex folder, so each Codex folder
+    # that holds a chosen thread is built on its own, and the Claude
+    # sessions are read with the first, as goodall report does.
+    codex_folders: list[Path | None] = [*threads_by_folder]
+    if not codex_folders:
+        codex_folders.append(None)
+    entries: list[TimelineEntry] = []
+    metadata: dict[str, str] = {}
     with tempfile.TemporaryDirectory(prefix="goodall-metadata-export-") as temporary:
-        build = timeline_preview.build_preview_timeline(projects_folder, chosen, started_at, now, Path(temporary), now)
-        if not build.built:
-            return timeline_not_built_failure(len(build.problems))
-        try:
-            entries = timeline.read_entries_overlapping(build.timeline_file, started_at, now)
-            metadata = timeline.read_metadata(build.timeline_file)
-        except sqlite3.Error:
-            return timeline_not_built_failure(0)
+        for place, codex_folder in enumerate(codex_folders):
+            claude_files = chosen if place == 0 else []
+            codex_threads = threads_by_folder[codex_folder] if codex_folder is not None else None
+            output_folder = Path(temporary) / str(place)
+            output_folder.mkdir()
+            build = timeline_preview.build_preview_timeline(
+                projects_folder,
+                claude_files,
+                started_at,
+                now,
+                output_folder,
+                now,
+                codex_folder=codex_folder,
+                codex_threads=codex_threads,
+            )
+            for problem in build.problems:
+                if problem not in problems:
+                    problems.append(problem)
+            if not build.built:
+                return timeline_not_built_failure(len(problems))
+            try:
+                for entry in timeline.read_entries_overlapping(build.timeline_file, started_at, now):
+                    # A Codex subagent's rollout opens with a replay of its
+                    # parent's history, which the parent's rollout holds already.
+                    if entry.label_rule == CODEX_REPLAYED_FROM_PARENT:
+                        continue
+                    entries.append(entry)
+                if not metadata:
+                    metadata = timeline.read_metadata(build.timeline_file)
+            except sqlite3.Error:
+                return timeline_not_built_failure(0)
+    entries.sort(key=lambda entry: entry.started_at)
+    folders: dict[str, list[Path]] = {IN_CLAUDE_PROJECTS: [projects_folder]}
+    if threads_by_folder:
+        folders[IN_CODEX_HOME] = list(threads_by_folder)
     return TimelineRead(
         made_from=MADE_FROM_PREVIEW,
         entries=entries,
         work_blocks=[],
         rule_versions=rule_versions_from(metadata),
         repository_of_transcript=repository_of_transcript,
-        problems=build.problems,
-        folders={IN_CLAUDE_PROJECTS: [projects_folder]},
+        problems=problems,
+        folders=folders,
     )
+
+
+def codex_threads_chosen(
+    finder: RepositoryFinder, given_folders: list[Path], has_since: bool, started_at: datetime, problems: list[str]
+) -> dict[Path, list[str]]:
+    """The Codex threads on this Mac that a preview reads, by the Codex folder each is kept in.
+
+    They are chosen as `goodall backfill` and `goodall report` choose them
+    (goodall.capture.backfill_inventory): a thread with a record since the
+    start of the --since day, and, when --repo is given, whose own folder
+    is in a repository given, or inside a folder given. Goodall never
+    starts a Codex thread (codex_family.opens_as_goodall_run), so none is
+    left out as goodall's own. What cannot be read goes in `problems`.
+    """
+    selection = backfill_inventory.Selection(started_at=started_at if has_since else None, repos=tuple(given_folders))
+    threads, _ = backfill_inventory.threads_in_range(selection, problems)
+    folders_of_threads = []
+    for thread in threads:
+        if thread.cwd is not None:
+            folders_of_threads.append(thread.cwd)
+    answers = finder.find(folders_of_threads)
+    threads_by_folder: dict[Path, list[str]] = {}
+    for thread in threads:
+        if thread.cwd is not None:
+            thread.repository = answers[thread.cwd].repository
+        if not backfill_inventory.is_selected(thread.cwd, thread.repository, selection):
+            continue
+        if thread.folder is None:
+            continue
+        threads_by_folder.setdefault(thread.folder, []).append(thread.id)
+    return threads_by_folder
 
 
 def goodall_started_session_ids(log_directory: Path | None) -> set[str] | Failure:
@@ -825,7 +903,7 @@ def readme_text(about: dict[str, object], evidence: EvidenceHeader | None = None
     assert isinstance(rule_versions, dict)
     made_from = "an eval's timeline"
     if about["made_from"] == MADE_FROM_PREVIEW:
-        made_from = "a preview of Claude Code's history on one Mac"
+        made_from = "a preview of the Claude Code and Codex history on one Mac"
     version_lines = []
     for name, version in rule_versions.items():
         version_lines.append(f"- {name}: {version}")
@@ -903,7 +981,8 @@ def output_missing_failure() -> Failure:
         kind="metadata_export_output_missing",
         what_happened="Nothing was exported, because no folder was named to hold the export.",
         why=(
-            "With --since or --repo, goodall exports a preview of Claude Code's history on this Mac, which has no "
+            "With --since or --repo, goodall exports a preview of the Claude Code and Codex history on this Mac, "
+            "which has no "
             "eval to hold it."
         ),
         what_to_do_next="Name a new or empty folder with --output, and run the command again.",
@@ -1108,7 +1187,9 @@ def show_result(terminal: Terminal, result: MetadataExportResult, as_json: bool)
         [
             (
                 "Made from",
-                "a preview of Claude Code's history" if result.made_from == MADE_FROM_PREVIEW else "this eval",
+                "a preview of the Claude Code and Codex history"
+                if result.made_from == MADE_FROM_PREVIEW
+                else "this eval",
             ),
             ("Entries", str(result.counts["entries"])),
             ("Sessions", str(result.counts["sessions"])),
