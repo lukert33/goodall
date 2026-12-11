@@ -20,6 +20,11 @@ before changing a line here.
   December, run the dry run (below). A beat whose step fails there, or
   whose issue has not merged, is cut from the recording, not shown as a
   mock-up: the voice-over line for it goes too.
+- The `goodall` on the PATH is the one built from `main`. Run `which -a goodall`
+  and `goodall --version`, and compare the install time with your last
+  `git pull`. If the first one is `/usr/local/goodall/bin/goodall` and is
+  older, run `scripts/install-for-every-account.sh`. Then
+  `goodall report --help` must print a usage line, not "invalid choice".
 - The recording shows the owner's real history, so the screen shows real
   folder paths, including the account's user name. Before recording,
   run each terminal step once off camera and read its output for anything
