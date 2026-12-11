@@ -85,6 +85,7 @@ import factory_review
 import factory_runner
 import factory_snapshot
 import factory_unmergeable
+import factory_usage
 import seat
 
 LABELS_THAT_ASK_FOR_THE_OWNER = [factory_runner.NEEDS_HUMAN_INPUT, "needs-human-factory-judgment"]
@@ -229,6 +230,21 @@ def skipped_seat_items(snapshot: factory_snapshot.Snapshot) -> list[WaitingItem]
             )
         )
     return items
+
+
+def usage_pause_items() -> list[WaitingItem]:
+    """The pause of new sessions for weekly usage, when there is one (goodall-y44a). Nothing for the owner to do."""
+    usage = factory_runner.current_usage()
+    if not usage["paused"]:
+        return []
+    return [
+        WaitingItem(
+            "usage paused",
+            "usage_paused",
+            factory_usage.pause_sentence(usage),
+            "Nothing: starts resume at the reset. To start sooner, raise USAGE_STOP_AT in tools/factory_settings.py.",
+        )
+    ]
 
 
 def latest_outcomes(entries: list[dict[str, object]]) -> dict[str, dict[str, object]]:
@@ -442,7 +458,7 @@ def gather(snapshot: factory_snapshot.Snapshot | None = None) -> WaitingList:
     """
     if snapshot is None:
         snapshot = factory_snapshot.take()
-    items = issue_items(snapshot) + skipped_seat_items(snapshot) + default_items(snapshot)
+    items = issue_items(snapshot) + skipped_seat_items(snapshot) + usage_pause_items() + default_items(snapshot)
     warnings: list[str] = []
     pull_requests = open_pull_requests()
     if pull_requests is None:

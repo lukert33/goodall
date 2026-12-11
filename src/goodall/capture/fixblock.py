@@ -393,7 +393,7 @@ def work_block_deleted_failure(deleted: records.DeletedWorkBlock) -> Failure:
     return Failure(
         kind="fixblock_work_block_deleted",
         what_happened=(
-            f"What work block {deleted.id} captured was deleted, on {describe_moment(deleted.deleted_at)}. "
+            f"What work block {deleted.id} recorded was deleted, on {describe_moment(deleted.deleted_at)}. "
             "Nothing was recorded."
         ),
         # The record is not placed: it is usually in the record repo, but may

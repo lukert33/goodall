@@ -31,8 +31,13 @@ The document, which is a stable contract with the helper
     work_block          {id, workstream, started_at} while recording, else null
     paused_work_block   {id, workstream, paused_at} while paused, else null
     workstreams         [{name, main}], the contributor's main workstream first
-    enabled             {record_work_block, pause, stop_recording, add_note, mark_mistake, work_blocks}:
-                        which menu items make sense now
+    enabled             {record_work_block, pause, stop_recording, add_note, mark_mistake, work_blocks,
+                        keep_recording}: which menu items make sense now
+    time_limit          {stops_at, near, keep_for_label} while recording a work block that has a
+                        time limit, else null: when it stops (UTC), whether that is within the
+                        warning window, and the words for the menu's first Keep recording choice
+                        ("For another 2 h, until 15:47"). Null too once the person chose to keep
+                        recording until they stop
     setup               {usable, reason}: reason is null when usable, else a sentence for a person
     watch_folder        the folder whose changes mean "ask again", or null
     ask_notification_permission   true once goodall is set up here: the icon may ask macOS
@@ -54,6 +59,18 @@ Decisions a reader would otherwise reverse-engineer:
   recording or not. Whether there is one yet is not this command's to find
   out (it reads two small files and builds nothing); `goodall summary` says so
   when there is none. Adding the key did not raise `schema_version`.
+- The time limit is shown only while recording. A paused work block's
+  deadline does not pass while the work block is paused, so there is
+  nothing to warn of (goodall-ec0k). `near` uses the same constant as the
+  warning notification, `time_limit_check.WARNING_BEFORE`, so the icon and
+  the notification agree. The status line names the stop time only when it is
+  near: a person who has hours left needs no reminder in every menu.
+- Keep recording (`enabled.keep_recording`) is offered whenever a time
+  limit applies and the work block is recording, not only inside the
+  warning window: someone who sees the limit coming can extend early, and
+  each choice adds the full limit again (goodall-ec0k, ADR 0024's
+  amendment). Adding `time_limit` and this key did not raise
+  `schema_version`.
 - Nothing in `status_line` or `setup.reason` says "eval" (ADR 0021): the
   helper shows them as they are. That is why `setup.reason` is one of two
   fixed sentences and not the text of goodall's own failures, which name
@@ -80,10 +97,11 @@ Decisions a reader would otherwise reverse-engineer:
   document is printed either way, and the helper reads the document.
 """
 
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from goodall.capture import work_blocks
-from goodall.capture.work_block_commands import Clock, find_eval_for_work_blocks
+from goodall.capture.time_limit_check import WARNING_BEFORE
+from goodall.capture.work_block_commands import Clock, describe_duration, find_eval_for_work_blocks
 from goodall.core import exit_codes
 from goodall.core.eval_config import EvalForThisAccount
 from goodall.core.terminal import Failure, Terminal
@@ -132,6 +150,11 @@ def setup_reason(document: dict[str, object]) -> str | None:
     return None
 
 
+def local_clock(moment: datetime) -> str:
+    """A moment as the Mac's local time, such as 15:47, as the status line words it."""
+    return moment.astimezone().strftime("%H:%M")
+
+
 def icon_state_document(eval_for_this_account: EvalForThisAccount, now: datetime) -> dict[str, object]:
     """The document when goodall can be used in this account. Times are UTC, as in records."""
     settings = eval_for_this_account.local_settings
@@ -149,10 +172,24 @@ def icon_state_document(eval_for_this_account: EvalForThisAccount, now: datetime
     status_line = NOT_RECORDING_LINE
     work_block = None
     paused_work_block = None
+    time_limit = None
     if active is not None:
         state = RECORDING
         started_at = active.record.started_at
         status_line = f"Recording {active.record.workstream} since {describe_since(started_at, now)}"
+        deadline = active.deadline
+        if deadline is not None:
+            near = now >= deadline - WARNING_BEFORE
+            limit = timedelta(minutes=active.record.time_limit_minutes or 0)
+            new_stop = deadline + limit
+            time_limit = {
+                "stops_at": work_blocks.format_timestamp(deadline),
+                "near": near,
+                # Words and local time are goodall's to write: the helper holds no logic of its own (ADR 0024).
+                "keep_for_label": f"For another {describe_duration(limit)}, until {local_clock(new_stop)}",
+            }
+            if near:
+                status_line += f". Stops at {local_clock(deadline)}."
         work_block = {
             "id": active.id,
             "workstream": active.record.workstream,
@@ -198,7 +235,10 @@ def icon_state_document(eval_for_this_account: EvalForThisAccount, now: datetime
             "mark_mistake": True,
             # The work block page lists work blocks that have ended, whatever is recording now.
             "work_blocks": True,
+            # Offered while a time limit applies to the work block that is recording.
+            "keep_recording": time_limit is not None,
         },
+        "time_limit": time_limit,
         "setup": {"usable": True, "reason": None},
         "watch_folder": str(watch_folder),
         "ask_notification_permission": True,
@@ -231,7 +271,9 @@ def unusable_document(failures: list[Failure]) -> dict[str, object]:
             "add_note": False,
             "mark_mistake": False,
             "work_blocks": False,
+            "keep_recording": False,
         },
+        "time_limit": None,
         "setup": {"usable": False, "reason": reason},
         "watch_folder": None,
         "ask_notification_permission": False,

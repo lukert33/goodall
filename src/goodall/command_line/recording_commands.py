@@ -80,6 +80,14 @@ def add_arguments(commands: argparse._SubParsersAction) -> None:  # type: ignore
         ),
     )
     keep_recording.add_argument(
+        "--until-stopped",
+        action="store_true",
+        help=(
+            "Remove the time limit for this work block instead of adding it again, so it records until you "
+            "stop it. The idle limit still ends it."
+        ),
+    )
+    keep_recording.add_argument(
         "--json", action="store_true", help="Print the result as one JSON document on standard output."
     )
     keep_recording.set_defaults(command_name="keep-recording")
@@ -166,7 +174,12 @@ def run(command_name: str, arguments: argparse.Namespace, context: CommandContex
         )
     if command_name == "keep-recording":
         return run_keep_recording(
-            terminal, runner, clock, as_json=arguments.json, timeline_builder=build_timeline_after_work_block
+            terminal,
+            runner,
+            clock,
+            as_json=arguments.json,
+            timeline_builder=build_timeline_after_work_block,
+            until_stopped=arguments.until_stopped,
         )
     if command_name == "check-time-limit":
         return run_check_time_limit(terminal, runner, clock, timeline_builder=build_timeline_after_work_block)

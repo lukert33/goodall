@@ -11,7 +11,8 @@ line's skeleton and exit codes, and the reading of eval config and local
 settings. Around it: AGENTS.md, the glossary and the ADRs as a whole, the
 seats themselves, the hooks and checks that guard the repository,
 dependencies, and the health of the Beads database (not the issues of
-other seats).
+other seats). The factory, which runs from `tools/`, belongs to the factory
+seat (ADR 0044).
 
 - **Directories**: `src/goodall/core/`, `src/goodall/command_line/`,
   `tests/core/`, `tests/command_line/`, `tests/repository/`, `.beads/`,
@@ -53,6 +54,9 @@ imported, never copied.
 
 ## Leaves to others
 
+- The factory: the factory seat. This seat keeps the factory's modules
+  importable and its gates passing while they share `tools/`, and
+  says so in the pull request.
 - Every feature of goodall. This seat changes a feature's code only to
   keep a gateway or a gate working, and says so in the pull request.
 - The owner's strategy briefs, which only the owner edits.

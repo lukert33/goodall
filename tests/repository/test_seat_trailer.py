@@ -54,6 +54,22 @@ def test_an_ai_commit_that_names_its_seat_is_accepted(tmp_path: Path) -> None:
     assert result.stderr == ""
 
 
+def test_the_coordinators_commit_is_accepted_though_coordinator_is_not_a_seat(tmp_path: Path) -> None:
+    result = check_message(
+        tmp_path, f"Resolve the conflict in the branch\n\nSeat: Coordinator (coordinator)\n{AI_TRAILER}\n"
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert result.stderr == ""
+
+
+def test_a_refusal_for_a_missing_seat_names_the_coordinator_key_too(tmp_path: Path) -> None:
+    result = check_message(tmp_path, f"Fix a typo\n\nSeat: Lark (nonesuch)\n{AI_TRAILER}\n")
+
+    assert result.returncode == 1
+    assert "coordinator" in result.stderr
+
+
 def test_an_ai_commit_with_no_seat_is_refused_and_told_what_to_add(tmp_path: Path) -> None:
     result = check_message(tmp_path, f"Copy Antigravity transcripts\n\n{AI_TRAILER}\n")
 
