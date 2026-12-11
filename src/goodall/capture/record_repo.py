@@ -452,7 +452,7 @@ def replacement_commit_message(deleted: records.DeletedWorkBlock) -> str:
     return (
         f"Replace work block record {deleted.id} with a deleted work block\n\n"
         f"Written by goodall at the request of contributor {deleted.contributor_id}, who deleted what the work block "
-        "captured."
+        "recorded."
     )
 
 

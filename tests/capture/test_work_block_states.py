@@ -193,14 +193,14 @@ EXPECTED: dict[tuple[str, str], Expected] = {
     ("delete", DELETED): Expected(
         exit_codes.SUCCESS,
         (
-            f"What work block {ASKED_ID} captured was already deleted, on Mon 07 Dec 2026, 16:00 GMT. "
+            f"What work block {ASKED_ID} recorded was already deleted, on Mon 07 Dec 2026, 16:00 GMT. "
             "There is nothing left to delete."
         ),
     ),
     ("delete", DELETED_WHILE_WAITING): Expected(
         exit_codes.SUCCESS,
         (
-            f"What work block {ASKED_ID} captured was already deleted, on Mon 07 Dec 2026, 16:00 GMT. "
+            f"What work block {ASKED_ID} recorded was already deleted, on Mon 07 Dec 2026, 16:00 GMT. "
             "There is nothing left to delete."
         ),
     ),
@@ -209,7 +209,7 @@ EXPECTED: dict[tuple[str, str], Expected] = {
         (
             f"FAIL No work block with the id {ASKED_ID} is in the record repo at <record repo>, or waiting "
             "in the log directory. Nothing was deleted. Why Goodall deletes only what a work block it can "
-            "find captured, so it never deletes by guesswork. Next Check the id against the file names in "
+            "find recorded, so it never deletes by guesswork. Next Check the id against the file names in "
             "the work-blocks folder of the record repo."
         ),
     ),
@@ -243,7 +243,7 @@ EXPECTED: dict[tuple[str, str], Expected] = {
     ("fixblock", DELETED): Expected(
         exit_codes.ERROR,
         (
-            f"FAIL What work block {ASKED_ID} captured was deleted, on Mon 07 Dec 2026, 16:00 GMT. Nothing "
+            f"FAIL What work block {ASKED_ID} recorded was deleted, on Mon 07 Dec 2026, 16:00 GMT. Nothing "
             "was recorded. Why Its record now says only that a work block was deleted, and no longer "
             "counts towards any workstream, so there is nothing for a fix to correct. Next "
             "Nothing needs doing for this work block. To fix another, run goodall status, which lists "
@@ -254,7 +254,7 @@ EXPECTED: dict[tuple[str, str], Expected] = {
     ("fixblock", DELETED_WHILE_WAITING): Expected(
         exit_codes.ERROR,
         (
-            f"FAIL What work block {ASKED_ID} captured was deleted, on Mon 07 Dec 2026, 16:00 GMT. Nothing "
+            f"FAIL What work block {ASKED_ID} recorded was deleted, on Mon 07 Dec 2026, 16:00 GMT. Nothing "
             "was recorded. Why Its record now says only that a work block was deleted, and no longer "
             "counts towards any workstream, so there is nothing for a fix to correct. Next "
             "Nothing needs doing for this work block. To fix another, run goodall status, which lists "
@@ -300,7 +300,7 @@ EXPECTED: dict[tuple[str, str], Expected] = {
     ("timeline", DELETED): Expected(
         exit_codes.ERROR,
         (
-            f"FAIL What work block {ASKED_ID} captured was deleted, on Mon 07 Dec 2026, 16:00 GMT, so "
+            f"FAIL What work block {ASKED_ID} recorded was deleted, on Mon 07 Dec 2026, 16:00 GMT, so "
             "there is nothing of it to show. Why goodall delete deleted its transcripts and telemetry, "
             "and its record in the record repo now says only that a work block was deleted, and when. The "
             "timeline is built from those, so it no longer holds the work block. Next Nothing needs "
@@ -311,7 +311,7 @@ EXPECTED: dict[tuple[str, str], Expected] = {
     ("timeline", DELETED_WHILE_WAITING): Expected(
         exit_codes.ERROR,
         (
-            f"FAIL What work block {ASKED_ID} captured was deleted, on Mon 07 Dec 2026, 16:00 GMT, so "
+            f"FAIL What work block {ASKED_ID} recorded was deleted, on Mon 07 Dec 2026, 16:00 GMT, so "
             "there is nothing of it to show. Why goodall delete deleted its transcripts and telemetry, "
             "and its record in the record repo now says only that a work block was deleted, and when. The "
             "timeline is built from those, so it no longer holds the work block. Next Nothing needs "
@@ -352,7 +352,7 @@ EXPECTED: dict[tuple[str, str], Expected] = {
     ("summary", DELETED): Expected(
         exit_codes.ERROR,
         (
-            f"FAIL What work block {ASKED_ID} captured was deleted, so there is nothing of it to show and "
+            f"FAIL What work block {ASKED_ID} recorded was deleted, so there is nothing of it to show and "
             "no page was written. Why goodall delete removed its transcripts and telemetry, and the page "
             "is read from them. Next Nothing needs doing. Leave the id out to see the latest work block "
             "that ended. Try goodall summary"
@@ -361,7 +361,7 @@ EXPECTED: dict[tuple[str, str], Expected] = {
     ("summary", DELETED_WHILE_WAITING): Expected(
         exit_codes.ERROR,
         (
-            f"FAIL What work block {ASKED_ID} captured was deleted, so there is nothing of it to show and "
+            f"FAIL What work block {ASKED_ID} recorded was deleted, so there is nothing of it to show and "
             "no page was written. Why goodall delete removed its transcripts and telemetry, and the page "
             "is read from them. Next Nothing needs doing. Leave the id out to see the latest work block "
             "that ended. Try goodall summary"
