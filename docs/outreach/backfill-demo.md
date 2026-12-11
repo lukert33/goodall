@@ -27,9 +27,9 @@ before changing a line here.
   folder and repository names are shown as they are.
 - The live close (beat 5) needs an eval set up on the recording account
   (`goodall onboard`, then `goodall doctor` passing). Beats 1 to 4 do not.
-- No recording tool is installed for this yet (vhs waits for the owner's
-  approval as a dependency). The terminal beats are written as exact
-  commands so one can be added later.
+- The dry run renders no GIFs or video (owner, 2026-12-11): it checks the
+  beats on their text output. The terminal beats are written as exact
+  commands, so the owner records them by hand.
 
 ## The beats
 
@@ -190,21 +190,6 @@ Beyond each step's exit code, it fails a step whose output, or any file
 it exports, holds the made-up prompt or reply text, says "anonymous", or
 says "you worked", in any mix of capitals. The report must say "preview",
 also in any mix of capitals.
-
-### The tapes
-
-`docs/outreach/tapes/` holds one VHS tape per beat (`1-history-inventory`,
-`2-leaving-a-folder-out`, `3-preview-report`, `4-no-text-share`,
-`4b-redacted-scout-export`), each 1280 by 720 except 4b, which is 1280 by
-1000 so its whole redaction summary fits in the last frame (scale the clip when
-editing), typing the beat's command and
-pausing on the result. The dry run renders each to a GIF in a new temporary
-folder, whose address it prints, and lists the tapes that failed; rendered
-files are never committed. Rendering needs `vhs` and `ttyd`
-(`brew install vhs ttyd`); without them every tape fails and says so. Pass
-`--skip-render` to run the beats alone. A test checks that each tape types
-the same command as its beat. The tapes read `DEMO_*` variables that only the
-dry run sets, so run them through it, not with `vhs` alone.
 
 Nothing runs it on a schedule: a person runs it by hand before recording
 (goodall-tean, decided 2026-12-09), and a failing run is expected until the
