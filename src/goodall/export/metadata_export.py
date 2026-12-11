@@ -60,6 +60,11 @@ Decisions a reader would otherwise reverse-engineer:
 - The export is written in a folder beside the destination and swapped in
   when complete, and goodall replaces only a folder it made itself, as
   goodall export scout does (goodall.export.scout_export).
+- The evidence header (goodall.export.evidence_header) comes first in the
+  summary and the README, and in timeline.json under `evidence`. With
+  `--incident`, it quotes the person's own words from their incident
+  file, redacted, and then the README and the summary say that those
+  words are the one text in the export.
 - The README never calls the export "anonymous". What it holds can still
   show when and how long a person worked, and it says so
   (docs/strategy-briefs/human-maintained/storytelling-context.md: every
@@ -106,6 +111,16 @@ from goodall.core.derived_folders import EXPORT_MARKER_FILE_NAME
 from goodall.core.local_settings import read_local_settings
 from goodall.core.runner import Runner
 from goodall.core.terminal import Failure, Terminal
+from goodall.export.evidence_header import (
+    EVIDENCE_HEADER_RULES_VERSION,
+    EvidenceHeader,
+    ExportFacts,
+    HeaderEntry,
+    IncidentReport,
+    build_evidence_header,
+    read_incident_file,
+)
+from goodall.export.redaction import REDACTION_POLICY_VERSION, TERM_LIST_FILE_NAME, Redactor, read_term_list
 
 # The version of the rules in docs/export/metadata-export.md: what an entry
 # keeps, how ids are given and how times are cut.
@@ -141,12 +156,15 @@ class MetadataExportRequest:
 
     `repositories` are the folders given with --repo, as typed: they may
     be relative, start with `~`, or be a folder inside a repository.
+    `incident` is the incident file given with --incident, read for the
+    evidence header (goodall.export.evidence_header), or None.
     """
 
     since: date | None
     repositories: list[Path]
     output: Path | None
     as_json: bool
+    incident: Path | None = None
 
     @property
     def is_preview(self) -> bool:
@@ -161,6 +179,7 @@ class MetadataExportResult:
     folder: Path | None = None
     made_from: str | None = None
     counts: dict[str, int] = field(default_factory=dict)
+    evidence: EvidenceHeader | None = None
     warnings: list[Failure] = field(default_factory=list)
     failures: list[Failure] = field(default_factory=list)
     exit_code: int = exit_codes.SUCCESS
@@ -175,6 +194,8 @@ class TimelineRead:
     - `problems` are the build's sentences about records it could not
       read. They name project folders and session ids, so they are counted
       and never shown (records_left_out_warning).
+    - `folders` are the folders the entries' pointers lead into, by
+      kept_in, so a moment given by file and line can be placed.
     """
 
     made_from: str
@@ -183,6 +204,7 @@ class TimelineRead:
     rule_versions: dict[str, str]
     repository_of_transcript: dict[PurePosixPath, Path | None]
     problems: list[str]
+    folders: dict[str, list[Path]] = field(default_factory=dict)
 
 
 @dataclass
@@ -194,10 +216,13 @@ class ReleasedTimeline:
     projects: list[dict[str, object]]
     sessions: list[dict[str, object]]
     entries: list[dict[str, object]]
+    evidence: EvidenceHeader | None = None
 
     def as_json(self) -> dict[str, object]:
         """timeline.json's whole document."""
         document = dict(self.about)
+        if self.evidence is not None:
+            document["evidence"] = self.evidence.as_json()
         document["work_blocks"] = self.work_blocks
         document["projects"] = self.projects
         document["sessions"] = self.sessions
@@ -215,6 +240,13 @@ def run_export_metadata(terminal: Terminal, runner: Runner, clock: Clock, reques
 def export_metadata(runner: Runner, clock: Clock, request: MetadataExportRequest) -> MetadataExportResult:
     """Read the timeline asked for, release it, and write the export folder. Never raises for a problem on the disk."""
     result = MetadataExportResult()
+    report: IncidentReport | None = None
+    if request.incident is not None:
+        report_or_failure = read_incident_file(Path(request.incident).expanduser())
+        if isinstance(report_or_failure, Failure):
+            return failed(result, report_or_failure)
+        report = report_or_failure
+    terms: list[str] = []
     if request.is_preview:
         if request.output is None:
             result.failures.append(output_missing_failure())
@@ -242,7 +274,12 @@ def export_metadata(runner: Runner, clock: Clock, request: MetadataExportRequest
         failure = checked_destination(destination, log_directory)
         if failure is not None:
             return failed(result, failure)
-        reading = read_eval(runner, clock, eval_reading.local_settings.record_repo.path, log_directory)
+        record_repo = eval_reading.local_settings.record_repo.path
+        try:
+            terms = read_term_list(record_repo / TERM_LIST_FILE_NAME)
+        except (OSError, UnicodeDecodeError):
+            terms = []
+        reading = read_eval(runner, clock, record_repo, log_directory)
     if isinstance(reading, Failure):
         return failed(result, reading)
     if reading.problems:
@@ -254,6 +291,9 @@ def export_metadata(runner: Runner, clock: Clock, request: MetadataExportRequest
     problems = released_problems(released)
     if problems:
         return failed(result, release_refused_failure(problems))
+    released.evidence = evidence_header_of(report, reading, released, Redactor(terms))
+    result.evidence = released.evidence
+    result.warnings.extend(released.evidence.warnings)
     try:
         write_export_folder(destination, released)
     except OSError as error:
@@ -356,6 +396,7 @@ def read_preview(
         rule_versions=rule_versions_from(metadata),
         repository_of_transcript=repository_of_transcript,
         problems=build.problems,
+        folders={IN_CLAUDE_PROJECTS: [projects_folder]},
     )
 
 
@@ -447,6 +488,7 @@ def read_eval(runner: Runner, clock: Clock, record_repo: Path, log_directory: Pa
         rule_versions=rule_versions_from(metadata),
         repository_of_transcript=repository_of_transcript,
         problems=problems,
+        folders={IN_LOG_DIRECTORY: [log_directory]},
     )
 
 
@@ -456,6 +498,8 @@ def rule_versions_from(metadata: dict[str, str]) -> dict[str, str]:
     for name in timeline.VERSIONS:
         rule_versions[name] = metadata.get(name, "")
     rule_versions["metadata_export_rules_version"] = METADATA_EXPORT_RULES_VERSION
+    rule_versions["evidence_header_rules_version"] = EVIDENCE_HEADER_RULES_VERSION
+    rule_versions["redaction_policy_version"] = REDACTION_POLICY_VERSION
     return rule_versions
 
 
@@ -572,6 +616,55 @@ def released_timeline(reading: TimelineRead, now: datetime) -> ReleasedTimeline:
         "rule_versions": reading.rule_versions,
     }
     return ReleasedTimeline(about, work_blocks, projects, sessions, entries)
+
+
+def evidence_header_of(
+    report: IncidentReport | None, reading: TimelineRead, released: ReleasedTimeline, redactor: Redactor
+) -> EvidenceHeader:
+    """The evidence header for this export, from the timeline's entries and the export's own names for them.
+
+    `released.entries` holds one entry for each of `reading.entries` but
+    goodall's own (released_timeline), in the same order, so the two are
+    walked together to give each entry its session and project.
+    """
+    header_entries = []
+    released_entries = iter(released.entries)
+    for entry in reading.entries:
+        if entry.source == SOURCE_GOODALL:
+            continue
+        released_entry = next(released_entries)
+        session = released_entry["session"]
+        project = released_entry["project"]
+        header_entries.append(
+            HeaderEntry(
+                entry,
+                session if isinstance(session, str) else None,
+                project if isinstance(project, str) else None,
+            )
+        )
+    rule_versions = released.about["rule_versions"]
+    assert isinstance(rule_versions, dict)
+    made_at = datetime.strptime(str(released.about["made_at"]), "%Y-%m-%dT%H:%MZ").replace(tzinfo=UTC)
+    facts = ExportFacts(
+        sharing_level="metadata only",
+        holds_agent_text=False,
+        counts=[
+            ("entries", len(released.entries)),
+            ("sessions", len(released.sessions)),
+            ("projects", len(released.projects)),
+            ("work blocks", len(released.work_blocks)),
+        ],
+        left_out=[
+            "Withheld: every prompt, reply, tool input and output, note, title, address and path, because this "
+            "export keeps only times and words from goodall's fixed lists.",
+            "Left out: the sessions goodall started itself, which were not the person's work.",
+        ],
+        redaction_policy_version=REDACTION_POLICY_VERSION,
+        goodall_version=str(released.about["goodall_version"]),
+        rule_versions=dict(rule_versions),
+        built_at=made_at,
+    )
+    return build_evidence_header(report, header_entries, facts, redactor, reading.folders)
 
 
 def work_block_holding(
@@ -721,7 +814,7 @@ def write_export_folder(destination: Path, released: ReleasedTimeline) -> None:
                 shutil.rmtree(leftover)
         building.mkdir()
         (building / TIMELINE_FILE_NAME).write_text(json.dumps(released.as_json(), indent=2) + "\n", encoding="utf-8")
-        (building / README_FILE_NAME).write_text(readme_text(released.about), encoding="utf-8")
+        (building / README_FILE_NAME).write_text(readme_text(released.about, released.evidence), encoding="utf-8")
         marker = {
             "built_by": MADE_BY,
             "built_at": released.about["made_at"],
@@ -744,8 +837,13 @@ def write_export_folder(destination: Path, released: ReleasedTimeline) -> None:
     shutil.rmtree(set_aside, ignore_errors=True)
 
 
-def readme_text(about: dict[str, object]) -> str:
-    """The README.md that travels with the export: what is in it, what is not, and what it can still reveal."""
+def readme_text(about: dict[str, object], evidence: EvidenceHeader | None = None) -> str:
+    """The README.md that travels with the export: the evidence header, what is in it, and what it can still reveal.
+
+    The evidence header comes first, because it is what a reader of an
+    incident looks for. When the person gave words in an incident file,
+    the README says that those words, redacted, are the one text in it.
+    """
     rule_versions = about["rule_versions"]
     assert isinstance(rule_versions, dict)
     made_from = "an eval's timeline"
@@ -762,12 +860,21 @@ def readme_text(about: dict[str, object]) -> str:
     for name, version in rule_versions.items():
         version_lines.append(f"- {name}: {version}")
     versions_text = "\n".join(version_lines)
+    holds_text = "It holds no text you or your agents wrote."
+    evidence_text = ""
+    if evidence is not None:
+        evidence_text = "\n" + evidence.as_markdown()
+        if evidence.holds_persons_words:
+            holds_text = (
+                "It holds no text you or your agents wrote, apart from the words you gave in your incident file, "
+                "after redaction, in the Evidence section."
+            )
     return f"""# A goodall metadata export
 
 Made by `goodall export metadata`, goodall {about["goodall_version"]}, at {about["made_at"]} (UTC),
 from {made_from}.
-
-It holds no text you or your agents wrote. It is a list of what happened, in time order, as
+{evidence_text}
+{holds_text} It is a list of what happened, in time order, as
 goodall's timeline records it, with every pointer back to the records removed.
 
 ## What is in it
@@ -997,6 +1104,11 @@ def show_result(terminal: Terminal, result: MetadataExportResult, as_json: bool)
             folder = str(result.folder)
         rule_versions = dict(timeline.VERSIONS)
         rule_versions["metadata_export_rules_version"] = METADATA_EXPORT_RULES_VERSION
+        rule_versions["evidence_header_rules_version"] = EVIDENCE_HEADER_RULES_VERSION
+        rule_versions["redaction_policy_version"] = REDACTION_POLICY_VERSION
+        evidence = None
+        if result.evidence is not None:
+            evidence = result.evidence.as_json()
         terminal.write_json(
             {
                 "exported": result.folder is not None,
@@ -1004,6 +1116,7 @@ def show_result(terminal: Terminal, result: MetadataExportResult, as_json: bool)
                 "made_from": result.made_from,
                 "counts": result.counts,
                 "rule_versions": rule_versions,
+                "evidence": evidence,
                 "warnings": warnings,
                 "failures": failures,
             }
@@ -1014,9 +1127,13 @@ def show_result(terminal: Terminal, result: MetadataExportResult, as_json: bool)
         # A warning can say why nothing matched, such as a folder that could not be read.
         terminal.show_warnings(result.warnings)
         return
-    terminal.show_paragraph(
-        f"Exported a copy of the timeline with no text you or your agents wrote to {result.folder}."
-    )
+    if result.evidence is not None:
+        terminal.show_paragraph("Evidence")
+        terminal.show_facts(result.evidence.parts)
+    holds_text = "with no text you or your agents wrote"
+    if result.evidence is not None and result.evidence.holds_persons_words:
+        holds_text = "with no text you or your agents wrote, apart from your incident file's words, redacted,"
+    terminal.show_paragraph(f"Exported a copy of the timeline {holds_text} to {result.folder}.")
     terminal.show_facts(
         [
             (

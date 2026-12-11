@@ -551,6 +551,7 @@ def test_export_json_has_a_stable_shape(pretend_eval: PretendEval, tmp_path: Pat
         "analysis_layers_skipped",
         "database",
         "events_added",
+        "evidence",
         "exported",
         "failures",
         "records",

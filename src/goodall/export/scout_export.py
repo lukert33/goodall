@@ -49,11 +49,15 @@ import importlib
 import json
 import shlex
 import shutil
+import sqlite3
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+import goodall
+from goodall.attribution import timeline
+from goodall.attribution.timeline_entries import IN_LOG_DIRECTORY, SOURCE_GOODALL
 from goodall.capture.claude_family import TRANSCRIPTS_FOLDER_NAME
 from goodall.core import exit_codes
 from goodall.core.derived_folders import (
@@ -67,6 +71,16 @@ from goodall.core.folders import describe_folder_problem, where_goodall_looked
 from goodall.core.local_settings import LocalSettings
 from goodall.core.terminal import Failure, Terminal
 from goodall.export.analysis_layer_reading import SKIPPED_JUDGMENTAL
+from goodall.export.evidence_header import (
+    EVIDENCE_HEADER_RULES_VERSION,
+    EvidenceHeader,
+    ExportFacts,
+    HeaderEntry,
+    IncidentReport,
+    build_evidence_header,
+    read_incident_file,
+)
+from goodall.export.metadata_export import session_key_of
 from goodall.export.redaction import (
     CARD_NUMBERS,
     EMAILS,
@@ -145,26 +159,43 @@ class ExportResult:
     analysis_layers: list[dict[str, Any]] = field(default_factory=list)
     analysis_layers_skipped: list[dict[str, str]] = field(default_factory=list)
     redaction: RedactionSummary | None = None
+    evidence: EvidenceHeader | None = None
     warnings: list[Failure] = field(default_factory=list)
     failures: list[Failure] = field(default_factory=list)
 
 
-def run_export_scout(terminal: Terminal, output: Path | None, as_json: bool, redact: bool = False) -> int:
+# The file in the export's folder that holds the evidence header.
+EVIDENCE_FILE_NAME = "EVIDENCE.md"
+
+
+def run_export_scout(
+    terminal: Terminal, output: Path | None, as_json: bool, redact: bool = False, incident: Path | None = None
+) -> int:
     """Run `goodall export scout`, show the result, and return the exit code."""
-    result = export_scout(output, redact)
+    result = export_scout(output, redact, incident)
     show_result(terminal, result, as_json)
     if result.failures:
         return exit_codes.ERROR
     return exit_codes.SUCCESS
 
 
-def export_scout(output: Path | None, redact: bool = False) -> ExportResult:
+def export_scout(output: Path | None, redact: bool = False, incident: Path | None = None) -> ExportResult:
     """Build the database and say what happened. Never raises for a problem a person can fix.
 
     With `redact`, the database built is the redacted one, in its own
-    folder; the unredacted one is neither built nor touched.
+    folder; the unredacted one is neither built nor touched. `incident` is
+    the person's incident file, read for the evidence header
+    (goodall.export.evidence_header), which goes in EVIDENCE.md beside the
+    database and first in the summary.
     """
     result = ExportResult()
+    report: IncidentReport | None = None
+    if incident is not None:
+        report_or_failure = read_incident_file(Path(incident).expanduser())
+        if isinstance(report_or_failure, Failure):
+            result.failures.append(report_or_failure)
+            return result
+        report = report_or_failure
     settings_reading = find_settings_with_record_repo()
     if isinstance(settings_reading, list):
         result.failures.extend(settings_reading)
@@ -197,6 +228,14 @@ def export_scout(output: Path | None, redact: bool = False) -> ExportResult:
             result.failures.append(term_list_unreadable_failure(term_list))
             return result
         redactor = Redactor(terms)
+    # The person's words in the evidence header pass the same rules, and
+    # the term list too when there is one, in an unredacted export as well.
+    header_redactor = redactor
+    if header_redactor is None:
+        try:
+            header_redactor = Redactor(read_term_list(term_list))
+        except (OSError, UnicodeDecodeError):
+            header_redactor = Redactor([])
 
     try:
         scout_database: Any = importlib.import_module("goodall.export.scout_database")
@@ -206,6 +245,11 @@ def export_scout(output: Path | None, redact: bool = False) -> ExportResult:
 
     additions = gather_additions(settings.record_repo.path, log_directory, eval_config_reading.name)
     result.warnings.extend(additions.warnings)
+    built_at = datetime.now(UTC)
+    evidence = evidence_header_for(
+        report, settings.record_repo.path, log_directory, redact, additions.rules_versions, built_at, header_redactor
+    )
+    result.warnings.extend(evidence.warnings)
     building = database.parent / (database.name + BUILDING_SUFFIX)
     try:
         if building.exists():
@@ -222,6 +266,7 @@ def export_scout(output: Path | None, redact: bool = False) -> ExportResult:
             additions.analysis_layers.stamp(),
             redaction_policy_version,
         )
+        (building / EVIDENCE_FILE_NAME).write_text(evidence_markdown(evidence), encoding="utf-8")
         if database.exists():
             shutil.rmtree(database)
         building.rename(database)
@@ -242,6 +287,7 @@ def export_scout(output: Path | None, redact: bool = False) -> ExportResult:
         return result
 
     result.database = database
+    result.evidence = evidence
     result.transcripts = {
         "claude_code": summary.claude_code_transcripts,
         "work_blocks": summary.work_block_transcripts,
@@ -263,6 +309,80 @@ def export_scout(output: Path | None, redact: bool = False) -> ExportResult:
             distinct_values=redactor.distinct_counts(),
         )
     return result
+
+
+def evidence_header_for(
+    report: IncidentReport | None,
+    record_repo: Path,
+    log_directory: Path,
+    redact: bool,
+    rules_versions_of_additions: dict[str, str],
+    built_at: datetime,
+    redactor: Redactor,
+) -> EvidenceHeader:
+    """The evidence header for this export, from the eval's timeline, built again first when it is not current.
+
+    Sessions are numbered `session-1`, ... in the order of their first
+    entry, as the metadata export numbers them. A Scout database names
+    sessions by their own ids, so these names are the header's alone, and
+    no project is named: a transcript holds its own folder's name.
+    When the timeline cannot be built or read, the header is built from no
+    entries, and every part that needs one says so.
+    """
+    timeline_file = timeline.timeline_file_in(log_directory)
+    entries = []
+    if not timeline.is_current(timeline_file):
+        timeline.build_timeline(log_directory, record_repo, built_at)
+    try:
+        entries = timeline.read_entries_overlapping(
+            timeline_file, datetime(1970, 1, 1, tzinfo=UTC), datetime(9000, 1, 1, tzinfo=UTC)
+        )
+    except sqlite3.Error:
+        entries = []
+    session_names: dict[object, str] = {}
+    header_entries = []
+    for entry in entries:
+        if entry.source == SOURCE_GOODALL:
+            continue
+        session_name = None
+        session_key = session_key_of(entry)
+        if session_key is not None:
+            if session_key not in session_names:
+                session_names[session_key] = f"session-{len(session_names) + 1}"
+            session_name = session_names[session_key]
+        header_entries.append(HeaderEntry(entry, session_name, None))
+
+    sharing_level = "full text, not redacted"
+    left_out = [
+        "Left out: the words of the person's notes.",
+        "Every prompt, reply and tool output is in it in full; nothing in it is redacted.",
+    ]
+    if redact:
+        sharing_level = "redacted"
+        left_out = [
+            "Left out: the words of the person's notes, and embedded files.",
+            f"Text matching redaction policy version {REDACTION_POLICY_VERSION} was replaced by placeholders. It "
+            "matches patterns only, and misses names not in the term list and what only the context reveals.",
+        ]
+    rule_versions = dict(rules_versions_of_additions)
+    rule_versions["evidence_header_rules_version"] = EVIDENCE_HEADER_RULES_VERSION
+    rule_versions["redaction_policy_version"] = REDACTION_POLICY_VERSION
+    facts = ExportFacts(
+        sharing_level=sharing_level,
+        holds_agent_text=True,
+        counts=[("timeline entries", len(header_entries)), ("sessions", len(session_names))],
+        left_out=left_out,
+        redaction_policy_version=REDACTION_POLICY_VERSION,
+        goodall_version=goodall.__version__,
+        rule_versions=rule_versions,
+        built_at=built_at,
+    )
+    return build_evidence_header(report, header_entries, facts, redactor, {IN_LOG_DIRECTORY: [log_directory]})
+
+
+def evidence_markdown(evidence: EvidenceHeader) -> str:
+    """EVIDENCE.md: the evidence header, under a title that says what it is about."""
+    return "# Evidence: a goodall Scout export\n\n" + evidence.as_markdown().replace("## Evidence\n\n", "", 1)
 
 
 def destination_for(output: Path | None, log_directory: Path, redact: bool = False) -> Path:
@@ -541,6 +661,9 @@ def show_result(terminal: Terminal, result: ExportResult, as_json: bool) -> None
         redaction_document = None
         if result.redaction is not None:
             redaction_document = result.redaction.as_json()
+        evidence_document = None
+        if result.evidence is not None:
+            evidence_document = result.evidence.as_json()
         terminal.write_json(
             {
                 "exported": result.database is not None,
@@ -553,6 +676,7 @@ def show_result(terminal: Terminal, result: ExportResult, as_json: bool) -> None
                 "analysis_layers": result.analysis_layers,
                 "analysis_layers_skipped": result.analysis_layers_skipped,
                 "redaction": redaction_document,
+                "evidence": evidence_document,
                 "warnings": warning_documents,
                 "failures": failure_documents,
             }
@@ -561,6 +685,9 @@ def show_result(terminal: Terminal, result: ExportResult, as_json: bool) -> None
     if result.database is None:
         terminal.show_failures(result.failures)
         return
+    if result.evidence is not None:
+        terminal.show_paragraph("Evidence")
+        terminal.show_facts(result.evidence.parts)
     kind_of_database = "an Inspect Scout database"
     if result.redaction is not None:
         kind_of_database = "a redacted Inspect Scout database"

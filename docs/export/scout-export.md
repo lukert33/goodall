@@ -49,6 +49,13 @@ The folder's `goodall-export.json` says what built it: the command, the
 moment, `rules_versions`, the Inspect packages' versions, and
 `redaction_policy_version`, which is `null` for an unredacted database.
 
+Beside it, `EVIDENCE.md` holds the evidence header (`evidence-header.md`),
+which the summary also prints first: what the person says happened, from
+an incident file given with `--incident <file>`, and when, who acted and
+the moment marked, from the eval's timeline, which is built first when it
+is not current. The person's words in it pass redaction even in an
+unredacted export.
+
 ## The redacted database
 
 `goodall export scout --redact` builds the same database and replaces text

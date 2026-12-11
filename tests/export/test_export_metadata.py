@@ -237,6 +237,7 @@ def test_a_preview_export_says_every_rule_version_and_what_it_holds(history: Syn
         "made_from",
         "counts",
         "rule_versions",
+        "evidence",
         "warnings",
         "failures",
     }
