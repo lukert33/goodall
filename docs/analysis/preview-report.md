@@ -1,7 +1,7 @@
 # The preview report: `goodall report`
 
-`goodall report` shows what the Claude Code and Codex history already on
-this Mac holds, before any eval copies it. It is part of the backfill demo (Beads
+`goodall report` shows what the Claude Code, Codex and Antigravity history
+already on this Mac holds, before any eval copies it. It is part of the backfill demo (Beads
 epic goodall-1wj, issue goodall-1wj.5). It is a preview: its output begins
 with the word, and it is not an eval's record.
 
@@ -20,6 +20,10 @@ goodall report --since 2026-11-24 --json
   the same preview timeline: the rollout files of the threads the backfill
   inventory chose. A thread kept in a second Codex folder is read in a
   preview timeline of its own, removed the same way.
+- Antigravity's folder (`~/.gemini`), in place, through the same preview
+  timeline: the transcripts of every conversation the backfill inventory
+  found with a step in the range, whatever folders were asked for (rule
+  12).
 - The Claude desktop app's session files, in
   `~/Library/Application Support/Claude/claude-code-sessions/`, for five
   fields only: `cliSessionId`, `cwd`, `createdAt` and `lastActivityAt`, read
@@ -36,9 +40,9 @@ goodall report --since 2026-11-24 --json
 Nothing in any of these is written or changed. No transcript is copied. It
 needs no eval.
 
-Not read at all: Claude Code sessions run in the cloud, Cowork, Claude
-chats and Antigravity. The report says so every time. Version 2 of the
-rules did not read Codex either.
+Not read at all: Claude Code sessions run in the cloud, Cowork and Claude
+chats. The report says so every time. Version 2 of the rules did not read
+Codex either, and version 6 did not read Antigravity.
 
 ## Flags
 
@@ -51,17 +55,17 @@ written once, in [the backfill's page](../capture/backfill.md):
 |---|---|
 | `--since <YYYY-MM-DD>` | the first day, in local time. Default: no limit |
 | `--until <YYYY-MM-DD>` | the last day, in local time, the whole day included. Default: now |
-| `--repo <folder>` | a repository's main checkout stands for the whole repository, every worktree included; any other folder, a worktree too, for the sessions that worked in it or inside it. Repeatable |
+| `--repo <folder>` | a repository's main checkout stands for the whole repository, every worktree included; any other folder, a worktree too, for the sessions that worked in it or inside it. Repeatable. It does not choose Antigravity's conversations (rule 12) |
 | `--exclude <folder>` | leave out what the same folder would choose with `--repo`; it wins over `--repo`. Repeatable |
-| `--include-unattributed` | also count sessions and threads goodall could not place in a repository |
+| `--include-unattributed` | also count sessions and threads goodall could not place in a repository. Antigravity's conversations are counted either way |
 | `--json` | one JSON document, in the shape below |
 
 A day goodall cannot read, or a `--since` after its `--until`, is a usage
 error (exit 2). A range with no
-session or thread is not an error: the report says so and exits 0. Exit 1 means the
+session, thread or conversation is not an error: the report says so and exits 0. Exit 1 means the
 preview timeline could not be built.
 
-## The rules, version 6
+## The rules, version 7
 
 `REPORT_RULES_VERSION` in `goodall.analysis.preview_report`. Change this
 page in the same edit as a rule, and raise the version.
@@ -202,6 +206,21 @@ page in the same edit as a rule, and raise the version.
    well as its id, so such a session counted its desktop file once per
    copy, and its copies' interruptions were never merged.
 
+12. **Antigravity, one group in no repository.** Added in version 7, as a
+   coarse stand-in (Beads `goodall-r6f9`). Antigravity keeps no folder for
+   a conversation, so the inventory places none in a repository, and
+   `--repo`, `--exclude` and `--include-unattributed` do not choose them:
+   every conversation with a step in the range is counted
+   (`antigravity_conversations_found`), and the text says so. They are one
+   line after the repositories: conversations and days, from the
+   inventory; agent-active hours, by rule 7 from the times of their
+   timeline entries; and the entries themselves, one for each step that
+   began in the range (timeline, Antigravity rules). Their steps join
+   neither the steer lines nor the oversight moments: the timeline gives
+   a step no actor, since no versioned rule decides who wrote one yet
+   (Beads `goodall-fs9.36`). The text says "Antigravity's steps are
+   counted, not yet read for who sent them".
+
 There is no single share of the work for the person or the agents, and the
 report never says how many hours anyone worked or calls anything a
 mistake.
@@ -215,8 +234,8 @@ request (goodall-1wj.5); the text says only what the records mark.
 ```json
 {
   "preview": true,
-  "report_rules_version": "6",
-  "timeline_rules_version": "12",
+  "report_rules_version": "7",
+  "timeline_rules_version": "17",
   "coverage": {
     "range_asked": {"since": "2026-11-29", "until": "2026-12-07",
                     "started_at": "2026-11-29T00:00:00Z", "ended_at": "2026-12-07T23:59:59Z"},
@@ -229,8 +248,9 @@ request (goodall-1wj.5); the text says only what the records mark.
     "unattributed_codex_threads_left_out": 1,
     "goodall_started_sessions_left_out": 0,
     "goodall_started_codex_threads_left_out": 0,
+    "antigravity_conversations_found": 2,
     "unmatched_folders": [],
-    "sources_not_read": ["claude_code_cloud_sessions", "cowork", "claude_chat", "antigravity"]
+    "sources_not_read": ["claude_code_cloud_sessions", "cowork", "claude_chat"]
   },
   "repositories": [
     {"repository": "/Users/example/work/example-app", "sessions": 4, "interactive_sessions": 3,
@@ -239,6 +259,9 @@ request (goodall-1wj.5); the text says only what the records mark.
      "first_record_at": "2026-11-30T09:01:00Z", "last_record_at": "2026-12-03T09:35:02Z",
      "sessions_known_to_be_gone": 1}
   ],
+  "antigravity": {"conversations": 2, "active_days": 2, "hours_with_agent_activity": 0.17,
+                  "timeline_entries": 4,
+                  "first_record_at": "2026-12-01T15:00:00Z", "last_record_at": "2026-12-03T08:00:00Z"},
   "steer": {
     "actions_by_category": {"directed_the_agent": 7, "stopped_the_agent": 1},
     "prompts": {"typed_in_sessions_the_person_started": 7,
@@ -268,7 +291,10 @@ thread in the range. Version 3 added the three `codex_` keys of
 `coverage` and each repository's `codex_threads`, and took `codex` out of
 `sources_not_read`. `goodall_started_sessions_left_out` and
 `goodall_started_codex_threads_left_out` count what was left out as
-goodall's own (rule 4); version 4 added them. When the
+goodall's own (rule 4); version 4 added them. Version 7 added
+`antigravity_conversations_found` and the `antigravity` object (rule 12),
+which is there with zeros and nulls when none was found, and took
+`antigravity` out of `sources_not_read`. When the
 preview could not be built, the document is `{"preview": true, "failures":
 [...], "problems": [...]}` and the exit code is 1.
 
@@ -289,6 +315,8 @@ preview could not be built, the document is `{"preview": true, "failures":
   that also has such a file is counted by its plain files alone.
 - Whether a Codex thread was interactive or headless, in the repository
   lines: only its prompts' labels say anything about who sent them.
+- Which repository an Antigravity conversation worked in, or who sent
+  each of its steps: nothing goodall reads in a step says either.
 - Who wrote a prompt the transcript marks as the person's. The four lines
   say what the records mark, and the authorship spike of 8 December 2026
   found ways a prompt can be marked as typed and not be.

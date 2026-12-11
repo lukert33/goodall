@@ -1,18 +1,19 @@
-"""A preview report of the Claude Code and Codex history on this Mac, read in place: what `goodall report` shows.
+"""A preview report of the agent history on this Mac, read in place: what `goodall report` shows.
 
 The backfill demo (Beads epic goodall-1wj) lets a person see what their
-earlier work with Claude Code and Codex would give before any eval copies
-it. This module chooses the Claude sessions and Codex threads, builds a
-preview timeline from them (goodall.attribution.timeline_preview), and
-counts what it holds into four sections, in the order the report shows
-them:
+earlier work with Claude Code, Codex and Antigravity would give before any
+eval copies it. This module chooses the Claude sessions, Codex threads and
+Antigravity conversations, builds a preview timeline from them
+(goodall.attribution.timeline_preview), and counts what it holds into four
+sections, in the order the report shows them:
 
-1. Coverage: the range asked and the range found, how many sessions and
-   threads were found, how many the desktop app knows of whose transcript
-   is gone, and which sources are not read at all.
+1. Coverage: the range asked and the range found, how many sessions,
+   threads and conversations were found, how many the desktop app knows of
+   whose transcript is gone, and which sources are not read at all.
 2. By repository: for each repository, its Claude sessions (interactive or
    headless) and its Codex threads, the days with a record, and the hours
-   with agent activity.
+   with agent activity; then the Antigravity conversations, in one group
+   of their own (see below).
 3. Steer: the person's actions by provisional category, and the prompts
    split four ways by who sent them.
 4. Oversight moments: each interruption, rejected tool call, answered
@@ -62,6 +63,14 @@ Decisions a reader would otherwise reverse-engineer:
 - A preview timeline reads one Codex folder. A thread kept in a second
   one (CODEX_HOME set, and `~/.codex` there too) is read in a timeline of
   its own, and the entries of both are counted together (preview_entries).
+- Antigravity keeps no folder for a conversation, so its conversations
+  are in no repository, and every one with a step inside the range is
+  counted, whatever folders were asked for (goodall.capture.backfill_inventory,
+  Beads issue goodall-r6f9). They are one group, with its conversations,
+  days, hours with agent activity and the timeline's entries from them.
+  Its steps join neither the steer lines nor the oversight moments: the
+  preview timeline gives each step no actor, since no versioned rule
+  decides who wrote one yet (goodall-fs9.36), and the report says so.
 - The steer rules are expected to change after the authorship spike of
   8 December 2026, so they are kept together in `count_steer` and its
   tables.
@@ -77,13 +86,13 @@ from pathlib import Path
 from goodall.analysis.desktop_session_markers import read_sessions_started_by_another
 from goodall.attribution import timeline, timeline_preview
 from goodall.attribution.human_activity import INTERRUPTION_MERGE_WINDOW_SECONDS, category_of
-from goodall.attribution.timeline_entries import IN_CLAUDE_PROJECTS, IN_CODEX_HOME, TimelineEntry
+from goodall.attribution.timeline_entries import IN_CLAUDE_PROJECTS, IN_CODEX_HOME, SOURCE_ANTIGRAVITY, TimelineEntry
 from goodall.capture import backfill_inventory, codex_family
-from goodall.capture.backfill_inventory import RepositoryHistory, Selection, ThreadHistory
+from goodall.capture.backfill_inventory import ConversationHistory, RepositoryHistory, Selection, ThreadHistory
 from goodall.core.runner import Runner
 
 # The version of the rules in this module and in docs/analysis/preview-report.md.
-REPORT_RULES_VERSION = "6"
+REPORT_RULES_VERSION = "7"
 
 # Records further apart than this are not joined into one stretch of agent activity.
 ACTIVITY_GAP = timedelta(minutes=15)
@@ -93,7 +102,6 @@ SOURCES_NOT_READ = {
     "claude_code_cloud_sessions": "Claude Code sessions run in the cloud",
     "cowork": "Cowork",
     "claude_chat": "Claude chats",
-    "antigravity": "Antigravity",
 }
 
 # The human action kinds that are a prompt the transcript marks as the person's.
@@ -166,6 +174,22 @@ class RepositorySummary:
     sessions_known_to_be_gone: int = 0
 
 
+@dataclass
+class AntigravitySummary:
+    """The Antigravity conversations' line in the report: one group, in no repository.
+
+    `timeline_entries` is how many of the preview timeline's entries, one
+    for each step, began inside the range.
+    """
+
+    conversations: int = 0
+    active_days: int = 0
+    seconds_with_agent_activity: float = 0.0
+    timeline_entries: int = 0
+    first_record_at: datetime | None = None
+    last_record_at: datetime | None = None
+
+
 @dataclass(frozen=True)
 class OversightMoment:
     """One moment of oversight: its kind, when, and the transcript file and line it came from."""
@@ -202,8 +226,10 @@ class PreviewReport:
     unattributed_codex_threads_left_out: int = 0
     goodall_started_sessions_left_out: int = 0
     goodall_started_codex_threads_left_out: int = 0
+    antigravity_conversations_found: int = 0
     unmatched_folders: list[Path] = field(default_factory=list)
     repositories: list[RepositorySummary] = field(default_factory=list)
+    antigravity: AntigravitySummary = field(default_factory=AntigravitySummary)
     steer: Steer = field(default_factory=Steer)
     oversight: list[OversightMoment] = field(default_factory=list)
     timeline_rules_version: str | None = None
@@ -275,11 +301,26 @@ def build_report(
             repository_of_key[ThreadKey(thread.id)] = thread_history.repository
             if thread.folder is not None:
                 threads_by_folder.setdefault(thread.folder, []).append(thread.id)
+    # Every Antigravity conversation in range, whatever the folders asked: it keeps no folder to choose it by.
+    report.antigravity_conversations_found = len(inventory.antigravity.conversations)
+    gemini_folder = None
+    conversations_chosen = []
+    for conversation in inventory.antigravity.conversations:
+        gemini_folder = conversation.application_folder.parent
+        conversations_chosen.append((conversation.application_folder_name, conversation.id))
 
     entries: list[TimelineEntry] = []
-    if chosen_files or threads_by_folder:
+    if chosen_files or threads_by_folder or conversations_chosen:
         built_entries = preview_entries(
-            projects_folder, chosen_files, threads_by_folder, range_start, range_end, now, report
+            projects_folder,
+            chosen_files,
+            threads_by_folder,
+            range_start,
+            range_end,
+            now,
+            report,
+            gemini_folder,
+            conversations_chosen,
         )
         if built_entries is None:
             report.built = False
@@ -289,7 +330,14 @@ def build_report(
     entries_by_key: dict[SessionKey | ThreadKey, list[TimelineEntry]] = {}
     for key in repository_of_key:
         entries_by_key[key] = []
+    antigravity_entries = []
     for entry in entries:
+        # An Antigravity step belongs to no session, thread or repository, and
+        # has no actor, so it is counted on its own line and nowhere else.
+        if entry.source == SOURCE_ANTIGRAVITY:
+            if selection.holds(entry.started_at):
+                antigravity_entries.append(entry)
+            continue
         # A fork's transcript begins with copies of its parent's lines, at
         # the parent's times, and a Codex subagent's rollout with a replay
         # of its parent's history, stamped when it was forked. The parent
@@ -328,6 +376,14 @@ def build_report(
                 report.first_record_at = record_at
             if report.last_record_at is None or record_at > report.last_record_at:
                 report.last_record_at = record_at
+    report.antigravity = antigravity_summary_of(inventory.antigravity, antigravity_entries)
+    for record_at in (report.antigravity.first_record_at, report.antigravity.last_record_at):
+        if record_at is None:
+            continue
+        if report.first_record_at is None or record_at < report.first_record_at:
+            report.first_record_at = record_at
+        if report.last_record_at is None or record_at > report.last_record_at:
+            report.last_record_at = record_at
 
     started_by_another = read_sessions_started_by_another(desktop_folder, report.problems)
     report.steer = count_steer(projects_folder, entries_by_key, started_by_another)
@@ -352,12 +408,14 @@ def preview_entries(
     range_end: datetime,
     now: datetime,
     report: PreviewReport,
+    gemini_folder: Path | None = None,
+    antigravity_conversations: Sequence[tuple[str, str]] = (),
 ) -> list[TimelineEntry] | None:
-    """The preview timeline's entries for the chosen sessions and threads; None when it could not be built.
+    """The preview timeline's entries for the chosen sessions, threads and conversations; None when not built.
 
     build_preview_timeline reads one Codex folder, so each Codex folder that
     holds a chosen thread gets a timeline of its own, and the Claude
-    sessions are read with the first. Each is built in a temporary folder
+    sessions and Antigravity conversations are read with the first. Each is built in a temporary folder
     that is removed before this returns. A later build's problems name its
     Codex folder, and one it repeats word for word (about the projects
     folder, which every build lists) is added once.
@@ -370,6 +428,8 @@ def preview_entries(
         for place, codex_folder in enumerate(codex_folders):
             claude_files = session_files if place == 0 else []
             codex_threads = threads_by_folder[codex_folder] if codex_folder is not None else None
+            # Only the first build reads Antigravity, so no step is counted twice.
+            folder_for_antigravity = gemini_folder if place == 0 and antigravity_conversations else None
             output_folder = Path(temporary_folder) / str(place)
             output_folder.mkdir()
             build = timeline_preview.build_preview_timeline(
@@ -381,6 +441,8 @@ def preview_entries(
                 now,
                 codex_folder=codex_folder,
                 codex_threads=codex_threads,
+                gemini_folder=folder_for_antigravity,
+                antigravity_conversations=antigravity_conversations,
             )
             for problem in build.problems:
                 if problem in report.problems:
@@ -465,6 +527,23 @@ def summary_of(
     summary.first_record_at = min(known_moments, default=None)
     summary.last_record_at = max(known_moments, default=None)
     return summary
+
+
+def antigravity_summary_of(
+    history: ConversationHistory, antigravity_entries: list[TimelineEntry]
+) -> AntigravitySummary:
+    """The Antigravity line: the inventory's counts of its conversations, and the hours and entries its steps give."""
+    moments = []
+    for entry in antigravity_entries:
+        moments.append(entry.started_at)
+    return AntigravitySummary(
+        conversations=len(history.conversations),
+        active_days=len(history.active_days()),
+        seconds_with_agent_activity=seconds_with_activity(moments),
+        timeline_entries=len(antigravity_entries),
+        first_record_at=history.first_record_at(),
+        last_record_at=history.last_record_at(),
+    )
 
 
 def seconds_with_activity(moments: Sequence[datetime]) -> float:
@@ -634,6 +713,17 @@ def repository_as_json(summary: RepositorySummary) -> dict[str, object]:
     }
 
 
+def antigravity_as_json(summary: AntigravitySummary) -> dict[str, object]:
+    return {
+        "conversations": summary.conversations,
+        "active_days": summary.active_days,
+        "hours_with_agent_activity": round(summary.seconds_with_agent_activity / 3600, 2),
+        "timeline_entries": summary.timeline_entries,
+        "first_record_at": format_moment(summary.first_record_at),
+        "last_record_at": format_moment(summary.last_record_at),
+    }
+
+
 def report_as_json(report: PreviewReport, since: str | None, until: str | None) -> dict[str, object]:
     """The report as one JSON document, in the stable shape docs/analysis/preview-report.md gives."""
     repositories = []
@@ -667,10 +757,12 @@ def report_as_json(report: PreviewReport, since: str | None, until: str | None) 
             "unattributed_codex_threads_left_out": report.unattributed_codex_threads_left_out,
             "goodall_started_sessions_left_out": report.goodall_started_sessions_left_out,
             "goodall_started_codex_threads_left_out": report.goodall_started_codex_threads_left_out,
+            "antigravity_conversations_found": report.antigravity_conversations_found,
             "unmatched_folders": [str(folder) for folder in report.unmatched_folders],
             "sources_not_read": list(SOURCES_NOT_READ),
         },
         "repositories": repositories,
+        "antigravity": antigravity_as_json(report.antigravity),
         "steer": {
             "actions_by_category": report.steer.actions_by_category,
             "prompts": report.steer.prompts,
