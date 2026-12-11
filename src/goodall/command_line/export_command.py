@@ -81,15 +81,15 @@ def add_arguments(commands: argparse._SubParsersAction) -> None:  # type: ignore
         description=(
             "Write a copy of a timeline that holds only times, durations and words from goodall's fixed lists: "
             "no prompt, reply, tool output, note, title, address or path. With --since or --repo it is a preview "
-            "of Claude Code's history on this Mac, read in place; otherwise it is this eval's timeline. The "
-            "folder's README.md says what is in it and what it can still reveal."
+            "of the Claude Code and Codex history on this Mac, read in place; otherwise it is this eval's timeline. "
+            "The folder's README.md says what is in it and what it can still reveal."
         ),
     )
     export_metadata.add_argument(
         "--since",
         metavar="<YYYY-MM-DD>",
         type=date_argument,
-        help="Preview Claude Code's history from the start of this day, in this Mac's time zone.",
+        help="Preview the Claude Code and Codex history from the start of this day, in this Mac's time zone.",
     )
     export_metadata.add_argument(
         "--repo",
