@@ -5,7 +5,7 @@ share: it holds no text they or their agents wrote. It applies ADR 0017's
 release steps to the timeline (docs/attribution/timeline.md). The code is
 `src/goodall/export/metadata_export.py`.
 
-Rules version: **3** (`METADATA_EXPORT_RULES_VERSION`). Change this file
+Rules version: **4** (`METADATA_EXPORT_RULES_VERSION`). Change this file
 and the version in the same edit as the rules.
 
 ## What it reads
@@ -33,6 +33,14 @@ and the version in the same edit as the rules.
   transcript does not open that way is exported as the person's. What it
   cannot know: a person's own headless one-prompt run with tools off opens
   the same way, and is left out when a record names it.
+  New in rules version 4 (Beads `goodall-r6f9`): a preview also reads
+  every Antigravity conversation in `~/.gemini`, in place, whatever
+  `--repo` says. Antigravity keeps no folder for a conversation, so no
+  repository can choose one; the README says so. Its steps since the
+  `--since` day are entries with source `antigravity`, kind `entry`, no
+  actor and a source application from the folder that keeps it
+  (`docs/attribution/timeline.md`, Antigravity rules). Nothing a step holds
+  is read beyond its time and type.
 - **This eval's timeline** otherwise, built again first when it is missing
   or was built by other rules. The default folder is `exports/metadata` in
   the log directory; inside the log directory an export may go only in
@@ -98,7 +106,9 @@ shows them, for an eval.
    `work-block-1`, `work-block-2`, ... in the order they started. Sessions
    are `session-1`, ... and repositories `project-1`, ... in the order of
    their first entry. A session is a Claude session's transcript together
-   with its subagents' transcripts, or a Codex rollout file; ActivityWatch's
+   with its subagents' transcripts, a Codex rollout file, or (from version
+   4) an Antigravity conversation, its whole transcript and its chunks
+   together; ActivityWatch's
    events and notes belong to no session. A subagent's transcript is
    anywhere under `<session id>/subagents/`, at any depth. An entry belongs
    to the work block it started in, if any.
@@ -106,8 +116,9 @@ shows them, for an eval.
    the rules in `src/goodall/capture/session_repositories.py`: git is asked
    about the folder the session worked in, and a folder since removed is
    placed only by its path inside a repository already known. A session in
-   a folder that is in no repository, one goodall cannot place, and every
-   Codex session are in no project (`null`).
+   a folder that is in no repository, one goodall cannot place, every
+   Codex session and every Antigravity conversation are in no project
+   (`null`).
 4. **Times are cut to the minute, in UTC** (`2026-11-16T09:35Z`), for
    entries and work blocks alike. A duration is rounded to the second.
 5. **An entry keeps only these**: `started_at`, `duration_seconds`,

@@ -14,7 +14,11 @@ It works on two kinds of timeline:
   that is deleted afterwards (goodall.attribution.timeline_preview). Only
   the sessions that worked in a repository given with `--repo` are read,
   or every session when none is given, and only what happened since the
-  start of the `--since` day, in this Mac's time zone. `--output` is
+  start of the `--since` day, in this Mac's time zone. Every Antigravity
+  conversation in `~/.gemini` is read too, whatever `--repo` says, since
+  Antigravity keeps no folder for a conversation (Beads issue
+  goodall-r6f9): its steps since that day are entries with source
+  `antigravity` and no actor. `--output` is
   required, because there is no eval to hold a default. A session goodall
   started itself (ADR 0038) sits in that folder beside the person's and is
   left out, by its record in this account's log directory
@@ -46,11 +50,12 @@ What it does to each entry (the release steps):
 Decisions a reader would otherwise reverse-engineer:
 
 - A session is a Claude session's transcript with its subagents'
-  transcripts, or a Codex rollout file. ActivityWatch's events and notes
+  transcripts, a Codex rollout file, or an Antigravity conversation (its
+  folder in `brain/`, so its whole transcript and its chunks are one). ActivityWatch's events and notes
   belong to no session.
 - A session's repository is the one goodall.capture.session_repositories
   places its transcript in, asked of git through the runner. A Codex
-  session, a session in a folder that is in no repository, and one goodall
+  session, an Antigravity conversation, a session in a folder that is in no repository, and one goodall
   cannot place are in no project: a wrong project is worse than none.
 - The export is written in a folder beside the destination and swapped in
   when complete, and goodall replaces only a folder it made itself, as
@@ -81,6 +86,7 @@ from goodall.attribution.timeline_entries import (
     IN_LOG_DIRECTORY,
     KINDS,
     OUTCOMES,
+    SOURCE_ANTIGRAVITY,
     SOURCE_APPLICATIONS,
     SOURCE_CLAUDE,
     SOURCE_CODEX,
@@ -90,7 +96,7 @@ from goodall.attribution.timeline_entries import (
     TimelineEntry,
     TimelineWorkBlock,
 )
-from goodall.capture import claude_family, goodall_started_sessions
+from goodall.capture import antigravity_family, claude_family, goodall_started_sessions
 from goodall.capture.records import END_STATES
 from goodall.capture.session_repositories import RepositoryFinder, repositories_of_sessions
 from goodall.capture.source_applications import AgentSession
@@ -103,7 +109,7 @@ from goodall.core.terminal import Failure, Terminal
 
 # The version of the rules in docs/export/metadata-export.md: what an entry
 # keeps, how ids are given and how times are cut.
-METADATA_EXPORT_RULES_VERSION = "3"
+METADATA_EXPORT_RULES_VERSION = "4"
 
 # The files an export folder holds.
 TIMELINE_FILE_NAME = "timeline.json"
@@ -326,7 +332,16 @@ def read_preview(
         started_at = datetime(request.since.year, request.since.month, request.since.day).astimezone()
     now = clock()
     with tempfile.TemporaryDirectory(prefix="goodall-metadata-export-") as temporary:
-        build = timeline_preview.build_preview_timeline(projects_folder, chosen, started_at, now, Path(temporary), now)
+        # Every Antigravity conversation is read, whatever --repo says: it keeps no folder to choose it by.
+        build = timeline_preview.build_preview_timeline(
+            projects_folder,
+            chosen,
+            started_at,
+            now,
+            Path(temporary),
+            now,
+            gemini_folder=antigravity_family.gemini_folder(),
+        )
         if not build.built:
             return timeline_not_built_failure(len(build.problems))
         try:
@@ -466,11 +481,19 @@ def session_transcript_of(path: PurePosixPath) -> PurePosixPath:
 
 
 def session_key_of(entry: TimelineEntry) -> PurePosixPath | None:
-    """What makes an entry's session one: its Claude session's transcript or its Codex rollout file; None for none."""
+    """What makes an entry's session one: its Claude session's transcript, its Codex rollout file, or its
+    Antigravity conversation's folder; None for none.
+
+    An Antigravity step may be in the whole transcript or in a chunk, so
+    its session is the conversation's folder, `<application folder>/brain/<id>`,
+    the first three parts of its path.
+    """
     if entry.source == SOURCE_CLAUDE and entry.raw_record.kept_in in (IN_LOG_DIRECTORY, IN_CLAUDE_PROJECTS):
         return session_transcript_of(entry.raw_record.path)
     if entry.source == SOURCE_CODEX:
         return entry.raw_record.path
+    if entry.source == SOURCE_ANTIGRAVITY:
+        return PurePosixPath(*entry.raw_record.path.parts[:3])
     return None
 
 
@@ -726,8 +749,15 @@ def readme_text(about: dict[str, object]) -> str:
     rule_versions = about["rule_versions"]
     assert isinstance(rule_versions, dict)
     made_from = "an eval's timeline"
+    antigravity_note = ""
     if about["made_from"] == MADE_FROM_PREVIEW:
-        made_from = "a preview of Claude Code's history on one Mac"
+        made_from = "a preview of Claude Code's and Antigravity's history on one Mac"
+        antigravity_note = (
+            "\nAntigravity keeps no folder for a conversation, so `--repo` does not choose its conversations: "
+            "this preview\nholds every Antigravity conversation with a step since the day asked for, each one "
+            "session, in no project.\nWho sent each Antigravity step is not recorded here: those entries have no "
+            "actor.\n"
+        )
     version_lines = []
     for name, version in rule_versions.items():
         version_lines.append(f"- {name}: {version}")
@@ -764,7 +794,7 @@ something only inside this export. A project is one git repository. A session in
 is in no repository, one goodall could not place, and every Codex session are in no project.
 A session whose folder has since been removed is placed by its path alone, so if that folder
 was a repository of its own inside another, its session is counted in the outer one.
-
+{antigravity_note}
 ## What is not in it
 
 No prompt, reply, reasoning, tool input or tool output; no note; no window title or page

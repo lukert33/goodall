@@ -72,8 +72,8 @@ def add_arguments(commands: argparse._SubParsersAction) -> None:  # type: ignore
         description=(
             "Write a copy of a timeline that holds only times, durations and words from goodall's fixed lists: "
             "no prompt, reply, tool output, note, title, address or path. With --since or --repo it is a preview "
-            "of Claude Code's history on this Mac, read in place; otherwise it is this eval's timeline. The "
-            "folder's README.md says what is in it and what it can still reveal."
+            "of Claude Code's and Antigravity's history on this Mac, read in place; otherwise it is this eval's "
+            "timeline. The folder's README.md says what is in it and what it can still reveal."
         ),
     )
     export_metadata.add_argument(
@@ -89,7 +89,11 @@ def add_arguments(commands: argparse._SubParsersAction) -> None:  # type: ignore
         action="append",
         default=[],
         dest="repositories",
-        help="Preview only the sessions that worked in this git repository. Give it more than once for more.",
+        help=(
+            "Preview only the Claude Code sessions that worked in this git repository. Give it more than once for "
+            "more. Antigravity keeps no folder for a conversation, so every Antigravity conversation is in the "
+            "preview whatever this says."
+        ),
     )
     export_metadata.add_argument(
         "--output",
