@@ -386,3 +386,40 @@ def test_a_redaction_that_breaks_a_transcripts_shape_names_the_term_list_and_wri
     assert "Ser" not in run.standard_error
     assert not redacted_database(corpus_eval).exists()
     assert list(redacted_database(corpus_eval).parent.glob("scout-redacted*")) == []
+
+
+def first_agent_line(corpus_eval: PretendEval) -> tuple[str, int]:
+    """The corpus transcript's path inside the log directory, and the number of its first line by the agent."""
+    relative = f"transcripts/{PROJECT_FOLDER}/{CORPUS_SESSION}.jsonl"
+    lines = (corpus_eval.log_directory / relative).read_text(encoding="utf-8").splitlines()
+    for number, line in enumerate(lines, start=1):
+        if json.loads(line).get("type") == "assistant":
+            return relative, number
+    raise AssertionError("the corpus has no line by the agent")
+
+
+@needs_scout
+def test_a_redacted_export_prints_the_evidence_header_first_and_writes_evidence_md(
+    corpus_eval: PretendEval, tmp_path: Path
+) -> None:
+    path, line = first_agent_line(corpus_eval)
+    incident = tmp_path / "incident.toml"
+    incident.write_text(
+        'schema_version = 1\nclaim = "The agent wrote to ops@example.com without asking."\n'
+        f'[[moment]]\nkept_in = "log_directory"\npath = "{path}"\nposition = {line}\n',
+        encoding="utf-8",
+    )
+
+    run = run_goodall(["export", "scout", "--redact", "--incident", str(incident)])
+
+    assert run.exit_code == exit_codes.SUCCESS, run.standard_error
+    printed = run.standard_output
+    assert printed.index("Evidence") < printed.index("Exported this eval")
+    assert "Sharing level: redacted." in " ".join(printed.split())
+    evidence = (redacted_database(corpus_eval) / "EVIDENCE.md").read_text(encoding="utf-8")
+    assert "**Claimed**" in evidence
+    assert "The agent wrote to" in evidence
+    assert "ops@example.com" not in evidence + printed
+    assert "marked by the person as where it went wrong" in evidence
+    assert "The moment is in session-3" in evidence
+    assert "Their text is in this export, redacted." in evidence

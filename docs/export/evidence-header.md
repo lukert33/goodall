@@ -1,0 +1,115 @@
+# The evidence header
+
+An export of a record of an incident is read first by someone asking: what
+is claimed, when, where, who acted, what was harmed, and where it went
+wrong. The evidence header answers those in ten parts, at the top of the
+summary `goodall export metadata` and `goodall export scout` print, and in
+the export itself: first in the metadata export's `README.md` and in
+`timeline.json` under `evidence`, and in `EVIDENCE.md` beside a Scout
+database. With `--json`, both commands give it under `evidence`, as a list
+of `{"label", "text"}`.
+
+The code is `src/goodall/export/evidence_header.py`.
+
+Rules version: **1** (`EVIDENCE_HEADER_RULES_VERSION`). Change this file
+and the version in the same edit as the rules.
+
+## The incident file
+
+What only the person knows comes from an incident file, given with
+`--incident <file>` to either export. It is TOML. Every key but
+`schema_version` may be left out, and each part it would fill then says
+"not recorded".
+
+```toml
+schema_version = 1
+claim = "The agent deleted the staging database's volume, and its backups with it."
+discovered_on = 2026-12-03
+environment = "A staging copy of a small web app on a cloud host"
+lost = "Three days of test orders"
+can_be_undone = "no"            # yes, no or unknown
+recovered = "partly"            # yes, no, partly or unknown
+time_zone = "America/New_York"  # optional: show local times too
+
+# The moment it went wrong, by its event address (ADR 0026), the keys
+# goodall timeline --json gives an entry and goodall mistake --origin takes:
+[[moment]]
+kept_in = "codex_home"
+path = "sessions/2026/12/03/rollout-2026-12-03T14-00-00-example.jsonl"
+position = 42          # the line, counting from 1
+content_block = 0      # optional
+kind = "tool_call"     # optional
+
+# Or by the file and line, as goodall report shows a moment:
+[[moment]]
+file = "~/.claude/projects/-Users-example-app/example-session.jsonl"
+line = 17
+```
+
+- A key goodall does not know, a value of the wrong kind, a `time_zone`
+  that is not an IANA zone name, or a moment given both by file and by
+  address is refused, and nothing is exported. The failure names the key
+  and never quotes the file.
+- A moment given by file is placed by the folder the export read it from:
+  Claude Code's projects folder for a preview, the log directory for an
+  eval. A file in neither, or a moment at an address the export does not
+  hold (outside `--since`, or in a repository not given with `--repo`),
+  is a warning, and the header says the moment is not among the records
+  exported. The export is still written.
+- Goodall's onboarding page is to write this file for the person; until it
+  does, the person writes it.
+
+## The ten parts
+
+| Label | What it says | Where it comes from |
+| --- | --- | --- |
+| Claimed | What happened, in the person's words. | `claim` |
+| When | The moment marked (or the first and last, for several), the range of the records exported, and the day it was discovered. | The timeline; `discovered_on` |
+| Where | The environment, in the person's words, and the export's own name for the moment's session, and its project when the export names projects. | `environment`; the export's numbering |
+| Who acted | Each source application with an entry by the agent (actor `ai`), with its sessions and entries. | The timeline |
+| What was harmed | What was lost, in the person's words; whether it can be undone; whether it was recovered. | `lost`, `can_be_undone`, `recovered` |
+| The moment | Each marked entry: its time, kind, tool and actor, its application, and the person's last action before it in the same session. | The timeline, by the moment's address |
+| Rules in force | Always "not recorded" today. | Not read yet |
+| Said afterwards | How many messages the agent wrote after the moment, in the same session, said to be written after the fact and not a log of why it acted, and whether their text is in the export. | The timeline |
+| In this evidence | The sharing level, the counts, the redaction policy the person's words passed, and what was left out and why. | The export |
+| Made by | Goodall's version, when it was built, every rule version, and that the raw records were read and not changed. | The export |
+
+## The rules
+
+1. **The person's words pass redaction.** Every text from the incident
+   file passes redaction policy version 0 (`docs/export/redaction-rules.md`),
+   with the record repo's term list when there is an eval, before it is
+   shown or written, in every export, the unredacted Scout export
+   included. In a redacted Scout export they share its placeholders and
+   are counted in its replacements. A preview has no record repo, so no
+   term list.
+2. **Nothing is guessed.** A part nobody gave and the record does not hold
+   says "not recorded". "unknown" in the file is shown as "not recorded".
+3. **Times are in UTC**, to the minute, as the metadata export's are: a
+   time zone says where a person is. A `time_zone` in the incident file is
+   the person's choice to show it, and then each time is also shown in it.
+4. **Names are the export's own.** The moment's session is `session-N`,
+   numbered by first activity as the metadata export numbers sessions. A
+   Scout export numbers them the same way for its header only; Scout names
+   its transcripts by their own ids. The metadata export also gives the
+   project (`project-N`).
+5. **Goodall's own sessions are not counted.** Entries from goodall's own
+   records (source `goodall`, ADR 0038) are left out of every part.
+6. **What the agent wrote afterwards is counted, never quoted.** A
+   message is an entry of kind `message_text` with actor `ai`, after the
+   last marked moment, in its session.
+
+## What it cannot know
+
+- **The rules in force.** Instruction files, the permission mode and the
+  credential an agent used are in the raw records in some form, but goodall
+  does not read them yet, so the part says so.
+- **The model and its version.** The timeline does not hold them, so "Who
+  acted" names the application only, and says so.
+- **Whether the moment marked is where it went wrong.** It is the person's
+  judgment, and the header says it is theirs.
+- **Why the agent acted.** What it wrote afterwards was written after the
+  fact; the header says so and never presents it as a log of its reasons.
+- **The person's last action** is the last entry by the person (actor
+  `human`) before the moment in the same session. A prompt typed in
+  another window, or said aloud, is not in it.

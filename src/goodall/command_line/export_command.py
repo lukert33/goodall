@@ -59,6 +59,15 @@ def add_arguments(commands: argparse._SubParsersAction) -> None:  # type: ignore
         ),
     )
     export_scout.add_argument(
+        "--incident",
+        metavar="<file>",
+        type=Path,
+        help=(
+            "An incident file: what you say happened, what was harmed, and the moment it went wrong, by its event "
+            "address. Its words, redacted, go in the evidence header at the top of the summary and in EVIDENCE.md."
+        ),
+    )
+    export_scout.add_argument(
         "--json",
         action="store_true",
         help="Print the result as one JSON document on standard output, for agents and scripts.",
@@ -101,6 +110,15 @@ def add_arguments(commands: argparse._SubParsersAction) -> None:  # type: ignore
         ),
     )
     export_metadata.add_argument(
+        "--incident",
+        metavar="<file>",
+        type=Path,
+        help=(
+            "An incident file: what you say happened, what was harmed, and the moment it went wrong, by its event "
+            "address. Its words, redacted, go in the evidence header at the top of the summary and the README."
+        ),
+    )
+    export_metadata.add_argument(
         "--json",
         action="store_true",
         help="Print the result as one JSON document on standard output, for agents and scripts.",
@@ -111,9 +129,19 @@ def add_arguments(commands: argparse._SubParsersAction) -> None:  # type: ignore
 def run(command_name: str, arguments: argparse.Namespace, context: CommandContext) -> int:
     """Run the export command named `command_name` (one of COMMAND_NAMES) and return its exit code."""
     if command_name == "export scout":
-        return run_export_scout(context.terminal, arguments.output, as_json=arguments.json, redact=arguments.redact)
+        return run_export_scout(
+            context.terminal,
+            arguments.output,
+            as_json=arguments.json,
+            redact=arguments.redact,
+            incident=arguments.incident,
+        )
     metadata_request = MetadataExportRequest(
-        since=arguments.since, repositories=arguments.repositories, output=arguments.output, as_json=arguments.json
+        since=arguments.since,
+        repositories=arguments.repositories,
+        output=arguments.output,
+        as_json=arguments.json,
+        incident=arguments.incident,
     )
     return run_export_metadata(context.terminal, context.runner, context.clock, metadata_request)
 
