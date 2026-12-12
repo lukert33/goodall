@@ -423,3 +423,28 @@ def test_a_redacted_export_prints_the_evidence_header_first_and_writes_evidence_
     assert "marked by the person as where it went wrong" in evidence
     assert "The moment is in session-3" in evidence
     assert "Their text is in this export, redacted." in evidence
+
+
+@needs_scout
+def test_a_term_with_digits_in_it_is_redacted_and_the_export_succeeds(corpus_eval: PretendEval) -> None:
+    term_list = corpus_eval.record_repo / "redaction-terms.txt"
+    # The pretend eval's times are in 2026, so the term is inside every
+    # timestamp, which Inspect refuses as anything but a timestamp
+    # (goodall-saby).
+    term_list.write_text(TERM_LIST_TEXT + "2026\n")
+    run_goodall(["export", "scout"])
+
+    run = run_goodall(["export", "scout", "--redact"])
+
+    assert run.exit_code == exit_codes.SUCCESS, run.standard_error
+    # An id with the term in it is redacted like any other text, so the
+    # transcripts are compared by their times, not by their ids.
+    times_before = []
+    for transcript in read_transcripts(corpus_eval.default_database).values():
+        for event in transcript.events:
+            times_before.append(event.timestamp)
+    times_after = []
+    for transcript in read_transcripts(redacted_database(corpus_eval)).values():
+        for event in transcript.events:
+            times_after.append(event.timestamp)
+    assert sorted(times_after) == sorted(times_before)
