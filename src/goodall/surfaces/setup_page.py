@@ -102,7 +102,7 @@ from goodall.setup.env_files import EnvFileReading, read_env_file
 from goodall.setup.onboard import OnboardingReport, onboarding_report_from_answers, report_exit_code, show_report
 from goodall.setup.secrets_checks import ENV_FILE_NAME
 from goodall.setup.secrets_manager import is_well_formed_secret_reference
-from goodall.surfaces import history_share, pages
+from goodall.surfaces import history_share, history_summary_page, pages
 from goodall.surfaces.pages import as_written_for_people, downloads_folder
 from goodall.surfaces.settings_activitywatch import apply_activitywatch_choice
 
@@ -122,6 +122,7 @@ PAGE_FILE_NAME = "goodall-setup.html"
 # look goodall.surfaces.pages fills in for every page.
 STARTING_ANSWERS_PLACE = "GOODALL_STARTING_ANSWERS"
 PORTABLE_PART_PLACE = "/*GOODALL_PORTABLE_PART*/"
+HISTORY_WIZARD_PLACE = "/*GOODALL_HISTORY_WIZARD*/"
 
 # The page's heading when goodall onboard opens it.
 ONBOARD_PAGE_TITLE = "Setting up a recorded project"
@@ -254,8 +255,12 @@ def program_the_hooks_run() -> str | None:
 
 
 def portable_script_text() -> str:
-    """The page's portable part, page_toml.js then setup_page_answers.js, as shipped inside goodall."""
-    return pages.packaged_text("page_toml.js") + "\n" + pages.packaged_text("setup_page_answers.js")
+    """The page's portable part as shipped inside goodall: page_toml.js, then the answers, then the history path."""
+    names = ["page_toml.js", "setup_page_answers.js", "setup_page_history.js"]
+    texts = []
+    for name in names:
+        texts.append(pages.packaged_text(name))
+    return "\n".join(texts)
 
 
 def page_template_text() -> str:
@@ -319,6 +324,8 @@ def write_setup_page(
         {
             STARTING_ANSWERS_PLACE: pages.json_for_a_script_element(page_document(starting, one_time_code, page_title)),
             PORTABLE_PART_PLACE: portable_script_text(),
+            HISTORY_WIZARD_PLACE: pages.packaged_text("setup_page_wizard.js"),
+            history_summary_page.WIZARD_STYLE_PLACE: pages.packaged_text("history_wizard_style.css"),
         },
     )
     return pages.write_private_page(folder, PAGE_FILE_NAME, page_text)
@@ -362,7 +369,7 @@ def run_setup_page_onboarding(
     starting = replace(
         starting_answers_from_this_account(),
         account_kind=account_kind(runner),
-        history=history_share.history_for_page(runner),
+        history=history_share.history_for_page(runner, clock()),
     )
     return ask_on_setup_page(terminal, runner, clock, starting, plan_only=plan_only)
 
@@ -412,9 +419,10 @@ def show_opening(
     else:
         terminal.show_warnings([page_not_opened_warning(page, open_problem)])
     terminal.show_paragraph(
-        "Answer its questions and press Finish setup. Your browser saves your answers as "
-        f"{ANSWERS_FILE_NAME} in {downloads}, and goodall picks the file up here, shows every change it will "
-        "make, and makes them. If your browser asks where to save, choose that folder."
+        "Answer its questions there. When you press its last button (Finish setup, or Make the export when you "
+        "share history), your browser saves your answers as "
+        f"{ANSWERS_FILE_NAME} in {downloads}, and goodall picks the file up here and shows what it does with "
+        "them. If your browser asks where to save, choose that folder."
     )
     if earlier_files:
         names = []

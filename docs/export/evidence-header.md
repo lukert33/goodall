@@ -56,8 +56,9 @@ line = 17
   hold (outside `--since`, or in a repository not given with `--repo`),
   is a warning, and the header says the moment is not among the records
   exported. The export is still written.
-- Goodall's onboarding page is to write this file for the person; until it
-  does, the person writes it.
+- The setup page's history path writes this file for the person, with the
+  step they clicked as its moment (`docs/surfaces/setup-page.md`); anyone
+  else writes it by hand.
 
 ## The ten parts
 

@@ -1,0 +1,71 @@
+<!doctype html>
+<!--
+The wizard's last screen, Done: the page shown when the history export is
+made (goodall-j0lg). goodall.surfaces.history_summary_page fills in its
+marked places: the look goodall's pages share, where the export is, what it
+holds, and the evidence header's parts. It has no script and no form, its
+one link opens the export's folder, and its Content-Security-Policy lets it
+load nothing.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'">
+<title>goodall: your export is ready</title>
+<style>
+/*GOODALL_PAGE_STYLE*/
+/*GOODALL_WIZARD_STYLE*/
+  h2 { font-size: 1.2rem; margin: 26px 0 8px; }
+  .lead { font-size: 1.05rem; margin-bottom: 22px; }
+  .where { border-left: 3px solid var(--forest); }
+  .where .folder { font-family: var(--mono); font-size: 1rem; overflow-wrap: anywhere; }
+  a.open-folder { display: inline-block; font-weight: 600; border-radius: 9px; background: var(--forest); color: var(--forest-ink); padding: 10px 18px; text-decoration: none; margin: 4px 0 12px; }
+  .where .top { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 10px; }
+  .where .top p, .where .top a { margin: 0; }
+  .where p:last-child { margin-bottom: 0; }
+  /* The evidence parts arrive in the export's own order: the first six say
+     what happened, and the rest say how the export was made. The second
+     group is set smaller, under a line, so the incident is read first. No
+     part is dropped or reworded. */
+  .evidence .further { font-size: .82rem; color: var(--muted); }
+  .evidence .first-further { border-top: 1px solid var(--line); padding-top: 14px; margin-top: 6px; }
+  /* The sixth part is the step the person marked. */
+  .evidence .moment { background: var(--earth-soft); padding-top: 8px; padding-bottom: 8px; }
+  .evidence dt.moment { color: var(--earth); padding-left: 10px; margin-left: -10px; border-left: 3px solid var(--earth); border-radius: 6px 0 0 6px; }
+  .evidence dd.moment { padding-right: 10px; margin-right: -10px; border-radius: 0 6px 6px 0; }
+</style>
+</head>
+<body>
+<!--GOODALL_MASTHEAD-->
+
+<main class="wrap wizard">
+  <ol class="wizard-steps" aria-label="Steps">
+    <li class="done"><span class="num">1</span> Start</li>
+    <li class="done"><span class="num">2</span> What happened</li>
+    <li class="done"><span class="num">3</span> On this Mac</li>
+    <li class="done"><span class="num">4</span> Where it went wrong</li>
+    <li class="done"><span class="num">5</span> What leaves</li>
+    <li class="done"><span class="num">6</span> Review</li>
+    <li class="now" aria-current="step"><span class="num">7</span> Done</li>
+  </ol>
+  <h1>Your export is ready</h1>
+  <p class="muted lead">It is on this Mac, and nothing has been sent. Send the folder to whoever you want to show what happened.</p>
+
+  <div class="found-card where">
+    <div class="top">
+      <p class="folder"><!--GOODALL_EXPORT_FOLDER--></p>
+      <a class="open-folder" href="GOODALL_EXPORT_FOLDER_LINK">Open the folder</a>
+    </div>
+    <p class="small muted">It holds <!--GOODALL_EXPORT_FILES-->: <!--GOODALL_EXPORT_COUNTS--> No prompt, reply, command, file name or path is in it.</p>
+  </div>
+
+  <h2>How the export opens</h2>
+  <div class="found-card evidence">
+    <dl>
+<!--GOODALL_EVIDENCE_PARTS-->
+    </dl>
+  </div>
+</main>
+</body>
+</html>
