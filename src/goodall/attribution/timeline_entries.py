@@ -15,7 +15,8 @@ written, whichever module made the entry, so a mistake in a rule shows up
 as a refused entry and not as a leak.
 
 Who calls it: the modules that turn raw records into entries
-(goodall.attribution.timeline_claude, goodall.attribution.timeline_activitywatch,
+(goodall.attribution.timeline_claude, goodall.attribution.timeline_codex,
+goodall.attribution.timeline_preview_antigravity, goodall.attribution.timeline_activitywatch,
 goodall.attribution.timeline_records) build `TimelineEntry` values with the helpers
 here, and goodall.attribution.timeline checks and stores them. Standard library only.
 
@@ -48,19 +49,20 @@ from goodall.attribution.human_actions import claude_code_markers
 from goodall.attribution.human_activity import PROVISIONAL_CATEGORIES, UNCATEGORIZED
 
 # The version of the rules that decide what a timeline entry holds.
-TIMELINE_RULES_VERSION = "16"
+TIMELINE_RULES_VERSION = "17"
 
 # Where a raw record is kept: the log directory (copies of each source
 # application's files, and of ActivityWatch's data), the record repo (what
 # a person wrote on purpose), or, for a preview
 # (goodall.attribution.timeline_preview), where nothing has been copied,
-# Claude Code's own projects folder or Codex's own folder (CODEX_HOME, or
-# `~/.codex`), each read in place.
+# Claude Code's own projects folder, Codex's own folder (CODEX_HOME, or
+# `~/.codex`) or Antigravity's (`~/.gemini`), each read in place.
 IN_LOG_DIRECTORY = "log_directory"
 IN_RECORD_REPO = "record_repo"
 IN_CLAUDE_PROJECTS = "claude_projects"
 IN_CODEX_HOME = "codex_home"
-KEPT_IN = (IN_LOG_DIRECTORY, IN_RECORD_REPO, IN_CLAUDE_PROJECTS, IN_CODEX_HOME)
+IN_GEMINI_FOLDER = "gemini_folder"
+KEPT_IN = (IN_LOG_DIRECTORY, IN_RECORD_REPO, IN_CLAUDE_PROJECTS, IN_CODEX_HOME, IN_GEMINI_FOLDER)
 
 # Which kind of raw record an entry came from. `goodall` is goodall's own
 # record, in the log directory, of something it did itself: today, that
@@ -70,7 +72,9 @@ SOURCE_CODEX = "codex"
 SOURCE_ACTIVITYWATCH = "activitywatch"
 SOURCE_RECORD_REPO = "record_repo"
 SOURCE_GOODALL = "goodall"
-SOURCES = (SOURCE_CLAUDE, SOURCE_CODEX, SOURCE_ACTIVITYWATCH, SOURCE_RECORD_REPO, SOURCE_GOODALL)
+# Appended last, so the order of every earlier source, which breaks ties in time order, stays as it was.
+SOURCE_ANTIGRAVITY = "antigravity"
+SOURCES = (SOURCE_CLAUDE, SOURCE_CODEX, SOURCE_ACTIVITYWATCH, SOURCE_RECORD_REPO, SOURCE_GOODALL, SOURCE_ANTIGRAVITY)
 
 # Which source application wrote a Claude family record, by the value of
 # its `entrypoint` field (docs/capture/source-applications.md).
@@ -86,10 +90,19 @@ SOURCE_APPLICATIONS_BY_ORIGINATOR = {
     "codex-tui": "codex_tui",
     "Codex Desktop": "codex_desktop",
 }
+# The same for the Antigravity family, by the folder in `~/.gemini` that
+# keeps the conversation (goodall.capture.antigravity_family): its steps
+# do not name the application that wrote them.
+SOURCE_APPLICATIONS_BY_ANTIGRAVITY_FOLDER = {
+    "antigravity": "antigravity_app",
+    "antigravity-cli": "antigravity_cli",
+    "antigravity-ide": "antigravity_ide",
+}
 OTHER_SOURCE_APPLICATION = "other_source_application"
 SOURCE_APPLICATIONS = (
     *SOURCE_APPLICATIONS_BY_ENTRYPOINT.values(),
     *SOURCE_APPLICATIONS_BY_ORIGINATOR.values(),
+    *SOURCE_APPLICATIONS_BY_ANTIGRAVITY_FOLDER.values(),
     OTHER_SOURCE_APPLICATION,
 )
 
@@ -149,6 +162,9 @@ CATEGORIES = (*sorted(set(PROVISIONAL_CATEGORIES.values())), UNCATEGORIZED)
 
 # The types of transcript line Claude Code is known to write.
 LINE_TYPES = claude_code_markers().known_entry_types
+# The `type` of a step Antigravity is known to write (docs/capture/source-applications.md).
+# A step of any other type has no line type.
+ANTIGRAVITY_STEP_TYPES = ("USER_INPUT", "PLANNER_RESPONSE", "GENERIC", "SYSTEM_MESSAGE", "ERROR_MESSAGE")
 
 # The names of the rules that give an actor label (docs/attribution/actor-label-rules.md).
 LABEL_RULES = (*(rule.name for rule in ACTOR_LABEL_RULES), *CODEX_LABEL_RULE_NAMES)
@@ -443,7 +459,7 @@ def entry_problems(entry: TimelineEntry) -> list[str]:
         ("kind", entry.kind, KINDS, True),
         ("actor", entry.actor, ACTORS, False),
         ("source_application", entry.source_application, SOURCE_APPLICATIONS, False),
-        ("line_type", entry.line_type, LINE_TYPES, False),
+        ("line_type", entry.line_type, (*LINE_TYPES, *ANTIGRAVITY_STEP_TYPES), False),
         ("label_rule", entry.label_rule, LABEL_RULES, False),
         ("tool", entry.tool, TOOLS, False),
         ("application", entry.application, APPLICATIONS, False),

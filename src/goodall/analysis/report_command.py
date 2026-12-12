@@ -1,4 +1,4 @@
-"""`goodall report`: a preview report of the Claude Code and Codex history on this Mac, read in place.
+"""`goodall report`: a preview report of the Claude Code, Codex and Antigravity history on this Mac, read in place.
 
 Called by `cli.main`. The counting is goodall.analysis.preview_report; this
 module turns the flags into a selection and shows the report as text or,
@@ -10,8 +10,10 @@ goodall-1wj.3), added by the same `add_history_selection_arguments` and
 read by the same `selection_from_flags`, so the two commands choose the
 same sessions and threads (goodall-1wj.12): `--since` and `--until` (days, in this
 Mac's local time, both included), `--repo` and `--exclude` (folders, each
-repeatable), and `--include-unattributed`. It works without an eval set
-up, and writes nothing in Claude Code's or Codex's folders.
+repeatable), and `--include-unattributed`. Antigravity's conversations
+are counted whatever those flags say, since Antigravity keeps no folder
+for a conversation, and the text says so. It works without an eval set
+up, and writes nothing in Claude Code's, Codex's or Antigravity's folders.
 
 Exit codes: 0 when the report was shown, even when it found no session;
 2 for a day goodall cannot read or a `--since` after its `--until`; 1 when
@@ -40,7 +42,11 @@ from datetime import datetime
 from goodall.analysis import preview_report
 from goodall.analysis.preview_report import PreviewReport
 from goodall.capture import backfill_inventory, claude_family, codex_family
-from goodall.capture.backfill_command import goodall_started_from_settings, selection_from_flags
+from goodall.capture.backfill_command import (
+    ANTIGRAVITY_NOT_CHOSEN_BY_FOLDER,
+    goodall_started_from_settings,
+    selection_from_flags,
+)
 from goodall.capture.work_block_commands import Clock
 from goodall.core import exit_codes
 from goodall.core.runner import Runner
@@ -127,16 +133,17 @@ def local_time(moment: datetime | None) -> str:
 def show_report(terminal: Terminal, report: PreviewReport, since: str | None, until: str | None) -> None:
     """Write the report's four sections as text."""
     terminal.show_paragraph(
-        "PREVIEW: a report built from the Claude Code and Codex history on this Mac, read where each keeps it. "
-        "No transcript was copied, and nothing in Claude Code's or Codex's folders was changed. "
+        "PREVIEW: a report built from the Claude Code, Codex and Antigravity history on this Mac, read where each "
+        "keeps it. No transcript was copied, and nothing in Claude Code's, Codex's or Antigravity's folders was "
+        "changed. "
         "It shows counts, times, folders and where each moment is, and no prompt, reply or tool output."
     )
     show_coverage(terminal, report, since, until)
-    if report.sessions_found == 0 and report.codex_threads_found == 0:
+    if report.sessions_found == 0 and report.codex_threads_found == 0 and report.antigravity_conversations_found == 0:
         terminal.show_paragraph(
-            "No Claude Code session or Codex thread has a record in this range for the folders chosen. Try a wider "
-            "range with --since and --until, leave out --repo, or add --include-unattributed to count sessions and "
-            "threads goodall could not place in a repository."
+            "No Claude Code session, Codex thread or Antigravity conversation has a record in this range for the "
+            "folders chosen. Try a wider range with --since and --until, leave out --repo, or add "
+            "--include-unattributed to count sessions and threads goodall could not place in a repository."
         )
         show_problems(terminal, report)
         return
@@ -182,9 +189,12 @@ def show_coverage(terminal: Terminal, report: PreviewReport, since: str | None, 
             ),
             ("Codex threads found", str(report.codex_threads_found)),
             ("Codex, unreadable", codex_unreadable_fact(report.codex_threads_unreadable)),
+            ("Antigravity conversations found", str(report.antigravity_conversations_found)),
             ("Not read", ", ".join(preview_report.SOURCES_NOT_READ.values())),
         ]
     )
+    if report.antigravity_conversations_found:
+        terminal.show_paragraph(ANTIGRAVITY_NOT_CHOSEN_BY_FOLDER)
     if report.unmatched_folders:
         folders = []
         for folder in report.unmatched_folders:
@@ -251,9 +261,30 @@ def show_repositories(terminal: Terminal, report: PreviewReport) -> None:
         "A program can start Claude Code in a terminal too. Codex threads are counted on their own, with no such "
         "split; a subagent's thread counts as a thread."
     )
+    show_antigravity(terminal, report)
     terminal.show_paragraph(
         "Agent-active hours join the times of records written no more than 15 minutes apart. They say when "
-        "Claude Code or Codex was writing records for a repository, not how long anyone spent on it."
+        "Claude Code, Codex or Antigravity was writing records, not how long anyone spent on the work."
+    )
+
+
+def show_antigravity(terminal: Terminal, report: PreviewReport) -> None:
+    """The Antigravity conversations' line, after the repositories: one group, in no repository."""
+    summary = report.antigravity
+    if summary.conversations == 0:
+        return
+    terminal.show_paragraph("Antigravity, in no repository")
+    terminal.show_facts(
+        [
+            ("Conversations", str(summary.conversations)),
+            ("Days", str(summary.active_days)),
+            ("Agent-active hours", f"{summary.seconds_with_agent_activity / 3600:.1f}"),
+            ("Steps in the timeline", str(summary.timeline_entries)),
+        ]
+    )
+    terminal.show_paragraph(
+        "Antigravity's steps are counted, not yet read for who sent them, so they are in neither the steer "
+        "lines nor the oversight moments below."
     )
 
 
@@ -287,8 +318,10 @@ def show_steer(terminal: Terminal, report: PreviewReport) -> None:
 
 def show_oversight(terminal: Terminal, report: PreviewReport) -> None:
     terminal.show_paragraph("Oversight moments, each with the transcript file and line it came from")
-    if report.codex_threads_found:
-        terminal.show_paragraph("Only Claude Code's transcripts are read for these; goodall reads none from Codex yet.")
+    if report.codex_threads_found or report.antigravity_conversations_found:
+        terminal.show_paragraph(
+            "Only Claude Code's transcripts are read for these; goodall reads none from Codex or Antigravity yet."
+        )
     if not report.oversight:
         terminal.show_paragraph("None in this range.")
         return
@@ -351,7 +384,9 @@ def preview_not_built_failure(report: PreviewReport) -> Failure:
         why = report.problems[-1]
     return Failure(
         kind="preview_not_built",
-        what_happened="The report was not built, and nothing in Claude Code's or Codex's folders was changed.",
+        what_happened=(
+            "The report was not built, and nothing in Claude Code's, Codex's or Antigravity's folders was changed."
+        ),
         why=why,
         what_to_do_next="Check that the folder for temporary files has room, then run goodall report again.",
     )
