@@ -620,6 +620,68 @@ def test_fixes_go_with_the_record_and_notes_and_activitywatch_copies_stay_and_ar
     assert git(eval_account.record_repo, "status", "--porcelain") == ""
 
 
+def write_activitywatch_work_block_copy(eval_account: EvalAccount, work_block_id: str, copy_name: str) -> Path:
+    """A copy of ActivityWatch's data for one work block's time, and its note, as a mixed account's stop leaves them."""
+    copy_folder = eval_account.log_directory / "activitywatch" / copy_name
+    (copy_folder / "events").mkdir(parents=True)
+    (copy_folder / "buckets.json").write_text("{}\n")
+    (copy_folder / "events" / "aw-watcher-window_synthetic.json").write_text("[]\n")
+    note_file = eval_account.log_directory / "activitywatch-sync" / "work-block-copies" / f"{work_block_id}.json"
+    note_file.parent.mkdir(parents=True, exist_ok=True)
+    note_file.write_text(
+        json.dumps({"schema_version": 1, "work_block_id": work_block_id, "folder": f"activitywatch/{copy_name}"})
+    )
+    return copy_folder
+
+
+def test_a_work_blocks_own_activitywatch_copy_is_deleted_with_it_and_another_work_blocks_stays(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Mixed account mode (ADR 0021, amended 2026-12-12): a copy holds one work block's time and nothing else,
+    # so deleting what that work block captured deletes it, whole.
+    eval_account = make_eval_account(tmp_path, account_mode="mixed")
+    work_block_id = record_a_morning_work_block(eval_account, monkeypatch)
+    own_copy = write_activitywatch_work_block_copy(eval_account, work_block_id, "20261116T103000.000000Z")
+    other_work_block_id = "20261115T090000Z-ada-lovelace-1b2c3d4e"
+    other_copy = write_activitywatch_work_block_copy(eval_account, other_work_block_id, "20261115T100000.000000Z")
+    notes_folder = eval_account.log_directory / "activitywatch-sync" / "work-block-copies"
+
+    preview = run_goodall(eval_account, monkeypatch, ["delete", work_block_id, "--json"], AFTERNOON_START)
+    assert own_copy.exists()
+    delete = run_goodall(
+        eval_account, monkeypatch, ["delete", work_block_id, "--delete-captured-data", "--json"], AFTERNOON_START
+    )
+
+    assert delete.exit_code == 0, delete.everything_printed
+    for run in [preview, delete]:
+        document = json.loads(run.standard_output)
+        assert {"kind": "activitywatch_work_block_copy", "files": 3, "rebuild_command": None} in document["kinds"]
+        # Every copy left is another work block's own, so nothing of this work block's time is left behind.
+        assert "activitywatch_copies_left" not in [left["kind"] for left in document["left_in_place"]]
+    assert not own_copy.exists()
+    assert not (notes_folder / f"{work_block_id}.json").exists()
+    assert other_copy.exists()
+    assert (notes_folder / f"{other_work_block_id}.json").exists()
+
+
+def test_a_copy_note_that_names_a_folder_outside_the_activitywatch_copies_deletes_only_the_note(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    eval_account = make_eval_account(tmp_path, account_mode="mixed")
+    work_block_id = record_a_morning_work_block(eval_account, monkeypatch)
+    note_file = eval_account.log_directory / "activitywatch-sync" / "work-block-copies" / f"{work_block_id}.json"
+    note_file.parent.mkdir(parents=True)
+    note_file.write_text(json.dumps({"schema_version": 1, "work_block_id": work_block_id, "folder": "../records"}))
+
+    delete = run_goodall(
+        eval_account, monkeypatch, ["delete", work_block_id, "--delete-captured-data", "--json"], AFTERNOON_START
+    )
+
+    assert delete.exit_code == 0, delete.everything_printed
+    assert not note_file.exists()
+    assert (eval_account.record_repo / "eval.toml").exists()
+
+
 def test_marked_mistakes_naming_the_work_block_stay_and_are_counted_apart_from_notes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
