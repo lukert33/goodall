@@ -145,6 +145,11 @@ def find_agent_sessions(log_directory: Path) -> FoundAgentSessions:
     anything on the disk: what cannot be read becomes one of the problems,
     and the rest is still found.
     """
+    return find_conversations()
+
+
+def find_conversations() -> FoundAgentSessions:
+    """As find_agent_sessions, for a caller with no log directory: `goodall backfill --dry-run` and `goodall report`."""
     agent_sessions = []
     problems = []
     for application_folder_name in APPLICATION_FOLDER_NAMES:
@@ -173,16 +178,26 @@ def has_record_inside(agent_session: AgentSession, started_at: datetime, ended_a
     Raises OSError when a transcript is there but cannot be read, so the
     baseline reports it rather than quietly leaving the conversation out.
     """
-    logs_folder = Path("brain") / agent_session.id / LOGS_PATH
-    record_files = [logs_folder / WHOLE_TRANSCRIPT_NAME]
-    chunk_files, _ = list_files_at(agent_session.folder, logs_folder / TRANSCRIPT_CHUNKS_PATH)
-    for chunk_file in chunk_files:
-        if chunk_file.suffix == ".jsonl":
-            record_files.append(chunk_file)
-    for record_file in record_files:
+    for record_file in record_files_of(agent_session.folder, agent_session.id):
         if file_has_record_inside(agent_session.folder / record_file, started_at, ended_at, record_time):
             return True
     return False
+
+
+def record_files_of(application_folder: Path, conversation: str) -> list[Path]:
+    """The files that hold one conversation's steps, inside its application folder: whole transcript, then chunks.
+
+    The whole transcript is named whether or not it is there yet; the
+    chunks are those found, sorted. Raises OSError when the chunks' folder
+    is there but cannot be listed.
+    """
+    logs_folder = Path("brain") / conversation / LOGS_PATH
+    record_files = [logs_folder / WHOLE_TRANSCRIPT_NAME]
+    chunk_files, _ = list_files_at(application_folder, logs_folder / TRANSCRIPT_CHUNKS_PATH)
+    for chunk_file in sorted(chunk_files):
+        if chunk_file.suffix == ".jsonl":
+            record_files.append(chunk_file)
+    return record_files
 
 
 def record_time(line: bytes) -> datetime | None:

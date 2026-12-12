@@ -2,8 +2,9 @@
 
 A person who installs goodall has usually worked with Claude Code for weeks
 already. `goodall backfill --dry-run` lists the Claude sessions whose
-transcripts are still on this Mac, by repository, and then the Codex
-threads whose rollout files are, by repository too. It copies nothing and
+transcripts are still on this Mac, by repository, then the Codex
+threads whose rollout files are, by repository too, and last the
+Antigravity conversations, in one group of their own. It copies nothing and
 writes nothing, and it needs no eval to be set up. When goodall is set up, it
 leaves out the sessions goodall started itself (below).
 
@@ -21,9 +22,9 @@ a session worked in is decided by `src/goodall/capture/session_repositories.py`.
 | `--dry-run` | List what is here and change nothing. |
 | `--since <YYYY-MM-DD>` | Only sessions with a record on or after this day. |
 | `--until <YYYY-MM-DD>` | Only sessions with a record on or before this day. The whole day counts. |
-| `--repo <folder>` | Only this repository, with every worktree of it and everything that worked inside its folder. May be given more than once. |
+| `--repo <folder>` | Only this repository, with every worktree of it and everything that worked inside its folder. May be given more than once. Antigravity's conversations are listed whatever it says. |
 | `--exclude <folder>` | Leave this repository or folder out. May be given more than once, and wins over `--repo`. |
-| `--include-unattributed` | Also list, as one group, the sessions whose repository goodall could not name. |
+| `--include-unattributed` | Also list, as one group, the sessions whose repository goodall could not name. Antigravity's conversations are listed either way. |
 | `--json` | Print one JSON document, described below. |
 
 A day is a day in this Mac's local time.
@@ -57,6 +58,13 @@ unexplained.
   top-level `timestamp` and `type`, and the `cwd` in the payload of the
   file's first `session_meta` record, which is the thread's own. Nothing
   else.
+- Antigravity's folders: `~/.gemini/antigravity`, `~/.gemini/antigravity-cli`
+  and `~/.gemini/antigravity-ide`, as goodall finds them for a work block
+  (`source-applications.md`). From each conversation's whole transcript
+  (`brain/<id>/.system_generated/logs/transcript_full.jsonl`) and its
+  chunks (`chunks/transcript_full/*.jsonl` beside it) it reads each step's
+  `created_at`, and nothing else. An application folder that is a symbolic
+  link is not followed, and is named in a warning.
 - Git, asked which repository each session's or thread's folder belongs to.
 - Goodall's local settings, for the log directory alone, and the records
   in its `goodall-started-sessions/` folder, which name the agent sessions
@@ -125,6 +133,13 @@ where a Claude session's subagents are counted with their session. Then:
   with `--until` alone every such thread is counted. Goodall cannot
   read the folder such a thread worked in either, so it is counted once,
   in no repository and in no group, whatever `--repo` and `--exclude` say.
+
+Then the Antigravity conversations, in one group: how many conversations
+have a step inside the range, the first and last step inside it, and the
+days with activity. Antigravity keeps no folder for a conversation, so
+goodall cannot say which repository one worked in: `--repo`, `--exclude`
+and `--include-unattributed` do not choose them, and every conversation in
+the range is listed, whatever folders were given. The output says so.
 
 ## Sessions goodall started itself
 
@@ -198,8 +213,11 @@ app family and id.
   listed session is kept in more than one project folder, a line after
   the coverage line says how many
   (`found.sessions_in_more_than_one_project_folder_count`).
-- Only Claude Code's and Codex's history is listed. Cowork, chat and
-  Antigravity are not read.
+- Only Claude Code's, Codex's and Antigravity's history is listed.
+  Cowork and chat are not read.
+- An Antigravity conversation is listed by its steps' times alone: nothing
+  in a step says which folder it worked in, which application window it was
+  in, or who sent it.
 - A listed Codex thread that also has a compressed rollout file goodall
   cannot read is listed by the files it read alone, so its days with
   activity may be fewer than it had.
@@ -266,6 +284,14 @@ app family and id.
     "unreadable_thread_count": 1,
     "goodall_started_thread_count": 0
   },
+  "antigravity": {
+    "found": {
+      "conversation_count": 1,
+      "first_record_at": "2026-12-01T10:00:00+00:00",
+      "last_record_at": "2026-12-01T10:05:00+00:00"
+    },
+    "active_days": ["2026-12-01"]
+  },
   "problems": [],
   "failures": []
 }
@@ -293,6 +319,10 @@ app family and id.
   place of the session counts. `unreadable_thread_count` is the threads
   found that goodall cannot read, and `goodall_started_thread_count` the
   threads left out as goodall's own.
+- `antigravity` holds the Antigravity conversations with a step inside the
+  range, whatever folders were asked for: `found` with
+  `conversation_count` and the first and last step's times, and
+  `active_days`. It has no repositories and no unattributed group.
 - `problems` is a sentence for each file or folder that could not be read,
   and for local settings goodall could not use to find its own sessions.
   It names the file, never what is in it. The exit code is still 0.

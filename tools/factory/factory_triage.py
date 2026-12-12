@@ -25,6 +25,11 @@ Design decisions a reader would otherwise have to reverse-engineer:
 - The decision is logged as its own kind, `seat_triage`, so the owner marks
   it as the router's decisions are marked and a seat's judgment of its own
   issue is checked by calibration, not by a second session.
+- A triage to ready-for-agent may carry a `default`: the choice the seat took
+  on the owner's behalf, which `factory_defaults` comments on the issue and
+  lists for the owner until seen (goodall-0oup). A triage that sends the
+  issue to the owner carries none, so the default and the question cannot
+  both be on one issue.
 - An issue triaged to ready-for-agent is left open and assigned, so it is
   back in the seat's queue. The session may take it and build it.
 - Standard library only, under whichever `python3` is found.
@@ -36,6 +41,7 @@ import json
 import tempfile
 from pathlib import Path
 
+import factory_defaults
 import factory_log
 import factory_runner
 import seat
@@ -49,8 +55,9 @@ OUTCOMES = [READY_FOR_AGENT, NEEDS_HUMAN_INPUT, NEEDS_HUMAN_HANDS, SPLIT]
 SHAPE = (
     'It must be JSON in this shape: {"outcome": "ready-for-agent" or "needs-human-input" or '
     '"needs-human-hands" or "split", "confidence": <0 to 1>, "reasoning": "<text>", '
-    '"description_addition": "<text>", "children": ["<issue id>"], "model": "<optional>"}. '
-    '"description_addition" is required except for a split, and "children" only for a split. '
+    '"description_addition": "<text>", "children": ["<issue id>"], "model": "<optional>", '
+    '"default": "<optional>"}. "description_addition" is required except for a split, "children" only '
+    'for a split, and "default" only for ready-for-agent. '
     "Correct the file and run this again."
 )
 
@@ -83,6 +90,17 @@ def read_triage_file(triage_file: Path) -> dict[str, object]:
             problem = 'a split needs "children", a list of the ids of the issues you filed'
     elif not isinstance(found.get("description_addition"), str) or not found["description_addition"].strip():
         problem = 'it has no "description_addition"'
+    if (
+        not problem
+        and found.get("default") is not None
+        and (
+            found["outcome"] != READY_FOR_AGENT or not isinstance(found["default"], str) or not found["default"].strip()
+        )
+    ):
+        problem = (
+            f'"default" is allowed only as a sentence, with the outcome {READY_FOR_AGENT}: an issue that goes to '
+            f"the owner takes no default"
+        )
     if problem:
         raise factory_runner.RunnerProblem(f"The triage in {triage_file} is not complete: {problem}.\n{SHAPE}")
     return found
@@ -164,6 +182,9 @@ def triaged(issue_id: str, seat_key: str, triage_file: Path) -> str:
         f"{issue_id}: the {seat_key} seat triaged it from {factory_runner.NEEDS_AGENT_TRIAGE} to {outcome} "
         f"(confidence {entry['confidence']}). {entry['reasoning']}",
     )
+    default = triage.get("default")
+    if isinstance(default, str) and default.strip():
+        factory_defaults.record(issue_id, seat_key, default)
     if outcome == READY_FOR_AGENT:
         follow = " It is back in your queue; you may take it and build it."
     elif outcome == SPLIT:

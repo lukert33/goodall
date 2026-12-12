@@ -19,9 +19,15 @@ from pathlib import Path
 
 import pytest
 
+from antigravity_history import (
+    CONVERSATION,
+    MADE_UP_CONTENT,
+    OTHER_CONVERSATION,
+    write_antigravity_conversation,
+)
 from claude_code_history import HISTORY_STARTS_AT, SyntheticHistory, write_synthetic_history
 from goodall.attribution import timeline, timeline_preview
-from goodall.attribution.timeline_entries import IN_CLAUDE_PROJECTS, IN_CODEX_HOME
+from goodall.attribution.timeline_entries import IN_CLAUDE_PROJECTS, IN_CODEX_HOME, IN_GEMINI_FOLDER
 from goodall.capture import codex_family
 
 NOW = datetime(2026, 12, 8, 12, 0, tzinfo=UTC)
@@ -365,3 +371,69 @@ def test_a_preview_is_never_written_inside_codexs_folder(history: SyntheticHisto
     assert len(result.problems) == 1
     assert "inside a folder it reads" in result.problems[0]
     assert fingerprint(history.codex_home) == before
+
+
+# ---------------------------------------------------------------------------
+# Antigravity conversations, read in place from ~/.gemini (Beads issue goodall-r6f9)
+
+ANTIGRAVITY_DAY = (datetime(2026, 12, 1, 0, 0, tzinfo=UTC), datetime(2026, 12, 1, 23, 59, 59, tzinfo=UTC))
+
+
+def test_a_preview_reads_the_chosen_antigravity_conversations_in_place(
+    history: SyntheticHistory, output_folder: Path
+) -> None:
+    write_antigravity_conversation(
+        history.home, [datetime(2026, 12, 1, 10, 0, tzinfo=UTC), datetime(2026, 12, 1, 10, 5, tzinfo=UTC)]
+    )
+    write_antigravity_conversation(
+        history.home, [datetime(2026, 12, 1, 11, 0, tzinfo=UTC)], conversation=OTHER_CONVERSATION
+    )
+    gemini_folder = history.home / ".gemini"
+    before = fingerprint(gemini_folder)
+
+    result = timeline_preview.build_preview_timeline(
+        history.projects_folder,
+        [],
+        *ANTIGRAVITY_DAY,
+        output_folder,
+        NOW,
+        gemini_folder=gemini_folder,
+        antigravity_conversations=[("antigravity", CONVERSATION)],
+    )
+
+    assert result.built, result.problems
+    assert result.problems == []
+    transcript_inside = f"antigravity/brain/{CONVERSATION}/.system_generated/logs/transcript_full.jsonl"
+    assert pointed_at(result.timeline_file) == [(IN_GEMINI_FOLDER, transcript_inside)]
+    entries = timeline.read_entries_overlapping(result.timeline_file, *ANTIGRAVITY_DAY)
+    assert len(entries) == 2
+    for entry in entries:
+        assert entry.source == "antigravity"
+        assert entry.kind == "entry"
+        assert entry.actor is None
+        assert entry.label_rule is None
+        assert entry.source_application == "antigravity_app"
+    assert [entry.position for entry in entries] == [1, 2]
+    assert [entry.line_type for entry in entries] == ["USER_INPUT", "PLANNER_RESPONSE"]
+    assert fingerprint(gemini_folder) == before
+    assert MADE_UP_CONTENT.encode() not in result.timeline_file.read_bytes()
+
+
+def test_a_preview_is_never_written_inside_the_gemini_folder(history: SyntheticHistory) -> None:
+    write_antigravity_conversation(history.home, [datetime(2026, 12, 1, 10, 0, tzinfo=UTC)])
+    gemini_folder = history.home / ".gemini"
+    before = fingerprint(gemini_folder)
+
+    result = timeline_preview.build_preview_timeline(
+        history.projects_folder,
+        [],
+        *ANTIGRAVITY_DAY,
+        gemini_folder,
+        NOW,
+        gemini_folder=gemini_folder,
+        antigravity_conversations=None,
+    )
+
+    assert not result.built
+    assert "inside a folder it reads" in result.problems[0]
+    assert fingerprint(gemini_folder) == before

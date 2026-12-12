@@ -695,6 +695,28 @@ def test_each_entrys_pointer_leads_to_its_place_in_a_raw_record_where_the_privat
     assert INTERVENTION_TEXT in text_at_pointer[("note", None)]
 
 
+def test_each_entrys_address_pastes_into_mistake_change_origin_as_it_is(eval_account: EvalAccount) -> None:
+    run_a_work_block(eval_account)
+    document = timeline_as_json([], BLOCK_END + timedelta(minutes=1))
+    entries = document["entries"]
+    assert isinstance(entries, list)
+    [prompt] = [entry for entry in entries if entry["kind"] == "typed_prompt"]
+    marked = run_goodall(
+        ["mistake", "mark", "The agent ran the wrong command.", "--json"], BLOCK_END + timedelta(minutes=2)
+    )
+    assert marked.exit_code == 0, marked.everything_printed
+    mistake_id = json.loads(marked.standard_output)["mistake"]["id"]
+
+    traced = run_goodall(
+        ["mistake", "change", mistake_id, "--origin", json.dumps(prompt["address"])], BLOCK_END + timedelta(minutes=3)
+    )
+
+    assert traced.exit_code == 0, traced.everything_printed
+    assert prompt["address"] == {**prompt["raw_record"], "kind": "typed_prompt"}
+    shown = run_goodall(["mistake", "show", mistake_id, "--json"], BLOCK_END + timedelta(minutes=4))
+    assert json.loads(shown.standard_output)["mistake"]["mistake_origin"] == [prompt["address"]]
+
+
 def test_goodall_timeline_json_has_a_stable_shape_with_the_rule_versions_used(eval_account: EvalAccount) -> None:
     run_a_work_block(eval_account)
 
@@ -741,6 +763,13 @@ def test_goodall_timeline_json_has_a_stable_shape_with_the_rule_versions_used(ev
             "path": f"transcripts/{PROJECT_FOLDER_NAME}/{CLAUDE_SESSION}.jsonl",
             "position": 2,
             "content_block": None,
+        },
+        "address": {
+            "kept_in": "log_directory",
+            "path": f"transcripts/{PROJECT_FOLDER_NAME}/{CLAUDE_SESSION}.jsonl",
+            "position": 2,
+            "content_block": None,
+            "kind": "typed_prompt",
         },
     }
     assert_nothing_private_in(json.dumps(document))
@@ -805,6 +834,13 @@ def test_goodall_timeline_says_goodall_started_a_session_with_its_purpose_and_th
             "path": f"goodall-started-sessions/{GOODALL_SESSION}.json",
             "position": None,
             "content_block": None,
+        },
+        "address": {
+            "kept_in": "log_directory",
+            "path": f"goodall-started-sessions/{GOODALL_SESSION}.json",
+            "position": None,
+            "content_block": None,
+            "kind": "goodall_started_session",
         },
     }
     assert_every_column_holds_only_what_it_may(eval_account.timeline_file)
@@ -872,6 +908,13 @@ def test_goodall_timeline_shows_an_agent_briefing_with_its_work_blocks_and_quote
         "briefed_work_block_ids": [work_block["id"]],
         "quoted_mistakes": [{"mistake_id": BRIEFED_MISTAKE_ID, "version": BRIEFED_VERSION}],
         "raw_record": {"kept_in": "record_repo", "path": path, "position": None, "content_block": None},
+        "address": {
+            "kept_in": "record_repo",
+            "path": path,
+            "position": None,
+            "content_block": None,
+            "kind": "agent_briefing",
+        },
     }
     for printed in [shown.everything_printed, json.dumps(document)]:
         assert "SYNTHETIC-BRIEFING" not in printed

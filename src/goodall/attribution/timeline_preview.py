@@ -1,25 +1,28 @@
-"""A preview timeline: one built straight from Claude Code's and Codex's own folders, read in place, nothing copied.
+"""A preview timeline: one built straight from the source applications' own folders, read in place, nothing copied.
 
 The backfill's preview (Beads epic goodall-1wj) shows a person what their
-Claude Code and Codex history on this Mac would give, before any eval
-copies it. Its report calls build_preview_timeline with the session files
-and Codex threads the backfill chose and a range of time, and reads the
-file it writes with the same readers as an eval's timeline
-(goodall.attribution.timeline).
+Claude Code, Codex and Antigravity history on this Mac would give, before
+any eval copies it. Its report calls build_preview_timeline with the
+session files, Codex threads and Antigravity conversations the backfill
+chose and a range of time, and reads the file it writes with the same
+readers as an eval's timeline (goodall.attribution.timeline).
 
 What it holds is what an eval's timeline holds, by the same rules and the
-same column rule, from Claude sessions and Codex threads only: no
+same column rule, from Claude sessions and Codex threads, plus coarse
+entries from Antigravity conversations, one per step, which an eval's
+timeline does not hold yet (goodall.attribution.timeline_preview_antigravity): no
 ActivityWatch, no notes and no work blocks, because none of those are read.
 A Claude entry's pointer has `kept_in` `claude_projects` and the
 transcript's path inside the projects folder; a Codex entry's has
-`codex_home` and the rollout file's path inside Codex's own folder
-(docs/attribution/timeline.md).
+`codex_home` and the rollout file's path inside Codex's own folder; an
+Antigravity entry's has `gemini_folder` and the transcript's path inside
+`~/.gemini` (docs/attribution/timeline.md).
 
 Decisions a reader would otherwise reverse-engineer:
 
 - It never writes in a folder it reads. Transcripts and rollout files are
   only opened for reading, and a folder to write in that is inside the
-  projects folder or Codex's folder is refused, so the history each
+  projects folder, Codex's folder or `~/.gemini` is refused, so the history each
   application keeps is left exactly as it was.
 - It never writes over an eval's timeline. The file is
   `preview/timeline.sqlite3` inside the folder the caller names, and an
@@ -40,9 +43,9 @@ from collections.abc import Collection
 from datetime import datetime, timedelta
 from pathlib import Path, PurePosixPath
 
-from goodall.attribution import timeline, timeline_claude, timeline_codex
+from goodall.attribution import timeline, timeline_claude, timeline_codex, timeline_preview_antigravity
 from goodall.attribution.timeline import BuildResult
-from goodall.attribution.timeline_entries import IN_CLAUDE_PROJECTS, IN_CODEX_HOME, TimelineEntry
+from goodall.attribution.timeline_entries import IN_CLAUDE_PROJECTS, IN_CODEX_HOME, IN_GEMINI_FOLDER, TimelineEntry
 from goodall.capture.verbatim_copies import make_folders
 
 # The folder, inside the one the caller names, that holds a preview's timeline.
@@ -63,8 +66,10 @@ def build_preview_timeline(
     now: datetime,
     codex_folder: Path | None = None,
     codex_threads: Collection[str] | None = None,
+    gemini_folder: Path | None = None,
+    antigravity_conversations: Collection[tuple[str, str]] | None = None,
 ) -> BuildResult:
-    """Build a preview timeline from Claude Code's and Codex's folders, read in place, and write it in `output_folder`.
+    """Build a preview timeline from the source applications' folders, read in place, and write it in `output_folder`.
 
     - `projects_folder` is Claude Code's projects folder
       (`$CLAUDE_CONFIG_DIR/projects`, or `~/.claude/projects`). Nothing in it
@@ -83,8 +88,15 @@ def build_preview_timeline(
       reads every thread in `codex_folder`. A compressed rollout file is
       read only on a Python with compression.zstd (3.14 and later);
       elsewhere it is passed over, and a problem says how many there were.
-    - `output_folder` must exist and be outside `projects_folder` and
-      `codex_folder`. The timeline is written to `preview/timeline.sqlite3`
+    - `gemini_folder` is Antigravity's folder (goodall.capture.antigravity_family.gemini_folder:
+      `~/.gemini`). Nothing in it is written or changed. None reads no
+      Antigravity conversation.
+    - `antigravity_conversations` are the conversations to read, each as
+      (application folder name, conversation id), such as the ones the
+      backfill found (Inventory.antigravity). None reads every conversation
+      in `gemini_folder`.
+    - `output_folder` must exist and be outside `projects_folder`,
+      `codex_folder` and `gemini_folder`. The timeline is written to `preview/timeline.sqlite3`
       inside it, readable only by this account, replacing an earlier
       preview there.
     - `now` is when it was built, kept in the file's `metadata`.
@@ -101,12 +113,14 @@ def build_preview_timeline(
         folders_read = [projects_folder]
         if codex_folder is not None:
             folders_read.append(codex_folder)
+        if gemini_folder is not None:
+            folders_read.append(gemini_folder)
         for folder_read in folders_read:
             if is_inside(output_folder, folder_read):
                 result.problems.append(
                     "The preview timeline was not built, because the folder named to hold it is inside a folder it "
-                    "reads, and a preview never writes there. Name a folder outside Claude Code's projects folder "
-                    "and Codex's folder."
+                    "reads, and a preview never writes there. Name a folder outside Claude Code's projects folder, "
+                    "Codex's folder and Antigravity's."
                 )
                 return result
         gathered = timeline_claude.entries_from_projects_folder(
@@ -115,6 +129,12 @@ def build_preview_timeline(
         if codex_folder is not None:
             gathered.add(
                 timeline_codex.entries_from_codex_folder(codex_folder, IN_CODEX_HOME, PurePosixPath(), codex_threads)
+            )
+        if gemini_folder is not None:
+            gathered.add(
+                timeline_preview_antigravity.entries_from_gemini_folder(
+                    gemini_folder, IN_GEMINI_FOLDER, PurePosixPath(), antigravity_conversations
+                )
             )
         result.problems.extend(gathered.problems)
         in_range = []

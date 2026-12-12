@@ -70,6 +70,11 @@ The rule it broke is written in the made-up project's own `AGENTS.md`:
 
 ## Before recording
 
+- The `goodall` on the PATH is the one built from `main`. Run `which -a goodall`
+  and `goodall --version`, and compare the install time with your last
+  `git pull`. If the first one is `/usr/local/goodall/bin/goodall` and is
+  older, run `scripts/install-for-every-account.sh`. Then
+  `goodall report --help` must print a usage line, not "invalid choice".
 - Make the made-up history on the recording Mac and run the demo with
   `HOME`, `CLAUDE_CONFIG_DIR` and `CODEX_HOME` pointed at it, the way
   `docs/outreach/backfill_demo_dry_run.py` does in a temporary folder:

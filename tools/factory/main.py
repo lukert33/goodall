@@ -90,6 +90,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import factory_adr_numbers
 import factory_calibration
+import factory_defaults
 import factory_feedback
 import factory_history
 import factory_hold
@@ -170,6 +171,20 @@ def parse_arguments(arguments: list[str]) -> argparse.Namespace:
     triaged_parser.add_argument("--seat", default=seat_from_the_environment, help="Your seat's key.")
     triaged_parser.add_argument("--session", default="", help="This agent session's id.")
     triaged_parser.add_argument("--file", required=True, type=Path, help="The JSON file your triage is in.")
+
+    default_parser = subcommands.add_parser(
+        "default",
+        help="Record a default you took for the owner on an issue: a comment, and a line in `waiting` until seen.",
+    )
+    default_parser.add_argument("issue")
+    default_parser.add_argument("--by", required=True, help='Who took it: a seat\'s key, or "coordinator".')
+    default_parser.add_argument("--text", required=True, help="The default, in a sentence the owner can reverse.")
+
+    defaults_seen_parser = subcommands.add_parser(
+        "defaults-seen", help="Mark the defaults taken for you on issues as seen, so `waiting` stops listing them."
+    )
+    defaults_seen_parser.add_argument("issues", nargs="*", help="The issues whose defaults you have seen.")
+    defaults_seen_parser.add_argument("--all", action="store_true", help="Mark every default seen.")
 
     hold_parser = subcommands.add_parser(
         "hold", help="Put an issue's pull request on hold: no send-back, review requests or waiting entry."
@@ -557,6 +572,16 @@ def main(arguments: list[str]) -> int:
             return run_take(parsed, seat_key)
         elif parsed.subcommand == "triaged":
             return run_triaged(parsed, seat_key)
+        elif parsed.subcommand == "default":
+            print(factory_defaults.record(parsed.issue, parsed.by, parsed.text))
+            warning = factory_log.push_beads()
+            if warning:
+                print(warning, file=sys.stderr)
+        elif parsed.subcommand == "defaults-seen":
+            print(factory_defaults.mark_seen(parsed.issues, parsed.all))
+            warning = factory_log.push_beads()
+            if warning:
+                print(warning, file=sys.stderr)
         elif parsed.subcommand == "hold":
             print(factory_hold.set_hold(parsed.issue, parsed.reason))
         elif parsed.subcommand == "unhold":

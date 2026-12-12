@@ -34,6 +34,19 @@ Who may apply what:
   confidence threshold becomes `needs-agent-triage`.
 - **`needs-human-input` comes from a seat**, which writes the question and the
   options in a comment, or from the factory when it parks an issue.
+- **A choice that is not the owner's alone gets a default, not a question**
+  (goodall-0oup, decided by the owner on 2026-12-10). When a seat triages an
+  issue that needs a choice not on AGENTS.md's owner-only list, it writes the
+  choice it recommends as `default` in its triage file and labels the issue
+  `ready-for-agent`, not `needs-human-input`. The default is a comment on the
+  issue ("Default taken for the owner") and is listed under "Defaults taken
+  for you" in `python3 tools/factory.py waiting` and `watch` until the owner
+  runs `python3 tools/factory.py defaults-seen <issue id>` (or `--all`). The
+  coordinator records its own with `python3 tools/factory.py default <issue
+  id> --by coordinator --text "..."`. **No default for what a person sees or
+  feels directly:** words shown on a screen or in a notification, what stops
+  or starts recording, and notifications themselves stay
+  `needs-human-input`.
 - **`needs-human-factory-judgment` and `wontfix` are the owner's**, or a seat's
   proposal for the owner.
 - **Triage sits below building and reviews** in a seat's queue, and a seat's

@@ -1,4 +1,4 @@
-# The timeline: rules version 16, schema version 7
+# The timeline: rules version 17, schema version 7
 
 The timeline is a derived record, one for each eval, that lists in time order
 what happened: what the person did in each application, what they asked an
@@ -227,7 +227,9 @@ and `kind` (an empty part counts as -1) holds every entry to an address of its
 own. A build that would give two entries one address is a fault in a rule: it
 fails, names the address, and leaves the last good timeline in place.
 `goodall timeline --json` gives the address as each entry's `raw_record`
-(`kept_in`, `path`, `position`, `content_block`) and `kind`.
+(`kept_in`, `path`, `position`, `content_block`) and `kind`, and again as
+one object, `address`, with all five keys: it pastes into
+`goodall mistake change --origin` as it is.
 
 **`metadata`**: `id`, `key` and `value`, one row for each fact about the file.
 
@@ -248,7 +250,7 @@ fails, names the address, and leaves the last good timeline in place.
 | column | holds |
 |---|---|
 | `id` | A number |
-| `kept_in` | `log_directory`, `record_repo`, or, read in place by a preview timeline, `claude_projects` for Claude Code's projects folder and (from version 12) `codex_home` for Codex's own folder |
+| `kept_in` | `log_directory`, `record_repo`, or, read in place by a preview timeline, `claude_projects` for Claude Code's projects folder, (from version 12) `codex_home` for Codex's own folder, and (from version 17) `gemini_folder` for Antigravity's, `~/.gemini` |
 | `path` | The path inside that folder, with forward slashes. The one text not from a list |
 
 **`work_blocks`**: one row for each ended work block.
@@ -268,11 +270,11 @@ fails, names the address, and leaves the last good timeline in place.
 | `started_at` | A time |
 | `ended_at` | `started_at` plus the duration; the same time for a moment |
 | `duration_seconds` | A number, or empty for something that happened at a moment |
-| `source` | `claude`, `codex`, `activitywatch`, `record_repo`, or (from version 13) `goodall` for goodall's own record of something it did itself |
-| `source_application` | `claude_desktop_code_tab`, `claude_code_terminal`, `claude_code_sdk`, `codex_exec`, `codex_tui`, `codex_desktop` or `other_source_application`; empty when the record does not say |
+| `source` | `claude`, `codex`, `activitywatch`, `record_repo`, (from version 13) `goodall` for goodall's own record of something it did itself, or (from version 17, in a preview timeline only) `antigravity` |
+| `source_application` | `claude_desktop_code_tab`, `claude_code_terminal`, `claude_code_sdk`, `codex_exec`, `codex_tui`, `codex_desktop`, (from version 17) `antigravity_app`, `antigravity_cli`, `antigravity_ide`, or `other_source_application`; empty when the record does not say |
 | `actor` | `human`, `ai` or `harness`; empty when no rule could say |
 | `kind` | A human action's kind (`docs/attribution/human-action-categories.md`), or `tool_call`, `tool_result`, `message_text`, `thinking`, `entry`, `unfamiliar_entry`, `note`, `goodall_started_session` (from version 13), `agent_briefing` (from version 14) (a Codex prompt is `typed_prompt`, or `sdk_prompt` when the sender is undecided) |
-| `line_type` | For a Claude transcript line, its type as Claude Code writes it (`user`, `assistant`, `system` and so on) |
+| `line_type` | For a Claude transcript line, its type as Claude Code writes it (`user`, `assistant`, `system` and so on); for an Antigravity step (from version 17), its `type` when it is `USER_INPUT`, `PLANNER_RESPONSE`, `GENERIC`, `SYSTEM_MESSAGE` or `ERROR_MESSAGE` |
 | `label_rule` | For a transcript line, the name of the rule that gave its actor label (`docs/attribution/actor-label-rules.md`) |
 | `tool` | A tool goodall lists (the Codex tools listed are `exec`, `spawn_agent` and `wait_agent`), `mcp_tool` or `other_tool` |
 | `application` | An application goodall lists, or `other_application` |
@@ -539,6 +541,36 @@ A reverted thread's second rollout file is read like any other. Whether it
 repeats the first file's records has not been seen, so its entries may be
 there twice, at different addresses.
 
+### Antigravity conversations, in a preview timeline only (`src/goodall/attribution/timeline_preview_antigravity.py`)
+
+From version 17, a preview timeline (below) reads Antigravity's
+conversations in place, from `~/.gemini`. These rules are a coarse stand-in
+(Beads `goodall-r6f9`): an eval's timeline does not read the copies a work
+block makes in `gemini/` yet, and who wrote each step is not decided
+(Beads `goodall-fs9.36`).
+
+1. A conversation's steps are in its whole transcript,
+   `<application folder>/brain/<id>/.system_generated/logs/transcript_full.jsonl`,
+   and in its chunks, `.../logs/chunks/transcript_full/*.jsonl`, which hold
+   the same steps in pieces. The whole transcript is read first, then each
+   chunk in order of its name, and a step is read once, from the first
+   file that holds its `step_index`. A step with no `step_index` is read
+   wherever it is.
+2. Each step with a time (its `created_at`) is one `entry`, at a moment,
+   its position the line's number counting from 1. A line with no time, or
+   that is not JSON, is in no entry, and is counted.
+3. Its `actor` and `label_rule` are empty: no versioned rule decides who
+   wrote an Antigravity step yet, so none is guessed from its `source`.
+4. Its `line_type` is the step's `type` when it is one listed above, and
+   empty otherwise.
+5. Its `source_application` is the application folder's: `antigravity/`
+   gives `antigravity_app`, `antigravity-cli/` `antigravity_cli`, and
+   `antigravity-ide/` `antigravity_ide`. A step does not name the
+   application that wrote it.
+
+Nothing else is read from a step: no text, tool name or model is kept. An
+application folder that is a symbolic link is not followed.
+
 ### ActivityWatch copies (`src/goodall/attribution/timeline_activitywatch.py`)
 
 Read from `activitywatch/` in the log directory (`docs/attribution/activitywatch-rules.md`,
@@ -619,16 +651,20 @@ them (ADR 0029). Goodall reads each of those as a note and never rewrites it
 ## A preview timeline
 
 A preview timeline is built straight from Claude Code's projects folder
-(`$CLAUDE_CONFIG_DIR/projects`, or `~/.claude/projects`) and, from version
-12, Codex's own folder (`$CODEX_HOME`, or `~/.codex`), each read in place
-with nothing copied, for the backfill's preview report. The report calls
-`build_preview_timeline` in `src/goodall/attribution/timeline_preview.py`
-with the Claude sessions' transcripts and the Codex threads to read, a
-range of time and a folder to write in.
+(`$CLAUDE_CONFIG_DIR/projects`, or `~/.claude/projects`), from version
+12, Codex's own folder (`$CODEX_HOME`, or `~/.codex`), and from version 17,
+Antigravity's (`~/.gemini`), each read in place with nothing copied, for
+the backfill's preview report and the metadata export's preview. The
+report calls `build_preview_timeline` in
+`src/goodall/attribution/timeline_preview.py` with the Claude sessions'
+transcripts, the Codex threads and the Antigravity conversations to read,
+a range of time and a folder to write in.
 
 - It holds what an eval's timeline holds, by the same rules and the same
-  column rule, from Claude sessions and Codex threads only: no
-  ActivityWatch, no notes and no `work_blocks` rows.
+  column rule, from Claude sessions and Codex threads, and coarse entries
+  from Antigravity conversations by the rules above, which an eval's
+  timeline does not hold: no ActivityWatch, no notes and no `work_blocks`
+  rows.
 - A Claude entry's pointer has `kept_in` `claude_projects`, and its path is
   the transcript's path inside the projects folder,
   `<project folder>/<session id>.jsonl`.
@@ -636,6 +672,10 @@ range of time and a folder to write in.
   rollout file's path inside Codex's folder,
   `sessions/<yyyy>/<mm>/<dd>/rollout-<time>-<thread id>.jsonl` or
   `archived_sessions/<the same name>`.
+- An Antigravity entry's pointer has `kept_in` `gemini_folder`, and its
+  path is the transcript's path inside `~/.gemini`,
+  `<application folder>/brain/<id>/.system_generated/logs/transcript_full.jsonl`
+  or a chunk's.
 - Only the sessions given are read, each with its subagents, and only the
   Codex threads given, by id. A compressed rollout file (`.jsonl.zst`) of a
   thread given is read only where Python has `compression.zstd` (Codex
@@ -644,8 +684,8 @@ range of time and a folder to write in.
   range are kept, the whole of the range's last second included.
 - It is written to `preview/timeline.sqlite3` inside the folder the caller
   names, readable only by this account, so it never replaces an eval's
-  timeline. A folder inside the projects folder or Codex's folder is
-  refused: nothing in a folder read is written or changed.
+  timeline. A folder inside the projects folder, Codex's folder or
+  `~/.gemini` is refused: nothing in a folder read is written or changed.
 - What the Codex rules cannot know holds here too. In particular, a
   thread goodall itself started is read like the person's
   (`goodall-oqwk`). History replayed into a subagent's rollout is marked
@@ -659,7 +699,7 @@ range of time and a folder to write in.
   was recorded and whether it is intact, and for printing a raw record
   (`goodall logs --raw`); `goodall timeline` is for what happened, in order.
 - Telemetry. It is copied, and is in no entry.
-- Any source application but the Claude family and the Codex family (`docs/capture/source-applications.md`); Antigravity's agent sessions are copied but not read into the timeline yet. `goodall timeline` says so when Antigravity was used in the work block it shows ("What the timeline leaves out").
+- Any source application but the Claude family and the Codex family (`docs/capture/source-applications.md`); Antigravity's agent sessions are copied but not read into an eval's timeline yet, and a preview timeline reads them only coarsely, one entry per step with no actor. `goodall timeline` says so when Antigravity was used in the work block it shows ("What the timeline leaves out").
 - Codex human actions beyond a prompt (an interruption is a `turn_aborted` `event_msg`, and approvals are not seen in any record read).
 - Which thread started a Codex subagent, or forked a thread (Codex rule 11).
 - Searching text, redaction, a release, and `goodall export scout` built from

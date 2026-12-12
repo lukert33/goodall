@@ -39,7 +39,7 @@ def add_arguments(commands: argparse._SubParsersAction) -> None:  # type: ignore
         help=(
             "Also list, as one group with no folder named, the sessions and Codex threads whose repository goodall "
             "could not name. "
-            "Without it they are only counted."
+            "Without it they are only counted. Antigravity's conversations are listed either way."
         ),
     )
     backfill.add_argument(

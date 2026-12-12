@@ -321,4 +321,5 @@ def test_goodall_version_prints_the_version_and_exits_0() -> None:
     exit_code, printed = run_goodall(["--version"])
 
     assert exit_code == exit_codes.SUCCESS
-    assert printed == f"goodall {goodall.__version__}\n"
+    assert printed.startswith(f"goodall {goodall.__version__}")
+    assert printed.endswith("\n")

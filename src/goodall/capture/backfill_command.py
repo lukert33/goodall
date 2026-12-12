@@ -1,7 +1,9 @@
 """`goodall backfill --dry-run`: list the agent history on this Mac, copying nothing and writing nothing.
 
 It lists Claude Code's sessions, then Codex's threads (Beads issue
-goodall-1wj.10), each by repository.
+goodall-1wj.10), each by repository, then Antigravity's conversations
+(Beads issue goodall-r6f9) in one group of their own: Antigravity keeps no
+folder for a conversation, so --repo and --exclude do not choose them.
 
 Called by goodall.command_line.cli. It turns the flags into a Selection,
 asks goodall.capture.backfill_inventory what is on this Mac, and prints it
@@ -39,7 +41,13 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from goodall.capture import backfill_inventory, codex_family, goodall_started_sessions
-from goodall.capture.backfill_inventory import Inventory, RepositoryHistory, Selection, ThreadHistory
+from goodall.capture.backfill_inventory import (
+    ConversationHistory,
+    Inventory,
+    RepositoryHistory,
+    Selection,
+    ThreadHistory,
+)
 from goodall.capture.claude_family import claude_projects_folder
 from goodall.core import exit_codes
 from goodall.core.local_settings import read_local_settings
@@ -313,6 +321,14 @@ def show_inventory(terminal: Terminal, request: BackfillRequest, inventory: Inve
     if in_more_than_one_folder_count > 0:
         terminal.show_paragraph(more_than_one_project_folder_paragraph(in_more_than_one_folder_count))
     show_codex_threads(terminal, request, inventory)
+    show_antigravity_conversations(terminal, inventory.antigravity)
+
+
+# Said wherever Antigravity's conversations are listed or counted, and in the help of --repo.
+ANTIGRAVITY_NOT_CHOSEN_BY_FOLDER = (
+    "Antigravity keeps no folder for a conversation, so --repo and --exclude do not choose its conversations: "
+    "every one in the range is listed."
+)
 
 
 def sessions_in_more_than_one_project_folder_count(listed: list[RepositoryHistory]) -> int:
@@ -378,6 +394,27 @@ def show_codex_threads(terminal: Terminal, request: BackfillRequest, inventory: 
             f"{files}, and {why}. Goodall cannot tell whether {about} in no count above. Codex still holds "
             f"{files}."
         )
+
+
+def show_antigravity_conversations(terminal: Terminal, history: ConversationHistory) -> None:
+    """Print the Antigravity conversations, after the Codex threads, as one group in no repository."""
+    terminal.show_paragraph(
+        "Antigravity conversations on this Mac, read where Antigravity keeps them. " + ANTIGRAVITY_NOT_CHOSEN_BY_FOLDER
+    )
+    if not history.conversations:
+        terminal.show_paragraph("No Antigravity conversations were found for what was asked.")
+        return
+    facts = [("Antigravity conversations", str(len(history.conversations)))]
+    first_record_at = history.first_record_at()
+    last_record_at = history.last_record_at()
+    if first_record_at is not None and last_record_at is not None:
+        facts.append(("First record", local_minute(first_record_at)))
+        facts.append(("Last record", local_minute(last_record_at)))
+    days = []
+    for day in history.active_days():
+        days.append(day.isoformat())
+    facts.append(("Days with activity", f"{len(days)} ({', '.join(days)})"))
+    terminal.show_facts(facts)
 
 
 def thread_facts_about(history: ThreadHistory) -> list[tuple[str, str]]:
@@ -494,7 +531,10 @@ def problems_warning(problems: list[str]) -> Failure:
     return Failure(
         kind="backfill_history_not_all_read",
         what_happened="Some of the history could not be read, and is not in the list. " + " ".join(problems),
-        why="Goodall lists a session or a thread from its own files, and reads only files this account may open.",
+        why=(
+            "Goodall lists a session, a thread or a conversation from its own files, and reads only files this "
+            "account may open."
+        ),
         what_to_do_next="Check who may read each file or folder named above, then run the command again.",
     )
 
@@ -545,6 +585,7 @@ def document(
         "goodall_started_session_count": inventory.goodall_started_session_count,
         "unmatched_folders": paths_as_text(inventory.unmatched_folders),
         "codex": codex_document(request, inventory),
+        "antigravity": antigravity_document(inventory.antigravity),
         "problems": [*settings_problems, *inventory.problems],
         "failures": [],
     }
@@ -577,6 +618,25 @@ def codex_document(request: BackfillRequest, inventory: Inventory) -> dict[str, 
         "unattributed_thread_count": len(inventory.codex_unattributed.threads),
         "unreadable_thread_count": inventory.codex_unreadable_thread_count,
         "goodall_started_thread_count": inventory.codex_goodall_started_thread_count,
+    }
+
+
+def antigravity_document(history: ConversationHistory) -> dict[str, object]:
+    """The Antigravity conversations, as the `antigravity` object of the `--json` document.
+
+    They are one group whatever folders were asked for, so the object has
+    no repositories and no unattributed group.
+    """
+    days = []
+    for day in history.active_days():
+        days.append(day.isoformat())
+    return {
+        "found": {
+            "conversation_count": len(history.conversations),
+            "first_record_at": utc_text(history.first_record_at()),
+            "last_record_at": utc_text(history.last_record_at()),
+        },
+        "active_days": days,
     }
 
 

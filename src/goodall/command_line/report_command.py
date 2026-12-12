@@ -22,19 +22,26 @@ def add_arguments(commands: argparse._SubParsersAction) -> None:  # type: ignore
     """Add `goodall report` to the parser."""
     report = commands.add_parser(
         "report",
-        help="Show a preview report of the Claude Code and Codex history on this Mac, read in place, copying nothing.",
+        help=(
+            "Show a preview report of the Claude Code, Codex and Antigravity history on this Mac, read in place, "
+            "copying nothing."
+        ),
         description=(
-            "Show a preview report of the Claude Code and Codex history on this Mac: coverage, sessions, threads "
-            "and days by repository, the person's actions by kind, and oversight moments with the file and line "
-            "of each. It reads Claude Code's and Codex's own folders without changing them, copies no transcript, "
-            "shows no prompt or reply, and needs no eval (docs/analysis/preview-report.md)."
+            "Show a preview report of the Claude Code, Codex and Antigravity history on this Mac: coverage, "
+            "sessions, threads and days by repository, Antigravity's conversations in a group of their own, the "
+            "person's actions by kind, and oversight moments with the file and line of each. Antigravity's steps "
+            "are counted, not yet read for who sent them. It reads each application's own folder without changing "
+            "it, copies no transcript, shows no prompt or reply, and needs no eval (docs/analysis/preview-report.md)."
         ),
     )
     add_history_selection_arguments(report)
     report.add_argument(
         "--include-unattributed",
         action="store_true",
-        help="Also count sessions goodall could not place in a repository.",
+        help=(
+            "Also count sessions goodall could not place in a repository. Antigravity's conversations are counted "
+            "either way."
+        ),
     )
     report.add_argument("--json", action="store_true", help="Print the report as one JSON document.")
     report.set_defaults(command_name="report")

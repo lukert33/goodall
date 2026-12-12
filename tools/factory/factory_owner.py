@@ -15,6 +15,8 @@ What waits on the owner:
 
 - an issue the factory parked;
 - a seat skipped until the owner looks (its last session left no handoff);
+- (listed apart, under "Defaults taken for you", and never announced: a default a seat or the coordinator
+  took on the owner's behalf, until the owner marks it seen; `tools/factory/factory_defaults.py`);
 - an issue labeled needs-human-input or needs-human-factory-judgment;
 - an open pull request whose latest merge outcome, in its current review
   round, sends it to the owner or says it always waits for the owner;
@@ -74,6 +76,7 @@ from __future__ import annotations
 import json
 from dataclasses import asdict, dataclass
 
+import factory_defaults
 import factory_feedback
 import factory_hold
 import factory_log
@@ -100,6 +103,7 @@ KIND_IN_WORDS = {
     "pull_request": ("pull request to decide", "pull requests to decide"),
     "stacked_on": ("pull request others stand on", "pull requests others stand on"),
     "cited_draft": ("draft others cite", "drafts others cite"),
+    "default": ("default taken for you", "defaults taken for you"),
 }
 LIST_FILE_NAME = "owner-waiting.json"
 LIST_FILE_VERSION = 1
@@ -124,6 +128,34 @@ class WaitingList:
     items: list[WaitingItem]
     warnings: list[str]
     github_was_read: bool
+
+
+DEFAULTS_HEADING = "Defaults taken for you:"
+
+
+def default_items(snapshot: factory_snapshot.Snapshot) -> list[WaitingItem]:
+    """One item for each issue with a default the owner has not seen (goodall-0oup).
+
+    It waits on nothing: the owner may reverse it, and `as_text` shows these apart from what waits on them.
+    """
+    by_issue: dict[str, list[dict[str, object]]] = {}
+    for default in factory_defaults.not_seen(snapshot.log_entries):
+        by_issue.setdefault(str(default.get("issue_id")), []).append(default)
+    items: list[WaitingItem] = []
+    for issue_id, defaults in by_issue.items():
+        issue = snapshot.issues.get(issue_id, {"id": issue_id})
+        texts: list[str] = []
+        for default in defaults:
+            texts.append(f"{default.get('default')} (by {default.get('by')})")
+        items.append(
+            WaitingItem(
+                f"default {issue_id}",
+                "default",
+                f"{issue_in_words(issue)}: " + " ".join(texts),
+                f"{factory_defaults.SEEN_COMMAND} {issue_id}; to reverse it, change the issue and say so in a comment",
+            )
+        )
+    return items
 
 
 # --- Gathering -----------------------------------------------------------------
@@ -427,7 +459,7 @@ def gather(snapshot: factory_snapshot.Snapshot | None = None) -> WaitingList:
     """
     if snapshot is None:
         snapshot = factory_snapshot.take()
-    items = issue_items(snapshot) + skipped_seat_items(snapshot) + usage_pause_items()
+    items = issue_items(snapshot) + skipped_seat_items(snapshot) + usage_pause_items() + default_items(snapshot)
     warnings: list[str] = []
     pull_requests = open_pull_requests()
     if pull_requests is None:
@@ -515,7 +547,16 @@ def owner_items(waiting: WaitingList) -> list[WaitingItem]:
 
 
 # Most urgent first. A kind not listed (a due calibration is not an item) sorts after every listed kind.
-KINDS_LOUDEST_FIRST = ["asks", "parked", "skipped", "pull_request", "stacked_on", "cited_draft", "owner_comment"]
+KINDS_LOUDEST_FIRST = [
+    "asks",
+    "parked",
+    "skipped",
+    "pull_request",
+    "stacked_on",
+    "cited_draft",
+    "owner_comment",
+    "default",
+]
 MOST_ITEMS_SHOWN_FIRST = 3
 
 
@@ -554,12 +595,23 @@ def as_json(waiting: WaitingList) -> str:
 
 def as_text(waiting: WaitingList) -> str:
     lines: list[str] = []
-    for_the_owner = owner_items(waiting)
+    for_the_owner = []
+    defaults = []
+    for item in owner_items(waiting):
+        if item.kind == "default":
+            defaults.append(item)
+        else:
+            for_the_owner.append(item)
     if not for_the_owner:
         lines.append("Nothing waits on you.")
     else:
         lines.append("Waiting on you:")
         for item in for_the_owner:
+            lines.append(f"- {item.what}")
+            lines.append(f"  Next: {item.next_step}")
+    if defaults:
+        lines.append(DEFAULTS_HEADING)
+        for item in defaults:
             lines.append(f"- {item.what}")
             lines.append(f"  Next: {item.next_step}")
     for_seats = seat_items(waiting)
@@ -650,7 +702,8 @@ def tell_the_owner_of_what_is_new() -> factory_runner.PassReport:
     told_before = keys_told_before()
     keys_now: set[str] = set()
     for item in owner_items(waiting):
-        keys_now.add(item.key)
+        if item.kind != "default":  # a default is listed, never announced
+            keys_now.add(item.key)
     if not waiting.github_was_read:
         for key in told_before:
             if key.startswith(PULL_REQUEST_KEY_START):
@@ -658,7 +711,7 @@ def tell_the_owner_of_what_is_new() -> factory_runner.PassReport:
 
     new_items: list[WaitingItem] = []
     for item in owner_items(waiting):
-        if item.key not in told_before:
+        if item.kind != "default" and item.key not in told_before:
             new_items.append(item)
 
     if new_items:

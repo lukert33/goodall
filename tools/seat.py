@@ -470,24 +470,18 @@ def roster_lines(seats: list[Seat]) -> list[str]:
     return lines
 
 
-def wake_text(seat: Seat, session: str) -> str:
-    """Everything an agent needs on taking a seat."""
+def context_sections(seat: Seat) -> list[str]:
+    """The charter, handoff note, issues in progress, queue and other seats.
+
+    Shared by `wake_text` and `read_text`, so a session that only reads a seat sees the same context a
+    holder is given.
+    """
     comments = read_comments(seat.key)
     note, ended_without_a_note = latest_handoff_note(comments)
     in_progress = issues_in_progress(seat.key)
     queued = issues_queued_for(seat.key)
-    name_in_trailer = seat.name if seat.name else "<your name>"
 
     parts: list[str] = []
-    if seat.name:
-        parts.append(f"You hold the {seat.key} seat for this agent session. Your name is {seat.name}.")
-    else:
-        parts.append(
-            f"You hold the {seat.key} seat for this agent session. The seat has no name yet. Choosing one is "
-            f'your first act: pick a name you like and run `{COMMAND} name {seat.key} "<name>"`. It is yours to '
-            "keep or change, and it goes on every commit you make."
-        )
-
     parts.append("## Your charter\n\n" + charter_text(seat.key).strip())
 
     handoff = "## The latest handoff note\n\n"
@@ -509,6 +503,23 @@ def wake_text(seat: Seat, session: str) -> str:
 
     other_seats = [read_seat(seat_key) for seat_key in SEAT_KEYS if seat_key != seat.key]
     parts.append("## The other seats\n\n" + "\n".join(roster_lines(other_seats)))
+    return parts
+
+
+def wake_text(seat: Seat, session: str) -> str:
+    """Everything an agent needs on taking a seat."""
+    name_in_trailer = seat.name if seat.name else "<your name>"
+
+    parts: list[str] = []
+    if seat.name:
+        parts.append(f"You hold the {seat.key} seat for this agent session. Your name is {seat.name}.")
+    else:
+        parts.append(
+            f"You hold the {seat.key} seat for this agent session. The seat has no name yet. Choosing one is "
+            f'your first act: pick a name you like and run `{COMMAND} name {seat.key} "<name>"`. It is yours to '
+            "keep or change, and it goes on every commit you make."
+        )
+    parts.extend(context_sections(seat))
 
     parts.append(
         "## Working from this seat\n\n"
@@ -528,6 +539,32 @@ def wake_text(seat: Seat, session: str) -> str:
         "That keeps the note and frees the seat."
     )
     return "\n\n".join(parts)
+
+
+def read_only_seat(seat_key: str) -> Seat:
+    """A seat as it stands, without making its Beads issue when none exists yet (a read writes nothing)."""
+    succeeded, output, complaint = run_bd(["show", issue_id_for(seat_key), "--json"])
+    if succeeded:
+        return seat_from_issue(seat_key, json.loads(output)[0])
+    if "not found" in complaint:
+        return seat_from_issue(seat_key, None)
+    raise SeatProblem(
+        f"Beads could not answer (`bd show`): {complaint or 'no reason given'}\n"
+        "Run `bd doctor` to see what is wrong with the Beads database, fix that, and run this again."
+    )
+
+
+def read_text(seat: Seat) -> str:
+    """A seat's context for a session that holds no seat (a consulting session, ADR 0040).
+
+    It leaves out what only a holder needs: the claim to hold the seat, the trailer rules and the handoff
+    steps. Reading marks nothing held, so the roster and the seat's record are left as they were.
+    """
+    opening = (
+        f"This is a read-only view of the {seat.key} seat. You do not hold it: you may read, report and file "
+        "issues, and you make no commits and write no handoff note."
+    )
+    return "\n\n".join([opening, *context_sections(seat)])
 
 
 # --- The subcommands ----------------------------------------------------------
@@ -821,6 +858,9 @@ def parse_arguments(arguments: list[str]) -> argparse.Namespace:
     wake_parser.add_argument("seat")
     wake_parser.add_argument("--session", required=True, help="This agent session's id.")
 
+    read_parser = subcommands.add_parser("read", help="Show a seat's context without taking the seat.")
+    read_parser.add_argument("seat")
+
     name_parser = subcommands.add_parser("name", help="Give a seat the name it chose.")
     name_parser.add_argument("seat")
     name_parser.add_argument("name")
@@ -862,6 +902,8 @@ def main(arguments: list[str]) -> int:
             print(roster())
         elif parsed.subcommand == "wake":
             print(wake(seat_key, parsed.session, worktree))
+        elif parsed.subcommand == "read":
+            print(read_text(read_only_seat(seat_key)))
         elif parsed.subcommand == "name":
             print(name_seat(seat_key, parsed.name))
         elif parsed.subcommand == "handoff":

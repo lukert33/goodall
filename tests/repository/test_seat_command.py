@@ -544,6 +544,65 @@ def test_a_session_does_not_get_back_a_seat_the_owner_released_by_hand(workspace
     assert "# The capture seat" not in result.stdout
 
 
+# --- Reading a seat without holding it ------------------------------------------
+
+
+def test_reading_a_free_seat_leaves_it_free_and_its_record_unchanged(workspace: Workspace) -> None:
+    workspace.wake("capture", "session-one")
+    workspace.handoff("capture", "session-one", "Note.\n")
+    before = workspace.state()
+
+    result = workspace.seat("read", "capture")
+
+    assert result.returncode == 0, result.stderr
+    assert "## Your charter" in result.stdout
+    assert "Note." in result.stdout
+    assert workspace.state() == before
+    roster_line = next(line for line in workspace.seat("roster").stdout.splitlines() if line.startswith("- capture"))
+    assert "free" in roster_line
+
+
+def test_reading_says_it_is_read_only_and_leaves_out_the_holders_instructions(workspace: Workspace) -> None:
+    workspace.wake("analysis", "session-one")
+
+    result = workspace.seat("read", "capture")
+
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines()[0].startswith("This is a read-only view")
+    assert "You hold the" not in result.stdout
+    assert "Seat:" not in result.stdout
+    assert "--note-file" not in result.stdout
+    assert "## Working from this seat" not in result.stdout
+
+
+def test_reading_a_seat_nobody_has_woken_does_not_make_its_issue(workspace: Workspace) -> None:
+    workspace.wake("capture", "session-one")
+    before = workspace.state()["issues"].keys()
+
+    result = workspace.seat("read", "analysis")
+
+    assert result.returncode == 0, result.stderr
+    assert workspace.state()["issues"].keys() == before
+
+
+def test_reading_a_held_seat_does_not_change_its_holder(workspace: Workspace) -> None:
+    workspace.wake("capture", "session-one")
+    before = workspace.state()
+
+    result = workspace.seat("read", "capture")
+
+    assert result.returncode == 0, result.stderr
+    assert workspace.state() == before
+    assert workspace.wake("capture", "session-two").returncode == 1
+
+
+def test_reading_an_unknown_seat_is_a_usage_error_that_lists_the_seats(workspace: Workspace) -> None:
+    result = workspace.seat("read", "reviewer")
+
+    assert result.returncode == 2
+    assert "setup-and-surfaces" in result.stderr
+
+
 # --- The roster -----------------------------------------------------------------
 
 

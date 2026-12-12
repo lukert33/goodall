@@ -28,6 +28,12 @@ from typing import Any
 
 import pytest
 
+from antigravity_history import (
+    CONVERSATION,
+    MADE_UP_CONTENT,
+    OTHER_CONVERSATION,
+    write_antigravity_conversation,
+)
 from claude_code_history import (
     SyntheticHistory,
     resume_as_a_person,
@@ -158,7 +164,8 @@ def test_coverage_says_the_range_asked_and_found_and_what_was_not_read(history: 
     assert coverage["range_found"]["last_record_at"].startswith("2026-12-02T")
     assert coverage["sessions_found"] == 5
     assert coverage["sessions_known_to_be_gone"] == 1
-    assert "antigravity" in coverage["sources_not_read"]
+    assert "antigravity" not in coverage["sources_not_read"]
+    assert coverage["antigravity_conversations_found"] == 0
 
 
 def test_each_repository_counts_its_sessions_days_and_hours_with_agent_activity(history: SyntheticHistory) -> None:
@@ -929,3 +936,95 @@ def test_history_replayed_into_a_codex_subagent_is_left_out_as_a_forks_copies_ar
     )
     assert with_replay["steer"] == without_replay["steer"]
     assert with_replay["oversight"] == without_replay["oversight"]
+
+
+# ---------------------------------------------------------------------------
+# Antigravity conversations (Beads issue goodall-r6f9)
+
+
+def place_antigravity_conversations(history: SyntheticHistory) -> None:
+    """Two made-up conversations on 2026-12-01: three steps five minutes apart in the app, one step in `agy`."""
+    write_antigravity_conversation(
+        history.home,
+        [
+            datetime(2026, 12, 1, 15, 0, tzinfo=UTC),
+            datetime(2026, 12, 1, 15, 5, tzinfo=UTC),
+            datetime(2026, 12, 1, 15, 10, tzinfo=UTC),
+        ],
+    )
+    write_antigravity_conversation(
+        history.home,
+        [datetime(2026, 12, 3, 8, 0, tzinfo=UTC)],
+        conversation=OTHER_CONVERSATION,
+        application_folder_name="antigravity-cli",
+    )
+
+
+def test_antigravity_conversations_are_counted_in_one_group_of_their_own(history: SyntheticHistory) -> None:
+    place_antigravity_conversations(history)
+
+    document = report_document(WHOLE_HISTORY)
+
+    assert document["coverage"]["antigravity_conversations_found"] == 2
+    assert document["antigravity"] == {
+        "conversations": 2,
+        "active_days": 2,
+        "hours_with_agent_activity": round(10 / 60, 2),
+        "timeline_entries": 4,
+        "first_record_at": "2026-12-01T15:00:00Z",
+        "last_record_at": "2026-12-03T08:00:00Z",
+    }
+    # No repository line is given to Antigravity: it keeps no folder for a conversation.
+    assert len(document["repositories"]) == 2
+    assert document["coverage"]["range_found"]["last_record_at"] == "2026-12-03T08:00:00Z"
+
+
+def test_repo_does_not_choose_antigravity_conversations_and_the_report_says_so(history: SyntheticHistory) -> None:
+    place_antigravity_conversations(history)
+
+    exit_code, output, errors = run_report([*WHOLE_HISTORY, "--repo", str(history.home / "work" / "example-library")])
+    document = report_document([*WHOLE_HISTORY, "--repo", str(history.home / "work" / "example-library")])
+
+    assert exit_code == exit_codes.SUCCESS, errors
+    assert document["antigravity"]["conversations"] == 2
+    joined = " ".join(output.split())
+    assert "Antigravity keeps no folder for a conversation" in joined
+    assert "Antigravity's steps are counted, not yet read for who sent them" in joined
+
+
+def test_antigravity_steps_join_neither_steer_nor_oversight(history: SyntheticHistory) -> None:
+    without = report_document(WHOLE_HISTORY)
+    place_antigravity_conversations(history)
+
+    with_antigravity = report_document(WHOLE_HISTORY)
+
+    assert with_antigravity["steer"] == without["steer"]
+    assert with_antigravity["oversight"] == without["oversight"]
+
+
+def test_only_antigravity_history_in_the_range_is_still_a_report(history: SyntheticHistory) -> None:
+    write_antigravity_conversation(history.home, [datetime(2026, 12, 6, 9, 0, tzinfo=UTC)])
+
+    exit_code, output, errors = run_report(["--since", "2026-12-06", "--until", "2026-12-06"])
+
+    assert exit_code == exit_codes.SUCCESS, errors
+    joined = " ".join(output.split())
+    assert "No Claude Code session or Codex thread has a record" not in joined
+    assert "Antigravity" in joined
+
+
+def test_an_antigravity_conversation_reported_holds_no_text_and_its_folder_is_left_unchanged(
+    history: SyntheticHistory,
+) -> None:
+    place_antigravity_conversations(history)
+    gemini_folder = history.home / ".gemini"
+    before = sorted((path, path.stat().st_mtime_ns, path.stat().st_size) for path in gemini_folder.rglob("*"))
+
+    _, output, errors = run_report(WHOLE_HISTORY)
+    _, json_output, _ = run_report([*WHOLE_HISTORY, "--json"])
+
+    after = sorted((path, path.stat().st_mtime_ns, path.stat().st_size) for path in gemini_folder.rglob("*"))
+    assert after == before
+    for printed in (output, errors, json_output):
+        assert MADE_UP_CONTENT not in printed
+        assert CONVERSATION not in printed

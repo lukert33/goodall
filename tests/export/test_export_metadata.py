@@ -29,6 +29,12 @@ from pathlib import Path, PurePosixPath
 import pytest
 from telemetry_account_details import ACCOUNT_DETAILS, write_telemetry_with_account_details
 
+from antigravity_history import (
+    CONVERSATION,
+    MADE_UP_CONTENT,
+    OTHER_CONVERSATION,
+    write_antigravity_conversation,
+)
 from claude_code_history import SyntheticHistory, encoded_project_folder_name, write_synthetic_history
 from goodall.attribution.timeline import VERSIONS
 from goodall.capture import records
@@ -831,3 +837,56 @@ def test_the_evidence_header_places_a_codex_moment_given_by_file_and_line(
     readme = " ".join((output / "README.md").read_text(encoding="utf-8").split())
     assert "by the agent, in codex_exec, marked by the person as where it went wrong" in readme
     assert "a tool call" in readme
+
+
+# ---------------------------------------------------------------------------
+# Antigravity conversations in a preview (Beads issue goodall-r6f9)
+
+
+def test_a_preview_export_holds_every_antigravity_conversation_since_the_day_each_its_own_session_in_no_project(
+    history: SyntheticHistory, tmp_path: Path
+) -> None:
+    write_antigravity_conversation(
+        history.home, [datetime(2026, 12, 1, 15, 0, tzinfo=UTC), datetime(2026, 12, 1, 15, 5, tzinfo=UTC)]
+    )
+    write_antigravity_conversation(
+        history.home,
+        [datetime(2026, 12, 2, 8, 0, tzinfo=UTC)],
+        conversation=OTHER_CONVERSATION,
+        application_folder_name="antigravity-ide",
+    )
+    # Before the day asked for, so not exported.
+    write_antigravity_conversation(
+        history.home,
+        [datetime(2026, 11, 20, 8, 0, tzinfo=UTC)],
+        conversation="0a0b0c0d-0000-4000-8000-000000000001",
+    )
+    output = tmp_path / "shared"
+    repository = history.sessions["main_checkout"].cwd
+
+    run = run_goodall(
+        ["export", "metadata", "--since", SINCE, "--repo", str(repository), "--output", str(output)], RealRunner()
+    )
+
+    assert run.exit_code == exit_codes.SUCCESS, run.standard_error
+    document = exported_timeline(output)
+    antigravity_entries = []
+    for entry in entries_of(document):
+        if entry["source"] == "antigravity":
+            antigravity_entries.append(entry)
+    assert len(antigravity_entries) == 3
+    sessions_of_antigravity = set()
+    for entry in antigravity_entries:
+        assert entry["project"] is None
+        assert entry["actor"] is None
+        assert entry["kind"] == "entry"
+        sessions_of_antigravity.add(entry["session"])
+    assert len(sessions_of_antigravity) == 2
+    source_applications = sorted(str(entry["source_application"]) for entry in antigravity_entries)
+    assert source_applications == ["antigravity_app", "antigravity_app", "antigravity_ide"]
+    written = everything_written_in(output)
+    for value in (MADE_UP_CONTENT, CONVERSATION, OTHER_CONVERSATION, ".gemini", "transcript_full"):
+        assert value not in written
+        assert value not in run.standard_output + run.standard_error
+    readme = " ".join((output / "README.md").read_text().split())
+    assert "Antigravity keeps no folder for a conversation" in readme
