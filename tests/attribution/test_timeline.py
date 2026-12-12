@@ -1772,6 +1772,66 @@ def test_a_running_work_blocks_window_activity_is_asked_of_activitywatch_and_no_
     assert files_and_contents(eval_account.log_directory) == log_directory_before
 
 
+def mixed_account_with_activitywatch(eval_account: EvalAccount) -> SimulatedActivityWatch:
+    """A mixed account whose own ActivityWatch is included, holding window events inside the work block and outside."""
+    include_activitywatch(eval_account)
+    settings = eval_account.config_directory / "local-settings.toml"
+    settings.write_text(settings.read_text() + 'account_mode = "mixed"\n')
+    server = SimulatedActivityWatch(device_id=DEVICE_ID)
+    server.add_bucket(
+        WINDOW_BUCKET_ID,
+        "currentwindow",
+        [
+            activitywatch_event(1, BLOCK_START - timedelta(hours=2), 600.0, {"app": "Safari", "title": WINDOW_TITLE}),
+            # In front from four minutes before the work block until two minutes into it.
+            activitywatch_event(2, BLOCK_START - timedelta(minutes=4), 360.0, {"app": "Claude", "title": WINDOW_TITLE}),
+            activitywatch_event(3, BLOCK_START + timedelta(minutes=5), 180.0, {"app": "Safari", "title": WINDOW_TITLE}),
+            activitywatch_event(4, BLOCK_END + timedelta(minutes=30), 300.0, {"app": "Safari", "title": WINDOW_TITLE}),
+        ],
+    )
+    return server
+
+
+def test_in_mixed_account_mode_a_running_work_block_shows_window_activity_from_its_start_only(
+    eval_account: EvalAccount,
+) -> None:
+    # ADR 0021, amended 2026-12-12: nothing ActivityWatch recorded outside a work block is read, even to show it.
+    server = mixed_account_with_activitywatch(eval_account)
+    assert run_goodall(["start"], BLOCK_START, server).exit_code == 0
+    log_directory_before = files_and_contents(eval_account.log_directory)
+    server.requests.clear()
+
+    timeline_run = run_goodall(["timeline"], BLOCK_START + timedelta(minutes=12), server)
+
+    assert timeline_run.exit_code == 0, timeline_run.everything_printed
+    assert rows_shown(timeline_run) == [
+        "human application_focus Claude (2 min) activitywatch",
+        "human application_focus Safari (3 min) activitywatch",
+    ]
+    events_requests = [request for request in server.requests if "/events" in request]
+    assert events_requests != []
+    for request in events_requests:
+        assert "start=2026-11-16T09:30:00Z&end=2026-11-16T09:42:00Z" in request
+    assert files_and_contents(eval_account.log_directory) == log_directory_before
+
+
+def test_in_mixed_account_mode_an_ended_work_blocks_timeline_holds_window_activity_from_inside_it_only(
+    eval_account: EvalAccount,
+) -> None:
+    server = mixed_account_with_activitywatch(eval_account)
+    assert run_goodall(["start"], BLOCK_START, server).exit_code == 0
+    assert run_goodall(["stop"], BLOCK_END, server).exit_code == 0
+
+    timeline_run = run_goodall(["timeline"], BLOCK_END + timedelta(hours=1), server)
+
+    assert timeline_run.exit_code == 0, timeline_run.everything_printed
+    assert rows_shown(timeline_run) == [
+        "human application_focus Claude (2 min) activitywatch",
+        "human application_focus Safari (3 min) activitywatch",
+    ]
+    assert_nothing_private_in(timeline_run.everything_printed)
+
+
 def test_a_running_work_block_is_shown_without_window_activity_when_activitywatch_does_not_answer(
     eval_account: EvalAccount,
 ) -> None:

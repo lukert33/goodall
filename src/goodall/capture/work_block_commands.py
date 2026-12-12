@@ -13,7 +13,9 @@ What each command does, in order:
   account's ActivityWatch is running, opening it if nothing answers on its
   port (goodall.capture.activitywatch_running), and warn if it still is not (and,
   once the work block has started or been found active, show a
-  notification, because the menu bar icon shows no warnings); settle
+  notification, because the menu bar icon shows no warnings; in mixed
+  account mode the ActivityWatch is the person's own, so goodall checks
+  that it answers and opens nothing, ADR 0021 as amended 2026-12-12); settle
   what earlier work blocks left behind (below); then, unless a work block
   is already active, observe the machine and create the marker. With one already active it changes nothing, says which
   one and since when, and exits 0, so running it twice is harmless. Either
@@ -23,7 +25,9 @@ What each command does, in order:
   work block cleanly, copy every agent session that has a record inside it
   into the log directory (goodall.capture.agent_session_copies), copy
   ActivityWatch's data there too when the eval includes it
-  (goodall.capture.activitywatch_copies), write the work block's record into
+  (goodall.capture.activitywatch_copies; in mixed account mode only what it
+  recorded between the work block's start and end, and it is not quit),
+  write the work block's record into
   the record repo, and have the timeline built again from all of it
   (by the builder the command line passes in, goodall.attribution.timeline). If the record cannot be
   written yet it waits in the log directory, a warning says so, and the
@@ -89,6 +93,7 @@ from goodall.capture import (
     records,
     telemetry_capture,
     telemetry_receivers,
+    work_block_records,
     work_blocks,
 )
 from goodall.capture.claude_telemetry_settings import FIXED_TELEMETRY_PORT
@@ -96,6 +101,7 @@ from goodall.capture.record_repo import write_record
 from goodall.core import exit_codes
 from goodall.core.eval_config import (
     EvalForThisAccount,
+    activitywatch_is_kept_to_work_blocks,
     activitywatch_is_used,
     activitywatch_settings_missing_failure,
     missing_activitywatch_settings,
@@ -251,9 +257,12 @@ def run_start(
 def make_sure_activitywatch_runs(terminal: Terminal, runner: Runner, eval_reading: EvalForThisAccount) -> bool:
     """Open this account's ActivityWatch if it is not running; False, after a warning, if it is still not recording.
 
-    Only for an eval that includes ActivityWatch, outside mixed account mode
+    Only for an account whose record ActivityWatch is part of
     (goodall.core.eval_config.activitywatch_is_used); otherwise nothing is asked
-    or opened, and the answer is True. Never stops the work block from
+    or opened, and the answer is True. In mixed account mode nothing is
+    opened either: the ActivityWatch is the person's own, so goodall only
+    checks that it answers and warns when it does not (ADR 0021, amended
+    2026-12-12). Never stops the work block from
     starting: what is wrong becomes a warning here (goodall.capture.activitywatch_running
     says why), and the caller shows a notification once the work block has
     started, because a start from the menu bar icon shows no warning.
@@ -268,7 +277,10 @@ def make_sure_activitywatch_runs(terminal: Terminal, runner: Runner, eval_readin
         problem = activitywatch_settings_missing_failure(local_settings, eval_reading.eval_config, missing_settings)
         terminal.show_warnings([activitywatch_not_recording_failure(problem)])
         return False
-    check = activitywatch_running.make_sure_it_runs(runner, port, device_id, local_settings.settings_file)
+    if activitywatch_is_kept_to_work_blocks(local_settings):
+        check = activitywatch_running.check_it_answers(runner, port, device_id, local_settings.settings_file)
+    else:
+        check = activitywatch_running.make_sure_it_runs(runner, port, device_id, local_settings.settings_file)
     if check.started:
         terminal.show_paragraph("ActivityWatch was not running, so goodall started it.")
     if check.problem is not None:
@@ -640,8 +652,10 @@ def end_active_work_block(
     # After the copy, which asks its server: what goodall is not recording,
     # ActivityWatch does not record either (goodall-ayy.23). A copy that
     # failed is taken once the next goodall start has started it again.
+    # Not in mixed account mode, where the ActivityWatch is the person's
+    # own and goodall copies only the work block's part of what it holds.
     activitywatch_quit = False
-    if activitywatch_is_used_by(eval_reading):
+    if activitywatch_is_used_by(eval_reading) and not activitywatch_is_kept_to_work_blocks(eval_reading.local_settings):
         quit_problem = activitywatch_launch_agent.quit_activitywatch(runner)
         if quit_problem is None:
             activitywatch_quit = True
@@ -1265,10 +1279,13 @@ def copy_activitywatch(
 ) -> activitywatch_copies.CopyResult:
     """Copy ActivityWatch's data into the log directory, if the eval includes it and a copy is wanted.
 
-    For an eval without ActivityWatch nothing is asked or written (ADR
-    0016), and nor is it in mixed account mode, which leaves ActivityWatch
-    out (ADR 0021). Local settings that lack its port or identifier are a
-    problem like any other: the copy stays wanted until they are recorded.
+    For an account whose record ActivityWatch is not part of, nothing is
+    asked or written (ADR 0016). Local settings that lack its port or
+    identifier are a problem like any other: the copy stays wanted until
+    they are recorded. In mixed account mode the copy is one for each ended
+    work block that has none yet, each holding only that work block's time
+    (ADR 0021, amended 2026-12-12); the result then counts the buckets of
+    the last one.
     """
     if not activitywatch_is_used_by(eval_reading):
         return activitywatch_copies.CopyResult()
@@ -1283,9 +1300,43 @@ def copy_activitywatch(
         return activitywatch_copies.CopyResult(
             problem=activitywatch_settings_missing_failure(local_settings, eval_reading.eval_config, missing_settings)
         )
+    if activitywatch_is_kept_to_work_blocks(local_settings):
+        work_block_copies = activitywatch_copies.copy_work_blocks(
+            runner,
+            log_directory,
+            port,
+            device_id,
+            local_settings.settings_file,
+            now,
+            ended_work_block_times(eval_reading),
+        )
+        return activitywatch_copies.CopyResult(
+            copied=work_block_copies.copied_count > 0,
+            bucket_count=work_block_copies.bucket_count,
+            problem=work_block_copies.problem,
+        )
     return activitywatch_copies.copy_if_wanted(
         runner, log_directory, port, device_id, local_settings.settings_file, now
     )
+
+
+def ended_work_block_times(eval_reading: EvalForThisAccount) -> list[activitywatch_copies.WorkBlockTime]:
+    """The start and end of every ended work block of this account's contributor, oldest first.
+
+    What a mixed account's copies of ActivityWatch's data are kept to.
+    Another contributor's work block, should the record repo hold one, is
+    left out: this account's ActivityWatch says nothing about their work.
+    """
+    local_settings = eval_reading.local_settings
+    times = []
+    ended_records = work_block_records.ended_work_block_records(
+        local_settings.record_repo.path, local_settings.log_directory.path
+    )
+    for record in ended_records:
+        if record.contributor_id != local_settings.contributor or record.ended_at is None:
+            continue
+        times.append(activitywatch_copies.WorkBlockTime(record.id, record.started_at, record.ended_at))
+    return times
 
 
 def activitywatch_is_used_by(eval_reading: EvalForThisAccount) -> bool:

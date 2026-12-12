@@ -2892,12 +2892,13 @@ def test_activitywatch_settings_in_an_eval_without_activitywatch_are_ignored(hea
     assert statuses(document)[ACTIVITYWATCH_CHECK] == "pass"
 
 
-def test_in_mixed_account_mode_doctor_says_plainly_that_activitywatch_is_not_used_and_asks_it_nothing(
+def test_in_mixed_account_mode_doctor_says_how_to_add_activitywatch_and_asks_it_nothing_until_it_is_added(
     healthy_account: EvalAccount,
 ) -> None:
-    # ADR 0021: ActivityWatch records the whole account all the time, so
-    # mixed account mode leaves it out. The eval config still includes it,
-    # and local settings hold no port; neither is a failure here.
+    # ADR 0021, amended 2026-12-12: in a mixed account ActivityWatch is part
+    # of the record once goodall activitywatch add has recorded its port and
+    # identifier. The eval config includes it here and local settings hold
+    # neither, as after onboarding; that is not a failure.
     healthy_account.eval_config_file.write_text(EVAL_CONFIG_WITH_ACTIVITYWATCH_TEXT)
     healthy_account.settings_file.write_text(healthy_account.settings_text() + 'account_mode = "mixed"\n')
 
@@ -2911,8 +2912,8 @@ def test_in_mixed_account_mode_doctor_says_plainly_that_activitywatch_is_not_use
         if check_id.startswith("activitywatch."):
             assert statuses(document)[check_id] == "pass", check_id
     report = " ".join(standard_output.split())
-    assert "ActivityWatch is not used in mixed account mode" in report
-    assert "The eval config includes ActivityWatch" in report
+    assert "it has not been added in this account" in report
+    assert "goodall activitywatch add" in report
     assert "This eval does not include ActivityWatch" not in report
 
 
@@ -3358,19 +3359,80 @@ def test_activitywatchs_own_start_at_login_beside_goodalls_launch_agent_is_a_war
         assert command.arguments[0] not in ["/bin/launchctl", "/usr/bin/pgrep"]
 
 
-def test_in_mixed_account_mode_no_activitywatch_launch_agent_is_expected(healthy_account: EvalAccount) -> None:
-    include_activitywatch(healthy_account)
-    activitywatch_agent_file(healthy_account).unlink()
-    healthy_account.settings_file.write_text(
-        healthy_account.settings_text()
-        + MIXED_ACCOUNT_MODE_LINE
-        + ACTIVITYWATCH_PORT_LINE
-        + ACTIVITYWATCH_DEVICE_ID_LINE
+def include_activitywatch_in_a_mixed_account(account: EvalAccount) -> None:
+    """As `goodall activitywatch add` leaves a mixed account: the config, the port and identifier, no LaunchAgent."""
+    account.eval_config_file.write_text(EVAL_CONFIG_WITH_ACTIVITYWATCH_TEXT)
+    account.settings_file.write_text(
+        account.settings_text() + MIXED_ACCOUNT_MODE_LINE + ACTIVITYWATCH_PORT_LINE + ACTIVITYWATCH_DEVICE_ID_LINE
     )
 
-    _, _, document = run_doctor_at_noon(healthy_runner())
+
+def test_in_mixed_account_mode_an_added_activitywatch_is_asked_as_in_a_dedicated_account(
+    healthy_account: EvalAccount,
+) -> None:
+    include_activitywatch_in_a_mixed_account(healthy_account)
+    runner = activitywatch_runner()
+
+    _, report, document = run_doctor_at_noon(runner)
+
+    assert activitywatch_statuses(document) == ["pass", "pass", "pass", "pass"]
+    asked = [command.arguments[-1] for command in runner.calls if command.arguments[0] == "curl"]
+    assert any(address.endswith("/api/0/info") for address in asked)
+    assert any(address.endswith("/api/0/buckets/") for address in asked)
+    assert "has not been added" not in " ".join(report.split())
+
+
+def test_in_mixed_account_mode_an_added_activitywatch_that_does_not_answer_fails(
+    healthy_account: EvalAccount,
+) -> None:
+    # Goodall copies a work block's time from whatever answers there, so nothing answering is nothing recorded.
+    include_activitywatch_in_a_mixed_account(healthy_account)
+    runner = healthy_runner()
+    runner.answer(curl_command("/api/0/info"), exit_code=7)
+
+    exit_code, _, document = run_doctor_at_noon(runner)
+
+    assert exit_code == exit_codes.ERROR
+    assert statuses(document)[SERVER_CHECK] == "fail"
+
+
+def test_in_mixed_account_mode_another_accounts_activitywatch_on_the_port_fails(
+    healthy_account: EvalAccount,
+) -> None:
+    include_activitywatch_in_a_mixed_account(healthy_account)
+
+    exit_code, _, document = run_doctor_at_noon(activitywatch_runner(device_id=ACTIVITYWATCH_OTHER_DEVICE_ID))
+
+    assert exit_code == exit_codes.ERROR
+    assert statuses(document)[SERVER_CHECK] == "fail"
+
+
+def test_in_mixed_account_mode_no_activitywatch_launch_agent_is_expected(healthy_account: EvalAccount) -> None:
+    # Goodall never starts ActivityWatch in a mixed account, so it writes no LaunchAgent there, and
+    # ActivityWatch's own start-at-login option is the person's to use.
+    include_activitywatch_in_a_mixed_account(healthy_account)
+    own_agent_file = activitywatch_own_agent_file(healthy_account)
+    own_agent_file.parent.mkdir(parents=True, exist_ok=True)
+    own_agent_file.write_text("ActivityWatch's own LaunchAgent\n")
+
+    _, report, document = run_doctor_at_noon(activitywatch_runner())
 
     assert statuses(document)[STARTED_AT_SIGN_IN_CHECK] == "pass"
+    assert "goodall never starts ActivityWatch" in " ".join(report.split())
+
+
+def test_in_mixed_account_mode_a_browser_watcher_is_the_persons_own_and_no_warning(
+    healthy_account: EvalAccount,
+) -> None:
+    # ADR 0016's reason against the browser extension is that it cannot be given an eval account's port.
+    # A person's own ActivityWatch is on the port the extension uses.
+    include_activitywatch_in_a_mixed_account(healthy_account)
+    runner = activitywatch_runner(bucket_types=("currentwindow", "afkstatus", "web.tab.current"))
+
+    exit_code, _, document = run_doctor_at_noon(runner)
+
+    assert exit_code == exit_codes.SUCCESS
+    assert statuses(document)[BROWSER_CHECK] == "pass"
 
 
 def test_activitywatch_is_asked_only_through_credential_free_local_reads_that_skip_proxies(

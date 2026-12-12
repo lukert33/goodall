@@ -286,7 +286,8 @@ def run_change(runner: Runner, change: PrivilegedChange) -> Failure | None:
 def includes_activitywatch(answers: Answers) -> bool:
     """True when these answers are for a new eval that includes ActivityWatch, in an eval account.
 
-    Mixed account mode never uses ActivityWatch (ADR 0021). An existing
+    In mixed account mode the ActivityWatch is the person's own, and
+    goodall installs none (ADR 0021, amended 2026-12-12). An existing
     eval's choice is in its record repo, not in the answers (see the module
     docstring).
     """

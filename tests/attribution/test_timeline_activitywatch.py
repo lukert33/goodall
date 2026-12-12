@@ -165,6 +165,39 @@ def test_a_later_and_longer_copy_does_not_move_the_pointer_of_a_merged_entry(log
     assert merged_entry.position == 0
 
 
+def test_one_event_cut_to_two_work_blocks_is_two_entries_and_no_time_between_them_is_claimed(
+    log_directory: Path,
+) -> None:
+    # Mixed account mode (ADR 0021, amended 2026-12-12): each copy holds one
+    # work block's time. The same window stayed in front from one work block,
+    # through an hour that was not recorded, into the next, so the server cut
+    # the one event to fit each. Joining the two would say the person was in
+    # that window for the hour between, which no raw record holds.
+    write_copy(log_directory, FIRST_COPY, {WINDOW_BUCKET_ID: [window(4, NINE + timedelta(minutes=50), 600.0)]})
+    write_copy(log_directory, SECOND_COPY, {WINDOW_BUCKET_ID: [window(4, NINE + timedelta(hours=2), 900.0)]})
+
+    gathered = timeline_activitywatch.entries_from_activitywatch_copies(log_directory)
+
+    assert in_brief(gathered.entries) == [
+        (NINE + timedelta(minutes=50), 600.0, "application_focus", "Safari"),
+        (NINE + timedelta(hours=2), 900.0, "application_focus", "Safari"),
+    ]
+    pointers = sorted(str(entry.raw_record.path) for entry in gathered.entries)
+    assert FIRST_COPY in pointers[0] and SECOND_COPY in pointers[1]
+
+
+def test_one_event_cut_at_the_moment_one_work_block_ended_and_the_next_began_is_one_entry(
+    log_directory: Path,
+) -> None:
+    # Pause and record again in the same second: the two pieces touch, so nothing between them is made up.
+    write_copy(log_directory, FIRST_COPY, {WINDOW_BUCKET_ID: [window(4, NINE, 600.0)]})
+    write_copy(log_directory, SECOND_COPY, {WINDOW_BUCKET_ID: [window(4, NINE + timedelta(minutes=10), 300.0)]})
+
+    gathered = timeline_activitywatch.entries_from_activitywatch_copies(log_directory)
+
+    assert in_brief(gathered.entries) == [(NINE, 900.0, "application_focus", "Safari")]
+
+
 def test_the_same_id_from_another_activitywatch_is_another_event(log_directory: Path) -> None:
     write_copy(log_directory, FIRST_COPY, {WINDOW_BUCKET_ID: [window(7, NINE, 60.0)]})
     write_copy(

@@ -52,10 +52,14 @@ Two settings are optional here: `activitywatch_port` and
 module does not read, so their absence is reported by goodall.core.eval_config's
 cross-check through `goodall doctor`, never here. When present they are
 checked here, whatever the eval config says, because a malformed value is
-wrong in any eval. The port may not be ActivityWatch's default, 5600: ports
-are shared by every macOS user account on a Mac, and ActivityWatch's launcher
-silently joins any ActivityWatch already answering on its port, so two
-accounts on 5600 mix their data without a warning.
+wrong in any eval. In dedicated account mode the port may not be
+ActivityWatch's default, 5600: ports are shared by every macOS user account
+on a Mac, and ActivityWatch's launcher silently joins any ActivityWatch
+already answering on its port, so two accounts on 5600 mix their data
+without a warning. In mixed account mode 5600 is allowed, because there
+goodall uses the account's own ActivityWatch as it is, on whatever port the
+person runs it (ADR 0021, amended 2026-12-12); the identifier is still what
+tells it from another account's.
 
 One more setting is optional: `account_mode`, which says whether this macOS
 user account is an eval account (`"dedicated"`) or one the person also uses
@@ -167,8 +171,8 @@ LONGEST_TIME_LIMIT_MINUTES = 1440
 # Claude Code would read as a flag of its own.
 REMOTE_MODEL_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._\[\]-]{0,99}")
 
-# ActivityWatch's own default port, which the eval account's copy must not
-# use; see the module docstring.
+# ActivityWatch's own default port, which a dedicated eval account's copy
+# must not use; see the module docstring.
 ACTIVITYWATCH_DEFAULT_PORT = 5600
 
 # The highest port number there is.
@@ -441,9 +445,10 @@ def check_settings_table(settings_file: Path, settings_table: dict[str, object])
     if secrets_manager is not None and secrets_manager not in SUPPORTED_SECRETS_MANAGERS:
         problems.append(secrets_manager_unsupported_failure(settings_file))
 
-    activitywatch_port = read_activitywatch_port(settings_file, settings_table, problems)
-    activitywatch_device_id = read_activitywatch_device_id(settings_file, settings_table, problems)
+    # The account mode first: it decides which ports ActivityWatch may have.
     account_mode = read_account_mode(settings_file, settings_table, problems)
+    activitywatch_port = read_activitywatch_port(settings_file, settings_table, account_mode, problems)
+    activitywatch_device_id = read_activitywatch_device_id(settings_file, settings_table, problems)
     start_at_sign_in = read_start_at_sign_in(settings_file, settings_table, problems)
     remote_model = read_remote_model(settings_file, settings_table, problems)
     work_block_time_limit_minutes = read_work_block_time_limit(settings_file, settings_table, problems)
@@ -470,9 +475,13 @@ def check_settings_table(settings_file: Path, settings_table: dict[str, object])
 
 
 def read_activitywatch_port(
-    settings_file: Path, settings_table: dict[str, object], problems: list[Failure]
+    settings_file: Path, settings_table: dict[str, object], account_mode: str, problems: list[Failure]
 ) -> int | None:
-    """Return the ActivityWatch port, or None when it is absent or a problem was recorded."""
+    """Return the ActivityWatch port, or None when it is absent or a problem was recorded.
+
+    ActivityWatch's default port is a problem in dedicated account mode
+    only (see the module docstring).
+    """
     if "activitywatch_port" not in settings_table:
         return None
     value = settings_table["activitywatch_port"]
@@ -486,7 +495,7 @@ def read_activitywatch_port(
             )
         )
         return None
-    if value == ACTIVITYWATCH_DEFAULT_PORT:
+    if value == ACTIVITYWATCH_DEFAULT_PORT and account_mode != MIXED_ACCOUNT_MODE:
         problems.append(activitywatch_default_port_failure(settings_file))
         return None
     return value

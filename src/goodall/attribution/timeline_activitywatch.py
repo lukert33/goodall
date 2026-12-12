@@ -18,11 +18,16 @@ How events become entries:
    user account.
 2. Copies overlap, and the server cuts an event that crosses the start of
    a range while keeping its `id`. So events with one `id`, in one bucket,
-   from one ActivityWatch (one `device_id`) are one entry, running from
-   the earliest start seen to the latest end seen. Its pointer leads to
-   the earliest copy that holds the event, however much longer a later
-   copy's version is, so that the entry's event address never moves
-   when a later work block copies a longer version (ADR 0026).
+   from one ActivityWatch (one `device_id`), whose times overlap or
+   touch, are one entry, running from the earliest start seen to the
+   latest end seen. Its pointer leads to the earliest copy that holds the
+   event, however much longer a later copy's version is, so that the
+   entry's event address never moves when a later work block copies a
+   longer version (ADR 0026). Two sightings with time between them stay
+   two entries: in mixed account mode a copy holds one work block's time
+   (ADR 0021, amended 2026-12-12), so an event that ran from one work
+   block into the next was cut to each, and joining the pieces would
+   claim the time between them, which no raw record holds.
 3. An event without an `id` is an entry of its own.
 4. An event no rule can read is in no entry and is counted: one in a
    bucket of an unknown type, one with no time, and one whose duration
@@ -95,7 +100,8 @@ def entries_from_activitywatch_copies(log_directory: Path) -> SourceEntries:
         gathered.problems.append(f"The copies of ActivityWatch's data in the log directory: {describe_error(error)}.")
         return gathered
     # Events that carry an id, by (device id, bucket id, event id): rule 2.
-    seen_by_identity: dict[tuple[str, str, int], SeenEvent] = {}
+    # A list, because sightings with time between them are kept apart.
+    seen_by_identity: dict[tuple[str, str, int], list[SeenEvent]] = {}
     # Events that carry none: rule 3.
     seen_without_id: list[SeenEvent] = []
     # Oldest copy first. A copy's folder is named after the moment it was taken
@@ -111,7 +117,10 @@ def entries_from_activitywatch_copies(log_directory: Path) -> SourceEntries:
             gathered.problems.append(
                 f"The copy of ActivityWatch's data taken at {copy_name} is not in the shape goodall copies."
             )
-    for seen in [*seen_by_identity.values(), *seen_without_id]:
+    for seen_with_one_identity in seen_by_identity.values():
+        for seen in seen_with_one_identity:
+            gathered.entries.append(entry_from_seen_event(seen))
+    for seen in seen_without_id:
         gathered.entries.append(entry_from_seen_event(seen))
     return gathered
 
@@ -119,7 +128,7 @@ def entries_from_activitywatch_copies(log_directory: Path) -> SourceEntries:
 def read_copy(
     log_directory: Path,
     copy_name: str,
-    seen_by_identity: dict[tuple[str, str, int], SeenEvent],
+    seen_by_identity: dict[tuple[str, str, int], list[SeenEvent]],
     seen_without_id: list[SeenEvent],
     gathered: SourceEntries,
 ) -> None:
@@ -167,11 +176,7 @@ def read_copy(
                 seen_without_id.append(sighting)
                 continue
             identity = (device_id.lower(), bucket_id, action.event_id)
-            earlier = seen_by_identity.get(identity)
-            if earlier is None:
-                seen_by_identity[identity] = sighting
-            else:
-                seen_by_identity[identity] = merged(earlier, sighting)
+            add_sighting(seen_by_identity.setdefault(identity, []), sighting)
 
 
 def read_json(path: Path) -> Any:
@@ -208,6 +213,19 @@ def sighting_of(started_at: datetime, action: ActivityWatchAction, raw_record: R
         raw_record=raw_record,
         position=action.event_index,
     )
+
+
+def add_sighting(seen_so_far: list[SeenEvent], sighting: SeenEvent) -> None:
+    """Join `sighting` to the earlier sighting of the same event it overlaps or touches, or keep it apart (rule 2).
+
+    `seen_so_far` holds the sightings of one event (one identity) from
+    the copies read before this one, and is changed in place.
+    """
+    for position, earlier in enumerate(seen_so_far):
+        if sighting.started_at <= earlier.ended_at and earlier.started_at <= sighting.ended_at:
+            seen_so_far[position] = merged(earlier, sighting)
+            return
+    seen_so_far.append(sighting)
 
 
 def merged(earlier: SeenEvent, later: SeenEvent) -> SeenEvent:

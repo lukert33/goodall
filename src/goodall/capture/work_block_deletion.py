@@ -105,14 +105,19 @@ what belongs to the work block, and how goodall can tell:
   block itself carries neither `account_mode` nor `continues_work_block_id`.
 
 None of this depends on the account mode (ADR 0021): a work block's files
-are found the same way in dedicated and in mixed account mode.
+are found the same way in dedicated and in mixed account mode. Only
+ActivityWatch's copies differ, as said next.
 
 What is left in place, and said so with a next step, because goodall
 cannot tell which part of it is this work block's without cutting a raw
 record: copies of Claude Code's prompt history and of project memory that
 goodall made before 2026-12-04, when it stopped copying what several agent
-sessions share (ADR 0034), and ActivityWatch's copies, each of which
-covers the stretch between two copies whatever work blocks fell in it.
+sessions share (ADR 0034), and ActivityWatch's copies made in dedicated
+account mode, each of which covers the stretch between two copies whatever
+work blocks fell in it. A copy made in mixed account mode is of one work
+block's time and nothing else (ADR 0021, amended 2026-12-12), so this work
+block's own copy, and its note, are deleted with it
+(goodall.capture.activitywatch_copies.work_block_copy_places).
 Every other run of a judgmental analysis layer, one about no one work
 block or about another, is left in place too, and said so: it may hold rows
 about this work block among others, and taking those out of a kept run is
@@ -155,7 +160,14 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
-from goodall.capture import agent_session_copies, goodall_started_sessions, records, telemetry_capture, work_blocks
+from goodall.capture import (
+    activitywatch_copies,
+    agent_session_copies,
+    goodall_started_sessions,
+    records,
+    telemetry_capture,
+    work_blocks,
+)
 from goodall.capture.activitywatch_copies import COPIES_FOLDER_NAME as ACTIVITYWATCH_COPIES_FOLDER_NAME
 from goodall.capture.claude_family import APP_FAMILY as CLAUDE_APP_FAMILY
 from goodall.capture.claude_family import copied_places, earlier_shared_copies
@@ -186,10 +198,12 @@ TIMELINE = "timeline"
 ANALYSIS_LAYERS = "analysis_layers"
 JUDGMENTAL_ANALYSIS_RUNS = "judgmental_analysis_runs"
 WORK_BLOCK_FIXES = "work_block_fixes"
+ACTIVITYWATCH_WORK_BLOCK_COPY = "activitywatch_work_block_copy"
 KIND_LABELS = {
     AGENT_SESSION_COPIES: "Agent sessions",
     GOODALL_STARTED_SESSION_COPIES: "Sessions goodall started",
     TELEMETRY: "Telemetry",
+    ACTIVITYWATCH_WORK_BLOCK_COPY: "ActivityWatch copy",
     HEARTBEATS: "Heartbeats",
     BOOKKEEPING: "Bookkeeping",
     SCOUT_EXPORT: "Scout export",
@@ -318,6 +332,9 @@ def plan_deletion(record_repo: Path, log_directory: Path, work_block: WorkBlockT
 
     telemetry_files = telemetry_capture.TelemetryFiles(log_directory, work_block.id)
     add_kind(plan, TELEMETRY, [telemetry_files.telemetry_directory])
+    add_kind(
+        plan, ACTIVITYWATCH_WORK_BLOCK_COPY, activitywatch_copies.work_block_copy_places(log_directory, work_block.id)
+    )
     work_block_files = work_blocks.WorkBlockFiles(log_directory)
     add_kind(
         plan,
@@ -798,7 +815,7 @@ def what_is_left_in_place(plan: DeletionPlan, record_repo: Path, log_directory: 
         earlier_copies = []
     if earlier_copies:
         left.append(earlier_shared_copies_left_failure(len(earlier_copies)))
-    if (log_directory / ACTIVITYWATCH_COPIES_FOLDER_NAME).exists():
+    if whole_account_activitywatch_copies_exist(log_directory):
         left.append(activitywatch_left_failure())
     if plan.judgmental_runs_left:
         left.append(judgmental_runs_left_failure(plan.judgmental_runs_left))
@@ -856,8 +873,29 @@ def earlier_shared_copies_left_failure(copy_count: int) -> Failure:
     )
 
 
+def whole_account_activitywatch_copies_exist(log_directory: Path) -> bool:
+    """True when `activitywatch/` holds a copy that is not of one work block, or cannot be listed.
+
+    Those are the copies made in dedicated account mode, which cover the
+    stretch between two copies. A copy of one work block is either this
+    work block's, and deleted, or another's, and holds none of this one's
+    time.
+    """
+    copies_folder = log_directory / ACTIVITYWATCH_COPIES_FOLDER_NAME
+    if status_or_none(copies_folder) is None:
+        return False
+    work_block_copy_names = activitywatch_copies.work_block_copy_names(log_directory)
+    try:
+        for entry in copies_folder.iterdir():
+            if entry.name not in work_block_copy_names:
+                return True
+    except OSError:
+        return True
+    return False
+
+
 def activitywatch_left_failure() -> Failure:
-    """Said when the log directory holds ActivityWatch copies, which are never per work block."""
+    """Said when the log directory holds ActivityWatch copies that are not of one work block."""
     return Failure(
         kind="activitywatch_copies_left",
         what_happened="ActivityWatch's copies in activitywatch/ in the log directory are left in place.",
