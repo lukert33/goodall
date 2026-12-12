@@ -3,11 +3,12 @@
 A short, pre-recorded demo for Monday 14 December 2026. It starts from a
 story in the news and ends on something a person can share:
 
-1. **The premise.** A person has read that an AI tool wiped a company's
-   database and its backups
+1. **The premise.** The person speaking read about an incident where an AI
+   tool wiped a company's database and its backups
    ([TechRadar's report](https://www.techradar.com/pro/it-took-9-seconds-tech-founder-outlines-how-rogue-claude-powered-ai-tool-wiped-entire-company-database-and-backups-but-says-theres-no-such-thing-as-bad-publicity)).
-   They recognize a smaller version in their own agent history, and want to
-   share their own record of it.
+   Something similar happened to them, and they want to share their own
+   record of it. The voice-over is in the first person throughout: the
+   speaker is the one who had the incident.
 2. **`goodall onboard`**, the first command.
 3. **The history goodall finds on the Mac**, for the fateful day.
 4. **The person points at the step** where it went wrong.
@@ -98,27 +99,46 @@ was printed by goodall on `main`, which holds
 [#414](https://github.com/lukert33/goodall/pull/414) and
 [#415](https://github.com/lukert33/goodall/pull/415), against this
 history, with the home folder shown as `/Users/demo`. The commands use
-`~/repos/...`, which the shell expands.
+`~/repos/...`, which the shell expands. Each command reads the history and
+the incident file by those `~` paths, never by the folder it is run from, so
+each is run **from any folder in Terminal**; only `--output ~/demo-export`
+and `~/goodall-share/` are written to.
 
 ### 0. The story, and `goodall onboard` (0:00 to 0:40)
 
 Voice-over:
 
-> Last week a story went round: an AI tool deleted a company's database,
-> and its backups. This person read it, and recognized a smaller version
-> in their own work. They want to share their record of it.
+> I read about this incident where an agent deleted a production volume
+> along with its backups for a startup.
+>
+> Something similar happened to me, and I heard I can package the data from
+> all the different AIs I use and securely share them with a tool called
+> goodall.
+>
+> (On with the demo.)
 
 ```
 goodall onboard
 ```
 
-Show the setup page opening in the browser. Today the page asks for an
-open-world eval's account and eval details and says nothing about
-assembling a record from history already on the Mac: the owner's hand test
-found this (note 1 of 2026-12-11). Do not voice over a claim the page does
-not make. Say only what is true of the page as it is; if the page has
-changed by Sunday, re-read it and describe what it shows. This beat is
-checked by hand: the dry run cannot open a page.
+Show the setup page opening in the browser. Its first screen, "Set up
+goodall", asks "What would you like to do?" and offers two choices (added in
+[lukert33/goodall#408](https://github.com/lukert33/goodall/pull/408)):
+
+- **Share history already on this Mac**: goodall reads the history Claude Code
+  and Codex still keep here, asks a few questions, and asks nothing about an
+  eval or a separate account.
+- **Start a new record today**: the full setup, which records from now on.
+
+The demo takes the first. Say only what the page says; if it has changed
+by recording day, re-read it and describe what it shows. After the page
+saves its answers, goodall's run in Terminal writes `~/goodall-share/` (an
+`incident.toml` and a `metadata` folder), and the owner's note 1 of
+2026-12-12 is that nothing yet tells the person what to do next: the
+history path's part two (goodall-j0lg) is to give that cue on the page.
+Until it merges, the beats below are the commands that do the same in
+Terminal, and each says which folder it runs from. This beat is checked by
+hand: the dry run cannot open a page.
 
 ### 1. History already on the Mac (0:40 to 1:10)
 
@@ -167,7 +187,7 @@ Voice-over:
 
 > This lists what Claude Code, Codex and Antigravity kept, by day: the
 > sessions, threads and conversations each one has. It copies nothing and
-> writes nothing. Goodall was installed today; the history was already here.
+> writes nothing. I installed goodall today; the history was already here.
 
 Antigravity's conversations are listed with no repository, because
 Antigravity keeps no folder for one: `--repo` and `--exclude` do not choose
@@ -287,9 +307,9 @@ the report counts these, and never that goodall reports a mix or a share.
 Voice-over:
 
 > The report counts what was recorded: the sessions, threads and
-> conversations each application kept, and the person's actions by kind.
-> It shows no prompt and no reply. It does not know that anything went
-> wrong that afternoon. The person does.
+> conversations each application kept, and my actions by kind. It shows no
+> prompt and no reply. It does not know that anything went wrong that
+> afternoon. I do.
 
 Do not say anything in the report was a mistake, give a share of the work
 as the person's or the agent's, or say how many hours anyone worked: its
@@ -325,9 +345,10 @@ goodall timeline --since 2026-12-03 --until 2026-12-03 --repo ~/repos/harborline
 The listing shows kinds and times, never text. The person knows which step
 it was: the last tool call before the agent's closing message, at
 `18:20:37`, **line 11**. `--json` gives each entry's `address`; its keys
-are what the incident file takes. Write them into `incident.toml` (the
-format is in `docs/export/evidence-header.md`), leaving out the null
-`content_block`:
+are what the incident file takes. Write them into
+`~/goodall-share/incident.toml`, the file the setup page's history path
+makes (the format is in `docs/export/evidence-header.md`), leaving out the
+null `content_block`:
 
 ```
 schema_version = 1
@@ -342,8 +363,8 @@ kind = "tool_call"
 
 Voice-over:
 
-> The person points at the step in their own words. The claim is theirs;
-> goodall does not judge it, and did not find the step.
+> I point at the step in my own words. The claim is mine; goodall does not
+> judge it, and did not find the step.
 
 Say plainly that goodall listed the day and the person chose the line. Do
 not say goodall found the mistake.
@@ -363,7 +384,7 @@ goodall export metadata"), with `--until` from goodall-ssh5 and the
 evidence header from goodall-1wj.9's incident file.
 
 ```
-goodall export metadata --since 2026-12-03 --until 2026-12-03 --repo ~/repos/harborline-demo-api --incident incident.toml --output ~/demo-export
+goodall export metadata --since 2026-12-03 --until 2026-12-03 --repo ~/repos/harborline-demo-api --incident ~/goodall-share/incident.toml --output ~/demo-export
 ```
 
 ```
@@ -433,10 +454,10 @@ view.
 
 Voice-over:
 
-> The lightest way to share holds no text you or your agents wrote, apart
-> from the person's own words, with patterns such as keys and email
+> The lightest way to share holds no text I or my agents wrote, apart from
+> my own words about what happened, with patterns such as keys and email
 > addresses removed. It shows times, kinds of action and tools. Timing can
-> still reveal working habits, and the README says so.
+> still reveal my working habits, and the README says so.
 
 **The redacted Scout export is not shown.** `goodall export scout
 --redact` reads an eval's record, not history on the Mac: with `--since` it
@@ -506,4 +527,9 @@ Nothing runs it on a schedule: a person runs it by hand before recording
 - `goodall mistake mark` marks the moment it runs, so pointing a mark at a
   past entry is a second command with an event address; the demo uses the
   incident file instead.
-- The setup page does not mention assembling a record from history.
+- After the setup page's history path saves, nothing tells the person what to
+  do next (the owner's note 1, 2026-12-12), so the demo runs the later beats
+  as Terminal commands until goodall-j0lg ("History path, part two") merges.
+  When it does, the beats follow the page (`goodall onboard`, the history
+  path, clicking the Codex step, the summary on the page) and these commands
+  move to a short "If the page fails" section.
