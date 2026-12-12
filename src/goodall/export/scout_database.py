@@ -172,11 +172,16 @@ def redacted_transcript(transcript: Transcript, redactor: Redactor) -> Transcrip
 
     The transcript is the unit that is written, so redacting it whole
     covers its messages, its events and its metadata alike, whether Scout's
-    importer or goodall put them there. The format's fixed words are kept
-    (see `fixed_words_of_the_format`). Raises RedactionBrokeATranscript,
+    importer or goodall put them there. The format's fixed words and its
+    timestamps are kept (see `fixed_words_of_the_format` and
+    `timestamp_keys_of_the_format`). Raises RedactionBrokeATranscript,
     with no text of the transcript in it, if Inspect refuses the result.
     """
-    as_plain_values = redactor.redact_value(transcript.model_dump(), fixed_words=fixed_words_of_the_format())
+    as_plain_values = redactor.redact_value(
+        transcript.model_dump(),
+        fixed_words=fixed_words_of_the_format(),
+        timestamp_keys=timestamp_keys_of_the_format(),
+    )
     as_plain_values["metadata"][REDACTION_POLICY_VERSION_KEY] = REDACTION_POLICY_VERSION
     try:
         return Transcript.model_validate(as_plain_values)
@@ -216,6 +221,48 @@ def fixed_words_of_the_format() -> dict[str, set[str]]:
                     words_by_key.setdefault(key, set()).update(words)
         schema_parts.extend(part.values())
     return words_by_key
+
+
+@functools.cache
+def timestamp_keys_of_the_format() -> set[str]:
+    """The fields of Inspect's transcript format whose value is a timestamp.
+
+    Inspect refuses a transcript whose timestamp is not one, and a term
+    with digits in it, such as a year, can be found inside one
+    (goodall-saby), so redaction keeps a whole timestamp under these keys.
+    They are read from Inspect's own schema, where each is a string of
+    format `date-time`, so one a new version of Inspect adds is kept
+    without a change here.
+    """
+    keys: set[str] = set()
+    schema_parts: list[Any] = [Transcript.model_json_schema()]
+    while schema_parts:
+        part = schema_parts.pop()
+        if isinstance(part, list):
+            schema_parts.extend(part)
+            continue
+        if not isinstance(part, dict):
+            continue
+        properties = part.get("properties")
+        if isinstance(properties, dict):
+            for key, property_schema in properties.items():
+                if holds_a_timestamp(property_schema):
+                    keys.add(key)
+        schema_parts.extend(part.values())
+    return keys
+
+
+def holds_a_timestamp(property_schema: Any) -> bool:
+    """Whether one property's schema, or one of its alternatives, is a string of format `date-time`."""
+    if not isinstance(property_schema, dict):
+        return False
+    if property_schema.get("format") == "date-time":
+        return True
+    for combinator in ("anyOf", "oneOf", "allOf"):
+        for alternative in property_schema.get(combinator, []):
+            if holds_a_timestamp(alternative):
+                return True
+    return False
 
 
 def fixed_words_in(property_schema: Any) -> set[str]:

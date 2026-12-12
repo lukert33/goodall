@@ -47,6 +47,17 @@ Design decisions a reader would otherwise reverse-engineer:
   key and leaves a value alone when it is one of the words its key allows.
   This module does not know the format; goodall.export.scout_database
   reads the words from Inspect's own schema.
+- A timestamp of the transcript's format is kept, for the same reason.
+  Inspect refuses a transcript whose `timestamp` is not a timestamp, and a
+  term with digits in it (a year, "2026") is found inside one
+  (goodall-saby). So `redact_value` is given the keys whose values the
+  format says are timestamps, and leaves a value alone when it is a whole
+  timestamp under one of them. A timestamp in free text is still redacted.
+  The policy's version stays 0: before this, a term found inside an
+  event's timestamp stopped the export, so the only export that can come
+  out different is one where a term matched a whole timestamp under such
+  a key in free-form metadata and in no event's timestamp, which then
+  kept that timestamp.
 - Standard library only, and it reuses the checks goodall already has:
   the key formats and the random-token guess in goodall.core.quoting, and
   the email pattern in goodall.capture.records.
@@ -57,6 +68,7 @@ import ipaddress
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -302,6 +314,17 @@ ID_KEYS = {"id", "uuid", "model"}
 ID_KEY_ENDINGS = ("_id", "_ids", "_uuid", "Id", "Ids", "Uuid")
 
 
+def is_a_timestamp(text: str) -> bool:
+    """Whether `text` is a whole ISO 8601 date and time, the way Inspect writes a timestamp."""
+    if "T" not in text:
+        return False
+    try:
+        datetime.fromisoformat(text)
+    except ValueError:
+        return False
+    return True
+
+
 class RedactionBrokeATranscript(Exception):
     """Raised when a redacted transcript is one Inspect's format refuses.
 
@@ -382,7 +405,13 @@ class Redactor:
 
     # -- What the export calls ------------------------------------------------
 
-    def redact_value(self, value: Any, key: str | None = None, fixed_words: dict[str, set[str]] | None = None) -> Any:
+    def redact_value(
+        self,
+        value: Any,
+        key: str | None = None,
+        fixed_words: dict[str, set[str]] | None = None,
+        timestamp_keys: set[str] | None = None,
+    ) -> Any:
         """A copy of `value` with every text inside it redacted.
 
         `value` is what a transcript is made of: dictionaries, lists, texts,
@@ -393,28 +422,36 @@ class Redactor:
         `fixed_words` maps a key to the words the transcript's format allows
         under it. A text that is exactly one of its key's words is kept
         whole (see the module docstring); any other text is redacted.
+
+        `timestamp_keys` are the keys under which the format holds a
+        timestamp. A text under one of them that is a whole timestamp is
+        kept (see the module docstring); any other text is redacted.
         """
         if fixed_words is None:
             fixed_words = {}
+        if timestamp_keys is None:
+            timestamp_keys = set()
         if isinstance(value, str):
             if key is not None and value in fixed_words.get(key, set()):
+                return value
+            if key in timestamp_keys and is_a_timestamp(value):
                 return value
             return self.redact_text(value, guess_random_looking=not is_id_key(key))
         if isinstance(value, dict):
             redacted_dictionary = {}
             for item_key, item in value.items():
                 item_key_text = item_key if isinstance(item_key, str) else None
-                redacted_dictionary[item_key] = self.redact_value(item, item_key_text, fixed_words)
+                redacted_dictionary[item_key] = self.redact_value(item, item_key_text, fixed_words, timestamp_keys)
             return redacted_dictionary
         if isinstance(value, list):
             redacted_list = []
             for item in value:
-                redacted_list.append(self.redact_value(item, key, fixed_words))
+                redacted_list.append(self.redact_value(item, key, fixed_words, timestamp_keys))
             return redacted_list
         if isinstance(value, tuple):
             redacted_items = []
             for item in value:
-                redacted_items.append(self.redact_value(item, key, fixed_words))
+                redacted_items.append(self.redact_value(item, key, fixed_words, timestamp_keys))
             return tuple(redacted_items)
         return value
 

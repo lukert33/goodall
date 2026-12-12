@@ -48,8 +48,8 @@ Project Halibut
 This is the only way version 0 replaces a name. Write each spelling you
 use: `Zebra Mills` does not find `Zebra-Mills` or `ZebraMills`. A short
 term also matches inside longer words, except the fixed words of
-Inspect's format described below. Without the file, the export still
-runs and says where the file goes. A file that is there and cannot be read
+Inspect's format and its timestamps, described below. Without the file,
+the export still runs and says where the file goes. A file that is there and cannot be read
 stops the export.
 
 ## What version 0 misses
@@ -112,7 +112,19 @@ any other word there, and a short term can occur inside one (`ser` in
 as Inspect's own schema of a transcript lists them, is kept whole. The same
 word anywhere else is redacted as usual. The cost: a free-text field that
 shares its name with such a field and holds nothing but one of its words
-keeps that word. If a redaction still makes a transcript Inspect refuses,
+keeps that word.
+
+The same goes for the fields Inspect's schema says hold a timestamp
+(`timestamp`, `created_at`, `completed`). A term with digits in it, such
+as a year, can occur inside one, and Inspect refuses a transcript whose
+timestamp is not one. So a value under such a field that is a whole
+timestamp (`2026-11-16T09:31:00+00:00`) is kept; the same timestamp in
+any other field, and anything under such a field that is not a whole
+timestamp, is redacted as usual. The cost: a term that is a year or a
+date does not reach the times of the events, and a free-form metadata
+field with one of those names keeps a whole timestamp in it.
+
+If a redaction still makes a transcript Inspect refuses,
 the export stops, writes nothing, and says to look in the term list.
 
 ## What is redacted, and where it goes

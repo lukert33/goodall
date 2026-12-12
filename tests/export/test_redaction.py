@@ -366,6 +366,29 @@ def test_a_fixed_word_of_the_format_is_kept_whole_under_its_own_key_only() -> No
     }
 
 
+def test_a_timestamp_of_the_format_is_kept_whole_under_its_own_key_only() -> None:
+    # A transcript's format has fields that hold a timestamp, which Inspect
+    # refuses when it is not one. A term with digits in it, such as a year,
+    # can be found inside one (goodall-saby), so a value that is a whole
+    # timestamp under such a key is kept. The same text anywhere else, and
+    # anything under that key that is not a timestamp, is redacted as usual.
+    redactor = Redactor(["2026"])
+    timestamp_keys = {"timestamp"}
+    value = {
+        "timestamp": "2026-11-16T09:31:00+00:00",
+        "text": "2026-11-16T09:31:00+00:00",
+        "events": [{"timestamp": "2026-11-16T09:32:00+00:00"}, {"timestamp": "around 2026"}],
+    }
+
+    after = redactor.redact_value(value, timestamp_keys=timestamp_keys)
+
+    assert after == {
+        "timestamp": "2026-11-16T09:31:00+00:00",
+        "text": "[TERM_1]-11-16T09:31:00+00:00",
+        "events": [{"timestamp": "2026-11-16T09:32:00+00:00"}, {"timestamp": "around [TERM_1]"}],
+    }
+
+
 def test_a_key_in_a_published_format_is_redacted_even_under_a_key_that_says_it_is_an_id() -> None:
     redactor = Redactor([])
 
