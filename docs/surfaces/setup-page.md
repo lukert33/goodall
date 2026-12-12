@@ -21,28 +21,54 @@ goodall onboard --plan   # the same, but only shows the changes
 Plain `goodall onboard` opens on a first screen with two buttons (goodall-nbvm).
 `goodall settings` has no first screen.
 
-- **Share history already on this Mac** asks only what is needed to share
-  agent history: the first day; which folders to include (tick boxes from
-  `goodall backfill --dry-run`'s list, every folder ticked, the sessions
-  goodall could not place unticked); how much to share (metadata only, or a
-  redacted record); and the incident (what happened in the person's words,
-  the day they found out, where, what was lost, whether it can be undone and
-  whether it was recovered). It asks nothing about an eval or a separate account.
+- **Share history already on this Mac** is a wizard of seven screens
+  (goodall-j0lg), for a person whose agent did damage and who wants to show
+  someone what happened. It asks nothing about an eval or a separate account.
 - **Start a new record today** is the page below, unchanged.
 
-The history path's button, Share my history, saves an answers file with
-`starting_point = "history"` (format below). Goodall writes the incident file
-(`docs/export/evidence-header.md`) to `~/goodall-share/incident.toml` and runs
-`goodall export metadata` with the ticked folders as `--repo`, the day as
-`--since` and the incident file, into `~/goodall-share/metadata`. Terminal shows
-the summary, evidence header first.
+The wizard's screens, in order:
 
-Not built yet, and the page says so: a redacted record of history, because
-`goodall export scout --redact` reads an eval's records. Choosing it writes the
-incident file, shares nothing, exits 1 and says to choose metadata only; the
-page stays open. The metadata export can include folders but not leave them
-out, so unticked folders are simply not passed; ticking the unplaced sessions
-needs every folder ticked. `goodall onboard --answers` does not take a history file.
+1. **Start**: the two buttons.
+2. **What happened**: a first and a last day, with date pickers that open on
+   the day with the most steps (the last day not before the first, at most 14
+   days in all), and the incident in the person's words: what happened,
+   where, what was harmed or lost, the day they found out, whether it can be
+   undone and whether it was recovered.
+3. **On this Mac**: Claude Code, Antigravity and Codex, each with its folders
+   and how many sessions it has in those days. Every folder is ticked and the
+   work goodall could not place is not. Antigravity keeps no folder for a
+   conversation, so its conversations go whatever is ticked.
+4. **Where it went wrong**: every step of those days that goes in the export,
+   in time order under a heading for each day, with its time, application and
+   what it was, in the timeline's words. The person clicks one, or goes on
+   without. The page shows no prompt, reply or command.
+5. **What leaves**: metadata only. A redacted record is shown and cannot be
+   chosen: it is not built yet for history, because
+   `goodall export scout --redact` reads an eval's records.
+6. **Review**: the evidence header as far as the answers say it, what goes
+   and what stays, and the Make the export button.
+7. **Done**: a page goodall writes once the export is made, at
+   `~/goodall-share/export-summary.html`: where the export is, a link that
+   opens its folder, what it holds, and the evidence header as the export has it.
+
+Nothing is listening behind the page, so `goodall onboard` writes into it
+everything screens 3 and 4 show: each session, thread and conversation of the
+last 30 days with its folder and active days, and each day's steps, read the
+way `goodall timeline --since --until` reads them (at most 3000 steps; the
+page says when there are more). The clicks stay in the browser until Make the
+export saves an answers file with `starting_point = "history"` (format
+below). Goodall writes the incident file (`docs/export/evidence-header.md`),
+with the step clicked as its `[[moment]]`, to `~/goodall-share/incident.toml`
+and runs `goodall export metadata` with the ticked folders as `--repo`, the
+days as `--since` and `--until`, and the incident file, into
+`~/goodall-share/metadata`. Terminal shows the summary, evidence header
+first, then where the export is; the Done page opens and says the same.
+
+The metadata export can include folders but not leave them out, so unticked
+folders are simply not passed; ticking the work goodall could not place needs
+every folder ticked. A file that asks for the redacted record writes the
+incident file, shares nothing, exits 1 and says to choose metadata only.
+`goodall onboard --answers` does not take a history file.
 
 The history answers file:
 
@@ -50,7 +76,8 @@ The history answers file:
 schema_version = 1
 one_time_code = "..."
 starting_point = "history"
-since = 2026-11-23
+since = 2026-12-03
+until = 2026-12-03                # optional: left out, every day to now
 sharing_level = "metadata"        # or "redacted" (not built yet)
 
 [folders]
@@ -64,12 +91,24 @@ environment = "A staging copy of a small web app"   # optional
 lost = "Three days of test orders"                  # optional
 can_be_undone = "no"              # yes, no or unknown
 recovered = "partly"              # yes, no, partly or unknown
+
+# Optional: the step clicked as where it went wrong, by its event address.
+[[moment]]
+kept_in = "codex_home"
+path = "sessions/2026/12/03/rollout-2026-12-03T14-00-00-example.jsonl"
+position = 11
+kind = "tool_call"
 ```
 
-The code is `src/goodall/surfaces/history_share.py` and the history part of
-`setup_page_answers.js`. Tests: `tests/surfaces/test_history_share.py` and
-`test_history_share_script.py`. Check by hand: both buttons, Back, a key typed
-into "What happened" is refused, the redacted choice says not built.
+The code is `src/goodall/surfaces/history_share.py` and
+`history_summary_page.py`, and in the page `setup_page_history.js` (the
+counts, the checks and the answers file) and `setup_page_wizard.js` (the
+screens). Tests: `tests/surfaces/test_history_share.py`,
+`test_history_share_script.py` and the wizard's screens in
+`test_setup_page_accessibility.py`. Check by hand: both buttons, Back and Next
+on every screen, a key typed into "What happened" is refused, a day chip
+changes the range, unticking a folder drops its steps from screen 4, and the
+Done page's link opens the folder.
 
 ## What happens
 

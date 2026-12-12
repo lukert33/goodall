@@ -1,0 +1,23 @@
+/*
+What the history wizard's screens share: the line of steps, the cards and
+the evidence list. They are on the setup page (the wizard's first six
+screens) and on the Done page (goodall.surfaces.history_summary_page), and
+each page's writer puts this file in place of its GOODALL_WIZARD_STYLE mark,
+so a page carries it whole and loads nothing.
+*/
+  .wizard h2 { font-size: 1.2rem; margin: 26px 0 8px; }
+  .wizard-steps { list-style: none; display: flex; flex-wrap: wrap; gap: 4px 2px; margin: 0 0 26px; padding: 0; font-size: .76rem; color: var(--muted); }
+  .wizard-steps li { display: flex; align-items: center; gap: 5px; padding: 3px 8px 3px 4px; white-space: nowrap; border-radius: 999px; border: 1px solid transparent; }
+  .wizard-steps .num { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 50%; border: 1px solid var(--line); font-size: .72rem; }
+  .wizard-steps li.done { color: var(--forest); }
+  .wizard-steps li.done .num { background: var(--canopy); border-color: var(--canopy); }
+  .wizard-steps li.now { color: var(--ink); font-weight: 600; background: var(--card); border-color: var(--line); }
+  .wizard-steps li.now .num { background: var(--forest); border-color: var(--forest); color: var(--forest-ink); }
+  .found-card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 18px; margin-bottom: 12px; }
+  .evidence dl { margin: 0; display: grid; grid-template-columns: 150px 1fr; row-gap: 10px; }
+  .evidence dt { font-weight: 600; color: var(--muted); font-size: .875rem; padding-top: 2px; padding-right: 16px; }
+  .evidence dd { margin: 0; overflow-wrap: anywhere; }
+  /* The step the person marked is the point of the export, so its row stands out. */
+  .evidence .moment { background: var(--earth-soft); padding-top: 8px; padding-bottom: 8px; }
+  .evidence dt.moment { color: var(--earth); padding-left: 10px; margin-left: -10px; border-left: 3px solid var(--earth); border-radius: 6px 0 0 6px; }
+  .evidence dd.moment { padding-right: 10px; margin-right: -10px; border-radius: 0 6px 6px 0; }

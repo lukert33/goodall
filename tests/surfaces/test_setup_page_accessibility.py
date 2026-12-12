@@ -20,7 +20,7 @@ a new dependency:
   placeholder does not count.
 
 The drawings cover every step of the page opened, in each state that
-draws different fields: a new eval in an eval account, creating the eval
+draws different fields: each screen of the history path's wizard, a new eval in an eval account, creating the eval
 account, an eval account made by hand, Try it out, the eval already on this
 Mac, and `goodall settings` with API keys turned on. Like the other page script tests, these are skipped
 where there is no osascript (CI's Linux runners).
@@ -36,6 +36,7 @@ from typing import Any
 
 import pytest
 from page_accessibility import fields_without_a_name, parse
+from test_history_share_script import FOUND as HISTORY_FOUND
 
 from goodall.surfaces import setup_page
 
@@ -152,6 +153,24 @@ def scenarios() -> list[dict[str, Any]]:
                     "open": item,
                 }
             )
+    # The history path's wizard (setup_page_wizard.js): the first screen, then each screen it draws, with a
+    # step marked and the group goodall could not place listed.
+    with_history = dict(fresh)
+    with_history["history"] = HISTORY_FOUND
+    found.append({"name": "the two choices", "starting": with_history, "changes": [], "open": ""})
+    for screen in ["happened", "found", "moment", "leaves", "review"]:
+        found.append(
+            {
+                "name": f"sharing history, the {screen} screen",
+                "starting": with_history,
+                "changes": [
+                    ["path", "history"],
+                    ["history.screen", screen],
+                    ["history.moment", HISTORY_FOUND["days"][1]["steps"][4]["address"]],
+                ],
+                "open": "",
+            }
+        )
     return found
 
 
@@ -197,6 +216,10 @@ def test_the_drawings_hold_every_kind_of_field(tmp_path: Path) -> None:
         "<textarea",
         "data-new-chip",
         "data-reference-value",
+        'type="date"',
+        "data-history-folder",
+        "data-history-unplaced",
+        'data-action="history-mark"',
     ]:
         assert kind in all_html, kind
 

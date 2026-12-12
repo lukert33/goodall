@@ -29,29 +29,105 @@ pytestmark = pytest.mark.skipif(
 DRIVER = """
 function run(argv) {
   var input = JSON.parse(argv[0]);
+  var found = input.starting.history;
   var state = startingState(input.starting);
   var history = state.history;
   for (var index = 0; index < input.changes.length; index++) {
     var place = input.changes[index][0];
     var value = input.changes[index][1];
-    if (place.indexOf("folder.") === 0) {
-      history.folders[Number(place.split(".")[1])].ticked = value;
+    if (place === "untick") {
+      history.unticked[value] = true;
+      dropMomentLeftOut(found, history);
+    } else if (place === "since") {
+      setHistorySince(history, value);
+      dropMomentLeftOut(found, history);
+    } else if (place === "mark") {
+      history.moment = found.days[value[0]].steps[value[1]].address;
     } else {
       history[place] = value;
     }
   }
   if (input.ask === "answers") {
-    return historyAnswersFileText(history, input.starting.one_time_code);
+    return historyAnswersFileText(found, history, input.starting.one_time_code);
   }
-  return JSON.stringify({ path: state.path, problems: historyProblemsIn(history) });
+  return JSON.stringify({
+    path: state.path,
+    history: history,
+    problems: historyProblemsIn(found, history),
+    screen_problems: historyScreenProblems(found, history, "happened"),
+    inventory: historyInventory(found, history),
+    days: historyDaysInRange(found, history),
+    marked: historyMomentStep(found, history),
+    evidence: historyEvidencePreview(found, history)
+  });
 }
 """
 
-GROUPS = [
-    {"folder": "/Users/example/code/garden-planner", "found": "12 sessions", "first_day": "2026-11-23"},
-    {"folder": "/Users/example/code/tide-tables", "found": "4 sessions", "first_day": "2026-12-01"},
-    {"folder": None, "found": "3 sessions", "first_day": "2026-11-30"},
-]
+GARDEN = "/Users/example/code/garden-planner"
+TIDES = "/Users/example/code/tide-tables"
+
+
+def step(time: str, application: str, folder: str | None, position: int, kind: str = "tool_call") -> dict[str, Any]:
+    kept_in = {"Claude Code": "claude_projects", "Codex": "codex_home", "Antigravity": "gemini_folder"}[application]
+    return {
+        "time": time,
+        "application": application,
+        "actor": "ai",
+        "kind": kind,
+        "line_type": None,
+        "tool": "Bash",
+        "what": f"{kind} Bash",
+        "folder": folder,
+        "chosen_by_folder": application != "Antigravity",
+        "address": {
+            "kept_in": kept_in,
+            "path": f"{application.lower().replace(' ', '-')}/example.jsonl",
+            "position": position,
+            "content_block": 0 if application == "Claude Code" else None,
+            "kind": kind,
+        },
+    }
+
+
+def session(application: str, folder: str | None, days: list[str]) -> dict[str, Any]:
+    return {
+        "application": application,
+        "folder": folder,
+        "chosen_by_folder": application != "Antigravity",
+        "days": days,
+    }
+
+
+# What goodall.surfaces.history_share.history_for_page writes into the page, with every value made up.
+FOUND: dict[str, Any] = {
+    "first_day": "2026-11-13",
+    "last_day": "2026-12-12",
+    "most_active_day": "2026-12-03",
+    "home_folder": "/Users/example",
+    "export_folder": "~/goodall-share/metadata",
+    "sessions": [
+        session("Claude Code", GARDEN, ["2026-12-02", "2026-12-03"]),
+        session("Claude Code", GARDEN, ["2026-12-03"]),
+        session("Claude Code", TIDES, ["2026-12-03"]),
+        session("Claude Code", None, ["2026-12-03"]),
+        session("Codex", GARDEN, ["2026-12-03"]),
+        session("Antigravity", None, ["2026-12-03"]),
+    ],
+    "days": [
+        {"day": "2026-12-02", "steps": [step("09:00:00", "Claude Code", GARDEN, 1)]},
+        {
+            "day": "2026-12-03",
+            "steps": [
+                step("10:00:00", "Claude Code", GARDEN, 2),
+                step("10:05:00", "Claude Code", TIDES, 3),
+                step("10:06:00", "Claude Code", None, 4),
+                step("11:00:00", "Antigravity", None, 5, kind="entry"),
+                step("18:20:37", "Codex", GARDEN, 11),
+            ],
+        },
+    ],
+    "steps_left_out": 0,
+}
 
 
 @pytest.fixture(scope="module")
@@ -65,11 +141,11 @@ def starting_document(settings_run: bool = False, with_history: bool = True) -> 
     document = setup_page.page_document(setup_page.starting_answers_from_this_account(), CODE, "Setting up")
     document = dict(json.loads(json.dumps(document)))
     document["settings_run"] = settings_run
-    document["history"] = {"groups": GROUPS, "unplaced_group_name": "unplaced"} if with_history else None
+    document["history"] = FOUND if with_history else None
     return document
 
 
-def ask(driver_script: Path, changes: list[list[Any]], what: str, **kwargs: bool) -> str:
+def ask(driver_script: Path, changes: list[list[Any]], what: str = "state", **kwargs: bool) -> str:
     driver_input = json.dumps({"starting": starting_document(**kwargs), "changes": changes, "ask": what})
     completed = subprocess.run(
         ["osascript", "-l", "JavaScript", str(driver_script), driver_input],
@@ -81,67 +157,133 @@ def ask(driver_script: Path, changes: list[list[Any]], what: str, **kwargs: bool
     return completed.stdout.rstrip("\n")
 
 
+def state_after(driver_script: Path, changes: list[list[Any]]) -> dict[str, Any]:
+    state: dict[str, Any] = json.loads(ask(driver_script, changes))
+    return state
+
+
 FILLED_IN: list[list[Any]] = [
     ["statement", "The agent deleted the staging database."],
     ["lost", "Three days of test orders"],
     ["can_be_undone", "no"],
     ["recovered", "partly"],
 ]
+CODEX_DELETE = ["mark", [1, 4]]
 
 
 def test_onboard_starts_on_the_first_screen_and_settings_does_not(driver_script: Path) -> None:
-    onboard = json.loads(ask(driver_script, [], "problems"))
-    settings = json.loads(ask(driver_script, [], "problems", settings_run=True))
-    without_history = json.loads(ask(driver_script, [], "problems", with_history=False))
+    onboard = json.loads(ask(driver_script, []))
+    settings = json.loads(ask(driver_script, [], settings_run=True))
+    without_history = json.loads(ask(driver_script, [], with_history=False))
 
     assert onboard["path"] == "choose"
     assert settings["path"] == "new"
     assert without_history["path"] == "new"
 
 
-def test_the_page_starts_with_every_folder_ticked_but_the_unplaced_group_and_asks_for_a_statement(
-    driver_script: Path,
-) -> None:
-    problems = json.loads(ask(driver_script, [], "problems"))["problems"]
+def test_the_range_opens_on_the_most_active_day_and_only_a_statement_is_missing(driver_script: Path) -> None:
+    state = state_after(driver_script, [])
 
-    assert list(problems) == ["history.statement"]
-    assert json.loads(ask(driver_script, FILLED_IN, "problems"))["problems"] == {}
+    assert (state["history"]["since"], state["history"]["until"]) == ("2026-12-03", "2026-12-03")
+    assert list(state["problems"]) == ["history.statement"]
+    assert state_after(driver_script, FILLED_IN)["problems"] == {}
+
+
+def test_what_is_on_this_mac_is_counted_for_the_range_by_application_and_folder(driver_script: Path) -> None:
+    applications = state_after(driver_script, [])["inventory"]["applications"]
+
+    assert [application["name"] for application in applications] == ["Claude Code", "Antigravity", "Codex"]
+    assert applications[0]["sessions"] == 4
+    assert applications[0]["projects"] == [{"folder": GARDEN, "sessions": 2}, {"folder": TIDES, "sessions": 1}]
+    assert applications[0]["unplaced"] == 1
+    assert (applications[1]["sessions"], applications[1]["chosen_by_folder"]) == (1, False)
+    assert applications[2]["projects"] == [{"folder": GARDEN, "sessions": 1}]
+
+    day_before = state_after(driver_script, [["since", "2026-12-02"], ["until", "2026-12-02"]])["inventory"]
+    assert day_before["applications"][0]["sessions"] == 1
+    assert day_before["applications"][2]["sessions"] == 0
+
+
+def test_the_steps_listed_are_the_ones_that_go_in_time_order(driver_script: Path) -> None:
+    days = state_after(driver_script, [])["days"]
+
+    assert [day["day"] for day in days] == ["2026-12-03"]
+    # Antigravity's step goes whatever is ticked; the step goodall could not place does not, until that group is ticked.
+    assert [step["time"] for step in days[0]["steps"]] == ["10:00:00", "10:05:00", "11:00:00", "18:20:37"]
+
+    without_tides = state_after(driver_script, [["untick", TIDES]])["days"]
+    assert [step["time"] for step in without_tides[0]["steps"]] == ["10:00:00", "11:00:00", "18:20:37"]
 
 
 def test_what_the_page_saves_is_history_answers_goodall_reads(driver_script: Path, tmp_path: Path) -> None:
-    text = ask(driver_script, [*FILLED_IN, ["discovered_on", "2026-12-03"], ["folder.1", False]], "answers")
+    changes = [*FILLED_IN, ["discovered_on", "2026-12-03"], ["untick", TIDES], ["since", "2026-12-02"], CODEX_DELETE]
+    text = ask(driver_script, changes, "answers")
     answers_file = tmp_path / "goodall-answers.toml"
     answers_file.write_text(text)
 
     reading = history_share.read_history_file(answers_file, CODE)
 
     assert isinstance(reading, HistoryAnswers), reading
-    assert str(reading.since) == "2026-11-23"
-    assert reading.repositories == ["/Users/example/code/garden-planner"]
+    assert (str(reading.since), str(reading.until)) == ("2026-12-02", "2026-12-03")
+    assert reading.repositories == [GARDEN]
     assert reading.include_unplaced is False
     assert reading.statement == "The agent deleted the staging database."
     assert (reading.can_be_undone, reading.recovered) == ("no", "partly")
+    assert reading.moment == {
+        "kept_in": "codex_home",
+        "path": "codex/example.jsonl",
+        "position": 11,
+        "kind": "tool_call",
+    }
+
+
+def test_a_marked_step_is_shown_in_the_review_and_forgotten_when_its_folder_is_left_out(driver_script: Path) -> None:
+    marked = state_after(driver_script, [*FILLED_IN, CODEX_DELETE])
+    left_out = state_after(driver_script, [*FILLED_IN, CODEX_DELETE, ["untick", GARDEN]])
+
+    assert marked["marked"]["step"]["time"] == "18:20:37"
+    moment_row = marked["evidence"][-1]
+    assert moment_row["label"] == "The moment"
+    assert "18:20:37" in moment_row["text"] and "Codex" in moment_row["text"]
+    assert left_out["history"]["moment"] is None
+    assert left_out["evidence"][-1]["text"] == "No step marked."
+
+
+def test_moving_the_first_day_past_the_last_moves_the_last_with_it(driver_script: Path) -> None:
+    history = state_after(driver_script, [["since", "2026-12-05"]])["history"]
+
+    assert (history["since"], history["until"]) == ("2026-12-05", "2026-12-05")
+
+
+def test_a_last_day_before_the_first_or_more_than_fourteen_days_is_a_problem_the_page_names(
+    driver_script: Path,
+) -> None:
+    backward = state_after(driver_script, [*FILLED_IN, ["until", "2026-12-01"]])["problems"]
+    fourteen = state_after(driver_script, [*FILLED_IN, ["since", "2026-11-20"], ["until", "2026-12-03"]])["problems"]
+    fifteen = state_after(driver_script, [*FILLED_IN, ["since", "2026-11-19"], ["until", "2026-12-03"]])["problems"]
+
+    assert "history.until" in backward
+    assert "history.until" not in fourteen
+    assert "14 days" in fifteen["history.until"]
 
 
 def test_leaving_a_folder_out_and_keeping_the_unplaced_sessions_is_a_problem_the_page_names(
     driver_script: Path,
 ) -> None:
-    changes = [*FILLED_IN, ["folder.2", True], ["folder.0", False]]
+    changes = [*FILLED_IN, ["include_unplaced", True], ["untick", TIDES]]
 
-    problems = json.loads(ask(driver_script, changes, "problems"))["problems"]
+    state = state_after(driver_script, changes)
 
-    assert "history.folders" in problems
+    assert "history.folders" in state["problems"]
+    # It is a problem of the screen that lists the folders, not of the one that asks what happened.
+    assert state["screen_problems"] == {}
 
 
-def test_no_folder_a_key_or_a_bad_day_is_a_problem_the_page_names(driver_script: Path) -> None:
-    changes = [
-        *FILLED_IN,
-        ["folder.0", False],
-        ["folder.1", False],
-        ["since", "last week"],
-        ["environment", "sk-ant-api03-" + "a" * 40],
-    ]
+def test_no_folder_a_key_or_days_with_nothing_is_a_problem_the_page_names(driver_script: Path) -> None:
+    changes = [*FILLED_IN, ["untick", GARDEN], ["untick", TIDES], ["environment", "sk-ant-api03-" + "a" * 40]]
 
-    problems = json.loads(ask(driver_script, changes, "problems"))["problems"]
+    problems = state_after(driver_script, changes)["problems"]
+    empty_days = state_after(driver_script, [*FILLED_IN, ["since", "2026-12-08"]])["problems"]
 
-    assert set(problems) == {"history.folders", "history.since", "history.environment"}
+    assert set(problems) == {"history.folders", "history.environment"}
+    assert "history.folders" in empty_days
