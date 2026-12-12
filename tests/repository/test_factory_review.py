@@ -164,10 +164,10 @@ def test_review_asks_only_once_for_one_pull_request(workspace: FactoryWorkspace)
         ".claude/settings.json",
         ".beads/hooks/commit-msg",
         ".github/scripts/human_maintained_commits.py",
-        "tools/factory_settings.py",
-        "tools/factory_review.py",
-        "tools/factory_calibration.py",
-        "tools/factory_log.py",
+        "tools/factory/factory_settings.py",
+        "tools/factory/factory_review.py",
+        "tools/factory/factory_calibration.py",
+        "tools/factory/factory_log.py",
         "pyproject.toml",
         "uv.lock",
         "docs/DEPENDENCIES.md",
@@ -200,9 +200,9 @@ def test_a_pull_request_that_touches_what_waits_for_the_owner_is_not_reviewed(
         ".claude/agents/partner.md",
         ".beads/config.yaml",
         "tools/factory.py",
-        "tools/factory_runner.py",
-        "tools/factory_router.py",
-        "tools/factory_agent.py",
+        "tools/factory/factory_runner.py",
+        "tools/factory/factory_router.py",
+        "tools/factory/factory_agent.py",
         "tools/seat.py",
         "tools/seat_trailer.py",
     ],
@@ -220,7 +220,7 @@ def test_a_pull_request_that_touches_what_the_owner_let_go_is_sent_to_seats_for_
 
 def test_the_factory_settings_live_in_one_file_the_other_modules_read() -> None:
     tools = Path(__file__).resolve().parents[2] / "tools"
-    settings = (tools / "factory_settings.py").read_text()
+    settings = (tools / "factory" / "factory_settings.py").read_text()
     for name in [
         "PERMISSION_MODE",
         "SEAT_MODEL_DEFAULT",

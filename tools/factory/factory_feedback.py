@@ -10,7 +10,7 @@ Who calls it. `tools/factory.py tick` and `run`, once at the start of each
 pass, before the router, the runner settling and starting seats.
 
 What it does. It reads every open pull request in the repository, with all
-three kinds of comment on it (`tools/factory_owner_comments.py`, which says
+three kinds of comment on it (`tools/factory/factory_owner_comments.py`, which says
 of each comment of the owner's whether it is answered, queued or not).
 
 - A pull request linked to an in-progress issue a seat wrote: when there is
@@ -23,7 +23,7 @@ of each comment of the owner's whether it is answered, queued or not).
   branch. That session, which may be the one that wrote the change if it is
   still running (ADR 0036), changes the same branch, replies to the
   feedback, and asks the seats for a fresh review (a new round,
-  `tools/factory_review.py`).
+  `tools/factory/factory_review.py`).
 - Any other pull request with a comment of the owner's that is neither
   answered nor queued: it makes an issue for it, at priority 0, linked to
   the pull request and marked with its branch, so it is taken the same way.
@@ -459,7 +459,7 @@ def new_issue_description(
         lines.append(f"- a {comment.kind}{where}, written {comment.created_at}: {comment.url}")
     lines += [
         "",
-        "Made by the factory's send-back (`tools/factory_feedback.py`, goodall-arl4).",
+        "Made by the factory's send-back (`tools/factory/factory_feedback.py`, goodall-arl4).",
         "",
     ]
     return "\n".join(lines)

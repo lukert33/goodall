@@ -4,7 +4,7 @@ Why this exists. The router's triage is one question to an agent with no
 tools, so an issue it doubts waits for the owner. Such an issue is labeled
 needs-agent-triage and sits in its seat's queue, below building and
 reviews. The seat's session takes it with `factory.py take`, which prints
-the steps for triage (`tools/factory_runner.py`), convenes subagents, and
+the steps for triage (`tools/factory/factory_runner.py`), convenes subagents, and
 then runs `factory.py triaged` with a small JSON file. This module checks
 that file and does what it says.
 
@@ -15,7 +15,7 @@ Design decisions a reader would otherwise have to reverse-engineer:
 - There are four outcomes: ready-for-agent, needs-human-input,
   needs-human-hands, or `split` into issues the session has already filed.
   Each way out removes needs-agent-triage, which is how the runner knows
-  the triage is done (`settle_triage` in `tools/factory_runner.py`).
+  the triage is done (`settle_triage` in `tools/factory/factory_runner.py`).
 - The seat adds to the description and never replaces it: the filer's
   words stay first, and the addition is headed with the seat and the date.
 - A split closes the original, even when the children were filed under it

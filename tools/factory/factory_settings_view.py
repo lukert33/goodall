@@ -6,7 +6,7 @@ history is easier to read beside the settings it ran with (goodall-xko), so
 the history page shows them, and `factory_runner.start` records them in the
 run_started event.
 
-Who calls it. `tools/factory_history.py` shows the settings now and those a
+Who calls it. `tools/factory/factory_history.py` shows the settings now and those a
 past run recorded. `factory_runner.start` records them.
 
 Design decisions a reader would otherwise have to reverse-engineer:
@@ -17,7 +17,7 @@ Design decisions a reader would otherwise have to reverse-engineer:
 - This module imports `factory_runner`, which imports it back inside
   `start` only. `factory_calibration` imports `factory_runner` too, so the
   runner cannot import this module at its top without a cycle.
-- `tools/factory_settings.py` holds the constants the owner decides most
+- `tools/factory/factory_settings.py` holds the constants the owner decides most
   directly (permission mode, models, the router's threshold); the timing
   constants stay in the runner and calibration modules. This module only
   reads them all and is not itself a setting, so a change to it is not a

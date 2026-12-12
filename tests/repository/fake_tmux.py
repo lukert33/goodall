@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A stand-in for the `tmux` command, for the tests of the factory's runner.
 
-The runner (`tools/factory_runner.py`, ADR 0035) starts each seat's agent
+The runner (`tools/factory/factory_runner.py`, ADR 0035) starts each seat's agent
 session in a tmux session of its own, and asks tmux whether that session is
 still there. Its tests must not start a real agent, so they put this script
 on PATH under the name `tmux`. It starts nothing: it keeps the names of the

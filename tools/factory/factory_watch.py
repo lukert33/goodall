@@ -20,7 +20,7 @@ Design decisions a reader would otherwise have to reverse-engineer:
   many panes together read Beads about once in 10 seconds, not once each. The age line counts from when
   the file's snapshot was read, so STALE stays true whichever view read it.
 - One line counts the ready issues, those in a queue and those waiting on
-  the owner, made by `tools/factory_backlog.py` from the snapshot's ready
+  the owner, made by `tools/factory/factory_backlog.py` from the snapshot's ready
   issues as the history page's section is, so the two agree.
 - The seats and their queues come from `factory_runner.status()`, the data
   `status --json` prints, so the two never disagree.

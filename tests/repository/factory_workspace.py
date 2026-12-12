@@ -11,7 +11,7 @@ tests work in a small repository of their own, with a second one beside it
 standing in for GitHub as `origin`.
 
 Each test runs the factory as a separate process, the way the owner does.
-A test that needs one of the owner's settings (`tools/factory_settings.py`)
+A test that needs one of the owner's settings (`tools/factory/factory_settings.py`)
 to hold another value says so in `setting_changes`: the process then sets
 it before the factory starts, and the file itself is never changed.
 """
@@ -28,7 +28,8 @@ import threading
 from pathlib import Path
 
 REPOSITORY_ROOT = Path(__file__).resolve().parent.parent.parent
-FACTORY_COMMAND = REPOSITORY_ROOT / "tools" / "factory.py"
+FACTORY_COMMAND = REPOSITORY_ROOT / "tools" / "factory" / "main.py"
+sys.path.insert(0, str(REPOSITORY_ROOT / "tools"))  # the factory modules import `seat`, which lives there
 STAND_INS_DIRECTORY = Path(__file__).resolve().parent
 SYSTEM_PYTHON = Path("/usr/bin/python3")
 

@@ -318,10 +318,10 @@ facts are the provenance.
     (`.github/scripts/human_maintained_commits.py`);
   - the factory's settings (the permission mode, each model, the router's
     confidence threshold and the labels it may apply), in
-    `tools/factory_settings.py`;
+    `tools/factory/factory_settings.py`;
   - the merge rule and the record it is judged by:
-    `tools/factory_review.py`, `tools/factory_calibration.py` and
-    `tools/factory_log.py`;
+    `tools/factory/factory_review.py`, `tools/factory/factory_calibration.py` and
+    `tools/factory/factory_log.py`;
   - dependencies: `pyproject.toml`, `uv.lock` and `docs/DEPENDENCIES.md`;
   - anything upstream (see "Upstream contributions");
   - any change to what goodall copies, exports or promises about privacy.

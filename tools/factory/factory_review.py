@@ -49,7 +49,7 @@ Design decisions a reader would otherwise have to reverse-engineer:
   included, and wants a fresh verdict from the author too: an earlier yes
   was about code that has since changed. Earlier rounds stay in the log.
 - The owner can pause the peer reviews (`PEER_REVIEWS_PAUSED` in
-  `tools/factory_settings.py`). While they are paused, `review` and an
+  `tools/factory/factory_settings.py`). While they are paused, `review` and an
   author's `verdict` ask no seat to review, and the pull request waits for
   the owner's coordinating session to merge it on green CI. The author's
   verdict is still posted and logged.
@@ -91,10 +91,10 @@ WAITS_FOR_THE_OWNER = [
     ".claude/settings.json",
     ".beads/hooks/",
     ".github/scripts/human_maintained_commits.py",
-    "tools/factory_settings.py",
-    "tools/factory_review.py",
-    "tools/factory_calibration.py",
-    "tools/factory_log.py",
+    "tools/factory/factory_settings.py",
+    "tools/factory/factory_review.py",
+    "tools/factory/factory_calibration.py",
+    "tools/factory/factory_log.py",
     "pyproject.toml",
     "uv.lock",
     "docs/DEPENDENCIES.md",
@@ -118,13 +118,13 @@ ROUND_METADATA_KEY = "factory_review_round"
 HEAD_METADATA_KEY = "factory_review_head"
 
 # How each comment the factory and its seats post on a pull request begins. Every comment has the
-# owner's login, so `tools/factory_feedback.py` tells an owner's comment from these by the first line.
+# owner's login, so `tools/factory/factory_feedback.py` tells an owner's comment from these by the first line.
 VERDICT_COMMENT_START = "**Verdict from"
 OUTCOME_COMMENT_START = "**All three verdicts are in"
 WAITS_COMMENT_START = "This pull request always waits for the owner"
 REPLY_COMMENT_START = "**Reply from"
 
-# Two lines a verdict's comment may carry, which `tools/factory_feedback.py` reads back. A no
+# Two lines a verdict's comment may carry, which `tools/factory/factory_feedback.py` reads back. A no
 # verdict with the first line asks nothing of the author, so it is not sent back: the second
 # line names what the owner has to decide. A no verdict with neither line (from before these
 # lines existed) is read as one that asks for changes.
@@ -257,7 +257,7 @@ def author_seat_of(issue: dict[str, object], pull_request: PullRequest) -> str:
 def entries_for(pull_request: PullRequest) -> list[dict[str, object]]:
     """The log's entries for a pull request in its current round, oldest first.
 
-    A round ends when the pull request is sent back to its author's seat (`tools/factory_feedback.py`
+    A round ends when the pull request is sent back to its author's seat (`tools/factory/factory_feedback.py`
     writes a `send_back` entry), or when `review` finds new commits on the branch after the round's
     verdicts (a `new_round` entry). Either way the code has changed, so a verdict or an outcome from
     before is about code that is gone. Earlier rounds stay in the log; this only reads the current one.
@@ -540,7 +540,8 @@ def ask_for_reviews(pull_request: PullRequest, issue: dict[str, object], dry_run
 
     if factory_settings.PEER_REVIEWS_PAUSED:
         return (
-            f"{prefix}Peer reviews are paused (PEER_REVIEWS_PAUSED in tools/factory_settings.py), so no seat is "
+            f"{prefix}Peer reviews are paused (PEER_REVIEWS_PAUSED in tools/factory/factory_settings.py), "
+            "so no seat is "
             f"asked to review {pull_request.url}. It waits for the owner's coordinator to merge it on green CI."
         )
 

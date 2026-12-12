@@ -7,11 +7,11 @@ label other than ready-for-agent, and the router had held back many of its
 own ready-for-agent choices for low confidence. This module makes that
 answer from what Beads and the calibration log already hold.
 
-Who calls it. `tools/factory_history.py` puts `section_in_html` on the
-history page, and `tools/factory_watch.py` puts `one_line` on the terminal
+Who calls it. `tools/factory/factory_history.py` puts `section_in_html` on the
+history page, and `tools/factory/factory_watch.py` puts `one_line` on the terminal
 view. Everything here but `current_triage_labels` is pure: it takes a list of
 issues in the shape `bd ready --json` gives and the log's entries, which both
-callers take from their one snapshot of Beads (`tools/factory_snapshot.py`),
+callers take from their one snapshot of Beads (`tools/factory/factory_snapshot.py`),
 so this module never asks Beads itself and a test needs no Beads.
 
 Design decisions a reader would otherwise have to reverse-engineer:
@@ -40,7 +40,7 @@ Design decisions a reader would otherwise have to reverse-engineer:
   "replaced" when the router gave a different label than the agent chose,
   which it does only for a ready-for-agent under its confidence threshold;
   it is "kept" when a person's label was left in place, whatever the router
-  would have given. The threshold shown is the one in `tools/factory_settings.py`.
+  would have given. The threshold shown is the one in `tools/factory/factory_settings.py`.
 - Decisions are numbered and marks are read by
   `factory_calibration.decisions_from`, the same function `calibrate` uses.
 - Read only. Nothing here writes Beads or the log.
@@ -60,7 +60,7 @@ import factory_runner
 import factory_settings
 import seat
 
-TRIAGE_LABELS_DOCUMENT = Path(__file__).resolve().parent.parent / "docs" / "agents" / "triage-labels.md"
+TRIAGE_LABELS_DOCUMENT = Path(__file__).resolve().parent.parent.parent / "docs" / "agents" / "triage-labels.md"
 OWNER_ACTS_NEXT = "The owner"  # how the document starts the "who acts next" of a label that waits on the owner
 SEAT_LABEL_PREFIX = "seat:"
 

@@ -5,10 +5,10 @@ verdicts on pull requests without the owner. The owner can only trust that
 by checking a sample, so every such decision is written down in one place,
 with how sure the factory was.
 
-Who calls it. `tools/factory_runner.py` adds an event entry for each thing
-that happens to a run or a session, `tools/factory_router.py` adds an entry
-for each issue it routes, `tools/factory_review.py` adds each seat's verdict on a pull request
-and what the verdicts come to, and `tools/factory_calibration.py` reads them
+Who calls it. `tools/factory/factory_runner.py` adds an event entry for each thing
+that happens to a run or a session, `tools/factory/factory_router.py` adds an entry
+for each issue it routes, `tools/factory/factory_review.py` adds each seat's verdict on a pull request
+and what the verdicts come to, and `tools/factory/factory_calibration.py` reads them
 all and adds the owner's marks.
 
 Design decisions a reader would otherwise have to reverse-engineer:
@@ -52,7 +52,8 @@ KINDS_THAT_NAME_A_MODEL = ["triage", "verdict"]
 TRIAGE_ENTRY_VERSION = 3
 THRESHOLD_BEFORE_VERSION_3 = 0.8
 # Version 2 of the run_started event added `settings`: the factory's settings when the run started, keyed by
-# constant name (`tools/factory_settings_view.py`). A version 1 run_started is read with `settings` None: not recorded.
+# constant name (`tools/factory/factory_settings_view.py`). A version 1 run_started is read with `settings` None:
+# not recorded.
 RUN_STARTED_ENTRY_VERSION = 2
 # Version 3 of verdict entries added `asks_for_changes` (whether a no asks the author to change something)
 # and `owner_decision` (what the owner has to decide, or ""). Before it, every no was sent back, so an older
@@ -110,7 +111,7 @@ def add_entry(entry: dict[str, object], sentence: str) -> None:
 def add_event(event: str, sentence: str, run: str, **details: object) -> None:
     """Write one thing that happened to a run or a session. It is not a decision.
 
-    An event entry has `kind` "event", so `tools/factory_calibration.py` never counts it and a decision's
+    An event entry has `kind` "event", so `tools/factory/factory_calibration.py` never counts it and a decision's
     number cannot move. `run` is the time the run started, or "" for a pass made by hand with `tick`.
     Details are ids, times and reasons only: the log is public.
     """

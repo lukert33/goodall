@@ -10,16 +10,15 @@ snapshot and views, and the settings the owner tunes. The owner said on
 2026-12-07 that the factory needs constant tuning, and ADR 0044 gives it
 a seat so that tuning does not wait behind the foundations seat's other work.
 
-- **Directories**: `docs/factory/`. The factory's modules are in the tools folder
-  today, where the foundations seat's charter also reaches; goodall-g2j
-  moves them into a directory this charter can name, and this bullet names
-  it then.
+- **Directories**: `tools/factory/` and `docs/factory/`. The command the owner
+  types stays `python3 tools/factory.py`, a small file in `tools/` that runs
+  `tools/factory/main.py`; the foundations seat keeps that file.
 - **Epics today, as examples**: none yet.
 
 ## Standing duties
 
 - Keep the factory's views fast and true to the record.
-- Keep the factory's settings (`tools/factory_settings.py`) the one place
+- Keep the factory's settings (`tools/factory/factory_settings.py`) the one place
   the owner tunes it, and say in the pull request what each change does.
 - Keep the merge rule's record (the log and the calibration) honest: the
   rule is in its shadow period, and only the owner ends it (AGENTS.md,

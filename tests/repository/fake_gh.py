@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A stand-in for the `gh` command, for the tests of the factory's merge review.
 
-The merge review (`tools/factory_review.py`, ADR 0035) reads a pull request
+The merge review (`tools/factory/factory_review.py`, ADR 0035) reads a pull request
 from GitHub and posts each seat's verdict on it as a comment. Its tests
 must not touch GitHub, so they put this script on PATH under the name `gh`.
 It keeps its pull requests in one JSON file, named by the FAKE_GH_STATE
