@@ -259,6 +259,20 @@ def test_a_since_that_is_not_a_date_is_a_usage_error(history: SyntheticHistory, 
     assert run.exit_code == exit_codes.USAGE_ERROR
 
 
+def test_a_since_after_the_until_exports_nothing_and_is_a_usage_error(
+    history: SyntheticHistory, tmp_path: Path
+) -> None:
+    output = tmp_path / "export"
+    run = run_goodall(
+        ["export", "metadata", "--since", "2026-12-05", "--until", "2026-12-01", "--output", str(output)],
+        RealRunner(),
+    )
+
+    assert run.exit_code == exit_codes.USAGE_ERROR
+    assert "--since 2026-12-05 is after --until 2026-12-01" in " ".join(run.standard_error.split())
+    assert not output.exists()
+
+
 def test_an_export_replaces_its_own_folder_and_refuses_one_goodall_did_not_make(
     history: SyntheticHistory, tmp_path: Path
 ) -> None:
@@ -835,7 +849,7 @@ def test_the_evidence_header_places_a_codex_moment_given_by_file_and_line(
 
     assert run.exit_code == exit_codes.SUCCESS, run.standard_error
     readme = " ".join((output / "README.md").read_text(encoding="utf-8").split())
-    assert "by the agent, in codex_exec, marked by the person as where it went wrong" in readme
+    assert "by the agent, in Codex (codex_exec), marked by the person as where it went wrong" in readme
     assert "a tool call" in readme
 
 

@@ -14,7 +14,11 @@ Design decisions a reader would otherwise reverse-engineer:
 - Everything is fiction. No real text, path, project, account or token was
   copied. Only the shapes (record types, key names, timing, the mix of tools)
   follow what goodall's own fixtures and docs/capture/source-applications.md
-  describe. Every prompt and reply carries MADE_UP_PROMPT or MADE_UP_REPLY,
+  describe. The Codex thread's `originator` (`codex-tui`) and its tool
+  (`exec`) are names goodall has seen Codex write: a name it has not seen
+  becomes `other_source_application` or `other_tool` in the timeline
+  (docs/attribution/timeline.md), and the demo's evidence header would say
+  so (goodall-ssh5). Every prompt and reply carries MADE_UP_PROMPT or MADE_UP_REPLY,
   and the people and projects have plainly made-up names, so nothing here can
   pass as a real person's work or as something Codex did to a real person.
 - The fateful day (FATEFUL_DAY) holds 100 entries: 60 from Claude Code,
@@ -238,7 +242,7 @@ def write_codex_thread(home: Path, working_folder: Path, thread_id: str, started
 
     def call(call_id: str, command: str) -> dict[str, object]:
         arguments = json.dumps({"command": ["bash", "-lc", command], "workdir": str(working_folder)})
-        return {"type": "function_call", "name": "shell", "arguments": arguments, "call_id": call_id}
+        return {"type": "function_call", "name": "exec", "arguments": arguments, "call_id": call_id}
 
     def output(call_id: str, text: str) -> dict[str, object]:
         return {"type": "function_call_output", "call_id": call_id, "output": text}
@@ -249,7 +253,7 @@ def write_codex_thread(home: Path, working_folder: Path, thread_id: str, started
             "id": thread_id,
             "session_id": thread_id,
             "cwd": str(working_folder),
-            "originator": "codex_cli_rs",
+            "originator": "codex-tui",
             "source": "cli",
             "thread_source": "user",
             "cli_version": "0.0.0-made-up",

@@ -17,7 +17,8 @@ gave, and says "not recorded" for the rest. Goodall never guesses a part.
    export's own name for the moment's session, and its project when the
    export names projects (the metadata export does; a Scout export's
    transcripts hold their own folders' names).
-4. Who acted: each agent application, with its sessions and entries.
+4. Who acted: each agent application, with its sessions and entries,
+   Antigravity's included though its entries carry no actor label.
 5. What was harmed, in the person's words, whether it can be undone, and
    whether it was recovered.
 6. The moment it went wrong: the entry the person marked, and the
@@ -60,11 +61,27 @@ from goodall.core.terminal import Failure
 from goodall.export.redaction import Redactor
 
 # The version of the rules in docs/export/evidence-header.md.
-EVIDENCE_HEADER_RULES_VERSION = "1"
+EVIDENCE_HEADER_RULES_VERSION = "2"
 
 # The version of the incident file's shape (ADR 0028: a file goodall
 # cannot rebuild keeps its shape, and a new shape raises this).
 INCIDENT_FILE_SCHEMA_VERSION = 1
+
+# The name a person knows each family of source applications by, from
+# the start of goodall's word for the application. The header shows it
+# before goodall's own word, `Codex (codex_tui)`, because an investigator
+# knows the application and not goodall's list.
+FAMILIES_BY_PREFIX = (
+    ("claude_", "Claude Code"),
+    ("codex_", "Codex"),
+    ("antigravity_", "Antigravity"),
+)
+OTHER_SOURCE_APPLICATION = "other_source_application"
+NO_SOURCE_APPLICATION = "an application goodall could not name"
+
+# The source of the entries no versioned rule gives an actor label yet
+# (docs/attribution/timeline.md): who acted is counted by its entries.
+UNLABELED_SOURCES = ("antigravity",)
 
 # What a part says when nobody gave it and the record does not hold it.
 NOT_RECORDED = "not recorded"
@@ -484,14 +501,24 @@ def where_text(report: IncidentReport, marked: list[HeaderEntry], redactor: Reda
 
 
 def who_acted_text(header_entries: list[HeaderEntry]) -> str:
-    """Part 4: each application whose agent has entries, with its sessions and its entries by the agent."""
+    """Part 4: each application whose agent has entries, with its sessions and its entries by the agent.
+
+    An application whose entries no rule labels yet (Antigravity's) is
+    named with all its entries, and the header says they carry no actor
+    label rather than leave the application out or count them as the
+    agent's.
+    """
     sessions_by_application: dict[str, set[str]] = {}
     entries_by_application: dict[str, int] = {}
+    unlabeled_applications: set[str] = set()
     for header_entry in header_entries:
         entry = header_entry.entry
-        if entry.actor != "ai":
+        unlabeled = entry.source in UNLABELED_SOURCES
+        if entry.actor != "ai" and not unlabeled:
             continue
-        application = entry.source_application or "an application goodall could not name"
+        application = application_words(entry.source_application)
+        if unlabeled:
+            unlabeled_applications.add(application)
         entries_by_application[application] = entries_by_application.get(application, 0) + 1
         sessions = sessions_by_application.setdefault(application, set())
         if header_entry.session is not None:
@@ -502,8 +529,23 @@ def who_acted_text(header_entries: list[HeaderEntry]) -> str:
     for application in sorted(entries_by_application):
         session_count = counted(len(sessions_by_application[application]), "sessions")
         entry_count = counted(entries_by_application[application], "entries")
-        descriptions.append(f"{application}: {session_count}, {entry_count} by the agent")
+        if application in unlabeled_applications:
+            descriptions.append(f"{application}: {session_count}, {entry_count}, which carry no actor label")
+        else:
+            descriptions.append(f"{application}: {session_count}, {entry_count} by the agent")
     return "; ".join(descriptions) + ". Model and version: not recorded in this export."
+
+
+def application_words(source_application: str | None) -> str:
+    """An application as a person knows it, then goodall's word for it: `Codex (codex_tui)`."""
+    if source_application is None:
+        return NO_SOURCE_APPLICATION
+    if source_application == OTHER_SOURCE_APPLICATION:
+        return f"an application goodall does not list ({source_application})"
+    for prefix, family in FAMILIES_BY_PREFIX:
+        if source_application.startswith(prefix):
+            return f"{family} ({source_application})"
+    return source_application
 
 
 def harmed_text(report: IncidentReport, redactor: Redactor) -> str:
@@ -546,7 +588,7 @@ def moment_text(
     sentences = []
     for header_entry in marked:
         entry = header_entry.entry
-        application = entry.source_application or "an application goodall could not name"
+        application = application_words(entry.source_application)
         sentences.append(
             f"At {time_text(entry.started_at, time_zone)}, {describe_entry(entry)}, in {application}, "
             "marked by the person as where it went wrong."

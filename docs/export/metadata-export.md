@@ -5,13 +5,13 @@ share: it holds no text they or their agents wrote. It applies ADR 0017's
 release steps to the timeline (docs/attribution/timeline.md). The code is
 `src/goodall/export/metadata_export.py`.
 
-Rules version: **5** (`METADATA_EXPORT_RULES_VERSION`). Change this file
+Rules version: **7** (`METADATA_EXPORT_RULES_VERSION`). Change this file
 and the version in the same edit as the rules.
 
 ## What it reads
 
-- **A preview**, when `--since <YYYY-MM-DD>` or `--repo <folder>` is
-  given. Goodall builds a preview timeline straight from Claude Code's
+- **A preview**, when `--since <YYYY-MM-DD>`, `--until <YYYY-MM-DD>` or
+  `--repo <folder>` is given. Goodall builds a preview timeline straight from Claude Code's
   projects folder (`$CLAUDE_CONFIG_DIR/projects`, or `~/.claude/projects`),
   read in place, in a temporary folder it deletes afterwards. With `--repo`
   (which may be given more than once) only the sessions that worked in
@@ -49,6 +49,14 @@ and the version in the same edit as the rules.
   actor and a source application from the folder that keeps it
   (`docs/attribution/timeline.md`, Antigravity rules). Nothing a step holds
   is read beyond its time and type.
+  New in rules version 7 (Beads `goodall-ssh5`): `--until <YYYY-MM-DD>`
+  ends the preview at the end of that day, in this Mac's time zone, as
+  `goodall report --until` does, so `--since` and `--until` the same day
+  export that day alone. An entry is kept when any part of it is between
+  the start of the `--since` day and the end of the `--until` day, and a
+  Codex thread is read when it has a record in that range. A `--since`
+  later than the `--until` exports nothing and is a usage error (exit 2).
+  Without `--until` the preview runs to the moment it is built, as before.
 - **This eval's timeline** otherwise, built again first when it is missing
   or was built by other rules. The default folder is `exports/metadata` in
   the log directory; inside the log directory an export may go only in

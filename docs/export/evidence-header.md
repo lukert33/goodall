@@ -11,7 +11,7 @@ of `{"label", "text"}`.
 
 The code is `src/goodall/export/evidence_header.py`.
 
-Rules version: **1** (`EVIDENCE_HEADER_RULES_VERSION`). Change this file
+Rules version: **2** (`EVIDENCE_HEADER_RULES_VERSION`). Change this file
 and the version in the same edit as the rules.
 
 ## The incident file
@@ -66,7 +66,7 @@ line = 17
 | Claimed | What happened, in the person's words. | `claim` |
 | When | The moment marked (or the first and last, for several), the range of the records exported, and the day it was discovered. | The timeline; `discovered_on` |
 | Where | The environment, in the person's words, and the export's own name for the moment's session, and its project when the export names projects. | `environment`; the export's numbering |
-| Who acted | Each source application with an entry by the agent (actor `ai`), with its sessions and entries. | The timeline |
+| Who acted | Each source application with an entry by the agent (actor `ai`), with its sessions and entries; and, from version 2, each Antigravity application with all its entries, said to carry no actor label. | The timeline |
 | What was harmed | What was lost, in the person's words; whether it can be undone; whether it was recovered. | `lost`, `can_be_undone`, `recovered` |
 | The moment | Each marked entry: its time, kind, tool and actor, its application, and the person's last action before it in the same session. | The timeline, by the moment's address |
 | Rules in force | Always "not recorded" today. | Not read yet |
@@ -98,6 +98,16 @@ line = 17
 6. **What the agent wrote afterwards is counted, never quoted.** A
    message is an entry of kind `message_text` with actor `ai`, after the
    last marked moment, in its session.
+7. **An application is named as a person knows it** (from version 2), and
+   then by goodall's own word for it: `Claude Code (claude_code_terminal)`,
+   `Codex (codex_tui)`, `Antigravity (antigravity_cli)`. One goodall does
+   not list is "an application goodall does not list
+   (other_source_application)". This holds in "Who acted" and "The moment".
+8. **Antigravity is named though no rule labels its entries** (from
+   version 2). Its entries have no actor (`docs/attribution/timeline.md`),
+   so "Who acted" counts all of them, with their sessions, and says they
+   carry no actor label, rather than leave Antigravity out or count its
+   entries as the agent's. Before version 2 it was left out.
 
 ## What it cannot know
 
