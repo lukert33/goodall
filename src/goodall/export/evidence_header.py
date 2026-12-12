@@ -257,6 +257,8 @@ def read_incident_file(path: Path) -> IncidentReport | Failure:
     """Read the person's incident file, or say what is wrong with it. Never raises."""
     try:
         document = tomllib.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return incident_file_missing_failure(path)
     except (OSError, UnicodeDecodeError):
         return incident_file_unreadable_failure(path, "could not be read")
     except tomllib.TOMLDecodeError:
@@ -686,6 +688,28 @@ def incident_file_unreadable_failure(path: Path, problem: str) -> Failure:
         what_to_do_next=(
             "Fix the file, as docs/export/evidence-header.md describes, and run the export again; or leave out "
             "--incident to export with every part the person gives shown as not recorded."
+        ),
+    )
+
+
+def incident_file_missing_failure(path: Path) -> Failure:
+    """The failure for an `--incident` path with no file at it.
+
+    It names the full path goodall looked at, because a bare file name is
+    looked for in the folder the command was run from: the owner's hand test
+    of 2026-12-12 ran it from ~/repos with the file in ~, and was told to fix
+    a file that was not there. The setup page writes the file into
+    ~/goodall-share/ (src/goodall/surfaces/history_share.py), so that is the
+    example given.
+    """
+    return Failure(
+        kind="incident_file_missing",
+        what_happened=f"There is no file at {path.absolute()}. Nothing was exported.",
+        why="goodall looks for a file name given without a folder in the folder the command is run from.",
+        what_to_do_next=(
+            "Give the incident file's full path, for example --incident ~/goodall-share/incident.toml, the folder "
+            "the setup page writes it to, and run the export again; or leave out --incident to export with every "
+            "part the person gives shown as not recorded."
         ),
     )
 
