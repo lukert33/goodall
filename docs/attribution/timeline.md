@@ -227,7 +227,9 @@ and `kind` (an empty part counts as -1) holds every entry to an address of its
 own. A build that would give two entries one address is a fault in a rule: it
 fails, names the address, and leaves the last good timeline in place.
 `goodall timeline --json` gives the address as each entry's `raw_record`
-(`kept_in`, `path`, `position`, `content_block`) and `kind`.
+(`kept_in`, `path`, `position`, `content_block`) and `kind`, and again as
+one object, `address`, with all five keys: it pastes into
+`goodall mistake change --origin` as it is.
 
 **`metadata`**: `id`, `key` and `value`, one row for each fact about the file.
 
