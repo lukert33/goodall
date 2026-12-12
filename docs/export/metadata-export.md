@@ -5,7 +5,7 @@ share: it holds no text they or their agents wrote. It applies ADR 0017's
 release steps to the timeline (docs/attribution/timeline.md). The code is
 `src/goodall/export/metadata_export.py`.
 
-Rules version: **3** (`METADATA_EXPORT_RULES_VERSION`). Change this file
+Rules version: **5** (`METADATA_EXPORT_RULES_VERSION`). Change this file
 and the version in the same edit as the rules.
 
 ## What it reads
@@ -33,6 +33,14 @@ and the version in the same edit as the rules.
   transcript does not open that way is exported as the person's. What it
   cannot know: a person's own headless one-prompt run with tools off opens
   the same way, and is left out when a record names it.
+  New in rules version 5: the Codex threads on this Mac are read too, in
+  place from Codex's own folders (`$CODEX_HOME` and `~/.codex`), chosen as
+  `goodall backfill` and `goodall report` choose them: a thread with a
+  record since the start of the `--since` day and, with `--repo`, whose
+  own folder is in a repository given or inside a folder given. Each is in
+  no project (rule 3). A Codex subagent's replay of its parent's history
+  is left out, because the parent's rollout file holds it already. Goodall
+  never starts a Codex thread, so none is left out as goodall's own.
 - **This eval's timeline** otherwise, built again first when it is missing
   or was built by other rules. The default folder is `exports/metadata` in
   the log directory; inside the log directory an export may go only in
@@ -83,12 +91,27 @@ shows them, for an eval.
 ## What it writes
 
 - `timeline.json`: facts about the export (`format`, `made_by`, `made_at`,
-  `made_from`, `goodall_version`, `rule_versions`), then `work_blocks`,
-  `projects`, `sessions` and `entries`.
-- `README.md`: what is in the export, what is not, what it can still
-  reveal, and every rule version.
+  `made_from`, `goodall_version`, `rule_versions`), then `evidence` (the
+  evidence header's parts), `work_blocks`, `projects`, `sessions` and
+  `entries`.
+- `README.md`: the evidence header first (`evidence-header.md`), then what
+  is in the export, what is not, what it can still reveal, and every rule
+  version.
 - `goodall-export.json`: what made the folder, so a later export may
   replace it.
+
+## The person's own words
+
+New in rules version 4: with `--incident <file>`, the export holds the
+words the person wrote in their incident file (what is claimed, the
+environment, what was lost), after redaction policy version 0, in the
+evidence header (`evidence-header.md`). They are the one text in the
+export, the README and the summary say so, and they are there only
+because the person gave the file. Without `--incident` the export holds no
+text anyone wrote, as before. The incident file's marked moment is used
+to find an entry and is not itself exported: only the entry's time, kind,
+tool, actor, application and the export's own session and project names
+are.
 
 ## The rules
 

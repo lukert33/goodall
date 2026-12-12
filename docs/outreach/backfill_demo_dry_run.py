@@ -1,15 +1,11 @@
 """The dry run of the Monday backfill demo (goodall-1wj.8).
 
 What it is for. The demo in docs/outreach/backfill-demo.md is recorded on a
-real Mac with real history. This script runs its terminal beats end to end
-against a made-up Claude Code history instead, so a broken step is found
+Mac holding the made-up history of docs/outreach/demo_history.py (one fateful
+day across Claude Code, Antigravity and Codex). This script runs its
+terminal beats end to end against that same history in a temporary folder, so a broken step is found
 before recording and not on camera. It exits 0 when every beat passes and
 1 when any fails, naming the beat and the issue that builds it.
-
-Tapes. docs/outreach/tapes/ holds one VHS tape per beat. Unless run with
---skip-render, this script renders each to a GIF in a new temporary folder
-(printed, never committed) and names each tape that failed. The tapes find
-the made-up history through DEMO_* variables set by tape_variables.
 
 Who runs it. A person, by hand, with no schedule (goodall-tean), from the
 repository's root:
@@ -21,7 +17,7 @@ Scout export; without it that beat fails and says so.
 
 Design decisions a reader would otherwise reverse-engineer:
 
-- Nothing real is read. HOME and CLAUDE_CONFIG_DIR point into a temporary
+- Nothing real is read. HOME, CLAUDE_CONFIG_DIR and CODEX_HOME point into a temporary
   folder that holds the made-up history, as goodall's own tests do, so
   the real home folder, which holds a person's private prompts, is never
   in reach.
@@ -30,10 +26,8 @@ Design decisions a reader would otherwise reverse-engineer:
   or store text anyone wrote. It also fails when its output or an exported
   file holds words the demo must never say (storytelling-context.md in the
   owner's strategy briefs). Words are matched in any mix of capitals.
-- The history is written here, not taken from the sprint's test helper
-  (goodall-1wj.1), which is not built yet. When it is, use it instead and
-  delete write_made_up_history.
-- Beats 2 to 4 run commands that are being built while this is written.
+- The history is written by demo_history.py, shared with the recording.
+- Beats 2 to 4b run commands that are being built while this is written.
   Their flags come from their issues; check them when each merges.
 - Beat 4b (D4 in the plan, the stretch beat) exports a redacted Scout
   database. Unlike the others it needs an eval's record, so
@@ -44,42 +38,42 @@ Design decisions a reader would otherwise reverse-engineer:
   exits 0 and makes its folder, and its printed output for markers, but not
   the exported files. If the go/no-go on Sat 12 Dec drops redaction from the
   video, the beat stays here and is only marked as not recorded.
-- The live close from the menu bar icon is not here: it needs an eval set
-  up and a person at the screen.
+- Marking the mistake (`goodall mistake mark`) is not here: goodall refuses
+  to run it from inside an agent session, so a person marks it by hand.
+  The live close from the menu bar icon is not here either: it needs an
+  eval set up and a person at the screen.
 - Programs start through goodall's runner (AGENTS.md invariant 9), so it
   runs with goodall installed: `uv run` from the repository does that.
 """
 
 from __future__ import annotations
 
-import json
 import sys
 import tempfile
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from goodall.core.runner import Command, RealRunner, Runner
+# The made-up history is written by the module beside this script, which Python
+# finds because it puts a script's own folder first on the path.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-# Made-up text in the history. Seeing any of it in goodall's output is a failure.
-PROMPT_MARKER = "DEMO-MARKER-PROMPT-7f3a"
-REPLY_MARKER = "DEMO-MARKER-REPLY-9c1e"
-MARKERS = [PROMPT_MARKER, REPLY_MARKER]
+from demo_history import (  # noqa: E402
+    FATEFUL_DAY,
+    FIRST_DAY,
+    MARKERS,
+    write_made_up_history,
+)
+
+from goodall.core.runner import Command, RealRunner, Runner  # noqa: E402
 
 # Words the demo never says (docs/outreach/backfill-demo.md, "Lines that were cut").
 WORDS_NEVER_SHOWN = ["anonymous", "you worked"]
-
-DAYS_OF_HISTORY = 14
-
-# The VHS tapes that record the beats' terminal segments, one per beat, next to this script.
-TAPES_FOLDER = Path(__file__).resolve().parent / "tapes"
 
 
 @dataclass
 class Beat:
     name: str
     built_by: str  # the issue that builds it, by id and title
-    tape: str  # the VHS tape in docs/outreach/tapes/ that records it, without ".tape"
     arguments: list[str]  # after `goodall`
     must_say: list[str] = field(default_factory=list)
     must_not_say: list[str] = field(default_factory=list)
@@ -92,60 +86,6 @@ class Beat:
 class BeatResult:
     beat: Beat
     problems: list[str]
-
-
-def write_transcript(config_folder: Path, working_folder: Path, session_id: str, started_at: datetime) -> None:
-    """One Claude Code session: a typed prompt and a reply, in Claude Code's own layout."""
-    # Claude Code names a project folder after the working folder, with each "/" and "." made "-".
-    project_folder_name = str(working_folder).replace("/", "-").replace(".", "-")
-    project_folder = config_folder / "projects" / project_folder_name
-    project_folder.mkdir(parents=True, exist_ok=True)
-    common = {"cwd": str(working_folder), "sessionId": session_id, "entrypoint": "cli"}
-    records = [
-        {
-            **common,
-            "type": "user",
-            "uuid": f"{session_id}-1",
-            "timestamp": started_at.strftime("%Y-%m-%dT%H:%M:%S.000Z"),
-            "message": {"role": "user", "content": f"{PROMPT_MARKER} please tidy the made-up module"},
-        },
-        {
-            **common,
-            "type": "assistant",
-            "uuid": f"{session_id}-2",
-            "timestamp": (started_at + timedelta(minutes=3)).strftime("%Y-%m-%dT%H:%M:%S.000Z"),
-            "message": {"role": "assistant", "content": [{"type": "text", "text": f"{REPLY_MARKER} done"}]},
-        },
-    ]
-    lines = []
-    for record in records:
-        lines.append(json.dumps(record))
-    (project_folder / f"{session_id}.jsonl").write_text("\n".join(lines) + "\n")
-
-
-def make_git_repository(runner: Runner, folder: Path) -> None:
-    folder.mkdir(parents=True)
-    result = runner.run(Command(["git", "init", "--quiet", str(folder)]))
-    if not result.succeeded:
-        raise SystemExit(f"Could not make a made-up repository: {result.problem}")
-
-
-def write_made_up_history(runner: Runner, home: Path) -> tuple[Path, Path]:
-    """Two repositories, each with sessions on several days. Returns (the one shown, the one left out)."""
-    config_folder = home / ".claude"
-    shown_repository = home / "repos" / "demo-app"
-    left_out_repository = home / "repos" / "demo-private-notes"
-    make_git_repository(runner, shown_repository)
-    make_git_repository(runner, left_out_repository)
-    now = datetime.now(UTC).replace(microsecond=0)
-    # Made-up ids in the shape of Claude Code's own: goodall passes over a file not named by one.
-    for days_ago in [1, 3, 6, 10]:
-        session_id = f"00000000-0000-4000-8000-{days_ago:012d}"
-        write_transcript(config_folder, shown_repository, session_id, now - timedelta(days=days_ago))
-    write_transcript(
-        config_folder, left_out_repository, "00000000-0000-4000-8000-000000000002", now - timedelta(days=2)
-    )
-    return shown_repository, left_out_repository
 
 
 def write_made_up_eval(home: Path) -> None:
@@ -191,47 +131,43 @@ def write_made_up_eval(home: Path) -> None:
 
 def beats_of_the_demo(home: Path, shown: Path, left_out: Path, since: str) -> list[Beat]:
     selection = ["--since", since, "--repo", str(shown)]
+    fateful_day = FATEFUL_DAY.isoformat()
     export_folder = home / "demo-export"
+    eval_environment = {"GOODALL_CONFIG_DIR": str(home / "goodall-config")}
     return [
         Beat(
             "1. History already on the Mac",
             'goodall-1wj.3 ("List the agent history on this Mac with goodall backfill --dry-run")',
-            "1-history-inventory",
             ["backfill", "--dry-run", *selection],
-            must_say=[str(shown)],
+            must_say=[str(shown), "Codex threads"],
         ),
         Beat(
             "2. Leaving a folder out",
             'goodall-1wj.3 ("List the agent history on this Mac with goodall backfill --dry-run")',
-            "2-leaving-a-folder-out",
             # No --repo here: with one, the left-out repository would be missing whether --exclude worked or not.
             ["backfill", "--dry-run", "--since", since, "--exclude", str(left_out)],
             must_say=[str(shown)],
             must_not_say=[str(left_out)],
         ),
         Beat(
-            "3. A preview report",
+            "3. The fateful day, in a preview report",
             'goodall-1wj.5 ("Show a preview report of agent history with goodall report")',
-            "3-preview-report",
-            ["report", *selection],
-            must_say=["preview"],
+            ["report", "--since", fateful_day, "--until", fateful_day, "--repo", str(shown)],
+            must_say=["preview", "Codex threads found    1"],
         ),
         Beat(
             "4. Sharing with no text anyone wrote",
             'goodall-1wj.6 ("Share a timeline with no text anyone wrote: goodall export metadata")',
-            "4-no-text-share",
-            # goodall-1wj.6 names no flags: --output is a guess, to check when it merges.
             ["export", "metadata", *selection, "--output", str(export_folder)],
             exported_folder=export_folder,
         ),
         Beat(
             "4b. A redacted Scout export (stretch)",
             'goodall-1wj.9 ("Redact a Scout export with pattern rules, version 0")',
-            "4b-redacted-scout-export",
             ["export", "scout", "--redact"],
             must_say=["redaction policy version 0"],
             must_create=home / "eval-logs" / "exports" / "scout-redacted",
-            extra_environment={"GOODALL_CONFIG_DIR": str(home / "goodall-config")},
+            extra_environment=eval_environment,
         ),
     ]
 
@@ -288,67 +224,22 @@ def run_beat(runner: Runner, beat: Beat, environment: dict[str, str], working_fo
     return BeatResult(beat, problems)
 
 
-def tape_variables(home: Path, shown: Path, left_out: Path, since: str, python: str) -> dict[str, str]:
-    """The DEMO_* variables the tapes' commands name, so a tape shows `$DEMO_APP` and not a long path.
-
-    tests/repository/test_backfill_demo_dry_run.py swaps these into each
-    tape's typed command and compares it with its beat's arguments, so a
-    tape and its beat cannot drift apart.
-    """
-    return {
-        "DEMO_SINCE": since,
-        "DEMO_APP": str(shown),
-        "DEMO_LEFT_OUT": str(left_out),
-        "DEMO_EXPORT": str(home / "demo-export"),
-        "DEMO_CONFIG": str(home / "goodall-config"),
-        "DEMO_PYTHON": python,
-    }
-
-
-def render_tapes(runner: Runner, vhs_command: list[str], output_folder: Path, environment: dict[str, str]) -> list[str]:
-    """Render every tape to a GIF in output_folder. Returns one line for each tape that failed.
-
-    Rendered files are never committed. A missing vhs, or ttyd which vhs
-    needs, fails every tape and says so, so the problem shows once per tape
-    and not as a silent skip.
-    """
-    output_folder.mkdir(parents=True, exist_ok=True)
-    failures: list[str] = []
-    for tape in sorted(TAPES_FOLDER.glob("*.tape")):
-        command = Command(
-            [*vhs_command, str(tape), "--output", str(output_folder / f"{tape.stem}.gif")],
-            extra_environment=environment,
-            timeout_seconds=300,
-        )
-        result = runner.run(command)
-        if result.succeeded:
-            print(f"rendered {tape.stem}")
-            continue
-        output = (result.standard_output + result.standard_error).strip().splitlines()
-        reason = output[-1] if output else str(result.outcome)
-        failures.append(f"{tape.stem}: `{vhs_command[0]}` did not render it ({reason})")
-    return failures
-
-
 def main() -> int:
-    skip_render = "--skip-render" in sys.argv[1:]
-    render_failures: list[str] = []
     with tempfile.TemporaryDirectory(prefix="demo-", dir="/tmp") as temporary:
         runner = RealRunner()
         home = Path(temporary).resolve()
-        shown, left_out = write_made_up_history(runner, home)
+        history = write_made_up_history(runner, home)
+        shown, left_out = history.shown_repository, history.left_out_repository
         write_made_up_eval(home)
-        since = (datetime.now() - timedelta(days=DAYS_OF_HISTORY)).strftime("%Y-%m-%d")
-        # On top of this script's own environment; goodall reads both to find Claude Code's records.
-        environment = {"HOME": str(home), "CLAUDE_CONFIG_DIR": str(home / ".claude")}
-
-        if not skip_render:
-            variables = tape_variables(home, shown, left_out, since, sys.executable)
-            # On top of the runner's own environment, as for the beats.
-            tape_environment = {**environment, **variables}
-            render_folder = Path(tempfile.mkdtemp(prefix="goodall-demo-tapes-"))
-            print(f"Rendering the tapes into {render_folder} (they are not committed).")
-            render_failures = render_tapes(runner, ["vhs"], render_folder, tape_environment)
+        since = FIRST_DAY.isoformat()
+        # On top of this script's own environment; goodall reads these to find each application's records.
+        # TZ keeps "the day" the made-up history's own day wherever the demo is run.
+        environment = {
+            "HOME": str(home),
+            "CLAUDE_CONFIG_DIR": str(home / ".claude"),
+            "CODEX_HOME": str(home / ".codex"),
+            "TZ": "UTC",
+        }
 
         failed = 0
         for beat in beats_of_the_demo(home, shown, left_out, since):
@@ -361,13 +252,9 @@ def main() -> int:
             for problem in result.problems:
                 print("        " + problem.replace("\n", "\n        "))
 
-    for failure in render_failures:
-        print(f"FAILED  tape {failure}")
-    if render_failures:
-        print(f"\n{len(render_failures)} tape(s) failed to render. Install vhs and ttyd (brew install vhs ttyd).")
     if failed:
         print(f"\n{failed} beat(s) failed. Cut each from the recording, or fix it and run this again.")
-    if failed or render_failures:
+    if failed:
         return 1
     print("\nEvery terminal beat passed. The menu bar icon beat is checked by hand.")
     return 0
