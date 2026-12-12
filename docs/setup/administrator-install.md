@@ -66,6 +66,14 @@ planning them goodall checks that it can find the clone, that `uv` is
   `scripts/install-for-every-account.sh` for the one every account runs.
   The script runs the same commands as below, whether or not goodall is
   already installed.
+- **Two goodalls on one PATH.** `uv tool install` copies goodall, so each
+  install keeps the commands of the day it was made. Both print
+  `goodall 0.0.1`, but `goodall --version` also prints when that copy was
+  installed, for example `goodall 0.0.1 (installed 2026-12-05 14:24)`. If
+  `goodall <command>` answers "invalid choice" for a command you know is on
+  `main`, run `which -a goodall`: the first line is the one that ran. When
+  it is `/usr/local/goodall/bin/goodall` and its install time is older than
+  your last `git pull`, run `scripts/install-for-every-account.sh` again.
 
 The commands do three things:
 
