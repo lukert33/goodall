@@ -1,4 +1,4 @@
-# The timeline: rules version 17, schema version 7
+# The timeline: rules version 18, schema version 7
 
 The timeline is a derived record, one for each eval, that lists in time order
 what happened: what the person did in each application, what they asked an
@@ -167,7 +167,10 @@ the copies made when one ends. To show the work block still running,
    with capture's notes of records not borne out, so each is one
    `goodall_started_session` entry, as once the work block ends.
 2. For an eval that includes ActivityWatch, its events since its last copy
-   taken before the work block began are fetched into the scratch folder.
+   taken before the work block began are fetched into the scratch folder. In
+   mixed account mode, where goodall keeps only what ActivityWatch recorded
+   inside work blocks (ADR 0021, amended 2026-12-12), only the events from this work block's start to the moment asked are
+   fetched.
 3. A timeline is built there from those copies and the record repo, by the
    rules below, and the entries that overlap the work block up to the
    moment asked are shown. The moment is exact: an entry that began even a
@@ -605,10 +608,15 @@ Read from `activitywatch/` in the log directory (`docs/attribution/activitywatch
    read an export. The entry's kind is the action's kind and its actor is
    `human`.
 2. Events with one `id`, in one bucket, from one ActivityWatch (one
-   `device_id`) are one entry, from the earliest start seen to the latest end
-   seen, because copies overlap. Its pointer leads to the earliest copy that holds
-   the event (copies are ordered by the moment in their folder's name), so a
-   later, longer copy never moves the entry's event address.
+   `device_id`), whose times overlap or touch, are one entry, from the earliest
+   start seen to the latest end seen, because copies overlap. Its pointer leads
+   to the earliest copy that holds the event (copies are ordered by the moment
+   in their folder's name), so a later, longer copy never moves the entry's
+   event address. From version 18, two sightings with time between them stay
+   two entries. In mixed account mode each copy holds one work block's time
+   (ADR 0021, amended 2026-12-12), so an event that ran from one work block
+   into the next was cut to each, and joining the pieces would claim the time
+   between them, which no raw record holds.
 3. An event without an `id` is an entry of its own.
 4. An event no rule can read is in no entry and is counted: one in a bucket
    of an unknown type, one with no time, and one whose duration cannot be
