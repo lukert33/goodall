@@ -494,6 +494,9 @@ def entry_as_json(entry: TimelineEntry) -> dict[str, object]:
 
     `raw_record` and `kind` together are the entry's event address
     (ADR 0026), the one way to point at it that lasts from build to build.
+    `address` repeats them as one object with exactly the keys
+    `goodall mistake change --origin` takes, so a person can paste it there
+    as it is instead of putting the address together by hand.
     `work_block_id` is the id of the work block a session goodall started
     is about, the name of that work block's record, and None for every
     other entry. `briefed_work_block_ids` and `quoted_mistakes` are what an
@@ -509,6 +512,12 @@ def entry_as_json(entry: TimelineEntry) -> dict[str, object]:
     quoted_mistakes = []
     for quoted in entry.quoted_mistakes:
         quoted_mistakes.append({"mistake_id": quoted.mistake.path.stem, "version": quoted.version})
+    raw_record = {
+        "kept_in": entry.raw_record.kept_in,
+        "path": str(entry.raw_record.path),
+        "position": entry.position,
+        "content_block": entry.content_block,
+    }
     return {
         "started_at": timeline.format_time(entry.started_at),
         "duration_seconds": entry.duration_seconds,
@@ -528,12 +537,8 @@ def entry_as_json(entry: TimelineEntry) -> dict[str, object]:
         "work_block_id": about_work_block_id,
         "briefed_work_block_ids": briefed_work_block_ids,
         "quoted_mistakes": quoted_mistakes,
-        "raw_record": {
-            "kept_in": entry.raw_record.kept_in,
-            "path": str(entry.raw_record.path),
-            "position": entry.position,
-            "content_block": entry.content_block,
-        },
+        "raw_record": raw_record,
+        "address": {**raw_record, "kind": entry.kind},
     }
 
 
