@@ -7,8 +7,9 @@ rules are in docs/export/evidence-header.md; change both together and
 raise EVIDENCE_HEADER_RULES_VERSION.
 
 It has ten parts, always in the same order and always all present (Beads
-issue goodall-jgaa). Each part says only what the record or the person
-gave, and says "not recorded" for the rest. Goodall never guesses a part.
+issue goodall-jgaa), but for an export of history (below). Each part says
+only what the record or the person gave, and says "not recorded" for the
+rest. Goodall never guesses a part.
 
 1. What is claimed, in the person's words.
 2. When: the marked moment, the records' range, and when it was
@@ -43,6 +44,13 @@ Decisions a reader would otherwise reverse-engineer:
 - Times are in UTC, as the metadata export's are, because a time zone
   says where a person is. A person who wants the local time shown names
   their zone in the incident file (`time_zone`), and then both are shown.
+- An export of history (`ExportFacts.of_history`: the agent history on one
+  Mac, with no eval) is made by the person it happened to, to show someone,
+  so its header is worded for that reader (goodall-yjv5, rules version 3):
+  times in this Mac's zone as a person reads a clock, applications by the
+  names a person knows, "steps" as the setup page says, and nothing that is
+  always empty for history (the rules in force, the model, a "not recorded"
+  sentence inside a part). What the export holds is the same either way.
 - A moment the export does not hold (outside `--since`, or in a
   repository not given) is said to be missing in the header and in a
   warning, and the export is still written: the rest of the evidence
@@ -61,7 +69,7 @@ from goodall.core.terminal import Failure
 from goodall.export.redaction import Redactor
 
 # The version of the rules in docs/export/evidence-header.md.
-EVIDENCE_HEADER_RULES_VERSION = "2"
+EVIDENCE_HEADER_RULES_VERSION = "3"
 
 # The version of the incident file's shape (ADR 0028: a file goodall
 # cannot rebuild keeps its shape, and a new shape raises this).
@@ -82,6 +90,10 @@ NO_SOURCE_APPLICATION = "an application goodall could not name"
 # The source of the entries no versioned rule gives an actor label yet
 # (docs/attribution/timeline.md): who acted is counted by its entries.
 UNLABELED_SOURCES = ("antigravity",)
+
+# What an export of history says of those entries, in place of "actor
+# label": the steps are counted, and they are both people's.
+UNLABELED_STEPS_FOR_PEOPLE = "the person's and the agent's together"
 
 # What a part says when nobody gave it and the record does not hold it.
 NOT_RECORDED = "not recorded"
@@ -210,6 +222,9 @@ class ExportFacts:
       export, redacted: true for a redacted Scout export.
     - `counts` are (what, how many) pairs, in the order shown.
     - `left_out` are sentences, each saying what was left out and why.
+    - `of_history` is true for an export of the agent history on one Mac,
+      with no eval: its header is worded for a person (the module's
+      docstring says how).
     """
 
     sharing_level: str
@@ -220,6 +235,7 @@ class ExportFacts:
     goodall_version: str
     rule_versions: dict[str, str]
     built_at: datetime
+    of_history: bool = False
 
 
 @dataclass
@@ -389,6 +405,31 @@ def zone_named(name: str) -> tzinfo | None:
 # Building the header
 
 
+@dataclass(frozen=True)
+class TimeShown:
+    """How the header shows a time: in UTC for an eval, or in a zone as a person reads a clock, for history.
+
+    `time_zone` is the zone the person named in their incident file, or
+    None. For history, None means this Mac's own zone, which a datetime
+    gives with `astimezone()` and no argument, summer time included.
+    """
+
+    time_zone: tzinfo | None
+    for_people: bool
+
+    def text(self, moment: datetime) -> str:
+        """A time to the minute: `Thu 3 Dec 2026, 13:20 EST` for people, `2026-12-03 18:20 UTC` otherwise."""
+        if not self.for_people:
+            return time_text(moment, self.time_zone)
+        local = moment.astimezone(self.time_zone) if self.time_zone is not None else moment.astimezone()
+        return f"{day_for_people(local)}, {local.strftime('%H:%M')} {local.tzname()}"
+
+
+def day_for_people(day: date) -> str:
+    """A day as the setup page shows one: `Thu 3 Dec 2026`."""
+    return f"{day.strftime('%a')} {day.day} {day.strftime('%b %Y')}"
+
+
 def build_evidence_header(
     report: IncidentReport | None,
     header_entries: list[HeaderEntry],
@@ -412,6 +453,7 @@ def build_evidence_header(
     time_zone = None
     if report.time_zone is not None:
         time_zone = zone_named(report.time_zone)
+    shown = TimeShown(time_zone, facts.of_history)
 
     marked: list[HeaderEntry] = []
     for given_moment in report.moments:
@@ -427,30 +469,39 @@ def build_evidence_header(
             marked.append(found)
     marked.sort(key=lambda header_entry: header_entry.entry.started_at)
 
-    header.parts.append((LABEL_CLAIMED, persons_words(report.claim, redactor)))
-    header.parts.append((LABEL_WHEN, when_text(report, marked, header_entries, time_zone)))
-    header.parts.append((LABEL_WHERE, where_text(report, marked, redactor)))
-    header.parts.append((LABEL_WHO_ACTED, who_acted_text(header_entries)))
-    header.parts.append((LABEL_HARMED, harmed_text(report, redactor)))
-    header.parts.append((LABEL_MOMENT, moment_text(report, marked, header_entries, time_zone)))
-    header.parts.append(
-        (
-            LABEL_RULES,
-            "not recorded: goodall does not yet read the instruction files, the permission mode or the "
-            "credential an agent worked under from these records.",
+    of_history = facts.of_history
+    header.parts.append((LABEL_CLAIMED, persons_words(report.claim, redactor, of_history)))
+    header.parts.append((LABEL_WHEN, when_text(report, marked, header_entries, shown)))
+    header.parts.append((LABEL_WHERE, where_text(report, marked, redactor, of_history)))
+    header.parts.append((LABEL_WHO_ACTED, who_acted_text(header_entries, of_history)))
+    header.parts.append((LABEL_HARMED, harmed_text(report, redactor, of_history)))
+    header.parts.append((LABEL_MOMENT, moment_text(report, marked, header_entries, shown)))
+    if not of_history:
+        # Always "not recorded" today, so an export of history leaves it out.
+        header.parts.append(
+            (
+                LABEL_RULES,
+                "not recorded: goodall does not yet read the instruction files, the permission mode or the "
+                "credential an agent worked under from these records.",
+            )
         )
-    )
     header.parts.append((LABEL_AFTERWARDS, afterwards_text(marked, header_entries, facts)))
     header.parts.append((LABEL_EVIDENCE, evidence_text(facts, header.holds_persons_words)))
-    header.parts.append((LABEL_PROVENANCE, provenance_text(facts)))
+    header.parts.append((LABEL_PROVENANCE, provenance_text(facts, shown)))
     return header
 
 
-def persons_words(text: str | None, redactor: Redactor) -> str:
-    """The person's words, redacted and quoted, or "not recorded"."""
+def persons_words(text: str | None, redactor: Redactor, of_history: bool = False) -> str:
+    """The person's words, redacted and quoted, or "not recorded".
+
+    An eval's export says whose words they are; in an export of history
+    the person who made it is the one speaking, so the quotation marks say it.
+    """
     if text is None:
         return NOT_RECORDED
     redacted = redactor.redact_text(" ".join(text.split()), guess_random_looking=True)
+    if of_history:
+        return f"“{redacted}”"
     return f"“{redacted}” (the person's words)"
 
 
@@ -464,32 +515,47 @@ def time_text(moment: datetime, time_zone: tzinfo | None) -> str:
 
 
 def when_text(
-    report: IncidentReport, marked: list[HeaderEntry], header_entries: list[HeaderEntry], time_zone: tzinfo | None
+    report: IncidentReport, marked: list[HeaderEntry], header_entries: list[HeaderEntry], shown: TimeShown
 ) -> str:
-    """Part 2: the marked moment or moments, the range of the records, and the day it was discovered."""
+    """Part 2: the marked moment or moments, the range of the records, and the day it was discovered.
+
+    For history, a sentence that would only say "not recorded" is left out.
+    """
     sentences = []
     if not marked:
-        sentences.append("The moment: not recorded.")
+        if not shown.for_people:
+            sentences.append("The moment: not recorded.")
     elif len(marked) == 1:
-        sentences.append(f"The moment: {time_text(marked[0].entry.started_at, time_zone)}.")
+        sentences.append(f"The moment: {shown.text(marked[0].entry.started_at)}.")
     else:
-        first = time_text(marked[0].entry.started_at, time_zone)
-        last = time_text(marked[-1].entry.started_at, time_zone)
+        first = shown.text(marked[0].entry.started_at)
+        last = shown.text(marked[-1].entry.started_at)
         sentences.append(f"The moments marked: from {first} to {last}.")
     if header_entries:
-        first_record = time_text(header_entries[0].entry.started_at, time_zone)
-        last_record = time_text(header_entries[-1].entry.started_at, time_zone)
+        first_record = shown.text(header_entries[0].entry.started_at)
+        last_record = shown.text(header_entries[-1].entry.started_at)
         sentences.append(f"Records from {first_record} to {last_record}.")
-    discovered = NOT_RECORDED
     if report.discovered_on is not None:
         discovered = report.discovered_on.isoformat()
-    sentences.append(f"Discovered: {discovered}.")
+        if shown.for_people:
+            discovered = day_for_people(report.discovered_on)
+        sentences.append(f"Discovered: {discovered}.")
+    elif not shown.for_people:
+        sentences.append(f"Discovered: {NOT_RECORDED}.")
+    if not sentences:
+        return NOT_RECORDED
     return " ".join(sentences)
 
 
-def where_text(report: IncidentReport, marked: list[HeaderEntry], redactor: Redactor) -> str:
-    """Part 3: the environment in the person's words, and the export's names for the moment's project and session."""
-    sentences = [f"Environment: {persons_words(report.environment, redactor)}."]
+def where_text(report: IncidentReport, marked: list[HeaderEntry], redactor: Redactor, of_history: bool = False) -> str:
+    """Part 3: the environment in the person's words, and the export's names for the moment's project and session.
+
+    For history, an environment nobody gave is left out, and the part says
+    "not recorded" only when it has nothing else to say.
+    """
+    sentences = []
+    if report.environment is not None or not of_history:
+        sentences.append(f"Environment: {persons_words(report.environment, redactor, of_history)}.")
     if marked:
         places = []
         for header_entry in marked:
@@ -498,17 +564,25 @@ def where_text(report: IncidentReport, marked: list[HeaderEntry], redactor: Reda
                 place = f"{header_entry.project}, {place}"
             if place not in places:
                 places.append(place)
-        sentences.append(f"The moment is in {'; '.join(places)} (names that mean something only in this export).")
+        if of_history:
+            sentences.append(f"The moment is in {'; '.join(places)} of this export.")
+        else:
+            sentences.append(f"The moment is in {'; '.join(places)} (names that mean something only in this export).")
+    if not sentences:
+        return NOT_RECORDED
     return " ".join(sentences)
 
 
-def who_acted_text(header_entries: list[HeaderEntry]) -> str:
+def who_acted_text(header_entries: list[HeaderEntry], of_history: bool = False) -> str:
     """Part 4: each application whose agent has entries, with its sessions and its entries by the agent.
 
     An application whose entries no rule labels yet (Antigravity's) is
     named with all its entries, and the header says they carry no actor
     label rather than leave the application out or count them as the
-    agent's.
+    agent's. An export of history says the same in plain words: its steps
+    are the person's and the agent's together. It names each application
+    as a person knows it, counts steps, and leaves out the model, which no
+    export records.
     """
     sessions_by_application: dict[str, set[str]] = {}
     entries_by_application: dict[str, int] = {}
@@ -518,7 +592,7 @@ def who_acted_text(header_entries: list[HeaderEntry]) -> str:
         unlabeled = entry.source in UNLABELED_SOURCES
         if entry.actor != "ai" and not unlabeled:
             continue
-        application = application_words(entry.source_application)
+        application = application_words(entry.source_application, of_history)
         if unlabeled:
             unlabeled_applications.add(application)
         entries_by_application[application] = entries_by_application.get(application, 0) + 1
@@ -526,35 +600,65 @@ def who_acted_text(header_entries: list[HeaderEntry]) -> str:
         if header_entry.session is not None:
             sessions.add(header_entry.session)
     if not entries_by_application:
+        if of_history:
+            return "no step by an agent is in this export."
         return "no entry by an agent is in this export."
+    step_word = "steps" if of_history else "entries"
     descriptions = []
     for application in sorted(entries_by_application):
         session_count = counted(len(sessions_by_application[application]), "sessions")
-        entry_count = counted(entries_by_application[application], "entries")
-        if application in unlabeled_applications:
+        entry_count = counted(entries_by_application[application], step_word)
+        if application in unlabeled_applications and of_history:
+            descriptions.append(f"{application}: {session_count}, {entry_count}, {UNLABELED_STEPS_FOR_PEOPLE}")
+        elif application in unlabeled_applications:
             descriptions.append(f"{application}: {session_count}, {entry_count}, which carry no actor label")
         else:
             descriptions.append(f"{application}: {session_count}, {entry_count} by the agent")
+    if of_history:
+        return "; ".join(descriptions) + "."
     return "; ".join(descriptions) + ". Model and version: not recorded in this export."
 
 
-def application_words(source_application: str | None) -> str:
-    """An application as a person knows it, then goodall's word for it: `Codex (codex_tui)`."""
+def application_words(source_application: str | None, of_history: bool = False) -> str:
+    """An application as a person knows it, then goodall's word for it: `Codex (codex_tui)`.
+
+    An export of history gives the name a person knows alone, `Codex`: its
+    reader has no use for goodall's list.
+    """
     if source_application is None:
         return NO_SOURCE_APPLICATION
     if source_application == OTHER_SOURCE_APPLICATION:
+        if of_history:
+            return "another application"
         return f"an application goodall does not list ({source_application})"
     for prefix, family in FAMILIES_BY_PREFIX:
         if source_application.startswith(prefix):
+            if of_history:
+                return family
             return f"{family} ({source_application})"
     return source_application
 
 
-def harmed_text(report: IncidentReport, redactor: Redactor) -> str:
-    """Part 5: what was lost in the person's words, whether it can be undone, whether it was recovered."""
-    can_be_undone = NOT_RECORDED if report.can_be_undone == "unknown" else report.can_be_undone
-    recovered = NOT_RECORDED if report.recovered == "unknown" else report.recovered
-    return f"Lost: {persons_words(report.lost, redactor)}. Can be undone: {can_be_undone}. Recovered: {recovered}."
+def harmed_text(report: IncidentReport, redactor: Redactor, of_history: bool = False) -> str:
+    """Part 5: what was lost in the person's words, whether it can be undone, whether it was recovered.
+
+    For history, an answer nobody gave is left out, and the part says "not
+    recorded" only when none was given.
+    """
+    if not of_history:
+        can_be_undone = NOT_RECORDED if report.can_be_undone == "unknown" else report.can_be_undone
+        recovered = NOT_RECORDED if report.recovered == "unknown" else report.recovered
+        return f"Lost: {persons_words(report.lost, redactor)}. Can be undone: {can_be_undone}. Recovered: {recovered}."
+    sentences = []
+    if report.lost is not None:
+        sentences.append(f"Lost: {persons_words(report.lost, redactor, of_history)}.")
+    if report.can_be_undone != "unknown":
+        sentences.append(f"Can be undone: {report.can_be_undone}.")
+    if report.recovered != "unknown":
+        sentences.append(f"Recovered: {report.recovered}.")
+    if not sentences:
+        return NOT_RECORDED
+    return " ".join(sentences)
 
 
 def describe_entry(entry: TimelineEntry) -> str:
@@ -580,7 +684,7 @@ def actor_words(actor: str) -> str:
 
 
 def moment_text(
-    report: IncidentReport, marked: list[HeaderEntry], header_entries: list[HeaderEntry], time_zone: tzinfo | None
+    report: IncidentReport, marked: list[HeaderEntry], header_entries: list[HeaderEntry], shown: TimeShown
 ) -> str:
     """Part 6: each marked entry, and the person's last action before it in the same session."""
     if not report.moments:
@@ -590,9 +694,9 @@ def moment_text(
     sentences = []
     for header_entry in marked:
         entry = header_entry.entry
-        application = application_words(entry.source_application)
+        application = application_words(entry.source_application, shown.for_people)
         sentences.append(
-            f"At {time_text(entry.started_at, time_zone)}, {describe_entry(entry)}, in {application}, "
+            f"At {shown.text(entry.started_at)}, {describe_entry(entry)}, in {application}, "
             "marked by the person as where it went wrong."
         )
         last_human = None
@@ -601,12 +705,14 @@ def moment_text(
                 break
             if earlier.session == header_entry.session and earlier.entry.actor == "human":
                 last_human = earlier
+        # An export of history says "step", as the setup page does.
+        action = "step" if shown.for_people else "action"
         if last_human is None:
-            sentences.append("The person's last action before it in that session: not recorded.")
+            sentences.append(f"The person's last {action} before it in that session: not recorded.")
         else:
             sentences.append(
-                f"The person's last action before it in that session: {describe_entry(last_human.entry)} at "
-                f"{time_text(last_human.entry.started_at, time_zone)}."
+                f"The person's last {action} before it in that session: {describe_entry(last_human.entry)} at "
+                f"{shown.text(last_human.entry.started_at)}."
             )
     if len(report.moments) > len(marked):
         sentences.append("Another moment marked is not among the records exported.")
@@ -660,12 +766,14 @@ def counted(count: int, what: str) -> str:
     return f"{count} {what}"
 
 
-def provenance_text(facts: ExportFacts) -> str:
+def provenance_text(facts: ExportFacts, shown: TimeShown) -> str:
     """Part 10: goodall's version, when it was built, every rule version, and that the raw records are unchanged."""
     versions = []
     for name, version in sorted(facts.rule_versions.items()):
         versions.append(f"{name} {version}")
     built_at = facts.built_at.astimezone(UTC).strftime("%Y-%m-%d %H:%M UTC")
+    if shown.for_people:
+        built_at = shown.text(facts.built_at)
     return (
         f"goodall {facts.goodall_version}, at {built_at}. Rules: {', '.join(versions)}. The raw records it was "
         "made from were read, not changed, and stay on this Mac as they were."
