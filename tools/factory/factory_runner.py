@@ -40,7 +40,7 @@ Design decisions a reader would otherwise have to reverse-engineer:
   with `tmux attach` and cannot type; to step in, the owner stops the tmux
   session and resumes the agent session by its id.
 - Each thing that happens to a run or a session is also written to the
-  factory's log as an event entry (`record`, `tools/factory_log.py`), so
+  factory's log as an event entry (`record`, `tools/factory/factory_log.py`), so
   the owner can read a run's history afterward. Events are a kind of their
   own: the calibration counts decisions only, so an event never moves a
   decision's number.
@@ -54,7 +54,7 @@ Design decisions a reader would otherwise have to reverse-engineer:
   finish.
 - An unattended agent cannot answer a permission prompt, so each session
   runs with the permission mode in `PERMISSION_MODE`. It is set in
-  `tools/factory_settings.py`, and changing it waits for the owner (AGENTS.md, "Git").
+  `tools/factory/factory_settings.py`, and changing it waits for the owner (AGENTS.md, "Git").
 - A session starts in a worktree of its own, on no branch, at
   `origin/main`. Each issue it takes gets a worktree and a branch of its
   own beside it, under `.claude/worktrees/` of the main checkout, so two
@@ -147,9 +147,9 @@ READY_FOR_AGENT = "ready-for-agent"
 NEEDS_HUMAN_INPUT = "needs-human-input"
 NEEDS_AGENT_TRIAGE = "needs-agent-triage"
 PARKED = "parked"
-# A review request under the merge rule (`tools/factory_review.py`). Its seat opens no pull request.
+# A review request under the merge rule (`tools/factory/factory_review.py`). Its seat opens no pull request.
 REVIEW = "review"
-# How the comment begins that says which feedback sent an issue back (`tools/factory_feedback.py`).
+# How the comment begins that says which feedback sent an issue back (`tools/factory/factory_feedback.py`).
 SEND_BACK_COMMENT_START = "[factory] Sent back"
 # Set on an issue that `factory_feedback.py` sent back: the pull request's own branch, to change.
 SEND_BACK_BRANCH_KEY = "factory_send_back_branch"
@@ -461,7 +461,7 @@ def is_in_the_queue_of(issue: dict[str, object], seat_key: str) -> bool:
 
     It is assigned to the seat, labeled ready-for-agent or needs-agent-triage (ADR 0037), not an epic and
     not parked. `queue_from` keeps these when it cuts a queue from the ready issues, and the history page
-    counts the ready issues with it (`tools/factory_backlog.py`), so the two cannot disagree.
+    counts the ready issues with it (`tools/factory/factory_backlog.py`), so the two cannot disagree.
     """
     if issue.get("assignee") != seat_key:
         return False
@@ -1637,7 +1637,7 @@ def comment_marker_note(seat_key: str) -> str:
 
 
 def send_back_steps(seat_key: str, issue: dict[str, object], branch_to_change: str, and_then: str) -> str:
-    """The steps for an issue sent back for feedback on its pull request (`tools/factory_feedback.py`)."""
+    """The steps for an issue sent back for feedback on its pull request (`tools/factory/factory_feedback.py`)."""
     issue_id = str(issue.get("id"))
     pull_request_url = str(issue.get("external_ref"))
     number = pull_request_url.rstrip("/").split("/")[-1]

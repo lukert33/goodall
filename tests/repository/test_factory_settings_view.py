@@ -115,8 +115,8 @@ def test_the_page_shows_each_setting_now_with_the_constant_that_sets_it() -> Non
     assert "Settings" in page
     for constant in CONSTANTS_THE_OWNER_TUNES:
         assert constant in page
-    assert "tools/factory_runner.py" in page
-    assert "tools/factory_calibration.py" in page
+    assert "tools/factory/factory_runner.py" in page
+    assert "tools/factory/factory_calibration.py" in page
     assert f"<td>{factory_settings.PERMISSION_MODE}</td>" in page
     assert "pull request" in page  # how a setting is changed
 

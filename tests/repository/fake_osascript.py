@@ -2,7 +2,7 @@
 """A stand-in for macOS's `osascript`, for the tests of the factory.
 
 The factory tells the owner, with a macOS notification, when something new
-waits on them (`tools/factory_owner.py`). A test must not put a real
+waits on them (`tools/factory/factory_owner.py`). A test must not put a real
 notification on the screen of whoever runs it, so `FactoryWorkspace` puts
 this script on PATH under the name `osascript`. It writes each call's
 arguments as one JSON line to the file named by FAKE_OSASCRIPT_CALLS.

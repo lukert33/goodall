@@ -6,7 +6,7 @@ whether a pull request should merge. This module asks one such question and
 hands back the answer, so the scripts that use it hold no detail of how an
 agent is started.
 
-Who calls it. `tools/factory_router.py`, and the factory's other parts as
+Who calls it. `tools/factory/factory_router.py`, and the factory's other parts as
 they are built.
 
 Design decisions a reader would otherwise have to reverse-engineer:

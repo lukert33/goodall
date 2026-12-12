@@ -102,12 +102,16 @@ select = ["E", "F", "I", "B", "UP", "TID251"]
 ".claude/hooks/seat_session_end.py" = ["TID251"]
 # The factory (ADR 0035): repository tooling too. One module asks an agent
 # for a judgment; the runner starts git and tmux.
-"tools/factory_agent.py" = ["TID251"]
-"tools/factory_runner.py" = ["TID251"]
+"tools/factory/factory_agent.py" = ["TID251"]
+"tools/factory/factory_runner.py" = ["TID251"]
+# main.py puts tools/ and its own folder on the path before its imports.
+"tools/factory/main.py" = ["E402"]
 
 [tool.mypy]
 strict = true
 files = ["src", "tests", ".claude/hooks", ".github/scripts", "tools"]
+# The factory's modules import each other, and `seat`, by bare name (tools/factory/main.py sets the path).
+mypy_path = "tools:tools/factory"
 
 # inspect-ai and inspect-scout are the optional scout extra (AGENTS.md
 # invariant 8), so mypy must pass in a checkout without them. Where they are

@@ -6,8 +6,8 @@ owner (AGENTS.md, "Git"). The list of files that wait is by path, so these
 values live in one file of their own: a change to this file is a change of
 setting, and a change to the runner, the router or the agent module is not.
 
-Who reads it. `tools/factory_runner.py`, `tools/factory_router.py`,
-`tools/factory_agent.py` and `tools/factory_review.py`, which import these
+Who reads it. `tools/factory/factory_runner.py`, `tools/factory/factory_router.py`,
+`tools/factory/factory_agent.py` and `tools/factory/factory_review.py`, which import these
 names. Tests change a setting by patching the name in the module that uses
 it, or, for a test that runs the factory as its own process, through the
 test workspace's `setting_changes`.

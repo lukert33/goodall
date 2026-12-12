@@ -2,21 +2,21 @@
 
 Why this exists. The owner tunes the factory (ADR 0035) by reading what it
 did: which sessions ran, how each was settled, what failed, what was parked.
-The log holds all of that as entries (`tools/factory_log.py`), but reading
+The log holds all of that as entries (`tools/factory/factory_log.py`), but reading
 JSON comments in Beads is slow. This module turns the entries into one
 HTML page and serves it.
 
 Who calls it. `python3 tools/factory.py view` serves the page until it is
 stopped. Above the runs, the page counts the ready issues and says why so
-few are in a queue; that section is made by `tools/factory_backlog.py`.
+few are in a queue; that section is made by `tools/factory/factory_backlog.py`.
 The functions that make the page are pure: they take the log's entries, a
 lookup of issue details and the ready issues, and return text, so a test
 needs no server for the page's content. The same server serves the page
 where the owner marks the router's decisions, at /marks
-(`tools/factory_marking.py`). The history page also says whether the
+(`tools/factory/factory_marking.py`). The history page also says whether the
 factory is on, with one button to start or stop it (goodall-gt7), and shows
 the factory's settings now and those each run started with (goodall-xko,
-`tools/factory_settings_view.py`).
+`tools/factory/factory_settings_view.py`).
 
 Design decisions a reader would otherwise have to reverse-engineer:
 
@@ -108,7 +108,7 @@ SECONDS_BETWEEN_KEEP_ALIVE_LINES = 15
 SECONDS_BETWEEN_ACTIVITY_READS = 1.0
 
 # The program that `start` puts in tmux. The page starts the loop exactly as the command does.
-FACTORY_COMMAND = Path(__file__).resolve().parent / "factory.py"
+FACTORY_COMMAND = Path(__file__).resolve().parent.parent / "factory.py"  # the front door the owner types
 
 # Held while start or stop runs, so two clicks at once cannot both pass start's "already running" check.
 SWITCH_LOCK = threading.Lock()

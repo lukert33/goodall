@@ -184,7 +184,7 @@ def read_decisions(entries: list[dict[str, object]] | None = None) -> list[Decis
 def decisions_from(entries: list[dict[str, object]]) -> list[Decision]:
     """The decisions among the log's entries, numbered, with the owner's latest mark on each.
 
-    Pure, so the history page (`tools/factory_backlog.py`) numbers decisions and reads marks exactly as
+    Pure, so the history page (`tools/factory/factory_backlog.py`) numbers decisions and reads marks exactly as
     `calibrate` does.
     """
     marks: dict[int, list[Mark]] = {}

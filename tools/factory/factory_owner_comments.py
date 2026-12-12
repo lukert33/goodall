@@ -2,7 +2,7 @@
 
 Why this exists. On 2026-12-08 the owner left seven inline review comments
 on a pull request, and five and a half hours later nothing had acted on
-them or said so. The send-back (`tools/factory_feedback.py`) then read only
+them or said so. The send-back (`tools/factory/factory_feedback.py`) then read only
 the pull requests linked to a seat's issue in progress, read only their
 conversation comments, and stamped away whatever it found on a first look.
 This module reads every open pull request, whoever opened it, and all three
@@ -15,11 +15,11 @@ it is in exactly one of three states:
 - queued: an issue that is not closed names its address, in its
   description or a comment (the send-back and the issues this module's
   caller makes both write it there before anything else);
-- unqueued: neither, with the reason, which `tools/factory_owner.py` shows
+- unqueued: neither, with the reason, which `tools/factory/factory_owner.py` shows
   under what waits on a seat once the comment is half an hour old.
 
-Who calls it. `tools/factory_feedback.py` once a pass, to queue what is
-unqueued; `tools/factory_owner.py` for the waiting list; `tools/factory.py
+Who calls it. `tools/factory/factory_feedback.py` once a pass, to queue what is
+unqueued; `tools/factory/factory_owner.py` for the waiting list; `tools/factory.py
 owner-comments`, which prints the states and changes nothing.
 
 Design decisions a reader would otherwise have to reverse-engineer:

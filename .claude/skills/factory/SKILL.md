@@ -97,7 +97,7 @@ says where each of the owner's comments stands, and changes nothing.
 
 Every comment an agent posts on a pull request, through this skill or by
 hand, begins with a marker from `AGENT_COMMENT_STARTS` in
-`tools/factory_owner_comments.py`; a reply begins
+`tools/factory/factory_owner_comments.py`; a reply begins
 `**Reply from the <seat's key> seat:**`, or `**Reply from Claude:**` from a
 session that holds no seat. A comment may instead end with the seat trailer
 `Seat: <name> (<key>)` on its own last line. Every comment has the owner's login, so one
@@ -198,11 +198,11 @@ log: keep out anything private. A mark moves no issue.
 
 - It merges nothing. Merging a pull request waits for the owner
   (AGENTS.md, "Git").
-- It does not change the factory's rules. Those are in `tools/factory_*.py`
-  (the stops are named constants at the top of `tools/factory_runner.py`).
-  A change to the factory's settings (`tools/factory_settings.py`: the
+- It does not change the factory's rules. Those are in `tools/factory/factory_*.py`
+  (the stops are named constants at the top of `tools/factory/factory_runner.py`).
+  A change to the factory's settings (`tools/factory/factory_settings.py`: the
   permission mode, each model, the router's confidence threshold and the
   labels it may apply) or to the merge rule and its record
-  (`tools/factory_review.py`, `tools/factory_calibration.py`,
-  `tools/factory_log.py`) waits for the owner. Other changes to the factory
+  (`tools/factory/factory_review.py`, `tools/factory/factory_calibration.py`,
+  `tools/factory/factory_log.py`) waits for the owner. Other changes to the factory
   are reviewed by seats.

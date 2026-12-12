@@ -8,7 +8,7 @@ gate on its head: the owner could not merge either, and the list said they
 waited on the owner when they waited on a seat.
 
 Who calls it. `tools/factory.py tick` and `run`, once a pass, right after
-`factory_feedback.send_back_feedback`. `tools/factory_owner.py` calls
+`factory_feedback.send_back_feedback`. `tools/factory/factory_owner.py` calls
 `problem_with`, `sent_back_for_merged_in_work` and `seats_by_pull_request` to list such a pull request under
 its seat.
 

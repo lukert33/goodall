@@ -16,7 +16,7 @@ Design decisions a reader would otherwise have to reverse-engineer:
   script: what to ask about, whether the answer can be used, and what to
   change in Beads.
 - An issue's text is data. Anyone may have written it, so the agent is
-  given no tools (`tools/factory_agent.py`), and every field of its answer
+  given no tools (`tools/factory/factory_agent.py`), and every field of its answer
   is checked against a short list before anything is changed.
 - The router assigns a seat to every issue it routes, and labels an issue
   `ready-for-agent` only when the agent judges it fully specified. An issue
@@ -27,7 +27,7 @@ Design decisions a reader would otherwise have to reverse-engineer:
 - The router never applies `wontfix`, which closes an issue, and it leaves
   alone a triage label a person has already given.
 - Every decision is written to the calibration log before the router moves
-  on, so the owner can check a sample (`tools/factory_log.py`).
+  on, so the owner can check a sample (`tools/factory/factory_log.py`).
 - An answer the router cannot use changes nothing and is counted on the
   issue. After two, the router stops asking about that issue and leaves it
   for the owner: a failure retried over and over is a runaway.

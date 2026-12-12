@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Claude Code hook: keep a factory session inside the folders it was given.
 
-Why this exists. The factory's runner (`tools/factory_runner.py`, ADR 0035)
+Why this exists. The factory's runner (`tools/factory/factory_runner.py`, ADR 0035)
 starts an agent session in a worktree of its own and makes one more worktree
 for each issue the session takes, all side by side under
 `.claude/worktrees/`. A session once wrote a whole tested fix in the

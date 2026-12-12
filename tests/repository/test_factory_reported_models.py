@@ -160,12 +160,12 @@ def test_a_verdict_from_a_seat_the_factory_did_not_start_has_no_model(workspace:
 
 def test_an_older_entry_is_upgraded_in_memory_with_no_model() -> None:
     program = (
-        "import json, factory_log;"
+        'import json, sys; sys.path.insert(0, ".."); import factory_log;'
         "print(json.dumps(factory_log.upgrade_entry({'version': 1, 'kind': 'triage', 'issue_id': 'goodall-aaa'})))"
     )
     completed = subprocess.run(
         [sys.executable, "-c", program],
-        cwd=REPOSITORY_ROOT / "tools",
+        cwd=REPOSITORY_ROOT / "tools" / "factory",
         capture_output=True,
         text=True,
         check=True,
@@ -181,13 +181,13 @@ def test_an_older_entry_is_upgraded_in_memory_with_no_model() -> None:
 def test_an_older_verdict_is_upgraded_in_memory_and_a_no_read_as_asking_for_changes() -> None:
     """Before version 3 a verdict could not say it asked for nothing, so every no was sent back."""
     program = (
-        "import json, factory_log;"
+        'import json, sys; sys.path.insert(0, ".."); import factory_log;'
         "print(json.dumps([factory_log.upgrade_entry({'version': version, 'kind': 'verdict', 'verdict': answer})"
         " for version, answer in [(1, 'no'), (2, 'yes')]]))"
     )
     completed = subprocess.run(
         [sys.executable, "-c", program],
-        cwd=REPOSITORY_ROOT / "tools",
+        cwd=REPOSITORY_ROOT / "tools" / "factory",
         capture_output=True,
         text=True,
         check=True,

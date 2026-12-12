@@ -9,9 +9,9 @@ default is listed for the owner until they mark it seen, and no default is
 taken for what a person sees or feels (words on a screen or in a
 notification, what stops or starts recording, notifications themselves).
 
-Who calls it. `tools/factory_triage.py` records the default a triage
+Who calls it. `tools/factory/factory_triage.py` records the default a triage
 carries; `tools/factory.py default` records the coordinator's; `factory.py
-defaults-seen` marks them seen; `tools/factory_owner.py` lists the ones not
+defaults-seen` marks them seen; `tools/factory/factory_owner.py` lists the ones not
 seen under "Defaults taken for you".
 
 Design decisions a reader would otherwise have to reverse-engineer:

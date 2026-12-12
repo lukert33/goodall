@@ -8,7 +8,7 @@ module gathers every kind into one list, each item with the step to take.
 
 Who calls it. `tools/factory.py waiting` prints the list; `tools/factory.py`
 tick and run call `tell_the_owner_of_what_is_new` once a pass; the history
-page (`tools/factory_history.py`) shows the list at its top; and
+page (`tools/factory/factory_history.py`) shows the list at its top; and
 `tools/factory.py watch` shows it at its foot (`list_shown_by_watch`).
 
 What waits on the owner:
@@ -16,7 +16,7 @@ What waits on the owner:
 - an issue the factory parked;
 - a seat skipped until the owner looks (its last session left no handoff);
 - (listed apart, under "Defaults taken for you", and never announced: a default a seat or the coordinator
-  took on the owner's behalf, until the owner marks it seen; `tools/factory_defaults.py`);
+  took on the owner's behalf, until the owner marks it seen; `tools/factory/factory_defaults.py`);
 - an issue labeled needs-human-input or needs-human-factory-judgment;
 - an open pull request whose latest merge outcome, in its current review
   round, sends it to the owner or says it always waits for the owner;
@@ -31,7 +31,7 @@ What waits on a seat, listed apart:
   cover, until the seat gives a fresh author's verdict on the head or moves it (goodall-icaz);
 - a comment of the owner's on an open pull request, more than half an hour
   old, that is neither answered nor queued on an issue, with its age and
-  the reason (`tools/factory_owner_comments.py`, goodall-arl4). A pass
+  the reason (`tools/factory/factory_owner_comments.py`, goodall-arl4). A pass
   queues each one it can, so one listed here is one the factory failed to
   queue, or held back: its issue is parked, or a running session has it.
 
@@ -242,7 +242,8 @@ def usage_pause_items() -> list[WaitingItem]:
             "usage paused",
             "usage_paused",
             factory_usage.pause_sentence(usage),
-            "Nothing: starts resume at the reset. To start sooner, raise USAGE_STOP_AT in tools/factory_settings.py.",
+            "Nothing: starts resume at the reset. "
+            "To start sooner, raise USAGE_STOP_AT in tools/factory/factory_settings.py.",
         )
     ]
 

@@ -28,6 +28,7 @@ from test_factory_runner import (
 )
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools" / "factory"))
 
 import factory_runner  # noqa: E402
 

@@ -19,6 +19,7 @@ from factory_workspace import FactoryWorkspace
 
 TOOLS = Path(__file__).resolve().parents[2] / "tools"
 sys.path.insert(0, str(TOOLS))
+sys.path.insert(0, str(TOOLS / "factory"))
 
 import factory_runner  # noqa: E402
 import factory_settings  # noqa: E402

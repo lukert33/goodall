@@ -672,7 +672,7 @@ def folders_to_look_in(seat: Seat) -> list[Path]:
     """The checkouts a seat's work is in: where it woke, and the worktree of each issue it has in progress.
 
     The factory's runner makes a worktree named `factory-<issue id>` for each issue a session takes,
-    and `factory-<issue id>-2` for a second attempt (`tools/factory_runner.py`). They are found by
+    and `factory-<issue id>-2` for a second attempt (`tools/factory/factory_runner.py`). They are found by
     that name among the worktrees of the repository the seat woke in. A seat that woke outside any
     git checkout has no folders to look in.
     """

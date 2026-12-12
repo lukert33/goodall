@@ -29,7 +29,7 @@ log still names the old labels in its older entries; it is never rewritten
 
 Who may apply what:
 
-- **The router** (`tools/factory_router.py`) applies `ready-for-agent`,
+- **The router** (`tools/factory/factory_router.py`) applies `ready-for-agent`,
   `needs-agent-triage` and `needs-human-hands`. A `ready-for-agent` under its
   confidence threshold becomes `needs-agent-triage`.
 - **`needs-human-input` comes from a seat**, which writes the question and the

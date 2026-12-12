@@ -9,7 +9,7 @@ routing decision with the issue's own text and what the router did with
 the agent's answer, and takes the owner's marks through a form
 (goodall-cat).
 
-Who calls it. `tools/factory_history.py` serves it at `/marks` and sends it
+Who calls it. `tools/factory/factory_history.py` serves it at `/marks` and sends it
 the form when the owner saves. The functions that make the page are pure:
 they take the log's entries and the issues, and return text, so a test
 needs no server for the page's content.

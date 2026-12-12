@@ -64,6 +64,7 @@ def load_the_page(workspace: FactoryWorkspace) -> None:
     """Load the history page once, in a process of its own, the way a request does."""
     script = (
         f"import sys; sys.path.insert(0, {str(FACTORY_COMMAND.parent)!r}); "
+        f"sys.path.insert(0, {str(FACTORY_COMMAND.parent.parent)!r}); "
         "import factory_history; print(len(factory_history.make_current_page()))"
     )
     result = subprocess.run(
