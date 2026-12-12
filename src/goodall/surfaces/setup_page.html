@@ -22,6 +22,7 @@ mode (ADR 0021) and a record repo that stays on this Mac (ADR 0023).
 <title>goodall setup</title>
 <style>
 /*GOODALL_PAGE_STYLE*/
+/*GOODALL_WIZARD_STYLE*/
   /* What only the setup page uses. */
   .stage { margin: 30px 0 10px; display: flex; align-items: center; gap: 10px; font-size: .78rem; letter-spacing: .09em; text-transform: uppercase; color: var(--muted); }
   .stage::after { content: ""; flex: 1; height: 1px; background: var(--line); }
@@ -64,6 +65,106 @@ mode (ADR 0021) and a record repo that stays on this Mac (ADR 0023).
   .promises li strong { color: var(--ink); }
   .handed ol { margin: .5rem 0 .6rem; padding-left: 1.3rem; }
   .handed li { margin-bottom: .4rem; }
+
+  /* The history path's wizard (setup_page_wizard.js). */
+  .wizard-buttons { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 26px; }
+  .wizard .lead { font-size: 1.05rem; margin-bottom: 22px; }
+  .wizard h3.name { font-family: var(--sans); font-size: 1rem; margin: 0 0 6px; }
+  /* Screen 1: the two choices, with sharing history first because it is why a person with an incident came. */
+  .wizard .path-choice { position: relative; display: flex; flex-direction: column; justify-content: flex-start; padding: 20px 44px 20px 20px; border-radius: var(--radius); }
+  .wizard .path-choice strong { font-family: var(--serif); font-size: 1.1rem; white-space: nowrap; margin-bottom: 8px; }
+  .wizard .path-choice .option-text { font-size: .95rem; }
+  .wizard .path-choice::after { content: "\2192"; position: absolute; right: 20px; top: 20px; font-size: 1.3rem; color: var(--muted); }
+  .wizard .path-choice:hover { border-color: var(--forest); }
+  .wizard .path-choice:hover::after { color: var(--forest); }
+  .wizard .path-choice.first { border-color: var(--forest); border-left-width: 4px; }
+  .wizard .path-choice.first::after { color: var(--forest); }
+  /* Screen 2. */
+  .date-pair, .field-pair { display: flex; gap: 16px; flex-wrap: wrap; }
+  .date-pair .field, .field-pair .field { flex: 1 1 220px; }
+  input[type=date] { width: 100%; font: inherit; color: var(--ink); background: var(--paper); border: 1px solid var(--line); border-radius: 8px; padding: 8px 11px; }
+  textarea.short { min-height: 68px; }
+  .quick-row { display: flex; gap: 16px 28px; flex-wrap: wrap; align-items: flex-start; margin-bottom: 4px; }
+  .quick-row .field { flex: 1 1 170px; }
+  .quick-row h3.name { margin-bottom: 29px; }
+  /* A short question's answers as one strip of words: the round buttons are still there for a keyboard and a screen reader. */
+  .quick .choice { display: inline-flex; flex-wrap: nowrap; gap: 0; margin: 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--paper); }
+  .quick .choice label { flex: 0 0 auto; position: relative; border: none; border-radius: 0; background: none; padding: 8px 13px; white-space: nowrap; }
+  .quick .choice label + label { border-left: 1px solid var(--line); }
+  .quick .choice label.on { background: var(--forest); color: var(--forest-ink); }
+  .quick .choice label:focus-within { box-shadow: inset 0 0 0 2px var(--ochre); }
+  .quick .choice input { position: absolute; opacity: 0; margin: 0; pointer-events: none; }
+  .quick .choice strong { font-weight: 500; }
+  .quick .choice .option-text { display: none; }
+  .day-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
+  .day-chip { font: inherit; font-size: .875rem; color: var(--muted); background: var(--card); border: 1px solid var(--line); border-radius: 999px; padding: 5px 13px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+  .day-chip strong { color: var(--ink); font-weight: 600; }
+  .day-chip.on { background: var(--canopy); border-color: var(--forest); color: var(--forest); }
+  .range-total { background: var(--card); border: 1px solid var(--line); border-left: 3px solid var(--forest); border-radius: var(--radius); padding: 10px 14px; }
+  /* Screen 3. */
+  .found-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+  .found-head .app-name { font-family: var(--serif); font-size: 1.15rem; font-weight: 600; display: inline-flex; align-items: center; gap: 8px; }
+  .found-head .app-name::before, .dot { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--app); flex: none; }
+  .found-head .count strong { color: var(--ink); font-size: 1.05rem; }
+  .found-card.nothing { opacity: .6; }
+  .app-0 { --app: #2f6f4f; } .app-1 { --app: #b07a14; } .app-2 { --app: #a8481f; }
+  .count { color: var(--muted); font-size: .875rem; white-space: nowrap; }
+  .found-row { display: flex; align-items: center; gap: 10px; padding: 9px 0 0; margin-top: 9px; border-top: 1px solid var(--line); }
+  .found-row input { accent-color: var(--forest); width: 16px; height: 16px; flex: none; }
+  .found-row label { flex: 1; overflow-wrap: anywhere; cursor: pointer; }
+  .found-note { font-size: .875rem; }
+  .found-note .muted { flex: 1; }
+  .found-note .always { flex: none; font-size: .72rem; letter-spacing: .04em; text-transform: uppercase; background: var(--ochre-soft); color: var(--ochre); border-radius: 999px; padding: 2px 10px; }
+  /* Screen 4: the steps, in stretches of one application each. */
+  .show-row { display: flex; align-items: center; gap: 12px; margin-bottom: 6px; }
+  .show-row .day-chips { margin: 0; }
+  .show-row .day-chip:not(.on) strong { color: var(--muted); text-decoration: line-through; }
+  .show-row .day-chip:not(.on) .dot { opacity: .35; }
+  .day-heading { position: sticky; top: 0; background: var(--paper); padding: 8px 0; margin: 14px 0 0; z-index: 2; }
+  .stretch-links { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 14px; }
+  .stretch-links a { flex: 1 1 0; min-width: 110px; display: flex; flex-direction: column; font-size: .8rem; line-height: 1.35; color: var(--ink); text-decoration: none; background: var(--card); border: 1px solid var(--line); border-top: 3px solid var(--app); border-radius: 6px; padding: 6px 10px; }
+  .stretch-links a:hover { background: var(--canopy); }
+  .stretch-links a.holds-marked { background: var(--earth-soft); }
+  .stretch-links .time { font-family: var(--mono); color: var(--muted); }
+  .stretch-links .count { font-size: .75rem; }
+  .stretch { margin-bottom: 14px; scroll-margin-top: 52px; }
+  .stretch-head { display: flex; align-items: center; gap: 8px; padding: 4px 2px 6px; font-size: .9rem; }
+  .stretch-head .count { margin-left: 2px; }
+  .steps-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-left: 4px solid var(--app); border-radius: var(--radius); background: var(--card); overflow: hidden; }
+  .steps-list li + li { border-top: 1px solid var(--line); }
+  .step { display: grid; grid-template-columns: 78px 1fr auto; gap: 10px; align-items: center; width: 100%; min-height: 40px; text-align: left; font: inherit; color: var(--ink); background: none; border: none; padding: 7px 14px; cursor: pointer; }
+  .step:hover { background: var(--canopy); }
+  .step:focus-visible { outline-offset: -2px; }
+  .step .time { font-family: var(--mono); font-size: .85rem; color: var(--muted); }
+  .step .hint { font-size: .75rem; color: var(--forest); visibility: hidden; }
+  .step:hover .hint, .step:focus-visible .hint { visibility: visible; }
+  .step.marked, .step.marked:hover { background: var(--earth-soft); box-shadow: inset 0 0 0 2px var(--earth); }
+  .step.marked:focus-visible { outline: none; }
+  .step.marked .time { color: var(--earth); font-weight: 700; }
+  .step.marked .words { font-weight: 600; }
+  .flag { display: inline-block; background: var(--earth); color: var(--card); border-radius: 999px; padding: 2px 12px; font-size: .78rem; font-weight: 600; white-space: nowrap; }
+  .marked-bar { position: sticky; bottom: 0; z-index: 3; background: var(--paper); border-top: 1px solid var(--line); padding: 12px 0 14px; margin-top: 16px; }
+  .marked-bar .marked-line { min-height: 1.6rem; }
+  .marked-bar .marked-line .flag { margin-right: 6px; }
+  .marked-bar .wizard-buttons { margin-top: 10px; }
+  /* Screens 5 and 6. */
+  .choice label.unavailable { cursor: not-allowed; opacity: .6; }
+  .choice.sharing { margin: 0 0 4px; }
+  .choice.sharing label { padding: 10px 14px; }
+  .two-lists { display: flex; gap: 12px; flex-wrap: wrap; margin: 0 0 22px; }
+  .two-lists .found-card { flex: 1 1 280px; margin-bottom: 0; }
+  .two-lists h3 { margin-bottom: .6rem; }
+  .goes { border-top: 3px solid var(--forest); }
+  .stays { border-top: 3px solid var(--earth); }
+  ul.marks { list-style: none; margin: 0; padding: 0; }
+  ul.marks li { position: relative; padding-left: 1.5rem; margin-bottom: .4rem; font-size: .95rem; }
+  ul.marks li::before { position: absolute; left: 0; font-weight: 700; }
+  .goes ul.marks li::before { content: "\2713"; color: var(--forest); }
+  .stays ul.marks li::before { content: "\2715"; color: var(--earth); }
+  .wizard .finish { padding: 16px 18px; }
+  .make-row { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; }
+  .make-row p { flex: 1 1 260px; margin: 0; }
+  .handed p { margin: 6px 0 0; }
 </style>
 </head>
 <body>
@@ -126,7 +227,7 @@ function finishPressedWithProblems() {
 }
 
 function currentProblems() {
-  return state.path === "history" ? historyProblemsIn(state.history) : problemsIn(state);
+  return state.path === "history" ? historyProblemsIn(starting.history, state.history) : problemsIn(state);
 }
 
 function shownProblem(place) {
@@ -397,6 +498,7 @@ function checklistItem(id, title, body) {
 }
 
 function finishBlock() {
+  if (state.path === "history") return historyFinishBlock();
   var problems = currentProblems();
   var messages = [];
   for (var place in problems) {
@@ -404,9 +506,7 @@ function finishBlock() {
   }
   // The page lists no files (goodall-ayy.38). Terminal lists every change
   // before goodall makes one, and that list is the one a person agrees to.
-  var html = state.path === "history"
-    ? "<h3>When you finish</h3><p class=\"small muted\">Goodall reads your history in place, copies none of it, and shows what it wrote in Terminal.</p>"
-    : state.settings_run
+  var html = state.settings_run
     ? "<h3>When you save</h3><p class=\"small muted\">Goodall changes only what you changed here.</p>"
     : createsEvalAccount(state)
     ? "<h3>When you finish</h3><p class=\"small muted\">Goodall lists every change and every command in Terminal before it runs one. Nothing is set up in the account you are in now.</p>"
@@ -418,13 +518,8 @@ function finishBlock() {
     }
     html += "</ul></div>";
   }
-  html += '<button class="finish-button" data-action="finish"' + (messages.length ? ' aria-disabled="true"' : "") + ">" + (state.settings_run ? "Save settings" : state.path === "history" ? "Share my history" : "Finish setup") + "</button>";
-  if (finishPresses > 0 && !messages.length && state.path === "history") {
-    html += '<div class="handed" data-history-saved><strong>Your browser has saved your answers as ' + escapeHtml(starting.answers_file_name) + " in " + escapeHtml(starting.downloads_folder) + ".</strong><br>" +
-      "Go back to the Terminal window where you ran goodall onboard. Goodall picks up the file, writes what you said happened, and shows the summary there. " +
-      "If your browser asked where to save it, or saved it somewhere else, move it into " + escapeHtml(starting.downloads_folder) + ". " +
-      "If Terminal shows a problem, change that answer here and press Share my history again.</div>";
-  } else if (finishPresses > 0 && !messages.length && state.settings_run) {
+  html += '<button class="finish-button" data-action="finish"' + (messages.length ? ' aria-disabled="true"' : "") + ">" + (state.settings_run ? "Save settings" : "Finish setup") + "</button>";
+  if (finishPresses > 0 && !messages.length && state.settings_run) {
     // Settings can be opened from the menu bar with no Terminal window anywhere, so this page says all there is to say.
     html += '<div class="handed"><strong>Your browser has saved your answers as ' + escapeHtml(starting.answers_file_name) + " in " + escapeHtml(starting.downloads_folder) + ".</strong><br>" +
       "Goodall is waiting for that file and applies it within a second or two. There is nothing more to do here: you can close this tab. " +
@@ -498,74 +593,16 @@ function promisesBlock() {
 // The first screen of goodall onboard: two ways in. Each is a button, so a
 // keyboard reaches it and a screen reader announces its title and its text.
 function choosePath() {
-  var html = '<div class="wrap"><h1>Set up goodall</h1>' +
-    '<p class="muted">What would you like to do?</p><div class="choice">';
-  html += '<button class="plain path-choice" data-action="pick-path" data-path="history" aria-describedby="path-history-help"><strong>Share history already on this Mac</strong>' +
-    '<span class="small muted option-text" id="path-history-help">You worked with Claude Code or Codex before installing goodall, and you want to share what happened. Goodall reads the history those programs still keep here. It asks a few questions and nothing about an eval or a separate account.</span></button>';
+  var html = '<div class="wrap wizard">' + wizardSteps(0) + "<h1>What would you like to do?</h1>" +
+    '<div class="choice">';
+  html += '<button class="plain path-choice first" data-action="pick-path" data-path="history" aria-describedby="path-history-help"><strong>Share history already on this Mac</strong>' +
+    '<span class="muted option-text" id="path-history-help">An agent did something it should not have. Package what Claude Code, Antigravity and Codex recorded, and show someone what happened.</span></button>';
   html += '<button class="plain path-choice" data-action="pick-path" data-path="new" aria-describedby="path-new-help"><strong>Start a new record today</strong>' +
-    '<span class="small muted option-text" id="path-new-help">Goodall records what you and your agents each do from now on, during work blocks you start and stop. This is the full setup.</span></button>';
+    '<span class="muted option-text" id="path-new-help">Goodall records what you and your agents each do from now on. This is the full setup.</span></button>';
   return html + "</div></div>";
 }
 
-function historyFolderRows() {
-  var rows = "";
-  if (state.history.folders.length === 0) {
-    return '<p class="small muted">Goodall found no Claude Code history on this Mac, so there is nothing to share yet.</p>';
-  }
-  for (var index = 0; index < state.history.folders.length; index++) {
-    var row = state.history.folders[index];
-    var place = "history.folders." + index + ".ticked";
-    var id = fieldId(place);
-    var name = row.unplaced ? escapeHtml(starting.history.unplaced_group_name) : '<span class="mono">' + escapeHtml(row.folder) + "</span>";
-    rows += '<div class="field" style="display:flex;gap:10px;align-items:flex-start"><input type="checkbox"' + namedBy(id) + ' data-flag="' + place + '"' +
-      (row.ticked ? " checked" : "") + ' style="margin-top:5px;accent-color:var(--forest)"><span>' + fieldHeading(id, name, escapeHtml(row.found)) + "</span></div>";
-  }
-  return rows;
-}
-
-function historyPage() {
-  var html = '<div class="wrap"><h1>Share history already on this Mac</h1>' +
-    '<p class="muted">Share the agent history already on this Mac. Goodall reads Claude Code and Codex history in place and copies none of it.</p>' +
-    '<p><button class="plain" data-action="pick-path" data-path="choose">Back</button></p>' +
-    '<div class="promises"><h2>What goodall does, and what it never does</h2><ul>' +
-    "<li><strong>It shares times and counts, not what anyone wrote.</strong> An export of metadata holds when work happened, how long it lasted and which kind of step it was. It holds no prompt, reply, tool output, title or path. It does hold the words you type below about what happened, with text that matches known patterns, such as keys and email addresses, replaced.</li>" +
-    "<li><strong>It uploads nothing.</strong> It writes a folder on this Mac, in goodall-share in your home folder, and you decide whether to send it anywhere.</li>" +
-    "<li><strong>Not built yet:</strong> a redacted export that includes the text of the conversations. If you choose it, goodall says so, shares nothing and keeps this page open.</li>" +
-    "</ul></div>" +
-    stageLine(1, "Which history") +
-    textField("history.since", "From which day", "Goodall includes history from the start of this day, in this Mac&rsquo;s time zone, to now.", "2026-11-23") +
-    '<div class="field"><span class="name" id="history-folders-name">Which folders</span><span class="help" id="history-folders-help">Untick a folder to leave it out. The sessions goodall could not place in a folder are left out unless you tick them, which needs every folder ticked.</span></div>' +
-    '<div role="group" aria-labelledby="history-folders-name" aria-describedby="history-folders-help">' + historyFolderRows() + "</div>" + problemLine("history.folders") +
-    stageLine(2, "How much to share") +
-    '<h3 id="history-sharing-question" class="name">How much to share</h3>' +
-    choiceField("sharing_level", "history.sharing_level", [
-      { value: "metadata", title: "Metadata only", note: "",
-        text: "Times, durations and kinds of step, plus your words below. No text anyone wrote in a conversation." },
-      { value: "redacted", title: "A redacted record", note: "not built yet",
-        text: "The conversations with text that matches known patterns replaced. Goodall cannot make this for history yet, and says so." }
-    ], "history-sharing-question") +
-    stageLine(3, "What happened") +
-    '<p class="small muted">In your own words. They go in the export, so write nothing you would not share.</p>' +
-    textField("history.statement", "What happened", "One or two sentences, such as: the agent deleted the staging database and its backups.", "The agent deleted ...") +
-    textField("history.discovered_on", "The day you found out (optional)", "As a date, such as 2026-12-03.", "2026-12-03") +
-    textField("history.environment", "Where it happened (optional)", "A few words, such as: a staging copy of a small web app.", "A staging copy of ...") +
-    textField("history.lost", "What was lost (optional)", "A few words.", "Three days of test orders") +
-    '<h3 id="history-undone-question" class="name">Can it be undone?</h3>' +
-    choiceField("can_be_undone", "history.can_be_undone", [
-      { value: "yes", title: "Yes", note: "", text: "" },
-      { value: "no", title: "No", note: "", text: "" },
-      { value: "unknown", title: "Not sure", note: "", text: "" }
-    ], "history-undone-question") +
-    '<h3 id="history-recovered-question" class="name">Was it recovered?</h3>' +
-    choiceField("recovered", "history.recovered", [
-      { value: "yes", title: "Yes", note: "", text: "" },
-      { value: "partly", title: "Partly", note: "", text: "" },
-      { value: "no", title: "No", note: "", text: "" },
-      { value: "unknown", title: "Not sure", note: "", text: "" }
-    ], "history-recovered-question") +
-    stageLine(4, "Finish") + '<div class="finish" data-live="finish"></div></div>';
-  return html;
-}
+/*GOODALL_HISTORY_WIZARD*/
 
 function stageLine(number, title) {
   return '<div class="stage"><span class="num">' + number + "</span> " + title + "</div>";
@@ -678,6 +715,7 @@ document.addEventListener("input", function (event) {
   var place = target.getAttribute("data-field");
   if (place) {
     setValueAt(place, target.value);
+    if (place === "history.since" || place === "history.until") historyDatesChanged(place);
     if (place === "contributor.id") state.edited.contributor_id = true;
     if (place === "contributor.display_name") followSuggestions();
   } else if (target.hasAttribute("data-reference-name")) {
@@ -710,6 +748,7 @@ document.addEventListener("focusout", function (event) {
 
 document.addEventListener("change", function (event) {
   var target = event.target;
+  if (historyChange(target)) return;
   if (target.hasAttribute("data-choice")) {
     setValueAt(target.getAttribute("data-choice"), target.value);
     markLeft(target.getAttribute("data-choice"));
@@ -736,6 +775,7 @@ document.addEventListener("click", function (event) {
   var target = event.target.closest("[data-action]");
   if (!target) return;
   var action = target.getAttribute("data-action");
+  if (historyClick(action, target)) return;
   if (action === "add-chip") {
     addChip(target.getAttribute("data-place"));
   } else if (action === "remove-chip") {
@@ -760,6 +800,7 @@ document.addEventListener("click", function (event) {
   } else if (action === "pick-path") {
     state.path = target.getAttribute("data-path");
     finishPresses = 0;
+    finishWasPressedWithProblems = false;
     render();
     window.scrollTo(0, 0);
   } else if (action === "finish") {
@@ -772,7 +813,7 @@ document.addEventListener("click", function (event) {
     }
     // The page's one way out: it hands the browser one small file to save.
     // The waiting goodall onboard picks it up from the Downloads folder.
-    var savedText = state.path === "history" ? historyAnswersFileText(state.history, starting.one_time_code) : answersFileText(state, starting.one_time_code);
+    var savedText = state.path === "history" ? historyAnswersFileText(starting.history, state.history, starting.one_time_code) : answersFileText(state, starting.one_time_code);
     var blob = new Blob([savedText], { type: "text/plain;charset=utf-8" });
     var link = document.createElement("a");
     link.href = URL.createObjectURL(blob);

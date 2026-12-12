@@ -152,12 +152,17 @@ class BrowserThatSaves:
         self.downloads = downloads
         self.real = RealRunner()
         self.page_text = ""
+        self.opened_pages: list[str] = []
 
     def run(self, command: Command) -> CommandResult:
         if command.arguments[0] != "open":
             return self.real.run(command)
         page = Path(command.arguments[1])
-        self.page_text = page.read_text()
+        page_text = page.read_text()
+        if 'id="goodall-starting-answers"' not in page_text:
+            self.opened_pages.append(page_text)
+            return CommandResult(command=command, outcome=CommandOutcome.COMPLETED, exit_code=0)
+        self.page_text = page_text
         match = re.search(r'id="goodall-starting-answers">(.*?)</script>', self.page_text, re.DOTALL)
         assert match is not None
         starting: dict[str, Any] = json.loads(match.group(1))
@@ -185,9 +190,10 @@ def test_onboard_offers_the_history_found_on_this_mac_on_its_first_screen(histor
     match = re.search(r'id="goodall-starting-answers">(.*?)</script>', browser.page_text, re.DOTALL)
     assert match is not None
     page_history = json.loads(match.group(1))["history"]
-    folders = [group["folder"] for group in page_history["groups"]]
+    folders = [session["folder"] for session in page_history["sessions"]]
     assert str(history.sessions["main_checkout"].cwd) in folders
-    assert None in folders  # the sessions goodall could not place, listed last and unticked by the page
+    assert None in folders  # the sessions goodall could not place, which the page leaves unticked
+    assert page_history["most_active_day"] in [day["day"] for day in page_history["days"]]
     assert "Share history already on this Mac" in browser.page_text
     assert "Start a new record today" in browser.page_text
 
@@ -245,6 +251,155 @@ def test_history_answers_the_terminal_cannot_use_are_named_and_goodall_keeps_wai
 def test_a_fake_runner_finds_no_history_when_the_mac_has_none(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "no-claude"))
 
-    page_history = history_share.history_for_page(FakeRunner())
+    page_history = history_share.history_for_page(FakeRunner(), NOW)
 
-    assert page_history["groups"] == []
+    assert page_history["sessions"] == []
+    assert page_history["days"] == []
+
+
+# ---------------------------------------------------------------------------
+# Part two (goodall-j0lg): the steps of the days, the one the person clicks, and the export it makes
+
+
+def test_the_pages_steps_are_the_days_entries_with_an_address_and_no_prompt_text(history: SyntheticHistory) -> None:
+    page_history: Any = history_share.history_for_page(RealRunner(), NOW)
+
+    assert page_history["days"], "the synthetic history has days with steps"
+    step = page_history["days"][0]["steps"][0]
+    assert step["application"] == "Claude Code"
+    assert step["chosen_by_folder"] is True
+    assert set(step["address"]) == {"kept_in", "path", "position", "content_block", "kind"}
+    assert step["address"]["kept_in"] == "claude_projects"
+    assert "Please add a greeting function" not in json.dumps(page_history)
+
+
+def test_a_step_is_listed_under_the_folder_its_session_worked_in(history: SyntheticHistory) -> None:
+    page_history: Any = history_share.history_for_page(RealRunner(), NOW)
+
+    session_folders = set()
+    for session in page_history["sessions"]:
+        session_folders.add(session["folder"])
+    step_folders = set()
+    for day in page_history["days"]:
+        for step in day["steps"]:
+            step_folders.add(step["folder"])
+    assert str(history.sessions["main_checkout"].cwd) in step_folders
+    assert step_folders <= session_folders
+
+
+def test_the_page_opens_on_the_day_with_the_most_steps(history: SyntheticHistory) -> None:
+    page_history: Any = history_share.history_for_page(RealRunner(), NOW)
+
+    most_steps = 0
+    for day in page_history["days"]:
+        most_steps = max(most_steps, len(day["steps"]))
+    for day in page_history["days"]:
+        if day["day"] == page_history["most_active_day"]:
+            assert len(day["steps"]) == most_steps
+
+
+def test_a_day_with_more_steps_than_the_page_can_hold_is_cut_and_said_so(
+    history: SyntheticHistory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(history_share, "MOST_STEPS_ON_THE_PAGE", 2)
+
+    page_history: Any = history_share.history_for_page(RealRunner(), NOW)
+
+    assert page_history["steps_left_out"] > 0
+    held = 0
+    for day in page_history["days"]:
+        held += len(day["steps"])
+    assert held == 2
+
+
+MOMENT = """
+[[moment]]
+kept_in = "claude_projects"
+path = "-Users-example-app/0a0a0a0a.jsonl"
+position = 3
+content_block = 0
+kind = "tool_call"
+"""
+
+
+def test_an_end_day_and_a_marked_step_are_read_and_written_into_the_incident_file(tmp_path: Path) -> None:
+    text = history_answers_text(folders=["/Users/example/code/a"]).replace(
+        "sharing_level", "until = 2026-12-02\nsharing_level"
+    )
+    reading = read(tmp_path, text + MOMENT)
+
+    assert isinstance(reading, HistoryAnswers)
+    assert reading.until == date(2026, 12, 2)
+    incident_file = tmp_path / "incident.toml"
+    incident_file.write_text(history_share.incident_file_text(reading))
+    report = read_incident_file(incident_file)
+    assert isinstance(report, IncidentReport)
+    assert len(report.moments) == 1
+    assert report.moments[0].position == 3
+    assert report.moments[0].kind == "tool_call"
+
+
+def test_an_end_day_before_the_first_day_is_refused_naming_the_place(tmp_path: Path) -> None:
+    text = history_answers_text(folders=["/Users/example/code/a"]).replace(
+        "sharing_level", "until = 2026-11-01\nsharing_level"
+    )
+
+    reading = read(tmp_path, text)
+
+    assert isinstance(reading, list)
+    assert "until" in reading[0].what_happened
+
+
+def test_a_range_longer_than_fourteen_days_is_refused_naming_the_place(tmp_path: Path) -> None:
+    text = history_answers_text(folders=["/Users/example/code/a"])
+    fourteen_days = read(tmp_path, text.replace("sharing_level", "until = 2026-12-11\nsharing_level", 1))
+    fifteen_days = read(tmp_path, text.replace("sharing_level", "until = 2026-12-12\nsharing_level", 1))
+
+    assert isinstance(fourteen_days, HistoryAnswers)
+    assert isinstance(fifteen_days, list)
+    assert "14 days" in fifteen_days[0].what_happened
+
+
+def test_a_marked_step_with_no_path_is_refused_naming_the_place(tmp_path: Path) -> None:
+    reading = read(tmp_path, history_answers_text(folders=["/Users/example/code/a"]) + "\n[[moment]]\nposition = 3\n")
+
+    assert isinstance(reading, list)
+    assert "[[moment]]" in reading[0].what_happened
+
+
+def test_marking_a_step_makes_the_export_with_the_moment_and_shows_where_it_is_and_what_next(
+    history: SyntheticHistory,
+) -> None:
+    repository = str(history.sessions["main_checkout"].cwd)
+    page_history: Any = history_share.history_for_page(RealRunner(), NOW)
+    first_day = page_history["days"][0]["day"]
+    address = None
+    for step in page_history["days"][0]["steps"]:
+        if step["folder"] == repository:
+            address = step["address"]
+            break
+    assert address is not None
+    moment = (
+        f'\n[[moment]]\nkept_in = "{address["kept_in"]}"\npath = "{address["path"]}"\n'
+        f'position = {address["position"]}\nkind = "{address["kind"]}"\n'
+    )
+    text = history_answers_text(folders=[repository]).replace("since = 2026-11-28", f"since = {first_day}")
+    text = text.replace("sharing_level", f"until = {first_day}\nsharing_level", 1) + moment
+    browser = BrowserThatSaves(lambda code: text.replace(CODE, code), history.home / "Downloads")
+
+    exit_code, output, errors = run_onboard(browser)
+
+    assert exit_code == exit_codes.SUCCESS, errors
+    incident = (history.home / "goodall-share" / "incident.toml").read_text()
+    assert "[[moment]]" in incident
+    readme = (history.home / "goodall-share" / "metadata" / "README.md").read_text()
+    assert "**The moment**" in readme
+    assert "not among the records" not in readme
+    shown = " ".join(output.split())
+    assert "Your export is ready in ~/goodall-share/metadata" in shown
+    done_page = browser.opened_pages[-1]
+    assert "Claimed" in done_page and STATEMENT in done_page
+    assert "~/goodall-share/metadata" in done_page
+    assert (history.home / "goodall-share" / "metadata").as_uri() in done_page
+    assert (history.home / "goodall-share" / "export-summary.html").is_file()
+    assert not (history.home / "goodall-share" / "metadata" / "export-summary.html").exists()
