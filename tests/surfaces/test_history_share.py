@@ -27,7 +27,7 @@ from goodall.core.fake_runner import FakeRunner
 from goodall.core.runner import Command, CommandOutcome, CommandResult, RealRunner
 from goodall.core.terminal import Failure, Terminal
 from goodall.export.evidence_header import IncidentReport, read_incident_file
-from goodall.surfaces import history_share, pages
+from goodall.surfaces import history_share, history_summary_page, pages, setup_page
 from goodall.surfaces.history_share import HistoryAnswers
 
 NOW = datetime(2026, 12, 8, 12, 0, tzinfo=UTC)
@@ -403,3 +403,21 @@ def test_marking_a_step_makes_the_export_with_the_moment_and_shows_where_it_is_a
     assert (history.home / "goodall-share" / "metadata").as_uri() in done_page
     assert (history.home / "goodall-share" / "export-summary.html").is_file()
     assert not (history.home / "goodall-share" / "metadata" / "export-summary.html").exists()
+
+
+def test_the_done_page_does_not_carry_the_eval_tagline(tmp_path: Path) -> None:
+    """A person sharing their own incident is not reading about apes and their tools (goodall-iw02)."""
+    page = history_summary_page.page_for(history_summary_page.ExportSummary(), tmp_path)
+
+    assert "apes" not in page
+    assert "For observing interactions" not in page
+
+
+def test_the_setup_page_shows_its_tagline_only_on_the_new_record_path() -> None:
+    """The history path and the first screen leave the masthead's tagline out; the full setup keeps it."""
+    page_script = (Path(setup_page.__file__).parent / "setup_page.html").read_text(encoding="utf-8")
+
+    assert 'id="masthead-tagline"' in (Path(setup_page.__file__).parent / "page_masthead.html").read_text(
+        encoding="utf-8"
+    )
+    assert 'getElementById("masthead-tagline").hidden = state.path !== "new"' in page_script
