@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Goodall</title>
+<meta name="description" content="Goodall records what a person and their AI agents each do while working together on real tasks.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+<strong>Goodall</strong>
+<nav><a href="index.html">What it is</a><a href="install.html">Install</a><a href="docs.html">Docs</a></nav>
+</header>
+<main>
+
+<h1>Goodall records what a person and their AI agents each did, while they worked together on real tasks.</h1>
+<p>It keeps that record over weeks or months, on the person's Mac. Sharing any of it with researchers is the person's choice, made by building an export. Redacted exports are planned and not built yet.</p>
+<p>Goodall is an early prototype, rebuilt in the open after a closed first version. It is a not-for-profit project.</p>
+<p><a href="install.html">How to install it</a> &middot; <a href="docs.html">Read the docs</a></p>
+
+<h2>Who it is for</h2>
+<p>AI safety and evaluation researchers, and software and product people who already work with agents every day.</p>
+
+<h2>What it is</h2>
+<p>A tool for open-world evals: long-horizon, messy, real-world tasks assessed through small-sample qualitative analysis, as proposed by <a href="https://arxiv.org/abs/2605.20520">Kapoor et al., May 2026</a>. You work as you normally would. Goodall records who did what, so that the record can be analyzed and published.</p>
+<p>Recording happens in work blocks, started and stopped like a timer. During a work block goodall keeps:</p>
+<ul>
+<li>Conversations with agents, copied byte for byte when the work block ends: Claude Code in the terminal or the desktop app's Code tab, Antigravity, and Codex.</li>
+<li>The telemetry Claude Code sends about each conversation as it runs.</li>
+<li>If the eval includes ActivityWatch, the title and web address of the window in front.</li>
+<li>Notes the person writes: their own account of a moment in the work, such as a decision and who proposed it. A note is never edited; a new note corrects the record.</li>
+</ul>
+<p>Each entry in the timeline built from these is labeled <code>human</code>, <code>ai</code> or <code>harness</code>, by documented rules that carry a version.</p>
+
+<h2>What it is not</h2>
+<ul>
+<li>It is not a benchmark and does not score anyone's work. It records where mistakes get caught; researchers using the data decide what that means.</li>
+<li>It does not explain how agents work. It records what they did.</li>
+<li>It does not yet redact anything. Read an export before you share it.</li>
+<li>It runs on macOS only, today.</li>
+</ul>
+
+<h2>Privacy, plainly</h2>
+<p>People won't share a record of their working life unless they can check what leaves their Mac. That record will include clients, payment details and trade secrets, so:</p>
+<ul>
+<li>Raw records stay on the Mac. The record repo is a local git repo that goodall never pushes, and goodall itself sends nothing off the Mac.</li>
+<li>The recommended setup gives each eval its own standard macOS account, so goodall records the work done in that account and not the work done in your own.</li>
+<li>The one export today, <code>goodall export scout</code>, makes a database for Inspect Scout that stays on the Mac until you send it somewhere. It holds your Claude Code conversations in full.</li>
+<li>API keys stay in 1Password. A secret pasted into a conversation with an agent is in the copy of that conversation.</li>
+</ul>
+<p>The goal is shared data that is GDPR-compliant and would pass an ethics review. That is where goodall is headed, not a claim about today. The full account is in the <a href="https://github.com/lukert33/goodall/blob/main/README.md">README</a>.</p>
+
+</main>
+<footer>
+Goodall is an early prototype, MIT licensed, developed in the open at
+<a href="https://github.com/lukert33/goodall">github.com/lukert33/goodall</a>.
+This site loads no scripts and no trackers.
+</footer>
+</body>
+</html>
