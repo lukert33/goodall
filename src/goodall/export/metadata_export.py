@@ -1268,23 +1268,19 @@ def show_result(terminal: Terminal, result: MetadataExportResult, as_json: bool)
     if result.evidence is not None and result.evidence.holds_persons_words:
         holds_text = "with no text you or your agents wrote, apart from your incident file's words, redacted,"
     terminal.show_paragraph(f"Exported a copy of the timeline {holds_text} to {result.folder}.")
-    facts = [
-        (
-            "Made from",
-            "a preview of the Claude Code, Codex and Antigravity history"
-            if result.made_from == MADE_FROM_PREVIEW
-            else "this eval",
-        ),
-        ("Entries", str(result.counts["entries"])),
-        ("Sessions", str(result.counts["sessions"])),
-        ("Projects", str(result.counts["projects"])),
-    ]
+    made_from = "this eval"
+    if result.made_from == MADE_FROM_PREVIEW:
+        made_from = "a preview of the Claude Code, Codex and Antigravity history"
     # History has no eval, so its work blocks are always 0, and saying so tells
     # the person nothing; and its entries are the setup page's "steps". --json
     # keeps both counts by their names (goodall-yjv5).
     if result.made_from == MADE_FROM_PREVIEW:
-        facts[1] = ("Steps", str(result.counts["entries"]))
+        facts = [("Made from", made_from), ("Steps", str(result.counts["entries"]))]
     else:
+        facts = [("Made from", made_from), ("Entries", str(result.counts["entries"]))]
+    facts.append(("Sessions", str(result.counts["sessions"])))
+    facts.append(("Projects", str(result.counts["projects"])))
+    if result.made_from != MADE_FROM_PREVIEW:
         facts.append(("Work blocks", str(result.counts["work_blocks"])))
     terminal.show_facts(facts)
     terminal.show_paragraph(

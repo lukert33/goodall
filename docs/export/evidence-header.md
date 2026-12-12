@@ -92,7 +92,7 @@ its own: see "An export of history" below.
    term list.
 2. **Nothing is guessed.** A part nobody gave and the record does not hold
    says "not recorded". "unknown" in the file is shown as "not recorded".
-3. **Times are in UTC**, to the minute, as the metadata export's are: a
+3. **Times are in UTC** in an eval's export (an export of history differs: rule 9), to the minute, as the metadata export's are: a
    time zone says where a person is. A `time_zone` in the incident file is
    the person's choice to show it, and then each time is also shown in it.
 4. **Names are the export's own.** The moment's session is `session-N`,
@@ -135,6 +135,7 @@ its own: see "An export of history" below.
 | Antigravity in "Who acted" | "which carry no actor label" | "the person's and the agent's together": the same fact |
 | "Model and version: not recorded" | said | left out: no export records it |
 | "Rules in force" | always "not recorded" | left out |
+| The moment, when it is an Antigravity step | "an entry by nobody a rule could name", and the person's last action "not recorded" | "a step", and no sentence on the person's last step: no rule says which steps were theirs |
 | A sentence inside a part that says only "not recorded" (the moment's time with none marked, discovered, environment, lost, can be undone, recovered) | said | left out; a part with nothing left says "not recorded" |
 | "In this evidence" | counts entries, sessions, projects and work blocks | counts steps, sessions and projects: history has no work block |
 

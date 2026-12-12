@@ -421,7 +421,10 @@ class TimeShown:
         """A time to the minute: `Thu 3 Dec 2026, 13:20 EST` for people, `2026-12-03 18:20 UTC` otherwise."""
         if not self.for_people:
             return time_text(moment, self.time_zone)
-        local = moment.astimezone(self.time_zone) if self.time_zone is not None else moment.astimezone()
+        if self.time_zone is not None:
+            local = moment.astimezone(self.time_zone)
+        else:
+            local = moment.astimezone()
         return f"{day_for_people(local)}, {local.strftime('%H:%M')} {local.tzname()}"
 
 
@@ -437,7 +440,7 @@ def build_evidence_header(
     redactor: Redactor,
     folders: dict[str, list[Path]] | None = None,
 ) -> EvidenceHeader:
-    """The ten parts, from what the person gave, the entries exported and the export itself.
+    """The parts (ten, or nine for history), from what the person gave, the entries exported and the export itself.
 
     `header_entries` are in time order. `redactor` is applied to every
     text the person gave before it is shown or written. `folders` are the
@@ -661,13 +664,22 @@ def harmed_text(report: IncidentReport, redactor: Redactor, of_history: bool = F
     return " ".join(sentences)
 
 
-def describe_entry(entry: TimelineEntry) -> str:
-    """An entry in words from goodall's fixed lists: its kind, its tool if any, and who produced it."""
+def describe_entry(entry: TimelineEntry, of_history: bool = False) -> str:
+    """An entry in words from goodall's fixed lists: its kind, its tool if any, and who produced it.
+
+    An export of history calls an entry with no actor (Antigravity's, of
+    kind `entry`) "a step", and says nothing of who took it, as "Who acted"
+    says nothing of an actor label.
+    """
     text = entry.kind.replace("_", " ")
     if entry.kind == "message_text":
         text = "message"
+    if of_history and entry.kind == "entry":
+        text = "step"
     if entry.tool is not None:
         text += f" ({entry.tool})"
+    if entry.actor is None and of_history:
+        return f"a {text}"
     actor = entry.actor or "nobody a rule could name"
     return f"a {text} by {actor_words(actor)}"
 
@@ -696,9 +708,13 @@ def moment_text(
         entry = header_entry.entry
         application = application_words(entry.source_application, shown.for_people)
         sentences.append(
-            f"At {shown.text(entry.started_at)}, {describe_entry(entry)}, in {application}, "
+            f"At {shown.text(entry.started_at)}, {describe_entry(entry, shown.for_people)}, in {application}, "
             "marked by the person as where it went wrong."
         )
+        if shown.for_people and entry.source in UNLABELED_SOURCES:
+            # No rule says which of its steps were the person's, so "not
+            # recorded" would read as if the person did nothing.
+            continue
         last_human = None
         for earlier in header_entries:
             if earlier.entry.started_at >= entry.started_at:
@@ -711,7 +727,8 @@ def moment_text(
             sentences.append(f"The person's last {action} before it in that session: not recorded.")
         else:
             sentences.append(
-                f"The person's last {action} before it in that session: {describe_entry(last_human.entry)} at "
+                f"The person's last {action} before it in that session: "
+                f"{describe_entry(last_human.entry, shown.for_people)} at "
                 f"{shown.text(last_human.entry.started_at)}."
             )
     if len(report.moments) > len(marked):

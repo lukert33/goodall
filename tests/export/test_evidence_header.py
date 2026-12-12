@@ -559,3 +559,27 @@ def test_an_eval_export_keeps_its_own_wording() -> None:
     assert parts[LABEL_CLAIMED] == "“A claim.” (the person's words)"
     assert "Codex (codex_exec): 1 session, 4 entries by the agent" in parts[LABEL_WHO_ACTED]
     assert "Discovered: not recorded." in parts[LABEL_WHEN]
+
+
+def test_a_history_export_marking_an_antigravity_step_names_no_actor_label() -> None:
+    header_entries = the_fateful_session()
+    header_entries.append(HeaderEntry(antigravity_entry(5, 7), "session-2", None))
+    header_entries.sort(key=lambda header_entry: header_entry.entry.started_at)
+    moment = MarkedMoment("gemini_folder", PurePosixPath("antigravity/brain/conversation-1.pb"), 7)
+
+    header = build_evidence_header(
+        IncidentReport(moments=(moment,)), header_entries, export_facts(of_history=True), Redactor([])
+    )
+
+    text = dict(header.parts)[LABEL_MOMENT]
+    assert ", a step, in Antigravity, marked by the person as where it went wrong." in text
+    assert "nobody a rule could name" not in text
+    assert "last step" not in text
+
+
+def test_a_history_export_shows_its_times_in_the_zone_the_incident_file_names(new_york_mac: object) -> None:
+    report = IncidentReport(moments=(MarkedMoment("codex_home", ROLLOUT, 8),), time_zone="Europe/Paris")
+
+    header = build_evidence_header(report, the_fateful_session(), export_facts(of_history=True), Redactor([]))
+
+    assert dict(header.parts)[LABEL_WHEN].startswith("The moment: Thu 3 Dec 2026, 15:09 CET.")
