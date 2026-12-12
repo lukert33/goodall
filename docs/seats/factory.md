@@ -11,7 +11,7 @@ snapshot and views, and the settings the owner tunes. The owner said on
 a seat so that tuning does not wait behind the foundations seat's other work.
 
 - **Directories**: `tools/factory/` and `docs/factory/`. The command the owner
-  types stays `python3 tools/factory.py`, a small file in `tools/` that runs
+  types stays `python3 tools/factory.py`, a small file one level up that runs
   `tools/factory/main.py`; the foundations seat keeps that file.
 - **Epics today, as examples**: none yet.
 

@@ -535,7 +535,7 @@ def main(arguments: list[str]) -> int:
         if parsed.subcommand == "route":
             return run_route(parsed)
         if parsed.subcommand == "start":
-            print(factory_runner.start(Path(__file__).resolve()))
+            print(factory_runner.start(Path(__file__).resolve().parent.parent / "factory.py"))
         elif parsed.subcommand == "stop":
             print(factory_runner.stop())
         elif parsed.subcommand == "status":

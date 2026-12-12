@@ -48,7 +48,7 @@ class Setting:
 
     @property
     def file(self) -> str:
-        return f"tools/{self.module.__name__}.py"
+        return f"tools/factory/{self.module.__name__}.py"
 
 
 # In the order the owner reads them: how sessions run, when they are stopped, the loop, then calibration.

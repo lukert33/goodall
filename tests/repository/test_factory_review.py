@@ -232,7 +232,7 @@ def test_the_factory_settings_live_in_one_file_the_other_modules_read() -> None:
     ]:
         assert f"\n{name}" in settings
         for module in ["factory_runner.py", "factory_router.py", "factory_agent.py"]:
-            for line in (tools / module).read_text().splitlines():
+            for line in (tools / "factory" / module).read_text().splitlines():
                 assert not line.startswith(f"{name} =") and not line.startswith(f"{name}:")
 
 

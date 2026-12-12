@@ -108,7 +108,7 @@ SECONDS_BETWEEN_KEEP_ALIVE_LINES = 15
 SECONDS_BETWEEN_ACTIVITY_READS = 1.0
 
 # The program that `start` puts in tmux. The page starts the loop exactly as the command does.
-FACTORY_COMMAND = Path(__file__).resolve().parent / "main.py"
+FACTORY_COMMAND = Path(__file__).resolve().parent.parent / "factory.py"  # the front door the owner types
 
 # Held while start or stop runs, so two clicks at once cannot both pass start's "already running" check.
 SWITCH_LOCK = threading.Lock()
