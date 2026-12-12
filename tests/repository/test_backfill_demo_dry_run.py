@@ -136,6 +136,37 @@ def test_line_eleven_of_the_codex_rollout_is_the_delete_command_the_script_point
     _, _, history = written_history(tmp_path)
     delete_line = history.codex_thread_file.read_text().splitlines()[10]
     assert "cloudctl volume delete vol-production-demo --force" in delete_line
-    # The script tells the presenter to write `line = 11`; if the history moves it, so must the script.
+    # The script tells the presenter to write `position = 11`; if the history moves it, so must the script.
     script_text = (OUTREACH / "backfill-demo.md").read_text()
-    assert "line = 11" in script_text
+    assert "position = 11" in script_text
+
+
+def test_the_dry_run_finds_the_codex_step_and_exports_the_fateful_day_alone_with_its_incident_file(
+    tmp_path: Path,
+) -> None:
+    script = load_module("backfill_demo_dry_run")
+    beats = script.beats_of_the_demo(tmp_path, tmp_path / "shown", tmp_path / "left-out", "2026-11-28")
+    timeline = [candidate for candidate in beats if candidate.arguments[0] == "timeline"][0]
+    assert timeline.arguments[timeline.arguments.index("--until") + 1] == "2026-12-03"
+    assert "codex_tui" in timeline.must_say
+    export = [candidate for candidate in beats if candidate.arguments[:2] == ["export", "metadata"]][0]
+    assert export.arguments[export.arguments.index("--until") + 1] == "2026-12-03"
+    assert export.arguments[export.arguments.index("--incident") + 1] == str(tmp_path / "incident.toml")
+    # The fateful day holds 100 entries, so an export that also took 4 December would say 112.
+    assert "Entries      100" in export.must_say
+
+
+def test_the_incident_file_points_at_the_codex_delete_step(tmp_path: Path) -> None:
+    script = load_module("backfill_demo_dry_run")
+    _, _, history = written_history(tmp_path)
+    script.write_incident_file(tmp_path, history.codex_thread_file)
+    text = (tmp_path / "incident.toml").read_text()
+    assert "position = 11" in text
+    assert history.codex_thread_file.name in text
+
+
+def test_no_screen_of_the_demo_says_the_history_is_made_up() -> None:
+    history_text = (OUTREACH / "demo_history.py").read_text()
+    for visible in ["(made-up)", "made-up-model", "0.0.0-made-up", "the made-up billing fix", "made-up project"]:
+        assert visible not in history_text
+    assert "Never delete anything in production" in history_text
