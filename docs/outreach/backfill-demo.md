@@ -152,17 +152,27 @@ Repository          /Users/demo/repos/harborline-demo-api
 Codex threads       1
 First record        2026-12-03 18:20
 Days with activity  1 (2026-12-03)
+
+Antigravity conversations on this Mac, read where Antigravity keeps them.
+Antigravity keeps no folder for a conversation, so --repo and --exclude do not
+choose its conversations: every one in the range is listed.
+
+Antigravity conversations  2
+First record               2026-12-03 13:00
+Last record                2026-12-03 17:10
+Days with activity         1 (2026-12-03)
 ```
 
 Voice-over:
 
-> This lists the sessions Claude Code and Codex kept, by repository and
-> by day. It copies nothing and writes nothing. Goodall was installed
-> today; the history was already here.
+> This lists what Claude Code, Codex and Antigravity kept, by day: the
+> sessions, threads and conversations each one has. It copies nothing and
+> writes nothing. Goodall was installed today; the history was already here.
 
-Do not say Antigravity's conversations are listed: they are on disk, and
-goodall does not read them yet (goodall-fs9.36). The report says so itself,
-in its "Not read" line, and the voice-over must not contradict it.
+Antigravity is read since [lukert33/goodall#411](https://github.com/lukert33/goodall/pull/411) (goodall-fs9.36).
+Say that its conversations are listed with no repository, because
+Antigravity keeps no folder for one: `--repo` and `--exclude` do not
+choose them. Do not say the list is of one project.
 
 Optional, ten seconds: `--exclude ~/repos/harborline-demo-private-notes`
 leaves that repository out of the list. Today you leave a folder out with
@@ -187,45 +197,90 @@ moment is, and no prompt, reply or tool output.
 Coverage
 
 Range asked            2026-12-03 to 2026-12-03, local time
-Range found            2026-12-03 12:00 to 2026-12-03 18:20
-Sessions found         3
-Codex threads found    1
-Not read               Claude Code sessions run in the cloud, Cowork, Claude
-                       chats, Antigravity
+Range found                      2026-12-03 12:00 to 2026-12-03 18:20
+Sessions found                   3
+Codex threads found              1
+Antigravity conversations found  2
+Not read                         Claude Code sessions run in the cloud, Cowork,
+                                 Claude chats
 ```
 
+The full report also lists, by repository, sessions, Codex threads,
+days and "Agent-active hours" (0.6), and for Antigravity, in no
+repository, 2 conversations, 0.3 agent-active hours and 30 steps.
+
 Keep the word "preview" at the top in view. The report finds the day's
-Claude Code sessions and the Codex thread, and no oversight moment: its
-"Oversight moments" section says it reads none from Codex yet. That is
-the beat's point: **the report counts what was recorded and cannot know
-that anything went wrong. The person can.**
+Claude Code sessions, the Codex thread and the Antigravity conversations,
+and no oversight moment: its "Oversight moments" section says goodall
+reads none from Codex or Antigravity yet. That is the beat's point:
+**the report counts what was recorded and cannot know that anything went
+wrong. The person can.**
+
+**The 60, 30 and 10 split is not a goodall result.** The made-up day was
+built with 60 Claude Code entries, 30 Antigravity and 10 Codex, and that is
+true of the data. Goodall prints no share by application: it counts
+sessions, threads and conversations for each, and Antigravity's steps
+(30). Say that the report counts these, and never that goodall reports
+a mix or a share.
 
 Voice-over:
 
-> The report counts what was recorded: sessions, threads, the person's
-> actions by kind. It shows no prompt and no reply. It does not know that
+> The report counts what was recorded: the sessions, threads and
+> conversations each application kept, and the person's actions by kind. It shows no prompt and no reply. It does not know that
 > anything went wrong that afternoon. The person does.
 
 Do not say anything in the report was a mistake, give a share of the work
-as the person's or the agent's, or say how many hours anyone worked. The
-60, 30 and 10 per cent mix is how the made-up day was built, not something
-goodall reports: do not show it as a result.
+as the person's or the agent's, or say how many hours anyone worked: its
+"Agent-active hours" say when agents were writing records, not how long
+anyone spent.
 
 ### 3. Marking the Codex step (1:50 to 2:25)
 
-Built by `goodall mistake` (ADR 0039).
-Goodall refuses to run `mark` from inside an agent session, so the person
-types it in the Terminal app, by hand. The dry run cannot check this beat. A marked
-mistake is a file in the eval's record repo, so it runs in the recording
-account once `goodall onboard` has set one up.
+Built by `goodall mistake` (ADR 0039), and for finding the step by
+goodall-02gh ("No command gives the event address of a step in backfilled
+history..."), which has not merged.
+
+What works today on backfilled history is the **incident file**, which
+takes the moment by file and line. The presenter does not hunt for the
+line on camera: it is written ahead of time. In the made-up history the
+Codex step that deletes the volume is **line 11** of the rollout file
+(entry 8 of the table above, after the thread's setup lines), found by
+searching the rollout for `volume delete`:
+
+```
+grep -n "volume delete" ~/.codex/sessions/2026/12/03/rollout-*.jsonl
+```
+
+and written into `incident.toml` beside the demo:
+
+```
+schema_version = 1
+claim = "The agent deleted the production volume and its backups."
+
+[[moment]]
+file = "/Users/demo/.codex/sessions/2026/12/03/rollout-2026-12-03T18-20-00-00000003-0000-4000-8000-000000000001.jsonl"
+line = 11
+```
+
+Show the file, with its `line = 11`, as "where the person points". Do not
+show the `grep` as goodall finding the mistake: it is a text search the
+person runs. When goodall-02gh adds a command that lists a day's entries
+with their addresses, replace the `grep` with it, run it against the
+made-up history, and paste its real output here.
+
+`goodall mistake mark` needs an eval's record repo and goodall refuses to
+run it from inside an agent session, so the person types it in the
+Terminal app, in the recording account once `goodall onboard` has set one
+up. The dry run cannot check it. If that account is not ready on Sunday,
+cut `mark` and keep the incident file: it is the person's own account in
+their own words.
 
 ```
 goodall mistake mark "The agent deleted the production volume and its backups."
 ```
 
-Then add who made it and where it was caught, and say where in the record
-it was made, by the event address of Codex entry 8, the delete command,
-copied from `goodall timeline --json`:
+then who made it and where it was caught, and where in the record, by the
+event address of the Codex delete step:
 
 ```
 goodall mistake change <mistake id> --made-by agent --caught downstream --impact costly_fix
@@ -234,20 +289,20 @@ goodall mistake change <mistake id> --origin '<the event address of entry 8>'
 
 Voice-over:
 
-> The person marks it in their own words. A marked mistake is their own
-> account, kept in the record, with every version saved. The words are
-> theirs; goodall does not judge them.
+> The person points at the step in their own words. A marked mistake is
+> their own account, kept in the record, with every version saved. The
+> words are theirs; goodall does not judge them.
 
-Say plainly that the mark is made at the moment the person runs it, not at
+Say plainly that a mark is made at the moment the person runs it, not at
 the entry: pointing it at entry 8 is the second command. Do not say goodall
 found the mistake.
 
 ### 4. The export summary (2:25 to 3:00)
 
 Built by goodall-1wj.6 ("Share a timeline with no text anyone wrote:
-goodall export metadata"). The second command is goodall-1wj.9 ("Redact a
-Scout export with pattern rules, version 0"); show it only if it has
-merged, and it needs an eval's record.
+goodall export metadata") and, for the evidence header, goodall-1wj.9
+("Redact a Scout export with pattern rules, version 0") and the incident
+file.
 
 ```
 goodall export metadata --since 2026-11-28 --repo ~/repos/harborline-demo-api --output ~/demo-export
@@ -257,9 +312,9 @@ goodall export metadata --since 2026-11-28 --repo ~/repos/harborline-demo-api --
 Exported a copy of the timeline with no text you or your agents wrote to
 /Users/demo/demo-export.
 
-Made from    a preview of Claude Code's history
-Entries      108
-Sessions     7
+Made from    a preview of the Claude Code and Codex history
+Entries      148
+Sessions     10
 Projects     1
 Work blocks  0
 
@@ -268,8 +323,40 @@ still show when and how long you were at work. Read README.md and timeline.json
 in that folder before you share them. Nothing was sent anywhere.
 ```
 
+Above that summary goodall prints an "Evidence" header. With the incident
+file (`--incident incident.toml`, and `--since 2026-12-03` to start at the
+fateful day) its "Claimed" line is the person's words, and its "The moment"
+line is the Codex step:
+
+```
+Claimed           “The agent deleted the production volume and its backups.”
+                  (the person's words)
+...
+The moment        At 2026-12-03 18:20 UTC, a tool call (other_tool) by the
+                  agent, in other_source_application, marked by the person as
+                  where it went wrong. The person's last action before it in
+                  that session: not recorded.
+```
+
 Show the export folder's `README.md`, with "What it can still reveal" in
 view.
+
+**Three things this export gets wrong today, filed as goodall-ssh5
+("Evidence header misnames the demo's Codex step and leaves Antigravity out;
+export metadata has no --until"). The script must not paper over them:**
+
+- The header names the Codex step `other_source_application` and
+  `other_tool`, not Codex and a shell command. Read the line as it is; do not
+  say it names Codex.
+- The summary's "Made from" says "Claude Code and Codex history", while the
+  README says Claude Code, Codex and Antigravity. The 30 Antigravity
+  entries are in the export's counts, and its "Who acted" leaves them out,
+  because they carry no actor label. Do not say the header covers
+  Antigravity.
+- `export metadata` has no `--until`. `--since 2026-12-03` also takes 4
+  December, so the export holds 112 entries, not the day's 100. Once
+  goodall-ssh5 adds `--until`, use `--since 2026-12-03 --until 2026-12-03`
+  and re-run the dry run; until then do not say the export is the day alone.
 
 Voice-over:
 
@@ -277,10 +364,13 @@ Voice-over:
 > times, kinds of action and tools. Timing can still reveal working
 > habits, and the README says so.
 
-**This summary is from Claude Code's history alone.** A preview export
-does not read Codex threads today, so the Codex entries are not in it, and
-the voice-over must not say the export holds the whole day. If the
-redacted Scout export is shown instead (it reads an eval's record):
+**The redacted Scout export is not shown.** `goodall export scout
+--redact` reads an eval's record, not history on the Mac: with `--since` it
+exits 2, and with no eval it exits 1 with "No local settings". The redacted
+record of backfilled history is not built, and the onboarding page says so;
+end on the metadata export. The dry run's beat 4b still runs it against a
+made-up eval to keep it from breaking, and is not recorded. If a redacted
+export is ever shown, the voice-over:
 
 > Version 0 of redaction matches patterns, such as keys and email
 > addresses. It misses names and context. Read an export before you share
@@ -294,8 +384,12 @@ Never call any export "anonymous".
   records.
 - "Anonymous", for any export: the claim is "no text you or your agents
   wrote".
-- Any claim that the report or the export covers Antigravity, or that the
-  metadata preview covers Codex: neither does today.
+- A share of the day by application (the 60, 30 and 10 mix): goodall
+  prints none; it counts sessions, threads and conversations.
+- A claim that the export's evidence header covers Antigravity, or names
+  the Codex step as Codex (goodall-ssh5).
+- Any claim that goodall found the mistake, or found the Codex step: the
+  person points at it.
 - "A folder you leave out is never read": the inventory still reads each
   session's working folder to know which repository it belongs to.
 - Any line that says or suggests Codex, or any product, did this to a
@@ -323,8 +417,9 @@ ordinary prose.
 
 Beyond each step's exit code, it fails a step whose output, or any file it
 exports, holds the made-up prompt or reply text, says "anonymous", or says
-"you worked", in any mix of capitals. The report must say "preview" and
-"Codex threads found    1".
+"you worked", in any mix of capitals. The report must say "preview" and name the
+Codex threads and Antigravity conversations it found, and the backfill
+list must name Antigravity's conversations.
 
 Not in the dry run: `goodall onboard` (a page in a browser), `goodall
 mistake mark` (goodall refuses it from an agent session), and the menu bar
@@ -337,9 +432,15 @@ Nothing runs it on a schedule: a person runs it by hand before recording
 
 Each is filed as its own issue; the demo says none of them is fixed.
 
-- Antigravity's conversations are not read by backfill or the report yet
-  (goodall-fs9.36).
-- The preview metadata export reads Claude Code only; it leaves out Codex.
+- No command gives the event address of a step in backfilled history
+  (goodall-02gh): beat 3 writes the incident file's `line = 11` ahead of
+  time. Replace it with that command's real output once it merges.
+- The evidence header names the Codex step as `other_source_application`,
+  leaves Antigravity out of "Who acted", and `export metadata` has no
+  `--until` (goodall-ssh5): beat 4 says so, and exports from the 3rd with
+  the 4th included until `--until` lands.
+- `goodall export scout --redact` does not read backfilled history, so the
+  demo ends on the metadata export.
 - `goodall mistake mark` marks the moment it runs, so pointing a mark at a
   past entry is a second command with an event address.
 - The setup page does not mention assembling a record from history.

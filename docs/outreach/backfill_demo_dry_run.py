@@ -139,7 +139,7 @@ def beats_of_the_demo(home: Path, shown: Path, left_out: Path, since: str) -> li
             "1. History already on the Mac",
             'goodall-1wj.3 ("List the agent history on this Mac with goodall backfill --dry-run")',
             ["backfill", "--dry-run", *selection],
-            must_say=[str(shown), "Codex threads"],
+            must_say=[str(shown), "Codex threads", "Antigravity conversations"],
         ),
         Beat(
             "2. Leaving a folder out",
@@ -153,7 +153,7 @@ def beats_of_the_demo(home: Path, shown: Path, left_out: Path, since: str) -> li
             "3. The fateful day, in a preview report",
             'goodall-1wj.5 ("Show a preview report of agent history with goodall report")',
             ["report", "--since", fateful_day, "--until", fateful_day, "--repo", str(shown)],
-            must_say=["preview", "Codex threads found    1"],
+            must_say=["preview", "Codex threads found", "Antigravity conversations found"],
         ),
         Beat(
             "4. Sharing with no text anyone wrote",

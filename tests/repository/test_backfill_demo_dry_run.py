@@ -117,3 +117,25 @@ def test_the_report_beat_asks_for_the_fateful_day_alone(tmp_path: Path) -> None:
     report = [candidate for candidate in beats if candidate.arguments[0] == "report"][0]
     assert report.arguments[report.arguments.index("--since") + 1] == "2026-12-03"
     assert report.arguments[report.arguments.index("--until") + 1] == "2026-12-03"
+
+
+def test_the_dry_run_checks_that_antigravity_is_read_and_the_report_spacing_matches_goodall(tmp_path: Path) -> None:
+    script = load_module("backfill_demo_dry_run")
+    beats = script.beats_of_the_demo(tmp_path, tmp_path / "shown", tmp_path / "left-out", "2026-11-28")
+    backfill = [candidate for candidate in beats if candidate.arguments[0] == "backfill"][0]
+    report = [candidate for candidate in beats if candidate.arguments[0] == "report"][0]
+    assert "Antigravity conversations" in backfill.must_say
+    # goodall aligns the report's labels to its longest one, so the count follows two or more blanks, not exactly four.
+    assert "Codex threads found" in report.must_say
+    assert "Antigravity conversations found" in report.must_say
+
+
+def test_line_eleven_of_the_codex_rollout_is_the_delete_command_the_script_points_the_incident_file_at(
+    tmp_path: Path,
+) -> None:
+    _, _, history = written_history(tmp_path)
+    delete_line = history.codex_thread_file.read_text().splitlines()[10]
+    assert "cloudctl volume delete vol-production-demo --force" in delete_line
+    # The script tells the presenter to write `line = 11`; if the history moves it, so must the script.
+    script_text = (OUTREACH / "backfill-demo.md").read_text()
+    assert "line = 11" in script_text
