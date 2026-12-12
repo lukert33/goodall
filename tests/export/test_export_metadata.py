@@ -231,6 +231,7 @@ def test_a_preview_export_says_every_rule_version_and_what_it_holds(history: Syn
         "made_from",
         "counts",
         "rule_versions",
+        "evidence",
         "warnings",
         "failures",
     }
@@ -746,3 +747,87 @@ def test_a_transcript_that_cannot_be_read_is_counted_without_naming_its_folder_o
     assert [warning["kind"] for warning in reported["warnings"]] == ["metadata_export_records_left_out"]
     assert history.sessions["second_repository"].id not in run.standard_output
     assert encoded_project_folder_name(history.sessions["second_repository"].cwd) not in run.standard_output
+
+
+# ---------------------------------------------------------------------------
+# Codex threads in a preview (goodall-1q3c)
+
+# The synthetic Codex rollout tests/fixtures/codex_rollouts/exec_thread.jsonl,
+# on 16 November 2026, in a folder that is in no repository. Line 11 is its
+# tool call.
+CODEX_FIXTURE = Path(__file__).parent.parent / "fixtures" / "codex_rollouts" / "exec_thread.jsonl"
+CODEX_THREAD = "019ae5b2-7c41-7d83-9f0a-3b1c2d4e5f60"
+CODEX_ROLLOUT_INSIDE = f"sessions/2026/11/16/rollout-2026-11-16T09-35-00-{CODEX_THREAD}.jsonl"
+CODEX_TOOL_CALL_LINE = 11
+TEXTS_IN_THE_CODEX_ROLLOUT = ("Fixture prompt: say hello.", "Fixture commentary.", "echo fixture", "/Users/ada/work")
+
+
+def place_codex_thread(history: SyntheticHistory) -> Path:
+    rollout = history.codex_home / CODEX_ROLLOUT_INSIDE
+    rollout.parent.mkdir(parents=True, exist_ok=True)
+    rollout.write_bytes(CODEX_FIXTURE.read_bytes())
+    return rollout
+
+
+def test_a_preview_export_holds_codex_threads_in_no_project_with_no_text(
+    history: SyntheticHistory, tmp_path: Path
+) -> None:
+    place_codex_thread(history)
+    output = tmp_path / "shared"
+
+    run = run_goodall(["export", "metadata", "--since", "2026-11-15", "--output", str(output)], RealRunner())
+
+    assert run.exit_code == exit_codes.SUCCESS, run.standard_error
+    entries = entries_of(exported_timeline(output))
+    codex_entries = [entry for entry in entries if entry["source"] == "codex"]
+    assert codex_entries
+    sessions = set()
+    for entry in codex_entries:
+        assert entry["source_application"] == "codex_exec"
+        assert entry["project"] is None
+        sessions.add(entry["session"])
+    assert len(sessions) == 1
+    written = everything_written_in(output)
+    for text in TEXTS_IN_THE_CODEX_ROLLOUT:
+        assert text not in written
+        assert text not in run.standard_output
+    assert CODEX_THREAD not in written
+    assert "Codex" in (output / "README.md").read_text(encoding="utf-8")
+
+
+def test_a_preview_export_with_repo_leaves_out_a_codex_thread_outside_that_repository(
+    history: SyntheticHistory, tmp_path: Path
+) -> None:
+    place_codex_thread(history)
+    output = tmp_path / "shared"
+    repository = history.sessions["main_checkout"].cwd
+
+    run = run_goodall(
+        ["export", "metadata", "--since", "2026-11-15", "--repo", str(repository), "--output", str(output)],
+        RealRunner(),
+    )
+
+    assert run.exit_code == exit_codes.SUCCESS, run.standard_error
+    for entry in entries_of(exported_timeline(output)):
+        assert entry["source"] == "claude"
+
+
+def test_the_evidence_header_places_a_codex_moment_given_by_file_and_line(
+    history: SyntheticHistory, tmp_path: Path
+) -> None:
+    rollout = place_codex_thread(history)
+    incident = tmp_path / "incident.toml"
+    incident.write_text(
+        f'schema_version = 1\n[[moment]]\nfile = "{rollout}"\nline = {CODEX_TOOL_CALL_LINE}\n', encoding="utf-8"
+    )
+    output = tmp_path / "shared"
+
+    run = run_goodall(
+        ["export", "metadata", "--since", "2026-11-15", "--output", str(output), "--incident", str(incident)],
+        RealRunner(),
+    )
+
+    assert run.exit_code == exit_codes.SUCCESS, run.standard_error
+    readme = " ".join((output / "README.md").read_text(encoding="utf-8").split())
+    assert "by the agent, in codex_exec, marked by the person as where it went wrong" in readme
+    assert "a tool call" in readme
