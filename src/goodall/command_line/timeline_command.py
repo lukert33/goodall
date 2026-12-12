@@ -11,6 +11,7 @@ tests/command_line/test_help_golden.py.
 import argparse
 
 from goodall.attribution.timeline_command import TimelineRequest, run_timeline
+from goodall.attribution.timeline_history import HistoryRequest, run_timeline_history
 from goodall.command_line.command_context import CommandContext
 
 # The full names this module runs, as `command_name` is stored in the parser's defaults.
@@ -46,11 +47,48 @@ def add_arguments(commands: argparse._SubParsersAction) -> None:  # type: ignore
         "--pointers", action="store_true", help="Show where each entry is in a raw record: the file and the line."
     )
     timeline.add_argument("--json", action="store_true", help="Print the entries as one JSON document.")
+    timeline.add_argument(
+        "--since",
+        metavar="<YYYY-MM-DD>",
+        help=(
+            "List the Claude Code, Codex and Antigravity history on this Mac from the start of this day, read in "
+            "place, instead of a work block. No eval is needed. With --json each entry has its event address, to "
+            "mark it in an incident file."
+        ),
+    )
+    timeline.add_argument(
+        "--until",
+        metavar="<YYYY-MM-DD>",
+        help="List the history on this Mac up to the end of this day. With --since the same day, that day alone.",
+    )
+    timeline.add_argument(
+        "--repo",
+        metavar="<folder>",
+        action="append",
+        default=[],
+        dest="repositories",
+        help=(
+            "List only the Claude Code sessions and Codex threads that worked in this git repository; give it "
+            "more than once for more. Every Antigravity conversation is listed whatever this says."
+        ),
+    )
     timeline.set_defaults(command_name="timeline")
 
 
 def run(command_name: str, arguments: argparse.Namespace, context: CommandContext) -> int:
     """Run `goodall timeline` (the only name in COMMAND_NAMES) and return its exit code."""
+    if arguments.since is not None or arguments.until is not None or arguments.repositories:
+        history_request = HistoryRequest(
+            since=arguments.since,
+            until=arguments.until,
+            repositories=arguments.repositories,
+            show_all=arguments.show_all,
+            show_pointers=arguments.pointers,
+            as_json=arguments.json,
+            work_block_id=arguments.work_block_id,
+            rebuild=arguments.rebuild,
+        )
+        return run_timeline_history(context.terminal, context.runner, context.clock(), history_request)
     timeline_request = TimelineRequest(
         work_block_id=arguments.work_block_id,
         rebuild=arguments.rebuild,

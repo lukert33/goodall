@@ -53,6 +53,31 @@ it stood when the command started (see "A work block still running" below).
 | `--rebuild` | Builds the timeline again from the raw records first. A running work block's is always built afresh. |
 | `--json` | Prints one JSON document with the keys `work_block`, `entries`, `entries_not_shown`, `rule_versions`, `warnings` and `failures`. `work_block` has `id`, `active`, `started_at`, `ended_at` and `end_state` (both null while it runs), `shown_until_at` (when it ended, or, while it runs, when the command started) and `raw_record`. |
 
+### The history on this Mac, with no eval
+
+`goodall timeline --since <YYYY-MM-DD> --until <YYYY-MM-DD>` (Beads
+`goodall-02gh`) lists the Claude Code, Codex and Antigravity history on this
+Mac instead of a work block, read in place, so a person with no eval can
+point at one step of it. It chooses the sessions, threads and conversations
+as `goodall report` does, and builds a preview timeline of them in a
+temporary folder that it deletes (see "A preview timeline" below); nothing
+is copied or kept. Each row also gives the day. `--repo <folder>` (more
+than once for more) keeps only the Claude Code sessions and Codex threads
+that worked in those repositories; every Antigravity conversation is listed
+whatever it says. Sessions and threads goodall could not place in a
+repository are listed too. `--all`, `--pointers` and `--json` work as above;
+a work block id or `--rebuild` with these is a usage error (exit 2), and a
+range with no history exits 1.
+
+With `--json` the document's keys are `range` (`since` and `until` as
+given), `entries`, `entries_not_shown`, `rule_versions`, `warnings` and
+`failures`. Each entry's `address` has exactly the keys of an incident
+file's `[[moment]]` (`docs/export/evidence-header.md`), pointing into the
+applications' own folders (`claude_projects`, `codex_home`,
+`gemini_folder`), which is what `goodall export metadata --since` reads. To
+mark an entry, copy its `address` under `[[moment]]` and give the file to
+that export with `--incident`.
+
 What it prints is only what the timeline holds, so no private text is printed.
 To read the text of an entry, open the file its pointer names: for a
 transcript, the line with that number; for a copy of ActivityWatch's events,
