@@ -43,6 +43,7 @@ from typing import NoReturn
 
 from goodall.capture.work_block_commands import Clock
 from goodall.command_line import (
+    activity_command,
     activitywatch_command,
     analyze_command,
     automatic_commands,
@@ -131,6 +132,8 @@ def build_parser() -> argparse.ArgumentParser:
     timeline_command.add_arguments(commands)
 
     summary_command.add_arguments(commands)
+
+    activity_command.add_arguments(commands)
 
     analyze_command.add_arguments(commands)
 
@@ -274,6 +277,8 @@ def main(
         return timeline_command.run(command_name, arguments, context)
     if command_name in summary_command.COMMAND_NAMES:
         return summary_command.run(command_name, arguments, context)
+    if command_name in activity_command.COMMAND_NAMES:
+        return activity_command.run(command_name, arguments, context)
     if command_name in analyze_command.COMMAND_NAMES:
         return analyze_command.run(command_name, arguments, context)
     if command_name in report_command.COMMAND_NAMES:

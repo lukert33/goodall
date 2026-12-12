@@ -161,7 +161,7 @@ def watched_time_from(buckets: list[dict[str, Any]]) -> WatchedTime:
     event is kept. An event no rule can read is counted in `not_read`.
     """
     watched = WatchedTime()
-    longest: dict[tuple[str, object], tuple[datetime, datetime, object]] = {}
+    longest: dict[tuple[str, object], tuple[datetime, datetime, ApplicationFocus | AwayFromKeyboard]] = {}
     for bucket in buckets:
         unfamiliar: list[UnfamiliarRecord] = []
         for started_at, action in actions_from_bucket(bucket, unfamiliar):
@@ -178,11 +178,11 @@ def watched_time_from(buckets: list[dict[str, Any]]) -> WatchedTime:
             if earlier is None or (earlier[1] - earlier[0]) < (ended_at - started_at):
                 longest[key] = (started_at, ended_at, action)
         watched.not_read += len(unfamiliar)
-    for started_at, ended_at, action in longest.values():
-        if isinstance(action, ApplicationFocus):
-            watched.focus.append(FocusSpan(started_at, ended_at, action.app, action.title))
+    for kept_started_at, kept_ended_at, kept in longest.values():
+        if isinstance(kept, ApplicationFocus):
+            watched.focus.append(FocusSpan(kept_started_at, kept_ended_at, kept.app, kept.title))
         else:
-            watched.away.append(Span(started_at, ended_at))
+            watched.away.append(Span(kept_started_at, kept_ended_at))
     watched.focus.sort(key=lambda span: span.started_at)
     watched.away.sort(key=lambda span: span.started_at)
     return watched

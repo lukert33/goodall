@@ -1,0 +1,848 @@
+<!doctype html>
+<!--
+The goodall activity page (ADR 0030). goodall.surfaces.activity_page writes a copy of this
+file each time `goodall activity` runs, filling in its marked places: the look goodall's
+pages share (page_style.css and page_masthead.html, through goodall.surfaces.pages), the
+look of the wizard's line of steps and cards (history_wizard_style.css), the page's
+document (goodall.surfaces.activity_sources) and the portable part of the script,
+page_toml.js and activity_page.js. It holds window titles, notes and prompts, so goodall
+writes it into a folder only this account can open; nothing is listening behind it and it
+loads nothing. Choosing days, leaving out an application or opening a row redraws the page
+in the browser, so it needs no server. Its three screens are one file: your activity, what
+to export, and the review, whose Make the export button hands the browser one small file
+that `goodall activity`, still open in Terminal, reads. The last screen, Done, is a page
+goodall writes once the export is made (goodall.surfaces.activity_export).
+
+Every word from the record (an application's name, a window title, a project, a
+workstream, a note, a mistake, a prompt) is put into the page with textContent, never as
+markup. A row opens with <details>, which every browser and screen reader operates by
+keyboard, and every checkbox, radio and date field has a visible label
+(tests/surfaces/test_activity_page.py checks the names).
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'">
+<title>goodall: your activity</title>
+<style>
+/*GOODALL_PAGE_STYLE*/
+/*GOODALL_WIZARD_STYLE*/
+  /* What only the activity page uses. */
+  .wrap { max-width: 860px; }
+  .masthead .inner { max-width: 860px; }
+  .wizard .card h2 { font-size: 1.2rem; margin: 0 0 4px; }
+  .lead { font-size: 1.05rem; margin-bottom: 20px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px 20px; margin-bottom: 16px; }
+  .card > .small.muted { margin-bottom: 12px; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-bottom: 16px; }
+  .tile { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; }
+  .tile .figure { font-family: var(--serif); font-size: 1.7rem; font-weight: 600; line-height: 1.15; }
+  .tile .label { font-size: .78rem; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+  .tile .more { font-size: .875rem; color: var(--muted); margin-top: 2px; }
+  .range { display: flex; flex-wrap: wrap; gap: 12px 16px; align-items: flex-end; margin-bottom: 12px; }
+  .range label { font-weight: 600; font-size: .875rem; display: block; margin-bottom: 2px; }
+  input[type=date] { font: inherit; color: var(--ink); background: var(--paper); border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; }
+  .day-chips { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0; }
+  .day-chip { font: inherit; font-size: .875rem; color: var(--muted); background: var(--card); border: 1px solid var(--line); border-radius: 999px; padding: 5px 13px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+  .day-chip strong { color: var(--ink); font-weight: 600; }
+  .day-chip.on { background: var(--canopy); border-color: var(--forest); color: var(--forest); }
+  .day-chip.on strong { color: var(--forest); }
+  .quiet-days { font-size: .78rem; color: var(--muted); padding: 0 2px; white-space: nowrap; }
+  /* A row that opens: the line everyone sees, and what only the person who opens it sees. */
+  details.row { border-top: 1px solid var(--line); }
+  details.row > summary { list-style: none; cursor: pointer; display: grid; grid-template-columns: 22px minmax(120px, 1.1fr) 2fr auto; gap: 10px; align-items: center; padding: 9px 0; }
+  details.row > summary::-webkit-details-marker { display: none; }
+  details.row > summary::before { content: "\25B8"; color: var(--muted); font-size: .8rem; }
+  details.row[open] > summary::before { content: "\25BE"; }
+  details.row.with-box > summary { grid-template-columns: 22px 22px minmax(120px, 1.1fr) 2fr auto; }
+  details.row .row-name { font-weight: 600; overflow-wrap: anywhere; }
+  details.row .row-figure { font-family: var(--mono); font-size: .85rem; white-space: nowrap; text-align: right; min-width: 5.5em; }
+  details.row .row-facts { color: var(--muted); font-size: .875rem; }
+  details.row.off .row-name, details.row.off .row-figure { color: var(--muted); text-decoration: line-through; }
+  details.row .inside { padding: 2px 0 14px 32px; font-size: .9rem; }
+  details.row input[type=checkbox] { accent-color: var(--forest); margin: 0; }
+  .bar { height: 10px; border-radius: 5px; background: var(--paper-deep); overflow: hidden; display: flex; }
+  .bar span { display: block; height: 100%; }
+  .bar .block { background: var(--forest); }
+  .bar .other { background: var(--line); }
+  .bar .person { background: var(--ochre); }
+  .bar .agent { background: var(--forest); }
+  .row.idle { border-top: 1px dashed var(--line); display: grid; grid-template-columns: 22px minmax(120px, 1.1fr) 2fr auto; gap: 10px; align-items: center; padding: 9px 0; color: var(--muted); }
+  .row.idle .row-figure { font-family: var(--mono); font-size: .85rem; text-align: right; min-width: 5.5em; }
+  table.plain { border-collapse: collapse; width: 100%; }
+  table.plain th { text-align: left; font-weight: 600; color: var(--muted); font-size: .8rem; padding: 2px 12px 4px 0; }
+  table.plain td { padding: 3px 12px 3px 0; vertical-align: top; overflow-wrap: anywhere; }
+  table.plain td.number, table.plain th.number { text-align: right; white-space: nowrap; font-family: var(--mono); font-size: .82rem; padding-right: 0; }
+  .words { white-space: pre-wrap; overflow-wrap: anywhere; margin: 4px 0 10px; padding-left: 12px; border-left: 3px solid var(--line); }
+  .words.note-words { border-left-color: var(--ochre); }
+  .words.mistake-words { border-left-color: var(--earth); }
+  .kind { font-size: .75rem; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 8px 0 0; }
+  .tag { font-size: .75rem; font-weight: 600; border-radius: 999px; padding: 1px 9px; border: 1px solid var(--line); background: var(--paper-deep); white-space: nowrap; }
+  .tag.mistake { background: var(--earth-soft); color: var(--earth); border-color: transparent; }
+  .tag.note-tag { background: var(--ochre-soft); color: var(--ochre); border-color: transparent; }
+  .split { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .split .side { border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; }
+  .split .side.block-side { border-left: 4px solid var(--forest); }
+  .split .side h3 { margin: 0 0 4px; }
+  .split .side p { margin: 0 0 2px; }
+  .legend { display: flex; gap: 14px; font-size: .78rem; color: var(--muted); margin: 0 0 6px; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+  .checks { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 0 0 10px; }
+  .checks label { font-size: .9rem; }
+  .checks input { accent-color: var(--forest); margin-right: 6px; }
+  .day-heading { font-size: .8rem; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); margin: 14px 0 4px; }
+  .wizard-buttons { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 22px; }
+  fieldset { border: none; margin: 0; padding: 0; }
+  legend { font-weight: 600; padding: 0; margin-bottom: 4px; }
+  .choice { display: flex; gap: 12px; flex-wrap: wrap; margin: 10px 0 4px; }
+  .choice label { flex: 1 1 260px; border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; cursor: pointer; background: var(--card); }
+  .choice label.on { border-color: var(--forest); background: var(--canopy); }
+  .choice label.unavailable { cursor: not-allowed; color: var(--muted); }
+  .choice input { margin-right: 6px; accent-color: var(--forest); }
+  .choice .option-text { display: block; font-size: .9rem; margin-top: 4px; }
+  .honored { border-top: 1px solid var(--line); padding: 10px 0; }
+  .honored:first-of-type { border-top: none; }
+  .honored label { font-weight: 600; }
+  .honored input { accent-color: var(--forest); margin-right: 6px; }
+  .honored .line { display: block; color: var(--muted); font-size: .875rem; margin: 2px 0 0 24px; }
+  .honored.unavailable label { color: var(--muted); font-weight: 500; }
+</style>
+</head>
+<body>
+<!--GOODALL_MASTHEAD-->
+
+<noscript><div class="noscript"><p>This page needs JavaScript to add up your activity. Turn JavaScript on for local files, or read the record in Terminal instead: <code>goodall timeline</code>.</p></div></noscript>
+
+<main class="wrap wizard">
+  <ol class="wizard-steps" aria-label="Steps" id="steps"></ol>
+
+  <section id="screen-activity">
+    <h1 id="activity-heading" tabindex="-1">Your activity</h1>
+    <p class="muted lead" id="lead"></p>
+
+    <div class="card">
+      <h2 id="days-heading">Days</h2>
+      <p class="small muted" id="days-help">The days with something recorded. Click one to see it alone, or set a range.</p>
+      <div class="range">
+        <div><label for="since">From</label><input type="date" id="since"></div>
+        <div><label for="until">To</label><input type="date" id="until"></div>
+        <button type="button" class="plain" id="every-day">Every day</button>
+      </div>
+      <div class="day-chips" id="day-chips" role="group" aria-labelledby="days-heading"></div>
+    </div>
+
+    <div class="tiles" id="tiles"></div>
+
+    <section class="card" id="split-card" aria-labelledby="split-heading" hidden>
+      <h2 id="split-heading">Your work blocks and everything else</h2>
+      <p class="small muted">This account is used for other things too. Only what happened in a work block is in your record.</p>
+      <div class="split" id="split"></div>
+    </section>
+
+    <section class="card" aria-labelledby="applications-heading">
+      <h2 id="applications-heading">Time by application</h2>
+      <p class="small muted" id="applications-help">The window in front while you were at the keyboard. Untick an application to leave it out; open one to see its days and window titles.</p>
+      <div id="applications"></div>
+    </section>
+
+    <section class="card" aria-labelledby="agents-heading">
+      <h2 id="agents-heading">Agent sessions</h2>
+      <p class="small muted" id="agents-help"></p>
+      <div id="agents"></div>
+    </section>
+
+    <section class="card" aria-labelledby="work-blocks-heading">
+      <h2 id="work-blocks-heading">Work blocks</h2>
+      <p class="small muted">Open one to see what you asked, your notes and the mistakes you marked.</p>
+      <div class="checks" id="workstreams" role="group" aria-label="Workstreams"></div>
+      <div id="work-blocks"></div>
+    </section>
+
+    <div class="wizard-buttons">
+      <span class="small muted" id="chosen-line"></span>
+      <button type="button" class="finish-button" id="continue">Continue to export</button>
+    </div>
+  </section>
+
+  <section id="screen-export" hidden>
+    <h1 id="export-heading" tabindex="-1">What to export</h1>
+    <p class="muted lead">Goodall makes a folder on this Mac. Nothing is sent anywhere: who gets it is up to you.</p>
+
+    <div class="card">
+      <fieldset>
+        <legend>How much to share</legend>
+        <div class="choice" id="levels"></div>
+      </fieldset>
+      <p class="small muted" id="redacted-line"></p>
+    </div>
+
+    <div class="card">
+      <h2>What you chose</h2>
+      <p class="small muted">What each export can follow today.</p>
+      <div id="honored"></div>
+    </div>
+
+    <div class="wizard-buttons">
+      <button type="button" class="plain" id="back-to-activity">Back</button>
+      <button type="button" class="finish-button" id="to-review">Review</button>
+    </div>
+  </section>
+
+  <section id="screen-review" hidden>
+    <h1 id="review-heading" tabindex="-1">Review</h1>
+    <p class="muted lead">This is what goodall will make. Nothing is made until you press the button.</p>
+    <div class="found-card evidence"><dl id="review-list"></dl></div>
+    <div class="wizard-buttons">
+      <button type="button" class="plain" id="back-to-export">Back</button>
+      <button type="button" class="finish-button" id="make-export">Make the export</button>
+    </div>
+    <div class="handed" id="handed" role="status" aria-live="polite" hidden></div>
+  </section>
+</main>
+
+<script type="application/json" id="goodall-activity">GOODALL_ACTIVITY</script>
+<script>
+/*GOODALL_PORTABLE_PART*/
+</script>
+<script>
+// ---------------------------------------------------------------------------
+// The page itself: drawing what the portable part added up. Every word from
+// the record goes in with textContent.
+// ---------------------------------------------------------------------------
+
+var data = JSON.parse(document.getElementById("goodall-activity").textContent);
+var view = viewFromHash(data, location.hash);
+var state = view.state;
+var STEP_NAMES = ["Your activity", "What to export", "Review", "Done"];
+var SCREENS = ["activity", "export", "review"];
+var mixed = data.account_mode === "mixed";
+
+function byId(id) {
+  return document.getElementById(id);
+}
+
+// A new element with a class and text; `text` is always put in as text.
+function el(tag, className, text) {
+  var element = document.createElement(tag);
+  if (className) {
+    element.className = className;
+  }
+  if (text !== undefined && text !== null) {
+    element.textContent = text;
+  }
+  return element;
+}
+
+function clear(element) {
+  while (element.firstChild) {
+    element.removeChild(element.firstChild);
+  }
+}
+
+function isOpen(key) {
+  return view.open.indexOf(key) !== -1;
+}
+
+function rememberView() {
+  history.replaceState(null, "", hashFromState(state, view.screen, view.open));
+}
+
+// A row that opens. `key` names it in the page's address, so a reload keeps it open.
+function openingRow(key, className) {
+  var details = el("details", "row" + (className ? " " + className : ""));
+  details.open = isOpen(key);
+  details.addEventListener("toggle", function () {
+    var place = view.open.indexOf(key);
+    if (details.open && place === -1) {
+      view.open.push(key);
+    } else if (!details.open && place !== -1) {
+      view.open.splice(place, 1);
+    }
+    rememberView();
+  });
+  return details;
+}
+
+function bar(parts) {
+  var holder = el("div", "bar");
+  holder.setAttribute("aria-hidden", "true");
+  for (var index = 0; index < parts.length; index++) {
+    var part = el("span", parts[index].kind);
+    part.style.width = Math.max(0, Math.min(100, parts[index].percent)) + "%";
+    holder.appendChild(part);
+  }
+  return holder;
+}
+
+function drawSteps() {
+  var steps = byId("steps");
+  clear(steps);
+  var current = SCREENS.indexOf(view.screen);
+  for (var index = 0; index < STEP_NAMES.length; index++) {
+    var item = el("li", index < current ? "done" : index === current ? "now" : "");
+    if (index === current) {
+      item.setAttribute("aria-current", "step");
+    }
+    item.appendChild(el("span", "num", String(index + 1)));
+    item.appendChild(document.createTextNode(" " + STEP_NAMES[index]));
+    steps.appendChild(item);
+  }
+}
+
+function drawLead() {
+  var words = data.eval_name + ", " + rangeForPeople(data.first_day, data.last_day) + ". ";
+  words += mixed
+    ? "This account is in mixed mode: goodall records only while a work block runs."
+    : "This account is for this eval alone, so everything in it is part of the record.";
+  byId("lead").textContent = words;
+}
+
+function drawDays() {
+  var since = byId("since");
+  var until = byId("until");
+  since.min = until.min = data.first_day;
+  since.max = until.max = data.last_day;
+  since.value = state.since;
+  until.value = state.until;
+  var chips = byId("day-chips");
+  clear(chips);
+  var days = daysWithActivity(data);
+  for (var index = 0; index < days.length; index++) {
+    var day = days[index];
+    if (day.quietDaysBefore > 0) {
+      chips.appendChild(el("span", "quiet-days", countOf(day.quietDaysBefore, "quiet day", "quiet days")));
+    }
+    var chosen = dayIsChosen(state, day.day);
+    var chip = el("button", "day-chip" + (chosen ? " on" : ""));
+    chip.type = "button";
+    chip.setAttribute("aria-pressed", chosen ? "true" : "false");
+    chip.setAttribute("data-day", day.day);
+    chip.appendChild(el("strong", "", dayForPeople(day.day)));
+    var facts = day.workBlocks > 0 ? countOf(day.workBlocks, "work block", "work blocks") : countOf(day.sessions, "session", "sessions");
+    chip.appendChild(document.createTextNode(" " + facts));
+    chip.addEventListener("click", chooseDay);
+    chips.appendChild(chip);
+  }
+}
+
+function chooseDay(event) {
+  var day = event.currentTarget.getAttribute("data-day");
+  state.since = day;
+  state.until = day;
+  draw();
+}
+
+function tile(label, figure, more) {
+  var holder = el("div", "tile");
+  holder.appendChild(el("div", "label", label));
+  holder.appendChild(el("div", "figure", figure));
+  holder.appendChild(el("div", "more", more));
+  return holder;
+}
+
+function drawTiles(numbers) {
+  var tiles = byId("tiles");
+  clear(tiles);
+  var blockMore = durationWords(numbers.workBlockSeconds) + " recorded";
+  if (numbers.notes > 0 || numbers.mistakes > 0) {
+    blockMore += " · " + countOf(numbers.notes, "note", "notes") + " · " + countOf(numbers.mistakes, "mistake", "mistakes");
+  }
+  tiles.appendChild(tile("Work blocks", String(numbers.workBlocks), blockMore));
+  if (data.application_time.why_not === null) {
+    tiles.appendChild(tile("At the keyboard", durationWords(numbers.keyboardSeconds), "idle " + durationWords(numbers.idleSeconds) + ", set apart"));
+  }
+  var sessions = numbers.insideSessions + (mixed ? 0 : numbers.outsideSessions);
+  tiles.appendChild(tile("Agent sessions", String(sessions), mixed ? "in your work blocks" : "across your tools"));
+  tiles.appendChild(tile("Steps", String(numbers.personSteps + numbers.agentSteps + numbers.unlabeledSteps),
+    whoActedWords({ personSteps: numbers.personSteps, agentSteps: numbers.agentSteps, unlabeledSteps: numbers.unlabeledSteps })));
+}
+
+function drawSplit(numbers, tools) {
+  var card = byId("split-card");
+  card.hidden = !mixed;
+  if (!mixed) {
+    return;
+  }
+  var split = byId("split");
+  clear(split);
+  var inside = el("div", "side block-side");
+  inside.appendChild(el("h3", "", "In your work blocks"));
+  inside.appendChild(el("p", "", countOf(numbers.workBlocks, "work block", "work blocks") + ", " + durationWords(numbers.workBlockSeconds)));
+  inside.appendChild(el("p", "", countOf(numbers.insideSessions, "agent session", "agent sessions") + ", " +
+    whoActedWords({ personSteps: numbers.personSteps, agentSteps: numbers.agentSteps, unlabeledSteps: numbers.unlabeledSteps })));
+  if (data.application_time.why_not === null) {
+    inside.appendChild(el("p", "", durationWords(numbers.keyboardSeconds) + " at the keyboard"));
+  }
+  inside.appendChild(el("p", "small muted", "Recorded. An export is made from this."));
+  var projects = {};
+  var projectCount = 0;
+  for (var index = 0; index < tools.length; index++) {
+    for (var place = 0; place < tools[index].projects.length; place++) {
+      var project = tools[index].projects[place];
+      if (project.outside.sessions > 0 && project.project !== null && !projects[project.project]) {
+        projects[project.project] = true;
+        projectCount += 1;
+      }
+    }
+  }
+  var outside = el("div", "side");
+  outside.appendChild(el("h3", "", "Everything else"));
+  outside.appendChild(el("p", "", countOf(numbers.outsideSessions, "agent session", "agent sessions") + " on this Mac outside a work block"));
+  if (projectCount > 0) {
+    outside.appendChild(el("p", "", "in " + countOf(projectCount, "project", "projects")));
+  }
+  outside.appendChild(el("p", "small muted", "Not recorded. Goodall counts these sessions and reads nothing in them."));
+  split.appendChild(inside);
+  split.appendChild(outside);
+}
+
+function drawApplications(totals) {
+  var holder = byId("applications");
+  clear(holder);
+  if (data.application_time.why_not !== null) {
+    byId("applications-help").hidden = true;
+    holder.appendChild(el("p", "note", data.application_time.why_not));
+    return;
+  }
+  if (totals.rows.length === 0) {
+    holder.appendChild(el("p", "muted", "ActivityWatch recorded nothing on these days."));
+    return;
+  }
+  for (var index = 0; index < totals.rows.length; index++) {
+    holder.appendChild(applicationRow(totals.rows[index], totals.longest, index));
+  }
+  if (totals.idleSeconds > 0) {
+    var idle = el("div", "row idle");
+    idle.appendChild(el("span", "", ""));
+    idle.appendChild(el("span", "", "Idle, away from the keyboard"));
+    idle.appendChild(el("span", "row-facts small", "Set apart: counted for no application."));
+    idle.appendChild(el("span", "row-figure", durationWords(totals.idleSeconds)));
+    holder.appendChild(idle);
+  }
+}
+
+function applicationRow(row, longest, index) {
+  var details = openingRow("app:" + row.application, "with-box" + (row.on ? "" : " off"));
+  var summary = el("summary");
+  var box = el("input");
+  box.type = "checkbox";
+  box.checked = row.on;
+  box.id = "application-" + index;
+  box.setAttribute("aria-label", "Include " + row.application);
+  box.addEventListener("click", function (event) { event.stopPropagation(); });
+  box.addEventListener("change", function () {
+    var place = state.applicationsOff.indexOf(row.application);
+    if (box.checked && place !== -1) {
+      state.applicationsOff.splice(place, 1);
+    } else if (!box.checked && place === -1) {
+      state.applicationsOff.push(row.application);
+    }
+    draw();
+  });
+  summary.appendChild(box);
+  summary.appendChild(el("span", "row-name", row.application));
+  summary.appendChild(bar([{ kind: "block", percent: longest ? 100 * row.seconds / longest : 0 }]));
+  summary.appendChild(el("span", "row-figure", durationWords(row.seconds)));
+  details.appendChild(summary);
+  var inside = el("div", "inside");
+  var days = [];
+  for (var place = 0; place < row.days.length; place++) {
+    days.push(dayForPeople(row.days[place].day) + " " + durationWords(row.days[place].seconds));
+  }
+  inside.appendChild(el("p", "muted", days.join(" · ")));
+  if (row.titles.length > 0) {
+    var table = el("table", "plain");
+    var head = el("tr");
+    head.appendChild(el("th", "", "Window title"));
+    head.appendChild(el("th", "number", "Time"));
+    table.appendChild(head);
+    for (place = 0; place < row.titles.length; place++) {
+      var line = el("tr");
+      line.appendChild(el("td", "", row.titles[place].title));
+      line.appendChild(el("td", "number", durationWords(row.titles[place].seconds)));
+      table.appendChild(line);
+    }
+    inside.appendChild(table);
+    if (row.titlesLeftOut > 0) {
+      inside.appendChild(el("p", "small muted", "And " + countOf(row.titlesLeftOut, "more title", "more titles") + ", each shown for less time."));
+    }
+  }
+  details.appendChild(inside);
+  return details;
+}
+
+function drawAgents(tools) {
+  byId("agents-help").textContent = mixed
+    ? "Sessions with a step in one of your work blocks, with who acted. Open a tool to see its projects, and the sessions outside your work blocks."
+    : "Sessions by tool, with who acted. Open a tool to see its projects.";
+  var holder = byId("agents");
+  clear(holder);
+  if (tools.length === 0) {
+    holder.appendChild(el("p", "muted", "No agent session on these days."));
+    return;
+  }
+  var legend = el("p", "legend");
+  var you = el("span"); you.appendChild(el("i", "")); you.firstChild.style.background = "var(--ochre)"; you.appendChild(document.createTextNode("your steps"));
+  var agents = el("span"); agents.appendChild(el("i", "")); agents.firstChild.style.background = "var(--forest)"; agents.appendChild(document.createTextNode("agents' steps"));
+  legend.appendChild(you);
+  legend.appendChild(agents);
+  holder.appendChild(legend);
+  for (var index = 0; index < tools.length; index++) {
+    holder.appendChild(toolRow(tools[index]));
+  }
+}
+
+// The count a tool or project shows: what happened in work blocks in mixed account mode, everything otherwise.
+function shownCount(inside, outside) {
+  if (mixed) {
+    return inside;
+  }
+  return {
+    sessions: inside.sessions + outside.sessions,
+    uncountedSessions: inside.uncountedSessions + outside.uncountedSessions,
+    personSteps: inside.personSteps + outside.personSteps,
+    agentSteps: inside.agentSteps + outside.agentSteps,
+    unlabeledSteps: inside.unlabeledSteps + outside.unlabeledSteps
+  };
+}
+
+function toolRow(tool) {
+  var details = openingRow("tool:" + tool.tool, "");
+  var count = shownCount(tool.inside, tool.outside);
+  var steps = count.personSteps + count.agentSteps + count.unlabeledSteps;
+  var summary = el("summary");
+  summary.appendChild(el("span", "row-name", tool.tool));
+  var middle = el("span");
+  if (count.sessions === 0) {
+    middle.appendChild(el("span", "row-facts", "None in a work block."));
+  } else if (count.uncountedSessions === count.sessions) {
+    middle.appendChild(el("span", "row-facts", "Goodall does not read this tool's steps yet."));
+  } else {
+    middle.appendChild(bar([
+      { kind: "person", percent: steps ? 100 * count.personSteps / steps : 0 },
+      { kind: "agent", percent: steps ? 100 * count.agentSteps / steps : 0 }
+    ]));
+    var facts = whoActedWords(count);
+    if (count.uncountedSessions > 0) {
+      facts += " · steps not read in " + countOf(count.uncountedSessions, "session", "sessions");
+    }
+    middle.appendChild(el("span", "row-facts", facts));
+  }
+  summary.appendChild(middle);
+  var figure = countOf(count.sessions, "session", "sessions");
+  if (mixed && tool.outside.sessions > 0) {
+    figure += " · " + tool.outside.sessions + " elsewhere";
+  }
+  summary.appendChild(el("span", "row-figure", figure));
+  details.appendChild(summary);
+  var inside = el("div", "inside");
+  var table = el("table", "plain");
+  var head = el("tr");
+  head.appendChild(el("th", "", "Project"));
+  head.appendChild(el("th", "number", mixed ? "In work blocks" : "Sessions"));
+  head.appendChild(el("th", "number", "You"));
+  head.appendChild(el("th", "number", "Agents"));
+  if (mixed) {
+    head.appendChild(el("th", "number", "Everything else"));
+  }
+  table.appendChild(head);
+  for (var index = 0; index < tool.projects.length; index++) {
+    var project = tool.projects[index];
+    var projectCount = shownCount(project.inside, project.outside);
+    var line = el("tr");
+    line.appendChild(el("td", project.project === null ? "muted" : "", project.project === null ? "No project found" : project.project));
+    line.appendChild(el("td", "number", String(projectCount.sessions)));
+    line.appendChild(el("td", "number", String(projectCount.personSteps)));
+    line.appendChild(el("td", "number", String(projectCount.agentSteps)));
+    if (mixed) {
+      line.appendChild(el("td", "number", String(project.outside.sessions)));
+    }
+    table.appendChild(line);
+  }
+  inside.appendChild(table);
+  if (count.unlabeledSteps > 0) {
+    inside.appendChild(el("p", "small muted", countOf(count.unlabeledSteps, "step has", "steps have") + " no label yet: goodall has no rule for who acted in this tool."));
+  }
+  details.appendChild(inside);
+  return details;
+}
+
+function drawWorkstreams() {
+  var holder = byId("workstreams");
+  clear(holder);
+  holder.hidden = data.workstreams.length < 2;
+  for (var index = 0; index < data.workstreams.length; index++) {
+    holder.appendChild(workstreamBox(data.workstreams[index], index));
+  }
+}
+
+function workstreamBox(name, index) {
+  var label = el("label");
+  var box = el("input");
+  box.type = "checkbox";
+  box.id = "workstream-" + index;
+  box.checked = !isOff(state.workstreamsOff, name);
+  box.addEventListener("change", function () {
+    var place = state.workstreamsOff.indexOf(name);
+    if (box.checked && place !== -1) {
+      state.workstreamsOff.splice(place, 1);
+    } else if (!box.checked && place === -1) {
+      state.workstreamsOff.push(name);
+    }
+    draw();
+  });
+  label.appendChild(box);
+  label.appendChild(document.createTextNode(name));
+  return label;
+}
+
+function drawWorkBlocks(blocks) {
+  var holder = byId("work-blocks");
+  clear(holder);
+  if (blocks.length === 0) {
+    holder.appendChild(el("p", "muted", "No work block on these days."));
+    return;
+  }
+  var day = null;
+  for (var index = 0; index < blocks.length; index++) {
+    if (blocks[index].day !== day) {
+      day = blocks[index].day;
+      holder.appendChild(el("p", "day-heading", dayForPeople(day)));
+    }
+    holder.appendChild(workBlockRow(blocks[index]));
+  }
+}
+
+function workBlockRow(block) {
+  var details = openingRow("block:" + block.id, "");
+  var summary = el("summary");
+  summary.appendChild(el("span", "row-name", block.started + " to " + block.ended + (block.ended_day !== block.day ? " (" + dayForPeople(block.ended_day) + ")" : "")));
+  var middle = el("span", "row-facts");
+  if (block.workstream !== null) {
+    middle.appendChild(el("span", "tag", block.workstream));
+    middle.appendChild(document.createTextNode(" "));
+  }
+  middle.appendChild(document.createTextNode(countOf(block.prompts, "prompt", "prompts") + " · " + countOf(block.tool_calls, "tool call", "tool calls") + " "));
+  if (block.notes.length > 0) {
+    middle.appendChild(el("span", "tag note-tag", countOf(block.notes.length, "note", "notes")));
+    middle.appendChild(document.createTextNode(" "));
+  }
+  if (block.mistakes.length > 0) {
+    middle.appendChild(el("span", "tag mistake", countOf(block.mistakes.length, "mistake", "mistakes")));
+  }
+  summary.appendChild(middle);
+  summary.appendChild(el("span", "row-figure", durationWords(block.seconds)));
+  details.appendChild(summary);
+  var inside = el("div", "inside");
+  wordsList(inside, "Mistakes you marked", block.mistakes, "mistake-words");
+  wordsList(inside, "Your notes", block.notes, "note-words");
+  wordsList(inside, "What you asked", block.asked, "");
+  if (block.asked_left_out > 0) {
+    inside.appendChild(el("p", "small muted", "And " + countOf(block.asked_left_out, "more prompt", "more prompts") + ". goodall summary shows the whole work block."));
+  }
+  if (!inside.firstChild) {
+    inside.appendChild(el("p", "muted", "Nothing was asked in this work block, and it has no note or marked mistake."));
+  }
+  details.appendChild(inside);
+  return details;
+}
+
+function wordsList(holder, heading, rows, className) {
+  if (rows.length === 0) {
+    return;
+  }
+  holder.appendChild(el("p", "kind", heading));
+  for (var index = 0; index < rows.length; index++) {
+    var words = rows[index].text === null ? "Its words could not be read." : rows[index].text;
+    holder.appendChild(el("p", "words " + className, rows[index].time + "  " + words));
+  }
+}
+
+function chosenLine() {
+  var words = rangeForPeople(state.since, state.until);
+  if (state.applicationsOff.length > 0) {
+    words += " · " + countOf(state.applicationsOff.length, "application", "applications") + " left out";
+  }
+  if (state.workstreamsOff.length > 0) {
+    words += " · " + countOf(state.workstreamsOff.length, "workstream", "workstreams") + " left out";
+  }
+  return words;
+}
+
+function drawLevels() {
+  var holder = byId("levels");
+  clear(holder);
+  holder.appendChild(levelChoice("metadata", "Metadata only",
+    "Times, durations, who acted, and tool and application names. No text you or your agents wrote.", true));
+  holder.appendChild(levelChoice("redacted", "Redacted record",
+    "The words of your agent conversations, with text that matches known patterns replaced.", data.redacted_record_can_be_made));
+  byId("redacted-line").textContent = data.redacted_record_can_be_made ? "" :
+    "The redacted record needs goodall's optional scout extra, which is not installed here, so it cannot be chosen.";
+}
+
+function levelChoice(level, name, help, available) {
+  var on = state.sharingLevel === level;
+  var label = el("label", (on ? "on" : "") + (available ? "" : " unavailable"));
+  var radio = el("input");
+  radio.type = "radio";
+  radio.name = "sharing-level";
+  radio.id = "level-" + level;
+  radio.checked = on;
+  radio.disabled = !available;
+  radio.addEventListener("change", function () {
+    state.sharingLevel = level;
+    draw();
+  });
+  label.appendChild(radio);
+  label.appendChild(el("strong", "", name));
+  label.appendChild(el("span", "option-text", help));
+  return label;
+}
+
+// One thing the person chose, as a tick box the export either follows or cannot.
+function honoredRow(id, name, checked, available, line, onChange) {
+  var holder = el("div", "honored" + (available ? "" : " unavailable"));
+  var label = el("label");
+  var box = el("input");
+  box.type = "checkbox";
+  box.id = id;
+  box.checked = checked;
+  box.disabled = !available;
+  if (onChange) {
+    box.addEventListener("change", function () { onChange(box.checked); });
+  }
+  label.appendChild(box);
+  label.appendChild(document.createTextNode(name));
+  holder.appendChild(label);
+  holder.appendChild(el("span", "line", line));
+  return holder;
+}
+
+function drawHonored(plan) {
+  var holder = byId("honored");
+  clear(holder);
+  var narrowed = daysAreNarrowed(data, state);
+  var range = rangeForPeople(state.since, state.until);
+  var daysLine;
+  if (!narrowed) {
+    daysLine = "You chose every day of the record, so there is nothing to narrow.";
+  } else if (plan.sharingLevel === "redacted") {
+    daysLine = "The redacted record cannot be narrowed to days yet: it holds every work block.";
+  } else {
+    daysLine = "Narrowed to days, the export holds agent sessions only. Time by application and work blocks go in only with the whole record.";
+    if (mixed) {
+      daysLine += " In this account it also holds the sessions outside your work blocks on those days.";
+    }
+  }
+  holder.appendChild(honoredRow("only-days", "Only " + range, plan.onlyChosenDays, plan.daysCanBeHonored, daysLine, function (checked) {
+    state.onlyChosenDays = checked;
+    draw();
+  }));
+  holder.appendChild(honoredRow("leave-out-applications",
+    plan.applicationsLeftOut > 0 ? "Leave out " + countOf(plan.applicationsLeftOut, "application", "applications") : "Leave out an application", false, false,
+    "No export can leave out an application yet, so every application is in it.", null));
+  holder.appendChild(honoredRow("leave-out-workstreams",
+    plan.workstreamsLeftOut > 0 ? "Leave out " + countOf(plan.workstreamsLeftOut, "workstream", "workstreams") : "Leave out a workstream", false, false,
+    "No export can leave out a workstream yet, so every workstream is in it.", null));
+}
+
+function drawReview(plan) {
+  var list = byId("review-list");
+  clear(list);
+  function part(label, text, code) {
+    list.appendChild(el("dt", "", label));
+    var value = el("dd");
+    if (code) {
+      value.appendChild(el("code", "", text));
+    } else {
+      value.textContent = text;
+    }
+    list.appendChild(value);
+  }
+  part("What", plan.what);
+  part("Days", plan.days);
+  part("What it holds", plan.holds);
+  var everything = "Every application and every workstream.";
+  if (plan.applicationsLeftOut > 0 || plan.workstreamsLeftOut > 0) {
+    everything += " What you left out on the first screen is still in it: no export can leave one out yet.";
+  }
+  part("Also in it", plan.onlyChosenDays ? "Every agent session of those days, whatever its project." : everything);
+  part("Where it goes", plan.sharingLevel === "redacted" ? data.export_folders.redacted : plan.onlyChosenDays ? data.export_folders.metadata_days : data.export_folders.metadata);
+  part("Goodall runs", plan.onlyChosenDays ? plan.command + " --output " + data.export_folders.metadata_days : plan.command, true);
+}
+
+function draw() {
+  var numbers = headline(data, state);
+  var tools = toolTotals(data, state);
+  var plan = exportPlan(data, state);
+  drawSteps();
+  drawLead();
+  drawDays();
+  drawTiles(numbers);
+  drawSplit(numbers, tools);
+  drawApplications(applicationTotals(data, state));
+  drawAgents(tools);
+  drawWorkstreams();
+  drawWorkBlocks(workBlocksShown(data, state));
+  byId("chosen-line").textContent = chosenLine();
+  drawLevels();
+  drawHonored(plan);
+  drawReview(plan);
+  for (var index = 0; index < SCREENS.length; index++) {
+    byId("screen-" + SCREENS[index]).hidden = SCREENS[index] !== view.screen;
+  }
+  rememberView();
+}
+
+function show(screen) {
+  view.screen = screen;
+  draw();
+  window.scrollTo(0, 0);
+  byId(screen + "-heading").focus();
+}
+
+function rangeChanged() {
+  var since = byId("since").value;
+  var until = byId("until").value;
+  if (!since || !until || since < data.first_day || until > data.last_day) {
+    draw();
+    return;
+  }
+  state.since = since <= until ? since : until;
+  state.until = since <= until ? until : since;
+  draw();
+}
+
+// Hand the browser the export request to save. A page opened from a file can only offer a download.
+function makeExport() {
+  var blob = new Blob([exportRequestToml(data, state)], { type: "application/toml" });
+  var link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = data.export_file_name;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  var handed = byId("handed");
+  clear(handed);
+  handed.appendChild(el("p", "", "Your browser saved " + data.export_file_name + " in " + data.downloads_folder + ". Goodall is making the export in Terminal, and opens the last screen when it is ready."));
+  handed.appendChild(el("p", "small muted", "The first time, your browser may ask whether this page may download a file: allow it. If nothing happens, goodall is no longer listening: run goodall activity again."));
+  handed.hidden = false;
+}
+
+byId("since").addEventListener("change", rangeChanged);
+byId("until").addEventListener("change", rangeChanged);
+byId("every-day").addEventListener("click", function () {
+  state.since = data.first_day;
+  state.until = data.last_day;
+  draw();
+});
+byId("continue").addEventListener("click", function () { show("export"); });
+byId("back-to-activity").addEventListener("click", function () { show("activity"); });
+byId("to-review").addEventListener("click", function () { show("review"); });
+byId("back-to-export").addEventListener("click", function () { show("export"); });
+byId("make-export").addEventListener("click", makeExport);
+draw();
+</script>
+</body>
+</html>
