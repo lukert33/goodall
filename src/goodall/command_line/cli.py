@@ -41,7 +41,6 @@ import argparse
 from datetime import UTC, datetime
 from typing import NoReturn
 
-from goodall import __version__
 from goodall.capture.work_block_commands import Clock
 from goodall.command_line import (
     activitywatch_command,
@@ -64,6 +63,7 @@ from goodall.command_line.command_context import CommandContext
 from goodall.core import exit_codes
 from goodall.core.runner import RealRunner, Runner
 from goodall.core.terminal import Failure, Terminal
+from goodall.core.version_text import installed_at, version_text
 
 UNRECOGNIZED_ARGUMENTS_PREFIX = "unrecognized arguments: "
 
@@ -113,7 +113,7 @@ def build_parser() -> argparse.ArgumentParser:
         prog="goodall",
         description="Record what a human and their AI agents each did during an open-world eval.",
     )
-    parser.add_argument("--version", action="version", version=f"goodall {__version__}")
+    parser.add_argument("--version", action="version", version=version_text(installed_at()))
     commands = parser.add_subparsers(title="commands", metavar="<command>")
 
     setup_commands.add_arguments(commands)

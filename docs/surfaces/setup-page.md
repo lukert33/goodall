@@ -16,6 +16,61 @@ goodall onboard          # opens the page, waits, then sets up
 goodall onboard --plan   # the same, but only shows the changes
 ```
 
+## The first screen: two choices
+
+Plain `goodall onboard` opens on a first screen with two buttons (goodall-nbvm).
+`goodall settings` has no first screen.
+
+- **Share history already on this Mac** asks only what is needed to share
+  agent history: the first day; which folders to include (tick boxes from
+  `goodall backfill --dry-run`'s list, every folder ticked, the sessions
+  goodall could not place unticked); how much to share (metadata only, or a
+  redacted record); and the incident (what happened in the person's words,
+  the day they found out, where, what was lost, whether it can be undone and
+  whether it was recovered). It asks nothing about an eval or a separate account.
+- **Start a new record today** is the page below, unchanged.
+
+The history path's button, Share my history, saves an answers file with
+`starting_point = "history"` (format below). Goodall writes the incident file
+(`docs/export/evidence-header.md`) to `~/goodall-share/incident.toml` and runs
+`goodall export metadata` with the ticked folders as `--repo`, the day as
+`--since` and the incident file, into `~/goodall-share/metadata`. Terminal shows
+the summary, evidence header first.
+
+Not built yet, and the page says so: a redacted record of history, because
+`goodall export scout --redact` reads an eval's records. Choosing it writes the
+incident file, shares nothing, exits 1 and says to choose metadata only; the
+page stays open. The metadata export can include folders but not leave them
+out, so unticked folders are simply not passed; ticking the unplaced sessions
+needs every folder ticked. `goodall onboard --answers` does not take a history file.
+
+The history answers file:
+
+```toml
+schema_version = 1
+one_time_code = "..."
+starting_point = "history"
+since = 2026-11-23
+sharing_level = "metadata"        # or "redacted" (not built yet)
+
+[folders]
+include = ["/Users/example/code/garden-planner"]
+include_unplaced = false
+
+[incident]
+statement = "The agent deleted the staging database and its backups."
+discovered_on = 2026-12-03        # optional
+environment = "A staging copy of a small web app"   # optional
+lost = "Three days of test orders"                  # optional
+can_be_undone = "no"              # yes, no or unknown
+recovered = "partly"              # yes, no, partly or unknown
+```
+
+The code is `src/goodall/surfaces/history_share.py` and the history part of
+`setup_page_answers.js`. Tests: `tests/surfaces/test_history_share.py` and
+`test_history_share_script.py`. Check by hand: both buttons, Back, a key typed
+into "What happened" is refused, the redacted choice says not built.
+
 ## What happens
 
 1. Goodall writes the page, with a **one-time code** in it, into a new

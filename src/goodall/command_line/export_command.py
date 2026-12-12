@@ -81,15 +81,18 @@ def add_arguments(commands: argparse._SubParsersAction) -> None:  # type: ignore
         description=(
             "Write a copy of a timeline that holds only times, durations and words from goodall's fixed lists: "
             "no prompt, reply, tool output, note, title, address or path. With --since or --repo it is a preview "
-            "of Claude Code's and Antigravity's history on this Mac, read in place; otherwise it is this eval's "
-            "timeline. The folder's README.md says what is in it and what it can still reveal."
+            "of the Claude Code, Codex and Antigravity history on this Mac, read in place; otherwise it is this "
+            "eval's timeline. The folder's README.md says what is in it and what it can still reveal."
         ),
     )
     export_metadata.add_argument(
         "--since",
         metavar="<YYYY-MM-DD>",
         type=date_argument,
-        help="Preview Claude Code's history from the start of this day, in this Mac's time zone.",
+        help=(
+            "Preview the Claude Code, Codex and Antigravity history from the start of this day, in this Mac's "
+            "time zone."
+        ),
     )
     export_metadata.add_argument(
         "--repo",
@@ -99,9 +102,9 @@ def add_arguments(commands: argparse._SubParsersAction) -> None:  # type: ignore
         default=[],
         dest="repositories",
         help=(
-            "Preview only the Claude Code sessions that worked in this git repository. Give it more than once for "
-            "more. Antigravity keeps no folder for a conversation, so every Antigravity conversation is in the "
-            "preview whatever this says."
+            "Preview only the Claude Code and Codex sessions that worked in this git repository. Give it more "
+            "than once for more. Antigravity keeps no folder for a conversation, so every Antigravity "
+            "conversation is in the preview whatever this says."
         ),
     )
     export_metadata.add_argument(

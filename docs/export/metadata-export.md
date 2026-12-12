@@ -5,7 +5,7 @@ share: it holds no text they or their agents wrote. It applies ADR 0017's
 release steps to the timeline (docs/attribution/timeline.md). The code is
 `src/goodall/export/metadata_export.py`.
 
-Rules version: **4** (`METADATA_EXPORT_RULES_VERSION`). Change this file
+Rules version: **5** (`METADATA_EXPORT_RULES_VERSION`). Change this file
 and the version in the same edit as the rules.
 
 ## What it reads
@@ -33,7 +33,15 @@ and the version in the same edit as the rules.
   transcript does not open that way is exported as the person's. What it
   cannot know: a person's own headless one-prompt run with tools off opens
   the same way, and is left out when a record names it.
-  New in rules version 4 (Beads `goodall-r6f9`): a preview also reads
+  New in rules version 5: the Codex threads on this Mac are read too, in
+  place from Codex's own folders (`$CODEX_HOME` and `~/.codex`), chosen as
+  `goodall backfill` and `goodall report` choose them: a thread with a
+  record since the start of the `--since` day and, with `--repo`, whose
+  own folder is in a repository given or inside a folder given. Each is in
+  no project (rule 3). A Codex subagent's replay of its parent's history
+  is left out, because the parent's rollout file holds it already. Goodall
+  never starts a Codex thread, so none is left out as goodall's own.
+  New in rules version 6 (Beads `goodall-r6f9`): a preview also reads
   every Antigravity conversation in `~/.gemini`, in place, whatever
   `--repo` says. Antigravity keeps no folder for a conversation, so no
   repository can choose one; the README says so. Its steps since the
