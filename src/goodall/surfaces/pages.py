@@ -60,6 +60,7 @@ Decisions a reader would otherwise reverse-engineer:
 """
 
 import json
+import re
 import secrets
 import shutil
 import stat
@@ -128,7 +129,7 @@ def json_for_a_script_element(document: dict[str, object]) -> str:
     return text.replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026")
 
 
-def filled_page(template_name: str, places: dict[str, str]) -> str:
+def filled_page(template_name: str, places: dict[str, str], masthead_tagline: bool = True) -> str:
     """The template `template_name` with the shared look and each of `places` filled in.
 
     Every place must be in the template exactly once: a template edited
@@ -136,9 +137,16 @@ def filled_page(template_name: str, places: dict[str, str]) -> str:
     one-time code or its script. Each place is checked in the template as
     shipped, before anything is filled in, because a filled-in script could
     itself hold text that looks like a later place.
+
+    `masthead_tagline=False` leaves the masthead's tagline line out: a page
+    for a person sharing their own incident (goodall-iw02) has no use for
+    the line about observing apes, which comes from goodall's eval background.
     """
     template = packaged_text(template_name)
-    all_places = {STYLE_PLACE: packaged_text("page_style.css"), MASTHEAD_PLACE: packaged_text("page_masthead.html")}
+    masthead = packaged_text("page_masthead.html")
+    if not masthead_tagline:
+        masthead = re.sub(r'[ \t]*<div class="tagline"[^\n]*</div>\n', "", masthead)
+    all_places = {STYLE_PLACE: packaged_text("page_style.css"), MASTHEAD_PLACE: masthead}
     all_places.update(places)
     for place in all_places:
         if template.count(place) != 1:

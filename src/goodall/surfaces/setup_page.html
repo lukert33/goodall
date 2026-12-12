@@ -609,6 +609,10 @@ function stageLine(number, title) {
 }
 
 function render() {
+  // The masthead's line about apes and their tools belongs to the full
+  // setup alone: a person sharing their own incident has no use for it
+  // (goodall-iw02).
+  document.getElementById("masthead-tagline").hidden = state.path !== "new";
   if (state.path === "choose") {
     document.getElementById("app").innerHTML = choosePath();
     return;

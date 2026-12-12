@@ -116,4 +116,5 @@ def page_for(summary: ExportSummary, export_folder: Path) -> str:
             FILES_PLACE: ", ".join(files),
             WIZARD_STYLE_PLACE: pages.packaged_text("history_wizard_style.css"),
         },
+        masthead_tagline=False,
     )
