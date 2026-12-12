@@ -616,7 +616,11 @@ def when_text(
     else:
         first = shown.text(marked[0].entry.started_at)
         last = shown.text(marked[-1].entry.started_at)
-        sentences.append(f"The moments marked: from {first} to {last}.")
+        if first == last:
+            # Steps seconds apart share a minute, and "from 18:20 to 18:20" would read as a mistake.
+            sentences.append(f"The {len(marked)} moments marked: all at {first}.")
+        else:
+            sentences.append(f"The moments marked: from {first} to {last}.")
     if window is not None:
         sentences.append(window_sentence(window, shown))
     if header_entries:

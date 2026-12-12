@@ -166,7 +166,8 @@ def scenarios() -> list[dict[str, Any]]:
                 "changes": [
                     ["path", "history"],
                     ["history.screen", screen],
-                    ["history.moment", HISTORY_FOUND["days"][1]["steps"][4]["address"]],
+                    ["history.moments", [HISTORY_FOUND["days"][1]["steps"][5]["address"]]],
+                    ["history.expanded", {"codex_home|codex/example.jsonl|9||tool_call": True}],
                 ],
                 "open": "",
             }
@@ -220,6 +221,11 @@ def test_the_drawings_hold_every_kind_of_field(tmp_path: Path) -> None:
         "data-history-folder",
         "data-history-unplaced",
         'data-action="history-mark"',
+        'data-action="history-open"',
+        'data-action="history-unmark"',
+        'data-action="history-window"',
+        'type="search"',
+        'class="step-contents"',
     ]:
         assert kind in all_html, kind
 

@@ -135,8 +135,9 @@ def filled_page(template_name: str, places: dict[str, str], masthead_tagline: bo
     Every place must be in the template exactly once: a template edited
     without its place would otherwise give a page that silently lacks its
     one-time code or its script. Each place is checked in the template as
-    shipped, before anything is filled in, because a filled-in script could
-    itself hold text that looks like a later place.
+    shipped, before anything is filled in, and all are filled in one pass,
+    because a filled-in script or document could itself hold text that
+    looks like another place.
 
     `masthead_tagline=False` leaves the masthead's tagline line out: a page
     for a person sharing their own incident (goodall-iw02) has no use for
@@ -151,10 +152,12 @@ def filled_page(template_name: str, places: dict[str, str], masthead_tagline: bo
     for place in all_places:
         if template.count(place) != 1:
             raise ValueError(f"{template_name} must hold {place} exactly once")
-    page_text = template
-    for place, text in all_places.items():
-        page_text = page_text.replace(place, text)
-    return page_text
+    # One pass over the template, so text filled into one place is never
+    # searched for another place. The setup page's history holds transcript
+    # text (goodall.surfaces.history_share), and a transcript of work on
+    # goodall itself holds these very marks.
+    any_place = re.compile("|".join(re.escape(place) for place in all_places))
+    return any_place.sub(lambda match: all_places[match.group(0)], template)
 
 
 def write_private_page(folder: Path, file_name: str, page_text: str) -> Path:

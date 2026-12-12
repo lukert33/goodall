@@ -155,6 +155,9 @@ its own: see "An export of history" below.
    export holds, and every rule version in "Made by", is the same.
    See below.
 
+    Several moments in one minute are said once ("The 2 moments marked:
+    all at …"), not as a range from a minute to itself.
+
 10. **The window is named only by an export cut to it** (from version 4).
     "When" says "The window shared, chosen by the person: from … to …"
     (or "everything from … on", "everything up to …" when a side is
