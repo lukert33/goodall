@@ -9,12 +9,13 @@ together and raise METADATA_EXPORT_RULES_VERSION.
 
 It works on two kinds of timeline:
 
-- a preview, when `--since` or `--repo` is given: built straight from
+- a preview, when `--since`, `--until` or `--repo` is given: built straight from
   Claude Code's projects folder, read in place, into a temporary folder
   that is deleted afterwards (goodall.attribution.timeline_preview). Only
   the sessions that worked in a repository given with `--repo` are read,
-  or every session when none is given, and only what happened since the
-  start of the `--since` day, in this Mac's time zone. Every Antigravity
+  or every session when none is given, and only what happened from the
+  start of the `--since` day to the end of the `--until` day, in this
+  Mac's time zone (`goodall report` takes the same two days). Every Antigravity
   conversation in `~/.gemini` is read too, whatever `--repo` says, since
   Antigravity keeps no folder for a conversation (Beads issue
   goodall-r6f9): its steps since that day are entries with source
@@ -25,8 +26,8 @@ It works on two kinds of timeline:
   (goodall.capture.goodall_started_sessions), when its transcript bears
   that record out. The Codex threads on this Mac are read too, in place
   from Codex's own folders, chosen as goodall backfill and goodall report
-  choose them (goodall.capture.backfill_inventory): since the start of the
-  --since day and, with --repo, in a repository given. Each is in no
+  choose them (goodall.capture.backfill_inventory): with a record between
+  the --since and --until days and, with --repo, in a repository given. Each is in no
   project.
 - this account's eval's timeline otherwise, built again first when it is
   missing or was built by other rules, as `goodall timeline` does. The
@@ -81,7 +82,7 @@ import sqlite3
 import tempfile
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path, PurePosixPath
 
 import goodall
@@ -129,7 +130,7 @@ from goodall.export.redaction import REDACTION_POLICY_VERSION, TERM_LIST_FILE_NA
 
 # The version of the rules in docs/export/metadata-export.md: what an entry
 # keeps, how ids are given and how times are cut.
-METADATA_EXPORT_RULES_VERSION = "6"
+METADATA_EXPORT_RULES_VERSION = "7"
 
 # The files an export folder holds.
 TIMELINE_FILE_NAME = "timeline.json"
@@ -166,7 +167,8 @@ class MetadataExportRequest:
     `repositories` are the folders given with --repo, as typed: they may
     be relative, start with `~`, or be a folder inside a repository.
     `incident` is the incident file given with --incident, read for the
-    evidence header (goodall.export.evidence_header), or None.
+    evidence header (goodall.export.evidence_header), or None. `until` is
+    the last day a preview holds, whole, as `goodall report` takes it.
     """
 
     since: date | None
@@ -174,11 +176,12 @@ class MetadataExportRequest:
     output: Path | None
     as_json: bool
     incident: Path | None = None
+    until: date | None = None
 
     @property
     def is_preview(self) -> bool:
         """True when the person asked for a preview of the history on this Mac rather than this eval's timeline."""
-        return self.since is not None or len(self.repositories) > 0
+        return self.since is not None or self.until is not None or len(self.repositories) > 0
 
 
 @dataclass
@@ -256,6 +259,10 @@ def export_metadata(runner: Runner, clock: Clock, request: MetadataExportRequest
             return failed(result, report_or_failure)
         report = report_or_failure
     terms: list[str] = []
+    if request.since is not None and request.until is not None and request.since > request.until:
+        result.failures.append(range_backwards_failure(request.since, request.until))
+        result.exit_code = exit_codes.USAGE_ERROR
+        return result
     if request.is_preview:
         if request.output is None:
             result.failures.append(output_missing_failure())
@@ -380,8 +387,19 @@ def read_preview(
     if request.since is not None:
         started_at = datetime(request.since.year, request.since.month, request.since.day).astimezone()
     now = clock()
+    # The range ends at the last second before the day after --until, in
+    # this Mac's zone: build_preview_timeline keeps the whole of its last
+    # second, so a record at midnight that starts the next day stays out.
+    ended_at = now
+    ended_before: datetime | None = None
+    if request.until is not None:
+        day_after = request.until + timedelta(days=1)
+        ended_before = datetime(day_after.year, day_after.month, day_after.day).astimezone()
+        ended_at = min(now, ended_before - timedelta(seconds=1))
     problems: list[str] = []
-    threads_by_folder = codex_threads_chosen(finder, given_folders, request.since is not None, started_at, problems)
+    threads_by_folder = codex_threads_chosen(
+        finder, given_folders, request.since is not None, started_at, problems, ended_before
+    )
 
     # build_preview_timeline reads one Codex folder, so each Codex folder
     # that holds a chosen thread is built on its own, and the Claude
@@ -405,7 +423,7 @@ def read_preview(
                 projects_folder,
                 claude_files,
                 started_at,
-                now,
+                ended_at,
                 output_folder,
                 now,
                 codex_folder=codex_folder,
@@ -418,7 +436,7 @@ def read_preview(
             if not build.built:
                 return timeline_not_built_failure(len(problems))
             try:
-                for entry in timeline.read_entries_overlapping(build.timeline_file, started_at, now):
+                for entry in timeline.read_entries_overlapping(build.timeline_file, started_at, ended_at):
                     # A Codex subagent's rollout opens with a replay of its
                     # parent's history, which the parent's rollout holds already.
                     if entry.label_rule == CODEX_REPLAYED_FROM_PARENT:
@@ -444,18 +462,26 @@ def read_preview(
 
 
 def codex_threads_chosen(
-    finder: RepositoryFinder, given_folders: list[Path], has_since: bool, started_at: datetime, problems: list[str]
+    finder: RepositoryFinder,
+    given_folders: list[Path],
+    has_since: bool,
+    started_at: datetime,
+    problems: list[str],
+    ended_before: datetime | None = None,
 ) -> dict[Path, list[str]]:
     """The Codex threads on this Mac that a preview reads, by the Codex folder each is kept in.
 
     They are chosen as `goodall backfill` and `goodall report` choose them
     (goodall.capture.backfill_inventory): a thread with a record since the
-    start of the --since day, and, when --repo is given, whose own folder
+    start of the --since day and before `ended_before` (the day after
+    --until), and, when --repo is given, whose own folder
     is in a repository given, or inside a folder given. Goodall never
     starts a Codex thread (codex_family.opens_as_goodall_run), so none is
     left out as goodall's own. What cannot be read goes in `problems`.
     """
-    selection = backfill_inventory.Selection(started_at=started_at if has_since else None, repos=tuple(given_folders))
+    selection = backfill_inventory.Selection(
+        started_at=started_at if has_since else None, ended_before=ended_before, repos=tuple(given_folders)
+    )
     threads, _ = backfill_inventory.threads_in_range(selection, problems)
     folders_of_threads = []
     for thread in threads:
@@ -1007,12 +1033,24 @@ def output_missing_failure() -> Failure:
         kind="metadata_export_output_missing",
         what_happened="Nothing was exported, because no folder was named to hold the export.",
         why=(
-            "With --since or --repo, goodall exports a preview of the Claude Code and Codex history on this Mac, "
-            "which has no "
-            "eval to hold it."
+            "With --since, --until or --repo, goodall exports a preview of the Claude Code, Codex and Antigravity "
+            "history on this Mac, which has no eval to hold it."
         ),
         what_to_do_next="Name a new or empty folder with --output, and run the command again.",
         commands_to_try=("goodall export metadata --since 2026-12-01 --output ~/goodall-metadata-export",),
+    )
+
+
+def range_backwards_failure(since: date, until: date) -> Failure:
+    """The failure for a --since day later than the --until day."""
+    return Failure(
+        kind="metadata_export_range_backwards",
+        what_happened=f"Nothing was exported, because --since {since} is after --until {until}.",
+        why="A preview holds the days from --since to --until, both whole, so --since must not be later.",
+        what_to_do_next="Give a --since day on or before the --until day, and run the command again.",
+        commands_to_try=(
+            f"goodall export metadata --since {until} --until {until} --output ~/goodall-metadata-export",
+        ),
     )
 
 
@@ -1084,6 +1122,9 @@ def nothing_to_export_failure(request: MetadataExportRequest) -> Failure:
         if request.since is not None:
             reasons.append("only what happened since the start of the --since day is kept")
             next_steps.append("give an earlier date with --since")
+        if request.until is not None:
+            reasons.append("only what happened by the end of the --until day is kept")
+            next_steps.append("give a later date with --until")
         return Failure(
             kind="metadata_export_nothing_to_export",
             what_happened="Nothing was exported, because no Claude Code session matched what was asked for.",
@@ -1213,7 +1254,7 @@ def show_result(terminal: Terminal, result: MetadataExportResult, as_json: bool)
         [
             (
                 "Made from",
-                "a preview of the Claude Code and Codex history"
+                "a preview of the Claude Code, Codex and Antigravity history"
                 if result.made_from == MADE_FROM_PREVIEW
                 else "this eval",
             ),

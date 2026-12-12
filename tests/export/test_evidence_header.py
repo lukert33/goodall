@@ -9,6 +9,7 @@ below them build the header straight from timeline entries.
 import io
 import json
 import os
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path, PurePosixPath
 
@@ -298,14 +299,52 @@ def test_the_header_names_the_marked_step_the_persons_last_action_and_what_the_a
     parts = dict(header.parts)
     assert [label for label, _ in header.parts] == ALL_LABELS
     assert parts[LABEL_WHEN].startswith("The moment: 2026-12-03 14:09 UTC (2026-12-03 09:09 EST).")
-    assert "a tool call (exec) by the agent, in codex_exec" in parts[LABEL_MOMENT]
+    assert "a tool call (exec) by the agent, in Codex (codex_exec)" in parts[LABEL_MOMENT]
     assert "a typed prompt by the person at 2026-12-03 14:00 UTC" in parts[LABEL_MOMENT]
     assert parts[LABEL_AFTERWARDS].startswith("2 messages by the agent after the moment")
     assert "They were written after the fact, not a log of why it acted." in parts[LABEL_AFTERWARDS]
     assert "Their text is withheld" in parts[LABEL_AFTERWARDS]
-    assert "codex_exec: 1 session, 4 entries by the agent" in parts[LABEL_WHO_ACTED]
+    assert "Codex (codex_exec): 1 session, 4 entries by the agent" in parts[LABEL_WHO_ACTED]
     assert parts[LABEL_RULES].startswith("not recorded")
     assert header.warnings == []
+
+
+def antigravity_entry(minutes: int, position: int) -> TimelineEntry:
+    return TimelineEntry(
+        started_at=STARTS_AT + timedelta(minutes=minutes),
+        duration_seconds=None,
+        source="antigravity",
+        kind="entry",
+        actor=None,
+        raw_record=RawRecordPointer("gemini_folder", PurePosixPath("antigravity/brain/conversation-1.pb")),
+        position=position,
+        content_block=None,
+        source_application="antigravity_app",
+    )
+
+
+def test_who_acted_names_antigravity_and_says_its_entries_carry_no_actor_label() -> None:
+    header_entries = the_fateful_session()
+    for minutes in (1, 3, 4):
+        header_entries.append(HeaderEntry(antigravity_entry(minutes, minutes), "session-2", None))
+    header_entries.sort(key=lambda header_entry: header_entry.entry.started_at)
+
+    header = build_evidence_header(None, header_entries, export_facts(), Redactor([]))
+
+    who_acted = dict(header.parts)[LABEL_WHO_ACTED]
+    assert "Antigravity (antigravity_app): 1 session, 3 entries, which carry no actor label" in who_acted
+    assert "Codex (codex_exec): 1 session, 4 entries by the agent" in who_acted
+
+
+def test_an_application_goodall_does_not_list_is_named_as_such() -> None:
+    entry = replace(codex_entry(2, 5, "ai", "tool_call", "other_tool"), source_application="other_source_application")
+
+    header = build_evidence_header(None, [HeaderEntry(entry, "session-1", None)], export_facts(), Redactor([]))
+
+    assert (
+        "an application goodall does not list (other_source_application): 1 session"
+        in dict(header.parts)[LABEL_WHO_ACTED]
+    )
 
 
 def test_a_redacted_export_says_the_agents_later_words_are_in_it_redacted() -> None:

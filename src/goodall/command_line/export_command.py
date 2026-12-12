@@ -80,9 +80,9 @@ def add_arguments(commands: argparse._SubParsersAction) -> None:  # type: ignore
         help="Write a copy of a timeline to share, holding no text you or your agents wrote.",
         description=(
             "Write a copy of a timeline that holds only times, durations and words from goodall's fixed lists: "
-            "no prompt, reply, tool output, note, title, address or path. With --since or --repo it is a preview "
-            "of the Claude Code, Codex and Antigravity history on this Mac, read in place; otherwise it is this "
-            "eval's timeline. The folder's README.md says what is in it and what it can still reveal."
+            "no prompt, reply, tool output, note, title, address or path. With --since, --until or --repo it is a "
+            "preview of the Claude Code, Codex and Antigravity history on this Mac, read in place; otherwise it is "
+            "this eval's timeline. The folder's README.md says what is in it and what it can still reveal."
         ),
     )
     export_metadata.add_argument(
@@ -92,6 +92,15 @@ def add_arguments(commands: argparse._SubParsersAction) -> None:  # type: ignore
         help=(
             "Preview the Claude Code, Codex and Antigravity history from the start of this day, in this Mac's "
             "time zone."
+        ),
+    )
+    export_metadata.add_argument(
+        "--until",
+        metavar="<YYYY-MM-DD>",
+        type=date_argument,
+        help=(
+            "Preview the history up to the end of this day, in this Mac's time zone. With --since the same day, "
+            "the preview holds that day alone."
         ),
     )
     export_metadata.add_argument(
@@ -149,6 +158,7 @@ def run(command_name: str, arguments: argparse.Namespace, context: CommandContex
         output=arguments.output,
         as_json=arguments.json,
         incident=arguments.incident,
+        until=arguments.until,
     )
     return run_export_metadata(context.terminal, context.runner, context.clock, metadata_request)
 
