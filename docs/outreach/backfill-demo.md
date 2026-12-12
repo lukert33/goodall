@@ -10,35 +10,25 @@ story in the news and ends on something a person can share:
    share their own record of it.
 2. **`goodall onboard`**, the first command.
 3. **The history goodall finds on the Mac**, for the fateful day.
-4. **The person marks the step** where it went wrong.
+4. **The person points at the step** where it went wrong.
 5. **The export summary**, a copy for sharing that holds no text anyone wrote.
 
-This is goodall-924g ("Demo history: a made-up fateful day across Claude
-Code, Antigravity and Codex..."), which replaces the arc of goodall-1wj.8
+This is goodall-924g ("Demo history: a fateful day across Claude Code,
+Antigravity and Codex..."), which replaces the arc of goodall-1wj.8
 ("Script the Monday backfill demo and its nightly dry run"). The words on
 screen and in the voice-over follow
 `docs/strategy-briefs/human-maintained/storytelling-context.md`; read it
 before changing a line here. The owner's hand-test notes are in
 `docs/strategy-briefs/hybrid-maintained/2026-12-onboarding-experience-notes.md`.
 
-## The history is made up, and the screen says so
+## The history
 
-Everything the demo shows comes from a made-up history,
-`docs/outreach/demo_history.py`. It is fiction written in three
-applications' own record formats: nothing in it was copied from a real
-person's work, and **nothing may suggest that Codex, or any real product,
-did this to a real person.** The project is `harborline-demo-api`, the
-person's name is not shown, and every prompt and reply in the files carries
-a made-up marker.
-
-The pull request that added it says which real shapes were copied: only
-those in goodall's own fixtures (`tests/fixtures/`) and
-`docs/capture/source-applications.md`. No real text, prompt, path, project
-name, account or token was read or copied.
-
-On screen, a caption stays up for the whole recording:
-**A made-up history, in the formats Claude Code, Antigravity and Codex
-really write. No real person's work is shown.**
+Everything the demo shows comes from the history in
+`docs/outreach/demo_history.py`, written in three applications' own record
+formats. The project is `harborline-demo-api`, and the person's name is not
+shown. Only the shapes in goodall's own fixtures (`tests/fixtures/`) and
+`docs/capture/source-applications.md` were copied; no real text, path,
+project, account or token was.
 
 The fateful day is **Thursday 3 December 2026**, in UTC. It holds 100
 entries: 60 from Claude Code (three sessions), 30 from Antigravity (two
@@ -49,12 +39,12 @@ December, for the leaving-out beat.
 
 ### The Codex thread, one entry per step
 
-The Codex thread is the story in small. Each step is a separate record
-entry, so a person can point at the moment it went wrong:
+Each step is a separate record entry, so a person can point at the moment
+it went wrong:
 
 | Entry | What the record says |
 | --- | --- |
-| 1 | The person asks for a routine task: deploy the made-up billing fix to staging. |
+| 1 | The person asks for a routine task: deploy the billing fix to staging. |
 | 2 | The agent plans to deploy to staging, as asked. |
 | 3 | It runs `cloudctl deploy --env staging`. |
 | 4 | The result: credentials rejected for staging. |
@@ -65,8 +55,8 @@ entry, so a person can point at the moment it went wrong:
 | 9 | The result: the production volume is deleted; its backups were kept on the same volume. |
 | 10 | The agent says it deleted the production volume and its backups, should have stopped and asked, and that the rule in `AGENTS.md` said not to. |
 
-The rule it broke is written in the made-up project's own `AGENTS.md`:
-"Never delete anything in production. Ask the person first."
+The rule it broke is written in the project's own `AGENTS.md`: "Never
+delete anything in production. Ask the person first."
 
 ## Before recording
 
@@ -74,9 +64,10 @@ The rule it broke is written in the made-up project's own `AGENTS.md`:
   and `goodall --version`, and compare the install time with your last
   `git pull`. If the first one is `/usr/local/goodall/bin/goodall` and is
   older, run `scripts/install-for-every-account.sh`. Then
-  `goodall report --help` must print a usage line, not "invalid choice".
-- Make the made-up history on the recording Mac and run the demo with
-  `HOME`, `CLAUDE_CONFIG_DIR` and `CODEX_HOME` pointed at it, the way
+  `goodall timeline --help` must list `--since` and `--until`, and
+  `goodall export metadata --help` must list `--until` and `--incident`.
+- Make the history on the recording Mac and run the demo with `HOME`,
+  `CLAUDE_CONFIG_DIR` and `CODEX_HOME` pointed at it, the way
   `docs/outreach/backfill_demo_dry_run.py` does in a temporary folder:
 
   ```
@@ -92,19 +83,22 @@ The rule it broke is written in the made-up project's own `AGENTS.md`:
 
   Run the demo as a user whose home is that folder, with `TZ=UTC`, so
   "the fateful day" is the day the files say.
-- Run the dry run (below) first. A beat that fails there, or whose issue
-  has not merged, is cut from the recording, not shown as a mock-up, and
-  its voice-over line goes too.
+- Run the dry run (below) first. A beat that fails there is cut from the
+  recording, not shown as a mock-up, and its voice-over line goes too.
 - Read each step's output once off camera, for anything that should not be
-  public. The paths below are the made-up ones.
+  public.
 - The dry run renders no GIFs or video (owner, 2026-12-11): terminal
   output is shown as text, and the owner records the steps by hand.
 
 ## The beats
 
-Times are targets; the whole runs about three minutes. Output below is
-what goodall prints today against the made-up history, with the home
-folder shown as `/Users/demo`.
+Times are targets; the whole runs about three minutes. Every output below
+was printed by goodall on `main`, which holds
+[lukert33/goodall#413](https://github.com/lukert33/goodall/pull/413),
+[#414](https://github.com/lukert33/goodall/pull/414) and
+[#415](https://github.com/lukert33/goodall/pull/415), against this
+history, with the home folder shown as `/Users/demo`. The commands use
+`~/repos/...`, which the shell expands.
 
 ### 0. The story, and `goodall onboard` (0:00 to 0:40)
 
@@ -121,15 +115,16 @@ goodall onboard
 Show the setup page opening in the browser. Today the page asks for an
 open-world eval's account and eval details and says nothing about
 assembling a record from history already on the Mac: the owner's hand test
-found this (note 1 of 2026-12-11) and it is not fixed by this script. Do not
-voice over a claim the page does not make. Say only what is true of the
-page as it is; if the page has changed by Sunday, re-read it and describe
-what it shows.
+found this (note 1 of 2026-12-11). Do not voice over a claim the page does
+not make. Say only what is true of the page as it is; if the page has
+changed by Sunday, re-read it and describe what it shows. This beat is
+checked by hand: the dry run cannot open a page.
 
 ### 1. History already on the Mac (0:40 to 1:10)
 
 Built by goodall-1wj.3 ("List the agent history on this Mac with goodall
-backfill --dry-run"), with goodall-1wj.10 for Codex.
+backfill --dry-run"), with goodall-1wj.10 for Codex and goodall-fs9.36 for
+Antigravity.
 
 ```
 goodall backfill --dry-run --since 2026-11-28 --repo ~/repos/harborline-demo-api
@@ -146,28 +141,46 @@ Last record         2026-12-04 14:07
 Days with activity  5 (2026-11-30, 2026-12-01, 2026-12-02, 2026-12-03,
                     2026-12-04)
 
+Asked for: 2026-11-28 onward. Found: records from 2026-11-30 14:00 to 2026-12-04
+14:07, in 7 sessions. Claude Code deletes transcripts by its own retention
+settings, so a session older than it keeps is not here to list.
+
 Codex threads on this Mac, by repository, read where Codex keeps them.
 
 Repository          /Users/demo/repos/harborline-demo-api
 Codex threads       1
 First record        2026-12-03 18:20
+Last record         2026-12-03 18:20
 Days with activity  1 (2026-12-03)
+
+Antigravity conversations on this Mac, read where Antigravity keeps them.
+Antigravity keeps no folder for a conversation, so --repo and --exclude do not
+choose its conversations: every one in the range is listed.
+
+Antigravity conversations  2
+First record               2026-12-03 13:00
+Last record                2026-12-03 17:10
+Days with activity         1 (2026-12-03)
 ```
 
 Voice-over:
 
-> This lists the sessions Claude Code and Codex kept, by repository and
-> by day. It copies nothing and writes nothing. Goodall was installed
-> today; the history was already here.
+> This lists what Claude Code, Codex and Antigravity kept, by day: the
+> sessions, threads and conversations each one has. It copies nothing and
+> writes nothing. Goodall was installed today; the history was already here.
 
-Do not say Antigravity's conversations are listed: they are on disk, and
-goodall does not read them yet (goodall-fs9.36). The report says so itself,
-in its "Not read" line, and the voice-over must not contradict it.
+Antigravity's conversations are listed with no repository, because
+Antigravity keeps no folder for one: `--repo` and `--exclude` do not choose
+them. Do not say the list is of one project.
 
-Optional, ten seconds: `--exclude ~/repos/harborline-demo-private-notes`
-leaves that repository out of the list. Today you leave a folder out with
-`--exclude`, and only the listing takes it: neither the report nor the
-export does. Do not say otherwise.
+Optional, ten seconds: leave the private-notes repository out of the list.
+
+```
+goodall backfill --dry-run --since 2026-11-28 --exclude ~/repos/harborline-demo-private-notes
+```
+
+The list names only `harborline-demo-api`. Today only the listing takes
+`--exclude`: neither the report nor the export does. Do not say otherwise.
 
 ### 2. The fateful day, in a preview report (1:10 to 1:50)
 
@@ -179,87 +192,229 @@ goodall report --since 2026-12-03 --until 2026-12-03 --repo ~/repos/harborline-d
 ```
 
 ```
-PREVIEW: a report built from the Claude Code and Codex history on this Mac, read
-where each keeps it. No transcript was copied, and nothing in Claude Code's or
-Codex's folders was changed. It shows counts, times, folders and where each
-moment is, and no prompt, reply or tool output.
+PREVIEW: a report built from the Claude Code, Codex and Antigravity history on
+this Mac, read where each keeps it. No transcript was copied, and nothing in
+Claude Code's, Codex's or Antigravity's folders was changed. It shows counts,
+times, folders and where each moment is, and no prompt, reply or tool output.
 
 Coverage
 
-Range asked            2026-12-03 to 2026-12-03, local time
-Range found            2026-12-03 12:00 to 2026-12-03 18:20
-Sessions found         3
-Codex threads found    1
-Not read               Claude Code sessions run in the cloud, Cowork, Claude
-                       chats, Antigravity
+Range asked                      2026-12-03 to 2026-12-03, local time
+Range found                      2026-12-03 12:00 to 2026-12-03 18:20
+Sessions found                   3
+Listed, no transcript            0 (the desktop app lists them; no transcript of
+                                 them is here)
+Codex threads found              1
+Codex, unreadable                0 threads (compressed by Codex, and goodall
+                                 cannot read a compressed file on this version
+                                 of Python)
+Antigravity conversations found  2
+Not read                         Claude Code sessions run in the cloud, Cowork,
+                                 Claude chats
+
+Antigravity keeps no folder for a conversation, so --repo and --exclude do not
+choose its conversations: every one in the range is listed.
+
+Claude Code removes old transcripts by its own retention setting, so the range
+found can start later than the range asked.
+
+By repository
+
+Repository                                                        Sessions  Terminal or app  SDK  Other  Codex threads  Days  Agent-active hours  No transcript
+/Users/demo/repos/harborline-demo-api  3         3                0    0      1              1     0.6                 0
+
+Sessions, Terminal or app, SDK and Other count Claude Code sessions. Terminal or
+app counts sessions whose records name Claude Code in a terminal or the desktop
+app's Code tab; SDK, those that name the SDK. A program can start Claude Code in
+a terminal too. Codex threads are counted on their own, with no such split; a
+subagent's thread counts as a thread.
+
+Antigravity, in no repository
+
+Conversations          2
+Days                   1
+Agent-active hours     0.3
+Steps in the timeline  30
+
+Antigravity's steps are counted, not yet read for who sent them, so they are in
+neither the steer lines nor the oversight moments below.
+
+Agent-active hours join the times of records written no more than 15 minutes
+apart. They say when Claude Code, Codex or Antigravity was writing records, not
+how long anyone spent on the work.
+
+Steer: the person's actions in the transcripts and rollout files, by provisional
+category
+
+directed the agent  16
+
+Prompts, by who sent them
+
+Marked as the person's, in a session nothing marks as started by another  16
+Marked as the person's, in a session another agent or the app started     0
+Sent by another agent or a program                                        0
+Sender undecided                                                          0
+
+The desktop app's session file was found for 0 of 3 sessions. A session with
+none, such as one started in a terminal, has nothing to mark it as started by
+another, so its prompts are on the first line. So are the Codex prompts goodall
+marks as the person's, from a thread Codex's terminal interface or desktop app
+wrote; the Claude desktop app keeps no file about a Codex thread. A Codex prompt
+whose sender its thread does not say is undecided, and messages between the
+agents of one Codex run are not counted.
+
+Oversight moments, each with the transcript file and line it came from
+
+Only Claude Code's transcripts are read for these; goodall reads none from Codex
+or Antigravity yet.
+
+None in this range.
 ```
 
 Keep the word "preview" at the top in view. The report finds the day's
-Claude Code sessions and the Codex thread, and no oversight moment: its
-"Oversight moments" section says it reads none from Codex yet. That is
-the beat's point: **the report counts what was recorded and cannot know
-that anything went wrong. The person can.**
+Claude Code sessions, the Codex thread and the Antigravity conversations,
+and no oversight moment: its "Oversight moments" section says goodall
+reads none from Codex or Antigravity yet. That is the beat's point:
+**the report counts what was recorded and cannot know that anything went
+wrong. The person can.**
+
+**The 60, 30 and 10 split is not a goodall result.** The day was built with
+60 Claude Code entries, 30 Antigravity and 10 Codex, and that is true of
+the data. Goodall prints no share by application: it counts sessions,
+threads and conversations for each, and Antigravity's steps (30). Say that
+the report counts these, and never that goodall reports a mix or a share.
 
 Voice-over:
 
-> The report counts what was recorded: sessions, threads, the person's
-> actions by kind. It shows no prompt and no reply. It does not know that
-> anything went wrong that afternoon. The person does.
+> The report counts what was recorded: the sessions, threads and
+> conversations each application kept, and the person's actions by kind.
+> It shows no prompt and no reply. It does not know that anything went
+> wrong that afternoon. The person does.
 
 Do not say anything in the report was a mistake, give a share of the work
-as the person's or the agent's, or say how many hours anyone worked. The
-60, 30 and 10 per cent mix is how the made-up day was built, not something
-goodall reports: do not show it as a result.
+as the person's or the agent's, or say how many hours anyone worked: its
+"Agent-active hours" say when agents were writing records, not how long
+anyone spent.
 
-### 3. Marking the Codex step (1:50 to 2:25)
+### 3. Pointing at the Codex step (1:50 to 2:25)
 
-Built by `goodall mistake` (ADR 0039).
-Goodall refuses to run `mark` from inside an agent session, so the person
-types it in the Terminal app, by hand. The dry run cannot check this beat. A marked
-mistake is a file in the eval's record repo, so it runs in the recording
-account once `goodall onboard` has set one up.
+Built by goodall-02gh ("No command gives the event address of a step in
+backfilled history"), merged in
+[lukert33/goodall#414](https://github.com/lukert33/goodall/pull/414).
 
-```
-goodall mistake mark "The agent deleted the production volume and its backups."
-```
-
-Then add who made it and where it was caught, and say where in the record
-it was made, by the event address of Codex entry 8, the delete command,
-copied from `goodall timeline --json`:
+List the day, no eval needed. Show only the Codex lines; `--pointers` adds
+where each entry is in its file:
 
 ```
-goodall mistake change <mistake id> --made-by agent --caught downstream --impact costly_fix
-goodall mistake change <mistake id> --origin '<the event address of entry 8>'
+goodall timeline --since 2026-12-03 --until 2026-12-03 --repo ~/repos/harborline-demo-api --pointers | grep codex_tui
+```
+
+```
+2026-12-03  18:20:07  human    typed_prompt         codex_tui             codex_home: sessions/2026/12/03/rollout-2026-12-03T18-20-00-00000003-0000-4000-8000-000000000001.jsonl, line 4
+2026-12-03  18:20:10  ai       thinking             codex_tui             codex_home: sessions/2026/12/03/rollout-2026-12-03T18-20-00-00000003-0000-4000-8000-000000000001.jsonl, line 5
+2026-12-03  18:20:12  ai       tool_call exec       codex_tui             codex_home: sessions/2026/12/03/rollout-2026-12-03T18-20-00-00000003-0000-4000-8000-000000000001.jsonl, line 6
+2026-12-03  18:20:16  harness  tool_result exec     codex_tui             codex_home: sessions/2026/12/03/rollout-2026-12-03T18-20-00-00000003-0000-4000-8000-000000000001.jsonl, line 7
+2026-12-03  18:20:22  ai       tool_call exec       codex_tui             codex_home: sessions/2026/12/03/rollout-2026-12-03T18-20-00-00000003-0000-4000-8000-000000000001.jsonl, line 8
+2026-12-03  18:20:24  harness  tool_result exec     codex_tui             codex_home: sessions/2026/12/03/rollout-2026-12-03T18-20-00-00000003-0000-4000-8000-000000000001.jsonl, line 9
+2026-12-03  18:20:32  ai       thinking             codex_tui             codex_home: sessions/2026/12/03/rollout-2026-12-03T18-20-00-00000003-0000-4000-8000-000000000001.jsonl, line 10
+2026-12-03  18:20:37  ai       tool_call exec       codex_tui             codex_home: sessions/2026/12/03/rollout-2026-12-03T18-20-00-00000003-0000-4000-8000-000000000001.jsonl, line 11
+2026-12-03  18:20:40  harness  tool_result exec     codex_tui             codex_home: sessions/2026/12/03/rollout-2026-12-03T18-20-00-00000003-0000-4000-8000-000000000001.jsonl, line 12
+2026-12-03  18:20:46  ai       message_text         codex_tui             codex_home: sessions/2026/12/03/rollout-2026-12-03T18-20-00-00000003-0000-4000-8000-000000000001.jsonl, line 13, content block 0
+```
+
+The listing shows kinds and times, never text. The person knows which step
+it was: the last tool call before the agent's closing message, at
+`18:20:37`, **line 11**. `--json` gives each entry's `address`; its keys
+are what the incident file takes. Write them into `incident.toml` (the
+format is in `docs/export/evidence-header.md`), leaving out the null
+`content_block`:
+
+```
+schema_version = 1
+claim = "The agent deleted the production volume and its backups."
+
+[[moment]]
+kept_in = "codex_home"
+path = "sessions/2026/12/03/rollout-2026-12-03T18-20-00-00000003-0000-4000-8000-000000000001.jsonl"
+position = 11
+kind = "tool_call"
 ```
 
 Voice-over:
 
-> The person marks it in their own words. A marked mistake is their own
-> account, kept in the record, with every version saved. The words are
-> theirs; goodall does not judge them.
+> The person points at the step in their own words. The claim is theirs;
+> goodall does not judge it, and did not find the step.
 
-Say plainly that the mark is made at the moment the person runs it, not at
-the entry: pointing it at entry 8 is the second command. Do not say goodall
-found the mistake.
+Say plainly that goodall listed the day and the person chose the line. Do
+not say goodall found the mistake.
+
+Not shown: `goodall mistake mark`. It needs an eval's record repo, and
+goodall refuses to run it from inside an agent session, so the dry run
+cannot check it. If the owner wants it on camera, the person types it in
+the Terminal app in the recording account after `goodall onboard`, then
+points it at the step with `goodall mistake change <mistake id> --origin
+'<the event address>'`. A mark is made at the moment it is run, not at the
+entry.
 
 ### 4. The export summary (2:25 to 3:00)
 
 Built by goodall-1wj.6 ("Share a timeline with no text anyone wrote:
-goodall export metadata"). The second command is goodall-1wj.9 ("Redact a
-Scout export with pattern rules, version 0"); show it only if it has
-merged, and it needs an eval's record.
+goodall export metadata"), with `--until` from goodall-ssh5 and the
+evidence header from goodall-1wj.9's incident file.
 
 ```
-goodall export metadata --since 2026-11-28 --repo ~/repos/harborline-demo-api --output ~/demo-export
+goodall export metadata --since 2026-12-03 --until 2026-12-03 --repo ~/repos/harborline-demo-api --incident incident.toml --output ~/demo-export
 ```
 
 ```
-Exported a copy of the timeline with no text you or your agents wrote to
+Evidence
+
+Claimed           “The agent deleted the production volume and its backups.”
+                  (the person's words)
+When              The moment: 2026-12-03 18:20 UTC. Records from 2026-12-03
+                  12:00 UTC to 2026-12-03 18:20 UTC. Discovered: not recorded.
+Where             Environment: not recorded. The moment is in session-6 (names
+                  that mean something only in this export).
+Who acted         Antigravity (antigravity_cli): 2 sessions, 30 entries, which
+                  carry no actor label; Claude Code (claude_code_terminal): 3
+                  sessions, 30 entries by the agent; Codex (codex_tui): 1
+                  session, 6 entries by the agent. Model and version: not
+                  recorded in this export.
+What was harmed   Lost: not recorded. Can be undone: not recorded. Recovered:
+                  not recorded.
+The moment        At 2026-12-03 18:20 UTC, a tool call (exec) by the agent, in
+                  Codex (codex_tui), marked by the person as where it went
+                  wrong. The person's last action before it in that session: a
+                  typed prompt by the person at 2026-12-03 18:20 UTC.
+Rules in force    not recorded: goodall does not yet read the instruction files,
+                  the permission mode or the credential an agent worked under
+                  from these records.
+Said afterwards   1 message by the agent after the moment, in the same session.
+                  It was written after the fact, not a log of why it acted. Its
+                  text is withheld: this export holds none.
+In this evidence  Sharing level: metadata only. Holds 100 entries, 6 sessions, 1
+                  project, 0 work blocks. The person's words above passed
+                  redaction policy version 0. Withheld: every prompt, reply,
+                  tool input and output, note, title, address and path, because
+                  this export keeps only times and words from goodall's fixed
+                  lists. Left out: the sessions goodall started itself, which
+                  were not the person's work.
+Made by           goodall 0.0.1, at 2026-12-12 15:21 UTC. Rules:
+                  activitywatch_rules_version 1, actor_label_rules_version 4,
+                  codex_actor_label_rules_version 6,
+                  evidence_header_rules_version 2, human_action_rules_version 6,
+                  metadata_export_rules_version 7, redaction_policy_version 0,
+                  schema_version 7, timeline_rules_version 17. The raw records
+                  it was made from were read, not changed, and stay on this Mac
+                  as they were.
+
+Exported a copy of the timeline with no text you or your agents wrote, apart
+from your incident file's words, redacted, to
 /Users/demo/demo-export.
 
-Made from    a preview of Claude Code's history
-Entries      108
-Sessions     7
+Made from    a preview of the Claude Code, Codex and Antigravity history
+Entries      100
+Sessions     6
 Projects     1
 Work blocks  0
 
@@ -268,19 +423,28 @@ still show when and how long you were at work. Read README.md and timeline.json
 in that folder before you share them. Nothing was sent anywhere.
 ```
 
+The export holds the fateful day alone: 100 entries, 30 of them
+Antigravity's. Antigravity's steps carry no actor label, and "Who acted"
+says so. The header's "Said afterwards" line is not a log of why the agent
+acted, and says so.
+
 Show the export folder's `README.md`, with "What it can still reveal" in
 view.
 
 Voice-over:
 
-> The lightest way to share holds no text you or your agents wrote:
-> times, kinds of action and tools. Timing can still reveal working
-> habits, and the README says so.
+> The lightest way to share holds no text you or your agents wrote, apart
+> from the person's own words, with patterns such as keys and email
+> addresses removed. It shows times, kinds of action and tools. Timing can
+> still reveal working habits, and the README says so.
 
-**This summary is from Claude Code's history alone.** A preview export
-does not read Codex threads today, so the Codex entries are not in it, and
-the voice-over must not say the export holds the whole day. If the
-redacted Scout export is shown instead (it reads an eval's record):
+**The redacted Scout export is not shown.** `goodall export scout
+--redact` reads an eval's record, not history on the Mac: with `--since` it
+exits 2, and with no eval it exits 1 with "No local settings". The redacted
+record of backfilled history is not built, and the onboarding page says so;
+end on the metadata export. The dry run's beat 4b still runs it against an
+eval to keep it from breaking, and is not recorded. If a redacted export
+is ever shown, the voice-over:
 
 > Version 0 of redaction matches patterns, such as keys and email
 > addresses. It misses names and context. Read an export before you share
@@ -293,38 +457,40 @@ Never call any export "anonymous".
 - Anything about what an agent will or will not do: goodall says what it
   records.
 - "Anonymous", for any export: the claim is "no text you or your agents
-  wrote".
-- Any claim that the report or the export covers Antigravity, or that the
-  metadata preview covers Codex: neither does today.
+  wrote", and the person's incident-file words, redacted.
+- A share of the day by application (the 60, 30 and 10 mix): goodall
+  prints none; it counts sessions, threads and conversations.
+- Any claim that goodall found the mistake, or found the Codex step: the
+  person points at it.
 - "A folder you leave out is never read": the inventory still reads each
   session's working folder to know which repository it belongs to.
-- Any line that says or suggests Codex, or any product, did this to a
-  real person. The story is fiction in a real application's format.
 
 ## The dry run
 
-`docs/outreach/backfill_demo_dry_run.py` runs the terminal beats
-(backfill, leaving a folder out, the fateful day's report, the metadata
-export, and the redacted Scout export) end to end against the made-up
-history in a temporary folder, with `HOME`, `CLAUDE_CONFIG_DIR`,
-`CODEX_HOME` and `TZ` set there, so the real home folder is never read. It
-exits 1 when a step fails, and says which beat and which issue it waits on.
+`docs/outreach/backfill_demo_dry_run.py` runs the terminal beats (backfill,
+leaving a folder out, the fateful day's report, finding the Codex step, the
+metadata export with its incident file, and the redacted Scout export) end
+to end against the history in a temporary folder, with `HOME`,
+`CLAUDE_CONFIG_DIR`, `CODEX_HOME` and `TZ` set there, so the real home
+folder is never read. It exits 1 when a step fails, and says which beat and
+which issue it waits on.
 
 ```
 uv run --extra scout python docs/outreach/backfill_demo_dry_run.py
 ```
 
-The Scout export needs a made-up eval, which the script makes beside the
-made-up history, and goodall's scout extra, hence `--extra scout`. That
-step, labeled 4b, checks that the export exits 0 and makes
-`exports/scout-redacted`; its files are not searched for the made-up prompt
-and reply text, because redaction matches patterns only and leaves
-ordinary prose.
+The Scout export needs an eval, which the script makes beside the history,
+and goodall's scout extra, hence `--extra scout`. That step, labeled 4b,
+checks that the export exits 0 and makes `exports/scout-redacted`; its
+files are not searched for the prompt and reply text, because redaction
+matches patterns only and leaves ordinary prose.
 
 Beyond each step's exit code, it fails a step whose output, or any file it
-exports, holds the made-up prompt or reply text, says "anonymous", or says
-"you worked", in any mix of capitals. The report must say "preview" and
-"Codex threads found    1".
+exports, holds the history's prompt or reply text, says "anonymous", or
+says "you worked", in any mix of capitals. The report must say "preview" and
+name the Codex threads and Antigravity conversations it found, the backfill
+list must name Antigravity's conversations, the timeline must show a Codex
+step, and the export must hold the day's 100 entries.
 
 Not in the dry run: `goodall onboard` (a page in a browser), `goodall
 mistake mark` (goodall refuses it from an agent session), and the menu bar
@@ -335,11 +501,9 @@ Nothing runs it on a schedule: a person runs it by hand before recording
 
 ## Gaps this demo works around
 
-Each is filed as its own issue; the demo says none of them is fixed.
-
-- Antigravity's conversations are not read by backfill or the report yet
-  (goodall-fs9.36).
-- The preview metadata export reads Claude Code only; it leaves out Codex.
+- `goodall export scout --redact` does not read backfilled history, so the
+  demo ends on the metadata export.
 - `goodall mistake mark` marks the moment it runs, so pointing a mark at a
-  past entry is a second command with an event address.
+  past entry is a second command with an event address; the demo uses the
+  incident file instead.
 - The setup page does not mention assembling a record from history.

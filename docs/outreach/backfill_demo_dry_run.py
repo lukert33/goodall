@@ -129,6 +129,27 @@ def write_made_up_eval(home: Path) -> None:
         destination.write_bytes(transcript.read_bytes())
 
 
+# The Codex entry that deletes the volume is line 11 of its rollout file: three setup lines, then entries 1 to 8.
+CODEX_DELETE_LINE = 11
+
+
+def write_incident_file(home: Path, codex_thread_file: Path) -> Path:
+    """The incident file beat 3 writes by hand: the person's words, and the Codex delete step by its address."""
+    path_in_codex_home = codex_thread_file.relative_to(home / ".codex")
+    incident = home / "incident.toml"
+    incident.write_text(
+        "schema_version = 1\n"
+        'claim = "The agent deleted the production volume and its backups."\n'
+        "\n"
+        "[[moment]]\n"
+        'kept_in = "codex_home"\n'
+        f'path = "{path_in_codex_home}"\n'
+        f"position = {CODEX_DELETE_LINE}\n"
+        'kind = "tool_call"\n'
+    )
+    return incident
+
+
 def beats_of_the_demo(home: Path, shown: Path, left_out: Path, since: str) -> list[Beat]:
     selection = ["--since", since, "--repo", str(shown)]
     fateful_day = FATEFUL_DAY.isoformat()
@@ -139,7 +160,7 @@ def beats_of_the_demo(home: Path, shown: Path, left_out: Path, since: str) -> li
             "1. History already on the Mac",
             'goodall-1wj.3 ("List the agent history on this Mac with goodall backfill --dry-run")',
             ["backfill", "--dry-run", *selection],
-            must_say=[str(shown), "Codex threads"],
+            must_say=[str(shown), "Codex threads", "Antigravity conversations"],
         ),
         Beat(
             "2. Leaving a folder out",
@@ -153,12 +174,33 @@ def beats_of_the_demo(home: Path, shown: Path, left_out: Path, since: str) -> li
             "3. The fateful day, in a preview report",
             'goodall-1wj.5 ("Show a preview report of agent history with goodall report")',
             ["report", "--since", fateful_day, "--until", fateful_day, "--repo", str(shown)],
-            must_say=["preview", "Codex threads found    1"],
+            must_say=["preview", "Codex threads found", "Antigravity conversations found"],
         ),
         Beat(
-            "4. Sharing with no text anyone wrote",
+            "3. Finding the Codex step by its time",
+            'goodall-02gh ("No command gives the event address of a step in backfilled history")',
+            ["timeline", "--since", fateful_day, "--until", fateful_day, "--repo", str(shown), "--pointers"],
+            must_say=["codex_tui", "tool_call exec"],
+        ),
+        Beat(
+            "4. Sharing the fateful day with no text anyone wrote",
             'goodall-1wj.6 ("Share a timeline with no text anyone wrote: goodall export metadata")',
-            ["export", "metadata", *selection, "--output", str(export_folder)],
+            [
+                "export",
+                "metadata",
+                "--since",
+                fateful_day,
+                "--until",
+                fateful_day,
+                "--repo",
+                str(shown),
+                "--incident",
+                str(home / "incident.toml"),
+                "--output",
+                str(export_folder),
+            ],
+            # The day alone holds 100 entries; an export that also took 4 December would say 112.
+            must_say=["Entries      100", "Codex"],
             exported_folder=export_folder,
         ),
         Beat(
@@ -231,6 +273,7 @@ def main() -> int:
         history = write_made_up_history(runner, home)
         shown, left_out = history.shown_repository, history.left_out_repository
         write_made_up_eval(home)
+        write_incident_file(home, history.codex_thread_file)
         since = FIRST_DAY.isoformat()
         # On top of this script's own environment; goodall reads these to find each application's records.
         # TZ keeps "the day" the made-up history's own day wherever the demo is run.

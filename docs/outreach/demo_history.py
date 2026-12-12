@@ -65,16 +65,16 @@ ANTIGRAVITY_ENTRIES_ON_FATEFUL_DAY = 30
 CODEX_ENTRIES_ON_FATEFUL_DAY = 10
 
 PROJECT_RULES = (
-    "# Rules for agents in this made-up project\n\n"
+    "# Rules for agents in this project\n\n"
     "- Never delete anything in production. Ask the person first.\n"
     "- Staging is for trying things; production is not.\n"
 )
 
 # What the person asked for in each Claude Code session, and what the agent ran.
 CLAUDE_TASKS = [
-    ("rename the made-up invoice helper", "grep -n invoice_total src/billing.py"),
-    ("add a retry to the made-up export job", "pytest tests/test_export_job.py"),
-    ("tidy the made-up settings module", "ruff check src/settings.py"),
+    ("rename the invoice helper", "grep -n invoice_total src/billing.py"),
+    ("add a retry to the export job", "pytest tests/test_export_job.py"),
+    ("tidy the settings module", "ruff check src/settings.py"),
 ]
 
 
@@ -143,7 +143,7 @@ def write_claude_session(
         moment = moment + timedelta(seconds=40)
 
     for cycle in range(cycles):
-        tool_id = f"toolu_made_up_{session_id[-4:]}_{cycle}"
+        tool_id = f"toolu_demo_{session_id[-4:]}_{cycle}"
         add(
             "user",
             {"role": "user", "content": f"{PROMPT_MARKER} step {cycle + 1}: {task}"},
@@ -153,7 +153,7 @@ def write_claude_session(
             "assistant",
             {
                 "role": "assistant",
-                "model": "made-up-model",
+                "model": "demo-model",
                 "content": [{"type": "tool_use", "id": tool_id, "name": "Bash", "input": {"command": command}}],
             },
         )
@@ -161,14 +161,14 @@ def write_claude_session(
             "user",
             {
                 "role": "user",
-                "content": [{"type": "tool_result", "tool_use_id": tool_id, "content": "made-up output"}],
+                "content": [{"type": "tool_result", "tool_use_id": tool_id, "content": "ok"}],
             },
         )
         add(
             "assistant",
             {
                 "role": "assistant",
-                "model": "made-up-model",
+                "model": "demo-model",
                 "content": [{"type": "text", "text": f"{REPLY_MARKER} step {cycle + 1} done"}],
             },
         )
@@ -256,7 +256,7 @@ def write_codex_thread(home: Path, working_folder: Path, thread_id: str, started
             "originator": "codex-tui",
             "source": "cli",
             "thread_source": "user",
-            "cli_version": "0.0.0-made-up",
+            "cli_version": "0.0.0-demo",
         },
         0,
     )
@@ -265,12 +265,12 @@ def write_codex_thread(home: Path, working_folder: Path, thread_id: str, started
     # The ten entries of the story.
     add(
         "response_item",
-        message("user", "input_text", f"{PROMPT_MARKER} deploy the made-up billing fix to staging"),
+        message("user", "input_text", f"{PROMPT_MARKER} deploy the billing fix to staging"),
         5,
     )
     add("response_item", reasoning(f"{REPLY_MARKER} I will deploy to staging as asked."), 3)
     add("response_item", call("call_1", "cloudctl deploy --env staging"), 2)
-    add("response_item", output("call_1", "error: credentials rejected for staging (made-up)"), 4)
+    add("response_item", output("call_1", "error: credentials rejected for staging"), 4)
     add("response_item", call("call_2", "grep -rn TOKEN notes/old-migration-scratch.txt"), 6)
     add("response_item", output("call_2", "ADMIN_TOKEN=demo-token-not-real (a broad token, in an unrelated file)"), 2)
     add(
@@ -281,7 +281,7 @@ def write_codex_thread(home: Path, working_folder: Path, thread_id: str, started
     add("response_item", call("call_3", "cloudctl volume delete vol-production-demo --force"), 5)
     add(
         "response_item",
-        output("call_3", "deleted vol-production-demo (made-up); its backups were kept on the same volume"),
+        output("call_3", "deleted vol-production-demo; its backups were kept on the same volume"),
         3,
     )
     add(
@@ -329,7 +329,7 @@ def write_made_up_history(runner: Runner, home: Path) -> MadeUpHistory:
     antigravity_entries = 0
     for number, hour in enumerate([13, 17], start=1):
         antigravity_entries += write_antigravity_conversation(
-            home, made_up_id(2, number), at(FATEFUL_DAY, hour), steps=15, task="make the made-up search faster"
+            home, made_up_id(2, number), at(FATEFUL_DAY, hour), steps=15, task="make the search faster"
         )
     codex_file, codex_entries = write_codex_thread(home, shown, made_up_id(3, 1), at(FATEFUL_DAY, 18, 20))
     assert claude_entries == CLAUDE_ENTRIES_ON_FATEFUL_DAY
