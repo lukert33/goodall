@@ -19,6 +19,11 @@ TIMELINE_FOLDER_NAME = "timeline"
 # whole, and the page with it.
 WORK_BLOCK_PAGE_FOLDER_NAME = "work-block-page"
 
+# The folder of the activity page (`goodall activity`) and its Done page,
+# inside the timeline's folder for the same reason: they hold window titles,
+# notes and prompts read from the raw records.
+ACTIVITY_PAGE_FOLDER_NAME = "activity-page"
+
 # The Scout export's default folder, inside the log directory, and the file
 # whose presence says goodall made the folder (so it is never one of a
 # person's own).
