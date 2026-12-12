@@ -7,9 +7,17 @@ was not running are never recorded at all. So `goodall start`, which the
 menu bar icon's "Record work block" runs, checks it first.
 
 Who calls it: goodall.capture.work_block_commands, at every `goodall start` for an
-eval whose config includes ActivityWatch, outside mixed account mode (ADR
-0021). Never a hook, and never `goodall doctor`, whose checks change
-nothing (AGENTS.md invariant 5) and so never start a program.
+eval whose config includes ActivityWatch. Never a hook, and never
+`goodall doctor`, whose checks change nothing (AGENTS.md invariant 5) and
+so never start a program.
+
+In mixed account mode the ActivityWatch is the person's own, and goodall
+uses it as it is (ADR 0021, amended 2026-12-12): `check_it_answers` does
+step 1, 2 and 4 below and never step 3. When nothing answers, the person
+is told to open ActivityWatch themselves. Goodall starting it would leave
+a program that records the whole account running after the work block,
+in an account also used for other things, and goodall does not quit it at
+stop either, because the person may use it for themselves.
 `goodall onboard` uses steps 1 and 3 below (`ask_opening_if_needed`) to
 find the identifier it records (goodall.setup.activitywatch_setup).
 
@@ -160,6 +168,19 @@ def make_sure_it_runs(runner: Runner, port: int, recorded_device_id: str, settin
     return RunningCheck(started=asked.opened)
 
 
+def check_it_answers(runner: Runner, port: int, recorded_device_id: str, settings_file: Path) -> RunningCheck:
+    """Check that this account's ActivityWatch answers on `port`, and start nothing when it does not.
+
+    For mixed account mode (see the module docstring). The result's
+    `started` is always False. Never raises for anything about
+    ActivityWatch: what went wrong is the result's `problem`.
+    """
+    answer = runner.run(local_get(port, INFO_PATH))
+    if could_not_connect(answer):
+        return RunningCheck(problem=not_running_in_mixed_account_failure())
+    return RunningCheck(problem=problem_with(answer, recorded_device_id, settings_file))
+
+
 def could_not_connect(result: CommandResult) -> bool:
     """True when curl found nothing listening on the port."""
     return result.outcome == CommandOutcome.COMPLETED and result.exit_code == CURL_COULD_NOT_CONNECT
@@ -192,6 +213,23 @@ def device_id_in(result: CommandResult) -> str | None:
         return None
     device_id: str = info["device_id"]
     return device_id.lower()
+
+
+def not_running_in_mixed_account_failure() -> Failure:
+    """The failure for a mixed account whose own ActivityWatch is not running when a work block starts."""
+    return Failure(
+        kind="activitywatch_not_running",
+        what_happened="ActivityWatch is not running in this account, and goodall did not start it.",
+        why=(
+            "In an account you also use for other things, ActivityWatch is yours to start and quit: goodall only "
+            "copies what it recorded between a work block's start and end. While it is not running, it records "
+            "nothing of this work block."
+        ),
+        what_to_do_next=(
+            "Open ActivityWatch from the Applications folder. It records from then on, and goodall copies this "
+            "work block's part when the work block ends."
+        ),
+    )
 
 
 def not_opened_failure(problem: str) -> Failure:

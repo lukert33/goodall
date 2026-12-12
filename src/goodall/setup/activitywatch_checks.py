@@ -24,9 +24,29 @@ one before it, and a fifth that only looks at files:
    asks launchd anything and never changes either file.
 
 When the eval does not include ActivityWatch (ADR 0016) all five pass,
-the first with a note saying so, and nothing is asked of anything. The same
-holds in mixed account mode, which leaves ActivityWatch out even when the
-eval config includes it (ADR 0021); the note then says that plainly.
+the first with a note saying so, and nothing is asked of anything.
+
+In mixed account mode (ADR 0021, amended 2026-12-12) the ActivityWatch is
+the person's own, used as it is and kept to work blocks, and the checks
+follow what goodall does there:
+
+- An eval config that includes ActivityWatch, in an account where
+  `goodall activitywatch add` has not recorded its port and identifier, is
+  an account that goes on without it
+  (goodall.core.eval_config.activitywatch_is_used). All five pass, the first
+  with a note saying how to include it, and nothing is asked.
+- Once it is included, checks 1 to 3 run as in a dedicated account:
+  goodall copies a work block's time from whatever answers on the recorded
+  port, so it must answer and be this account's, and have its two buckets.
+- Check 4 passes with a note. A browser watcher is the person's own
+  choice in their own account, and the reason ADR 0016 gives against it
+  (the extension cannot be given an eval account's port) does not apply
+  to an ActivityWatch on the port the extension uses. Its bucket is copied
+  for a work block's time like the others.
+- Check 5 passes with a note. Goodall writes no LaunchAgent in a mixed
+  account and never starts ActivityWatch there, so there is none to look
+  for, and ActivityWatch's own start-at-login option is the person's to
+  use.
 
 How it asks (ADR 0011, amended 2026-11-18): with the `curl` command that
 goodall.capture.activitywatch_server builds, which says why each of its flags is
@@ -71,7 +91,7 @@ from goodall.capture.activitywatch_server import (
     local_get,
     not_answering_failure,
 )
-from goodall.core.eval_config import activitywatch_is_used
+from goodall.core.eval_config import activitywatch_is_kept_to_work_blocks, activitywatch_is_used
 from goodall.core.runner import CommandOutcome
 from goodall.core.terminal import Failure
 from goodall.setup import system_places
@@ -103,10 +123,18 @@ BROWSER_BUCKET_TYPE = "web.tab.current"
 AFK_FRESH_WITHIN = timedelta(minutes=10)
 
 NOT_INCLUDED_NOTE = "This eval does not include ActivityWatch, so there is nothing to check."
-NOT_USED_IN_MIXED_ACCOUNT_MODE_NOTE = (
-    "ActivityWatch is not used in mixed account mode, so there is nothing to check. The eval config includes "
-    "ActivityWatch, but it records the whole account all the time, and local settings say you also use this "
-    "account for other things."
+NOT_ADDED_IN_MIXED_ACCOUNT_MODE_NOTE = (
+    "The eval config includes ActivityWatch, but it has not been added in this account, which local settings say "
+    "you also use for other things, so there is nothing to check. Run goodall activitywatch add to include your "
+    "own ActivityWatch, kept to work blocks."
+)
+BROWSER_WATCHER_IN_MIXED_ACCOUNT_MODE_NOTE = (
+    "Not checked in mixed account mode: a browser watcher in your own account reaches your own ActivityWatch, and "
+    "goodall copies its bucket for a work block's time like the others."
+)
+NOT_STARTED_BY_GOODALL_IN_MIXED_ACCOUNT_MODE_NOTE = (
+    "Not checked in mixed account mode: goodall never starts ActivityWatch in an account you also use for other "
+    "things. Keep it running while you record."
 )
 
 
@@ -142,7 +170,7 @@ def check_server_is_this_accounts(context: CheckContext) -> CheckOutcome:
         return passed(note=NOT_INCLUDED_NOTE)
     local_settings = valid_local_settings(context)
     if checks_have_nothing_to_ask(context):
-        return passed(note=NOT_USED_IN_MIXED_ACCOUNT_MODE_NOTE)
+        return passed(note=NOT_ADDED_IN_MIXED_ACCOUNT_MODE_NOTE)
     port = local_settings.activitywatch_port
     recorded_device_id = local_settings.activitywatch_device_id
     if port is None or recorded_device_id is None:
@@ -232,9 +260,14 @@ def check_afk_bucket_is_recent(context: CheckContext) -> CheckOutcome:
 
 
 def check_no_browser_watcher(context: CheckContext) -> CheckOutcome:
-    """No bucket of type `web.tab.current` exists: the browser extension is not installed (ADR 0016)."""
+    """No bucket of type `web.tab.current` exists: the browser extension is not installed (ADR 0016).
+
+    Not looked for in mixed account mode (see the module docstring).
+    """
     if checks_have_nothing_to_ask(context):
         return passed()
+    if activitywatch_is_kept_to_work_blocks(valid_local_settings(context)):
+        return passed(note=BROWSER_WATCHER_IN_MIXED_ACCOUNT_MODE_NOTE)
     if context.activitywatch_buckets is None:
         raise RuntimeError(f"{NO_BROWSER_WATCHER} must list {WINDOW_AND_AFK_BUCKETS_EXIST} as a prerequisite.")
     browser_bucket_count = 0
@@ -251,10 +284,14 @@ def check_started_at_sign_in(context: CheckContext) -> CheckOutcome:
 
     Warnings, not failures: without the LaunchAgent every `goodall start`
     still opens ActivityWatch when it is not running, so only the minutes
-    after a crash inside a work block go unrecorded.
+    after a crash inside a work block go unrecorded. Not looked for in
+    mixed account mode, where goodall starts nothing (see the module
+    docstring).
     """
     if checks_have_nothing_to_ask(context):
         return passed()
+    if activitywatch_is_kept_to_work_blocks(valid_local_settings(context)):
+        return passed(note=NOT_STARTED_BY_GOODALL_IN_MIXED_ACCOUNT_MODE_NOTE)
     problems: list[Failure] = []
     if not activitywatch_launch_agent.agent_is_written():
         problems.append(launch_agent_missing_failure())

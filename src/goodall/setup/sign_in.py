@@ -211,13 +211,14 @@ def finish_activitywatch_setup(terminal: Terminal, runner: Runner, clock: Clock)
     goodall wrote one its LaunchAgent. It never stops the sign-in: what is
     still wrong is a warning, and recording starts regardless. Nothing is
     done for an eval without ActivityWatch, or in mixed account mode, where
-    it is not used (goodall.core.eval_config.activitywatch_is_used).
+    the ActivityWatch is the person's own and goodall sets up nothing of it
+    (ADR 0021, amended 2026-12-12).
     """
     settings = read_local_settings()
     if isinstance(settings, list):
         # start_recording reads them next and shows what is wrong.
         return
-    if activitywatch_setup_is_finished(settings):
+    if settings.account_mode == MIXED_ACCOUNT_MODE or activitywatch_setup_is_finished(settings):
         return
     eval_config = read_eval_config(settings.record_repo.path, settings.settings_file)
     if isinstance(eval_config, list):

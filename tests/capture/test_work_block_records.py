@@ -15,6 +15,7 @@ from goodall.capture.work_block_records import (
     Recorded,
     Unreadable,
     Waiting,
+    ended_work_block_records,
     read_record_file,
     work_block_state,
 )
@@ -145,3 +146,37 @@ def test_reading_one_file_follows_the_same_rule(tmp_path: Path) -> None:
     assert read_record_file(deleted_file) == deleted
     assert read_record_file(damaged_file) is None
     assert read_record_file(tmp_path / "d" / f"{record.id}.json") is None
+
+
+def test_every_ended_work_block_is_listed_once_oldest_first_and_a_deleted_one_is_left_out(tmp_path: Path) -> None:
+    record_repo = tmp_path / "records"
+    log_directory = tmp_path / "logs"
+    first = ended_record()
+    second = dataclasses.replace(
+        first,
+        id="20261207T160000Z-ada-lovelace-1b2c3d4e",
+        started_at=STARTED_AT + timedelta(hours=2),
+        ended_at=STARTED_AT + timedelta(hours=3),
+    )
+    third = dataclasses.replace(
+        first,
+        id="20261207T190000Z-ada-lovelace-5e6f7a8b",
+        started_at=STARTED_AT + timedelta(hours=5),
+        ended_at=STARTED_AT + timedelta(hours=6),
+    )
+    deleted_id = "20261207T200000Z-ada-lovelace-9c0d1e2f"
+    write_file(in_record_repo(record_repo, second.id), records.render_record(second))
+    write_file(in_record_repo(record_repo, first.id), records.render_record(first))
+    # Still waiting to be recorded, and one found in both places.
+    write_file(waiting_in(log_directory, third.id), records.render_record(third))
+    write_file(waiting_in(log_directory, first.id), records.render_record(first))
+    write_file(in_record_repo(record_repo, deleted_id), records.render_record(deleted_record(deleted_id)))
+    write_file(in_record_repo(record_repo, "20261207T210000Z-ada-lovelace-00000000"), "not a record")
+
+    found = ended_work_block_records(record_repo, log_directory)
+
+    assert [record.id for record in found] == [first.id, second.id, third.id]
+
+
+def test_with_no_work_blocks_anywhere_none_are_listed(tmp_path: Path) -> None:
+    assert ended_work_block_records(tmp_path / "records", tmp_path / "logs") == []

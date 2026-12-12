@@ -1373,6 +1373,19 @@ def test_the_default_activitywatch_port_is_refused_with_the_reason(eval_account:
     assert failure_kinds() == ["local_settings_activitywatch_default_port"]
 
 
+def test_the_default_activitywatch_port_is_accepted_in_mixed_account_mode(eval_account: EvalAccount) -> None:
+    # ADR 0021, amended 2026-12-12: a mixed account's ActivityWatch is the person's own, used as it is, and
+    # ActivityWatch's default port is where a person's own usually runs.
+    eval_account.make_valid()
+    eval_account.write_settings(
+        eval_account.valid_settings_text()
+        + ACTIVITYWATCH_SETTINGS_TEXT.replace("5610", "5600")
+        + 'account_mode = "mixed"\n'
+    )
+
+    assert failure_kinds() == []
+
+
 @pytest.mark.parametrize(
     "port_line",
     [

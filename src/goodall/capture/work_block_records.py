@@ -144,6 +144,29 @@ def record_from_text(text: str, work_block_id: str) -> records.WorkBlockRecord |
     return record
 
 
+def ended_work_block_records(record_repo: Path, log_directory: Path) -> list[records.WorkBlockRecord]:
+    """Every ended work block's record goodall can read, oldest first: the recorded ones, then those waiting.
+
+    A deleted work block is left out, and so is a file goodall cannot read.
+    A work block found in both folders is taken once, from the record repo
+    (see the module docstring). A work block still running has no file and
+    is not here. Used to copy ActivityWatch's data for each work block's
+    time in mixed account mode (goodall.capture.activitywatch_copies).
+    """
+    record_files = sorted_json_files(record_repo / records.WORK_BLOCKS_FOLDER)
+    record_files.extend(work_blocks.unrecorded_files(log_directory))
+    found: list[records.WorkBlockRecord] = []
+    ids_seen = set()
+    for record_file in record_files:
+        if record_file.stem in ids_seen:
+            continue
+        ids_seen.add(record_file.stem)
+        record = read_record_file(record_file)
+        if isinstance(record, records.WorkBlockRecord):
+            found.append(record)
+    return sorted(found, key=lambda record: (record.started_at, record.id))
+
+
 def read_work_block_fixes(record_repo: Path) -> list[records.WorkBlockFix]:
     """Every work block fix in the record repo that goodall can read; one it cannot is skipped."""
     fixes = []
