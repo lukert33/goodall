@@ -1,10 +1,17 @@
 """Onboarding's part for ActivityWatch: give this account's copy a port of its own, and find its identifier (ADR 0016).
 
 Who calls it: goodall.setup.onboard, for an eval whose config includes
-ActivityWatch, in dedicated account mode only (mixed account mode leaves
-ActivityWatch out, ADR 0021). The first sign-in setup runs the same
+ActivityWatch, in dedicated account mode only. The first sign-in setup runs the same
 onboarding, so a new eval account ends its first sign-in with ActivityWatch
 on its own port and its port and identifier in local settings.
+
+In mixed account mode none of that is done: the ActivityWatch there is the
+person's own, and goodall uses it as it is, on whatever port they run it,
+writing neither of its settings files and no LaunchAgent (ADR 0021,
+amended 2026-12-12). `goodall activitywatch add`
+(goodall.setup.activitywatch_command) only reads which port it is on
+(`port_in_own_settings`) and asks it for its identifier, starting nothing
+(`find_identifier_as_it_is`).
 
 What onboarding does with it, each step shown in the plan before it is made:
 
@@ -80,10 +87,11 @@ from enum import StrEnum
 from pathlib import Path
 
 from goodall.capture.activitywatch_running import WAIT_SECONDS, ask_opening_if_needed, device_id_in
-from goodall.capture.activitywatch_server import INFO_PATH, curl_unavailable_failure
+from goodall.capture.activitywatch_server import INFO_PATH, curl_unavailable_failure, local_get
 from goodall.core.local_settings import ACTIVITYWATCH_DEFAULT_PORT
 from goodall.core.runner import CommandOutcome, Runner
 from goodall.core.terminal import Failure
+from goodall.setup.system_places import ACTIVITYWATCH_DOWNLOADS_ADDRESS
 
 # This account's ActivityWatch folder, inside the home folder. On macOS
 # ActivityWatch keeps its settings and its data in the same folder.
@@ -288,6 +296,53 @@ def find_identifier(runner: Runner, port: int, own_device_id_file: Path) -> str 
     return reported_device_id
 
 
+def port_in_own_settings() -> int:
+    """The port this account's own ActivityWatch server listens on, read from its settings file and never changed.
+
+    For mixed account mode, where goodall uses the person's ActivityWatch
+    as it is. That is the `port` under `[server]` in its server's settings
+    file when one is set, and otherwise ActivityWatch's default: a file
+    that is missing, that goodall cannot read, or that sets no port leaves
+    the server on its default. If the guess is wrong nothing answers there,
+    or what answers is not this account's, and `find_identifier_as_it_is`
+    says so.
+    """
+    try:
+        settings_table = tomllib.loads(server_settings_file().read_bytes().decode("utf-8"))
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
+        return ACTIVITYWATCH_DEFAULT_PORT
+    server_table = settings_table.get(SETTINGS_TABLE)
+    if not isinstance(server_table, dict) or "port" not in server_table:
+        return ACTIVITYWATCH_DEFAULT_PORT
+    try:
+        # aw-server reads the port with int(), so "5610" and 5610 are the same port.
+        return int(server_table["port"])
+    except (TypeError, ValueError):
+        return ACTIVITYWATCH_DEFAULT_PORT
+
+
+def find_identifier_as_it_is(runner: Runner, port: int, own_device_id_file: Path) -> str | Failure:
+    """The identifier of this account's ActivityWatch on `port`, asked once and starting nothing.
+
+    For mixed account mode. Returns it in lowercase, or a failure with a
+    next step: nothing answered (the person opens ActivityWatch
+    themselves), something else answered, or the ActivityWatch that
+    answered is another account's (its identifier is not the one in
+    `own_device_id_file`, this account's own).
+    """
+    answer = runner.run(local_get(port, INFO_PATH))
+    if answer.outcome in [CommandOutcome.NOT_FOUND, CommandOutcome.COULD_NOT_START]:
+        return curl_unavailable_failure()
+    if not answer.succeeded:
+        return not_running_in_mixed_account_failure(port)
+    reported_device_id = device_id_in(answer)
+    if reported_device_id is None:
+        return answer_unfamiliar_in_mixed_account_failure(port)
+    if read_own_device_id(own_device_id_file) != reported_device_id:
+        return another_accounts_in_mixed_account_failure(port)
+    return reported_device_id
+
+
 def read_own_device_id(own_device_id_file: Path) -> str | None:
     """The identifier in this account's own ActivityWatch folder, in lowercase, or None when there is none."""
     try:
@@ -419,6 +474,67 @@ def another_accounts_warning(port: int) -> Failure:
             f"{client_settings_file()}, quit ActivityWatch in this account if it is running, and run goodall "
             "onboard again with that answers file."
         ),
+    )
+
+
+def not_running_in_mixed_account_failure(port: int) -> Failure:
+    """The failure for a mixed account whose own ActivityWatch does not answer when it is to be included."""
+    return Failure(
+        kind="activitywatch_not_running",
+        what_happened=(
+            f"Nothing answered as ActivityWatch on port {port}, the port this account's ActivityWatch uses. Nothing "
+            "was changed."
+        ),
+        why=(
+            "In an account you also use for other things, goodall uses your own ActivityWatch as it is and never "
+            "starts it. It has to be running for goodall to learn which ActivityWatch is this account's, and to "
+            "copy what it recorded during your earlier work blocks."
+        ),
+        what_to_do_next=(
+            "Open ActivityWatch from the Applications folder (install it first if it is not there: "
+            f"{ACTIVITYWATCH_DOWNLOADS_ADDRESS}), wait until its icon is in the menu bar, then run goodall "
+            "activitywatch add again."
+        ),
+        commands_to_try=("goodall activitywatch add",),
+    )
+
+
+def answer_unfamiliar_in_mixed_account_failure(port: int) -> Failure:
+    """The failure for something on the port of a mixed account's ActivityWatch that did not answer as it does."""
+    return Failure(
+        kind="activitywatch_setup_answer_unfamiliar",
+        what_happened=(
+            f"Something answered on port {port}, but not as ActivityWatch answers {INFO_PATH}. Nothing was changed."
+        ),
+        why="Another program may be using the port. Goodall will not record an answer it cannot read.",
+        what_to_do_next=(
+            f"Check which port your ActivityWatch uses: the port line under [server] in {server_settings_file()}, "
+            "or 5600 when that line starts with #. Quit whatever else uses that port, open ActivityWatch, then run "
+            "goodall activitywatch add again."
+        ),
+        commands_to_try=("goodall activitywatch add",),
+    )
+
+
+def another_accounts_in_mixed_account_failure(port: int) -> Failure:
+    """The failure for an answer on the port from an ActivityWatch that is not this mixed account's own."""
+    return Failure(
+        kind="activitywatch_setup_not_this_accounts",
+        what_happened=(
+            f"The ActivityWatch answering on port {port} is not this account's: the identifier it reports is not "
+            "the one in this account's ActivityWatch folder. It is most likely another macOS user account's. "
+            "Nothing was changed."
+        ),
+        why=(
+            "Ports are shared by every account on the Mac, and ActivityWatch joins any copy of itself already "
+            "answering on its port. Including that one would copy another account's activity into this eval "
+            "(ADR 0016)."
+        ),
+        what_to_do_next=(
+            "Quit ActivityWatch in the other account (or sign that account out), open ActivityWatch in this one, "
+            "then run goodall activitywatch add again."
+        ),
+        commands_to_try=("goodall activitywatch add",),
     )
 
 
