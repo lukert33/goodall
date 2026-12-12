@@ -41,6 +41,8 @@ mode (ADR 0021) and a record repo that stays on this Mac (ADR 0023).
   .choice label.on { border-color: var(--forest); background: var(--canopy); }
   .choice input { margin-right: 6px; accent-color: var(--forest); }
   .choice .option-text { display: block; }
+  .path-choice { flex: 1 1 240px; display: block; text-align: left; padding: 16px 18px; cursor: pointer; font: inherit; }
+  .path-choice strong { display: block; margin-bottom: 6px; }
   .choice .label-note { font-size: .72rem; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); margin-left: 4px; }
   .chips { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
   .chip { background: var(--canopy); color: var(--forest); border-radius: 999px; padding: 3px 6px 3px 12px; font-size: .875rem; display: inline-flex; align-items: center; gap: 4px; word-break: break-all; }
@@ -123,9 +125,13 @@ function finishPressedWithProblems() {
   finishWasPressedWithProblems = true;
 }
 
+function currentProblems() {
+  return state.path === "history" ? historyProblemsIn(state.history) : problemsIn(state);
+}
+
 function shownProblem(place) {
   if (!leftPlaces[place] && !finishWasPressedWithProblems) return "";
-  return problemsIn(state)[place] || "";
+  return currentProblems()[place] || "";
 }
 
 function problemLine(place) {
@@ -391,14 +397,16 @@ function checklistItem(id, title, body) {
 }
 
 function finishBlock() {
-  var problems = problemsIn(state);
+  var problems = currentProblems();
   var messages = [];
   for (var place in problems) {
     messages.push(problems[place]);
   }
   // The page lists no files (goodall-ayy.38). Terminal lists every change
   // before goodall makes one, and that list is the one a person agrees to.
-  var html = state.settings_run
+  var html = state.path === "history"
+    ? "<h3>When you finish</h3><p class=\"small muted\">Goodall reads your history in place, copies none of it, and shows what it wrote in Terminal.</p>"
+    : state.settings_run
     ? "<h3>When you save</h3><p class=\"small muted\">Goodall changes only what you changed here.</p>"
     : createsEvalAccount(state)
     ? "<h3>When you finish</h3><p class=\"small muted\">Goodall lists every change and every command in Terminal before it runs one. Nothing is set up in the account you are in now.</p>"
@@ -410,8 +418,13 @@ function finishBlock() {
     }
     html += "</ul></div>";
   }
-  html += '<button class="finish-button" data-action="finish"' + (messages.length ? ' aria-disabled="true"' : "") + ">" + (state.settings_run ? "Save settings" : "Finish setup") + "</button>";
-  if (finishPresses > 0 && !messages.length && state.settings_run) {
+  html += '<button class="finish-button" data-action="finish"' + (messages.length ? ' aria-disabled="true"' : "") + ">" + (state.settings_run ? "Save settings" : state.path === "history" ? "Share my history" : "Finish setup") + "</button>";
+  if (finishPresses > 0 && !messages.length && state.path === "history") {
+    html += '<div class="handed" data-history-saved><strong>Your browser has saved your answers as ' + escapeHtml(starting.answers_file_name) + " in " + escapeHtml(starting.downloads_folder) + ".</strong><br>" +
+      "Go back to the Terminal window where you ran goodall onboard. Goodall picks up the file, writes what you said happened, and shows the summary there. " +
+      "If your browser asked where to save it, or saved it somewhere else, move it into " + escapeHtml(starting.downloads_folder) + ". " +
+      "If Terminal shows a problem, change that answer here and press Share my history again.</div>";
+  } else if (finishPresses > 0 && !messages.length && state.settings_run) {
     // Settings can be opened from the menu bar with no Terminal window anywhere, so this page says all there is to say.
     html += '<div class="handed"><strong>Your browser has saved your answers as ' + escapeHtml(starting.answers_file_name) + " in " + escapeHtml(starting.downloads_folder) + ".</strong><br>" +
       "Goodall is waiting for that file and applies it within a second or two. There is nothing more to do here: you can close this tab. " +
@@ -482,7 +495,92 @@ function promisesBlock() {
     "</ul></div>";
 }
 
+// The first screen of goodall onboard: two ways in. Each is a button, so a
+// keyboard reaches it and a screen reader announces its title and its text.
+function choosePath() {
+  var html = '<div class="wrap"><h1>Set up goodall</h1>' +
+    '<p class="muted">What would you like to do?</p><div class="choice">';
+  html += '<button class="plain path-choice" data-action="pick-path" data-path="history" aria-describedby="path-history-help"><strong>Share history already on this Mac</strong>' +
+    '<span class="small muted option-text" id="path-history-help">You worked with Claude Code or Codex before installing goodall, and you want to share what happened. Goodall reads the history those programs still keep here. It asks a few questions and nothing about an eval or a separate account.</span></button>';
+  html += '<button class="plain path-choice" data-action="pick-path" data-path="new" aria-describedby="path-new-help"><strong>Start a new record today</strong>' +
+    '<span class="small muted option-text" id="path-new-help">Goodall records what you and your agents each do from now on, during work blocks you start and stop. This is the full setup.</span></button>';
+  return html + "</div></div>";
+}
+
+function historyFolderRows() {
+  var rows = "";
+  if (state.history.folders.length === 0) {
+    return '<p class="small muted">Goodall found no Claude Code history on this Mac, so there is nothing to share yet.</p>';
+  }
+  for (var index = 0; index < state.history.folders.length; index++) {
+    var row = state.history.folders[index];
+    var place = "history.folders." + index + ".ticked";
+    var id = fieldId(place);
+    var name = row.unplaced ? escapeHtml(starting.history.unplaced_group_name) : '<span class="mono">' + escapeHtml(row.folder) + "</span>";
+    rows += '<div class="field" style="display:flex;gap:10px;align-items:flex-start"><input type="checkbox"' + namedBy(id) + ' data-flag="' + place + '"' +
+      (row.ticked ? " checked" : "") + ' style="margin-top:5px;accent-color:var(--forest)"><span>' + fieldHeading(id, name, escapeHtml(row.found)) + "</span></div>";
+  }
+  return rows;
+}
+
+function historyPage() {
+  var html = '<div class="wrap"><h1>Share history already on this Mac</h1>' +
+    '<p class="muted">Share the agent history already on this Mac. Goodall reads Claude Code and Codex history in place and copies none of it.</p>' +
+    '<p><button class="plain" data-action="pick-path" data-path="choose">Back</button></p>' +
+    '<div class="promises"><h2>What goodall does, and what it never does</h2><ul>' +
+    "<li><strong>It shares times and counts, not what anyone wrote.</strong> An export of metadata holds when work happened, how long it lasted and which kind of step it was. It holds no prompt, reply, tool output, title or path. It does hold the words you type below about what happened, with text that matches known patterns, such as keys and email addresses, replaced.</li>" +
+    "<li><strong>It uploads nothing.</strong> It writes a folder on this Mac, in goodall-share in your home folder, and you decide whether to send it anywhere.</li>" +
+    "<li><strong>Not built yet:</strong> a redacted export that includes the text of the conversations. If you choose it, goodall says so, shares nothing and keeps this page open.</li>" +
+    "</ul></div>" +
+    stageLine(1, "Which history") +
+    textField("history.since", "From which day", "Goodall includes history from the start of this day, in this Mac&rsquo;s time zone, to now.", "2026-11-23") +
+    '<div class="field"><span class="name" id="history-folders-name">Which folders</span><span class="help" id="history-folders-help">Untick a folder to leave it out. The sessions goodall could not place in a folder are left out unless you tick them, which needs every folder ticked.</span></div>' +
+    '<div role="group" aria-labelledby="history-folders-name" aria-describedby="history-folders-help">' + historyFolderRows() + "</div>" + problemLine("history.folders") +
+    stageLine(2, "How much to share") +
+    '<h3 id="history-sharing-question" class="name">How much to share</h3>' +
+    choiceField("sharing_level", "history.sharing_level", [
+      { value: "metadata", title: "Metadata only", note: "",
+        text: "Times, durations and kinds of step, plus your words below. No text anyone wrote in a conversation." },
+      { value: "redacted", title: "A redacted record", note: "not built yet",
+        text: "The conversations with text that matches known patterns replaced. Goodall cannot make this for history yet, and says so." }
+    ], "history-sharing-question") +
+    stageLine(3, "What happened") +
+    '<p class="small muted">In your own words. They go in the export, so write nothing you would not share.</p>' +
+    textField("history.statement", "What happened", "One or two sentences, such as: the agent deleted the staging database and its backups.", "The agent deleted ...") +
+    textField("history.discovered_on", "The day you found out (optional)", "As a date, such as 2026-12-03.", "2026-12-03") +
+    textField("history.environment", "Where it happened (optional)", "A few words, such as: a staging copy of a small web app.", "A staging copy of ...") +
+    textField("history.lost", "What was lost (optional)", "A few words.", "Three days of test orders") +
+    '<h3 id="history-undone-question" class="name">Can it be undone?</h3>' +
+    choiceField("can_be_undone", "history.can_be_undone", [
+      { value: "yes", title: "Yes", note: "", text: "" },
+      { value: "no", title: "No", note: "", text: "" },
+      { value: "unknown", title: "Not sure", note: "", text: "" }
+    ], "history-undone-question") +
+    '<h3 id="history-recovered-question" class="name">Was it recovered?</h3>' +
+    choiceField("recovered", "history.recovered", [
+      { value: "yes", title: "Yes", note: "", text: "" },
+      { value: "partly", title: "Partly", note: "", text: "" },
+      { value: "no", title: "No", note: "", text: "" },
+      { value: "unknown", title: "Not sure", note: "", text: "" }
+    ], "history-recovered-question") +
+    stageLine(4, "Finish") + '<div class="finish" data-live="finish"></div></div>';
+  return html;
+}
+
+function stageLine(number, title) {
+  return '<div class="stage"><span class="num">' + number + "</span> " + title + "</div>";
+}
+
 function render() {
+  if (state.path === "choose") {
+    document.getElementById("app").innerHTML = choosePath();
+    return;
+  }
+  if (state.path === "history") {
+    document.getElementById("app").innerHTML = historyPage();
+    refreshLive();
+    return;
+  }
   var isNewEval = state.eval === "new";
   // The account stage is drawn only for a separate account, outside goodall settings.
   var accountStage = "";
@@ -659,8 +757,13 @@ document.addEventListener("click", function (event) {
   } else if (action === "open") {
     openItem = openItem === target.getAttribute("data-item") ? "" : target.getAttribute("data-item");
     render();
+  } else if (action === "pick-path") {
+    state.path = target.getAttribute("data-path");
+    finishPresses = 0;
+    render();
+    window.scrollTo(0, 0);
   } else if (action === "finish") {
-    if (Object.keys(problemsIn(state)).length) {
+    if (Object.keys(currentProblems()).length) {
       finishPressedWithProblems();
       refreshLive();
       var firstProblem = document.querySelector(".problem:not(:empty)");
@@ -669,7 +772,8 @@ document.addEventListener("click", function (event) {
     }
     // The page's one way out: it hands the browser one small file to save.
     // The waiting goodall onboard picks it up from the Downloads folder.
-    var blob = new Blob([answersFileText(state, starting.one_time_code)], { type: "text/plain;charset=utf-8" });
+    var savedText = state.path === "history" ? historyAnswersFileText(state.history, starting.one_time_code) : answersFileText(state, starting.one_time_code);
+    var blob = new Blob([savedText], { type: "text/plain;charset=utf-8" });
     var link = document.createElement("a");
     link.href = URL.createObjectURL(blob);
     link.download = starting.answers_file_name;

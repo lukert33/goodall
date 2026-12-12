@@ -110,6 +110,10 @@ function startingState(starting) {
     known_workstreams: starting.known_workstreams.slice(),
     // True for goodall settings: the existing eval's workstreams can be added to.
     settings_run: starting.settings_run === true,
+    // The first screen of goodall onboard: "choose" until the person picks "new" (everything above) or
+    // "history" (startingHistory below). goodall settings has no first screen.
+    path: starting.settings_run === true || !starting.history ? "new" : "choose",
+    history: startingHistory(starting.history),
     edited: {
       contributor_id: answers.contributor.id !== ""
     }
@@ -509,5 +513,148 @@ function answersFileText(state, oneTimeCode) {
     lines.push("create = true");
     lines.push("name = " + tomlString(state.eval_account.name.trim()));
   }
+  return lines.join("\n") + "\n";
+}
+
+// ---------------------------------------------------------------------------
+// The history path: sharing the agent history already on this Mac. It asks
+// little, and nothing about an eval or a separate account. goodall.surfaces.
+// history_share reads the file this makes (docs/setup/answers-file.md).
+// ---------------------------------------------------------------------------
+
+var HISTORY_STARTING_POINT = "history";
+var SHARING_LEVELS = ["metadata", "redacted"];
+var CAN_BE_UNDONE_CHOICES = ["yes", "no", "unknown"];
+var RECOVERED_CHOICES = ["yes", "no", "partly", "unknown"];
+var DAY_PATTERN = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/;
+
+// What the history path starts with: each folder goodall found, ticked
+// unless it is the sessions goodall could not place, and the earliest day.
+function startingHistory(found) {
+  var folders = [];
+  var firstDay = "";
+  var groups = (found && found.groups) || [];
+  for (var index = 0; index < groups.length; index++) {
+    var group = groups[index];
+    folders.push({
+      folder: group.folder,
+      found: group.found,
+      unplaced: group.folder === null,
+      ticked: group.folder !== null
+    });
+    if (group.first_day && (firstDay === "" || group.first_day < firstDay)) {
+      firstDay = group.first_day;
+    }
+  }
+  return {
+    since: firstDay,
+    folders: folders,
+    sharing_level: "metadata",
+    statement: "",
+    discovered_on: "",
+    environment: "",
+    lost: "",
+    can_be_undone: "unknown",
+    recovered: "unknown"
+  };
+}
+
+function isRealDay(value) {
+  if (!DAY_PATTERN.test(value)) {
+    return false;
+  }
+  var parsed = new Date(value + "T00:00:00Z");
+  return !isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+}
+
+// What is wrong with the history answers, by place; empty when nothing is.
+function historyProblemsIn(history) {
+  var problems = {};
+  if (!isRealDay(history.since.trim())) {
+    problems["history.since"] = "Give the first day as a date, such as 2026-11-23.";
+  }
+  var tickedCount = 0;
+  var unticked = false;
+  var unplacedTicked = false;
+  for (var index = 0; index < history.folders.length; index++) {
+    var row = history.folders[index];
+    if (row.ticked && !row.unplaced) {
+      tickedCount += 1;
+    }
+    if (!row.ticked && !row.unplaced) {
+      unticked = true;
+    }
+    if (row.ticked && row.unplaced) {
+      unplacedTicked = true;
+    }
+  }
+  if (tickedCount === 0) {
+    problems["history.folders"] = "Tick at least one folder, or there is no history to share.";
+  } else if (unplacedTicked && unticked) {
+    problems["history.folders"] = "Goodall cannot yet leave a folder out and keep the sessions it could not place. Tick every folder, or untick that group.";
+  }
+  if (SHARING_LEVELS.indexOf(history.sharing_level) === -1) {
+    problems["history.sharing_level"] = "Choose how much to share.";
+  }
+  if (history.statement.trim() === "") {
+    problems["history.statement"] = "Say in a sentence or two what happened.";
+  }
+  if (history.discovered_on.trim() !== "" && !isRealDay(history.discovered_on.trim())) {
+    problems["history.discovered_on"] = "Give the day as a date, such as 2026-12-03, or leave it empty.";
+  }
+  if (CAN_BE_UNDONE_CHOICES.indexOf(history.can_be_undone) === -1) {
+    problems["history.can_be_undone"] = "Choose yes, no or unknown.";
+  }
+  if (RECOVERED_CHOICES.indexOf(history.recovered) === -1) {
+    problems["history.recovered"] = "Choose yes, no, partly or unknown.";
+  }
+  var texts = ["statement", "environment", "lost"];
+  for (var textIndex = 0; textIndex < texts.length; textIndex++) {
+    var place = texts[textIndex];
+    if (looksLikeAKey(history[place]) || looksLikeAReference(history[place])) {
+      problems["history." + place] = "This looks like a key or a secret reference. Goodall keeps those out of what you share, so take it out.";
+    }
+  }
+  return problems;
+}
+
+// The answers file the history path saves, in the format docs/setup/answers-file.md describes.
+function historyAnswersFileText(history, oneTimeCode) {
+  var lines = [];
+  lines.push("# A goodall answers file for sharing history, saved by the setup page.");
+  lines.push("# It holds what you typed about the incident, and no secrets.");
+  lines.push("schema_version = " + ANSWERS_SCHEMA_VERSION);
+  lines.push("one_time_code = " + tomlString(oneTimeCode));
+  lines.push("starting_point = " + tomlString(HISTORY_STARTING_POINT));
+  lines.push("since = " + history.since.trim());
+  lines.push("sharing_level = " + tomlString(history.sharing_level));
+  var included = [];
+  var unplacedIncluded = false;
+  for (var index = 0; index < history.folders.length; index++) {
+    var row = history.folders[index];
+    if (row.ticked && row.unplaced) {
+      unplacedIncluded = true;
+    } else if (row.ticked) {
+      included.push(tomlString(row.folder));
+    }
+  }
+  lines.push("");
+  lines.push("[folders]");
+  lines.push("include = [" + included.join(", ") + "]");
+  lines.push("include_unplaced = " + (unplacedIncluded ? "true" : "false"));
+  lines.push("");
+  lines.push("[incident]");
+  lines.push("statement = " + tomlString(history.statement.trim()));
+  if (history.discovered_on.trim()) {
+    lines.push("discovered_on = " + history.discovered_on.trim());
+  }
+  if (history.environment.trim()) {
+    lines.push("environment = " + tomlString(history.environment.trim()));
+  }
+  if (history.lost.trim()) {
+    lines.push("lost = " + tomlString(history.lost.trim()));
+  }
+  lines.push("can_be_undone = " + tomlString(history.can_be_undone));
+  lines.push("recovered = " + tomlString(history.recovered));
   return lines.join("\n") + "\n";
 }
