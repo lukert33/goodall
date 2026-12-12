@@ -80,7 +80,6 @@ from goodall.core.terminal import Failure, Terminal
 from goodall.export.metadata_export import MetadataExportRequest, run_export_metadata
 from goodall.setup.toml_writer import toml_text
 from goodall.surfaces import history_summary_page, pages
-from goodall.surfaces.backfill_choice_page import UNPLACED_GROUP_NAME
 
 STARTING_POINT = "history"
 SHARE_FOLDER_NAME = "goodall-share"
@@ -168,7 +167,6 @@ def history_for_page(runner: Runner, now: datetime) -> dict[str, object]:
         "sessions": [],
         "days": [],
         "steps_left_out": 0,
-        "unplaced_group_name": UNPLACED_GROUP_NAME,
     }
     selection = selection_from_flags(first_day.isoformat(), last_day.isoformat(), [], [])
     if isinstance(selection, Failure):

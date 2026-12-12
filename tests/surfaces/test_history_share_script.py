@@ -127,7 +127,6 @@ FOUND: dict[str, Any] = {
         },
     ],
     "steps_left_out": 0,
-    "unplaced_group_name": "unplaced",
 }
 
 

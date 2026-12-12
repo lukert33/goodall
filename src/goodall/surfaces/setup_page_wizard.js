@@ -212,7 +212,7 @@ function stretchesOf(day, dayIndex) {
     if (isMarked) {
       current.holdsMarked = true;
     }
-    current.rows.push('<li><button class="step' + (isMarked ? " marked" : "") + '" data-action="history-mark" data-day="' + dayIndex + '" data-step="' + stepIndex + '" aria-pressed="' + (isMarked ? "true" : "false") + '">' +
+    current.rows.push('<li><button class="step' + (isMarked ? " marked" : "") + '" data-action="history-mark" data-day="' + dayIndex + '" data-step="' + stepIndex + '" title="' + escapeHtml(step.what) + '" aria-pressed="' + (isMarked ? "true" : "false") + '">' +
       '<span class="time">' + step.time + "</span>" +
       '<span class="words">' + escapeHtml(stepForPeople(step)) + "</span>" +
       (isMarked ? '<span class="flag">Where it went wrong</span>' : '<span class="hint" aria-hidden="true">Mark this step</span>') + "</button></li>");
