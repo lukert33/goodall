@@ -151,7 +151,9 @@ def test_the_dry_run_finds_the_codex_step_and_exports_the_fateful_day_alone_with
     assert "codex_tui" in timeline.must_say
     export = [candidate for candidate in beats if candidate.arguments[:2] == ["export", "metadata"]][0]
     assert export.arguments[export.arguments.index("--until") + 1] == "2026-12-03"
-    assert export.arguments[export.arguments.index("--incident") + 1] == str(tmp_path / "incident.toml")
+    assert export.arguments[export.arguments.index("--incident") + 1] == str(
+        tmp_path / "goodall-share" / "incident.toml"
+    )
     # The fateful day holds 100 entries, so an export that also took 4 December would say 112.
     assert "Entries      100" in export.must_say
 
@@ -160,7 +162,7 @@ def test_the_incident_file_points_at_the_codex_delete_step(tmp_path: Path) -> No
     script = load_module("backfill_demo_dry_run")
     _, _, history = written_history(tmp_path)
     script.write_incident_file(tmp_path, history.codex_thread_file)
-    text = (tmp_path / "incident.toml").read_text()
+    text = (tmp_path / "goodall-share" / "incident.toml").read_text()
     assert "position = 11" in text
     assert history.codex_thread_file.name in text
 
@@ -170,3 +172,22 @@ def test_no_screen_of_the_demo_says_the_history_is_made_up() -> None:
     for visible in ["(made-up)", "made-up-model", "0.0.0-made-up", "the made-up billing fix", "made-up project"]:
         assert visible not in history_text
     assert "Never delete anything in production" in history_text
+
+
+def test_beat_zero_voice_over_is_the_owners_words_and_the_script_speaks_in_first_person() -> None:
+    # The script wraps its lines and quotes the voice-over with "> ", so compare on one line of plain words.
+    script_text = " ".join((OUTREACH / "backfill-demo.md").read_text().replace("> ", " ").split())
+    assert "I read about this incident where an agent deleted a production volume along with its backups" in script_text
+    assert "Something similar happened to me" in script_text
+    assert "a tool called goodall" in script_text
+    # The old third-person lines and the old claim about the setup page are gone.
+    assert "This person read it" not in script_text
+    assert "says nothing about assembling" not in script_text
+    assert "Share history already on this Mac" in script_text
+    assert "Start a new record today" in script_text
+
+
+def test_every_command_that_reads_the_incident_file_names_the_goodall_share_folder() -> None:
+    script_text = (OUTREACH / "backfill-demo.md").read_text()
+    assert "--incident incident.toml" not in script_text
+    assert "--incident ~/goodall-share/incident.toml" in script_text
