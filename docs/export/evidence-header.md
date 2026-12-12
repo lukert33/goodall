@@ -17,7 +17,10 @@ and the version in the same edit as the rules.
 ## The incident file
 
 What only the person knows comes from an incident file, given with
-`--incident <file>` to either export. It is TOML. Every key but
+`--incident <file>` to either export. A file name given without a folder
+is looked for in the folder the command is run from; when no file is
+there, the export stops and names the full path it looked at. The setup
+page writes the file to `~/goodall-share/incident.toml`. It is TOML. Every key but
 `schema_version` may be left out, and each part it would fill then says
 "not recorded".
 

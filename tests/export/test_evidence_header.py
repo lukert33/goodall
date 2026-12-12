@@ -408,6 +408,40 @@ def test_an_incident_file_goodall_cannot_use_says_which_part(tmp_path: Path, con
     assert problem in failure.what_happened
 
 
+def test_a_missing_incident_file_says_no_file_is_at_the_full_path_goodall_looked_at(
+    history: SyntheticHistory, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The owner's hand test of 2026-12-12: the file was in the home folder,
+    # the command was run from ~/repos with a bare file name.
+    write_incident_file(history.home, history)
+    repos = history.home / "repos"
+    repos.mkdir()
+    monkeypatch.chdir(repos)
+
+    exit_code, _, standard_error = run_goodall(
+        ["export", "metadata", "--since", SINCE, "--output", str(tmp_path / "shared"), "--incident", "incident.toml"]
+    )
+
+    message = " ".join(standard_error.split())  # the terminal wraps long lines
+    assert exit_code == exit_codes.ERROR
+    assert f"There is no file at {repos / 'incident.toml'}." in message
+    assert "could not be read" not in message
+    assert "Fix the file" not in message
+    assert "--incident ~/goodall-share/incident.toml" in message
+    assert not (tmp_path / "shared").exists()
+
+
+def test_an_incident_file_that_cannot_be_read_keeps_saying_it_could_not_be_read(tmp_path: Path) -> None:
+    incident = tmp_path / "incident.toml"
+    incident.mkdir()
+
+    failure = read_incident_file(incident)
+
+    assert not isinstance(failure, IncidentReport)
+    assert failure.kind == "incident_file_unreadable"
+    assert "could not be read" in failure.what_happened
+
+
 def test_a_moment_given_by_file_and_line_marks_the_same_entry_as_its_event_address(
     history: SyntheticHistory, tmp_path: Path
 ) -> None:
