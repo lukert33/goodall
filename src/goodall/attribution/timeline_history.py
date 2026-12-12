@@ -55,7 +55,7 @@ from goodall.attribution import timeline, timeline_command, timeline_preview
 from goodall.attribution.timeline_entries import TimelineEntry
 from goodall.capture import backfill_inventory, claude_family
 from goodall.capture.backfill_command import goodall_started_from_settings, selection_from_flags
-from goodall.capture.backfill_inventory import Selection
+from goodall.capture.backfill_inventory import Inventory, Selection
 from goodall.core import exit_codes
 from goodall.core.runner import Runner
 from goodall.core.terminal import Failure, Terminal
@@ -187,10 +187,24 @@ def read_history(
     runner: Runner, selection: Selection, now: datetime, goodall_started: set[tuple[str, str]]
 ) -> HistoryRead:
     """The preview timeline's entries for what `selection` chooses, in time order. Never raises for the disk."""
-    projects_folder = claude_family.claude_projects_folder()
     inventory = backfill_inventory.find_history(
-        selection, runner, projects_folder, backfill_inventory.desktop_sessions_folder(), goodall_started
+        selection,
+        runner,
+        claude_family.claude_projects_folder(),
+        backfill_inventory.desktop_sessions_folder(),
+        goodall_started,
     )
+    return read_history_of(inventory, selection, now)
+
+
+def read_history_of(inventory: Inventory, selection: Selection, now: datetime) -> HistoryRead:
+    """The preview timeline's entries for what an inventory already made for `selection` holds, in time order.
+
+    A caller that needs the inventory too, such as the setup page's history
+    path (goodall.surfaces.history_share), finds it once and reads the
+    entries here, so the sessions it counts are the ones the entries came from.
+    """
+    projects_folder = claude_family.claude_projects_folder()
     read = HistoryRead(entries=[], problems=list(inventory.problems), metadata={})
     session_files = []
     for history in inventory.listed_histories(include_unattributed=True):
