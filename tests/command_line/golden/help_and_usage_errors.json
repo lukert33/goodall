@@ -325,7 +325,7 @@
   },
   "goodall timeline --help": {
     "exit_code": 0,
-    "output": "usage:goodalltimeline[-h][--rebuild][--all][--pointers][--json][<workblockid>]positionalarguments:<workblockid>Theidoftheworkblocktoshow,asgoodallstopandgoodalltimelineshowit.Leaveitoutfortheonerunning,orelsethelastonethatended.options:-h,--helpshowthishelpmessageandexit--rebuildBuildthetimelineagainfromtherawrecordsbeforeshowingit.Arunningworkblockalwaysis.--allShowbookkeepingentriestoo.--pointersShowwhereeachentryisinarawrecord:thefileandtheline.--jsonPrinttheentriesasoneJSONdocument."
+    "output": "usage:goodalltimeline[-h][--rebuild][--all][--pointers][--json][--since<YYYY-MM-DD>][--until<YYYY-MM-DD>][--repo<folder>][<workblockid>]positionalarguments:<workblockid>Theidoftheworkblocktoshow,asgoodallstopandgoodalltimelineshowit.Leaveitoutfortheonerunning,orelsethelastonethatended.options:-h,--helpshowthishelpmessageandexit--rebuildBuildthetimelineagainfromtherawrecordsbeforeshowingit.Arunningworkblockalwaysis.--allShowbookkeepingentriestoo.--pointersShowwhereeachentryisinarawrecord:thefileandtheline.--jsonPrinttheentriesasoneJSONdocument.--since<YYYY-MM-DD>ListtheClaudeCode,CodexandAntigravityhistoryonthisMacfromthestartofthisday,readinplace,insteadofaworkblock.Noevalisneeded.With--jsoneachentryhasitseventaddress,tomarkitinanincidentfile.--until<YYYY-MM-DD>ListthehistoryonthisMacuptotheendofthisday.With--sincethesameday,thatdayalone.--repo<folder>ListonlytheClaudeCodesessionsandCodexthreadsthatworkedinthisgitrepository;giveitmorethanonceformore.EveryAntigravityconversationislistedwhateverthissays."
   },
   "goodall timeline --no-such-flag": {
     "exit_code": 2,
