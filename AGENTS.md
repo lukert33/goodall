@@ -24,6 +24,11 @@ contributor.
   `tests/repository/test_adr_numbers.py` fails the second merge.
 - **Vocabulary**: `GLOSSARY.md`. Use its terms in code, tests, issues and
   prose.
+- **Skills**: a new slash command goes in `.claude/skills/<name>/`, the one
+  copy, with a relative symlink to it from `.agents/skills/<name>`
+  (`ln -s ../../.claude/skills/<name> .agents/skills/<name>`), so Antigravity
+  and Codex see it too. `tests/repository/test_skills_shared.py` fails when a
+  skill is not linked.
 - **Working notes and spike findings**: Beads memory (`bd memories <keyword>`,
   `bd remember "..."`). Memory holds notes, and preferences the owner stated
   in chat, quoted and dated. A rule an agent infers goes to the owner as a
