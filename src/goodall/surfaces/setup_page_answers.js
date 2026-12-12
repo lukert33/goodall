@@ -429,8 +429,9 @@ function answersFileText(state, oneTimeCode) {
     lines.push("name = " + tomlString(newEval.name.trim()));
     lines.push("description = " + tomlString(newEval.description.trim()));
     lines.push("workstreams = [" + workstreams.join(", ") + "]");
-    // ActivityWatch records the whole account all the time, so mixed
-    // account mode leaves it out (ADR 0021).
+    // ActivityWatch records the whole account all the time, so the setup page
+    // sets none up in a mixed account. A person adds their own afterwards with
+    // goodall activitywatch add, kept to work blocks (ADR 0021, amended 2026-12-12).
     lines.push("activitywatch = " + (newEval.activitywatch && state.account_mode === "dedicated" ? "true" : "false"));
     if (newEval.construct.trim()) {
       lines.push("construct = " + tomlMultilineString(newEval.construct.trim() + "\n"));
@@ -446,8 +447,9 @@ function answersFileText(state, oneTimeCode) {
     lines.push("");
     lines.push("[existing_eval]");
     lines.push("workstreams = [" + knownWorkstreams.join(", ") + "]");
-    // Goodall runs goodall activitywatch add or remove when this differs from the eval config. A
-    // mixed account records nothing with ActivityWatch (ADR 0021), so it saves no choice.
+    // Goodall runs goodall activitywatch add or remove when this differs from the eval config. In a
+    // mixed account the choice is made with those commands, not on this page (ADR 0021, amended
+    // 2026-12-12), so it saves none and a settings run leaves the eval's choice as it is.
     if (state.account_mode === "dedicated") {
       lines.push("activitywatch = " + (state.new_eval.activitywatch ? "true" : "false"));
     }

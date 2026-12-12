@@ -53,7 +53,7 @@ Recording in an eval account. The recommended way to run an eval: signing in to 
 _Avoid_: Eval mode, isolated mode, standard mode
 
 **Mixed account mode**:
-Recording work blocks in a macOS user account the person also uses for other things, offered as a second choice so a person can try goodall on their own work (ADR 0021). On the setup page it is labeled "Try it out".
+Recording work blocks in a macOS user account the person also uses for other things, offered as a second choice so a person can try goodall on their own work (ADR 0021). ActivityWatch, when the person adds it, is their own and is kept to work blocks: goodall copies only what it recorded between a work block's start and end. On the setup page it is labeled "Try it out".
 _Avoid_: Own-account mode, try-it-out mode, personal mode, demo mode
 
 **Project**:

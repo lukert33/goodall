@@ -387,6 +387,24 @@ already set up. By hand, in the eval account:
       local settings as they are: what ActivityWatch recorded is kept.
       Adding it again finds the same port.
 
+In an account in mixed account mode the same two commands do something
+else, because the ActivityWatch there is yours (ADR 0021, amended
+2026-12-12; "Mixed account mode" below says what you see):
+
+- **Add** changes nothing of ActivityWatch's. It finds your ActivityWatch
+  on the port its own settings name (5600 unless you set another), checks
+  that the identifier it reports is the one in this account's
+  `~/Library/Application Support/activitywatch/aw-server/device_id`, sets
+  `activitywatch = true` in `eval.toml` and commits it alone, records
+  `activitywatch_port` and `activitywatch_device_id` in local settings, and
+  copies, for each work block that has already ended, what ActivityWatch
+  holds for that work block's time. With `--json` the count is
+  `work_blocks_filled_in`. When ActivityWatch is not running, or the one
+  answering is another account's, it changes nothing and says to open
+  yours and run it again.
+- **Remove** sets `activitywatch = false` in `eval.toml`, commits it alone,
+  and leaves your ActivityWatch running.
+
 ## Part 4: Check what setup made
 
 The first sign-in setup did what [answers-file.md](answers-file.md), "What
@@ -846,9 +864,20 @@ What changes in mixed account mode:
   work block ends, including the parts from before you started and anything
   personal in it. Stop recording before you turn to something that is not
   for the eval, and start a new conversation for it.
-- **ActivityWatch is not used**, even when `eval.toml` says
-  `activitywatch = true`, because it records the whole account all the
-  time. Goodall asks it nothing and copies nothing from it.
+- **ActivityWatch is yours, and is kept to work blocks** (ADR 0021,
+  amended 2026-12-12). Onboarding sets none up. If you run ActivityWatch
+  in this account and want its time by application in the eval, open it
+  and run `goodall activitywatch add`. From then on, when a work block
+  ends, goodall copies what ActivityWatch recorded between that work
+  block's start and its end, and nothing from the rest of your day. The
+  same command fills in your earlier work blocks from what ActivityWatch
+  still holds for their times, and says how many it filled in; running it
+  again is safe. Goodall does not install ActivityWatch, start it, quit it
+  or change its settings here, so keep it running while you record:
+  `goodall start` warns when it is not. Until you run `add`, goodall asks
+  it nothing, even when `eval.toml` says `activitywatch = true`.
+  `goodall activitywatch remove` stops the copying and keeps the copies
+  made; `goodall delete` removes a work block's copy with the work block.
 - **Nothing starts at sign-in.**
 - **`goodall doctor` warns, and does not fail,** when the account is an
   administrator account. An eval account is still the recommended setup.
