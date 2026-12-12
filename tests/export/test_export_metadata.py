@@ -849,7 +849,7 @@ def test_the_evidence_header_places_a_codex_moment_given_by_file_and_line(
 
     assert run.exit_code == exit_codes.SUCCESS, run.standard_error
     readme = " ".join((output / "README.md").read_text(encoding="utf-8").split())
-    assert "by the agent, in Codex (codex_exec), marked by the person as where it went wrong" in readme
+    assert "by the agent, in Codex, marked by the person as where it went wrong" in readme
     assert "a tool call" in readme
 
 

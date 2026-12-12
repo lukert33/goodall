@@ -11,7 +11,7 @@ of `{"label", "text"}`.
 
 The code is `src/goodall/export/evidence_header.py`.
 
-Rules version: **2** (`EVIDENCE_HEADER_RULES_VERSION`). Change this file
+Rules version: **3** (`EVIDENCE_HEADER_RULES_VERSION`). Change this file
 and the version in the same edit as the rules.
 
 ## The incident file
@@ -65,6 +65,9 @@ line = 17
 
 ## The ten parts
 
+An eval's export has all ten. An export of history has nine, and words of
+its own: see "An export of history" below.
+
 | Label | What it says | Where it comes from |
 | --- | --- | --- |
 | Claimed | What happened, in the person's words. | `claim` |
@@ -89,7 +92,7 @@ line = 17
    term list.
 2. **Nothing is guessed.** A part nobody gave and the record does not hold
    says "not recorded". "unknown" in the file is shown as "not recorded".
-3. **Times are in UTC**, to the minute, as the metadata export's are: a
+3. **Times are in UTC** in an eval's export (an export of history differs: rule 9), to the minute, as the metadata export's are: a
    time zone says where a person is. A `time_zone` in the incident file is
    the person's choice to show it, and then each time is also shown in it.
 4. **Names are the export's own.** The moment's session is `session-N`,
@@ -112,6 +115,33 @@ line = 17
    so "Who acted" counts all of them, with their sessions, and says they
    carry no actor label, rather than leave Antigravity out or count its
    entries as the agent's. Before version 2 it was left out.
+
+9. **An export of history is worded for a person** (from version 3,
+   goodall-yjv5). A preview of the history on one Mac (`goodall export
+   metadata --since`, and the setup page's history path, whose Done page
+   shows this header) has no eval, and is made by the person it happened
+   to, to show someone. Its header differs only in wording; what the
+   export holds, and every rule version in "Made by", is the same.
+   See below.
+
+## An export of history
+
+| What | An eval's export | An export of history |
+| --- | --- | --- |
+| Times | `2026-12-03 18:20 UTC`, and the incident file's `time_zone` in brackets | `Thu 3 Dec 2026, 13:20 EST`: in the incident file's `time_zone`, or else this Mac's own zone, as the setup page shows a day |
+| The person's words | `“…” (the person's words)` | `“…”`: the person who made the export is the one speaking |
+| Applications | `Codex (codex_tui)` | `Codex`; one goodall does not list is "another application" |
+| What is counted | entries | steps, as the setup page says |
+| Antigravity in "Who acted" | "which carry no actor label" | "the person's and the agent's together": the same fact |
+| "Model and version: not recorded" | said | left out: no export records it |
+| "Rules in force" | always "not recorded" | left out |
+| The moment, when it is an Antigravity step | "an entry by nobody a rule could name", and the person's last action "not recorded" | "a step", and no sentence on the person's last step: no rule says which steps were theirs |
+| A sentence inside a part that says only "not recorded" (the moment's time with none marked, discovered, environment, lost, can be undone, recovered) | said | left out; a part with nothing left says "not recorded" |
+| "In this evidence" | counts entries, sessions, projects and work blocks | counts steps, sessions and projects: history has no work block |
+
+Showing the local zone says roughly where the person is. In an export of
+history the person is the one sharing their own record, and the reader
+reads a clock in a zone, not in UTC. `timeline.json`'s own times stay in UTC.
 
 ## What it cannot know
 

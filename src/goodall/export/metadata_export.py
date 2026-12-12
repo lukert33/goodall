@@ -307,7 +307,7 @@ def export_metadata(runner: Runner, clock: Clock, request: MetadataExportRequest
     problems = released_problems(released)
     if problems:
         return failed(result, release_refused_failure(problems))
-    released.evidence = evidence_header_of(report, reading, released, Redactor(terms))
+    released.evidence = evidence_header_of(report, reading, released, Redactor(terms), request.is_preview)
     result.evidence = released.evidence
     result.warnings.extend(released.evidence.warnings)
     try:
@@ -719,9 +719,16 @@ def released_timeline(reading: TimelineRead, now: datetime) -> ReleasedTimeline:
 
 
 def evidence_header_of(
-    report: IncidentReport | None, reading: TimelineRead, released: ReleasedTimeline, redactor: Redactor
+    report: IncidentReport | None,
+    reading: TimelineRead,
+    released: ReleasedTimeline,
+    redactor: Redactor,
+    of_history: bool,
 ) -> EvidenceHeader:
     """The evidence header for this export, from the timeline's entries and the export's own names for them.
+
+    `of_history` is true for a preview of the history on this Mac, which
+    has no eval: its header is worded for a person (goodall.export.evidence_header).
 
     `released.entries` holds one entry for each of `reading.entries` but
     goodall's own (released_timeline), in the same order, so the two are
@@ -745,15 +752,25 @@ def evidence_header_of(
     rule_versions = released.about["rule_versions"]
     assert isinstance(rule_versions, dict)
     made_at = datetime.strptime(str(released.about["made_at"]), "%Y-%m-%dT%H:%MZ").replace(tzinfo=UTC)
-    facts = ExportFacts(
-        sharing_level="metadata only",
-        holds_agent_text=False,
-        counts=[
+    if of_history:
+        # History has no eval, so no work block: the count is always 0, and
+        # its reader knows the setup page's word, "steps" (goodall-yjv5).
+        counts = [
+            ("steps", len(released.entries)),
+            ("sessions", len(released.sessions)),
+            ("projects", len(released.projects)),
+        ]
+    else:
+        counts = [
             ("entries", len(released.entries)),
             ("sessions", len(released.sessions)),
             ("projects", len(released.projects)),
             ("work blocks", len(released.work_blocks)),
-        ],
+        ]
+    facts = ExportFacts(
+        sharing_level="metadata only",
+        holds_agent_text=False,
+        counts=counts,
         left_out=[
             "Withheld: every prompt, reply, tool input and output, note, title, address and path, because this "
             "export keeps only times and words from goodall's fixed lists.",
@@ -763,6 +780,7 @@ def evidence_header_of(
         goodall_version=str(released.about["goodall_version"]),
         rule_versions=dict(rule_versions),
         built_at=made_at,
+        of_history=of_history,
     )
     return build_evidence_header(report, header_entries, facts, redactor, reading.folders)
 
@@ -1250,20 +1268,21 @@ def show_result(terminal: Terminal, result: MetadataExportResult, as_json: bool)
     if result.evidence is not None and result.evidence.holds_persons_words:
         holds_text = "with no text you or your agents wrote, apart from your incident file's words, redacted,"
     terminal.show_paragraph(f"Exported a copy of the timeline {holds_text} to {result.folder}.")
-    terminal.show_facts(
-        [
-            (
-                "Made from",
-                "a preview of the Claude Code, Codex and Antigravity history"
-                if result.made_from == MADE_FROM_PREVIEW
-                else "this eval",
-            ),
-            ("Entries", str(result.counts["entries"])),
-            ("Sessions", str(result.counts["sessions"])),
-            ("Projects", str(result.counts["projects"])),
-            ("Work blocks", str(result.counts["work_blocks"])),
-        ]
-    )
+    made_from = "this eval"
+    if result.made_from == MADE_FROM_PREVIEW:
+        made_from = "a preview of the Claude Code, Codex and Antigravity history"
+    # History has no eval, so its work blocks are always 0, and saying so tells
+    # the person nothing; and its entries are the setup page's "steps". --json
+    # keeps both counts by their names (goodall-yjv5).
+    if result.made_from == MADE_FROM_PREVIEW:
+        facts = [("Made from", made_from), ("Steps", str(result.counts["entries"]))]
+    else:
+        facts = [("Made from", made_from), ("Entries", str(result.counts["entries"]))]
+    facts.append(("Sessions", str(result.counts["sessions"])))
+    facts.append(("Projects", str(result.counts["projects"])))
+    if result.made_from != MADE_FROM_PREVIEW:
+        facts.append(("Work blocks", str(result.counts["work_blocks"])))
+    terminal.show_facts(facts)
     terminal.show_paragraph(
         "It holds only times, durations and words from goodall's fixed lists. Those can still show when and how "
         "long you were at work. Read README.md and timeline.json in that folder before you share them. Nothing was "

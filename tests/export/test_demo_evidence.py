@@ -122,9 +122,12 @@ def test_the_demos_fateful_day_names_codex_a_listed_tool_and_antigravity_and_hol
     printed = " ".join(standard_output.split())
     assert "other_source_application" not in printed
     assert "other_tool" not in printed
-    assert "a tool call (exec) by the agent, in Codex (codex_tui)" in printed
-    assert "Antigravity (antigravity_cli): 2 sessions, 30 entries, which carry no actor label" in printed
+    assert "a tool call (exec) by the agent, in Codex, marked" in printed
+    assert "Antigravity: 2 sessions, 30 steps, the person's and the agent's together" in printed
+    assert "Holds 100 steps, 6 sessions, 1 project." in printed
     assert "Made from a preview of the Claude Code, Codex and Antigravity history" in printed
-    assert f"Entries {ENTRIES_ON_FATEFUL_DAY} " in printed
-    assert "Records from 2026-12-03" in printed
-    assert "2026-12-04" not in printed
+    assert f"Steps {ENTRIES_ON_FATEFUL_DAY} " in printed
+    assert "Records from Thu 3 Dec 2026, 12:00 UTC" in printed
+    assert "4 Dec 2026" not in printed
+    for eval_wording in ("work block", "Work block", "actor label", "(the person's words)", "Model and version"):
+        assert eval_wording not in printed

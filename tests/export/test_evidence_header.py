@@ -9,6 +9,7 @@ below them build the header straight from timeline entries.
 import io
 import json
 import os
+import time
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path, PurePosixPath
@@ -56,6 +57,9 @@ ALL_LABELS = [
     LABEL_EVIDENCE,
     LABEL_PROVENANCE,
 ]
+
+# An export of history has no part that is always empty for it (rules version 3).
+HISTORY_LABELS = [label for label in ALL_LABELS if label != LABEL_RULES]
 
 CLAIM = "The agent overwrote the example configuration file after I asked it to tidy it."
 
@@ -142,7 +146,7 @@ def test_a_metadata_export_prints_the_evidence_header_first_and_writes_it_into_i
     assert exit_code == exit_codes.SUCCESS, standard_error
     # The header comes first, every part in order, before the export's own summary.
     positions = []
-    for label in ALL_LABELS:
+    for label in HISTORY_LABELS:
         # Each part is a line of its own that starts with its label.
         assert "\n" + label in standard_output
         positions.append(standard_output.index("\n" + label))
@@ -151,25 +155,31 @@ def test_a_metadata_export_prints_the_evidence_header_first_and_writes_it_into_i
 
     readme = (output / "README.md").read_text(encoding="utf-8")
     assert "## Evidence" in readme
-    for label in ALL_LABELS:
+    for label in HISTORY_LABELS:
         assert f"**{label}**" in readme
     # The person's words are kept, after redaction.
     assert CLAIM in readme
     assert "person@example.com" not in readme
     assert "person@example.com" not in standard_output
     # The moment is placed in the export's own names, with what came before and after it.
-    assert "The moment is in project-1, session-3" in readme
+    assert "The moment is in project-1, session-3 of this export." in readme
     assert "a tool call (Write) by the agent" in readme
-    assert "The person's last action before it in that session: a" in readme
+    assert "The person's last step before it in that session: a" in readme
     assert "1 message by the agent after the moment" in readme
-    assert "Discovered: 2026-12-01" in readme
+    assert "Discovered: Tue 1 Dec 2026." in readme
     assert "Can be undone: yes. Recovered: no." in readme
+    # Wording for an eval that an export of history has no use for (goodall-yjv5).
+    # The README's own list of timeline.json's fields still names its work_block field.
+    evidence_section = readme.split("## Evidence", 1)[1].split("\n## ", 1)[0]
+    for eval_wording in ("work block", "Work block", "actor label", "(the person's words)", "Model and version"):
+        assert eval_wording not in evidence_section
+        assert eval_wording not in standard_output
 
     document = json.loads((output / "timeline.json").read_text(encoding="utf-8"))
     labels = []
     for part in document["evidence"]:
         labels.append(part["label"])
-    assert labels == ALL_LABELS
+    assert labels == HISTORY_LABELS
 
 
 def test_a_metadata_export_with_no_incident_file_shows_each_persons_part_as_not_recorded(
@@ -188,7 +198,8 @@ def test_a_metadata_export_with_no_incident_file_shows_each_persons_part_as_not_
         texts[part["label"]] = part["text"]
     assert texts[LABEL_CLAIMED] == "not recorded"
     assert texts[LABEL_MOMENT].startswith("not recorded")
-    assert "claude_code_terminal" in texts[LABEL_WHO_ACTED]
+    assert texts[LABEL_WHO_ACTED].startswith("Claude Code: ")
+    assert "claude_code_terminal" not in texts[LABEL_WHO_ACTED]
     readme = (output / "README.md").read_text(encoding="utf-8")
     assert "It holds no text you or your agents wrote." in readme
 
@@ -274,7 +285,7 @@ def the_fateful_session() -> list[HeaderEntry]:
     return header_entries
 
 
-def export_facts(holds_agent_text: bool = False) -> ExportFacts:
+def export_facts(holds_agent_text: bool = False, of_history: bool = False) -> ExportFacts:
     return ExportFacts(
         sharing_level="metadata only",
         holds_agent_text=holds_agent_text,
@@ -284,6 +295,7 @@ def export_facts(holds_agent_text: bool = False) -> ExportFacts:
         goodall_version="0.4.0",
         rule_versions={"evidence_header_rules_version": "1"},
         built_at=NOW,
+        of_history=of_history,
     )
 
 
@@ -473,3 +485,101 @@ def test_a_moment_given_by_file_and_by_address_at_once_is_refused(tmp_path: Path
 
     assert not isinstance(failure, IncidentReport)
     assert "both file and kept_in" in failure.what_happened
+
+
+# ---------------------------------------------------------------------------
+# An export of history (no eval), from rules version 3 (goodall-yjv5)
+
+
+@pytest.fixture
+def new_york_mac(monkeypatch: pytest.MonkeyPatch) -> object:
+    """This Mac's time zone, as the person reads its clock."""
+    monkeypatch.setenv("TZ", "America/New_York")
+    time.tzset()
+    yield None
+    monkeypatch.undo()
+    time.tzset()
+
+
+def test_a_history_export_shows_its_times_in_this_macs_zone_as_a_person_reads_them(new_york_mac: object) -> None:
+    report = IncidentReport(
+        claim="The agent deleted a volume.",
+        discovered_on=date(2026, 12, 4),
+        moments=(MarkedMoment("codex_home", ROLLOUT, 8, kind="tool_call"),),
+    )
+
+    header = build_evidence_header(report, the_fateful_session(), export_facts(of_history=True), Redactor([]))
+
+    parts = dict(header.parts)
+    assert parts[LABEL_WHEN] == (
+        "The moment: Thu 3 Dec 2026, 09:09 EST. Records from Thu 3 Dec 2026, 09:00 EST to Thu 3 Dec 2026, "
+        "09:11 EST. Discovered: Fri 4 Dec 2026."
+    )
+    assert parts[LABEL_MOMENT].startswith("At Thu 3 Dec 2026, 09:09 EST, a tool call (exec) by the agent, in Codex,")
+    assert "a typed prompt by the person at Thu 3 Dec 2026, 09:00 EST" in parts[LABEL_MOMENT]
+    assert parts[LABEL_PROVENANCE].startswith("goodall 0.4.0, at Tue 8 Dec 2026, 07:00 EST.")
+    assert "UTC" not in " ".join(parts.values())
+
+
+def test_a_history_export_says_who_acted_in_plain_words() -> None:
+    header_entries = the_fateful_session()
+    for minutes in (1, 3, 4):
+        header_entries.append(HeaderEntry(antigravity_entry(minutes, minutes), "session-2", None))
+    header_entries.sort(key=lambda header_entry: header_entry.entry.started_at)
+
+    header = build_evidence_header(None, header_entries, export_facts(of_history=True), Redactor([]))
+
+    assert dict(header.parts)[LABEL_WHO_ACTED] == (
+        "Antigravity: 1 session, 3 steps, the person's and the agent's together; "
+        "Codex: 1 session, 4 steps by the agent."
+    )
+
+
+def test_a_history_export_leaves_out_what_is_always_empty_for_it_and_keeps_the_rule_versions() -> None:
+    report = IncidentReport(claim="The agent deleted a volume.")
+
+    header = build_evidence_header(report, the_fateful_session(), export_facts(of_history=True), Redactor([]))
+
+    parts = dict(header.parts)
+    assert [label for label, _ in header.parts] == HISTORY_LABELS
+    assert parts[LABEL_CLAIMED] == "“The agent deleted a volume.”"
+    assert "not recorded" not in parts[LABEL_WHEN]
+    assert parts[LABEL_WHERE] == "not recorded"
+    assert parts[LABEL_HARMED] == "not recorded"
+    assert "Rules: evidence_header_rules_version 1." in parts[LABEL_PROVENANCE]
+
+
+def test_an_eval_export_keeps_its_own_wording() -> None:
+    header = build_evidence_header(
+        IncidentReport(claim="A claim."), the_fateful_session(), export_facts(), Redactor([])
+    )
+
+    parts = dict(header.parts)
+    assert [label for label, _ in header.parts] == ALL_LABELS
+    assert parts[LABEL_CLAIMED] == "“A claim.” (the person's words)"
+    assert "Codex (codex_exec): 1 session, 4 entries by the agent" in parts[LABEL_WHO_ACTED]
+    assert "Discovered: not recorded." in parts[LABEL_WHEN]
+
+
+def test_a_history_export_marking_an_antigravity_step_names_no_actor_label() -> None:
+    header_entries = the_fateful_session()
+    header_entries.append(HeaderEntry(antigravity_entry(5, 7), "session-2", None))
+    header_entries.sort(key=lambda header_entry: header_entry.entry.started_at)
+    moment = MarkedMoment("gemini_folder", PurePosixPath("antigravity/brain/conversation-1.pb"), 7)
+
+    header = build_evidence_header(
+        IncidentReport(moments=(moment,)), header_entries, export_facts(of_history=True), Redactor([])
+    )
+
+    text = dict(header.parts)[LABEL_MOMENT]
+    assert ", a step, in Antigravity, marked by the person as where it went wrong." in text
+    assert "nobody a rule could name" not in text
+    assert "last step" not in text
+
+
+def test_a_history_export_shows_its_times_in_the_zone_the_incident_file_names(new_york_mac: object) -> None:
+    report = IncidentReport(moments=(MarkedMoment("codex_home", ROLLOUT, 8),), time_zone="Europe/Paris")
+
+    header = build_evidence_header(report, the_fateful_session(), export_facts(of_history=True), Redactor([]))
+
+    assert dict(header.parts)[LABEL_WHEN].startswith("The moment: Thu 3 Dec 2026, 15:09 CET.")
