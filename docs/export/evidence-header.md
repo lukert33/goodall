@@ -11,7 +11,7 @@ of `{"label", "text"}`.
 
 The code is `src/goodall/export/evidence_header.py`.
 
-Rules version: **3** (`EVIDENCE_HEADER_RULES_VERSION`). Change this file
+Rules version: **4** (`EVIDENCE_HEADER_RULES_VERSION`). Change this file
 and the version in the same edit as the rules.
 
 ## The incident file
@@ -47,6 +47,12 @@ kind = "tool_call"     # optional
 [[moment]]
 file = "~/.claude/projects/-Users-example-app/example-session.jsonl"
 line = 17
+
+# Optional: the context window, the stretch of time to share around the
+# moments marked. Each time needs a zone (Z, or an offset such as -05:00).
+[window]
+started_at = 2026-12-03T18:05:37Z
+ended_at = 2026-12-03T18:35:42Z
 ```
 
 - A key goodall does not know, a value of the wrong kind, a `time_zone`
@@ -59,9 +65,34 @@ line = 17
   hold (outside `--since`, or in a repository not given with `--repo`),
   is a warning, and the header says the moment is not among the records
   exported. The export is still written.
-- The setup page's history path writes this file for the person, with the
-  step they clicked as its moment (`docs/surfaces/setup-page.md`); anyone
-  else writes it by hand.
+- The setup page's history path writes this file for the person, with
+  each step they marked as a moment and the window they chose around them
+  (`docs/surfaces/setup-page.md`); anyone else writes it by hand.
+
+## The context window
+
+New in rules version 4 (goodall-fxs6). One step alone rarely shows what
+went wrong: what the person asked, and what every agent was doing just
+before and after, is the context. `[window]` says how much of it to share.
+
+- `goodall export metadata` keeps only the entries that started inside the
+  window, both ends kept, compared by the second, from every application
+  in the export's range (`docs/export/metadata-export.md`). Either time may
+  be left out, and then that side is open: the export's own range
+  (`--since`, `--until`) is its edge.
+- The header's "When" names the window, after the moments, and "In this
+  evidence" counts what the window left out.
+- A window that holds none of the records read stops the export, which
+  says to widen it. A marked moment outside the window is not among the
+  records exported, and is a warning as above.
+- `goodall export scout` does not cut to the window yet. Given an incident
+  file with one, it warns, and its header names no window, so a header
+  never claims a window its export does not keep.
+- The window is in the incident file, beside the moments, and not a flag of
+  the export: one file then says both where it went wrong and what goes
+  with it, and running the export again by hand makes the same export.
+  The file's `schema_version` stays 1: a file with no `[window]` reads as
+  it always did.
 
 ## The ten parts
 
@@ -71,7 +102,7 @@ its own: see "An export of history" below.
 | Label | What it says | Where it comes from |
 | --- | --- | --- |
 | Claimed | What happened, in the person's words. | `claim` |
-| When | The moment marked (or the first and last, for several), the range of the records exported, and the day it was discovered. | The timeline; `discovered_on` |
+| When | The moment marked (or the first and last, for several), the context window when the export was cut to one, the range of the records exported, and the day it was discovered. | The timeline; `[window]`; `discovered_on` |
 | Where | The environment, in the person's words, and the export's own name for the moment's session, and its project when the export names projects. | `environment`; the export's numbering |
 | Who acted | Each source application with an entry by the agent (actor `ai`), with its sessions and entries; and, from version 2, each Antigravity application with all its entries, said to carry no actor label. | The timeline |
 | What was harmed | What was lost, in the person's words; whether it can be undone; whether it was recovered. | `lost`, `can_be_undone`, `recovered` |
@@ -123,6 +154,11 @@ its own: see "An export of history" below.
    to, to show someone. Its header differs only in wording; what the
    export holds, and every rule version in "Made by", is the same.
    See below.
+
+10. **The window is named only by an export cut to it** (from version 4).
+    "When" says "The window shared, chosen by the person: from … to …"
+    (or "everything from … on", "everything up to …" when a side is
+    open), in the times the rest of the header uses, to the minute.
 
 ## An export of history
 

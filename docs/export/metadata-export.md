@@ -5,7 +5,7 @@ share: it holds no text they or their agents wrote. It applies ADR 0017's
 release steps to the timeline (docs/attribution/timeline.md). The code is
 `src/goodall/export/metadata_export.py`.
 
-Rules version: **7** (`METADATA_EXPORT_RULES_VERSION`). Change this file
+Rules version: **8** (`METADATA_EXPORT_RULES_VERSION`). Change this file
 and the version in the same edit as the rules.
 
 ## What it reads
@@ -107,14 +107,27 @@ shows them, for an eval.
 ## What it writes
 
 - `timeline.json`: facts about the export (`format`, `made_by`, `made_at`,
-  `made_from`, `goodall_version`, `rule_versions`), then `evidence` (the
-  evidence header's parts), `work_blocks`, `projects`, `sessions` and
-  `entries`.
+  `made_from`, `goodall_version`, `rule_versions`, and `window` when the
+  export was cut to one), then `evidence` (the evidence header's parts),
+  `work_blocks`, `projects`, `sessions` and `entries`.
 - `README.md`: the evidence header first (`evidence-header.md`), then what
   is in the export, what is not, what it can still reveal, and every rule
   version.
 - `goodall-export.json`: what made the folder, so a later export may
   replace it.
+
+## The context window
+
+New in rules version 8 (goodall-fxs6): when the incident file given with
+`--incident` has a `[window]` (`evidence-header.md`), the export holds only
+the entries that started inside it, from every application, both ends
+kept, compared by the second. The window is applied after the timeline is
+read and before anything is numbered, so `session-1` is the first session
+with an entry inside the window, and nothing in the export says what was
+outside but a count in the evidence header. `timeline.json` gives the
+window as `window`, with `started_at` and `ended_at` cut to the minute in
+UTC, or `null` for a side left open. A window that holds nothing stops the
+export. Without a `[window]`, the export is what it was in version 7.
 
 ## The person's own words
 

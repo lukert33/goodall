@@ -55,6 +55,16 @@ Decisions a reader would otherwise reverse-engineer:
   repository not given) is said to be missing in the header and in a
   warning, and the export is still written: the rest of the evidence
   stands without it.
+- The context window (goodall-fxs6, rules version 4) is the person's choice
+  of how much to share around the moments they marked: a start and an end
+  time in the incident file's `[window]`. The file carries it, beside the
+  moments, so one file says both where it went wrong and what context goes
+  with it, and running the export again by hand gives the same export. The
+  metadata export keeps only what happened inside it and tells this module
+  so (`ExportFacts.covers_window`); "When" then names the window. An export
+  that does not cut to it (the Scout export today) says nothing of a window
+  in "When" and warns instead, so the header never claims a window the
+  export does not keep.
 - Standard library only, so it can be read and tested without Scout.
 """
 
@@ -69,7 +79,7 @@ from goodall.core.terminal import Failure
 from goodall.export.redaction import Redactor
 
 # The version of the rules in docs/export/evidence-header.md.
-EVIDENCE_HEADER_RULES_VERSION = "3"
+EVIDENCE_HEADER_RULES_VERSION = "4"
 
 # The version of the incident file's shape (ADR 0028: a file goodall
 # cannot rebuild keeps its shape, and a new shape raises this).
@@ -119,7 +129,9 @@ INCIDENT_KEYS = (
     "recovered",
     "time_zone",
     "moment",
+    "window",
 )
+WINDOW_KEYS = ("started_at", "ended_at")
 MOMENT_KEYS = ("kept_in", "path", "position", "content_block", "kind", "file", "line")
 
 # The labels of the ten parts, in order, as the terminal and the README show them.
@@ -187,6 +199,27 @@ class MarkedMoment:
 
 
 @dataclass(frozen=True)
+class ContextWindow:
+    """The stretch of time the person chose to share around the moments they marked.
+
+    Each end is a moment with a time zone, or None when the person left
+    that side open: then the export's own range (`--since`, `--until`)
+    is that side's edge. Both ends are kept: an entry that started in the
+    second `ended_at` names is inside.
+    """
+
+    started_at: datetime | None = None
+    ended_at: datetime | None = None
+
+    def holds(self, moment: datetime) -> bool:
+        """True when `moment` is inside the window, compared by the second as the setup page compares."""
+        second = moment.replace(microsecond=0)
+        if self.started_at is not None and second < self.started_at:
+            return False
+        return self.ended_at is None or second <= self.ended_at
+
+
+@dataclass(frozen=True)
 class IncidentReport:
     """What the person said about the incident, read from their incident file.
 
@@ -202,6 +235,7 @@ class IncidentReport:
     recovered: str = "unknown"
     time_zone: str | None = None
     moments: tuple[MarkedMoment, ...] = ()
+    window: ContextWindow | None = None
 
 
 @dataclass(frozen=True)
@@ -225,6 +259,8 @@ class ExportFacts:
     - `of_history` is true for an export of the agent history on one Mac,
       with no eval: its header is worded for a person (the module's
       docstring says how).
+    - `covers_window` is true when the export kept only what happened in
+      the incident file's context window. "When" names the window only then.
     """
 
     sharing_level: str
@@ -236,6 +272,7 @@ class ExportFacts:
     rule_versions: dict[str, str]
     built_at: datetime
     of_history: bool = False
+    covers_window: bool = False
 
 
 @dataclass
@@ -318,6 +355,22 @@ def read_incident_file(path: Path) -> IncidentReport | Failure:
         recovered=document.get("recovered", "unknown"),
         time_zone=document.get("time_zone"),
         moments=tuple(moments),
+        window=window_of(document),
+    )
+
+
+def window_of(document: dict[str, object]) -> ContextWindow | None:
+    """The context window of an incident file `incident_problem` passed, or None when it gives none."""
+    table = document.get("window")
+    if not isinstance(table, dict):
+        return None
+    started_at = table.get("started_at")
+    ended_at = table.get("ended_at")
+    if started_at is None and ended_at is None:
+        return None
+    return ContextWindow(
+        started_at=started_at if isinstance(started_at, datetime) else None,
+        ended_at=ended_at if isinstance(ended_at, datetime) else None,
     )
 
 
@@ -355,6 +408,27 @@ def incident_problem(document: dict[str, object]) -> str | None:
         problem = moment_problem(moment)
         if problem is not None:
             return problem
+    if "window" in document:
+        return window_problem(document["window"])
+    return None
+
+
+def window_problem(window: object) -> str | None:
+    """What is wrong with the [window] table, or None."""
+    if not isinstance(window, dict):
+        return "gives window as something other than a [window] table"
+    for key in window:
+        if key not in WINDOW_KEYS:
+            return f"has a window with a key goodall does not know, {key!r}"
+    for key in WINDOW_KEYS:
+        if key not in window:
+            continue
+        value = window[key]
+        # A time with no zone could be any of twenty-four hours, so it is refused.
+        if not isinstance(value, datetime) or value.tzinfo is None:
+            return f"has a window whose {key} is not a time with a zone, such as 2026-12-03T18:05:00Z"
+    if "started_at" in window and "ended_at" in window and window["started_at"] > window["ended_at"]:
+        return "has a window that ends before it starts"
     return None
 
 
@@ -474,7 +548,10 @@ def build_evidence_header(
 
     of_history = facts.of_history
     header.parts.append((LABEL_CLAIMED, persons_words(report.claim, redactor, of_history)))
-    header.parts.append((LABEL_WHEN, when_text(report, marked, header_entries, shown)))
+    window = report.window if facts.covers_window else None
+    if report.window is not None and not facts.covers_window:
+        header.warnings.append(window_not_applied_warning())
+    header.parts.append((LABEL_WHEN, when_text(report, marked, header_entries, shown, window)))
     header.parts.append((LABEL_WHERE, where_text(report, marked, redactor, of_history)))
     header.parts.append((LABEL_WHO_ACTED, who_acted_text(header_entries, of_history)))
     header.parts.append((LABEL_HARMED, harmed_text(report, redactor, of_history)))
@@ -518,11 +595,17 @@ def time_text(moment: datetime, time_zone: tzinfo | None) -> str:
 
 
 def when_text(
-    report: IncidentReport, marked: list[HeaderEntry], header_entries: list[HeaderEntry], shown: TimeShown
+    report: IncidentReport,
+    marked: list[HeaderEntry],
+    header_entries: list[HeaderEntry],
+    shown: TimeShown,
+    window: ContextWindow | None = None,
 ) -> str:
-    """Part 2: the marked moment or moments, the range of the records, and the day it was discovered.
+    """Part 2: the marked moment or moments, the window shared, the range of the records, and the day discovered.
 
-    For history, a sentence that would only say "not recorded" is left out.
+    `window` is the context window the export was cut to, or None when it
+    was cut to none. For history, a sentence that would only say "not
+    recorded" is left out.
     """
     sentences = []
     if not marked:
@@ -534,6 +617,8 @@ def when_text(
         first = shown.text(marked[0].entry.started_at)
         last = shown.text(marked[-1].entry.started_at)
         sentences.append(f"The moments marked: from {first} to {last}.")
+    if window is not None:
+        sentences.append(window_sentence(window, shown))
     if header_entries:
         first_record = shown.text(header_entries[0].entry.started_at)
         last_record = shown.text(header_entries[-1].entry.started_at)
@@ -548,6 +633,17 @@ def when_text(
     if not sentences:
         return NOT_RECORDED
     return " ".join(sentences)
+
+
+def window_sentence(window: ContextWindow, shown: TimeShown) -> str:
+    """The context window in words: what the person chose to share around the moments they marked."""
+    opening = "The window shared, chosen by the person"
+    if window.started_at is not None and window.ended_at is not None:
+        return f"{opening}: from {shown.text(window.started_at)} to {shown.text(window.ended_at)}."
+    if window.started_at is not None:
+        return f"{opening}: everything from {shown.text(window.started_at)} on."
+    assert window.ended_at is not None
+    return f"{opening}: everything up to {shown.text(window.ended_at)}."
 
 
 def where_text(report: IncidentReport, marked: list[HeaderEntry], redactor: Redactor, of_history: bool = False) -> str:
@@ -848,5 +944,18 @@ def moment_not_exported_warning() -> Failure:
         what_to_do_next=(
             "Check the moment's address against goodall timeline --json, and the --since and --repo given. The "
             "export was written; the header says the moment is not among its records."
+        ),
+    )
+
+
+def window_not_applied_warning() -> Failure:
+    """The warning for an incident file's context window given to an export that does not cut to it."""
+    return Failure(
+        kind="incident_window_not_applied",
+        what_happened="The incident file gives a context window, and this export was not cut to it.",
+        why="Only goodall export metadata keeps just what happened inside the window. This one holds its whole range.",
+        what_to_do_next=(
+            "Check that this export holds no more than you mean to share; or make the export with goodall export "
+            "metadata, which keeps only the window. The export was written."
         ),
     )

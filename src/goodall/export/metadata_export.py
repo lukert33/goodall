@@ -70,6 +70,13 @@ Decisions a reader would otherwise reverse-engineer:
   `--incident`, it quotes the person's own words from their incident
   file, redacted, and then the README and the summary say that those
   words are the one text in the export.
+- An incident file's context window (`[window]`, goodall-fxs6) cuts the
+  export: only entries that started inside it are released, from every
+  application, and sessions and projects are numbered among those alone.
+  It is applied after the timeline is read and before anything is
+  numbered, so an export with a window holds nothing that says what was
+  outside it but a count. `timeline.json` names the window under `window`,
+  cut to the minute like every other time.
 - The README never calls the export "anonymous". What it holds can still
   show when and how long a person worked, and it says so
   (docs/strategy-briefs/human-maintained/storytelling-context.md: every
@@ -124,13 +131,14 @@ from goodall.export.evidence_header import (
     HeaderEntry,
     IncidentReport,
     build_evidence_header,
+    counted,
     read_incident_file,
 )
 from goodall.export.redaction import REDACTION_POLICY_VERSION, TERM_LIST_FILE_NAME, Redactor, read_term_list
 
 # The version of the rules in docs/export/metadata-export.md: what an entry
 # keeps, how ids are given and how times are cut.
-METADATA_EXPORT_RULES_VERSION = "7"
+METADATA_EXPORT_RULES_VERSION = "8"
 
 # The files an export folder holds.
 TIMELINE_FILE_NAME = "timeline.json"
@@ -302,12 +310,31 @@ def export_metadata(runner: Runner, clock: Clock, request: MetadataExportRequest
         result.warnings.append(records_left_out_warning(len(reading.problems), reading.made_from))
     if not reading.entries:
         return failed(result, nothing_to_export_failure(request))
+    window = report.window if report is not None else None
+    outside_window_count = 0
+    if window is not None:
+        inside = []
+        for entry in reading.entries:
+            if window.holds(entry.started_at):
+                inside.append(entry)
+            elif entry.source != SOURCE_GOODALL:
+                outside_window_count += 1
+        reading.entries = inside
+        if not inside:
+            return failed(result, nothing_in_window_failure())
 
     released = released_timeline(reading, clock())
+    if window is not None:
+        released.about["window"] = {
+            "started_at": minute_of(window.started_at) if window.started_at is not None else None,
+            "ended_at": minute_of(window.ended_at) if window.ended_at is not None else None,
+        }
     problems = released_problems(released)
     if problems:
         return failed(result, release_refused_failure(problems))
-    released.evidence = evidence_header_of(report, reading, released, Redactor(terms), request.is_preview)
+    released.evidence = evidence_header_of(
+        report, reading, released, Redactor(terms), request.is_preview, outside_window_count
+    )
     result.evidence = released.evidence
     result.warnings.extend(released.evidence.warnings)
     try:
@@ -724,11 +751,15 @@ def evidence_header_of(
     released: ReleasedTimeline,
     redactor: Redactor,
     of_history: bool,
+    outside_window_count: int = 0,
 ) -> EvidenceHeader:
     """The evidence header for this export, from the timeline's entries and the export's own names for them.
 
     `of_history` is true for a preview of the history on this Mac, which
     has no eval: its header is worded for a person (goodall.export.evidence_header).
+    `outside_window_count` is how many entries the incident file's context
+    window left out; the header says so, and the export was cut to the
+    window whenever the incident file gives one.
 
     `released.entries` holds one entry for each of `reading.entries` but
     goodall's own (released_timeline), in the same order, so the two are
@@ -767,20 +798,28 @@ def evidence_header_of(
             ("projects", len(released.projects)),
             ("work blocks", len(released.work_blocks)),
         ]
+    left_out = [
+        "Withheld: every prompt, reply, tool input and output, note, title, address and path, because this "
+        "export keeps only times and words from goodall's fixed lists.",
+        "Left out: the sessions goodall started itself, which were not the person's work.",
+    ]
+    covers_window = report is not None and report.window is not None
+    if covers_window:
+        step_word = "steps" if of_history else "entries"
+        left_out.append(
+            f"Left out: what happened outside the window shared ({counted(outside_window_count, step_word)})."
+        )
     facts = ExportFacts(
         sharing_level="metadata only",
         holds_agent_text=False,
         counts=counts,
-        left_out=[
-            "Withheld: every prompt, reply, tool input and output, note, title, address and path, because this "
-            "export keeps only times and words from goodall's fixed lists.",
-            "Left out: the sessions goodall started itself, which were not the person's work.",
-        ],
+        left_out=left_out,
         redaction_policy_version=REDACTION_POLICY_VERSION,
         goodall_version=str(released.about["goodall_version"]),
         rule_versions=dict(rule_versions),
         built_at=made_at,
         of_history=of_history,
+        covers_window=covers_window,
     )
     return build_evidence_header(report, header_entries, facts, redactor, reading.folders)
 
@@ -1154,6 +1193,20 @@ def nothing_to_export_failure(request: MetadataExportRequest) -> Failure:
         what_happened="Nothing was exported, because the eval's timeline holds no entries yet.",
         why="The timeline is built from what goodall has copied, which it does when a work block ends.",
         what_to_do_next="Run goodall start, work, and goodall stop, then run goodall export metadata again.",
+    )
+
+
+def nothing_in_window_failure() -> Failure:
+    """The failure for an incident file whose context window holds none of the records read."""
+    return Failure(
+        kind="metadata_export_nothing_in_window",
+        what_happened="Nothing was exported, because nothing happened inside the incident file's window.",
+        why="With a [window] in the incident file, the export keeps only what started between its two times.",
+        what_to_do_next=(
+            "Widen the window on the setup page and press Make the export again; or change started_at and ended_at "
+            "under [window] in the incident file, or take [window] out to export the whole range, and run the "
+            "export again."
+        ),
     )
 
 
