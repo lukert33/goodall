@@ -102,7 +102,7 @@ from goodall.setup.env_files import EnvFileReading, read_env_file
 from goodall.setup.onboard import OnboardingReport, onboarding_report_from_answers, report_exit_code, show_report
 from goodall.setup.secrets_checks import ENV_FILE_NAME
 from goodall.setup.secrets_manager import is_well_formed_secret_reference
-from goodall.surfaces import history_share, history_summary_page, pages
+from goodall.surfaces import history_reading, history_share, history_summary_page, pages
 from goodall.surfaces.pages import as_written_for_people, downloads_folder
 from goodall.surfaces.settings_activitywatch import apply_activitywatch_choice
 
@@ -180,6 +180,18 @@ class StartingAnswers:
     # What the history path of the first screen lists (goodall.surfaces.history_share.history_for_page), or
     # None when the page has no first screen, as goodall settings has none.
     history: dict[str, object] | None = None
+
+
+# Where the page's Content-Security-Policy names the script files it may load. The page loads nothing, with one
+# exception: a page that is still waiting for its history (goodall.surfaces.history_reading) loads two script files
+# from its own folder. A browser matches `file:` by scheme alone, so the policy then allows script files from disk,
+# and still no request to a network (default-src stays 'none', and no connect-src, img-src or frame-src is added).
+# Trap: `'unsafe-inline'` already lets any script in the page run, so an injected one gains nothing from `file:`.
+SCRIPT_FILES_PLACE = "GOODALL_SCRIPT_FILES"
+
+# What `StartingAnswers.history` holds while the page is open and the history is still being read: the page
+# draws a progress bar for it, and replaces it with the history when it arrives.
+HISTORY_STILL_BEING_READ: dict[str, object] = {"reading": True}
 
 
 def starting_answers_from_this_account() -> StartingAnswers:
@@ -326,6 +338,7 @@ def write_setup_page(
             PORTABLE_PART_PLACE: portable_script_text(),
             HISTORY_WIZARD_PLACE: pages.packaged_text("setup_page_wizard.js"),
             history_summary_page.WIZARD_STYLE_PLACE: pages.packaged_text("history_wizard_style.css"),
+            SCRIPT_FILES_PLACE: " file:" if starting.history == HISTORY_STILL_BEING_READ else "",
         },
     )
     return pages.write_private_page(folder, PAGE_FILE_NAME, page_text)
@@ -352,6 +365,9 @@ class Waiting:
     # The ActivityWatch choice in the answers file goodall used, for a settings run to apply afterwards
     # (goodall.surfaces.settings_activitywatch); None when the file does not say.
     existing_activitywatch: bool | None = None
+    # The reading of the history beside the page, when there is one: goodall tells the page through it when the
+    # export is being made and when it is made (goodall.surfaces.history_reading).
+    reading: history_reading.HistoryReading | None = None
 
     @property
     def downloads(self) -> Path:
@@ -369,9 +385,15 @@ def run_setup_page_onboarding(
     starting = replace(
         starting_answers_from_this_account(),
         account_kind=account_kind(runner),
-        history=history_share.history_for_page(runner, clock()),
+        # The history is read after the page opens, and the page shows how far the reading has got
+        # (goodall.surfaces.history_reading), so the page starts with only this mark that it is coming.
+        history=HISTORY_STILL_BEING_READ,
     )
-    return ask_on_setup_page(terminal, runner, clock, starting, plan_only=plan_only)
+
+    def read_history(report_progress: history_reading.ReportProgress) -> dict[str, object]:
+        return history_share.history_for_page(runner, clock(), report_progress)
+
+    return ask_on_setup_page(terminal, runner, clock, starting, plan_only=plan_only, read_history=read_history)
 
 
 def ask_on_setup_page(
@@ -383,8 +405,14 @@ def ask_on_setup_page(
     plan_only: bool = False,
     page_title: str = ONBOARD_PAGE_TITLE,
     command_name: str = "onboard",
+    read_history: Callable[[history_reading.ReportProgress], dict[str, object]] | None = None,
 ) -> int:
     """Open the setup page with `starting` filled in, wait for its answers file, and set up from it.
+
+    `read_history`, when given, reads the history on this Mac on a thread
+    once the page is written, and the page shows its progress and then its
+    result (goodall.surfaces.history_reading). `starting.history` is then
+    HISTORY_STILL_BEING_READ.
 
     Returns the exit code. The page and its folder are removed whatever
     happens; the answers file is left where the browser saved it.
@@ -398,6 +426,9 @@ def ask_on_setup_page(
     try:
         with pages.private_page_folder("goodall-setup-page-") as page_folder:
             page = write_setup_page(page_folder, starting, waiting.one_time_code, page_title)
+            if read_history is not None:
+                waiting.reading = history_reading.HistoryReading(page_folder, read_history)
+                waiting.reading.start()
             earlier_files = waiting.watch.note_earlier_files()
             open_problem = pages.open_in_browser(runner, page)
             show_opening(terminal, page, open_problem, earlier_files, waiting)
@@ -446,7 +477,13 @@ def wait_for_answers(terminal: Terminal, runner: Runner, clock: Callable[[], dat
             terminal.show_failures(history)
             return None
         if history is not None:
+            # The file the browser saved is only the request: the page says so until the export is made.
+            if waiting.reading is not None:
+                waiting.reading.write_progress("making", 0, 0)
             history_exit_code = history_share.run_history_answers(terminal, runner, clock, history)
+            if waiting.reading is not None:
+                made = history_exit_code == exit_codes.SUCCESS
+                waiting.reading.write_progress("made" if made else "not_made", 0, 0)
             if history.sharing_level == "redacted":
                 # Nothing was shared, and the page is still open to choose the other level.
                 return None

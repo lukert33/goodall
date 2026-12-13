@@ -86,6 +86,7 @@ function run(argv) {
       setAt(state, scenario.changes[changeIndex][0], scenario.changes[changeIndex][1]);
     }
     openItem = scenario.open;
+    historyProgress = scenario.progress || null;
     render();
     drawings.push({ name: scenario.name, html: appElement.innerHTML });
   }
@@ -142,7 +143,7 @@ def scenarios() -> list[dict[str, Any]]:
         ("the eval already on this Mac", existing, []),
         ("goodall settings", settings, api_keys),
     ]
-    found = []
+    found: list[dict[str, Any]] = []
     for state_name, starting, changes in states:
         for item in ["", "eval", "construct", "workstreams", "activitywatch", "who", "where", "secrets"]:
             found.append(
@@ -158,6 +159,25 @@ def scenarios() -> list[dict[str, Any]]:
     with_history = dict(fresh)
     with_history["history"] = HISTORY_FOUND
     found.append({"name": "the two choices", "starting": with_history, "changes": [], "open": ""})
+    # The first screen while goodall reads the history (goodall-kei4): each state of the bar.
+    still_reading = dict(fresh)
+    still_reading["history"] = {"reading": True}
+    progress_files: list[dict[str, Any] | None] = [
+        None,
+        {"stage": "reading", "done": 412, "total": 1987},
+        {"stage": "preparing", "done": 0, "total": 0},
+        {"stage": "failed", "done": 0, "total": 0},
+    ]
+    for progress in progress_files:
+        found.append(
+            {
+                "name": f"the two choices while the history is read ({progress['stage'] if progress else 'looking'})",
+                "starting": still_reading,
+                "changes": [],
+                "open": "",
+                "progress": progress,
+            }
+        )
     for screen in ["happened", "found", "moment", "leaves", "review"]:
         found.append(
             {

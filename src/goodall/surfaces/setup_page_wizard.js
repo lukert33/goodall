@@ -835,9 +835,9 @@ function historyFinishBlock() {
   html += '<div class="make-row"><button class="finish-button" data-action="finish"' + (messages.length ? ' aria-disabled="true"' : "") + ">Make the export</button>" +
     '<p>Goodall writes it to <span class="mono">' + escapeHtml(found().export_folder) + "</span> on this Mac. Nothing is sent anywhere.</p></div>";
   if (finishPresses > 0 && !messages.length) {
-    html += '<div class="handed" data-history-saved><strong>Goodall is making your export.</strong> The summary opens here in a few seconds.' +
+    html += '<div class="handed" data-history-saved><div data-live="history-export">' + exportBlock() + "</div>" +
       '<p class="small muted">Your browser saved your answers as ' + escapeHtml(starting.answers_file_name) + " in " + escapeHtml(starting.downloads_folder) +
-      ". If it asks where to save the file, choose that folder. If no page opens, look at the Terminal window where you ran goodall onboard.</p></div>";
+      ". It is your request, not the export. If it asks where to save the file, choose that folder. If no page opens, look at the Terminal window where you ran goodall onboard.</p></div>";
   }
   return html;
 }

@@ -44,6 +44,57 @@ var HISTORY_SCREENS = [
 var WINDOW_MINUTES = [5, 15, 30, 60, 180, 360, null];
 var STARTING_WINDOW_MINUTES = 15;
 
+// While goodall reads the history, the first screen shows how far it has got
+// (goodall-kei4). `progress` is what goodall.surfaces.history_reading last
+// wrote beside the page: {stage, done, total}, or null before the first load.
+// The words are plain and say what is happening, with no eval wording.
+function withThousands(number) {
+  return String(number).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+}
+
+function historyReadingFailed(progress) {
+  return !!progress && progress.stage === "failed";
+}
+
+function historyReadingWords(progress) {
+  var stage = progress ? progress.stage : "looking";
+  if (stage === "reading") {
+    return "Reading your history: " + withThousands(progress.done) + " of " + withThousands(progress.total) +
+      " " + (progress.total === 1 ? "session" : "sessions") + ".";
+  }
+  if (stage === "preparing") return "Getting what it read ready to show you.";
+  if (stage === "failed") {
+    return "Goodall could not read the history on this Mac. Choose \u201cStart a new record today\u201d, or close this page and run goodall onboard again.";
+  }
+  return "Looking for your agents' history on this Mac.";
+}
+
+// After the person asks for the export, the file their browser saved is not
+// the result: it is only the request. Goodall says when the export is made
+// (stages "making", then "made" or "not_made"), and until then the page
+// shows a bar with no length.
+function historyExportPending(progress) {
+  return !progress || (progress.stage !== "made" && progress.stage !== "not_made");
+}
+
+function historyExportWords(progress) {
+  var stage = progress ? progress.stage : "";
+  if (stage === "made") {
+    return "Your export is made. A summary page has opened in your browser, and it says where the export is.";
+  }
+  if (stage === "not_made") {
+    return "Goodall could not make the export. Terminal says why and what to do next.";
+  }
+  return "Goodall is making your export.";
+}
+
+// How much of the reading is done, from 0 to 1, or null when goodall cannot
+// say yet: the bar then shows that it is working without a length.
+function historyReadingFraction(progress) {
+  if (!progress || progress.stage !== "reading" || !(progress.total > 0)) return null;
+  return Math.min(1, progress.done / progress.total);
+}
+
 // What the history path starts with: the most active day as the range,
 // every folder ticked, the sessions goodall could not place left out, and no
 // step highlighted (each highlight starts with 15 minutes of context each side).

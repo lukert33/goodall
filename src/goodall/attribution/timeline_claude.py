@@ -66,7 +66,7 @@ is never kept. No text of a prompt, a reply, a tool's input or its output
 is kept, or shown in a problem.
 """
 
-from collections.abc import Collection, Iterable
+from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path, PurePosixPath
@@ -156,6 +156,7 @@ def entries_from_projects_folder(
     kept_in: str,
     path_inside: PurePosixPath,
     session_files: Collection[Path] | None = None,
+    on_progress: Callable[[int, int], None] | None = None,
 ) -> SourceEntries:
     """Every entry from the Claude sessions in a folder laid out like Claude Code's projects folder.
 
@@ -169,6 +170,11 @@ def entries_from_projects_folder(
       to read, by their path; every other session is passed over. A chosen
       session's subagents' transcripts are read with it, because they are
       part of the same session. None reads every session.
+
+    - `on_progress`, when given, is called with (transcripts looked at,
+      transcripts to read) before the first one and after each, so a page can
+      show a progress bar (goodall-kei4). The total is known first because
+      the transcripts are listed before any is read.
 
     Never raises for anything on the disk: a transcript that cannot be read
     becomes a problem naming the file, and the rest are still read.
@@ -194,17 +200,26 @@ def entries_from_projects_folder(
     # and entries all made from those records (goodall-z94t). Every
     # transcript is read before any entry is kept, so that an entry kept in
     # two of them can be given to one (rule 6).
-    read_transcripts: list[ReadTranscript] = []
+    to_read: list[tuple[Path, bool]] = []
     for project_folder_name in project_folder_names:
         for relative_path, in_subagent in transcript_files(projects_folder, project_folder_name, copied, gathered):
             if chosen_files is not None and session_file_of(projects_folder, relative_path) not in chosen_files:
                 continue
-            raw_record = RawRecordPointer(kept_in, path_inside / relative_path.as_posix())
-            transcript = projects_folder / relative_path
-            try:
-                read_transcripts.append(read_transcript(transcript, raw_record, in_subagent))
-            except OSError as error:
-                gathered.problems.append(f"The {copied}transcript {raw_record.path}: {describe_error(error)}.")
+            to_read.append((relative_path, in_subagent))
+    read_transcripts: list[ReadTranscript] = []
+    if on_progress is not None:
+        on_progress(0, len(to_read))
+    looked_at = 0
+    for relative_path, in_subagent in to_read:
+        raw_record = RawRecordPointer(kept_in, path_inside / relative_path.as_posix())
+        transcript = projects_folder / relative_path
+        try:
+            read_transcripts.append(read_transcript(transcript, raw_record, in_subagent))
+        except OSError as error:
+            gathered.problems.append(f"The {copied}transcript {raw_record.path}: {describe_error(error)}.")
+        looked_at += 1
+        if on_progress is not None:
+            on_progress(looked_at, len(to_read))
     counted_entries = []
     for read in read_transcripts:
         counted_entries.append((read.transcript, read.counted_entries_by_line.values()))

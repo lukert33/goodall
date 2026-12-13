@@ -66,8 +66,23 @@ The wizard's screens, in order:
    `~/goodall-exports/<folder name>.summary.html`: where the export is, a link that
    opens its folder, what it holds, and the evidence header as the export has it.
 
-Nothing is listening behind the page, so `goodall onboard` writes into it
-everything screens 3 and 4 show: each session, thread and conversation of the
+Nothing is listening behind the page, and reading the history takes a minute
+or more, so the page opens first (goodall-kei4). The first screen shows the
+choice to share history as waiting, with a progress bar and words ("Reading
+your history: 412 of 1,987 sessions."), while `goodall onboard` reads on a
+thread of its own (`history_reading.py`). It keeps two script files in the
+page's private folder, `goodall-history-progress.js` and `goodall-history.js`,
+and the page loads them again every second or so, because a page opened from
+a file can load a file beside it and hear nothing else. When the history has
+arrived the choice opens. If the files cannot be loaded five times running,
+or the reading fails, the page says so and offers the other choice. The
+page's Content-Security-Policy then allows script files from disk (`file:`,
+which a browser matches by scheme alone) and still loads nothing from a
+network. After Make the export the same files say when the export is being
+made and when it is made, so the answers file the browser saves is not taken
+for the result.
+
+Everything screens 3 and 4 show is written into the second file: each session, thread and conversation of the
 history on this Mac with its folder and active days, and each day's steps, read the
 way `goodall timeline --since --until` reads them (at most 3000 steps; the
 page says when there are more), each with its contents. The clicks stay in
