@@ -4,4 +4,4 @@ A macOS user account holds exactly one eval, and goodall finds that eval through
 
 ## Consequences
 
-When the local settings are missing or unreadable, the prompt gate refuses the prompt and says how to fix it, because in an eval account unrecorded work is the worse failure. When the log directory cannot be reached, goodall reports that no work block is active, so "cannot write records" and "not recording" are the same observable state.
+When the local settings are missing or unreadable, the prompt gate refuses the prompt and says how to fix it, because in an eval account unrecorded work is the worse failure. (Amended by ADR 0046: it now lets the prompt through with a notice that says how to fix it.) When the log directory cannot be reached, goodall reports that no work block is active, so "cannot write records" and "not recording" are the same observable state.

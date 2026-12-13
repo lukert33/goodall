@@ -341,14 +341,17 @@ def test_a_resumed_goodall_session_during_a_work_block_leaves_heartbeats_as_any_
     assert len(heartbeat_lines(eval_account.log_directory, work_block)) == 3
 
 
-def test_a_session_goodall_started_still_needs_goodall_set_up(tmp_path: Path) -> None:
+def test_a_session_goodall_started_is_told_like_any_prompt_when_goodall_is_not_set_up(tmp_path: Path) -> None:
     eval_account = make_eval_account(tmp_path)
     started = goodall_started_sessions.start_goodall_session(eval_account.log_directory, just_now(), "summary")
     (eval_account.config_directory / "local-settings.toml").unlink()
 
     completed = run_hook(eval_account, "UserPromptSubmit", started.agent_session_id, started.environment())
 
-    assert completed.returncode == 2
+    # Recognized only once local settings are read, so it gets the notice
+    # every prompt gets when goodall is not set up (goodall-kbl1).
+    assert completed.returncode == 0
+    assert "Goodall is not set up" in completed.stdout
 
 
 # ---------------------------------------------------------------------------

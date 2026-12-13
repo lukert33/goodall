@@ -72,14 +72,25 @@ owner says otherwise):
   failure there. A prompt with no work block active goes through with
   nothing printed and nothing written, and so does one when the log
   directory cannot be reached or goodall hits an unexpected error. The
-  other events write nothing outside a work block either. One refusal
-  stays: missing or unreadable local settings, because without them goodall
-  cannot know the mode, and dedicated account mode is the safe assumption.
-  Everything below about refusing describes dedicated account mode.
-- The gate fails closed. Missing or unreadable local settings, an
-  unreachable log directory (ADR 0008), no active work block, and any
-  unexpected error all refuse the prompt, because in an eval account
-  unrecorded work is the worse failure. Each has its own next step.
+  other events write nothing outside a work block either. Missing or
+  unreadable local settings still show their notice, because without them
+  goodall cannot know the mode. Everything below about refusing describes
+  dedicated account mode.
+- Only goodall, running and finding no work block, refuses a prompt
+  (goodall-kbl1, the owner, 2026-12-13: hooks "must assume that goodall
+  itself will some day get misconfigured or otherwise borked, and they need
+  to not break the user's ability to operate in the meantime"). Missing or
+  unreadable local settings, an unreachable log directory (ADR 0008) and
+  any unexpected error let the prompt through, with a notice through
+  `systemMessage` that says goodall did not check it and what to fix. This
+  reverses the earlier rule that the gate fails closed: unrecorded work is
+  a gap in an eval, while a goodall that blocks every prompt stops the
+  person's work. A missing or broken program is the hook command's to
+  handle (goodall.capture.hook_commands), since goodall is not running then.
+- Every refusal ends by naming the hooks-off file, the switch that turns
+  every goodall hook off without editing JSON. While it exists, `goodall
+  hook` does nothing and exits 0 (printing `{}` for Antigravity), for hooks
+  written before goodall-kbl1 that run goodall with no shell around it.
 - Input goodall cannot read (empty, not JSON, or without a valid Claude
   session id) does NOT refuse the prompt while a work block is active: the
   owner decided (2026-11-17) to record with an empty value that can be
@@ -118,6 +129,7 @@ owner says otherwise):
 """
 
 import json
+import shlex
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -126,6 +138,7 @@ from pathlib import Path
 from goodall.capture import (
     claude_family,
     goodall_started_sessions,
+    hook_commands,
     hook_problems,
     records,
     telemetry_capture,
@@ -141,7 +154,7 @@ PROMPT_GATE_EVENT = "UserPromptSubmit"
 
 # The word after `goodall hook` that means the hook is Antigravity's, not
 # Claude Code's.
-ANTIGRAVITY_WORD = "antigravity"
+ANTIGRAVITY_WORD = hook_commands.ANTIGRAVITY_WORD
 
 # Every event goodall's hooks are installed on (docs/capture/claude-code-hooks.md).
 KNOWN_EVENTS = [PROMPT_GATE_EVENT, "PostToolUse", "Stop", "SessionEnd", "SessionStart"]
@@ -172,18 +185,19 @@ PAUSED_REFUSAL = (
     "To record again, choose Record work block from goodall's menu bar icon, or run goodall start in Terminal, "
     "then send your prompt again."
 )
-LOCAL_SETTINGS_MISSING_REFUSAL = (
-    "Goodall is not set up in this macOS user account, so this prompt was not sent. "
-    "Run goodall onboard in a terminal to set it up, then send your prompt again."
+# Shown inside the agent when goodall is not set up or is broken, and so let
+# a prompt through without its gate (goodall-kbl1): a goodall that cannot
+# work must never stop the person's agents. Each says what to fix.
+NOT_CHECKED = "so your prompt was sent without checking that goodall is recording."
+LOCAL_SETTINGS_MISSING_NOTICE = (
+    f"Goodall is not set up in this macOS user account, {NOT_CHECKED} Run goodall onboard in a terminal to set it up."
 )
-LOCAL_SETTINGS_UNREADABLE_REFUSAL = (
-    "Goodall cannot read its local settings, so this prompt was not sent. "
-    "Run goodall doctor in a terminal to see what to fix, then send your prompt again."
+LOCAL_SETTINGS_UNREADABLE_NOTICE = (
+    f"Goodall cannot read its local settings, {NOT_CHECKED} Run goodall doctor in a terminal to see what to fix."
 )
-LOG_DIRECTORY_UNREACHABLE_REFUSAL = (
-    "Goodall cannot reach its log directory, so nothing can be recorded and this prompt was not sent. "
-    "If the log directory is on an external drive, connect it; then run goodall status in a terminal "
-    "and send your prompt again."
+LOG_DIRECTORY_UNREACHABLE_NOTICE = (
+    f"Goodall cannot reach its log directory, {NOT_CHECKED} "
+    "If the log directory is on an external drive, connect it; then run goodall status in a terminal."
 )
 # Shown inside Claude Code, through the hook's JSON `systemMessage`, when a
 # prompt went through although goodall could not read what came with it.
@@ -200,8 +214,8 @@ RECEIVER_DOWN_NOTICE = (
     "Goodall's telemetry receiver has stopped, so Claude Code's telemetry is not being kept; your prompt was sent "
     "and your transcripts are still recorded. Run goodall start in a terminal to start the receiver again."
 )
-UNEXPECTED_PROBLEM_REFUSAL = (
-    "Goodall hit an unexpected problem while checking this prompt, so it was not sent. "
+UNEXPECTED_PROBLEM_NOTICE = (
+    f"Goodall hit an unexpected problem while checking this prompt, {NOT_CHECKED} "
     "Run goodall status in a terminal to see what is wrong, and if it shows nothing, tell your eval's researcher."
 )
 
@@ -294,6 +308,22 @@ def run_hook_command(arguments: list[str]) -> int:
 
 
 def run_hook_words(words: list[str], terminal: Terminal, clock: Clock) -> int:
+    """Handle `goodall hook ...`, or do nothing at all while the hooks-off file exists."""
+    try:
+        hooks_are_off = hook_commands.hooks_are_off()
+    except Exception:
+        hooks_are_off = False
+    if hooks_are_off:
+        # Hooks written before goodall-kbl1 run goodall with no shell around
+        # it to read the switch, so goodall reads it too. Antigravity still
+        # needs an answer, and `{}` lets everything through.
+        if len(words) > 0 and words[0] == ANTIGRAVITY_WORD:
+            terminal.show_antigravity_hook_answer({})
+        return exit_codes.SUCCESS
+    return run_hook_words_for_app(words, terminal, clock)
+
+
+def run_hook_words_for_app(words: list[str], terminal: Terminal, clock: Clock) -> int:
     """Handle `goodall hook` with `words` after it, for Claude Code or, after `antigravity`, for Antigravity.
 
     For Claude Code one word, the event's name, is expected. With none, or
@@ -387,12 +417,12 @@ def handle_event(event_name: str, read_input: Callable[[], str | None], terminal
             decision = check_prompt(read_input(), clock())
         except Exception:
             # Trap: this catches goodall's own bugs too. That is deliberate:
-            # a bug must close the gate, not open it.
-            decision = GateDecision(refusal=UNEXPECTED_PROBLEM_REFUSAL)
+            # a bug in goodall must not stop the person's agents (goodall-kbl1).
+            decision = GateDecision(notice=UNEXPECTED_PROBLEM_NOTICE)
             if prompt_gate_is_off():
                 decision = GateDecision()
         if decision.refusal is not None:
-            terminal.show_hook_message(decision.refusal)
+            terminal.show_hook_message(f"{decision.refusal} {hooks_off_sentence()}")
             return exit_codes.CLAUDE_CODE_REFUSES_PROMPT
         if decision.notice is not None:
             terminal.show_hook_notice(decision.notice)
@@ -404,6 +434,19 @@ def handle_event(event_name: str, read_input: Callable[[], str | None], terminal
         # Deliberately silent: see "Every other event fails open" above.
         pass
     return exit_codes.SUCCESS
+
+
+def hooks_off_sentence() -> str:
+    """The sentence every refusal ends with, naming the switch that turns goodall's hooks off.
+
+    A refusal is the one moment goodall stands between the person and their
+    agent, so it says how to step around goodall if goodall itself is what
+    is wrong. The path is shown as a person types it, never a setting's value.
+    """
+    switch = hook_commands.hooks_off_file_as_written()
+    if not switch.startswith("~/"):
+        switch = shlex.quote(switch)
+    return f"If goodall itself is not working, turn its hooks off with touch {switch} in Terminal."
 
 
 def prompt_gate_is_off() -> bool:
@@ -442,7 +485,9 @@ def decide_gate(
     """The checks every prompt gate shares, Claude Code's and Antigravity's, in one order.
 
     Checked in the order a person would fix things: goodall set up at all,
-    then the log directory, then the work block. `record_heartbeat` is
+    then the log directory, then the work block. Only the last refuses: a
+    goodall that is not set up, or cannot reach its log directory, lets the
+    prompt through with a notice saying what to fix (goodall-kbl1). `record_heartbeat` is
     called with the log directory and records the heartbeat for whichever
     agent session the app named; it returns the active work block, or None
     when no work block is active, so the heartbeat and the question are
@@ -460,15 +505,15 @@ def decide_gate(
     if not isinstance(settings, LocalSettings):
         for failure in settings:
             if failure.kind == "local_settings_missing":
-                return GateOutcome(GateDecision(refusal=LOCAL_SETTINGS_MISSING_REFUSAL))
-        return GateOutcome(GateDecision(refusal=LOCAL_SETTINGS_UNREADABLE_REFUSAL))
+                return GateOutcome(GateDecision(notice=LOCAL_SETTINGS_MISSING_NOTICE))
+        return GateOutcome(GateDecision(notice=LOCAL_SETTINGS_UNREADABLE_NOTICE))
 
     gate_is_off = settings.account_mode == MIXED_ACCOUNT_MODE
     log_directory = settings.log_directory.path
     if describe_folder_problem(log_directory, needs_writing=True) is not None:
         if gate_is_off:
             return GateOutcome(GateDecision())
-        return GateOutcome(GateDecision(refusal=LOG_DIRECTORY_UNREACHABLE_REFUSAL))
+        return GateOutcome(GateDecision(notice=LOG_DIRECTORY_UNREACHABLE_NOTICE))
 
     if is_goodall_started is not None and is_goodall_started(log_directory):
         return GateOutcome(GateDecision())

@@ -8,8 +8,14 @@ checks of the hooks (and a third, below):
   handles (goodall.capture.hook.KNOWN_EVENTS), and does not turn hooks off.
 - "The goodall that the hooks run starts": each goodall program those
   commands name runs `goodall --version` successfully. A hook whose goodall
-  cannot start leaves the prompt gate open (Claude Code lets a prompt
-  through when a hook cannot run), so the eval would record nothing.
+  cannot start records nothing: the command goodall writes then does
+  nothing and lets every prompt through (goodall.capture.hook_commands),
+  and a bare command written by an older goodall may block every prompt
+  instead (goodall-kbl1), so this one fails.
+- "Goodall's hooks are not turned off": the hooks-off file, which turns
+  every goodall hook off in Claude Code and Antigravity at once, is not
+  there. A failure, because while it is there nothing is gated or recorded
+  through the hooks.
 
 Which settings file counts, and why: only Claude Code's user settings,
 `settings.json` in Claude Code's own folder (`~/.claude`, or the folder
@@ -30,15 +36,20 @@ ever appears in a message: not a command, not the path of the goodall a
 command names, not the line JSON could not read. Messages name the
 settings file, the events and the line number instead.
 
-How a hook command is recognized (`read_goodall_hook_command`): split as a
-shell would split it, it is a program called `goodall` followed by `hook`
-and, optionally, one event name. Anything else, such as a sound played on
+How a hook command is recognized (`read_goodall_hook_command`, through
+goodall.capture.hook_commands): split as a shell would split it, it is a
+program called `goodall` followed by `hook` and, optionally, one event
+name, either bare or after goodall's fail-open `/bin/sh -c` script. Anything else, such as a sound played on
 Stop, is some other hook and is left alone. A goodall command that names a
 different event from the one it is installed on does not count for that
 event, because goodall trusts the name on the command line over Claude
 Code's (goodall.capture.hook).
 
-Two things work but warn:
+Three things work but warn:
+
+- A bare command written by a goodall older than goodall-kbl1, with no
+  fail-open script around it, blocks every prompt in Claude Code's desktop
+  app if that goodall is ever removed or broken.
 
 - A bare `goodall hook`, with no event, takes the event from what Claude
   Code sends (owner decision 2026-11-17, Q56), but when that cannot be read
@@ -73,8 +84,6 @@ failure.
 
 import json
 import os
-import shlex
-from dataclasses import dataclass
 from pathlib import Path
 
 from goodall.capture.claude_family import claude_config_folder
@@ -84,15 +93,22 @@ from goodall.capture.claude_telemetry_settings import (
     variables_not_set_for_goodall,
 )
 from goodall.capture.hook import KNOWN_EVENTS
+from goodall.capture.hook_commands import (
+    GoodallHookCommand,
+    hooks_off_file,
+    hooks_off_file_as_written,
+    read_hook_command,
+)
 from goodall.core.runner import Command, CommandOutcome, CommandResult, OutputMode
 from goodall.core.terminal import Failure
 from goodall.setup.checks import Check, CheckContext, CheckOutcome, failed, passed, warned
-from goodall.setup.settings_checks import LOCAL_SETTINGS_VALID
+from goodall.setup.settings_checks import LOCAL_SETTINGS_FOUND, LOCAL_SETTINGS_VALID
 
 GROUP = "Claude Code"
 
 HOOKS_INSTALLED = "claude_code.hooks_installed"
 HOOKS_RUN_GOODALL = "claude_code.hooks_run_goodall"
+HOOKS_ARE_ON = "claude_code.hooks_are_on"
 TELEMETRY_POINTS_AT_RECEIVER = "claude_code.telemetry_points_at_receiver"
 TELEMETRY_LEAVES_OUT_CONTENT = "claude_code.telemetry_leaves_out_content"
 
@@ -107,32 +123,12 @@ GOODALL_START_TIMEOUT_SECONDS = 5.0
 HOOKS_DOCUMENT = "docs/capture/claude-code-hooks.md in goodall's documentation"
 
 
-@dataclass(frozen=True)
-class GoodallHookCommand:
-    """One `goodall hook` command from Claude Code's settings.
-
-    - `program` is the goodall it runs, as written (a full path, a path
-      starting with `~/`, or just `goodall`). It is never shown.
-    - `event_name` is the event it names, or None for a bare `goodall hook`.
-    """
-
-    program: str
-    event_name: str | None
-
-
 def read_goodall_hook_command(command: str) -> GoodallHookCommand | None:
-    """The goodall program and event in one hook command, or None when it is not a `goodall hook` command."""
-    try:
-        words = shlex.split(command)
-    except ValueError:
+    """The goodall program and event in one Claude Code hook command, or None when it is not goodall's."""
+    hook_command = read_hook_command(command)
+    if hook_command is None or hook_command.for_antigravity:
         return None
-    if len(words) not in [2, 3]:
-        return None
-    if Path(words[0]).name != "goodall" or words[1] != "hook":
-        return None
-    if len(words) == 2:
-        return GoodallHookCommand(program=words[0], event_name=None)
-    return GoodallHookCommand(program=words[0], event_name=words[2])
+    return hook_command
 
 
 def claude_user_settings_file() -> Path:
@@ -160,9 +156,18 @@ def check_hooks_installed(context: CheckContext) -> CheckOutcome:
     programs: dict[str, list[str]] = {}
     events_without_their_name = []
     events_without_a_full_path = []
+    events_not_fail_open = []
+    events_never_run = []
     for event in KNOWN_EVENTS:
         names_its_event = False
         for hook_command in commands_by_event[event]:
+            if not hook_command.is_fail_open and event not in events_not_fail_open:
+                events_not_fail_open.append(event)
+            # The fail-open script tests the program as written, quoted, so
+            # neither `~/` nor a bare name ever passes and goodall never runs.
+            if hook_command.is_fail_open and not hook_command.program.startswith("/"):
+                if event not in events_never_run:
+                    events_never_run.append(event)
             events_for_program = programs.setdefault(hook_command.program, [])
             if event not in events_for_program:
                 events_for_program.append(event)
@@ -173,8 +178,12 @@ def check_hooks_installed(context: CheckContext) -> CheckOutcome:
         if not names_its_event:
             events_without_their_name.append(event)
     context.hook_goodall_programs = programs
+    if events_never_run:
+        return failed([hook_never_runs_goodall_failure(settings_file, events_never_run)])
 
     warnings = []
+    if events_not_fail_open:
+        warnings.append(hook_not_fail_open_failure(settings_file, events_not_fail_open))
     if events_without_their_name:
         warnings.append(hook_without_event_failure(settings_file, events_without_their_name))
     if events_without_a_full_path:
@@ -259,7 +268,7 @@ def names_joined(names: list[str]) -> str:
 WHY_HOOKS_MATTER = (
     "Goodall records an eval through Claude Code's hooks: the UserPromptSubmit hook is the prompt gate, which "
     "refuses a prompt while no work block is active, and the other hooks show the work block was active and "
-    "copy each Claude session's transcript."
+    "which Claude sessions were part of it."
 )
 
 
@@ -362,6 +371,67 @@ def hook_without_event_failure(settings_file: Path, events: list[str]) -> Failur
     )
 
 
+def hook_not_fail_open_failure(settings_file: Path, events: list[str]) -> Failure:
+    """The warning for goodall hooks written before goodall's hook commands failed open."""
+    return Failure(
+        kind="claude_code_hook_not_fail_open",
+        what_happened=(
+            f"The goodall hooks on {names_joined(events)} in {settings_file} were written by an older goodall. "
+            "If goodall is ever removed or broken, they may block every prompt in Claude Code."
+        ),
+        why=(
+            "The hooks goodall writes now do nothing when goodall is missing or broken, so a problem with goodall "
+            "never stops your work."
+        ),
+        what_to_do_next=(
+            "Run goodall onboard again in this eval account, which rewrites goodall's hooks and leaves every other "
+            f"hook alone, or copy them from {HOOKS_DOCUMENT}. Then run goodall doctor again."
+        ),
+    )
+
+
+def hook_never_runs_goodall_failure(settings_file: Path, events: list[str]) -> Failure:
+    """The failure for fail-open goodall hooks that name goodall by `~/` or by name alone, so never run it."""
+    return Failure(
+        kind="claude_code_hook_never_runs_goodall",
+        what_happened=(
+            f"The goodall hooks on {names_joined(events)} in {settings_file} name goodall without a path starting "
+            "with /, so they never run it: they record nothing and check no prompt against a work block."
+        ),
+        why=WHY_HOOKS_MATTER,
+        what_to_do_next=(
+            "Run goodall onboard again in this eval account, which writes goodall's full path into its hooks, or "
+            "run command -v goodall in Terminal and put the full path it prints in place of the program in each of "
+            f"those commands in {settings_file}. Then run goodall doctor again."
+        ),
+    )
+
+
+def check_hooks_are_on(context: CheckContext) -> CheckOutcome:
+    """The hooks-off file, which turns every goodall hook off, is not there."""
+    switch = hooks_off_file()
+    if switch is None or not switch.exists():
+        return passed()
+    return failed([hooks_turned_off_failure()])
+
+
+def hooks_turned_off_failure() -> Failure:
+    """The failure for an account where the hooks-off file turns every goodall hook off."""
+    switch = hooks_off_file_as_written()
+    return Failure(
+        kind="goodall_hooks_turned_off",
+        what_happened=(
+            f"Goodall's hooks are turned off: {switch} exists, so in Claude Code and Antigravity no prompt is "
+            "checked against a work block and the hooks record nothing."
+        ),
+        why=(
+            "The hooks-off file is the switch for when goodall itself is not working, so that it never stops your "
+            "work. Agent sessions are still copied when a work block ends."
+        ),
+        what_to_do_next=f"Once goodall doctor shows nothing else to fix, run rm {switch} in Terminal.",
+    )
+
+
 def hook_not_full_path_failure(settings_file: Path, events: list[str]) -> Failure:
     """The warning for goodall hooks that name goodall without saying where it is."""
     return Failure(
@@ -426,8 +496,8 @@ def hook_goodall_does_not_start_failure(settings_file: Path, events: list[str], 
         kind="hook_goodall_does_not_start",
         what_happened=(
             f"The goodall that Claude Code's hooks on {names_joined(events)} run did not start: "
-            f"{goodall_start_described(result)}. Claude Code lets a prompt through when its hook cannot run, so "
-            "the prompt gate is not in force: Claude Code takes a prompt whether or not you are recording."
+            f"{goodall_start_described(result)}. Until it does, the hooks record nothing and check no prompt "
+            "against a work block, and a hook written by an older goodall may block every prompt instead."
         ),
         why=WHY_HOOKS_MATTER,
         what_to_do_next=(
@@ -546,6 +616,15 @@ CLAUDE_CODE_CHECKS = [
         summary="The goodall that the hooks run starts",
         prerequisites=[HOOKS_INSTALLED],
         run=check_hooks_run_goodall,
+    ),
+    Check(
+        id=HOOKS_ARE_ON,
+        group=GROUP,
+        summary="Goodall's hooks are not turned off",
+        # Not waiting for valid settings: broken settings are when the switch
+        # is most likely on.
+        prerequisites=[LOCAL_SETTINGS_FOUND],
+        run=check_hooks_are_on,
     ),
     Check(
         id=TELEMETRY_POINTS_AT_RECEIVER,

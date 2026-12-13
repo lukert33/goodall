@@ -28,12 +28,13 @@ antigravity-hook-spike`):
 
 - Always exit 0 and print one JSON object. Antigravity gives exit codes no
   meaning. A hook that exits non-zero, prints anything but JSON, or takes
-  longer than its timeout is passed over: the prompt goes through, after a
-  retry that Antigravity shows as "model unavailable". So this gate
-  fails OPEN whatever goodall does, and the most goodall can do is never
-  fail: every error is caught, and an unexpected one refuses the prompt
-  (outside mixed account mode), as Claude Code's gate does. The gap is in
-  docs/capture/source-applications.md.
+  longer than its timeout is passed over: the prompt goes through, but only
+  after retries that Antigravity shows as "model unavailable" for minutes,
+  which to a person is a blocked agent. So every error is caught, and the
+  command goodall writes (goodall.capture.hook_commands) prints `{}` when
+  goodall cannot run at all. As for Claude Code, only goodall running and
+  finding no work block refuses a prompt; a goodall that is not set up or
+  is broken lets it through with a notice (goodall-kbl1).
 - A refused prompt stays in the conversation, and Gemini reads it along
   with the next prompt that goes through. The refusal therefore tells the
   person to send the prompt again in a new conversation. Goodall does not
@@ -58,19 +59,19 @@ antigravity-hook-spike`):
 """
 
 import json
-import shlex
 from datetime import datetime
 from pathlib import Path
 
 from goodall.capture import records, work_blocks
 from goodall.capture.hook import (
-    ANTIGRAVITY_WORD,
     HOOK_INPUT_LIMIT,
-    UNEXPECTED_PROBLEM_REFUSAL,
+    UNEXPECTED_PROBLEM_NOTICE,
     Clock,
     decide_gate,
+    hooks_off_sentence,
     prompt_gate_is_off,
 )
+from goodall.capture.hook_commands import antigravity_hook_command
 from goodall.core.local_settings import LocalSettings, read_local_settings
 from goodall.core.terminal import Terminal
 
@@ -122,8 +123,8 @@ def run_antigravity_hook(event_name: str | None, terminal: Terminal, clock: Cloc
             answer = check_prompt(fields, clock())
         except Exception:
             # Trap: this catches goodall's own bugs too. That is deliberate:
-            # a bug must close the gate, not open it.
-            answer = refusal_answer(UNEXPECTED_PROBLEM_REFUSAL)
+            # a bug in goodall must not stop the person's agents (goodall-kbl1).
+            answer = notice_answer(UNEXPECTED_PROBLEM_NOTICE)
             if prompt_gate_is_off():
                 answer = {}
     else:
@@ -189,6 +190,8 @@ def check_prompt(fields: dict[str, object] | None, now: datetime) -> dict[str, o
     )
     if outcome.decision.refusal is not None:
         return refusal_answer(outcome.decision.refusal)
+    if outcome.decision.notice is not None:
+        return notice_answer(outcome.decision.notice)
     if outcome.work_block is not None and conversation is None:
         return notice_answer(UNREADABLE_INPUT_NOTICE)
     return {}
@@ -197,7 +200,7 @@ def check_prompt(fields: dict[str, object] | None, now: datetime) -> dict[str, o
 def refusal_answer(refusal: str) -> dict[str, object]:
     """The answer that shows `refusal` and stops Antigravity before the model is called."""
     return {
-        "injectSteps": [{"errorMessage": {"userMessage": f"{refusal} {REFUSED_PROMPT_STAYS}"}}],
+        "injectSteps": [{"errorMessage": {"userMessage": f"{refusal} {REFUSED_PROMPT_STAYS} {hooks_off_sentence()}"}}],
         "terminationBehavior": "terminate",
     }
 
@@ -229,11 +232,6 @@ def antigravity_hooks_file() -> Path:
     return Path.home() / ".gemini" / "config" / "hooks.json"
 
 
-def hook_command(program: str, event_name: str) -> str:
-    """The command one of goodall's Antigravity hooks runs, with the goodall program quoted for the shell."""
-    return f"{shlex.quote(program)} hook {ANTIGRAVITY_WORD} {event_name}"
-
-
 def goodall_hooks_entry(program: str) -> dict[str, object]:
     """goodall's entry in Antigravity's hooks file, in the shape Antigravity's documentation gives.
 
@@ -244,7 +242,7 @@ def goodall_hooks_entry(program: str) -> dict[str, object]:
     """
     entry: dict[str, object] = {}
     for event_name in KNOWN_EVENTS:
-        handler = {"type": "command", "command": hook_command(program, event_name)}
+        handler = {"type": "command", "command": antigravity_hook_command(program, event_name)}
         if event_name == "PostToolUse":
             entry[event_name] = [{"matcher": "*", "hooks": [handler]}]
         else:

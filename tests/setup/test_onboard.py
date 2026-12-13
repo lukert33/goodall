@@ -25,12 +25,14 @@ import pytest
 
 from goodall.capture.claude_telemetry_settings import FIXED_TELEMETRY_PORT, telemetry_environment
 from goodall.capture.hook import KNOWN_EVENTS
+from goodall.capture.hook_commands import antigravity_hook_command, claude_code_hook_command
 from goodall.command_line import cli
 from goodall.core import exit_codes
 from goodall.core.eval_config import read_eval_for_this_account
 from goodall.core.fake_runner import FakeRunner
 from goodall.core.local_settings import LocalSettings, read_local_settings
 from goodall.core.terminal import Terminal
+from goodall.setup import system_places
 from goodall.setup.claude_code_checks import goodall_hook_commands_by_event
 
 GOODALL_PROGRAM = "/Users/ada/.local/bin/goodall"
@@ -654,6 +656,56 @@ goodall_program = "{GOODALL_PROGRAM}"
     assert not (config_folder() / "local-settings.toml").exists()
 
 
+def test_every_claude_code_hook_is_written_to_fail_open_with_a_timeout(tmp_path: Path) -> None:
+    answers_file = write_answers(tmp_path, answers_text(tmp_path))
+
+    exit_code, _, errors = run_goodall(["onboard", "--answers", str(answers_file)])
+
+    assert exit_code == exit_codes.SUCCESS, errors
+    hooks = json.loads(claude_settings_file().read_text())["hooks"]
+    for event in KNOWN_EVENTS:
+        [goodall_hook] = hooks[event][-1]["hooks"]
+        assert goodall_hook == {
+            "type": "command",
+            "command": claude_code_hook_command(GOODALL_PROGRAM, event),
+            "timeout": 10,
+        }
+
+
+def test_older_hooks_that_fail_closed_are_rewritten_to_fail_open(tmp_path: Path) -> None:
+    claude_settings_file().write_text(
+        json.dumps({"hooks": {"Stop": [{"hooks": [{"type": "command", "command": f"{GOODALL_PROGRAM} hook Stop"}]}]}})
+    )
+    answers_file = write_answers(tmp_path, answers_text(tmp_path))
+
+    run_goodall(["onboard", "--answers", str(answers_file)])
+
+    settings = json.loads(claude_settings_file().read_text())
+    [stop_command] = goodall_hook_commands_by_event(settings["hooks"])["Stop"]
+    assert stop_command.is_fail_open
+
+
+def test_the_hooks_run_the_goodall_installed_for_every_account_rather_than_one_on_the_path(tmp_path: Path) -> None:
+    # A copy in a person's own folders is the kind that gets deleted while
+    # the hooks still name it (goodall-kbl1).
+    installed = system_places.installed_goodall()
+    installed.parent.mkdir(parents=True)
+    installed.write_text("#!/bin/sh\n")
+    installed.chmod(0o755)
+    text = answers_text(tmp_path).replace(f'goodall_program = "{GOODALL_PROGRAM}"', "")
+    answers_file = write_answers(tmp_path, text)
+    terminal = Terminal(io.StringIO(), io.StringIO(), standard_input=NoKeyboard())
+    runner = FakeRunner(installed_programs=["goodall"])
+
+    exit_code = cli.main(
+        ["onboard", "--answers", str(answers_file)], terminal=terminal, runner=runner, clock=lambda: NOW
+    )
+
+    assert exit_code == exit_codes.SUCCESS
+    hooks = json.loads(claude_settings_file().read_text())["hooks"]
+    assert goodall_hook_commands_by_event(hooks)["Stop"][0].program == str(installed)
+
+
 def test_the_hooks_run_the_goodall_found_on_the_path_when_the_answers_name_none(tmp_path: Path) -> None:
     text = answers_text(tmp_path).replace(f'goodall_program = "{GOODALL_PROGRAM}"', "")
     answers_file = write_answers(tmp_path, text)
@@ -709,10 +761,10 @@ def test_antigravity_hooks_are_installed_for_every_event_goodall_handles(tmp_pat
 
     assert exit_code == exit_codes.SUCCESS, errors
     assert antigravity_commands(json.loads(antigravity_hooks_file().read_text())) == {
-        "PreInvocation": [f"{GOODALL_PROGRAM} hook antigravity PreInvocation"],
-        "SessionStart": [f"{GOODALL_PROGRAM} hook antigravity SessionStart"],
-        "PostToolUse": [f"{GOODALL_PROGRAM} hook antigravity PostToolUse"],
-        "Stop": [f"{GOODALL_PROGRAM} hook antigravity Stop"],
+        "PreInvocation": [antigravity_hook_command(GOODALL_PROGRAM, "PreInvocation")],
+        "SessionStart": [antigravity_hook_command(GOODALL_PROGRAM, "SessionStart")],
+        "PostToolUse": [antigravity_hook_command(GOODALL_PROGRAM, "PostToolUse")],
+        "Stop": [antigravity_hook_command(GOODALL_PROGRAM, "Stop")],
     }
     assert stat.S_IMODE(antigravity_hooks_file().stat().st_mode) == 0o600
 
@@ -729,7 +781,7 @@ def test_antigravity_hooks_of_others_are_kept_and_an_older_goodall_entry_is_repl
     assert exit_code == exit_codes.SUCCESS, errors
     written = json.loads(antigravity_hooks_file().read_text())
     assert written["my-linter-hook"] == others["my-linter-hook"]
-    assert antigravity_commands(written)["Stop"] == [f"{GOODALL_PROGRAM} hook antigravity Stop"]
+    assert antigravity_commands(written)["Stop"] == [antigravity_hook_command(GOODALL_PROGRAM, "Stop")]
 
 
 def test_an_antigravity_hooks_file_that_is_not_a_json_table_is_left_alone_and_refused(tmp_path: Path) -> None:

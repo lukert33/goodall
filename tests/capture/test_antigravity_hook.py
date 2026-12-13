@@ -180,10 +180,25 @@ def test_a_prompt_while_recording_is_paused_is_refused_with_the_pause_message(tm
     assert "paused" in refusal_message(answer(completed))
 
 
-def test_a_prompt_is_refused_when_goodall_is_not_set_up(tmp_path: Path) -> None:
+def test_a_prompt_goes_through_with_a_notice_when_goodall_is_not_set_up(tmp_path: Path) -> None:
+    # A goodall that is not set up or is broken never stops the person's
+    # agents (goodall-kbl1).
     completed = run_hook(tmp_path / "no-settings-here", ["PreInvocation"], prompt_input())
 
-    assert "goodall onboard" in refusal_message(answer(completed))
+    shown = answer(completed)
+    assert "terminationBehavior" not in shown
+    assert "goodall onboard" in json.dumps(shown)
+
+
+def test_the_hooks_off_file_lets_every_prompt_through_and_records_nothing(tmp_path: Path) -> None:
+    eval_account = make_eval_account(tmp_path)
+    work_block = start_work_block(eval_account.log_directory)
+    (eval_account.config_directory / "hooks-off").touch()
+
+    completed = run_hook(eval_account.config_directory, ["PreInvocation"], prompt_input())
+
+    assert answer(completed) == {}
+    assert heartbeat_conversations(eval_account.log_directory, work_block) == []
 
 
 def test_a_later_model_call_in_the_same_turn_is_never_refused_and_leaves_a_heartbeat(tmp_path: Path) -> None:
@@ -291,7 +306,7 @@ def test_in_mixed_account_mode_a_prompt_with_no_work_block_goes_through_and_noth
     assert list(eval_account.log_directory.iterdir()) == []
 
 
-def test_an_unexpected_error_in_the_gate_refuses_the_prompt_rather_than_letting_it_through(
+def test_an_unexpected_error_in_the_gate_lets_the_prompt_through_with_a_notice(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     eval_account = make_eval_account(tmp_path)
@@ -309,4 +324,6 @@ def test_an_unexpected_error_in_the_gate_refuses_the_prompt_rather_than_letting_
     exit_code = antigravity_hook.run_antigravity_hook("PreInvocation", terminal, lambda: datetime.now(UTC))
 
     assert exit_code == 0
-    assert "unexpected problem" in refusal_message(json.loads(standard_output.getvalue()))
+    shown = json.loads(standard_output.getvalue())
+    assert "terminationBehavior" not in shown
+    assert "unexpected problem" in json.dumps(shown)

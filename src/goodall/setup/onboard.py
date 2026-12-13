@@ -30,7 +30,9 @@ What it writes, in this order (each is one `PlannedChange`):
    only (Q33), holding only secret references (ADR 0010).
 7. Local settings, `local-settings.toml`.
 8. The Claude Code hooks, in Claude Code's user settings, merged with
-   whatever else is there.
+   whatever else is there. Each hook command fails open: it does nothing
+   when goodall is missing or broken, or while the hooks-off file exists
+   (goodall.capture.hook_commands, goodall-kbl1).
 9. The Antigravity hooks, goodall's entry in Antigravity's hooks file
    (`~/.gemini/config/hooks.json`), beside every other entry there.
 10. For an eval that includes ActivityWatch, in dedicated account mode
@@ -123,6 +125,7 @@ from goodall.capture.claude_telemetry_settings import (
     variables_not_set_for_goodall,
 )
 from goodall.capture.hook import KNOWN_EVENTS
+from goodall.capture.hook_commands import CLAUDE_CODE_TIMEOUT_SECONDS, claude_code_hook_command
 from goodall.capture.record_repo import COMMIT_TIMEOUT_SECONDS, IDENTITY_SETTINGS, run_git
 from goodall.core import exit_codes
 from goodall.core.eval_config import (
@@ -1279,11 +1282,22 @@ def check_settings_against_eval(planning: Planning, local_settings: LocalSetting
 
 
 def hooks_goodall_program(planning: Planning) -> str | None:
-    """The full path of the goodall the hooks run: the answers' own, or the one on the PATH; None when neither.
+    """The full path of the goodall the hooks run; None when there is none.
+
+    The answers' own first. Then the goodall installed for every account
+    (`/usr/local/goodall/bin/goodall`), when it is there, rather than the
+    first on the PATH: a copy in a person's own folders is the kind that gets
+    deleted while the hooks still name it (goodall-kbl1). The PATH last.
 
     Asked by each app's hook plan, so the failure is added only once.
     """
     program = planning.answers.goodall_program
+    if program is not None:
+        # The hook command's script tests the program before it runs it,
+        # and a `~` inside its quotes is never expanded, so it would never run.
+        program = os.path.expanduser(program)
+    if program is None and os.access(system_places.installed_goodall(), os.X_OK):
+        program = str(system_places.installed_goodall())
     if program is None:
         found = planning.runner.find_program(GOODALL_PROGRAM_NAME)
         if found is not None:
@@ -1341,15 +1355,15 @@ def plan_claude_code_hooks(planning: Planning) -> None:
         if not isinstance(matcher_groups, list):
             planning.failures.append(claude_hooks_unusable_failure(settings_file))
             return
-        command = f"{shlex.quote(program)} hook {event}"
-        existing_commands = goodall_commands_in(matcher_groups)
-        if existing_commands == [command]:
+        hook = goodall_hook(program, event)
+        existing_hooks = goodall_hooks_in(matcher_groups)
+        if existing_hooks == [hook]:
             continue
-        if existing_commands:
+        if existing_hooks:
             details.append(f"replaces goodall's earlier {event} hook")
         else:
             details.append(f"adds the {event} hook")
-        hooks[event] = [*without_goodall_hooks(matcher_groups), goodall_matcher_group(event, command)]
+        hooks[event] = [*without_goodall_hooks(matcher_groups), goodall_matcher_group(event, hook)]
     settings["hooks"] = hooks
 
     env = settings.get("env", {})
@@ -1632,12 +1646,20 @@ def activitywatch_settings_change(change_id: str, what: str, reading: PortSettin
 def goodall_commands_in(matcher_groups: list[object]) -> list[str]:
     """Every goodall hook command in one event's matcher groups, as written."""
     commands = []
+    for hook in goodall_hooks_in(matcher_groups):
+        commands.append(str(hook["command"]))
+    return commands
+
+
+def goodall_hooks_in(matcher_groups: list[object]) -> list[dict[str, object]]:
+    """Every goodall hook in one event's matcher groups, each whole, its timeout included."""
+    found = []
     for matcher_group in matcher_groups:
         for hook in hooks_of(matcher_group):
             if is_goodall_hook(hook):
                 assert isinstance(hook, dict)
-                commands.append(str(hook["command"]))
-    return commands
+                found.append(hook)
+    return found
 
 
 def without_goodall_hooks(matcher_groups: list[object]) -> list[object]:
@@ -1680,12 +1702,21 @@ def is_goodall_hook(hook: object) -> bool:
     return isinstance(command, str) and read_goodall_hook_command(command) is not None
 
 
-def goodall_matcher_group(event: str, command: str) -> dict[str, object]:
+def goodall_hook(program: str, event: str) -> dict[str, object]:
+    """One of goodall's Claude Code hooks: its fail-open command, and how long Claude Code waits for it."""
+    return {
+        "type": "command",
+        "command": claude_code_hook_command(program, event),
+        "timeout": CLAUDE_CODE_TIMEOUT_SECONDS,
+    }
+
+
+def goodall_matcher_group(event: str, hook: dict[str, object]) -> dict[str, object]:
     """The matcher group goodall adds for `event`, in the shape docs/capture/claude-code-hooks.md shows."""
     group: dict[str, object] = {}
     if event == "PostToolUse":
         group["matcher"] = EVERY_TOOL_MATCHER
-    group["hooks"] = [{"type": "command", "command": command}]
+    group["hooks"] = [hook]
     return group
 
 

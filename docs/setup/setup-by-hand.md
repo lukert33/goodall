@@ -450,9 +450,8 @@ both; for Antigravity it warns rather than fails.
       would not mind leaving the Mac: Antigravity names a new conversation
       from its first prompt, with a model, even when the hook refuses it. It
       should be refused with a message telling you to run `goodall start`.
-      The gate fails open: if goodall cannot run, or takes too long, the
-      prompt goes through after a retry shown as "model unavailable". Note
-      which of the two you saw.
+      If goodall cannot run, the prompt goes through at once with nothing
+      recorded. Note which of the two you saw.
 
 Goodall has no hooks in Codex yet (goodall-fs9.46), so there is nothing to
 set up for it. Goodall does not stop a Codex prompt sent while it is not

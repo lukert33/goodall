@@ -2,8 +2,8 @@
 
 An unexpected error cannot be caused from outside a fresh process, so these
 tests run the hook in this process, with a captured terminal, and make the
-heartbeat raise. The prompt gate must fail closed; every other event must
-fail silently.
+heartbeat raise. The prompt gate must let the prompt through with a notice
+(goodall-kbl1); every other event must fail silently.
 """
 
 import io
@@ -57,16 +57,19 @@ def broken_heartbeat(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.usefixtures("broken_heartbeat")
-def test_an_unexpected_error_refuses_the_prompt() -> None:
+def test_an_unexpected_error_lets_the_prompt_through_with_a_notice() -> None:
+    # A bug in goodall must never stop the person's agents (goodall-kbl1).
     exit_code, output, errors = run_hook_in_process("UserPromptSubmit")
 
-    assert exit_code == 2
-    assert output == ""
-    assert errors == (
-        "Goodall hit an unexpected problem while checking this prompt, so it was not sent. "
-        "Run goodall status in a terminal to see what is wrong, and if it shows nothing, "
-        "tell your eval's researcher.\n"
-    )
+    assert exit_code == 0
+    assert errors == ""
+    assert json.loads(output) == {
+        "systemMessage": (
+            "Goodall hit an unexpected problem while checking this prompt, so your prompt was sent without "
+            "checking that goodall is recording. Run goodall status in a terminal to see what is wrong, and if it "
+            "shows nothing, tell your eval's researcher."
+        )
+    }
 
 
 @pytest.mark.usefixtures("broken_heartbeat")
