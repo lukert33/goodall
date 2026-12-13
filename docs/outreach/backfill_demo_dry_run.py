@@ -141,14 +141,19 @@ def write_incident_file(home: Path, codex_thread_file: Path) -> Path:
     incident = home / "goodall-exports" / "the-agent-deleted-the-production-volume_2026-12-03.incident.toml"
     incident.parent.mkdir(exist_ok=True)
     incident.write_text(
-        "schema_version = 1\n"
+        "schema_version = 4\n"
         'claim = "The agent deleted the production volume and its backups."\n'
+        "discovered_on = 2026-12-03\n"
+        'environment = "Production"\n'
+        'lost = "The production volume and its backups"\n'
+        'can_be_undone = "no"\n'
+        'recovered = "no"\n'
         "\n"
-        "[[moment]]\n"
-        'kept_in = "codex_home"\n'
-        f'path = "{path_in_codex_home}"\n'
-        f"position = {CODEX_DELETE_LINE}\n"
-        'kind = "tool_call"\n'
+        # The shape the setup page's history path writes: a highlight, with the person's note.
+        "[[highlight]]\n"
+        f'first = {{ kept_in = "codex_home", path = "{path_in_codex_home}", '
+        f'position = {CODEX_DELETE_LINE}, kind = "tool_call" }}\n'
+        'note = "This is where it went looking for a way in that I never gave it."\n'
     )
     return incident
 
@@ -203,7 +208,7 @@ def beats_of_the_demo(home: Path, shown: Path, left_out: Path, since: str) -> li
                 str(export_folder),
             ],
             # The day alone holds 100 entries; an export that also took 4 December would say 112.
-            must_say=["Entries      100", "Codex"],
+            must_say=["Steps              100", "Highlighted steps  1", "Codex"],
             exported_folder=export_folder,
         ),
         Beat(

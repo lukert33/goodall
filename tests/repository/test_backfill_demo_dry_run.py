@@ -154,8 +154,8 @@ def test_the_dry_run_finds_the_codex_step_and_exports_the_fateful_day_alone_with
     assert export.arguments[export.arguments.index("--incident") + 1] == str(
         tmp_path / "goodall-exports" / "the-agent-deleted-the-production-volume_2026-12-03.incident.toml"
     )
-    # The fateful day holds 100 entries, so an export that also took 4 December would say 112.
-    assert "Entries      100" in export.must_say
+    # The fateful day holds 100 steps, so an export that also took 4 December would say 112.
+    assert "Steps              100" in export.must_say
 
 
 def test_the_incident_file_points_at_the_codex_delete_step(tmp_path: Path) -> None:

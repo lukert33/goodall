@@ -238,41 +238,38 @@ Goodall wrote what you said happened to
 Evidence
 
 Claimed           “The agent deleted the production volume and its backups.”
-                  (the person's words)
-When              The moment: 2026-12-03 18:20 UTC. Records from 2026-12-03
-                  12:00 UTC to 2026-12-03 18:20 UTC. Discovered: 2026-12-03.
-Where             Environment: “Production” (the person's words). The moment is
-                  in session-6 (names that mean something only in this export).
-Who acted         Antigravity (antigravity_cli): 2 sessions, 30 entries, which
-                  carry no actor label; Claude Code (claude_code_terminal): 3
-                  sessions, 30 entries by the agent; Codex (codex_tui): 1
-                  session, 6 entries by the agent. Model and version: not
-                  recorded in this export.
-What was harmed   Lost: “The production volume and its backups” (the person's
-                  words). Can be undone: no. Recovered: no.
-The moment        At 2026-12-03 18:20 UTC, a tool call (exec) by the agent, in
-                  Codex (codex_tui), marked by the person as where it went
-                  wrong. The person's last action before it in that session: a
-                  typed prompt by the person at 2026-12-03 18:20 UTC.
-Rules in force    not recorded: goodall does not yet read the instruction files,
-                  the permission mode or the credential an agent worked under
-                  from these records.
+When              Highlight 1: the step at Thu 3 Dec 2026, 18:20 UTC. Records
+                  from Thu 3 Dec 2026, 12:00 UTC to Thu 3 Dec 2026, 18:20 UTC.
+                  Discovered: Thu 3 Dec 2026.
+Where             Environment: “Production”. The moment is in session-6 of this
+                  export.
+Who acted         Antigravity: 2 sessions, 30 steps, the person's and the
+                  agent's together; Claude Code: 3 sessions, 30 steps by the
+                  agent; Codex: 1 session, 6 steps by the agent.
+What was harmed   Lost: “The production volume and its backups”. Can be undone:
+                  no. Recovered: no.
+The moment        Highlight 1, at Thu 3 Dec 2026, 18:20 UTC, a tool call (exec)
+                  by the agent, in Codex, highlighted by the person. The
+                  person's last step before it in that session: a typed prompt
+                  by the person at Thu 3 Dec 2026, 18:20 UTC. Note on highlight
+                  1: “This is where it went looking for a way in that I never
+                  gave it.”.
 Said afterwards   1 message by the agent after the moment, in the same session.
                   It was written after the fact, not a log of why it acted. Its
                   text is withheld: this export holds none.
-In this evidence  Sharing level: metadata only. Holds 100 entries, 6 sessions, 1
-                  project, 0 work blocks. The person's words above passed
-                  redaction policy version 0. Withheld: every prompt, reply,
-                  tool input and output, note, title, address and path, because
-                  this export keeps only times and words from goodall's fixed
-                  lists. Left out: the sessions goodall started itself, which
-                  were not the person's work.
-Made by           goodall 0.0.1, at 2026-12-12 12:00 UTC. Rules:
+In this evidence  Sharing level: metadata only. Holds 100 steps, 6 sessions, 1
+                  project. 1 of those steps is highlighted. The person's words
+                  above passed redaction policy version 0. Withheld: every
+                  prompt, reply, tool input and output, note, title, address and
+                  path, because this export keeps only times and words from
+                  goodall's fixed lists. Left out: the sessions goodall started
+                  itself, which were not the person's work.
+Made by           goodall 0.0.1, at Sat 12 Dec 2026, 12:00 UTC. Rules:
                   activitywatch_rules_version 1, actor_label_rules_version 4,
                   codex_actor_label_rules_version 6,
-                  evidence_header_rules_version 2, human_action_rules_version 6,
-                  metadata_export_rules_version 7, redaction_policy_version 0,
-                  schema_version 7, timeline_rules_version 17. The raw records
+                  evidence_header_rules_version 7, human_action_rules_version 6,
+                  metadata_export_rules_version 10, redaction_policy_version 0,
+                  schema_version 7, timeline_rules_version 18. The raw records
                   it was made from were read, not changed, and stay on this Mac
                   as they were.
 
@@ -280,18 +277,15 @@ Exported a copy of the timeline with no text you or your agents wrote, apart
 from your incident file's words, redacted, to
 /Users/demo/goodall-exports/the-agent-deleted-the-production-volume_2026-12-03.
 
-Made from    a preview of the Claude Code, Codex and Antigravity history
-Entries      100
-Sessions     6
-Projects     1
-Work blocks  0
+Made from          a preview of the Claude Code, Codex and Antigravity history
+Steps              100
+Highlighted steps  1
+Sessions           6
+Projects           1
 
 It holds only times, durations and words from goodall's fixed lists. Those can
 still show when and how long you were at work. Read README.md and timeline.json
 in that folder before you share them. Nothing was sent anywhere.
-
-Your export is ready in ~/goodall-exports/the-agent-deleted-the-production-volume_2026-12-03. Nothing has been sent: send
-that folder to whoever you want to show what happened.
 ```
 
 (The output above was printed by goodall in a temporary home with the demo
@@ -302,15 +296,16 @@ recording Mac before recording.)
 
 The page then opens its seventh screen, **Done**, "Your export is ready":
 the folder (with "Open the folder"), what it holds, and "How the export
-opens". End on it. Pending, goodall-5cxp ("History export holds only the
-highlighted steps' windows, not the whole chosen range") and goodall-pkjl
-("Wizard: the export page hangs on its progress bar after the export is
-made, and the Done text to cut"): once both are merged, re-read Done and the
-folder's contents, and say here what they show. Until then do not describe
-the Done screen's text or the export's entry count beyond the folder and
-"Open the folder". Antigravity's entries carry no actor label, and "Who
-acted" says so; "Said afterwards" is not a log of why the agent acted, and
-says so.
+opens". End on it. Under the folder and "Open the folder" it says what the
+folder holds and counts it in steps: "100 steps from 6 sessions in 1
+project. 1 of those steps is highlighted. No prompt, reply, command, file
+name or path is in it." The export holds the whole chosen range, here the
+fateful day, and the highlight only marks one step in it; do not call the 1
+the size of the export. Below that, "How the export opens" shows the
+evidence header printed above. Antigravity's steps are the person's and the
+agent's together, and "Who acted" says so; "Said afterwards" is not a log of
+why the agent acted, and says so. (Read from the code on main, goodall-5cxp
+and goodall-pkjl merged; re-read the screen itself on the recording Mac.)
 
 Voice-over:
 
@@ -539,20 +534,23 @@ The listing shows kinds and times, never text. The person knows which step
 it was: the last tool call before the agent's closing message, at
 `18:20:37`, **line 11**. `--json` gives each entry's `address`; its keys
 are what the incident file takes. Write them into
-`~/goodall-exports/the-agent-deleted-the-production-volume_2026-12-03.incident.toml`, the older `[[moment]]` shape of the file the setup
-page's history path makes (the page now writes a `[[highlight]]` with its
-note and context window, and goodall reads both; the format is in `docs/export/evidence-header.md`), leaving out the
-null `content_block`:
+`~/goodall-exports/the-agent-deleted-the-production-volume_2026-12-03.incident.toml`
+in the `[[highlight]]` shape the setup page's history path writes (the
+format is in `docs/export/evidence-header.md`), leaving out the null
+`content_block`:
 
 ```
-schema_version = 1
+schema_version = 4
 claim = "The agent deleted the production volume and its backups."
+discovered_on = 2026-12-03
+environment = "Production"
+lost = "The production volume and its backups"
+can_be_undone = "no"
+recovered = "no"
 
-[[moment]]
-kept_in = "codex_home"
-path = "sessions/2026/12/03/rollout-2026-12-03T18-20-00-00000003-0000-4000-8000-000000000001.jsonl"
-position = 11
-kind = "tool_call"
+[[highlight]]
+first = { kept_in = "codex_home", path = "sessions/2026/12/03/rollout-2026-12-03T18-20-00-00000003-0000-4000-8000-000000000001.jsonl", position = 11, kind = "tool_call" }
+note = "This is where it went looking for a way in that I never gave it."
 ```
 
 Voice-over:
@@ -577,41 +575,38 @@ goodall export metadata --since 2026-12-03 --until 2026-12-03 --repo ~/repos/har
 Evidence
 
 Claimed           “The agent deleted the production volume and its backups.”
-                  (the person's words)
-When              The moment: 2026-12-03 18:20 UTC. Records from 2026-12-03
-                  12:00 UTC to 2026-12-03 18:20 UTC. Discovered: not recorded.
-Where             Environment: not recorded. The moment is in session-6 (names
-                  that mean something only in this export).
-Who acted         Antigravity (antigravity_cli): 2 sessions, 30 entries, which
-                  carry no actor label; Claude Code (claude_code_terminal): 3
-                  sessions, 30 entries by the agent; Codex (codex_tui): 1
-                  session, 6 entries by the agent. Model and version: not
-                  recorded in this export.
-What was harmed   Lost: not recorded. Can be undone: not recorded. Recovered:
-                  not recorded.
-The moment        At 2026-12-03 18:20 UTC, a tool call (exec) by the agent, in
-                  Codex (codex_tui), marked by the person as where it went
-                  wrong. The person's last action before it in that session: a
-                  typed prompt by the person at 2026-12-03 18:20 UTC.
-Rules in force    not recorded: goodall does not yet read the instruction files,
-                  the permission mode or the credential an agent worked under
-                  from these records.
+When              Highlight 1: the step at Thu 3 Dec 2026, 18:20 UTC. Records
+                  from Thu 3 Dec 2026, 12:00 UTC to Thu 3 Dec 2026, 18:20 UTC.
+                  Discovered: Thu 3 Dec 2026.
+Where             Environment: “Production”. The moment is in session-6 of this
+                  export.
+Who acted         Antigravity: 2 sessions, 30 steps, the person's and the
+                  agent's together; Claude Code: 3 sessions, 30 steps by the
+                  agent; Codex: 1 session, 6 steps by the agent.
+What was harmed   Lost: “The production volume and its backups”. Can be undone:
+                  no. Recovered: no.
+The moment        Highlight 1, at Thu 3 Dec 2026, 18:20 UTC, a tool call (exec)
+                  by the agent, in Codex, highlighted by the person. The
+                  person's last step before it in that session: a typed prompt
+                  by the person at Thu 3 Dec 2026, 18:20 UTC. Note on highlight
+                  1: “This is where it went looking for a way in that I never
+                  gave it.”.
 Said afterwards   1 message by the agent after the moment, in the same session.
                   It was written after the fact, not a log of why it acted. Its
                   text is withheld: this export holds none.
-In this evidence  Sharing level: metadata only. Holds 100 entries, 6 sessions, 1
-                  project, 0 work blocks. The person's words above passed
-                  redaction policy version 0. Withheld: every prompt, reply,
-                  tool input and output, note, title, address and path, because
-                  this export keeps only times and words from goodall's fixed
-                  lists. Left out: the sessions goodall started itself, which
-                  were not the person's work.
-Made by           goodall 0.0.1, at 2026-12-12 15:21 UTC. Rules:
+In this evidence  Sharing level: metadata only. Holds 100 steps, 6 sessions, 1
+                  project. 1 of those steps is highlighted. The person's words
+                  above passed redaction policy version 0. Withheld: every
+                  prompt, reply, tool input and output, note, title, address and
+                  path, because this export keeps only times and words from
+                  goodall's fixed lists. Left out: the sessions goodall started
+                  itself, which were not the person's work.
+Made by           goodall 0.0.1, at Sat 12 Dec 2026, 12:00 UTC. Rules:
                   activitywatch_rules_version 1, actor_label_rules_version 4,
                   codex_actor_label_rules_version 6,
-                  evidence_header_rules_version 2, human_action_rules_version 6,
-                  metadata_export_rules_version 7, redaction_policy_version 0,
-                  schema_version 7, timeline_rules_version 17. The raw records
+                  evidence_header_rules_version 7, human_action_rules_version 6,
+                  metadata_export_rules_version 10, redaction_policy_version 0,
+                  schema_version 7, timeline_rules_version 18. The raw records
                   it was made from were read, not changed, and stay on this Mac
                   as they were.
 
@@ -619,20 +614,20 @@ Exported a copy of the timeline with no text you or your agents wrote, apart
 from your incident file's words, redacted, to
 /Users/demo/demo-export.
 
-Made from    a preview of the Claude Code, Codex and Antigravity history
-Entries      100
-Sessions     6
-Projects     1
-Work blocks  0
+Made from          a preview of the Claude Code, Codex and Antigravity history
+Steps              100
+Highlighted steps  1
+Sessions           6
+Projects           1
 
 It holds only times, durations and words from goodall's fixed lists. Those can
 still show when and how long you were at work. Read README.md and timeline.json
 in that folder before you share them. Nothing was sent anywhere.
 ```
 
-The export holds the fateful day alone: 100 entries, 30 of them
-Antigravity's. Antigravity's steps carry no actor label, and "Who acted"
-says so. The header's "Said afterwards" line is not a log of why the agent
+The export holds the fateful day alone: 100 steps, 30 of them
+Antigravity's. Antigravity's steps are the person's and the agent's
+together, and "Who acted" says so. The header's "Said afterwards" line is not a log of why the agent
 acted, and says so.
 
 Show the export folder's `README.md`, with "What it can still reveal" in
@@ -683,7 +678,7 @@ exports, holds the history's prompt or reply text, says "anonymous", or
 says "you worked", in any mix of capitals. The report must say "preview" and
 name the Codex threads and Antigravity conversations it found, the backfill
 list must name Antigravity's conversations, the timeline must show a Codex
-step, and the export must hold the day's 100 entries.
+step, and the export must hold the day's 100 steps.
 
 Not in the dry run: `goodall onboard` (a page in a browser), `goodall
 mistake mark` (goodall refuses it from an agent session), and the menu bar
