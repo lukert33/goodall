@@ -870,15 +870,16 @@ function historyEvidencePreview(found, history) {
       acted.push(application.name + ": " + steps + (steps === 1 ? " step" : " steps"));
     }
   }
+  // The export holds the whole range, and the context only marks it (goodall-5cxp), so the range is always said.
   var when = "Records from " + rangeForPeople(history) + ".";
   if (highlights.length === 1) {
-    when = "The window shared, chosen by the person: " + windowForPeople(highlights[0], history) + ".";
+    when = "The context chosen by the person: " + windowForPeople(highlights[0], history) + ". " + when;
   } else if (highlights.length > 1) {
     var windows = [];
     for (var windowIndex = 0; windowIndex < highlights.length; windowIndex++) {
       windows.push("highlight " + highlights[windowIndex].number + ", " + windowForPeople(highlights[windowIndex], history));
     }
-    when = "The windows shared, chosen by the person: " + windows.join("; ") + ".";
+    when = "The context chosen by the person: " + windows.join("; ") + ". " + when;
   }
   if (history.discovered_on.trim()) {
     when += " Discovered: " + dayForPeople(history.discovered_on.trim()) + ".";

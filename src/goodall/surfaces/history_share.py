@@ -22,9 +22,9 @@ What it does with the answers, in order:
    hand.
 2. Runs `goodall export metadata` on the history, as the command line
    would: the folders ticked become `--repo`, the first and last day
-   `--since` and `--until`, and the incident file `--incident`, whose
-   highlights' windows cut the export to the stretches of time the person
-   chose. Its summary, evidence header first, is what the person sees in
+   `--since` and `--until`, and the incident file `--incident`. The
+   export holds the whole range; the highlights and their windows mark it
+   and cut nothing (goodall-5cxp). Its summary, evidence header first, is what the person sees in
    Terminal.
 3. Writes and opens the wizard's last screen, Done
    (goodall.surfaces.history_summary_page): where the export is, what it
@@ -58,8 +58,7 @@ Decisions a reader would otherwise reverse-engineer:
   and exits 1, because the thing asked for did not happen.
 - The page as it was before highlights saves `[[moment]]` tables and one
   `[window]` around them all. Each such step is written as a highlight of
-  its own with that window, so the export keeps the same stretch of time,
-  until the page saves `[[highlight]]` tables itself (goodall-2mw8).
+  its own with that window as its context, until the page saves `[[highlight]]` tables itself (goodall-2mw8).
 - The metadata export can only include folders, never leave them out, so
   unticking a folder means every other ticked folder goes in as `--repo`
   (the same sessions `goodall backfill --exclude` would leave). It has no

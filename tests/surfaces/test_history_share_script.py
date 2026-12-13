@@ -305,7 +305,8 @@ def test_neighboring_steps_highlighted_one_after_the_other_are_one_range_with_on
     assert state["window_words"] == ["Thu 3 Dec 2026, 17:12 to 18:25"]
     assert state["window_counts"] == {"by_application": {"Codex": 2}, "total": 2}
     when = state["evidence"][1]
-    assert when == {"label": "When", "text": "The window shared, chosen by the person: Thu 3 Dec 2026, 17:12 to 18:25."}
+    assert when["label"] == "When"
+    assert when["text"].startswith("The context chosen by the person: Thu 3 Dec 2026, 17:12 to 18:25. Records from ")
     assert state["evidence"][-1]["text"].startswith("Highlight 1: 2 steps from")
 
 

@@ -59,20 +59,21 @@ Decisions a reader would otherwise reverse-engineer:
   of how much to share around the moments they marked: a start and an end
   time in the incident file's `[window]`. The file carries it, beside the
   moments, so one file says both where it went wrong and what context goes
-  with it, and running the export again by hand gives the same export. The
-  metadata export keeps only what happened inside it and tells this module
-  so (`ExportFacts.covers_window`); "When" then names the window. An export
-  that does not cut to it (the Scout export today) says nothing of a window
-  in "When" and warns instead, so the header never claims a window the
-  export does not keep.
+  with it, and running the export again by hand gives the same export.
+  "When" names it. Since rules version 7 (goodall-5cxp) a window marks
+  the steps to look at beside the moments and cuts nothing: every export
+  holds the whole range chosen, as the owner asked on 2026-12-13. The
+  context will matter again for the middle format, which is to redact the
+  records of the highlighted steps only.
 - Several highlights (goodall-q55e, incident file version 3, rules version
   5): the person highlights a step, or a range of steps, as many times as
   they need, and each highlight has a context window of its own. They are
   numbered in the order the file gives them, which is the order the person
-  made them. The export keeps what happened inside any of their windows
-  (`IncidentReport.windows_shared`), and "When" and "The moment" name
-  each highlight by its number. A highlight with no window shares the
-  whole range, so then the export is not cut at all. In memory every step
+  made them. "When" and "The moment" name each highlight by its number,
+  and "When" names each one's context. "Evidence" counts the steps the
+  highlights cover (`highlighted_entries`): every entry from a highlight's
+  first step to its last, from every application, counted once however
+  many highlights hold it. In memory every step
   a highlight names is also one of the report's `moments`, so the parts
   that only need the marked steps ("Where", "Said afterwards") read a
   version 2 file and a version 3 file the same way.
@@ -97,7 +98,7 @@ from goodall.core.terminal import Failure
 from goodall.export.redaction import Redactor
 
 # The version of the rules in docs/export/evidence-header.md.
-EVIDENCE_HEADER_RULES_VERSION = "6"
+EVIDENCE_HEADER_RULES_VERSION = "7"
 
 # The version of the incident file's shape (ADR 0028: a file goodall
 # cannot rebuild keeps its shape, and a new shape raises this). Version 2
@@ -294,33 +295,6 @@ class IncidentReport:
     window: ContextWindow | None = None
     highlights: tuple[Highlight, ...] = ()
 
-    def windows_shared(self) -> tuple[ContextWindow, ...]:
-        """The windows an export keeps what happened inside of, or () when it is cut to none.
-
-        Each highlight's window, when every highlight has one; a highlight
-        with none shares the whole range, and so does a file with neither
-        highlights nor a window.
-        """
-        if self.highlights:
-            windows = []
-            for highlight in self.highlights:
-                if highlight.window is None:
-                    return ()
-                windows.append(highlight.window)
-            return tuple(windows)
-        if self.window is not None:
-            return (self.window,)
-        return ()
-
-    def gives_a_window(self) -> bool:
-        """True when the file gives any context window, whether or not an export can be cut to it."""
-        if self.window is not None:
-            return True
-        for highlight in self.highlights:
-            if highlight.window is not None:
-                return True
-        return False
-
 
 @dataclass(frozen=True)
 class HeaderEntry:
@@ -343,8 +317,6 @@ class ExportFacts:
     - `of_history` is true for an export of the agent history on one Mac,
       with no eval: its header is worded for a person (the module's
       docstring says how).
-    - `covers_window` is true when the export kept only what happened in
-      the incident file's context window. "When" names the window only then.
     """
 
     sharing_level: str
@@ -356,7 +328,6 @@ class ExportFacts:
     rule_versions: dict[str, str]
     built_at: datetime
     of_history: bool = False
-    covers_window: bool = False
 
 
 @dataclass
@@ -365,10 +336,13 @@ class EvidenceHeader:
 
     `holds_persons_words` is true when a part quotes words the person gave
     in their incident file, so an export can say it holds that text.
+    `highlighted_entries` is how many of the exported entries the
+    incident file's highlights cover (highlighted_entries_of).
     """
 
     parts: list[tuple[str, str]]
     holds_persons_words: bool = False
+    highlighted_entries: int = 0
     warnings: list[Failure] = field(default_factory=list)
 
     def as_json(self) -> list[dict[str, str]]:
@@ -752,15 +726,11 @@ def build_evidence_header(
 
     of_history = facts.of_history
     header.parts.append((LABEL_CLAIMED, persons_words(report.claim, redactor, of_history)))
-    window = report.window if facts.covers_window else None
-    if report.windows_shared() and not facts.covers_window:
-        header.warnings.append(window_not_applied_warning())
-    elif report.gives_a_window() and not report.windows_shared():
-        header.warnings.append(highlight_without_window_warning())
+    header.highlighted_entries = highlighted_entries_of(found_highlights, header_entries)
     if found_highlights:
-        header.parts.append((LABEL_WHEN, highlights_when_text(report, found_highlights, header_entries, shown, facts)))
+        header.parts.append((LABEL_WHEN, highlights_when_text(report, found_highlights, header_entries, shown)))
     else:
-        header.parts.append((LABEL_WHEN, when_text(report, marked, header_entries, shown, window)))
+        header.parts.append((LABEL_WHEN, when_text(report, marked, header_entries, shown, report.window)))
     header.parts.append((LABEL_WHERE, where_text(report, marked, redactor, of_history)))
     header.parts.append((LABEL_WHO_ACTED, who_acted_text(header_entries, of_history)))
     header.parts.append((LABEL_HARMED, harmed_text(report, redactor, of_history)))
@@ -778,7 +748,8 @@ def build_evidence_header(
             )
         )
     header.parts.append((LABEL_AFTERWARDS, afterwards_text(marked, header_entries, facts)))
-    header.parts.append((LABEL_EVIDENCE, evidence_text(facts, header.holds_persons_words)))
+    highlighted = header.highlighted_entries if found_highlights else None
+    header.parts.append((LABEL_EVIDENCE, evidence_text(facts, header.holds_persons_words, highlighted)))
     header.parts.append((LABEL_PROVENANCE, provenance_text(facts, shown)))
     return header
 
@@ -797,6 +768,31 @@ class FoundHighlight:
     def is_one_step(self) -> bool:
         """True when the highlight names one step, or a range whose first and last step are the same entry."""
         return self.highlight.last is None or self.first == self.last
+
+
+def highlighted_entries_of(found_highlights: list[FoundHighlight], header_entries: list[HeaderEntry]) -> int:
+    """How many exported entries the highlights cover: each from its first step to its last, counted once.
+
+    A highlight of one step covers that step. For a range, every
+    application's entries between its first and last step's times count, because a
+    highlight is a stretch of time the person pointed at, and the steps of
+    another application in it are part of what they saw. A highlight whose
+    steps the export does not hold covers nothing.
+    """
+    covered: set[int] = set()
+    for found in found_highlights:
+        if found.first is None or found.last is None:
+            continue
+        if found.is_one_step():
+            # A step alone covers itself, not the other steps that started in the same second.
+            covered.add(header_entries.index(found.first))
+            continue
+        earlier_at = min(found.first.entry.started_at, found.last.entry.started_at)
+        later_at = max(found.first.entry.started_at, found.last.entry.started_at)
+        for index, header_entry in enumerate(header_entries):
+            if earlier_at <= header_entry.entry.started_at <= later_at:
+                covered.add(index)
+    return len(covered)
 
 
 def exported_entry_at(
@@ -840,10 +836,10 @@ def when_text(
     shown: TimeShown,
     window: ContextWindow | None = None,
 ) -> str:
-    """Part 2: the marked moment or moments, the window shared, the range of the records, and the day discovered.
+    """Part 2: the marked moment or moments, the context chosen, the range of the records, and the day discovered.
 
-    `window` is the context window the export was cut to, or None when it
-    was cut to none. For history, a sentence that would only say "not
+    `window` is the context the person chose around the moments, or None
+    when they chose none. It marks; it cuts nothing (rule 10). For history, a sentence that would only say "not
     recorded" is left out.
     """
     sentences = []
@@ -883,14 +879,8 @@ def highlights_when_text(
     found_highlights: list[FoundHighlight],
     header_entries: list[HeaderEntry],
     shown: TimeShown,
-    facts: ExportFacts,
 ) -> str:
-    """Part 2 for a version 3 incident file: each highlight by its number, with its context, then as `when_text`.
-
-    A highlight's context is named only when the export was cut to the
-    highlights' windows, so the header never claims a window the export
-    does not keep (rule 10).
-    """
+    """Part 2 for a version 3 incident file: each highlight by its number, with its context, then as `when_text`."""
     step_word = "step" if shown.for_people else "entry"
     steps_word = "steps" if shown.for_people else "entries"
     sentences = []
@@ -912,8 +902,8 @@ def highlights_when_text(
                 # Steps seconds apart share a minute, and "from 18:20 to 18:20" would read as a mistake.
                 sentence = f"Highlight {number}: the {steps_word} at {first}"
         window = found.highlight.window
-        if window is not None and facts.covers_window:
-            sentence += "; " + window_sentence(window, shown, "context shared, chosen by the person")
+        if window is not None:
+            sentence += "; " + window_sentence(window, shown, "context chosen by the person")
         else:
             sentence += "."
         sentences.append(sentence)
@@ -925,10 +915,8 @@ def highlights_when_text(
     return " ".join(sentences)
 
 
-def window_sentence(
-    window: ContextWindow, shown: TimeShown, opening: str = "The window shared, chosen by the person"
-) -> str:
-    """The context window in words: what the person chose to share around the moments they marked."""
+def window_sentence(window: ContextWindow, shown: TimeShown, opening: str = "The context chosen by the person") -> str:
+    """The context window in words: the steps the person chose to look at around the moments they marked."""
     if window.started_at is not None and window.ended_at is not None:
         return f"{opening}: from {shown.text(window.started_at)} to {shown.text(window.ended_at)}."
     if window.started_at is not None:
@@ -1204,12 +1192,22 @@ def afterwards_text(marked: list[HeaderEntry], header_entries: list[HeaderEntry]
     return f"{counted} written after the fact, not a log of why it acted. {where}"
 
 
-def evidence_text(facts: ExportFacts, holds_persons_words: bool) -> str:
-    """Part 9: the sharing level, the counts, the redaction policy, and what was left out and why."""
+def evidence_text(facts: ExportFacts, holds_persons_words: bool, highlighted: int | None = None) -> str:
+    """Part 9: the sharing level, the counts, the redaction policy, and what was left out and why.
+
+    `highlighted` is how many of the entries the highlights cover, or None
+    when the incident file gives no highlights. It is said beside the
+    count of all entries so the two cannot be taken for each other
+    (goodall-5cxp: a person read the highlighted steps as the whole export).
+    """
     counts = []
     for what, count in facts.counts:
         counts.append(counted(count, what))
     sentences = [f"Sharing level: {facts.sharing_level}.", f"Holds {', '.join(counts)}."]
+    if highlighted is not None and facts.counts:
+        steps_word = facts.counts[0][0]
+        verb = "is" if highlighted == 1 else "are"
+        sentences.append(f"{highlighted} of those {steps_word} {verb} highlighted.")
     if holds_persons_words:
         sentences.append(f"The person's words above passed redaction policy version {facts.redaction_policy_version}.")
     sentences.extend(facts.left_out)
@@ -1290,34 +1288,5 @@ def moment_not_exported_warning() -> Failure:
         what_to_do_next=(
             "Check the moment's address against goodall timeline --json, and the --since and --repo given. The "
             "export was written; the header says the moment is not among its records."
-        ),
-    )
-
-
-def highlight_without_window_warning() -> Failure:
-    """The warning for highlights of which some give a context window and some do not, so none is cut to."""
-    return Failure(
-        kind="incident_highlight_without_window",
-        what_happened=(
-            "A highlight in the incident file has no context window, so this export holds its whole range, "
-            "not only the windows the other highlights give."
-        ),
-        why="A highlight with no window shares everything around it.",
-        what_to_do_next=(
-            "Check that this export holds no more than you mean to share; or give every [[highlight]] a "
-            "[highlight.window] and run the export again. The export was written."
-        ),
-    )
-
-
-def window_not_applied_warning() -> Failure:
-    """The warning for an incident file's context window given to an export that does not cut to it."""
-    return Failure(
-        kind="incident_window_not_applied",
-        what_happened="The incident file gives a context window, and this export was not cut to it.",
-        why="Only goodall export metadata keeps just what happened inside the window. This one holds its whole range.",
-        what_to_do_next=(
-            "Check that this export holds no more than you mean to share; or make the export with goodall export "
-            "metadata, which keeps only the window. The export was written."
         ),
     )
