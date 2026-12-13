@@ -76,6 +76,7 @@ from goodall.attribution.timeline_entries import (
     IN_LOG_DIRECTORY,
     KIND_ENTRY,
     KIND_UNFAMILIAR_ENTRY,
+    SOURCE_ANTIGRAVITY,
     RawRecordPointer,
     TimelineEntry,
     TimelineWorkBlock,
@@ -98,6 +99,20 @@ from goodall.core.terminal import Failure, Terminal
 
 # The kinds left out unless --all is given.
 BOOKKEEPING_KINDS = (KIND_ENTRY, KIND_UNFAMILIAR_ENTRY)
+
+
+def is_a_listed_step(entry: TimelineEntry) -> bool:
+    """True for an entry the setup page lists as a step, and a history export made from it keeps.
+
+    Bookkeeping entries are left out, as `goodall timeline` leaves them out
+    without `--all`, except Antigravity's: every step of an Antigravity
+    conversation is one today, because goodall has no finer rule for them
+    yet, and a person must be able to see that application's part of the day.
+    """
+    if entry.kind not in BOOKKEEPING_KINDS:
+        return True
+    return entry.source == SOURCE_ANTIGRAVITY
+
 
 # What is shown for an entry no rule could give an actor.
 UNKNOWN_ACTOR = "unknown"

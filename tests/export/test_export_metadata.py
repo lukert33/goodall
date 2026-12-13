@@ -23,7 +23,7 @@ import re
 import subprocess
 import sys
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path, PurePosixPath
 
 import pytest
@@ -43,7 +43,12 @@ from goodall.core import exit_codes
 from goodall.core.fake_runner import FakeRunner, PretendProgram
 from goodall.core.runner import RealRunner
 from goodall.core.terminal import Terminal
-from goodall.export.metadata_export import METADATA_EXPORT_RULES_VERSION, session_transcript_of
+from goodall.export.metadata_export import (
+    METADATA_EXPORT_RULES_VERSION,
+    MetadataExportRequest,
+    run_export_metadata,
+    session_transcript_of,
+)
 
 NOW = datetime(2026, 12, 8, 12, 0, tzinfo=UTC)
 SINCE = "2026-11-28"
@@ -904,3 +909,26 @@ def test_a_preview_export_holds_every_antigravity_conversation_since_the_day_eac
         assert value not in run.standard_output + run.standard_error
     readme = " ".join((output / "README.md").read_text().split())
     assert "Antigravity keeps no folder for a conversation" in readme
+
+
+def test_an_export_asked_for_steps_only_leaves_out_bookkeeping_entries_the_setup_page_does_not_list(
+    history: SyntheticHistory, tmp_path: Path
+) -> None:
+    repository = history.sessions["main_checkout"].cwd
+    everything = tmp_path / "everything"
+    steps = tmp_path / "steps"
+    arguments = ["--since", SINCE, "--repo", str(repository)]
+    assert run_goodall(["export", "metadata", *arguments, "--output", str(everything)], RealRunner()).exit_code == 0
+    request = MetadataExportRequest(
+        since=date.fromisoformat(SINCE), repositories=[repository], output=steps, as_json=False, steps_only=True
+    )
+    terminal = Terminal(standard_output=io.StringIO(), standard_error=io.StringIO())
+
+    exit_code = run_export_metadata(terminal, RealRunner(), lambda: NOW, request)
+
+    assert exit_code == exit_codes.SUCCESS
+    kept = entries_of(exported_timeline(steps))
+    all_entries = entries_of(exported_timeline(everything))
+    assert any(entry["kind"] == "entry" for entry in all_entries), "the synthetic history needs a bookkeeping entry"
+    assert not any(entry["kind"] in ("entry", "unfamiliar_entry") for entry in kept)
+    assert 0 < len(kept) < len(all_entries)

@@ -414,16 +414,8 @@ def session_row(application: str, folder: str | None, active_days: set[date]) ->
 
 
 def is_a_step(entry: TimelineEntry) -> bool:
-    """True for an entry the page lists.
-
-    Bookkeeping entries are left out, as `goodall timeline` leaves them out
-    without `--all`, except Antigravity's: every step of an Antigravity
-    conversation is one today, because goodall has no finer rule for them
-    yet, and a person must be able to see that application's part of the day.
-    """
-    if entry.kind not in timeline_command.BOOKKEEPING_KINDS:
-        return True
-    return application_name(entry.source) == ANTIGRAVITY
+    """True for an entry the page lists (the rule is timeline_command.is_a_listed_step, which an export shares)."""
+    return timeline_command.is_a_listed_step(entry)
 
 
 def step_for_page(
@@ -822,6 +814,7 @@ def run_history_answers(
         output=export_folder,
         as_json=False,
         incident=incident_file,
+        steps_only=True,
     )
     exit_code = run_export_metadata(terminal, runner, clock, request)
     if exit_code != exit_codes.SUCCESS:

@@ -97,7 +97,7 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path, PurePosixPath
 
 import goodall
-from goodall.attribution import timeline, timeline_preview
+from goodall.attribution import timeline, timeline_command, timeline_preview
 from goodall.attribution.timeline_claude import SUBAGENTS_FOLDER_NAME
 from goodall.attribution.timeline_entries import (
     ACTORS,
@@ -182,6 +182,11 @@ class MetadataExportRequest:
     `incident` is the incident file given with --incident, read for the
     evidence header (goodall.export.evidence_header), or None. `until` is
     the last day a preview holds, whole, as `goodall report` takes it.
+    `steps_only` leaves out the bookkeeping entries `goodall timeline`
+    hides without --all (the same rule the setup page lists steps by,
+    timeline_command.is_a_listed_step), so the count of steps in a history
+    export made from that page equals the page's. `goodall export metadata`
+    run by hand keeps every entry.
     """
 
     since: date | None
@@ -190,6 +195,7 @@ class MetadataExportRequest:
     as_json: bool
     incident: Path | None = None
     until: date | None = None
+    steps_only: bool = False
 
     @property
     def is_preview(self) -> bool:
@@ -315,6 +321,10 @@ def export_metadata(runner: Runner, clock: Clock, request: MetadataExportRequest
         result.warnings.append(records_left_out_warning(len(reading.problems), reading.made_from))
     if not reading.entries:
         return failed(result, nothing_to_export_failure(request))
+    if request.steps_only:
+        reading.entries = [entry for entry in reading.entries if timeline_command.is_a_listed_step(entry)]
+        if not reading.entries:
+            return failed(result, nothing_to_export_failure(request))
     windows = report.windows_shared() if report is not None else ()
     outside_window_count = 0
     if windows:
