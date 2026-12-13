@@ -42,7 +42,7 @@ notifications off, or whose Focus mode hides them.
 | **Keep recording** ▸ **For another 2 h, until 15:47** and **Until I stop**, only while the work block has a time limit | `goodall keep-recording --json`, or `goodall keep-recording --until-stopped --json` |
 | **Add note…** | `goodall annotate --page` |
 | **Mark mistake…** | `goodall mistake mark --page` |
-| **Work blocks…** | `goodall summary` |
+| **Activity…** | `goodall activity` |
 | **Settings…** | `goodall settings` |
 | **Quit goodall** | `goodall stop` if goodall is recording or paused, then the icon leaves |
 
@@ -50,13 +50,13 @@ notifications off, or whose Focus mode hides them.
   is recording, or record while a work block is already active.
 - While a command runs, the first line says what it is doing ("Preparing to
   record…", "Pausing…", "Stopping…") and every item is gray, so a second
-  click starts nothing. **Add note…**, **Mark mistake…**, **Work blocks…**
+  click starts nothing. **Add note…**, **Mark mistake…**, **Activity…**
   and **Settings…** are the exceptions, below. An open menu changes to the new state as soon as goodall has said
   what the command changed.
 - The menu never asks a question, and it never opens a window or a dialog.
   The three items that need answers each open one of goodall's own pages in
-  your browser instead (ADR 0030), and **Work blocks…** opens a fourth page,
-  where you complete marked mistakes.
+  your browser instead (ADR 0030), and **Activity…** opens a fourth page,
+  where you look back over your record and can continue to an export.
 - **Keep recording** opens two choices, in the menu whenever recording a work
   block that has a time limit, not only inside the five minutes: a person
   who sees the limit coming may extend early. **For another 2 h, until
@@ -119,20 +119,21 @@ notifications off, or whose Focus mode hides them.
   Whenever a mistake the form saved is not marked, a notification,
   "Mistake not saved", says why. An edit saved from the work block page that
   is not applied gets "Edit not saved", which names that page's own buttons.
-- **Work blocks…** opens the **work block page** in your browser: a list of
-  your latest work blocks that have ended, and for the one you pick what you
-  asked, what your agents did and who did it, in time order, with your notes
-  and marked mistakes ([work-block-page.md](work-block-page.md)). It is
-  offered whenever goodall is set up in this account. The page asks no
-  questions, but its marked mistakes can be edited, so like the forms the
-  command stays open, up to an hour, listening for what the page saves
-  (work-block-page.md); goodall builds the page first, which takes a few seconds for a
+- **Activity…** opens the **activity page** in your browser: time by
+  application, agent sessions by tool, and your work blocks by day, with the
+  notes and marked mistakes of each one you open
+  ([activity-page.md](activity-page.md)). It is the one item for looking back
+  over your record, in place of a separate Work blocks… item; the page of
+  one work block's words and its mistake edits is still `goodall summary`
+  ([work-block-page.md](work-block-page.md)). It is offered whenever goodall
+  is set up in this account. The page continues to an export, so like the
+  forms the command stays open, up to an hour, listening for the export it
+  asks for; goodall builds the page first, which takes a few seconds for a
   long record. It does not hold the menu meanwhile, as **Settings…** does
-  not: only **Work blocks…** is gray, under a gray line saying "The work
-  blocks page is open in your browser.", so a second click opens no second page. If it
-  does not work (nothing has ended yet, for one), the menu says so as for
-  any command, and `goodall summary` in Terminal gives the reason and the
-  next step.
+  not: only **Activity…** is gray, under a gray line saying "Your activity
+  page is open in your browser.", so a second click opens no second page. If
+  it does not work, the menu says so as for any command, and
+  `goodall activity` in Terminal gives the reason and the next step.
 
 ### When a command does not work
 

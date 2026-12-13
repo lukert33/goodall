@@ -20,11 +20,11 @@
 //   menuOpened        the person opened the menu
 //
 // Most commands hold the menu: every item is gray until the command ends, so a second
-// click cannot start a second command. Settings…, Add note…, Mark mistake… and Work blocks…
+// click cannot start a second command. Settings…, Add note…, Mark mistake… and Activity…
 // do not. Each opens one of goodall's pages in the browser (the setup page, the note form,
-// the mistake form, the work blocks page). The first three then wait, up to an hour, for the
+// the mistake form, the activity page). The first three then wait, up to an hour, for the
 // person to press the page's button (ADR 0030); a menu held all that time would leave no way
-// to stop recording. The work blocks page waits for nothing, but goodall can take a few
+// to stop recording. The activity page waits for the export it leads to, but goodall can take a few
 // seconds to build it. So each waits on its own (a command with a `waitingLine`), the rest
 // of the menu stays usable, a gray line says the page is open (or opening), and only that
 // item is gray until its command ends, so a second click opens no second page. They can wait
@@ -51,7 +51,7 @@ let stopArguments = ["stop"]  // goodall-command: stop
 let settingsArguments = ["settings"]  // goodall-command: settings
 let addNoteArguments = ["annotate", "--page"]  // goodall-command: annotate
 let markMistakeArguments = ["mistake", "mark", "--page"]  // goodall-command: mistake
-let workBlocksArguments = ["summary"]  // goodall-command: summary
+let workBlocksArguments = ["activity"]  // goodall-command: activity
 let checkTimeLimitArguments = ["check-time-limit"]  // goodall-command: check-time-limit
 let keepRecordingArguments = ["keep-recording", "--json"]  // goodall-command: keep-recording
 // Same command as above, with the choice to go on until the person stops (not listed again as a command).
@@ -76,16 +76,16 @@ let stopBusyLine = "Stopping…"
 let settingsBusyLine = "Opening settings…"
 let addNoteBusyLine = "Opening the note form…"
 let markMistakeBusyLine = "Opening the mistake form…"
-let workBlocksBusyLine = "Opening the work blocks page…"
+let workBlocksBusyLine = "Opening your activity page…"
 let keepRecordingBusyLine = "Keeping recording…"
 
 // The gray lines under the status line while a page waits for the person.
 let settingsWaitingLine = "Settings… is open in your browser."
 let noteFormWaitingLine = "A note form is open in your browser."
 let mistakeFormWaitingLine = "A mistake form is open in your browser."
-// Work blocks… stays open while the page can still save an edit of a marked mistake: goodall writes
+// Activity… stays open while the page can still save an edit of a marked mistake: goodall writes
 // the page, opens it, and listens for what it saves, up to an hour, as the forms do.
-let workBlocksWaitingLine = "The work blocks page is open in your browser."
+let workBlocksWaitingLine = "Your activity page is open in your browser."
 
 // The titles of the items that are not one per workstream.
 let recordTitle = "Record work block"
@@ -93,7 +93,7 @@ let pauseTitle = "Pause"
 let stopTitle = "Stop recording"
 let addNoteTitle = "Add note…"
 let markMistakeTitle = "Mark mistake…"
-let workBlocksTitle = "Work blocks…"
+let workBlocksTitle = "Activity…"
 let settingsTitle = "Settings…"
 let quitTitle = "Quit goodall"
 
@@ -478,7 +478,7 @@ struct MenuModel {
             canRunCommands && (iconState?.enabled.markMistake ?? false) && !isWaiting(markMistakeArguments)
         rows.append(MenuRow(title: markMistakeTitle, enabled: markMistakeEnabled, command: markMistake))
 
-        // Work blocks… opens goodall's page of work blocks that have ended, whatever is recording
+        // Activity… opens goodall's page of work blocks that have ended, whatever is recording
         // now. Like Settings… it does not hold the menu, so recording can still be stopped while
         // goodall builds the page, and it is gray meanwhile so a second click opens no second page.
         // Unlike the three above it ends by itself once the page is open: the person has nothing to
