@@ -61,8 +61,9 @@ way `goodall timeline --since --until` reads them (at most 3000 steps; the
 page says when there are more), each with its contents. The clicks stay in
 the browser until Make the export saves an answers file with
 `starting_point = "history"` (format below). Goodall writes the incident file
-(`docs/export/evidence-header.md`, version 3), with each highlight as a
-`[[highlight]]` and its context as its `[highlight.window]`, and runs
+(`docs/export/evidence-header.md`, version 4), with each highlight as a
+`[[highlight]]`, its note as its `note`, and its context as its
+`[highlight.window]`, and runs
 `goodall export metadata` with the ticked folders as `--repo`, the days as
 `--since` and `--until`, and the incident file, whose highlights' windows
 cut the export to those stretches of time. Terminal shows the summary,
@@ -116,6 +117,7 @@ recovered = "partly"              # yes, no, partly or unknown
 [[highlight]]
 first = { kept_in = "codex_home", path = "sessions/2026/12/03/rollout-2026-12-03T14-00-00-example.jsonl", position = 11, kind = "tool_call" }
 last = { kept_in = "codex_home", path = "sessions/2026/12/03/rollout-2026-12-03T14-00-00-example.jsonl", position = 15 }   # optional: for a range
+note = "Here it ran the migration against staging."   # optional: the person's own words about this highlight, at most 1000 characters
 [highlight.window]
 started_at = 2026-12-03T18:05:37Z
 ended_at = 2026-12-03T18:35:37Z

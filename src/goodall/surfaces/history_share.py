@@ -18,7 +18,7 @@ What it does with the answers, in order:
 
 1. Writes the person's words, and each step or range of steps they
    highlighted with the context they chose around it, as an incident file
-   of version 3 (docs/export/evidence-header.md), so nobody edits TOML by
+   of version 4 (docs/export/evidence-header.md), so nobody edits TOML by
    hand.
 2. Runs `goodall export metadata` on the history, as the command line
    would: the folders ticked become `--repo`, the first and last day
@@ -106,7 +106,7 @@ from goodall.capture.work_block_commands import Clock
 from goodall.core import exit_codes, quoting
 from goodall.core.runner import Runner
 from goodall.core.terminal import Failure, Terminal
-from goodall.export.evidence_header import INCIDENT_FILE_SCHEMA_VERSION
+from goodall.export.evidence_header import INCIDENT_FILE_SCHEMA_VERSION, MAXIMUM_WORDS_CHARACTERS
 from goodall.export.metadata_export import MetadataExportRequest, run_export_metadata
 from goodall.export.redaction import Redactor
 from goodall.setup.toml_writer import toml_text
@@ -153,13 +153,15 @@ class HighlightAnswer:
 
     Each step is an event address as the page saved it (`kept_in`, `path`,
     `position`, and `content_block` and `kind` when given). Each end of the
-    window is a time with a zone, or None for a side left open.
+    window is a time with a zone, or None for a side left open. `note` is
+    the person's own words about this highlight, or "" when they wrote none.
     """
 
     first: dict[str, object]
     last: dict[str, object] | None
     window_started_at: datetime | None
     window_ended_at: datetime | None
+    note: str = ""
 
 
 @dataclass
@@ -587,6 +589,14 @@ def one_highlight_problem_places(highlight: dict[str, object]) -> list[str]:
         if key in highlight:
             places.extend(one_moment_problem_places(highlight[key], f"[[highlight]] {key}"))
     places.extend(window_problem_places(highlight.get("window"), "[[highlight]] [highlight.window]"))
+    note = highlight.get("note")
+    if note is not None and not isinstance(note, str):
+        places.append("[[highlight]] note must be text")
+    elif isinstance(note, str) and quoting.key_format_in(note) is not None:
+        places.append("[[highlight]] note looks like a key")
+    elif isinstance(note, str) and len(note.strip()) > MAXIMUM_WORDS_CHARACTERS:
+        # Refused here, where the person can shorten it, rather than by the export after the incident file is written.
+        places.append(f"[[highlight]] note must be at most {MAXIMUM_WORDS_CHARACTERS} characters")
     return places
 
 
@@ -631,6 +641,7 @@ def answers_from(table: dict[str, object]) -> HistoryAnswers:
         for highlight in given_highlights:
             assert isinstance(highlight, dict)
             last = highlight.get("last")
+            note = highlight.get("note")
             started_at, ended_at = window_ends(highlight.get("window"))
             highlights.append(
                 HighlightAnswer(
@@ -638,6 +649,7 @@ def answers_from(table: dict[str, object]) -> HistoryAnswers:
                     last=dict(last) if isinstance(last, dict) else None,
                     window_started_at=started_at,
                     window_ended_at=ended_at,
+                    note=note.strip() if isinstance(note, str) else "",
                 )
             )
     # The page before highlights: each marked step, with the one window shared around them all.
@@ -696,6 +708,9 @@ def incident_file_text(answers: HistoryAnswers) -> str:
         lines.append(f"first = {step_text(highlight.first)}")
         if highlight.last is not None:
             lines.append(f"last = {step_text(highlight.last)}")
+        # An empty note is left out: the incident file refuses a note that holds no words.
+        if highlight.note:
+            lines.append(f"note = {toml_text(highlight.note)}")
         if highlight.window_started_at is not None or highlight.window_ended_at is not None:
             lines.append("[highlight.window]")
             if highlight.window_started_at is not None:

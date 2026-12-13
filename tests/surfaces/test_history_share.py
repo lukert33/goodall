@@ -137,7 +137,7 @@ def test_the_incident_file_is_one_goodalls_exports_read(tmp_path: Path) -> None:
 
     report = read_incident_file(incident_file)
 
-    assert incident_file.read_text().startswith("schema_version = 3\n")
+    assert incident_file.read_text().startswith("schema_version = 4\n")
     assert isinstance(report, IncidentReport)
     assert report.claim == 'A "quoted" word.'
     assert report.lost == "Three days of test orders"
@@ -721,3 +721,88 @@ def test_the_page_shows_the_middle_format_as_a_choice_that_cannot_be_made_yet() 
         < script.index("sharing-redacted-highlights")
         < script.index('id="sharing-redacted"')
     )
+
+
+# A note on each highlight (goodall-5gct)
+
+NOTED_HIGHLIGHT = """
+[[highlight]]
+first = { kept_in = "codex_home", path = "sessions/2026/12/02/rollout-example.jsonl", position = 12 }
+note = "  This is where it ran the migration on the wrong database.  "
+[highlight.window]
+started_at = 2026-12-02T15:00:00Z
+"""
+
+
+def test_a_highlights_note_is_written_into_the_incident_file_and_an_empty_one_is_left_out(tmp_path: Path) -> None:
+    empty_note = '\n[[highlight]]\nfirst = { kept_in = "codex_home", path = "a.jsonl", position = 3 }\nnote = "  "\n'
+    reading = read(tmp_path, history_answers_text(folders=["/Users/example/code/a"]) + NOTED_HIGHLIGHT + empty_note)
+
+    assert isinstance(reading, HistoryAnswers)
+    incident_file = tmp_path / "incident.toml"
+    incident_file.write_text(history_share.incident_file_text(reading))
+    report = read_incident_file(incident_file)
+    assert isinstance(report, IncidentReport)
+    assert incident_file.read_text().startswith("schema_version = 4\n")
+    assert report.highlights[0].note == "This is where it ran the migration on the wrong database."
+    assert report.highlights[0].window == ContextWindow(datetime(2026, 12, 2, 15, 0, tzinfo=UTC), None)
+    assert report.highlights[1].note is None
+
+
+@pytest.mark.parametrize(
+    ("note", "place"),
+    [
+        ('"It logged in with sk-ant-api03-' + "a" * 40 + '"', "[[highlight]] note looks like a key"),
+        ("3", "[[highlight]] note must be text"),
+        ('"' + "a" * 1001 + '"', "[[highlight]] note must be at most 1000 characters"),
+    ],
+)
+def test_a_note_the_export_could_not_use_is_refused_naming_its_place_and_never_its_words(
+    tmp_path: Path, note: str, place: str
+) -> None:
+    first = '{ kept_in = "codex_home", path = "a.jsonl", position = 3 }'
+    highlight = f"\n[[highlight]]\nfirst = {first}\nnote = {note}\n"
+    reading = read(tmp_path, history_answers_text(folders=["/Users/example/code/a"]) + highlight)
+
+    assert isinstance(reading, list)
+    assert place in reading[0].what_happened
+    assert "sk-ant-api03" not in reading[0].what_happened
+
+
+def test_a_note_on_a_highlight_reaches_the_exports_readme_redacted(history: SyntheticHistory) -> None:
+    repository = str(history.sessions["main_checkout"].cwd)
+    page_history: Any = history_share.history_for_page(RealRunner(), NOW)
+    first_day = page_history["days"][0]["day"]
+    marked = None
+    for step in page_history["days"][0]["steps"]:
+        if step["folder"] == repository:
+            marked = step
+            break
+    assert marked is not None
+    address = marked["address"]
+    highlight = (
+        "\n[[highlight]]\n"
+        f'first = {{ kept_in = "{address["kept_in"]}", path = "{address["path"]}", '
+        f"position = {address['position']} }}\n"
+        'note = "Here it dropped the table. Ask ops@example.com why."\n'
+    )
+    text = history_answers_text(folders=[repository]).replace("since = 2026-11-28", f"since = {first_day}")
+    text = text.replace("sharing_level", f"until = {first_day}\nsharing_level", 1) + highlight
+    browser = BrowserThatSaves(lambda code: text.replace(CODE, code), history.home / "Downloads")
+
+    exit_code, output, errors = run_onboard(browser)
+
+    assert exit_code == exit_codes.SUCCESS, errors
+    name = f"the-agent-deleted-the-staging-database_{first_day}"
+    export_folder = history.home / "goodall-exports" / name
+    readme = (export_folder / "README.md").read_text()
+    shown = " ".join(output.split())
+    for text_shown in (readme, shown):
+        assert "Note on highlight 1: “Here it dropped the table. Ask " in text_shown
+        assert "ops@example.com" not in text_shown
+    # The note is a sentence of the header, which timeline.json carries under `evidence` as the README shows it,
+    # redacted; it gains no field of its own for programs to read.
+    timeline_text = (export_folder / "timeline.json").read_text()
+    assert "ops@example.com" not in timeline_text
+    assert '"note"' not in timeline_text
+    assert "the words you gave in your incident file" in readme
