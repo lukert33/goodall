@@ -76,7 +76,11 @@ Decisions a reader would otherwise reverse-engineer:
   It is applied after the timeline is read and before anything is
   numbered, so an export with a window holds nothing that says what was
   outside it but a count. `timeline.json` names the window under `window`,
-  cut to the minute like every other time.
+  cut to the minute like every other time. An incident file of version 3
+  gives several numbered highlights, each with its own window
+  (goodall-q55e): the export keeps what started inside any of them, and
+  `timeline.json` names each under `highlights`, by number, in place of
+  `window`.
 - The README never calls the export "anonymous". What it holds can still
   show when and how long a person worked, and it says so
   (docs/strategy-briefs/human-maintained/storytelling-context.md: every
@@ -126,6 +130,7 @@ from goodall.core.runner import Runner
 from goodall.core.terminal import Failure, Terminal
 from goodall.export.evidence_header import (
     EVIDENCE_HEADER_RULES_VERSION,
+    ContextWindow,
     EvidenceHeader,
     ExportFacts,
     HeaderEntry,
@@ -138,7 +143,7 @@ from goodall.export.redaction import REDACTION_POLICY_VERSION, TERM_LIST_FILE_NA
 
 # The version of the rules in docs/export/metadata-export.md: what an entry
 # keeps, how ids are given and how times are cut.
-METADATA_EXPORT_RULES_VERSION = "8"
+METADATA_EXPORT_RULES_VERSION = "9"
 
 # The files an export folder holds.
 TIMELINE_FILE_NAME = "timeline.json"
@@ -310,12 +315,12 @@ def export_metadata(runner: Runner, clock: Clock, request: MetadataExportRequest
         result.warnings.append(records_left_out_warning(len(reading.problems), reading.made_from))
     if not reading.entries:
         return failed(result, nothing_to_export_failure(request))
-    window = report.window if report is not None else None
+    windows = report.windows_shared() if report is not None else ()
     outside_window_count = 0
-    if window is not None:
+    if windows:
         inside = []
         for entry in reading.entries:
-            if window.holds(entry.started_at):
+            if inside_any_window(entry.started_at, windows):
                 inside.append(entry)
             elif entry.source != SOURCE_GOODALL:
                 outside_window_count += 1
@@ -324,11 +329,14 @@ def export_metadata(runner: Runner, clock: Clock, request: MetadataExportRequest
             return failed(result, nothing_in_window_failure())
 
     released = released_timeline(reading, clock())
-    if window is not None:
-        released.about["window"] = {
-            "started_at": minute_of(window.started_at) if window.started_at is not None else None,
-            "ended_at": minute_of(window.ended_at) if window.ended_at is not None else None,
-        }
+    if report is not None and windows and report.highlights:
+        highlights = []
+        for highlight in report.highlights:
+            assert highlight.window is not None
+            highlights.append({"number": highlight.number, "window": window_document(highlight.window)})
+        released.about["highlights"] = highlights
+    elif report is not None and report.window is not None:
+        released.about["window"] = window_document(report.window)
     problems = released_problems(released)
     if problems:
         return failed(result, release_refused_failure(problems))
@@ -745,6 +753,22 @@ def released_timeline(reading: TimelineRead, now: datetime) -> ReleasedTimeline:
     return ReleasedTimeline(about, work_blocks, projects, sessions, entries)
 
 
+def inside_any_window(moment: datetime, windows: tuple[ContextWindow, ...]) -> bool:
+    """True when `moment` is inside one of the windows the person chose to share."""
+    for window in windows:
+        if window.holds(moment):
+            return True
+    return False
+
+
+def window_document(window: ContextWindow) -> dict[str, str | None]:
+    """A context window for timeline.json: each side to the minute in UTC, or None for a side left open."""
+    return {
+        "started_at": minute_of(window.started_at) if window.started_at is not None else None,
+        "ended_at": minute_of(window.ended_at) if window.ended_at is not None else None,
+    }
+
+
 def evidence_header_of(
     report: IncidentReport | None,
     reading: TimelineRead,
@@ -803,12 +827,12 @@ def evidence_header_of(
         "export keeps only times and words from goodall's fixed lists.",
         "Left out: the sessions goodall started itself, which were not the person's work.",
     ]
-    covers_window = report is not None and report.window is not None
+    covers_window = report is not None and bool(report.windows_shared())
     if covers_window:
+        assert report is not None
         step_word = "steps" if of_history else "entries"
-        left_out.append(
-            f"Left out: what happened outside the window shared ({counted(outside_window_count, step_word)})."
-        )
+        shared = "the windows shared" if len(report.windows_shared()) > 1 else "the window shared"
+        left_out.append(f"Left out: what happened outside {shared} ({counted(outside_window_count, step_word)}).")
     facts = ExportFacts(
         sharing_level="metadata only",
         holds_agent_text=False,
@@ -1201,11 +1225,14 @@ def nothing_in_window_failure() -> Failure:
     return Failure(
         kind="metadata_export_nothing_in_window",
         what_happened="Nothing was exported, because nothing happened inside the incident file's window.",
-        why="With a [window] in the incident file, the export keeps only what started between its two times.",
+        why=(
+            "With a [window] in the incident file, or a [highlight.window] for each highlight, the export keeps only "
+            "what started inside those times."
+        ),
         what_to_do_next=(
             "Widen the window on the setup page and press Make the export again; or change started_at and ended_at "
-            "under [window] in the incident file, or take [window] out to export the whole range, and run the "
-            "export again."
+            "under [window], or under each [highlight.window], in the incident file, or take them out to export the "
+            "whole range, and run the export again."
         ),
     )
 

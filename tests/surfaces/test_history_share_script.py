@@ -125,7 +125,7 @@ FOUND: dict[str, Any] = {
     "last_day": "2026-12-12",
     "most_active_day": "2026-12-03",
     "home_folder": "/Users/example",
-    "export_folder": "~/goodall-share/metadata",
+    "export_folder": "~/goodall-exports",
     "sessions": [
         session("Claude Code", GARDEN, ["2026-12-02", "2026-12-03"]),
         session("Claude Code", GARDEN, ["2026-12-03"]),
@@ -252,12 +252,18 @@ def test_what_the_page_saves_is_history_answers_goodall_reads(driver_script: Pat
     assert reading.include_unplaced is False
     assert reading.statement == "The agent deleted the staging database."
     assert (reading.can_be_undone, reading.recovered) == ("no", "partly")
-    assert reading.moments == [
-        {"kept_in": "codex_home", "path": "codex/example.jsonl", "position": 11, "kind": "tool_call"}
-    ]
+    # The page saves marked steps and one window; goodall reads each step as a highlight with that window.
+    [highlight] = reading.highlights
+    assert highlight.first == {
+        "kept_in": "codex_home",
+        "path": "codex/example.jsonl",
+        "position": 11,
+        "kind": "tool_call",
+    }
+    assert highlight.last is None
     # The window opens at 15 minutes each side of the one marked step.
-    assert reading.window_started_at == datetime(2026, 12, 3, 18, 5, 37, tzinfo=UTC)
-    assert reading.window_ended_at == datetime(2026, 12, 3, 18, 35, 37, tzinfo=UTC)
+    assert highlight.window_started_at == datetime(2026, 12, 3, 18, 5, 37, tzinfo=UTC)
+    assert highlight.window_ended_at == datetime(2026, 12, 3, 18, 35, 37, tzinfo=UTC)
 
 
 def test_several_marked_steps_are_saved_in_time_order_with_a_window_from_the_first_to_the_last(
@@ -272,9 +278,10 @@ def test_several_marked_steps_are_saved_in_time_order_with_a_window_from_the_fir
     reading = history_share.read_history_file(answers_file, CODE)
 
     assert isinstance(reading, HistoryAnswers), reading
-    assert [moment["position"] for moment in reading.moments] == [9, 11]
-    assert reading.window_started_at == datetime(2026, 12, 3, 17, 12, 0, tzinfo=UTC)
-    assert reading.window_ended_at == datetime(2026, 12, 3, 18, 25, 37, tzinfo=UTC)
+    assert [highlight.first["position"] for highlight in reading.highlights] == [9, 11]
+    for highlight in reading.highlights:
+        assert highlight.window_started_at == datetime(2026, 12, 3, 17, 12, 0, tzinfo=UTC)
+        assert highlight.window_ended_at == datetime(2026, 12, 3, 18, 25, 37, tzinfo=UTC)
     state = state_after(driver_script, changes)
     assert state["window_words"] == "Thu 3 Dec 2026, 17:12 to 18:25"
     assert state["window_counts"] == {"by_application": {"Codex": 2}, "total": 2}
@@ -295,8 +302,8 @@ def test_the_window_can_reach_the_whole_of_the_days_chosen_and_then_names_no_tim
     state = state_after(driver_script, changes)
 
     assert isinstance(reading, HistoryAnswers), reading
-    assert reading.window_started_at is None
-    assert reading.window_ended_at == datetime(2026, 12, 3, 18, 35, 37, tzinfo=UTC)
+    assert reading.highlights[0].window_started_at is None
+    assert reading.highlights[0].window_ended_at == datetime(2026, 12, 3, 18, 35, 37, tzinfo=UTC)
     assert state["window_words"] == "everything up to Thu 3 Dec 2026, 18:35"
     # Every application's steps before the marked one are in: Claude Code's two, Antigravity's, and Codex's two.
     assert state["window_counts"]["by_application"] == {"Claude Code": 2, "Antigravity": 1, "Codex": 2}

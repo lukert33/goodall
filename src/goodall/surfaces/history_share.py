@@ -16,15 +16,16 @@ a good one with `run_history_answers`.
 
 What it does with the answers, in order:
 
-1. Writes the person's words, each step they marked as where it went
-   wrong, and the context window they chose around those steps, as an
-   incident file (docs/export/evidence-header.md), so nobody edits TOML
-   by hand.
+1. Writes the person's words, and each step or range of steps they
+   highlighted with the context they chose around it, as an incident file
+   of version 3 (docs/export/evidence-header.md), so nobody edits TOML by
+   hand.
 2. Runs `goodall export metadata` on the history, as the command line
    would: the folders ticked become `--repo`, the first and last day
    `--since` and `--until`, and the incident file `--incident`, whose
-   window cuts the export to the stretch of time the person chose. Its
-   summary, evidence header first, is what the person sees in Terminal.
+   highlights' windows cut the export to the stretches of time the person
+   chose. Its summary, evidence header first, is what the person sees in
+   Terminal.
 3. Writes and opens the wizard's last screen, Done
    (goodall.surfaces.history_summary_page): where the export is, what it
    holds, and the evidence header as the export has it.
@@ -42,16 +43,23 @@ Decisions a reader would otherwise reverse-engineer:
   written for one run to the private folder every setup page is written to
   (goodall.surfaces.setup_page), on their own Mac, readable by their
   account alone, deleted when `goodall onboard` ends, and never inside
-  `~/goodall-share/metadata`, the folder to send. It shows them nothing
+  `~/goodall-exports`, where the folder to send goes. It shows them nothing
   they could not open in the applications' own folders. The export gains
   none of it: it is still made by `goodall export metadata`, which keeps
   no text, and the answers file the page saves carries addresses and
   times, never contents.
 - Not built yet, and said so rather than faked: the redacted record export
-  of history. `goodall export scout --redact` reads an eval's log directory,
-  not the history on this Mac. The page shows the choice and does not let
-  it be chosen; a file that asks for it anyway writes the incident file,
-  says what is missing and exits 1, because the thing asked for did not happen.
+  of history, and the middle format between it and metadata only (redacted
+  records of the highlighted steps, metadata only for the rest of the
+  range, goodall-q55e). `goodall export scout --redact` reads an eval's log
+  directory, not the history on this Mac. The page shows both choices and
+  does not let them be chosen, which says where goodall is going; a file
+  that asks for one anyway writes the incident file, says what is missing
+  and exits 1, because the thing asked for did not happen.
+- The page as it was before highlights saves `[[moment]]` tables and one
+  `[window]` around them all. Each such step is written as a highlight of
+  its own with that window, so the export keeps the same stretch of time,
+  until the page saves `[[highlight]]` tables itself (goodall-2mw8).
 - The metadata export can only include folders, never leave them out, so
   unticking a folder means every other ticked folder goes in as `--repo`
   (the same sessions `goodall backfill --exclude` would leave). It has no
@@ -67,15 +75,24 @@ Decisions a reader would otherwise reverse-engineer:
   (AGENTS.md invariant 4).
 - A file that is not a history file, or carries another page's code, is
   passed over (None), so a stale answers file in Downloads never stops a run.
-- Output goes to `~/goodall-share/`: the incident file and the Done page
-  beside a `metadata` folder, which is the part to send. The export refuses
-  a folder that already holds other files, and replaces one an earlier run
-  made, so running again is safe.
+- Output goes to `~/goodall-exports/`, in a folder of its own for each
+  incident (goodall-q55e), named from a few safe characters of the
+  person's words and the range of days, so it can be zipped and sent as it
+  is: `the-agent-deleted-the-staging-database_2026-11-28_to_2026-12-08`.
+  That folder holds the export alone. The incident file and the Done page
+  are beside it, named the same with `.incident.toml` and `.summary.html`:
+  the incident file holds the person's words before redaction and the
+  records' paths, which hold project folder names, so it is not part of
+  what is sent. The export refuses a folder that already holds other
+  files, and replaces one an earlier run made, so running again with the
+  same words and days is safe.
 - `goodall onboard --answers` does not take a history file: sharing history
   is asked for on the page only.
 """
 
+import re
 import tomllib
+import unicodedata
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -91,20 +108,28 @@ from goodall.core.runner import Runner
 from goodall.core.terminal import Failure, Terminal
 from goodall.export.evidence_header import INCIDENT_FILE_SCHEMA_VERSION
 from goodall.export.metadata_export import MetadataExportRequest, run_export_metadata
+from goodall.export.redaction import Redactor
 from goodall.setup.toml_writer import toml_text
 from goodall.surfaces import history_step_contents, history_summary_page, pages
 
 STARTING_POINT = "history"
-SHARE_FOLDER_NAME = "goodall-share"
-INCIDENT_FILE_NAME = "incident.toml"
-EXPORT_FOLDER_NAME = "metadata"
-SHARING_LEVELS = ("metadata", "redacted")
+EXPORTS_FOLDER_NAME = "goodall-exports"
+INCIDENT_FILE_SUFFIX = ".incident.toml"
+SUMMARY_PAGE_SUFFIX = ".summary.html"
+# The most characters of the person's words in an incident folder's name, and the name used when none of them is
+# a letter or a digit goodall keeps.
+MOST_NAME_CHARACTERS = 40
+UNNAMED_INCIDENT = "incident"
+# "redacted_highlights" is the middle format: redacted records of the highlighted steps, metadata only for the
+# rest of the range. Neither it nor "redacted" is built for history yet.
+SHARING_LEVELS = ("metadata", "redacted_highlights", "redacted")
 CAN_BE_UNDONE_CHOICES = ("yes", "no", "unknown")
 RECOVERED_CHOICES = ("yes", "no", "partly", "unknown")
 SCHEMA_VERSION = 1
-SUMMARY_PAGE_NAME = "export-summary.html"
-# The most steps a person can mark on the page: far more than anyone marks, and few enough to read in a header.
+# The most steps a person can mark, or highlights they can make, on the page: far more than anyone makes, and few
+# enough to read in a header.
 MOST_MOMENTS = 50
+HIGHLIGHT_STEP_KEYS = ("first", "last")
 
 # How many days of history the page holds, counted back from today, and the most steps it holds in all. The page
 # carries every step in its own text, so a Mac with a long busy history must not make a page too heavy to open.
@@ -125,25 +150,35 @@ APPLICATION_NAMES = {
 
 
 @dataclass
+class HighlightAnswer:
+    """One highlight the page saved: its first step, its last for a range, and the context window around it.
+
+    Each step is an event address as the page saved it (`kept_in`, `path`,
+    `position`, and `content_block` and `kind` when given). Each end of the
+    window is a time with a zone, or None for a side left open.
+    """
+
+    first: dict[str, object]
+    last: dict[str, object] | None
+    window_started_at: datetime | None
+    window_ended_at: datetime | None
+
+
+@dataclass
 class HistoryAnswers:
     """A history answers file that passed every check here.
 
     `repositories` are the folders ticked. `include_unplaced` is True when
     the sessions goodall could not place are ticked too, which the page
     allows only with every folder ticked. `until` is the last day shared,
-    or None for every day to now. `moments` are the steps the person marked
-    as where it went wrong, each by its event address, in the order the
-    page saved them. `window_started_at` and `window_ended_at` are the
-    context window around them (docs/export/evidence-header.md): each a
-    time with a zone, or None for a side left open, and both None when the
-    whole range is shared.
+    or None for every day to now. `highlights` are the steps or ranges the
+    person highlighted, in the order they made them, each with its own
+    context window (docs/export/evidence-header.md).
     """
 
     since: date
     until: date | None
-    moments: list[dict[str, object]]
-    window_started_at: datetime | None
-    window_ended_at: datetime | None
+    highlights: list[HighlightAnswer]
     sharing_level: str
     repositories: list[str]
     include_unplaced: bool
@@ -189,7 +224,7 @@ def history_for_page(runner: Runner, now: datetime) -> dict[str, object]:
         "last_day": last_day.isoformat(),
         "most_active_day": last_day.isoformat(),
         "home_folder": str(Path.home()),
-        "export_folder": pages.as_written_for_people(Path.home() / SHARE_FOLDER_NAME / EXPORT_FOLDER_NAME),
+        "export_folder": pages.as_written_for_people(Path.home() / EXPORTS_FOLDER_NAME),
         "sessions": [],
         "days": [],
         "steps_left_out": 0,
@@ -447,10 +482,13 @@ def problem_places_in(table: dict[str, object]) -> list[str]:
             places.append("until must not be before since")
         elif isinstance(since, date) and (until - since).days >= MOST_DAYS_SHARED:
             places.append(f"since and until must be at most {MOST_DAYS_SHARED} days, both counted")
+    if "highlight" in table and ("moment" in table or "window" in table):
+        places.append("give [[highlight]] or [[moment]], not both")
     places.extend(moment_problem_places(table.get("moment")))
     places.extend(window_problem_places(table.get("window")))
+    places.extend(highlight_problem_places(table.get("highlight")))
     if table.get("sharing_level") not in SHARING_LEVELS:
-        places.append('sharing_level must be "metadata" or "redacted"')
+        places.append('sharing_level must be "metadata", "redacted_highlights" or "redacted"')
     folders = table.get("folders")
     if not isinstance(folders, dict) or not isinstance(folders.get("include"), list):
         places.append("[folders] include must be a list of folders")
@@ -499,37 +537,68 @@ def moment_problem_places(moments: object) -> list[str]:
     return places
 
 
-def one_moment_problem_places(moment: object) -> list[str]:
-    """What is wrong with one `[[moment]]` table."""
+def one_moment_problem_places(moment: object, place: str = "[[moment]]") -> list[str]:
+    """What is wrong with one `[[moment]]` table, or one step of a highlight when `place` names it."""
     if not isinstance(moment, dict):
-        return ["[[moment]] must be a table"]
+        return [f"{place} must be a table"]
     places: list[str] = []
     for key in ("kept_in", "path"):
         if not isinstance(moment.get(key), str) or not moment[key]:
-            places.append(f"[[moment]] {key} must be text")
+            places.append(f"{place} {key} must be text")
     for key in ("position", "content_block"):
         value = moment.get(key)
         if key == "position" and (not isinstance(value, int) or isinstance(value, bool)):
-            places.append("[[moment]] position must be a whole number")
+            places.append(f"{place} position must be a whole number")
         if key == "content_block" and key in moment and (not isinstance(value, int) or isinstance(value, bool)):
-            places.append("[[moment]] content_block must be a whole number")
+            places.append(f"{place} content_block must be a whole number")
     if "kind" in moment and not isinstance(moment["kind"], str):
-        places.append("[[moment]] kind must be text")
+        places.append(f"{place} kind must be text")
     return places
 
 
-def window_problem_places(window: object) -> list[str]:
-    """What is wrong with the `[window]` the page saved, the context around the marked steps; none is fine."""
+def highlight_problem_places(highlights: object) -> list[str]:
+    """What is wrong with the `[[highlight]]` tables the page saved (none, one or several), naming places."""
+    if highlights is None:
+        return []
+    if not isinstance(highlights, list) or not highlights:
+        return ["[[highlight]] must be a table"]
+    if len(highlights) > MOST_MOMENTS:
+        return [f"[[highlight]] must be given at most {MOST_MOMENTS} times"]
+    places: list[str] = []
+    for highlight in highlights:
+        found = ["[[highlight]] must be a table"]
+        if isinstance(highlight, dict):
+            found = one_highlight_problem_places(highlight)
+        for place in found:
+            if place not in places:
+                places.append(place)
+    return places
+
+
+def one_highlight_problem_places(highlight: dict[str, object]) -> list[str]:
+    """What is wrong with one `[[highlight]]` table: its first step, its last if any, and its window."""
+    if "first" not in highlight:
+        return ["[[highlight]] first must be a step, given by its address"]
+    places: list[str] = []
+    for key in HIGHLIGHT_STEP_KEYS:
+        if key in highlight:
+            places.extend(one_moment_problem_places(highlight[key], f"[[highlight]] {key}"))
+    places.extend(window_problem_places(highlight.get("window"), "[[highlight]] [highlight.window]"))
+    return places
+
+
+def window_problem_places(window: object, place: str = "[window]") -> list[str]:
+    """What is wrong with a context window the page saved, `[window]` or a highlight's; none is fine."""
     if window is None:
         return []
     if not isinstance(window, dict):
-        return ["[window] must be a table"]
+        return [f"{place} must be a table"]
     places: list[str] = []
     for key in ("started_at", "ended_at"):
         if key in window and (not isinstance(window[key], datetime) or window[key].tzinfo is None):
-            places.append(f"[window] {key} must be a time with a zone, such as 2026-12-03T18:05:00Z")
+            places.append(f"{place} {key} must be a time with a zone, such as 2026-12-03T18:05:00Z")
     if not places and "started_at" in window and "ended_at" in window and window["started_at"] > window["ended_at"]:
-        places.append("[window] ended_at must not be before started_at")
+        places.append(f"{place} ended_at must not be before started_at")
     return places
 
 
@@ -553,20 +622,28 @@ def answers_from(table: dict[str, object]) -> HistoryAnswers:
     since = table["since"]
     assert isinstance(folders, dict) and isinstance(incident, dict) and isinstance(since, date)
     until = table.get("until")
-    moments: list[dict[str, object]] = []
+    highlights: list[HighlightAnswer] = []
+    given_highlights = table.get("highlight")
+    if isinstance(given_highlights, list):
+        for highlight in given_highlights:
+            assert isinstance(highlight, dict)
+            last = highlight.get("last")
+            started_at, ended_at = window_ends(highlight.get("window"))
+            highlights.append(
+                HighlightAnswer(
+                    first=dict(highlight["first"]),
+                    last=dict(last) if isinstance(last, dict) else None,
+                    window_started_at=started_at,
+                    window_ended_at=ended_at,
+                )
+            )
+    # The page before highlights: each marked step, with the one window shared around them all.
     given_moments = table.get("moment")
     if isinstance(given_moments, list):
+        started_at, ended_at = window_ends(table.get("window"))
         for moment in given_moments:
             if isinstance(moment, dict):
-                moments.append(dict(moment))
-    window = table.get("window")
-    window_started_at = None
-    window_ended_at = None
-    if isinstance(window, dict):
-        if isinstance(window.get("started_at"), datetime):
-            window_started_at = window["started_at"]
-        if isinstance(window.get("ended_at"), datetime):
-            window_ended_at = window["ended_at"]
+                highlights.append(HighlightAnswer(dict(moment), None, started_at, ended_at))
     discovered = incident.get("discovered_on")
     repositories = []
     for folder in folders["include"]:
@@ -574,9 +651,7 @@ def answers_from(table: dict[str, object]) -> HistoryAnswers:
     return HistoryAnswers(
         since=since,
         until=until if isinstance(until, date) else None,
-        moments=moments,
-        window_started_at=window_started_at,
-        window_ended_at=window_ended_at,
+        highlights=highlights,
         sharing_level=str(table["sharing_level"]),
         repositories=repositories,
         include_unplaced=folders.get("include_unplaced") is True,
@@ -587,6 +662,18 @@ def answers_from(table: dict[str, object]) -> HistoryAnswers:
         can_be_undone=str(incident["can_be_undone"]),
         recovered=str(incident["recovered"]),
     )
+
+
+def window_ends(window: object) -> tuple[datetime | None, datetime | None]:
+    """The start and the end of a context window the page saved, each None when that side was left open."""
+    started_at = None
+    ended_at = None
+    if isinstance(window, dict):
+        if isinstance(window.get("started_at"), datetime):
+            started_at = window["started_at"]
+        if isinstance(window.get("ended_at"), datetime):
+            ended_at = window["ended_at"]
+    return started_at, ended_at
 
 
 def incident_file_text(answers: HistoryAnswers) -> str:
@@ -600,24 +687,66 @@ def incident_file_text(answers: HistoryAnswers) -> str:
         lines.append(f"lost = {toml_text(answers.lost)}")
     lines.append(f"can_be_undone = {toml_text(answers.can_be_undone)}")
     lines.append(f"recovered = {toml_text(answers.recovered)}")
-    for moment in answers.moments:
+    for highlight in answers.highlights:
         lines.append("")
-        lines.append("[[moment]]")
-        lines.append(f"kept_in = {toml_text(str(moment['kept_in']))}")
-        lines.append(f"path = {toml_text(str(moment['path']))}")
-        lines.append(f"position = {moment['position']}")
-        if isinstance(moment.get("content_block"), int):
-            lines.append(f"content_block = {moment['content_block']}")
-        if isinstance(moment.get("kind"), str):
-            lines.append(f"kind = {toml_text(str(moment['kind']))}")
-    if answers.window_started_at is not None or answers.window_ended_at is not None:
-        lines.append("")
-        lines.append("[window]")
-        if answers.window_started_at is not None:
-            lines.append(f"started_at = {toml_time(answers.window_started_at)}")
-        if answers.window_ended_at is not None:
-            lines.append(f"ended_at = {toml_time(answers.window_ended_at)}")
+        lines.append("[[highlight]]")
+        lines.append(f"first = {step_text(highlight.first)}")
+        if highlight.last is not None:
+            lines.append(f"last = {step_text(highlight.last)}")
+        if highlight.window_started_at is not None or highlight.window_ended_at is not None:
+            lines.append("[highlight.window]")
+            if highlight.window_started_at is not None:
+                lines.append(f"started_at = {toml_time(highlight.window_started_at)}")
+            if highlight.window_ended_at is not None:
+                lines.append(f"ended_at = {toml_time(highlight.window_ended_at)}")
     return "\n".join(lines) + "\n"
+
+
+def step_text(step: dict[str, object]) -> str:
+    """A step's event address as a TOML inline table: { kept_in = "...", path = "...", position = 42 }."""
+    parts = [
+        f"kept_in = {toml_text(str(step['kept_in']))}",
+        f"path = {toml_text(str(step['path']))}",
+        f"position = {step['position']}",
+    ]
+    content_block = step.get("content_block")
+    if isinstance(content_block, int) and not isinstance(content_block, bool):
+        parts.append(f"content_block = {step['content_block']}")
+    if isinstance(step.get("kind"), str):
+        parts.append(f"kind = {toml_text(str(step['kind']))}")
+    return "{ " + ", ".join(parts) + " }"
+
+
+def incident_folder_name(statement: str, since: date, until: date) -> str:
+    """The name of an incident's folder in ~/goodall-exports: a few safe characters of the person's words, and the days.
+
+    The folder is what the person sends, so its name is made from their
+    words after redaction (policy version 0, as the evidence header's are),
+    with each placeholder left out: an address, a key or an email in the
+    words never reaches the name. Only lowercase letters, digits and single
+    hyphens are kept, so the name is safe in any file system and any zip
+    tool, and an accented letter is kept without its accent. The words are
+    cut at the last whole word inside MOST_NAME_CHARACTERS, or inside a word
+    when the first is longer.
+    """
+    redacted = Redactor([]).redact_text(statement, guess_random_looking=True)
+    without_placeholders = re.sub(r"\[[A-Z_]+_\d+\]", " ", redacted)
+    plain = unicodedata.normalize("NFKD", without_placeholders).encode("ascii", "ignore").decode("ascii").lower()
+    words = re.findall(r"[a-z0-9]+", plain)
+    name = ""
+    for word in words:
+        longer = word if not name else f"{name}-{word}"
+        if len(longer) > MOST_NAME_CHARACTERS:
+            if not name:
+                name = word[:MOST_NAME_CHARACTERS]
+            break
+        name = longer
+    if not name:
+        name = UNNAMED_INCIDENT
+    days = since.isoformat()
+    if until != since:
+        days = f"{since.isoformat()}_to_{until.isoformat()}"
+    return f"{name}_{days}"
 
 
 def toml_time(moment: datetime) -> str:
@@ -626,11 +755,17 @@ def toml_time(moment: datetime) -> str:
 
 
 def run_history_answers(
-    terminal: Terminal, runner: Runner, clock: Clock, answers: HistoryAnswers, share_folder: Path | None = None
+    terminal: Terminal, runner: Runner, clock: Clock, answers: HistoryAnswers, exports_folder: Path | None = None
 ) -> int:
-    """Write the incident file and run the export these answers ask for; return the exit code."""
-    folder = share_folder if share_folder is not None else Path.home() / SHARE_FOLDER_NAME
-    incident_file = folder / INCIDENT_FILE_NAME
+    """Write the incident file and run the export these answers ask for; return the exit code.
+
+    With no `until`, the range runs to today, by this Mac's clock, and the
+    folder's name says so.
+    """
+    folder = exports_folder if exports_folder is not None else Path.home() / EXPORTS_FOLDER_NAME
+    until = answers.until if answers.until is not None else clock().astimezone().date()
+    name = incident_folder_name(answers.statement, answers.since, until)
+    incident_file = folder / f"{name}{INCIDENT_FILE_SUFFIX}"
     try:
         folder.mkdir(parents=True, exist_ok=True)
         incident_file.write_text(incident_file_text(answers), encoding="utf-8")
@@ -638,14 +773,14 @@ def run_history_answers(
         terminal.show_failures([incident_not_written_failure(folder, str(error.strerror))])
         return exit_codes.ERROR
     terminal.show_paragraph(f"Goodall wrote what you said happened to {incident_file}.")
-    if answers.sharing_level == "redacted":
-        terminal.show_failures([redacted_not_built_failure(incident_file)])
+    if answers.sharing_level != "metadata":
+        terminal.show_failures([redacted_not_built_failure(incident_file, answers.sharing_level)])
         return exit_codes.ERROR
     repositories: list[Path] = []
     if not answers.include_unplaced:
         for repository in answers.repositories:
             repositories.append(Path(repository))
-    export_folder = folder / EXPORT_FOLDER_NAME
+    export_folder = folder / name
     request = MetadataExportRequest(
         since=answers.since,
         until=answers.until,
@@ -661,7 +796,7 @@ def run_history_answers(
     return exit_code
 
 
-def show_where_it_is(terminal: Terminal, runner: Runner, share_folder: Path, export_folder: Path) -> None:
+def show_where_it_is(terminal: Terminal, runner: Runner, exports_folder: Path, export_folder: Path) -> None:
     """Say where the export is and what to do with it, and open the wizard's last screen, Done, saying the same.
 
     A page that cannot be written or opened changes nothing: the export is
@@ -671,7 +806,7 @@ def show_where_it_is(terminal: Terminal, runner: Runner, share_folder: Path, exp
     summary = history_summary_page.summary_of(export_folder)
     page_text = history_summary_page.page_for(summary, export_folder)
     try:
-        page = pages.write_private_page(share_folder, SUMMARY_PAGE_NAME, page_text)
+        page = pages.write_private_page(exports_folder, f"{export_folder.name}{SUMMARY_PAGE_SUFFIX}", page_text)
     except OSError:
         return
     pages.open_in_browser(runner, page)
@@ -686,7 +821,7 @@ def what_was_made_sentence(export_folder: Path) -> str:
 
 
 def incident_not_written_failure(folder: Path, problem: str) -> Failure:
-    """Nothing could be written in the share folder."""
+    """Nothing could be written in ~/goodall-exports."""
     return Failure(
         kind="history_incident_not_written",
         what_happened=f"Goodall could not write your incident file in {folder}: {problem}.",
@@ -695,11 +830,14 @@ def incident_not_written_failure(folder: Path, problem: str) -> Failure:
     )
 
 
-def redacted_not_built_failure(incident_file: Path) -> Failure:
-    """The redacted export of history is not built: say so, and what to choose instead."""
+def redacted_not_built_failure(incident_file: Path, sharing_level: str) -> Failure:
+    """A redacted export of history, whole or of the highlighted steps, is not built: say so, and what to choose."""
+    what = "a redacted record export"
+    if sharing_level == "redacted_highlights":
+        what = "redacted records of the highlighted steps"
     return Failure(
         kind="history_redacted_export_not_built",
-        what_happened="Goodall cannot yet make a redacted record export of the history on this Mac.",
+        what_happened=f"Goodall cannot yet make {what} of the history on this Mac.",
         why=(
             "The redacted export reads an eval's records, not history already on this Mac. Your answers are saved "
             f"in {incident_file}, and nothing was shared."
