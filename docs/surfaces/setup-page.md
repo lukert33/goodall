@@ -94,8 +94,11 @@ the browser until Make the export saves an answers file with
 `[[highlight]]`, its note as its `note`, and its context as its
 `[highlight.window]`, and runs
 `goodall export metadata` with the ticked folders as `--repo`, the days as
-`--since` and `--until`, and the incident file, whose highlights' windows
-cut the export to those stretches of time. Terminal shows the summary,
+`--since` and `--until`, and the incident file. The export holds every
+step of the range chosen; the highlights and their windows mark the
+steps to look at and cut nothing (goodall-5cxp). The highlights screen,
+What leaves and the Done page each say how many steps go in the export
+and how many of them are highlighted. Terminal shows the summary,
 evidence header first, then where the export is; the Done page opens and
 says the same.
 

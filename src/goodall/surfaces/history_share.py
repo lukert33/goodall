@@ -22,9 +22,9 @@ What it does with the answers, in order:
    hand.
 2. Runs `goodall export metadata` on the history, as the command line
    would: the folders ticked become `--repo`, the first and last day
-   `--since` and `--until`, and the incident file `--incident`, whose
-   highlights' windows cut the export to the stretches of time the person
-   chose. Its summary, evidence header first, is what the person sees in
+   `--since` and `--until`, and the incident file `--incident`. The
+   export holds the whole range; the highlights and their windows mark it
+   and cut nothing (goodall-5cxp). Its summary, evidence header first, is what the person sees in
    Terminal.
 3. Writes and opens the wizard's last screen, Done
    (goodall.surfaces.history_summary_page): where the export is, what it
@@ -58,8 +58,7 @@ Decisions a reader would otherwise reverse-engineer:
   and exits 1, because the thing asked for did not happen.
 - The page as it was before highlights saves `[[moment]]` tables and one
   `[window]` around them all. Each such step is written as a highlight of
-  its own with that window, so the export keeps the same stretch of time,
-  until the page saves `[[highlight]]` tables itself (goodall-2mw8).
+  its own with that window as its context, until the page saves `[[highlight]]` tables itself (goodall-2mw8).
 - The metadata export can only include folders, never leave them out, so
   unticking a folder means every other ticked folder goes in as `--repo`
   (the same sessions `goodall backfill --exclude` would leave). It has no
@@ -414,16 +413,8 @@ def session_row(application: str, folder: str | None, active_days: set[date]) ->
 
 
 def is_a_step(entry: TimelineEntry) -> bool:
-    """True for an entry the page lists.
-
-    Bookkeeping entries are left out, as `goodall timeline` leaves them out
-    without `--all`, except Antigravity's: every step of an Antigravity
-    conversation is one today, because goodall has no finer rule for them
-    yet, and a person must be able to see that application's part of the day.
-    """
-    if entry.kind not in timeline_command.BOOKKEEPING_KINDS:
-        return True
-    return application_name(entry.source) == ANTIGRAVITY
+    """True for an entry the page lists (the rule is timeline_command.is_a_listed_step, which an export shares)."""
+    return timeline_command.is_a_listed_step(entry)
 
 
 def step_for_page(
@@ -822,6 +813,7 @@ def run_history_answers(
         output=export_folder,
         as_json=False,
         incident=incident_file,
+        steps_only=True,
     )
     exit_code = run_export_metadata(terminal, runner, clock, request)
     if exit_code != exit_codes.SUCCESS:

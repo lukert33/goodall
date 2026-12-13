@@ -70,17 +70,17 @@ Decisions a reader would otherwise reverse-engineer:
   `--incident`, it quotes the person's own words from their incident
   file, redacted, and then the README and the summary say that those
   words are the one text in the export.
-- An incident file's context window (`[window]`, goodall-fxs6) cuts the
-  export: only entries that started inside it are released, from every
-  application, and sessions and projects are numbered among those alone.
-  It is applied after the timeline is read and before anything is
-  numbered, so an export with a window holds nothing that says what was
-  outside it but a count. `timeline.json` names the window under `window`,
-  cut to the minute like every other time. An incident file of version 3
-  gives several numbered highlights, each with its own window
-  (goodall-q55e): the export keeps what started inside any of them, and
-  `timeline.json` names each under `highlights`, by number, in place of
-  `window`.
+- An incident file's context window (`[window]`, goodall-fxs6), and each
+  highlight's (goodall-q55e), marks the steps to look at around what went
+  wrong; it cuts nothing. The export holds the whole range chosen, every
+  step from every application in the days and folders given (goodall-5cxp:
+  rules version 10, at the owner's request of 2026-12-13, after rules 8 and
+  9 had kept only what started inside a window). `timeline.json` names the
+  window under `window`, cut to the minute like every other time, or each
+  highlight under `highlights`, by number, with its window or null, and
+  then `highlighted_entries`: how many of its entries the highlights cover
+  (goodall.export.evidence_header.highlighted_entries_of), so the count of
+  highlighted steps is never read as the count of the export.
 - The README never calls the export "anonymous". What it holds can still
   show when and how long a person worked, and it says so
   (docs/strategy-briefs/human-maintained/storytelling-context.md: every
@@ -97,7 +97,7 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path, PurePosixPath
 
 import goodall
-from goodall.attribution import timeline, timeline_preview
+from goodall.attribution import timeline, timeline_command, timeline_preview
 from goodall.attribution.timeline_claude import SUBAGENTS_FOLDER_NAME
 from goodall.attribution.timeline_entries import (
     ACTORS,
@@ -136,14 +136,13 @@ from goodall.export.evidence_header import (
     HeaderEntry,
     IncidentReport,
     build_evidence_header,
-    counted,
     read_incident_file,
 )
 from goodall.export.redaction import REDACTION_POLICY_VERSION, TERM_LIST_FILE_NAME, Redactor, read_term_list
 
 # The version of the rules in docs/export/metadata-export.md: what an entry
 # keeps, how ids are given and how times are cut.
-METADATA_EXPORT_RULES_VERSION = "9"
+METADATA_EXPORT_RULES_VERSION = "10"
 
 # The files an export folder holds.
 TIMELINE_FILE_NAME = "timeline.json"
@@ -182,6 +181,11 @@ class MetadataExportRequest:
     `incident` is the incident file given with --incident, read for the
     evidence header (goodall.export.evidence_header), or None. `until` is
     the last day a preview holds, whole, as `goodall report` takes it.
+    `steps_only` leaves out the bookkeeping entries `goodall timeline`
+    hides without --all (the same rule the setup page lists steps by,
+    timeline_command.is_a_listed_step), so the count of steps in a history
+    export made from that page equals the page's. `goodall export metadata`
+    run by hand keeps every entry.
     """
 
     since: date | None
@@ -190,6 +194,7 @@ class MetadataExportRequest:
     as_json: bool
     incident: Path | None = None
     until: date | None = None
+    steps_only: bool = False
 
     @property
     def is_preview(self) -> bool:
@@ -205,6 +210,7 @@ class MetadataExportResult:
     made_from: str | None = None
     counts: dict[str, int] = field(default_factory=dict)
     evidence: EvidenceHeader | None = None
+    has_highlights: bool = False
     warnings: list[Failure] = field(default_factory=list)
     failures: list[Failure] = field(default_factory=list)
     exit_code: int = exit_codes.SUCCESS
@@ -315,34 +321,28 @@ def export_metadata(runner: Runner, clock: Clock, request: MetadataExportRequest
         result.warnings.append(records_left_out_warning(len(reading.problems), reading.made_from))
     if not reading.entries:
         return failed(result, nothing_to_export_failure(request))
-    windows = report.windows_shared() if report is not None else ()
-    outside_window_count = 0
-    if windows:
-        inside = []
-        for entry in reading.entries:
-            if inside_any_window(entry.started_at, windows):
-                inside.append(entry)
-            elif entry.source != SOURCE_GOODALL:
-                outside_window_count += 1
-        reading.entries = inside
-        if not inside:
-            return failed(result, nothing_in_window_failure())
-
+    if request.steps_only:
+        reading.entries = [entry for entry in reading.entries if timeline_command.is_a_listed_step(entry)]
+        if not reading.entries:
+            return failed(result, nothing_to_export_failure(request))
     released = released_timeline(reading, clock())
-    if report is not None and windows and report.highlights:
+    if report is not None and report.highlights:
         highlights = []
         for highlight in report.highlights:
-            assert highlight.window is not None
-            highlights.append({"number": highlight.number, "window": window_document(highlight.window)})
+            window = None
+            if highlight.window is not None:
+                window = window_document(highlight.window)
+            highlights.append({"number": highlight.number, "window": window})
         released.about["highlights"] = highlights
     elif report is not None and report.window is not None:
         released.about["window"] = window_document(report.window)
     problems = released_problems(released)
     if problems:
         return failed(result, release_refused_failure(problems))
-    released.evidence = evidence_header_of(
-        report, reading, released, Redactor(terms), request.is_preview, outside_window_count
-    )
+    released.evidence = evidence_header_of(report, reading, released, Redactor(terms), request.is_preview)
+    if report is not None and report.highlights:
+        released.about["highlighted_entries"] = released.evidence.highlighted_entries
+        result.has_highlights = True
     result.evidence = released.evidence
     result.warnings.extend(released.evidence.warnings)
     try:
@@ -356,6 +356,7 @@ def export_metadata(runner: Runner, clock: Clock, request: MetadataExportRequest
         "sessions": len(released.sessions),
         "projects": len(released.projects),
         "work_blocks": len(released.work_blocks),
+        "highlighted_entries": released.evidence.highlighted_entries,
     }
     return result
 
@@ -753,14 +754,6 @@ def released_timeline(reading: TimelineRead, now: datetime) -> ReleasedTimeline:
     return ReleasedTimeline(about, work_blocks, projects, sessions, entries)
 
 
-def inside_any_window(moment: datetime, windows: tuple[ContextWindow, ...]) -> bool:
-    """True when `moment` is inside one of the windows the person chose to share."""
-    for window in windows:
-        if window.holds(moment):
-            return True
-    return False
-
-
 def window_document(window: ContextWindow) -> dict[str, str | None]:
     """A context window for timeline.json: each side to the minute in UTC, or None for a side left open."""
     return {
@@ -775,15 +768,11 @@ def evidence_header_of(
     released: ReleasedTimeline,
     redactor: Redactor,
     of_history: bool,
-    outside_window_count: int = 0,
 ) -> EvidenceHeader:
     """The evidence header for this export, from the timeline's entries and the export's own names for them.
 
     `of_history` is true for a preview of the history on this Mac, which
     has no eval: its header is worded for a person (goodall.export.evidence_header).
-    `outside_window_count` is how many entries the incident file's context
-    window left out; the header says so, and the export was cut to the
-    window whenever the incident file gives one.
 
     `released.entries` holds one entry for each of `reading.entries` but
     goodall's own (released_timeline), in the same order, so the two are
@@ -827,12 +816,6 @@ def evidence_header_of(
         "export keeps only times and words from goodall's fixed lists.",
         "Left out: the sessions goodall started itself, which were not the person's work.",
     ]
-    covers_window = report is not None and bool(report.windows_shared())
-    if covers_window:
-        assert report is not None
-        step_word = "steps" if of_history else "entries"
-        shared = "the windows shared" if len(report.windows_shared()) > 1 else "the window shared"
-        left_out.append(f"Left out: what happened outside {shared} ({counted(outside_window_count, step_word)}).")
     facts = ExportFacts(
         sharing_level="metadata only",
         holds_agent_text=False,
@@ -843,7 +826,6 @@ def evidence_header_of(
         rule_versions=dict(rule_versions),
         built_at=made_at,
         of_history=of_history,
-        covers_window=covers_window,
     )
     return build_evidence_header(report, header_entries, facts, redactor, reading.folders)
 
@@ -1220,23 +1202,6 @@ def nothing_to_export_failure(request: MetadataExportRequest) -> Failure:
     )
 
 
-def nothing_in_window_failure() -> Failure:
-    """The failure for an incident file whose context window holds none of the records read."""
-    return Failure(
-        kind="metadata_export_nothing_in_window",
-        what_happened="Nothing was exported, because nothing happened inside the incident file's window.",
-        why=(
-            "With a [window] in the incident file, or a [highlight.window] for each highlight, the export keeps only "
-            "what started inside those times."
-        ),
-        what_to_do_next=(
-            "Widen the window on the setup page and press Make the export again; or change started_at and ended_at "
-            "under [window], or under each [highlight.window], in the incident file, or take them out to export the "
-            "whole range, and run the export again."
-        ),
-    )
-
-
 def release_refused_failure(problems: list[str]) -> Failure:
     """The failure for an export that would hold a value off its list: nothing is written."""
     return Failure(
@@ -1358,6 +1323,10 @@ def show_result(terminal: Terminal, result: MetadataExportResult, as_json: bool)
         facts = [("Made from", made_from), ("Steps", str(result.counts["entries"]))]
     else:
         facts = [("Made from", made_from), ("Entries", str(result.counts["entries"]))]
+    # Said beside the whole count, so the highlighted steps are never read as the export (goodall-5cxp).
+    if result.has_highlights:
+        highlighted_name = "Highlighted steps" if result.made_from == MADE_FROM_PREVIEW else "Highlighted entries"
+        facts.append((highlighted_name, str(result.counts["highlighted_entries"])))
     facts.append(("Sessions", str(result.counts["sessions"])))
     facts.append(("Projects", str(result.counts["projects"])))
     if result.made_from != MADE_FROM_PREVIEW:

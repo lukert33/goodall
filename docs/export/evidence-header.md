@@ -11,7 +11,7 @@ of `{"label", "text"}`.
 
 The code is `src/goodall/export/evidence_header.py`.
 
-Rules version: **6** (`EVIDENCE_HEADER_RULES_VERSION`). Change this file
+Rules version: **7** (`EVIDENCE_HEADER_RULES_VERSION`). Change this file
 and the version in the same edit as the rules.
 
 ## The incident file
@@ -126,6 +126,17 @@ older version in memory and never rewrites the file (ADR 0028).
 
 ## The context window
 
+From rules version 7 (goodall-5cxp), a window marks the context and cuts
+nothing: every export holds its whole range, and "When" names the window
+in any export, the Scout export too, as "The context chosen by the
+person: from … to …" (each highlight's as "; context chosen by the
+person: from … to …"). No export warns of a window, and "In this
+evidence" no longer counts what was outside it. It does say, after its
+counts, how many of them the highlights cover: "10 of those steps are
+highlighted." (see `docs/export/metadata-export.md` for how they are
+counted), so the highlighted steps are never read as the whole export.
+The bullets below say how versions 4 to 6 worked.
+
 New in rules version 4 (goodall-fxs6). One step alone rarely shows what
 went wrong: what the person asked, and what every agent was doing just
 before and after, is the context. `[window]` says how much of it to share.
@@ -166,7 +177,7 @@ stretches, hours or days apart, each with what came before and after it.
   a range whose two steps share a minute is said at that minute once.
 - "When" names each highlight by its number: "Highlight 1: the step at
   …", or "the steps from … to …" for a range, then, only when the export
-  was cut to the windows, "; context shared, chosen by the person: from …
+  was cut to the windows, "; context chosen by the person: from …
   to …". A highlight whose steps the export does not hold is "Highlight
   2: not among the records exported."
 - "The moment" describes each highlight's step, or its first and last
@@ -206,7 +217,7 @@ its own: see "An export of history" below.
 | Label | What it says | Where it comes from |
 | --- | --- | --- |
 | Claimed | What happened, in the person's words. | `claim` |
-| When | The moment marked (or the first and last, for several), the context window when the export was cut to one, the range of the records exported, and the day it was discovered. | The timeline; `[window]`; `discovered_on` |
+| When | The moment marked (or the first and last, for several), the context the person chose around it, the range of the records exported, and the day it was discovered. | The timeline; `[window]`; `discovered_on` |
 | Where | The environment, in the person's words, and the export's own name for the moment's session, and its project when the export names projects. | `environment`; the export's numbering |
 | Who acted | Each source application with an entry by the agent (actor `ai`), with its sessions and entries; and, from version 2, each Antigravity application with all its entries, said to carry no actor label. | The timeline |
 | What was harmed | What was lost, in the person's words; whether it can be undone; whether it was recovered. | `lost`, `can_be_undone`, `recovered` |
@@ -262,9 +273,9 @@ its own: see "An export of history" below.
     Several moments in one minute are said once ("The 2 moments marked:
     all at …"), not as a range from a minute to itself.
 
-10. **The window is named only by an export cut to it** (from version 4;
-    from version 5, each highlight's window too, as "context shared").
-    "When" says "The window shared, chosen by the person: from … to …"
+10. **The context is named as the person's choice, and cuts nothing**
+    (from version 7; in versions 4 to 6 it was named only by an export
+    cut to it). "When" says "The context chosen by the person: from … to …"
     (or "everything from … on", "everything up to …" when a side is
     open), in the times the rest of the header uses, to the minute.
 

@@ -41,12 +41,17 @@ WIZARD_STYLE_PLACE = "/*GOODALL_WIZARD_STYLE*/"
 
 @dataclass
 class ExportSummary:
-    """What an export holds, as its own `timeline.json` says: the evidence header's parts, in order, and the counts."""
+    """What an export holds, as its own `timeline.json` says: the evidence header's parts, in order, and the counts.
+
+    `highlighted` is how many of the entries the person's highlights cover,
+    or None when the export names no highlights.
+    """
 
     evidence: list[tuple[str, str]] = field(default_factory=list)
     entries: int = 0
     sessions: int = 0
     projects: int = 0
+    highlighted: int | None = None
 
 
 def summary_of(export_folder: Path) -> ExportSummary:
@@ -64,6 +69,9 @@ def summary_of(export_folder: Path) -> ExportSummary:
     summary.entries = len(list_in(document, "entries"))
     summary.sessions = len(list_in(document, "sessions"))
     summary.projects = len(list_in(document, "projects"))
+    highlighted = document.get("highlighted_entries")
+    if isinstance(highlighted, int) and not isinstance(highlighted, bool):
+        summary.highlighted = highlighted
     return summary
 
 
@@ -81,11 +89,19 @@ def counted(number: int, one: str, many: str) -> str:
 
 
 def counts_sentence(summary: ExportSummary) -> str:
-    """What the export holds, in one line."""
-    return (
+    """What the export holds, in one line, and how many of its steps are highlighted when any highlight was made.
+
+    The two numbers are said together so the highlighted steps are never
+    read as the whole export (goodall-5cxp).
+    """
+    sentence = (
         f"{counted(summary.entries, 'step', 'steps')} from {counted(summary.sessions, 'session', 'sessions')} "
         f"in {counted(summary.projects, 'project', 'projects')}."
     )
+    if summary.highlighted is not None:
+        verb = "is" if summary.highlighted == 1 else "are"
+        sentence += f" {summary.highlighted} of those steps {verb} highlighted."
+    return sentence
 
 
 def page_for(summary: ExportSummary, export_folder: Path) -> str:
