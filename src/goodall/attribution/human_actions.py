@@ -41,12 +41,18 @@ Design decisions a reader would otherwise reverse-engineer:
   changes between versions, and a silent gap would undercount the person.
 """
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Literal
 
-from goodall.attribution.transcript_lines import UnreadableLine, numbered_lines, numbered_records, record_of_line
+from goodall.attribution.transcript_lines import (
+    NumberedRecord,
+    UnreadableLine,
+    numbered_lines,
+    numbered_records,
+    record_of_line,
+)
 from goodall.capture.claude_family import is_copied_from_another_session
 
 # Raise this whenever a detection rule changes, so derived records say which
@@ -688,19 +694,25 @@ class ParseResult:
     counted_entries_by_line: dict[int, EntryIdentity] = field(default_factory=dict)
 
 
-def parse_human_actions(transcript_path: Path) -> ParseResult:
+def parse_human_actions(transcript_path: Path, records: Sequence[NumberedRecord] | None = None) -> ParseResult:
     """Read one transcript and return the person's actions, in order.
 
     This is the module's entry point. A line that cannot be read, or an entry
     of a type or shape the rules do not know, goes into `unfamiliar_entries`
     and parsing carries on with the next line. Blank lines hold no entry and
     are skipped.
+
+    `records` is the transcript's records when the caller has already read
+    them (goodall.attribution.transcript_lines.read_numbered_records), so
+    the file is not read again; None reads them from `transcript_path`. The
+    path is used either way, because its name says whose session it is.
     """
     markers = claude_code_markers()
     result = ParseResult(actions=[], unfamiliar_entries=[])
     memory = TranscriptMemory()
-    own_session_id = own_session_of(transcript_path)
-    for line_number, entry in numbered_records(transcript_path):
+    own_session_id = own_session_of(transcript_path, records)
+    numbered: Iterable[NumberedRecord] = numbered_records(transcript_path) if records is None else records
+    for line_number, entry in numbered:
         if isinstance(entry, UnreadableLine):
             result.unfamiliar_entries.append(UnfamiliarEntry(line_number, None, entry.reason))
             continue
@@ -759,7 +771,7 @@ def parse_human_actions(transcript_path: Path) -> ParseResult:
     return result
 
 
-def own_session_of(transcript_path: Path) -> str | None:
+def own_session_of(transcript_path: Path, records: Sequence[NumberedRecord] | None = None) -> str | None:
     """The Claude session a transcript belongs to, or None when the file does not say.
 
     Claude Code names a transcript `<session id>.jsonl`, and keeps a
@@ -767,6 +779,9 @@ def own_session_of(transcript_path: Path) -> str | None:
     The trap: a file named otherwise (renamed, or made by hand) gives no way
     to tell a copy from the original, so when no entry in it names the
     session its name gives, None is returned and every entry is counted.
+
+    `records`, when given, are the file's records already read, and are
+    looked through instead of the file.
     """
     parts = transcript_path.parts
     if "subagents" in parts[:-1]:
@@ -775,6 +790,11 @@ def own_session_of(transcript_path: Path) -> str | None:
     else:
         candidate = transcript_path.stem
     if candidate == "":
+        return None
+    if records is not None:
+        for _, record in records:
+            if not isinstance(record, UnreadableLine) and record.get("sessionId") == candidate:
+                return candidate
         return None
     for _, line in numbered_lines(transcript_path):
         # A cheap test first, so only lines that may name it are parsed.

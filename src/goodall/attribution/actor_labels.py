@@ -33,7 +33,7 @@ Design decisions a reader would otherwise reverse-engineer:
   carries on with the next line.
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
@@ -42,6 +42,7 @@ from goodall.attribution.human_actions import (
     RULES_VERSION as HUMAN_ACTION_RULES_VERSION,
 )
 from goodall.attribution.human_actions import (
+    ParseResult,
     claude_code_markers,
     own_session_of,
     parse_human_actions,
@@ -49,7 +50,7 @@ from goodall.attribution.human_actions import (
     read_user_content,
     strip_prepended_context,
 )
-from goodall.attribution.transcript_lines import UnreadableLine, numbered_records
+from goodall.attribution.transcript_lines import NumberedRecord, UnreadableLine, numbered_records
 from goodall.capture.claude_family import is_copied_from_another_session
 
 # Raise this whenever a rule below changes, or when the human-action rules it
@@ -506,23 +507,34 @@ class LabeledTranscript:
     human_action_rules_version: str = HUMAN_ACTION_RULES_VERSION
 
 
-def label_transcript(transcript_path: Path) -> LabeledTranscript:
+def label_transcript(
+    transcript_path: Path,
+    records: Sequence[NumberedRecord] | None = None,
+    human_actions: ParseResult | None = None,
+) -> LabeledTranscript:
     """Read one transcript and label every entry in it.
 
     This is the module's entry point. Lines are numbered by
     goodall.attribution.transcript_lines, as every reader of a transcript
     numbers them, so a label's line number agrees with the human actions'.
+
+    A caller that has already read the transcript's records, or its human
+    actions, gives them as `records` and `human_actions`, so the file is
+    read and parsed once (goodall-z94t); None reads them from the file.
     """
+    if human_actions is None:
+        human_actions = parse_human_actions(transcript_path, records)
     human_action_kinds_by_line: dict[int, set[str]] = {}
-    for action in parse_human_actions(transcript_path).actions:
+    for action in human_actions.actions:
         human_action_kinds_by_line.setdefault(action.line_number, set()).add(action.kind)
 
     known_entry_types = claude_code_markers().known_entry_types
-    own_session_id = own_session_of(transcript_path)
+    own_session_id = own_session_of(transcript_path, records)
     result = LabeledTranscript(labels=[], unmatched=[])
     # What started the last compaction, until the summary after it is read.
     compaction_trigger: str | None = None
-    for line_number, entry in numbered_records(transcript_path):
+    numbered: Iterable[NumberedRecord] = numbered_records(transcript_path) if records is None else records
+    for line_number, entry in numbered:
         if isinstance(entry, UnreadableLine):
             result.unmatched.append(UnmatchedEntry(line_number, None, None, entry.reason))
             continue

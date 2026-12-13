@@ -526,3 +526,33 @@ def test_tools_that_are_not_a_read_write_or_edit_of_one_file_are_not_marked_even
     )
 
     assert {memory_access for _, memory_access in marks} == {None}
+
+
+# ---------------------------------------------------------------------------
+# Reading each transcript once (goodall-z94t)
+
+
+def test_each_transcript_line_is_parsed_once_for_its_labels_its_human_actions_and_its_entries(
+    log_directory: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A busy Mac holds millions of transcript lines, and parsing each one
+    # four times (twice for the human actions, once for the labels, once for
+    # the entries) made the setup page's history path take minutes.
+    transcript = copy_fixture(log_directory, "permission_decisions.jsonl")
+    line_count = 0
+    for line in transcript.read_text().splitlines():
+        if line.strip() != "":
+            line_count += 1
+    parsed_lines: list[str] = []
+    original_loads = json.loads
+
+    def counting_loads(text: str | bytes, **keywords: object) -> object:
+        parsed_lines.append(str(text))
+        return original_loads(text, **keywords)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(json, "loads", counting_loads)
+
+    gathered = timeline_claude.entries_from_transcripts(log_directory)
+
+    assert gathered.entries != []
+    assert len(parsed_lines) == line_count

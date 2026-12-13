@@ -66,13 +66,13 @@ is never kept. No text of a prompt, a reply, a tool's input or its output
 is kept, or shown in a problem.
 """
 
-from collections.abc import Collection
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from goodall.attribution.actor_labels import EntryLabel, label_transcript
+from goodall.attribution.actor_labels import EntryLabel, LabeledTranscript, label_transcript
 from goodall.attribution.human_actions import (
     EntryIdentity,
     ParseResult,
@@ -102,7 +102,7 @@ from goodall.attribution.timeline_entries import (
     listed_source_application,
     listed_tool,
 )
-from goodall.attribution.transcript_lines import UnreadableLine, numbered_records
+from goodall.attribution.transcript_lines import NumberedRecord, UnreadableLine, read_numbered_records
 from goodall.capture import claude_family
 from goodall.capture.verbatim_copies import describe_error, list_files_at, list_folders
 
@@ -190,9 +190,11 @@ def entries_from_projects_folder(
         else:
             gathered.problems.append(f"Claude Code's projects folder: {describe_error(error)}.")
         return gathered
-    # Every transcript's human actions are read first, so that an entry kept
-    # in two of them can be given to one before any entries are made (rule 6).
-    parsed: list[tuple[Path, RawRecordPointer, bool, ParseResult]] = []
+    # Each transcript is read and parsed once, and its human actions, labels
+    # and entries all made from those records (goodall-z94t). Every
+    # transcript is read before any entry is kept, so that an entry kept in
+    # two of them can be given to one (rule 6).
+    read_transcripts: list[ReadTranscript] = []
     for project_folder_name in project_folder_names:
         for relative_path, in_subagent in transcript_files(projects_folder, project_folder_name, copied, gathered):
             if chosen_files is not None and session_file_of(projects_folder, relative_path) not in chosen_files:
@@ -200,21 +202,51 @@ def entries_from_projects_folder(
             raw_record = RawRecordPointer(kept_in, path_inside / relative_path.as_posix())
             transcript = projects_folder / relative_path
             try:
-                parsed.append((transcript, raw_record, in_subagent, parse_human_actions(transcript)))
+                read_transcripts.append(read_transcript(transcript, raw_record, in_subagent))
             except OSError as error:
                 gathered.problems.append(f"The {copied}transcript {raw_record.path}: {describe_error(error)}.")
     counted_entries = []
-    for transcript, _, _, parse_result in parsed:
-        counted_entries.append((transcript, parse_result.counted_entries_by_line.values()))
+    for read in read_transcripts:
+        counted_entries.append((read.transcript, read.counted_entries_by_line.values()))
     first_transcript_by_entry = first_transcript_of_each_entry(counted_entries)
-    for transcript, raw_record, in_subagent, parse_result in parsed:
-        try:
-            gathered.add(
-                entries_from_transcript(transcript, raw_record, in_subagent, parse_result, first_transcript_by_entry)
-            )
-        except OSError as error:
-            gathered.problems.append(f"The {copied}transcript {raw_record.path}: {describe_error(error)}.")
+    for read in read_transcripts:
+        gathered.without_a_time += read.without_a_time
+        for line_number, line_entries in read.entries_by_line.items():
+            entry_identity = read.counted_entries_by_line.get(line_number)
+            if is_counted_in_another_transcript(entry_identity, read.transcript, first_transcript_by_entry):
+                continue
+            gathered.entries.extend(line_entries)
     return gathered
+
+
+@dataclass
+class ReadTranscript:
+    """One transcript's entries by line, before rule 6 decides which lines another transcript keeps.
+
+    `counted_entries_by_line` is the human actions' (ParseResult), which
+    rule 6 is decided from. `without_a_time` counts the lines that hold
+    something but no time (rule 1).
+    """
+
+    transcript: Path
+    entries_by_line: dict[int, list[TimelineEntry]]
+    counted_entries_by_line: dict[int, EntryIdentity]
+    without_a_time: int
+
+
+def read_transcript(transcript: Path, raw_record: RawRecordPointer, in_subagent: bool) -> ReadTranscript:
+    """Read one transcript once, and make every line's entries from it. Raises OSError when it cannot be read.
+
+    The records are parsed once and given to the human actions, the actor
+    labels and the entries alike, rather than each reading the file again.
+    They are let go when this returns, so only one transcript's records are
+    held at a time.
+    """
+    records = read_numbered_records(transcript)
+    parse_result = parse_human_actions(transcript, records)
+    labeled = label_transcript(transcript, records, parse_result)
+    entries_by_line, without_a_time = entries_by_line_of(records, raw_record, in_subagent, parse_result, labeled)
+    return ReadTranscript(transcript, entries_by_line, parse_result.counted_entries_by_line, without_a_time)
 
 
 def session_file_of(projects_folder: Path, relative_path: Path) -> Path:
@@ -258,60 +290,56 @@ def transcript_files(
     return found
 
 
-def entries_from_transcript(
-    transcript: Path,
+def entries_by_line_of(
+    records: Iterable[NumberedRecord],
     raw_record: RawRecordPointer,
     in_subagent: bool,
     parse_result: ParseResult,
-    first_transcript_by_entry: dict[EntryIdentity, Path],
-) -> SourceEntries:
-    """The entries from one transcript, each pointing at `raw_record`. Raises OSError when it cannot be read.
+    labeled: LabeledTranscript,
+) -> tuple[dict[int, list[TimelineEntry]], int]:
+    """The entries each timed line of one transcript gives, by line number, and how many lines have no time.
 
-    `parse_result` is the transcript's human actions, and
-    `first_transcript_by_entry` says which transcript keeps an entry found
-    in more than one of those read together (rule 6). Its lines are
-    numbered by goodall.attribution.transcript_lines, as the labels' and
-    the human actions' are, so the three agree.
+    Each entry points at `raw_record`. Every line's entries are made,
+    including a line another transcript keeps (rule 6), which the caller
+    leaves out: a line's entries never depend on whether an earlier line was
+    kept. The lines are numbered by goodall.attribution.transcript_lines,
+    as the labels' and the human actions' are, so the three agree.
     """
     labels_by_line: dict[int, EntryLabel] = {}
-    for label in label_transcript(transcript).labels:
+    for label in labeled.labels:
         labels_by_line[label.line_number] = label
     actions_by_line: dict[int, list[HumanAction]] = {}
     for action in parse_result.actions:
         actions_by_line.setdefault(action.line_number, []).append(action)
 
-    gathered = SourceEntries()
+    entries_by_line: dict[int, list[TimelineEntry]] = {}
+    without_a_time = 0
     # Each tool call the model made, by the id its result names.
     tool_calls_by_id: dict[str, RememberedToolCall] = {}
-    for line_number, record in numbered_records(transcript):
+    for line_number, record in records:
         if isinstance(record, UnreadableLine):
-            gathered.without_a_time += 1
+            without_a_time += 1
             continue
         started_at = claude_family.time_in_record(record)
         if started_at is None:
-            gathered.without_a_time += 1
+            without_a_time += 1
             continue
         content_blocks = numbered_content_blocks(record)
         # A tool call's name is remembered even from a line counted
         # elsewhere, because a later line here may hold its result.
         remember_tool_calls(content_blocks, tool_calls_by_id)
-        entry_identity = parse_result.counted_entries_by_line.get(line_number)
-        if is_counted_in_another_transcript(entry_identity, transcript, first_transcript_by_entry):
-            continue
-        gathered.entries.extend(
-            entries_from_line(
-                record,
-                content_blocks,
-                started_at,
-                labels_by_line.get(line_number),
-                actions_by_line.get(line_number, []),
-                tool_calls_by_id,
-                raw_record,
-                line_number,
-                in_subagent,
-            )
+        entries_by_line[line_number] = entries_from_line(
+            record,
+            content_blocks,
+            started_at,
+            labels_by_line.get(line_number),
+            actions_by_line.get(line_number, []),
+            tool_calls_by_id,
+            raw_record,
+            line_number,
+            in_subagent,
         )
-    return gathered
+    return entries_by_line, without_a_time
 
 
 def numbered_content_blocks(record: dict[str, Any]) -> list[tuple[int, dict[str, Any]]]:

@@ -63,6 +63,10 @@ class UnreadableLine:
     reason: str
 
 
+# One line that holds something: its number, and its record or why it holds none.
+NumberedRecord = tuple[int, dict[str, Any] | UnreadableLine]
+
+
 def numbered_lines(transcript: Path) -> Iterator[tuple[int, str]]:
     """Each line of `transcript` that holds something, with its number. Raises OSError when it cannot be read.
 
@@ -106,13 +110,24 @@ def record_of_line(line: str) -> dict[str, Any] | UnreadableLine:
     return record
 
 
-def numbered_records(transcript: Path) -> Iterator[tuple[int, dict[str, Any] | UnreadableLine]]:
+def numbered_records(transcript: Path) -> Iterator[NumberedRecord]:
     """Each line of `transcript` that holds something, with its number and its record.
 
     Raises OSError when the file cannot be read.
     """
     for line_number, line in numbered_lines(transcript):
         yield line_number, record_of_line(line)
+
+
+def read_numbered_records(transcript: Path) -> list[NumberedRecord]:
+    """Every record numbered_records gives, read and parsed once and held, for a caller with several readers.
+
+    The timeline gives one transcript's records to the human actions, the
+    actor labels and its own entries, so each line is parsed once rather
+    than once for each of them (goodall-z94t). Raises OSError when the file
+    cannot be read.
+    """
+    return list(numbered_records(transcript))
 
 
 def numbered_lines_of_byte_lines(byte_lines: Iterable[bytes]) -> Iterator[tuple[int, str]]:
@@ -122,7 +137,7 @@ def numbered_lines_of_byte_lines(byte_lines: Iterable[bytes]) -> Iterator[tuple[
 
 def numbered_records_of_byte_lines(
     byte_lines: Iterable[bytes],
-) -> Iterator[tuple[int, dict[str, Any] | UnreadableLine]]:
+) -> Iterator[NumberedRecord]:
     """As numbered_records, for a file already open as lines of bytes: a compressed rollout, decompressed as it is read.
 
     Raises whatever reading `byte_lines` raises.
