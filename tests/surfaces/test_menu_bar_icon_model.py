@@ -616,12 +616,12 @@ def test_add_note_opens_its_form_without_holding_the_menu(driver: Path) -> None:
     assert enabled_titles(waiting) == [
         "Pause",
         "Stop recording",
+        "Add note…",
         "Mark mistake…",
         "Activity…",
         "Settings…",
         "Quit goodall",
     ]
-    assert row(waiting, "Add note…")["enabled"] is False
     assert waiting["running_arguments"] is None
     assert waiting["waiting_arguments"] == [["annotate", "--page"]]
 
@@ -656,10 +656,11 @@ def test_a_note_form_and_the_settings_page_can_both_be_open(driver: Path) -> Non
 
     assert row_titles(both)[:3] == ["Recording research since 09:30", SETTINGS_WAITING_LINE, NOTE_FORM_WAITING_LINE]
     assert both["waiting_arguments"] == [["settings"], ["annotate", "--page"]]
-    assert enabled_titles(stopped) == ["Record work block", "Mark mistake…", "Activity…", "Quit goodall"]
+    assert enabled_titles(stopped) == ["Record work block", "Add note…", "Mark mistake…", "Activity…", "Quit goodall"]
     assert row_titles(settings_done)[:2] == ["Not recording", NOTE_FORM_WAITING_LINE]
     assert enabled_titles(settings_done) == [
         "Record work block",
+        "Add note…",
         "Mark mistake…",
         "Activity…",
         "Settings…",
@@ -732,12 +733,39 @@ def test_mark_mistake_opens_its_form_without_holding_the_menu(driver: Path) -> N
         "Pause",
         "Stop recording",
         "Add note…",
+        "Mark mistake…",
         "Activity…",
         "Settings…",
         "Quit goodall",
     ]
     assert waiting["running_arguments"] is None
     assert waiting["waiting_arguments"] == [["mistake", "mark", "--page"]]
+
+
+def test_mark_mistake_can_be_chosen_again_while_its_form_waits_and_each_command_ends_on_its_own(
+    driver: Path,
+) -> None:
+    # The person closed the first form without saving (goodall-8ulb). The second choice opens a
+    # new form; the first command ends by itself, and the menu shows one line for the forms.
+    renderings = run_driver(
+        driver,
+        [
+            answered(NOT_RECORDING),
+            chosen("Mark mistake…"),
+            chosen("Mark mistake…"),
+            finished(0, ["mistake", "mark", "--page"]),
+            finished(0, ["mistake", "mark", "--page"]),
+        ],
+    )
+    first, again, one_ended, both_ended = renderings[1], renderings[2], renderings[3], renderings[4]
+
+    assert row(first, "Mark mistake…")["enabled"] is True
+    assert again["waiting_arguments"] == [["mistake", "mark", "--page"]] * 2
+    assert row_titles(again).count(MISTAKE_FORM_WAITING_LINE) == 1
+    assert one_ended["waiting_arguments"] == [["mistake", "mark", "--page"]]
+    assert MISTAKE_FORM_WAITING_LINE in row_titles(one_ended)
+    assert both_ended["waiting_arguments"] == []
+    assert MISTAKE_FORM_WAITING_LINE not in row_titles(both_ended)
 
 
 def test_a_note_form_and_a_mistake_form_can_both_be_open(driver: Path) -> None:
@@ -756,7 +784,7 @@ def test_a_note_form_and_a_mistake_form_can_both_be_open(driver: Path) -> None:
     assert row_titles(both)[:3] == ["Recording research since 09:30", NOTE_FORM_WAITING_LINE, MISTAKE_FORM_WAITING_LINE]
     assert row_titles(mistake_done)[:2] == ["Recording research since 09:30", NOTE_FORM_WAITING_LINE]
     assert row(mistake_done, "Mark mistake…")["enabled"] is True
-    assert row(mistake_done, "Add note…")["enabled"] is False
+    assert row(mistake_done, "Add note…")["enabled"] is True
 
 
 def test_a_mistake_form_whose_command_failed_names_mark_mistake(driver: Path) -> None:

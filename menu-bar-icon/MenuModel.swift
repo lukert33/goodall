@@ -28,7 +28,9 @@
 // seconds to build it. So each waits on its own (a command with a `waitingLine`), the rest
 // of the menu stays usable, a gray line says the page is open (or opening), and only that
 // item is gray until its command ends, so a second click opens no second page. They can wait
-// at once: a mistake may be marked while a note form or the settings page is open.
+// at once: a mistake may be marked while a note form or the settings page is open. Add note…
+// and Mark mistake… are the exception to "gray until its command ends": a person who closed
+// the form unsaved chooses the item again, and goodall opens a new form and ends the old wait.
 //
 // A few Swift words, for reading on:
 //   let / var        a name whose value cannot / can change
@@ -416,7 +418,8 @@ struct MenuModel {
         }
         if goodallIsKnown && runningCommand == nil {
             for waiting in waitingCommands {
-                if let waitingLine = waiting.command.waitingLine {
+                // Two forms of one kind can wait at once (see the note above the note form's item).
+                if let waitingLine = waiting.command.waitingLine, !grayLines.contains(waitingLine) {
                     grayLines.append(waitingLine)
                 }
             }
@@ -465,13 +468,18 @@ struct MenuModel {
                 MenuRow(title: keepRecordingTitle, enabled: canRunCommands, submenu: [keepForRow, untilStoppedRow]))
         }
 
+        // Add note… and Mark mistake… stay enabled while their form waits. A form is a file with
+        // no server, so goodall cannot tell the person closed it without saving; choosing the item
+        // again opens a new form, and the command behind the earlier one ends by itself
+        // (goodall.surfaces.pages.NewerFormOpened). The icon holds no logic of its own for this.
+        //
         // goodall enables Add note… whenever it is set up here, recording or not: a note may be
         // about a moment outside any work block.
         let addNote = MenuCommand(
             arguments: addNoteArguments, busyLine: addNoteBusyLine, itemTitle: addNoteTitle,
             waitingLine: noteFormWaitingLine)
         let addNoteEnabled =
-            canRunCommands && (iconState?.enabled.addNote ?? false) && !isWaiting(addNoteArguments)
+            canRunCommands && (iconState?.enabled.addNote ?? false)
         rows.append(MenuRow(title: addNoteTitle, enabled: addNoteEnabled, command: addNote))
 
         // goodall enables Mark mistake… under the same rule: a mistake may be marked during a work
@@ -481,7 +489,7 @@ struct MenuModel {
             arguments: markMistakeArguments, busyLine: markMistakeBusyLine, itemTitle: markMistakeTitle,
             waitingLine: mistakeFormWaitingLine)
         let markMistakeEnabled =
-            canRunCommands && (iconState?.enabled.markMistake ?? false) && !isWaiting(markMistakeArguments)
+            canRunCommands && (iconState?.enabled.markMistake ?? false)
         rows.append(MenuRow(title: markMistakeTitle, enabled: markMistakeEnabled, command: markMistake))
 
         // Activity… opens goodall's page of work blocks that have ended, whatever is recording

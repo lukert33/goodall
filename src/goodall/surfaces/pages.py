@@ -271,8 +271,51 @@ class DownloadsWatch:
         return new_files
 
 
+class NewerFormOpened(Exception):
+    """Another command opened a newer form of the same kind, so this command's wait is over."""
+
+
+def newest_form_marker(kind: str) -> Path:
+    """The file naming the newest form of `kind` ("note", "mistake") this account opened.
+
+    It lives in the account's own temporary folder, which macOS makes per
+    user, so one account never reads another's.
+    """
+    return Path(tempfile.gettempdir()) / "goodall-newest-forms" / kind
+
+
+def mark_as_newest_form(kind: str, one_time_code: str) -> None:
+    """Record that the form with `one_time_code` is now the newest of its kind.
+
+    A form is a file with no server, so goodall cannot tell that the person
+    closed it without saving (goodall-8ulb). Opening a new form is how they
+    say so: every earlier command still waiting for that kind of form sees
+    this code change and ends. A marker goodall cannot write only means an
+    earlier wait keeps running until it runs out, as it did before.
+    """
+    marker = newest_form_marker(kind)
+    try:
+        marker.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        marker.write_text(one_time_code)
+    except OSError:
+        pass
+
+
+def is_newest_form(kind: str, one_time_code: str) -> bool:
+    """False only when a newer form of `kind` has been opened since this one."""
+    try:
+        newest_code = newest_form_marker(kind).read_text()
+    except OSError:
+        return True
+    return newest_code == one_time_code
+
+
 def wait_for_saved_file(
-    terminal: Terminal, watch: DownloadsWatch, use_file: Callable[[Path], int | None], reminder: Callable[[int], str]
+    terminal: Terminal,
+    watch: DownloadsWatch,
+    use_file: Callable[[Path], int | None],
+    reminder: Callable[[int], str],
+    is_newest: Callable[[], bool] | None = None,
 ) -> int | None:
     """Hand each new saved file to `use_file` until one ends the wait; None when the wait runs out.
 
@@ -280,11 +323,14 @@ def wait_for_saved_file(
     things, or None to keep waiting: for a file that is not this page's,
     or one goodall refused and the person can correct on the page, which is
     still open. `reminder` gives the words for "still waiting", given the
-    minutes left.
+    minutes left. When `is_newest` is given and says False, a newer form
+    has been opened and this wait raises NewerFormOpened.
     """
     waited_seconds = 0.0
     next_reminder = REMINDER_SECONDS
     while waited_seconds < WAIT_LIMIT_SECONDS:
+        if is_newest is not None and not is_newest():
+            raise NewerFormOpened
         for saved_file in watch.new_files():
             exit_code = use_file(saved_file)
             if exit_code is not None:

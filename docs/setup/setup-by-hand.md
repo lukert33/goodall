@@ -543,8 +543,9 @@ no new file in the record repo's `notes/` folder.
       **Save note**: it is recorded as before, email address included,
       because a note's prose may hold one (ADR 0031). Close each form's
       tab once it is recorded. A form closed
-      without saving keeps **Add note…** gray until its wait runs out, up
-      to an hour; until then, write notes with `goodall annotate`.
+      without saving does not block the item: choose **Add note…** again
+      and a new form opens, and the earlier command ends by itself
+      (**Mark mistake…** works the same way).
 - [ ] Inside a work block started from the menu, choose **Mark mistake…**.
       The mistake form opens with the text box ready for typing and, under
       it, the moment you chose the item. Wait a minute, type `Rehearsal: a

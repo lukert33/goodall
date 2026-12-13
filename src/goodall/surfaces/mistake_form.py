@@ -103,6 +103,7 @@ def run_mistake_form(terminal: Terminal, runner: Runner, clock: Callable[[], dat
     # Whole seconds, as a marked mistake's `marked_at` is written.
     opened_at = clock().astimezone(UTC).replace(microsecond=0)
     one_time_code = pages.new_one_time_code()
+    pages.mark_as_newest_form("mistake", one_time_code)
     watch = pages.DownloadsWatch(downloads_folder(), MISTAKE_FILE_NAMES, {})
     try:
         with pages.private_page_folder("goodall-mistake-form-") as page_folder:
@@ -192,7 +193,16 @@ def wait_for_mistake(
             f"({minutes_left} minutes left). Press Control-C to stop."
         )
 
-    exit_code = pages.wait_for_saved_file(terminal, watch, use_mistake_file, reminder)
+    def is_newest() -> bool:
+        return pages.is_newest_form("mistake", one_time_code)
+
+    try:
+        exit_code = pages.wait_for_saved_file(terminal, watch, use_mistake_file, reminder, is_newest)
+    except pages.NewerFormOpened:
+        terminal.show_paragraph(
+            "A newer mistake form was opened, so goodall stopped waiting for this one. Nothing was marked from it."
+        )
+        return exit_codes.SUCCESS
     if exit_code is not None:
         return exit_code
     terminal.show_failures([wait_ran_out_failure(watch.downloads)])

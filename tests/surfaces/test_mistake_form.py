@@ -409,6 +409,31 @@ def test_when_the_wait_runs_out_nothing_is_marked_and_goodall_says_so(record_rep
     assert "Still waiting" in one_line(run.standard_output)
 
 
+def test_marking_again_while_a_form_waits_opens_a_new_form_and_ends_the_earlier_wait(
+    record_repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The page is a file with no server, so goodall cannot tell a person closed
+    # the first form without saving (goodall-8ulb). Choosing Mark mistake… again
+    # must work at once: the new form is the one that counts, and the earlier
+    # command, which would otherwise wait up to an hour, ends by itself.
+    second_runs: list[GoodallRun] = []
+
+    def choose_mark_mistake_again(seconds: float) -> None:
+        if not second_runs:
+            second_runs.append(run_goodall(["mistake", "mark", "--page"], press_save_mistake()))
+
+    monkeypatch.setattr(pages, "pause", choose_mark_mistake_again)
+
+    first_run = run_goodall(["mistake", "mark", "--page"], PersonAtTheBrowser(lambda document: None))
+
+    [second_run] = second_runs
+    assert second_run.exit_code == exit_codes.SUCCESS, second_run.standard_error
+    assert len(mistake_files(record_repo)) == 1
+    assert first_run.exit_code == exit_codes.SUCCESS, first_run.standard_error
+    assert "newer mistake form" in one_line(first_run.standard_output)
+    assert "Still waiting" not in one_line(first_run.standard_output)
+
+
 def test_control_c_while_waiting_stops_cleanly_and_marks_nothing(
     record_repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

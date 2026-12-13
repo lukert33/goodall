@@ -98,10 +98,10 @@ prose out until goodall's redaction policy exists. If goodall still refuses what
 - When the wait runs out, nothing is recorded, the command ends with exit
   code 1, and goodall says so: in Terminal, or in the menu bar icon's log.
   **Add note…** comes back in the menu.
-- **A form closed without saving** leaves the command waiting, so **Add
-  note…** stays gray until the wait runs out, up to an hour, as
-  **Settings…** does. Until then, write notes with `goodall annotate` in
-  Terminal.
+- **A form closed without saving** leaves the command waiting, since the
+  page is a file and goodall cannot see it close. Choose **Add note…**
+  again: it opens a new form, and the earlier command ends by itself,
+  saying a newer note form was opened and recording nothing from it.
 - **Control-C** stops it at any moment, recording nothing.
 - **A note file from an earlier form** lying in `~/Downloads` carries
   another code, so goodall leaves it alone and says so once. It holds the
