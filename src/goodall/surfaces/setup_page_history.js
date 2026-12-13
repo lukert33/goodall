@@ -24,10 +24,6 @@ var CAN_BE_UNDONE_CHOICES = ["yes", "no", "unknown"];
 var RECOVERED_CHOICES = ["yes", "no", "partly", "unknown"];
 var DAY_PATTERN = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/;
 
-// The longest range a person can share, in days, both ends counted
-// (goodall.surfaces.history_share.MOST_DAYS_SHARED).
-var MOST_DAYS_SHARED = 14;
-
 // The applications goodall reads, in the order the page lists them.
 var HISTORY_APPLICATIONS = ["Claude Code", "Antigravity", "Codex"];
 
@@ -38,7 +34,7 @@ var HISTORY_SCREENS = [
   { id: "happened", title: "What happened", places: ["history.since", "history.until", "history.statement", "history.discovered_on", "history.environment", "history.lost", "history.can_be_undone", "history.recovered"] },
   { id: "found", title: "On this Mac", places: ["history.folders"] },
   { id: "moment", title: "Where it went wrong", places: [] },
-  { id: "leaves", title: "What leaves", places: ["history.sharing_level"] },
+  { id: "leaves", title: "Choose export format", places: ["history.sharing_level"] },
   { id: "review", title: "Review", places: [] }
 ];
 
@@ -131,13 +127,13 @@ function dayIsInRange(history, day) {
 }
 
 // Change the first day, and move the last day with it when it would fall
-// before the first or more than MOST_DAYS_SHARED days after it.
+// before the first. A range has no longest length.
 function setHistorySince(history, day) {
   history.since = day;
   if (!isRealDay(day)) {
     return;
   }
-  if (!isRealDay(history.until) || history.until < day || daysInRange(day, history.until) > MOST_DAYS_SHARED) {
+  if (!isRealDay(history.until) || history.until < day) {
     history.until = day;
   }
 }
@@ -593,8 +589,6 @@ function historyProblemsIn(found, history) {
     problems["history.until"] = "Choose the last day.";
   } else if (isRealDay(since) && until < since) {
     problems["history.until"] = "The last day cannot be before the first.";
-  } else if (isRealDay(since) && daysInRange(since, until) > MOST_DAYS_SHARED) {
-    problems["history.until"] = "Choose at most " + MOST_DAYS_SHARED + " days.";
   }
   var inventory = historyInventory(found, history);
   var tickedCount = 0;

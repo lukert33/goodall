@@ -30,8 +30,8 @@ The wizard's screens, in order:
 
 1. **Start**: the two buttons.
 2. **What happened**: a first and a last day, with date pickers that open on
-   the day with the most steps (the last day not before the first, at most 14
-   days in all), and the incident in the person's words: what happened,
+   the day with the most steps (the last day not before the first; a range has no
+   longest length, and every day with history can be chosen), and the incident in the person's words: what happened,
    where, what was harmed or lost, the day they found out, whether it can be
    undone and whether it was recovered.
 3. **On this Mac**: Claude Code, Antigravity and Codex, each with its folders
@@ -43,7 +43,7 @@ The wizard's screens, in order:
    and searches them, marks every step that was part of what went wrong, or
    goes on without, and chooses how much context to share around the
    marked steps.
-5. **What leaves**: metadata only. The middle format, "Redacted records of
+5. **Choose export format**: metadata only. The middle format, "Redacted records of
    highlighted steps, metadata only for the rest of the selected range."
    (goodall-q55e), and a redacted record are shown and cannot be chosen:
    neither is built yet for history, because `goodall export scout
@@ -56,7 +56,7 @@ The wizard's screens, in order:
 
 Nothing is listening behind the page, so `goodall onboard` writes into it
 everything screens 3 and 4 show: each session, thread and conversation of the
-last 30 days with its folder and active days, and each day's steps, read the
+history on this Mac with its folder and active days, and each day's steps, read the
 way `goodall timeline --since --until` reads them (at most 3000 steps; the
 page says when there are more), each with its contents. The clicks stay in
 the browser until Make the export saves an answers file with

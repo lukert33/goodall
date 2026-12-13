@@ -15,7 +15,7 @@ import os
 import re
 from collections.abc import Callable
 from dataclasses import replace
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -451,16 +451,6 @@ def test_an_end_day_before_the_first_day_is_refused_naming_the_place(tmp_path: P
     assert "until" in reading[0].what_happened
 
 
-def test_a_range_longer_than_fourteen_days_is_refused_naming_the_place(tmp_path: Path) -> None:
-    text = history_answers_text(folders=["/Users/example/code/a"])
-    fourteen_days = read(tmp_path, text.replace("sharing_level", "until = 2026-12-11\nsharing_level", 1))
-    fifteen_days = read(tmp_path, text.replace("sharing_level", "until = 2026-12-12\nsharing_level", 1))
-
-    assert isinstance(fourteen_days, HistoryAnswers)
-    assert isinstance(fifteen_days, list)
-    assert "14 days" in fifteen_days[0].what_happened
-
-
 def test_a_marked_step_with_no_path_is_refused_naming_the_place(tmp_path: Path) -> None:
     reading = read(tmp_path, history_answers_text(folders=["/Users/example/code/a"]) + "\n[[moment]]\nposition = 3\n")
 
@@ -573,6 +563,36 @@ def test_days_to_hold_start_from_the_busiest_and_add_neighbors_up_to_the_cap() -
     assert chosen == ["2026-12-02", "2026-12-03", "2026-12-04"]
     assert history_share.days_to_hold(counts, 50) == ["2026-12-03"]
     assert history_share.days_to_hold({}, 50) == []
+
+
+def test_history_older_than_thirty_days_is_still_on_the_page(history: SyntheticHistory) -> None:
+    ninety_days_later = NOW + timedelta(days=90)
+
+    page_history: Any = history_share.history_for_page(RealRunner(), ninety_days_later)
+
+    assert page_history["days"], "the synthetic history is ninety days old and still has steps"
+    earliest_session_day = min(day for row in page_history["sessions"] for day in row["days"])
+    assert page_history["first_day"] == earliest_session_day
+    assert page_history["first_day"] < (ninety_days_later - timedelta(days=30)).date().isoformat()
+
+
+def test_a_range_of_any_length_is_accepted(tmp_path: Path) -> None:
+    text = history_answers_text(folders=["/Users/example/code/a"])
+    long_range = read(tmp_path, text.replace("sharing_level", "until = 2027-12-12\nsharing_level", 1))
+
+    assert isinstance(long_range, HistoryAnswers)
+
+
+def test_the_owners_copy_changes_are_on_the_page() -> None:
+    """The owner's decisions of 2026-12-13 (goodall-yrff): words a person reads, held so they are not undone."""
+    script = pages.packaged_text("setup_page_wizard.js")
+    combined = setup_page.page_template_text() + script
+
+    assert "An agent did something it should not have." not in combined
+    assert "Click one to choose it." not in script
+    assert "<h1>Choose export format</h1>" in script
+    assert "Goodall will save the secure export to your device, and you decide who to share it with." in script
+    assert "Nothing, until you send it." not in script
 
 
 # ---------------------------------------------------------------------------

@@ -14,7 +14,7 @@
 // (goodall.surfaces.history_summary_page).
 
 // The names of all seven screens, for the line of steps at the top.
-var WIZARD_STEP_NAMES = ["Start", "What happened", "On this Mac", "Where it went wrong", "What leaves", "Review", "Done"];
+var WIZARD_STEP_NAMES = ["Start", "What happened", "On this Mac", "Where it went wrong", "Choose export format", "Review", "Done"];
 
 function found() {
   return starting.history;
@@ -58,15 +58,6 @@ function textAreaField(place, name, help, placeholder) {
     problemLine(place) + "</div>";
 }
 
-// The latest day the range can end on: MOST_DAYS_SHARED days from the first, and no later than the page's last day.
-function latestUntil() {
-  if (!isRealDay(state.history.since)) {
-    return found().last_day;
-  }
-  var latest = dayAfter(state.history.since, MOST_DAYS_SHARED - 1);
-  return latest < found().last_day ? latest : found().last_day;
-}
-
 // A list of names as a person would say it: "Claude Code, Antigravity and Codex".
 function namesInWords(names) {
   if (names.length < 2) {
@@ -79,9 +70,9 @@ function namesInWords(names) {
 function rangeSummary() {
   var days = found().days;
   if (days.length === 0) {
-    return '<p class="small muted">Goodall found no Claude Code, Antigravity or Codex history on this Mac from the last 30 days.</p>';
+    return '<p class="small muted">Goodall found no Claude Code, Antigravity or Codex history on this Mac.</p>';
   }
-  var html = '<p class="small muted" id="history-days-name">Days your agents worked on this Mac. Click one to choose it.</p><div class="day-chips" role="group" aria-labelledby="history-days-name">';
+  var html = '<p class="small muted" id="history-days-name">Days your agents worked on this Mac.</p><div class="day-chips" role="group" aria-labelledby="history-days-name">';
   for (var index = 0; index < days.length; index++) {
     var inRange = dayIsInRange(state.history, days[index].day);
     html += '<button class="day-chip' + (inRange ? " on" : "") + '" data-action="history-day" data-day="' + days[index].day + '" aria-pressed="' + (inRange ? "true" : "false") + '">' +
@@ -134,7 +125,7 @@ function happenedScreen() {
     "<h2>Which days to share</h2>" +
     '<div class="date-pair">' +
     dateField("history.since", "From", "The first day to share.", found().first_day, found().last_day) +
-    dateField("history.until", "To", "The last day, at most " + MOST_DAYS_SHARED + " days in all.", state.history.since || found().first_day, latestUntil()) +
+    dateField("history.until", "To", "The last day to share.", state.history.since || found().first_day, found().last_day) +
     "</div>" +
     '<div data-live="history-range">' + rangeSummary() + "</div>" +
     wizardButtons("happened");
@@ -735,8 +726,8 @@ document.addEventListener("scroll", function () {
 }, { passive: true });
 
 function leavesScreen() {
-  return "<h1>What leaves this Mac</h1>" +
-    '<p class="muted lead">Nothing, until you send it. Goodall writes a folder on this Mac, and you decide who gets it.</p>' +
+  return "<h1>Choose export format</h1>" +
+    '<p class="muted lead">Goodall will save the secure export to your device, and you decide who to share it with.</p>' +
     '<div class="two-lists"><div class="found-card goes"><h3>In the export</h3><ul class="marks">' +
     "<li>When each step happened, and how long it took</li>" +
     "<li>The kind of step, who took it, and which tool</li>" +
@@ -906,7 +897,6 @@ function historyDatesChanged(place) {
     var untilBox = document.querySelector('[data-field="history.until"]');
     if (untilBox) {
       untilBox.min = state.history.since;
-      untilBox.max = latestUntil();
       untilBox.value = state.history.until;
     }
   }
