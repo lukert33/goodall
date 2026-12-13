@@ -694,7 +694,7 @@ def show_report(terminal: Terminal, report: ActivityWatchReport) -> None:
         elif report.kept_to_work_blocks:
             terminal.show_paragraph(
                 "Done. Goodall keeps the copies it made for your work blocks and copies no more. Your ActivityWatch "
-                "is left running as it was. Run goodall activitywatch add to include it again."
+                "is left as it was. Run goodall activitywatch add to include it again."
             )
         else:
             terminal.show_paragraph(
@@ -729,8 +729,8 @@ def not_filled_in_warning(problem: Failure) -> Failure:
             f"block: {problem.what_happened}"
         ),
         why=(
-            "ActivityWatch keeps its own history, so nothing is lost: the work blocks already filled in keep their "
-            "copies, and the rest can be copied later."
+            "The work blocks already filled in keep their copies, and the rest can be copied while ActivityWatch "
+            "still holds what it recorded during them."
         ),
         what_to_do_next=f"{problem.what_to_do_next} Then run goodall activitywatch add again to fill in the rest.",
         commands_to_try=("goodall activitywatch add",),

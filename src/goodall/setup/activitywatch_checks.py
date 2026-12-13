@@ -129,8 +129,8 @@ NOT_ADDED_IN_MIXED_ACCOUNT_MODE_NOTE = (
     "own ActivityWatch, kept to work blocks."
 )
 BROWSER_WATCHER_IN_MIXED_ACCOUNT_MODE_NOTE = (
-    "Not checked in mixed account mode: a browser watcher in your own account reaches your own ActivityWatch, and "
-    "goodall copies its bucket for a work block's time like the others."
+    "Not checked in mixed account mode: a browser watcher is your choice in your own account. When one has a "
+    "bucket, goodall copies it for a work block's time like the others."
 )
 NOT_STARTED_BY_GOODALL_IN_MIXED_ACCOUNT_MODE_NOTE = (
     "Not checked in mixed account mode: goodall never starts ActivityWatch in an account you also use for other "

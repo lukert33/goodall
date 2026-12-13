@@ -482,6 +482,17 @@ def test_remove_in_a_mixed_account_leaves_the_persons_activitywatch_running(tmp_
     assert server.is_running()
 
 
+def test_remove_in_a_mixed_account_does_not_claim_the_persons_activitywatch_is_running(tmp_path: Path) -> None:
+    # Goodall never looks at whether it runs when it removes it, so the closing words must not say it does.
+    server = mixed_account(tmp_path)
+    run_goodall(["activitywatch", "add"], server)
+
+    run = run_goodall(["activitywatch", "remove"], server)
+
+    assert "left running" not in run.everything_printed
+    assert "is left as it was" in run.everything_printed
+
+
 def test_add_refuses_when_eval_toml_has_uncommitted_changes(tmp_path: Path) -> None:
     server = eval_account_without_activitywatch(tmp_path)
     config_file = record_repo_of(settings_after()) / "eval.toml"
