@@ -65,6 +65,17 @@ Decisions a reader would otherwise reverse-engineer:
   that does not cut to it (the Scout export today) says nothing of a window
   in "When" and warns instead, so the header never claims a window the
   export does not keep.
+- Several highlights (goodall-q55e, incident file version 3, rules version
+  5): the person highlights a step, or a range of steps, as many times as
+  they need, and each highlight has a context window of its own. They are
+  numbered in the order the file gives them, which is the order the person
+  made them. The export keeps what happened inside any of their windows
+  (`IncidentReport.windows_shared`), and "When" and "The moment" name
+  each highlight by its number. A highlight with no window shares the
+  whole range, so then the export is not cut at all. In memory every step
+  a highlight names is also one of the report's `moments`, so the parts
+  that only need the marked steps ("Where", "Said afterwards") read a
+  version 2 file and a version 3 file the same way.
 - Standard library only, so it can be read and tested without Scout.
 """
 
@@ -80,13 +91,16 @@ from goodall.core.terminal import Failure
 from goodall.export.redaction import Redactor
 
 # The version of the rules in docs/export/evidence-header.md.
-EVIDENCE_HEADER_RULES_VERSION = "4"
+EVIDENCE_HEADER_RULES_VERSION = "5"
 
 # The version of the incident file's shape (ADR 0028: a file goodall
 # cannot rebuild keeps its shape, and a new shape raises this). Version 2
 # added the optional [window] (goodall-p1ma); a version 1 file is read by
-# `incident_version_1_to_2`, in memory, and never rewritten.
-INCIDENT_FILE_SCHEMA_VERSION = 2
+# `incident_version_1_to_2`, in memory, and never rewritten. Version 3
+# (goodall-q55e) replaced [[moment]] and [window] with numbered
+# [[highlight]] tables, each with its own window; a version 2 file is read
+# as it always was, its moments and window kept as they were.
+INCIDENT_FILE_SCHEMA_VERSION = 3
 
 # The name a person knows each family of source applications by, from
 # the start of goodall's word for the application. The header shows it
@@ -133,8 +147,14 @@ INCIDENT_KEYS = (
     "time_zone",
     "moment",
     "window",
+    "highlight",
 )
 WINDOW_KEYS = ("started_at", "ended_at")
+HIGHLIGHT_KEYS = ("first", "last", "window")
+# The keys only one version's shape has: version 3 moved the moments and the
+# window into each [[highlight]].
+VERSION_2_ONLY_KEYS = ("moment", "window")
+VERSION_3_ONLY_KEYS = ("highlight",)
 MOMENT_KEYS = ("kept_in", "path", "position", "content_block", "kind", "file", "line")
 
 # The labels of the ten parts, in order, as the terminal and the README show them.
@@ -223,11 +243,31 @@ class ContextWindow:
 
 
 @dataclass(frozen=True)
+class Highlight:
+    """One step, or a range of steps, the person highlighted for investigators, with its own context (version 3).
+
+    `number` counts from 1 in the order the incident file gives them, the
+    order the person made them. `last` is None for a single step. `window`
+    is the context the person chose to share around this highlight, or None
+    when they chose none: then the highlight shares the export's whole range.
+    """
+
+    number: int
+    first: MarkedMoment
+    last: MarkedMoment | None
+    window: ContextWindow | None
+
+
+@dataclass(frozen=True)
 class IncidentReport:
     """What the person said about the incident, read from their incident file.
 
     Every text is the person's own words, not yet redacted. None means the
     file did not give it.
+
+    A version 2 file gives `moments` and one `window`. A version 3 file
+    gives `highlights`, and `moments` then holds every step they name, in
+    order: each highlight's first step, then its last.
     """
 
     claim: str | None = None
@@ -239,6 +279,34 @@ class IncidentReport:
     time_zone: str | None = None
     moments: tuple[MarkedMoment, ...] = ()
     window: ContextWindow | None = None
+    highlights: tuple[Highlight, ...] = ()
+
+    def windows_shared(self) -> tuple[ContextWindow, ...]:
+        """The windows an export keeps what happened inside of, or () when it is cut to none.
+
+        Each highlight's window, when every highlight has one; a highlight
+        with none shares the whole range, and so does a file with neither
+        highlights nor a window.
+        """
+        if self.highlights:
+            windows = []
+            for highlight in self.highlights:
+                if highlight.window is None:
+                    return ()
+                windows.append(highlight.window)
+            return tuple(windows)
+        if self.window is not None:
+            return (self.window,)
+        return ()
+
+    def gives_a_window(self) -> bool:
+        """True when the file gives any context window, whether or not an export can be cut to it."""
+        if self.window is not None:
+            return True
+        for highlight in self.highlights:
+            if highlight.window is not None:
+                return True
+        return False
 
 
 @dataclass(frozen=True)
@@ -332,27 +400,16 @@ def read_incident_file(path: Path) -> IncidentReport | Failure:
         discovered_on = document["discovered_on"]
     moments = []
     for moment in document.get("moment", []):
-        if "file" in moment:
-            moments.append(
-                MarkedMoment(
-                    kept_in="",
-                    path=PurePosixPath(),
-                    position=moment["line"],
-                    content_block=moment.get("content_block"),
-                    kind=moment.get("kind"),
-                    file=Path(moment["file"]),
-                )
-            )
-            continue
-        moments.append(
-            MarkedMoment(
-                kept_in=moment["kept_in"],
-                path=PurePosixPath(moment["path"]),
-                position=moment["position"],
-                content_block=moment.get("content_block"),
-                kind=moment.get("kind"),
-            )
-        )
+        moments.append(marked_moment_of(moment))
+    highlights = []
+    for number, table in enumerate(document.get("highlight", []), start=1):
+        first = marked_moment_of(table["first"])
+        moments.append(first)
+        last = None
+        if "last" in table:
+            last = marked_moment_of(table["last"])
+            moments.append(last)
+        highlights.append(Highlight(number, first, last, window_of(table)))
     return IncidentReport(
         claim=document.get("claim"),
         discovered_on=discovered_on,
@@ -363,11 +420,35 @@ def read_incident_file(path: Path) -> IncidentReport | Failure:
         time_zone=document.get("time_zone"),
         moments=tuple(moments),
         window=window_of(document),
+        highlights=tuple(highlights),
+    )
+
+
+def marked_moment_of(moment: dict[str, Any]) -> MarkedMoment:
+    """One step, by its event address or by its file and line, from a table `moment_problem` passed."""
+    if "file" in moment:
+        return MarkedMoment(
+            kept_in="",
+            path=PurePosixPath(),
+            position=moment["line"],
+            content_block=moment.get("content_block"),
+            kind=moment.get("kind"),
+            file=Path(moment["file"]),
+        )
+    return MarkedMoment(
+        kept_in=moment["kept_in"],
+        path=PurePosixPath(moment["path"]),
+        position=moment["position"],
+        content_block=moment.get("content_block"),
+        kind=moment.get("kind"),
     )
 
 
 def window_of(document: dict[str, object]) -> ContextWindow | None:
-    """The context window of an incident file `incident_problem` passed, or None when it gives none."""
+    """The context window of an incident file, or of one of its highlights, or None when it gives none.
+
+    `document` has passed `incident_problem`.
+    """
     table = document.get("window")
     if not isinstance(table, dict):
         return None
@@ -395,6 +476,13 @@ def upgraded_incident_document(document: dict[str, Any]) -> dict[str, Any] | str
         )
     if version == 1:
         return incident_version_1_to_2(document)
+    if version == 2:
+        # Version 3 moved the moments and the window into each highlight. A
+        # version 2 file is read in its own shape (`incident_problem`), since
+        # its moments, sharing one window, are not highlights the person made.
+        for key in VERSION_3_ONLY_KEYS:
+            if key in document:
+                return f"gives [[{key}]], which needs schema_version = 3"
     return document
 
 
@@ -407,6 +495,8 @@ def incident_version_1_to_2(document: dict[str, Any]) -> dict[str, Any] | str:
     """
     if "window" in document:
         return "gives a [window], which needs schema_version = 2"
+    if "highlight" in document:
+        return "gives [[highlight]], which needs schema_version = 3"
     upgraded = dict(document)
     upgraded["schema_version"] = 2
     return upgraded
@@ -417,8 +507,13 @@ def incident_problem(document: dict[str, object]) -> str | None:
     for key in document:
         if key not in INCIDENT_KEYS:
             return f"has a key goodall does not know, {key!r}"
-    if document.get("schema_version") != INCIDENT_FILE_SCHEMA_VERSION:
+    version = document.get("schema_version")
+    if version not in (2, INCIDENT_FILE_SCHEMA_VERSION) or isinstance(version, bool):
         return f"does not say schema_version = {INCIDENT_FILE_SCHEMA_VERSION}"
+    if version == INCIDENT_FILE_SCHEMA_VERSION:
+        for key in VERSION_2_ONLY_KEYS:
+            if key in document:
+                return f"gives {key}, which version 3 gives inside each [[highlight]] instead"
     for key in ("claim", "environment", "lost"):
         if key not in document:
             continue
@@ -447,12 +542,41 @@ def incident_problem(document: dict[str, object]) -> str | None:
         if problem is not None:
             return problem
     if "window" in document:
-        return window_problem(document["window"])
+        problem = window_problem(document["window"])
+        if problem is not None:
+            return problem
+    highlights = document.get("highlight", [])
+    if not isinstance(highlights, list):
+        return "gives highlight as something other than a list of [[highlight]] tables"
+    for number, highlight in enumerate(highlights, start=1):
+        problem = highlight_problem(highlight)
+        if problem is not None:
+            return f"says highlight {number} {problem}"
+    return None
+
+
+def highlight_problem(highlight: object) -> str | None:
+    """What is wrong with one [[highlight]] table, said after its number, or None."""
+    if not isinstance(highlight, dict):
+        return "is not a [[highlight]] table"
+    for key in highlight:
+        if key not in HIGHLIGHT_KEYS:
+            return f"has a key goodall does not know, {key!r}"
+    if "first" not in highlight:
+        return "has no first step"
+    for key in ("first", "last"):
+        if key not in highlight:
+            continue
+        problem = moment_problem(highlight[key], noun="step")
+        if problem is not None:
+            return problem
+    if "window" in highlight:
+        return window_problem(highlight["window"])
     return None
 
 
 def window_problem(window: object) -> str | None:
-    """What is wrong with the [window] table, or None."""
+    """What is wrong with a [window] table, or None."""
     if not isinstance(window, dict):
         return "gives window as something other than a [window] table"
     for key in window:
@@ -470,38 +594,40 @@ def window_problem(window: object) -> str | None:
     return None
 
 
-def moment_problem(moment: object) -> str | None:
-    """What is wrong with one [[moment]] table, or None."""
+def moment_problem(moment: object, noun: str = "moment") -> str | None:
+    """What is wrong with one [[moment]] table, or with a highlight's step when `noun` is "step", or None."""
     if not isinstance(moment, dict):
-        return "gives a moment that is not a [[moment]] table"
+        if noun == "moment":
+            return "gives a moment that is not a [[moment]] table"
+        return f"gives a {noun} that is not a table"
     for key in moment:
         if key not in MOMENT_KEYS:
-            return f"has a moment with a key goodall does not know, {key!r}"
+            return f"has a {noun} with a key goodall does not know, {key!r}"
     for key in ("content_block", "line"):
         if key in moment and (not isinstance(moment[key], int) or isinstance(moment[key], bool)):
-            return f"has a moment whose {key} is not a whole number"
+            return f"has a {noun} whose {key} is not a whole number"
     if "kind" in moment and not isinstance(moment["kind"], str):
-        return "has a moment whose kind is not a word"
+        return f"has a {noun} whose kind is not a word"
     if "file" in moment:
         # Given by file and line, as goodall report shows a moment.
         for key in ("kept_in", "path", "position"):
             if key in moment:
-                return f"has a moment that gives both file and {key}; give file and line, or kept_in, path and position"
+                return f"has a {noun} that gives both file and {key}; give file and line, or kept_in, path and position"
         if not isinstance(moment["file"], str) or not moment["file"]:
-            return "has a moment whose file is not a path"
+            return f"has a {noun} whose file is not a path"
         if "line" not in moment:
-            return "has a moment with a file and no line"
+            return f"has a {noun} with a file and no line"
         return None
     if "line" in moment:
-        return "has a moment with a line and no file"
+        return f"has a {noun} with a line and no file"
     if moment.get("kept_in") not in KEPT_IN:
-        return "has a moment whose kept_in is not one goodall timeline --json gives"
+        return f"has a {noun} whose kept_in is not one goodall timeline --json gives"
     if not isinstance(moment.get("path"), str) or not moment["path"]:
-        return "has a moment with no path"
+        return f"has a {noun} with no path"
     if "position" not in moment:
-        return "has a moment with no position"
+        return f"has a {noun} with no position"
     if not isinstance(moment["position"], int) or isinstance(moment["position"], bool):
-        return "has a moment whose position is not a whole number"
+        return f"has a {noun} whose position is not a whole number"
     return None
 
 
@@ -572,28 +698,38 @@ def build_evidence_header(
 
     marked: list[HeaderEntry] = []
     for given_moment in report.moments:
-        moment = given_moment.placed_in(folders or {})
-        found = None
-        for header_entry in header_entries:
-            if moment.matches(header_entry.entry):
-                found = header_entry
-                break
+        found = exported_entry_at(given_moment, header_entries, folders)
         if found is None:
             header.warnings.append(moment_not_exported_warning())
         elif found not in marked:
             marked.append(found)
     marked.sort(key=lambda header_entry: header_entry.entry.started_at)
+    found_highlights = []
+    for highlight in report.highlights:
+        first = exported_entry_at(highlight.first, header_entries, folders)
+        last = first
+        if highlight.last is not None:
+            last = exported_entry_at(highlight.last, header_entries, folders)
+        found_highlights.append(FoundHighlight(highlight, first, last))
 
     of_history = facts.of_history
     header.parts.append((LABEL_CLAIMED, persons_words(report.claim, redactor, of_history)))
     window = report.window if facts.covers_window else None
-    if report.window is not None and not facts.covers_window:
+    if report.windows_shared() and not facts.covers_window:
         header.warnings.append(window_not_applied_warning())
-    header.parts.append((LABEL_WHEN, when_text(report, marked, header_entries, shown, window)))
+    elif report.gives_a_window() and not report.windows_shared():
+        header.warnings.append(highlight_without_window_warning())
+    if found_highlights:
+        header.parts.append((LABEL_WHEN, highlights_when_text(report, found_highlights, header_entries, shown, facts)))
+    else:
+        header.parts.append((LABEL_WHEN, when_text(report, marked, header_entries, shown, window)))
     header.parts.append((LABEL_WHERE, where_text(report, marked, redactor, of_history)))
     header.parts.append((LABEL_WHO_ACTED, who_acted_text(header_entries, of_history)))
     header.parts.append((LABEL_HARMED, harmed_text(report, redactor, of_history)))
-    header.parts.append((LABEL_MOMENT, moment_text(report, marked, header_entries, shown)))
+    if found_highlights:
+        header.parts.append((LABEL_MOMENT, highlights_moment_text(found_highlights, header_entries, shown)))
+    else:
+        header.parts.append((LABEL_MOMENT, moment_text(report, marked, header_entries, shown)))
     if not of_history:
         # Always "not recorded" today, so an export of history leaves it out.
         header.parts.append(
@@ -607,6 +743,33 @@ def build_evidence_header(
     header.parts.append((LABEL_EVIDENCE, evidence_text(facts, header.holds_persons_words)))
     header.parts.append((LABEL_PROVENANCE, provenance_text(facts, shown)))
     return header
+
+
+@dataclass(frozen=True)
+class FoundHighlight:
+    """A highlight and the exported entries at its first and last step, each None when the export does not hold it.
+
+    For a highlight of a single step, `last` is the same entry as `first`.
+    """
+
+    highlight: Highlight
+    first: HeaderEntry | None
+    last: HeaderEntry | None
+
+    def is_one_step(self) -> bool:
+        """True when the highlight names one step, or a range whose first and last step are the same entry."""
+        return self.highlight.last is None or self.first == self.last
+
+
+def exported_entry_at(
+    given_moment: MarkedMoment, header_entries: list[HeaderEntry], folders: dict[str, list[Path]] | None
+) -> HeaderEntry | None:
+    """The exported entry at a marked or highlighted step, or None when the export does not hold it."""
+    moment = given_moment.placed_in(folders or {})
+    for header_entry in header_entries:
+        if moment.matches(header_entry.entry):
+            return header_entry
+    return None
 
 
 def persons_words(text: str | None, redactor: Redactor, of_history: bool = False) -> str:
@@ -677,9 +840,57 @@ def when_text(
     return " ".join(sentences)
 
 
-def window_sentence(window: ContextWindow, shown: TimeShown) -> str:
+def highlights_when_text(
+    report: IncidentReport,
+    found_highlights: list[FoundHighlight],
+    header_entries: list[HeaderEntry],
+    shown: TimeShown,
+    facts: ExportFacts,
+) -> str:
+    """Part 2 for a version 3 incident file: each highlight by its number, with its context, then as `when_text`.
+
+    A highlight's context is named only when the export was cut to the
+    highlights' windows, so the header never claims a window the export
+    does not keep (rule 10).
+    """
+    step_word = "step" if shown.for_people else "entry"
+    steps_word = "steps" if shown.for_people else "entries"
+    sentences = []
+    for found in found_highlights:
+        number = found.highlight.number
+        if found.first is None or found.last is None:
+            sentences.append(f"Highlight {number}: not among the records exported.")
+            continue
+        if found.is_one_step():
+            sentence = f"Highlight {number}: the {step_word} at {shown.text(found.first.entry.started_at)}"
+        else:
+            # The file may give the range's ends in either order; the header reads forward in time.
+            earlier_at = min(found.first.entry.started_at, found.last.entry.started_at)
+            later_at = max(found.first.entry.started_at, found.last.entry.started_at)
+            first = shown.text(earlier_at)
+            last = shown.text(later_at)
+            sentence = f"Highlight {number}: the {steps_word} from {first} to {last}"
+            if first == last:
+                # Steps seconds apart share a minute, and "from 18:20 to 18:20" would read as a mistake.
+                sentence = f"Highlight {number}: the {steps_word} at {first}"
+        window = found.highlight.window
+        if window is not None and facts.covers_window:
+            sentence += "; " + window_sentence(window, shown, "context shared, chosen by the person")
+        else:
+            sentence += "."
+        sentences.append(sentence)
+    rest = when_text(report, [], header_entries, shown)
+    if rest.startswith("The moment: not recorded. "):
+        rest = rest.removeprefix("The moment: not recorded. ")
+    if rest != NOT_RECORDED:
+        sentences.append(rest)
+    return " ".join(sentences)
+
+
+def window_sentence(
+    window: ContextWindow, shown: TimeShown, opening: str = "The window shared, chosen by the person"
+) -> str:
     """The context window in words: what the person chose to share around the moments they marked."""
-    opening = "The window shared, chosen by the person"
     if window.started_at is not None and window.ended_at is not None:
         return f"{opening}: from {shown.text(window.started_at)} to {shown.text(window.ended_at)}."
     if window.started_at is not None:
@@ -849,29 +1060,71 @@ def moment_text(
             f"At {shown.text(entry.started_at)}, {describe_entry(entry, shown.for_people)}, in {application}, "
             "marked by the person as where it went wrong."
         )
-        if shown.for_people and entry.source in UNLABELED_SOURCES:
-            # No rule says which of its steps were the person's, so "not
-            # recorded" would read as if the person did nothing.
-            continue
-        last_human = None
-        for earlier in header_entries:
-            if earlier.entry.started_at >= entry.started_at:
-                break
-            if earlier.session == header_entry.session and earlier.entry.actor == "human":
-                last_human = earlier
-        # An export of history says "step", as the setup page does.
-        action = "step" if shown.for_people else "action"
-        if last_human is None:
-            sentences.append(f"The person's last {action} before it in that session: not recorded.")
-        else:
-            sentences.append(
-                f"The person's last {action} before it in that session: "
-                f"{describe_entry(last_human.entry, shown.for_people)} at "
-                f"{shown.text(last_human.entry.started_at)}."
-            )
+        last_action = last_action_sentence(header_entry, header_entries, shown)
+        if last_action is not None:
+            sentences.append(last_action)
     if len(report.moments) > len(marked):
         sentences.append("Another moment marked is not among the records exported.")
     return " ".join(sentences)
+
+
+def highlights_moment_text(
+    found_highlights: list[FoundHighlight], header_entries: list[HeaderEntry], shown: TimeShown
+) -> str:
+    """Part 6 for a version 3 incident file: each highlight's first and last step, by its number.
+
+    Each step is described as `moment_text` describes a marked one, with
+    the person's last action before it in its session.
+    """
+    sentences = []
+    for found in found_highlights:
+        number = found.highlight.number
+        if found.first is None or found.last is None:
+            sentences.append(f"Highlight {number}: not among the records exported.")
+            continue
+        if found.is_one_step():
+            steps = [(found.first, "highlighted by the person")]
+        else:
+            steps = [
+                (found.first, "the first step highlighted by the person"),
+                (found.last, "the last step highlighted by the person"),
+            ]
+        for header_entry, what in steps:
+            entry = header_entry.entry
+            application = application_words(entry.source_application, shown.for_people)
+            sentences.append(
+                f"Highlight {number}, at {shown.text(entry.started_at)}, "
+                f"{describe_entry(entry, shown.for_people)}, in {application}, {what}."
+            )
+            last_action = last_action_sentence(header_entry, header_entries, shown)
+            if last_action is not None:
+                sentences.append(last_action)
+    return " ".join(sentences)
+
+
+def last_action_sentence(header_entry: HeaderEntry, header_entries: list[HeaderEntry], shown: TimeShown) -> str | None:
+    """The person's last action before this entry in its session, in words; None for history's Antigravity steps.
+
+    No rule says which of Antigravity's steps were the person's, so "not
+    recorded" would read as if the person did nothing.
+    """
+    entry = header_entry.entry
+    if shown.for_people and entry.source in UNLABELED_SOURCES:
+        return None
+    last_human = None
+    for earlier in header_entries:
+        if earlier.entry.started_at >= entry.started_at:
+            break
+        if earlier.session == header_entry.session and earlier.entry.actor == "human":
+            last_human = earlier
+    # An export of history says "step", as the setup page does.
+    action = "step" if shown.for_people else "action"
+    if last_human is None:
+        return f"The person's last {action} before it in that session: not recorded."
+    return (
+        f"The person's last {action} before it in that session: "
+        f"{describe_entry(last_human.entry, shown.for_people)} at {shown.text(last_human.entry.started_at)}."
+    )
 
 
 def afterwards_text(marked: list[HeaderEntry], header_entries: list[HeaderEntry], facts: ExportFacts) -> str:
@@ -962,7 +1215,7 @@ def incident_file_missing_failure(path: Path) -> Failure:
     looked for in the folder the command was run from: the owner's hand test
     of 2026-12-12 ran it from ~/repos with the file in ~, and was told to fix
     a file that was not there. The setup page writes the file into
-    ~/goodall-share/ (src/goodall/surfaces/history_share.py), so that is the
+    ~/goodall-exports/ (src/goodall/surfaces/history_share.py), so that is the
     example given.
     """
     return Failure(
@@ -970,9 +1223,9 @@ def incident_file_missing_failure(path: Path) -> Failure:
         what_happened=f"There is no file at {path.absolute()}. Nothing was exported.",
         why="goodall looks for a file name given without a folder in the folder the command is run from.",
         what_to_do_next=(
-            "Give the incident file's full path, for example --incident ~/goodall-share/incident.toml, the folder "
-            "the setup page writes it to, and run the export again; or leave out --incident to export with every "
-            "part the person gives shown as not recorded."
+            "Give the incident file's full path, for example --incident ~/goodall-exports/<name>.incident.toml, in "
+            "the folder the setup page writes it to, and run the export again; or leave out --incident to export "
+            "with every part the person gives shown as not recorded."
         ),
     )
 
@@ -986,6 +1239,22 @@ def moment_not_exported_warning() -> Failure:
         what_to_do_next=(
             "Check the moment's address against goodall timeline --json, and the --since and --repo given. The "
             "export was written; the header says the moment is not among its records."
+        ),
+    )
+
+
+def highlight_without_window_warning() -> Failure:
+    """The warning for highlights of which some give a context window and some do not, so none is cut to."""
+    return Failure(
+        kind="incident_highlight_without_window",
+        what_happened=(
+            "A highlight in the incident file has no context window, so this export holds its whole range, "
+            "not only the windows the other highlights give."
+        ),
+        why="A highlight with no window shares everything around it.",
+        what_to_do_next=(
+            "Check that this export holds no more than you mean to share; or give every [[highlight]] a "
+            "[highlight.window] and run the export again. The export was written."
         ),
     )
 

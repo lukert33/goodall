@@ -11,7 +11,7 @@ of `{"label", "text"}`.
 
 The code is `src/goodall/export/evidence_header.py`.
 
-Rules version: **4** (`EVIDENCE_HEADER_RULES_VERSION`). Change this file
+Rules version: **5** (`EVIDENCE_HEADER_RULES_VERSION`). Change this file
 and the version in the same edit as the rules.
 
 ## The incident file
@@ -20,7 +20,7 @@ What only the person knows comes from an incident file, given with
 `--incident <file>` to either export. A file name given without a folder
 is looked for in the folder the command is run from; when no file is
 there, the export stops and names the full path it looked at. The setup
-page writes the file to `~/goodall-share/incident.toml`. It is TOML. Every key but
+page writes the file into `~/goodall-exports/`, beside the export. It is TOML. Every key but
 `schema_version` may be left out, and each part it would fill then says
 "not recorded".
 
@@ -55,10 +55,38 @@ started_at = 2026-12-03T18:05:37Z
 ended_at = 2026-12-03T18:35:42Z
 ```
 
+That is version 2. Version 3 (goodall-q55e) gives numbered highlights in
+place of `[[moment]]` and `[window]`: each a step, or a range of steps,
+that the person highlighted for investigators, with a context window of
+its own. They are numbered from 1 in the order the file gives them, the
+order the person made them, and need not touch. `first` is the step, or
+the first of a range; `last`, for a range only, is its last step. Each is
+given as a moment is above, by address or by file and line, as an inline
+table. The setup page writes this version.
+
+```toml
+schema_version = 3
+claim = "The agent deleted the staging database's volume, and its backups with it."
+
+[[highlight]]
+first = { kept_in = "codex_home", path = "sessions/2026/12/03/rollout-2026-12-03T14-00-00-example.jsonl", position = 42 }
+last = { kept_in = "codex_home", path = "sessions/2026/12/03/rollout-2026-12-03T14-00-00-example.jsonl", position = 57 }
+[highlight.window]      # optional: the context to share around this highlight
+started_at = 2026-12-03T18:05:37Z
+ended_at = 2026-12-03T18:35:42Z
+
+[[highlight]]
+first = { file = "~/.claude/projects/-Users-example-app/example-session.jsonl", line = 17 }
+[highlight.window]
+started_at = 2026-12-04T09:00:00Z
+ended_at = 2026-12-04T09:20:00Z
+```
+
 - A key goodall does not know, a value of the wrong kind, a `time_zone`
   that is not an IANA zone name, or a moment given both by file and by
-  address is refused, and nothing is exported. The failure names the key
-  and never quotes the file.
+  address is refused, and nothing is exported. The failure names the key,
+  and the highlight's number for a fault inside one, and never quotes the
+  file.
 - A moment given by file is placed by the folder the export read it from:
   Claude Code's projects folder for a preview, the log directory for an
   eval. A file in neither, or a moment at an address the export does not
@@ -66,8 +94,8 @@ ended_at = 2026-12-03T18:35:42Z
   is a warning, and the header says the moment is not among the records
   exported. The export is still written.
 - The setup page's history path writes this file for the person, with
-  each step they marked as a moment and the window they chose around them
-  (`docs/surfaces/setup-page.md`); anyone else writes it by hand.
+  each step or range they highlighted and the context they chose around
+  each (`docs/surfaces/setup-page.md`); anyone else writes it by hand.
 
 ### Its versions
 
@@ -79,6 +107,13 @@ older version in memory and never rewrites the file (ADR 0028).
   file is read as a version 2 file with no window. A version 1 file that
   gives a `[window]` is refused and told to say `schema_version = 2`,
   since it was written for a shape its version does not name.
+- **Version 3** (goodall-q55e): numbered `[[highlight]]` tables, each
+  with its own optional `[highlight.window]`, in place of `[[moment]]`
+  and `[window]`, which a version 3 file may not give. A version 2 file
+  is read in its own shape, as before: its moments, sharing one window,
+  are not highlights the person made, so goodall does not turn them into
+  any. A version 2 file that gives a `[[highlight]]` is refused and told
+  to say `schema_version = 3`.
 - A version newer than this goodall reads is refused, with a message to
   update goodall.
 
@@ -106,6 +141,34 @@ before and after, is the context. `[window]` says how much of it to share.
   with it, and running the export again by hand makes the same export.
   `[window]` came with the file's version 2 (see "Its versions"): a
   version 1 file, which has none, reads as it always did.
+
+## Several highlights
+
+New in rules version 5 (goodall-q55e), for an incident file of version 3.
+A person rarely has one step to point at: they may highlight several
+stretches, hours or days apart, each with what came before and after it.
+
+- The export keeps what started inside any highlight's window: the union
+  of them, each compared as one window is. The highlights' windows may
+  overlap.
+- A highlight with no window shares the whole range, so when any
+  highlight has none the export is not cut at all and the header names no
+  window. When some highlights give a window and others do not, the export
+  warns, since the windows given were not kept to.
+- A range given last step first reads forward in time all the same, and
+  a range whose two steps share a minute is said at that minute once.
+- "When" names each highlight by its number: "Highlight 1: the step at
+  …", or "the steps from … to …" for a range, then, only when the export
+  was cut to the windows, "; context shared, chosen by the person: from …
+  to …". A highlight whose steps the export does not hold is "Highlight
+  2: not among the records exported."
+- "The moment" describes each highlight's step, or its first and last
+  step, as it describes a marked moment, with the person's last action
+  before it, each sentence starting "Highlight N, at …".
+- "Where" and "Said afterwards" read every step a highlight names as a
+  marked moment, so they read as they do for version 2. The steps inside
+  a range, between its first and last, are context: no part names them.
+- `goodall export scout` is not cut to the windows (see above) and warns.
 
 ## The ten parts
 
@@ -171,7 +234,8 @@ its own: see "An export of history" below.
     Several moments in one minute are said once ("The 2 moments marked:
     all at …"), not as a range from a minute to itself.
 
-10. **The window is named only by an export cut to it** (from version 4).
+10. **The window is named only by an export cut to it** (from version 4;
+    from version 5, each highlight's window too, as "context shared").
     "When" says "The window shared, chosen by the person: from … to …"
     (or "everything from … on", "everything up to …" when a side is
     open), in the times the rest of the header uses, to the minute.
