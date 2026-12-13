@@ -23,7 +23,7 @@ import sqlite3
 import stat
 import subprocess
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -43,6 +43,7 @@ from goodall.attribution import (
     timeline_entries,
 )
 from goodall.attribution.human_actions import Interruption, ParseResult
+from goodall.attribution.transcript_lines import NumberedRecord
 from goodall.capture import records, work_blocks
 from goodall.command_line import cli
 from goodall.core.fake_runner import FakeRunner, PretendProgram
@@ -975,8 +976,8 @@ def found_by_the_human_action_rules_and(
     """
     found_by_the_rules = human_actions.parse_human_actions
 
-    def parse_with_more_rules(transcript: Path) -> ParseResult:
-        result = found_by_the_rules(transcript)
+    def parse_with_more_rules(transcript: Path, records: Sequence[NumberedRecord] | None = None) -> ParseResult:
+        result = found_by_the_rules(transcript, records)
         result.actions.extend(more_actions(result))  # type: ignore[arg-type]
         return result
 
@@ -1005,9 +1006,15 @@ def test_a_rule_that_finds_one_more_human_action_on_a_line_leaves_every_earlier_
     found_by_the_human_action_rules_and(monkeypatch, an_interruption_on_the_reply)
     after = entries_by_event_address(timeline_as_json(["--all", "--rebuild"], BLOCK_END + timedelta(minutes=2)))
 
+    # The rule reaches the actor labels too, as a real one would: line 8 is
+    # now the person's, so it gives the interruption in place of its own
+    # words (rule 4). Every other entry keeps its address and its columns.
+    the_reply = ("log_directory", TRANSCRIPT_PATH, 8, 0, "message_text")
     assert set(after) - set(before) == {("log_directory", TRANSCRIPT_PATH, 8, None, "interruption")}
+    assert set(before) - set(after) == {the_reply}
     for address, entry in before.items():
-        assert after[address] == entry
+        if address != the_reply:
+            assert after[address] == entry
 
 
 def test_a_build_that_would_give_two_entries_one_event_address_fails_and_keeps_the_last_good_timeline(
