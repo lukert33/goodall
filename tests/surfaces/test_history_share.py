@@ -530,3 +530,34 @@ def test_the_setup_page_shows_its_tagline_only_on_the_new_record_path() -> None:
         encoding="utf-8"
     )
     assert 'getElementById("masthead-tagline").hidden = state.path !== "new"' in page_script
+
+
+def test_a_full_page_holds_the_busiest_day_not_the_oldest_steps(
+    history: SyntheticHistory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    whole: Any = history_share.history_for_page(RealRunner(), NOW)
+    busiest_day = whole["most_active_day"]
+    busiest_count = 0
+    for day in whole["days"]:
+        if day["day"] == busiest_day:
+            busiest_count = len(day["steps"])
+    assert len(whole["days"]) > 1, "the synthetic history needs steps on more than one day"
+    monkeypatch.setattr(history_share, "MOST_STEPS_ON_THE_PAGE", busiest_count)
+
+    page_history: Any = history_share.history_for_page(RealRunner(), NOW)
+
+    assert page_history["most_active_day"] == busiest_day
+    held_days = [day["day"] for day in page_history["days"]]
+    assert held_days == [busiest_day]
+    assert page_history["steps_left_out"] > 0
+
+
+def test_days_to_hold_start_from_the_busiest_and_add_neighbors_up_to_the_cap() -> None:
+    counts = {"2026-12-01": 40, "2026-12-02": 5, "2026-12-03": 90, "2026-12-04": 20, "2026-12-05": 30}
+
+    chosen = history_share.days_to_hold(counts, 120)
+
+    # The busiest day (90), then the later neighbor (20) fits, then the earlier neighbor (5) fits, then 30 does not.
+    assert chosen == ["2026-12-02", "2026-12-03", "2026-12-04"]
+    assert history_share.days_to_hold(counts, 50) == ["2026-12-03"]
+    assert history_share.days_to_hold({}, 50) == []
