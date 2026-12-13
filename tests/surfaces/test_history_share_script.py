@@ -36,7 +36,8 @@ function run(argv) {
       fraction: historyReadingFraction(input.progress),
       failed: historyReadingFailed(input.progress),
       export_words: historyExportWords(input.progress),
-      export_pending: historyExportPending(input.progress)
+      export_pending: historyExportPending(input.progress),
+      export_done: historyExportDone(input.progress)
     });
   }
   var found = input.starting.history;
@@ -589,3 +590,19 @@ def test_after_the_export_is_asked_for_the_page_says_it_is_being_made_until_good
     assert made["export_words"].startswith("Your export is made.")
     assert not_made["export_pending"] is False
     assert "Terminal" in not_made["export_words"]
+
+
+def test_when_goodall_has_gone_before_saying_the_export_is_made_the_page_stops_its_bar_and_points_at_the_terminal(
+    driver_script: Path,
+) -> None:
+    """The page's folder is removed when goodall onboard ends: a bar left moving forever was the goodall-pkjl bug."""
+    gone = reading_of(driver_script, {"stage": "gone", "done": 0, "total": 0})
+
+    assert gone["export_pending"] is False
+    assert "Terminal" in gone["export_words"]
+
+
+def test_the_made_export_is_headed_done(driver_script: Path) -> None:
+    made = reading_of(driver_script, {"stage": "made", "done": 0, "total": 0})
+
+    assert made["export_done"] is True

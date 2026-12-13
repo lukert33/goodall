@@ -344,6 +344,10 @@ def write_setup_page(
     return pages.write_private_page(folder, PAGE_FILE_NAME, page_text)
 
 
+# How long goodall stays after saying the export is made, for the open page to load that word before its folder goes.
+SECONDS_FOR_THE_PAGE_TO_HEAR = 3.0
+
+
 @dataclass
 class Waiting:
     """Where one run of the setup page has got to. Mutable on purpose: the waiting loop updates it.
@@ -484,6 +488,11 @@ def wait_for_answers(terminal: Terminal, runner: Runner, clock: Callable[[], dat
             if waiting.reading is not None:
                 made = history_exit_code == exit_codes.SUCCESS
                 waiting.reading.write_progress("made" if made else "not_made", 0, 0)
+                if history.sharing_level != "redacted":
+                    # The page's folder is removed as soon as this run ends, and the page looks for the file every
+                    # 700 milliseconds or so: stay long enough for it to hear, or its bar moves forever
+                    # (goodall-pkjl). A redacted request keeps the page open, so there is no hurry there.
+                    pages.pause(SECONDS_FOR_THE_PAGE_TO_HEAR)
             if history.sharing_level == "redacted":
                 # Nothing was shared, and the page is still open to choose the other level.
                 return None

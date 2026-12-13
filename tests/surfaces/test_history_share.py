@@ -23,7 +23,6 @@ from typing import Any
 import pytest
 
 from claude_code_history import SyntheticHistory, write_synthetic_history
-from goodall.attribution import timeline_command
 from goodall.command_line import cli
 from goodall.core import exit_codes
 from goodall.core.fake_runner import FakeRunner
@@ -233,6 +232,21 @@ def test_the_page_is_told_the_export_is_being_made_until_goodall_has_made_it(his
     assert exit_code == exit_codes.SUCCESS, errors
     assert len(browser.progress_when_the_summary_opened) == 1
     assert '"stage": "making"' in browser.progress_when_the_summary_opened[0]
+
+
+def test_goodall_stays_long_enough_after_the_export_for_the_page_to_hear_it_is_made(
+    history: SyntheticHistory, no_real_waiting: list[float]
+) -> None:
+    """goodall-pkjl: the page's folder is removed when onboard ends, so the page never heard "made" and hung."""
+    repository = str(history.sessions["main_checkout"].cwd)
+    browser = BrowserThatSaves(
+        lambda code: history_answers_text(code=code, folders=[repository]), history.home / "Downloads"
+    )
+
+    exit_code, _output, errors = run_onboard(browser)
+
+    assert exit_code == exit_codes.SUCCESS, errors
+    assert no_real_waiting[-1] >= 2.0
 
 
 def test_sharing_history_on_the_page_writes_the_incident_file_and_runs_the_metadata_export(
@@ -536,13 +550,9 @@ def test_marking_a_step_makes_the_export_with_the_moment_and_shows_where_it_is_a
     assert "context chosen by the person: from " in readme
     exported = json.loads((exports / name / "timeline.json").read_text())
     assert exported["highlights"][0]["window"]["started_at"] == marked["at"][:16] + "Z"
-    # The highlight marks one step; the export holds every step of the day chosen in that folder (goodall-5cxp).
-    # The page lists no bookkeeping entry and the export keeps them, so those are set aside to compare.
-    listed_kinds = []
-    for entry in exported["entries"]:
-        if entry["kind"] not in timeline_command.BOOKKEEPING_KINDS:
-            listed_kinds.append(entry["kind"])
-    assert len(listed_kinds) == len(in_repository)
+    # The highlight marks one step; the export holds every step the page listed for that day and folder
+    # (goodall-5cxp), and the same number.
+    assert len(exported["entries"]) == len(in_repository)
     assert exported["highlighted_entries"] == 1
     shown = " ".join(output.split())
     assert f"Your export is ready in ~/goodall-exports/{name}" in shown
