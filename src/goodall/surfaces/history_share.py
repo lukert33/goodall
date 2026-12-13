@@ -176,7 +176,8 @@ def history_for_page(runner: Runner, now: datetime) -> dict[str, object]:
     - `most_active_day` is the day with the most steps, which the page's
       date pickers open on.
     - `steps_left_out` counts the steps the page could not hold
-      (MOST_STEPS_ON_THE_PAGE).
+      (MOST_STEPS_ON_THE_PAGE). The page holds the busiest day and the
+      days beside it (days_to_hold), not the oldest steps.
 
     Never raises for what it cannot read: a Mac with no history gives empty
     lists, and the page says so.
@@ -204,12 +205,20 @@ def history_for_page(runner: Runner, now: datetime) -> dict[str, object]:
     sessions, folders = sessions_for_page(inventory, projects_folder)
     document["sessions"] = sessions
     read = timeline_history.read_history_of(inventory, selection, now)
-    steps_left_out = 0
-    held: list[TimelineEntry] = []
+    steps_of_the_page: list[TimelineEntry] = []
+    step_counts: dict[str, int] = {}
     for entry in read.entries:
         if not is_a_step(entry):
             continue
-        if len(held) >= MOST_STEPS_ON_THE_PAGE:
+        steps_of_the_page.append(entry)
+        day_name = entry.started_at.astimezone().strftime("%Y-%m-%d")
+        step_counts[day_name] = step_counts.get(day_name, 0) + 1
+    days_held = set(days_to_hold(step_counts, MOST_STEPS_ON_THE_PAGE))
+    steps_left_out = 0
+    held: list[TimelineEntry] = []
+    for entry in steps_of_the_page:
+        day_name = entry.started_at.astimezone().strftime("%Y-%m-%d")
+        if day_name not in days_held or len(held) >= MOST_STEPS_ON_THE_PAGE:
             steps_left_out += 1
             continue
         held.append(entry)
@@ -231,6 +240,41 @@ def history_for_page(runner: Runner, now: datetime) -> dict[str, object]:
     document["days"] = days_for_page
     document["steps_left_out"] = steps_left_out
     return document
+
+
+def days_to_hold(step_counts: dict[str, int], most_steps: int) -> list[str]:
+    """The days whose steps the page holds, in date order: the busiest day, then days beside it while they fit.
+
+    Holding the first steps in time order would, on a busy history, fill the
+    page with the oldest day and open the date pickers there. Neighbors are
+    the adjacent days that have steps, the later one tried first because
+    recent work is likelier to be looked at; each is taken only whole, and
+    taking stops when neither side fits. The busiest day is always held,
+    and the caller cuts it to `most_steps` when it alone is more.
+    """
+    if not step_counts:
+        return []
+    ordered = sorted(step_counts)
+    busiest_index = 0
+    for index, day_name in enumerate(ordered):
+        if step_counts[day_name] > step_counts[ordered[busiest_index]]:
+            busiest_index = index
+    first_index = busiest_index
+    last_index = busiest_index
+    total = step_counts[ordered[busiest_index]]
+    while True:
+        grew = False
+        if last_index + 1 < len(ordered) and total + step_counts[ordered[last_index + 1]] <= most_steps:
+            last_index += 1
+            total += step_counts[ordered[last_index]]
+            grew = True
+        if first_index > 0 and total + step_counts[ordered[first_index - 1]] <= most_steps:
+            first_index -= 1
+            total += step_counts[ordered[first_index]]
+            grew = True
+        if not grew:
+            break
+    return ordered[first_index : last_index + 1]
 
 
 @dataclass
