@@ -385,6 +385,28 @@ def test_when_the_wait_runs_out_nothing_is_written_and_goodall_says_so(
     assert sum(no_real_waiting) == pages.WAIT_LIMIT_SECONDS
 
 
+def test_adding_a_note_again_while_a_form_waits_opens_a_new_form_and_ends_the_earlier_wait(
+    record_repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A person who closed the first form unsaved must be able to choose Add note… again at
+    # once (goodall-8ulb): the earlier command ends by itself instead of waiting an hour.
+    second_runs: list[GoodallRun] = []
+
+    def choose_add_note_again(seconds: float) -> None:
+        if not second_runs:
+            second_runs.append(run_goodall(["annotate", "--page"], press_save_note()))
+
+    monkeypatch.setattr(pages, "pause", choose_add_note_again)
+
+    first_run = run_goodall(["annotate", "--page"], PersonAtTheBrowser(lambda document: None))
+
+    [second_run] = second_runs
+    assert second_run.exit_code == exit_codes.SUCCESS, second_run.standard_error
+    assert len(note_files(record_repo)) == 1
+    assert first_run.exit_code == exit_codes.SUCCESS, first_run.standard_error
+    assert "newer note form" in one_line(first_run.standard_output)
+
+
 def test_control_c_while_waiting_stops_cleanly_and_records_nothing(
     record_repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

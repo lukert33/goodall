@@ -49,6 +49,7 @@ reaches the stub. This file is shared by every seat's tests.
 
 import os
 import stat
+import tempfile
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -99,6 +100,12 @@ def isolated_home_folder(tmp_path_factory: pytest.TempPathFactory, monkeypatch: 
     home_folder = tmp_path_factory.mktemp("isolated-home")
     monkeypatch.setenv("HOME", str(Path(home_folder)))
     monkeypatch.delenv("CODEX_HOME", raising=False)
+
+
+@pytest.fixture(autouse=True)
+def isolated_temporary_folder(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep the pages' newest-form markers (goodall.surfaces.pages) out of the Mac's real temporary folder."""
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path_factory.mktemp("isolated-temporary")))
 
 
 @pytest.fixture(autouse=True)

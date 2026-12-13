@@ -128,6 +128,7 @@ def run_note_form(terminal: Terminal, runner: Runner, clock: Callable[[], dateti
     # Whole seconds, so the moment the form starts at reads back exactly.
     opened_at = clock().astimezone(UTC).replace(microsecond=0)
     one_time_code = pages.new_one_time_code()
+    pages.mark_as_newest_form("note", one_time_code)
     watch = pages.DownloadsWatch(downloads_folder(), NOTE_FILE_NAMES, {})
     try:
         with pages.private_page_folder("goodall-note-form-") as page_folder:
@@ -226,7 +227,16 @@ def wait_for_note(
             f"({minutes_left} minutes left). Press Control-C to stop."
         )
 
-    exit_code = pages.wait_for_saved_file(terminal, watch, use_note_file, reminder)
+    def is_newest() -> bool:
+        return pages.is_newest_form("note", one_time_code)
+
+    try:
+        exit_code = pages.wait_for_saved_file(terminal, watch, use_note_file, reminder, is_newest)
+    except pages.NewerFormOpened:
+        terminal.show_paragraph(
+            "A newer note form was opened, so goodall stopped waiting for this one. Nothing was recorded from it."
+        )
+        return exit_codes.SUCCESS
     if exit_code is not None:
         return exit_code
     terminal.show_failures([wait_ran_out_failure(watch.downloads)])

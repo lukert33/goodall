@@ -85,8 +85,8 @@ As for the note form: it looks in `~/Downloads` once a second for up to 60
 minutes, reminds you every 10 minutes in Terminal, and stops at Control-C.
 When the wait runs out nothing is marked, the command ends with exit code 1,
 and **Mark mistake…** comes back in the menu. A form closed without saving
-keeps **Mark mistake…** gray until then; mark mistakes with `goodall
-mistake mark` in Terminal meanwhile. A mistake file from an earlier form
+leaves the command waiting; choose **Mark mistake…** again and goodall opens
+a new form, marked at that moment, and the earlier command ends by itself. A mistake file from an earlier form
 carries another code, so goodall leaves it alone and says so once.
 
 ## The saved file
