@@ -206,3 +206,26 @@ def test_each_work_block_names_the_goodall_summary_command_that_opens_its_page(d
     ids = [block["id"] for block in dedicated["work_blocks"]]
     assert commands == [f"goodall summary {block_id}" for block_id in ids]
     assert len(commands) == 5
+
+
+def test_days_before_the_first_work_block_are_left_off_the_days_list(mixed: dict[str, Any]) -> None:
+    earlier_session = dict(mixed["agent_sessions"][0], day="2026-11-20")
+    document = dict(mixed, agent_sessions=[*mixed["agent_sessions"], earlier_session])
+
+    days = ask(document, "days")
+
+    assert days[0]["day"] == "2026-12-05"
+    assert [day["day"] for day in days if day["workBlocks"] == 0] == ["2026-12-06", "2026-12-08", "2026-12-09"]
+
+
+def test_a_day_with_sessions_but_no_work_block_is_marked_as_outside_work_blocks(mixed: dict[str, Any]) -> None:
+    days = ask(mixed, "days")
+
+    assert {day["day"]: day["inWorkBlocks"] for day in days} == {
+        "2026-12-05": True,
+        "2026-12-06": False,
+        "2026-12-07": True,
+        "2026-12-08": False,
+        "2026-12-09": False,
+        "2026-12-11": True,
+    }

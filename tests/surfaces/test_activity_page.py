@@ -206,3 +206,22 @@ def test_every_field_on_the_page_has_an_accessible_name(tmp_path: Path, monkeypa
     make_account(tmp_path, monkeypatch)
 
     assert fields_without_a_name(run_activity().page_texts[0]) == []
+
+
+def test_in_mixed_account_mode_the_range_runs_from_the_first_work_block_to_the_last(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    make_account(tmp_path, monkeypatch, account_mode="mixed")
+    original = activity_sources.sessions_outside_the_record
+
+    def with_an_older_session(*arguments: Any) -> list[dict[str, Any]]:
+        rows = original(*arguments)
+        rows.append(dict(rows[0], day="2026-11-20"))
+        return rows
+
+    monkeypatch.setattr(activity_sources, "sessions_outside_the_record", with_an_older_session)
+
+    document = page_document(run_activity().page_texts[0])
+
+    assert document["first_day"] == demo.FIRST_DAY.isoformat()
+    assert document["last_day"] == demo.THIRD_DAY.isoformat()
