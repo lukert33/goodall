@@ -103,22 +103,27 @@ def test_no_message_promises_more_than_goodall_does_today(phrase: str) -> None:
     assert files_holding(phrase) == []
 
 
-def test_the_readme_says_what_an_export_holds_today() -> None:
+def test_the_readme_and_the_overview_say_what_an_export_holds_today() -> None:
+    # The README is a short introduction since 2026-12-13 (goodall-ytjq); what it said at length about
+    # recording and exports is in docs/overview.md, so the same sentences are held there.
     readme = " ".join((REPOSITORY_FOLDER / "README.md").read_text(encoding="utf-8").split())
+    overview = " ".join((REPOSITORY_FOLDER / "docs" / "overview.md").read_text(encoding="utf-8").split())
 
     # The Scout export holds Claude Code conversations in full. Redaction is by pattern, version 0
-    # (goodall.export.redaction), and misses names and context, so the README says to read an export first.
-    assert "Only redacted or derived data is shared" not in readme
-    assert "It misses names and context, so read an export before sharing it" in readme
-    assert "Sharing is the person's choice" in readme
+    # (goodall.export.redaction), and misses names and context, so both say to read an export first.
+    assert "miss names and context, so read it before sharing it" in readme
+    assert "It misses names and context, so read an export before sharing it" in overview
+    assert "Sharing is the person's choice" in overview
     # ActivityWatch records for as long as it runs, and a continued conversation is copied whole.
-    assert "Nothing is recorded outside a work block" not in readme
-    assert "not only during a work block" in readme
-    assert "Nothing is recorded until you start a work block" not in readme
-    # Goodall copies nothing that conversations share (ADR 0034), so the README names no prompt history.
-    assert "prompt history" not in readme
-    # The eval account is where goodall records; the README does not say what cannot be reached from it.
-    assert "nothing outside it is recorded" not in readme
+    assert "not only during a work block" in overview
+    for text in (readme, overview):
+        assert "Only redacted or derived data is shared" not in text
+        assert "Nothing is recorded outside a work block" not in text
+        assert "Nothing is recorded until you start a work block" not in text
+        # Goodall copies nothing that conversations share (ADR 0034), so neither names a prompt history.
+        assert "prompt history" not in text
+        # The eval account is where goodall records; neither says what cannot be reached from it.
+        assert "nothing outside it is recorded" not in text
 
 
 def test_help_says_which_commands_are_not_built_yet() -> None:
