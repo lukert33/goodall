@@ -108,6 +108,22 @@ hand (see "The dry run").
 
 ### 0. The story, and `goodall onboard` (0:00 to 0:30)
 
+Another notable AI safety use case is to securely share
+evidence about incidents without sharing details about your life or business. 
+
+All of goodall's cross-provider transcript aggregation, annotation, and privacy preservation features work in a backward-looking way, so you can furnish
+incident data even though goodall was not installed at the time.
+
+The idea is that for every single person who publicly shares the details of
+a small scale AI catastrophe that affected them--like this case of the deletion of a startup's production database and backups--
+there are likely to be hundreds or thousands of people 
+who experienced similarly damaging real-world misalignment but 
+did not receive press coverage, and would never seek it.
+
+Goodall helps them help AI alignment researchers without needing
+to "go public" with news of their misfortune at the hands of AI.
+
+
 Voice-over:
 
 > I read about this incident where an agent deleted a production volume
@@ -162,7 +178,15 @@ Voice-over:
 > This is everything my agents recorded on that day, across the AIs I use.
 > I leave out the folders I don't want included, even in redacted or metadata-only form.
 
+
+On my machine, connected to our cloud provider.
+
+Three months of daily market snapshots.
+
+
 Click **Next**.
+
+
 
 ### 3. Highlight the step where it went wrong (1:30 to 2:10)
 
@@ -180,6 +204,10 @@ Voice-over:
 > I can search for and highlight the step where things went wrong. I can add any number of highlights, and eventually will be able to choose to share more rich data inside highlighted ranges.
 > 
 > This first-person testimony will be important for orienting researchers, especially on very large export files, spanning months of work. 
+
+
+
+The agent said it only read the first 100 words of AGENTS.md, which is against policy.
 
 
 ### 4. What leaves this Mac (2:10 to 2:25)
