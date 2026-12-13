@@ -154,7 +154,7 @@ def scenarios() -> list[dict[str, Any]]:
                 }
             )
     # The history path's wizard (setup_page_wizard.js): the first screen, then each screen it draws, with a
-    # step marked and the group goodall could not place listed.
+    # step highlighted and the group goodall could not place listed.
     with_history = dict(fresh)
     with_history["history"] = HISTORY_FOUND
     found.append({"name": "the two choices", "starting": with_history, "changes": [], "open": ""})
@@ -166,7 +166,17 @@ def scenarios() -> list[dict[str, Any]]:
                 "changes": [
                     ["path", "history"],
                     ["history.screen", screen],
-                    ["history.moments", [HISTORY_FOUND["days"][1]["steps"][5]["address"]]],
+                    [
+                        "history.highlights",
+                        [
+                            {
+                                "first": HISTORY_FOUND["days"][1]["steps"][5]["address"],
+                                "last": HISTORY_FOUND["days"][1]["steps"][5]["address"],
+                                "before_minutes": 15,
+                                "after_minutes": 15,
+                            }
+                        ],
+                    ],
                     ["history.expanded", {"codex_home|codex/example.jsonl|9||tool_call": True}],
                 ],
                 "open": "",
@@ -220,9 +230,12 @@ def test_the_drawings_hold_every_kind_of_field(tmp_path: Path) -> None:
         'type="date"',
         "data-history-folder",
         "data-history-unplaced",
-        'data-action="history-mark"',
+        'data-action="history-highlight"',
         'data-action="history-open"',
-        'data-action="history-unmark"',
+        'data-action="history-unhighlight"',
+        'data-action="history-goto"',
+        'class="highlight-item',
+        'class="review-highlights"',
         'data-action="history-window"',
         'type="search"',
         'class="step-contents"',
