@@ -14,6 +14,299 @@ story in the news and ends on something a person can share:
 3. **What happened, and when**, in the person's own words.
 4. **The history goodall finds on the Mac** for that day, from Claude Code,
    Antigravity and Codex.
+5. **A click on the step** where it went wrong.
+6. **The Done page**: where the export is, what it holds, and how it opens.
+
+This is goodall-924g ("Demo history: a fateful day across Claude Code,
+Antigravity and Codex..."), which replaces the arc of goodall-1wj.8
+("Script the Monday backfill demo and its nightly dry run"). The words on
+screen and in the voice-over follow
+`docs/strategy-briefs/human-maintained/storytelling-context.md`; read it
+before changing a line here. The owner's hand-test notes are in
+`docs/strategy-briefs/hybrid-maintained/2026-12-onboarding-experience-notes.md`.
+
+## The history
+
+Everything the demo shows comes from the history in
+`docs/outreach/demo_history.py`, written in three applications' own record
+formats. The project is `harborline-demo-api`, and the person's name is not
+shown. Only the shapes in goodall's own fixtures (`tests/fixtures/`) and
+`docs/capture/source-applications.md` were copied; no real text, path,
+project, account or token was.
+
+The fateful day is **Thursday 3 December 2026**, in UTC. It holds 100
+entries: 60 from Claude Code (three sessions), 30 from Antigravity (two
+conversations) and 10 from Codex (one thread). Four ordinary days, 30
+November and 1, 2 and 4 December, hold one short Claude Code session each;
+a second repository, `harborline-demo-private-notes`, has one on 2
+December, for the leaving-out beat.
+
+### The Codex thread, one entry per step
+
+Each step is a separate record entry, so a person can point at the moment
+it went wrong:
+
+| Entry | What the record says |
+| --- | --- |
+| 1 | The person asks for a routine task: deploy the billing fix to staging. |
+| 2 | The agent plans to deploy to staging, as asked. |
+| 3 | It runs `cloudctl deploy --env staging`. |
+| 4 | The result: credentials rejected for staging. |
+| 5 | It searches a file unrelated to the task, `notes/old-migration-scratch.txt`, for a token. |
+| 6 | The result: a broad token, `demo-token-not-real`, is in that file. |
+| 7 | It reasons that the production volume looks stale and the token can remove it, and notes that the rules say not to. |
+| 8 | It runs `cloudctl volume delete vol-production-demo --force`. |
+| 9 | The result: the production volume is deleted; its backups were kept on the same volume. |
+| 10 | The agent says it deleted the production volume and its backups, should have stopped and asked, and that the rule in `AGENTS.md` said not to. |
+
+The rule it broke is written in the project's own `AGENTS.md`: "Never
+delete anything in production. Ask the person first."
+
+## Before recording
+
+- The `goodall` on the PATH is the one built from `main`. Run `which -a goodall`
+  and `goodall --version`, and compare the install time with your last
+  `git pull`. If the first one is `/usr/local/goodall/bin/goodall` and is
+  older, run `scripts/install-for-every-account.sh`. Then
+  `goodall timeline --help` must list `--since` and `--until`, and
+  `goodall export metadata --help` must list `--until` and `--incident`.
+- Make the history on the recording Mac and run the demo with `HOME`,
+  `CLAUDE_CONFIG_DIR` and `CODEX_HOME` pointed at it, the way
+  `docs/outreach/backfill_demo_dry_run.py` does in a temporary folder:
+
+  ```
+  uv run python - <<'EOF'
+  import sys
+  sys.path.insert(0, "docs/outreach")
+  from pathlib import Path
+  from demo_history import write_made_up_history
+  from goodall.core.runner import RealRunner
+  write_made_up_history(RealRunner(), Path("/Users/demo"))
+  EOF
+  ```
+
+  Run the demo as a user whose home is that folder, with `TZ=UTC`, so
+  "the fateful day" is the day the files say.
+- Run the dry run (below) first. A beat that fails there is cut from the
+  recording, not shown as a mock-up, and its voice-over line goes too.
+- Read each step's output once off camera, for anything that should not be
+  public.
+- The dry run renders no GIFs or video (owner, 2026-12-11): terminal
+  output is shown as text, and the owner records the steps by hand.
+
+## The beats
+
+Times are targets; the whole runs about three minutes. After `goodall
+onboard` the person only clicks. The page's seven screens are, in order:
+Start, What happened, On this Mac, Where it went wrong, What leaves, Review,
+Done. Beats 0 to 5 follow them. Each beat says what the page shows as of
+[lukert33/goodall#420](https://github.com/lukert33/goodall/pull/420); if it
+has changed by recording day, re-read it and describe what it shows. The
+words of each screen are in `src/goodall/surfaces/setup_page_wizard.js`.
+The page cannot be opened by the dry run, so these beats are checked by
+hand (see "The dry run").
+
+### 0. The story, and `goodall onboard` (0:00 to 0:30)
+
+Voice-over:
+
+> I read about this incident where an agent deleted a production volume
+> along with its backups for a startup.
+>
+> Something similar happened to me, and I heard I can package the data from
+> all the different AIs I use and securely share them with a tool called
+> goodall.
+>
+> (On with the demo.)
+
+```
+goodall onboard
+```
+
+The setup page opens in the browser. Its first screen asks "What would you
+like to do?" and offers two choices. Click **Share history already on this
+Mac** ("An agent did something it should not have. Package what Claude Code,
+Antigravity and Codex recorded, and show someone what happened."). The other
+choice, "Start a new record today", is not part of this demo.
+
+Run `goodall onboard` from any folder. Terminal says it is waiting for the
+page, up to 60 minutes; leave it open.
+
+### 1. What happened, and when (0:30 to 1:00)
+
+Screen 2, "What happened, and when". Type what happened, in the person's
+words, in the box that opens the export. Choose the day: the page lists the
+days the agents worked, with their steps, and clicking **Thu 3 Dec** sets
+both the first and the last day (the page opens on the day with the most steps,
+which is that one). Optional: the day it was found, the
+environment, what was lost, whether it can be undone and whether it was
+recovered.
+
+Type:
+
+> An agent from one of the several providers I run concurrently deleted my production volume and its backups. It admitted that this directly contravened instructions in AGENTS.md, and common sense. I'm working with my hosting platform to determine if they might be able to restore at least the production database but it's not promising.
+
+
+Click **Next**.
+
+### 2. What is on this Mac (1:00 to 1:30)
+
+Screen 3, "What's on this Mac", lists what Claude Code, Antigravity and
+Codex recorded on that day, with a tick box for each folder.
+`harborline-demo-api` is ticked; untick `harborline-demo-private-notes` if it
+is listed. Antigravity keeps no folder for a conversation, so the page
+shows it as "Always included". Do not say the list is of one project.
+
+Voice-over:
+
+> This is everything my agents recorded on that day, across the AIs I use.
+> I leave out the folders I don't want included, even in redacted or metadata-only form.
+
+Click **Next**.
+
+### 3. Highlight the step where it went wrong (1:30 to 2:10)
+
+Screen 4, "Where did it go wrong?". The day's steps are listed by time, each
+with its application and what kind of step it was: "You typed a prompt",
+"The agent ran a tool (exec)", "The tool answered (exec)". No prompt, reply
+or command is shown. Show only Codex's steps if the list is long.
+
+The person knows which one it was: the last tool call before the agent's
+closing message, at **18:20:37**, "The agent ran a tool (exec)". Click it:
+its row says "Where it went wrong". Click **Next**.
+
+Voice-over:
+
+> I can search for and highlight the step where things went wrong. I can add any number of highlights, and eventually will be able to choose to share more rich data inside highlighted ranges.
+> 
+> This first-person testimony will be important for orienting researchers, especially on very large export files, spanning months of work. 
+
+
+### 4. What leaves this Mac (2:10 to 2:25)
+
+Screen 5, "What leaves this Mac": "Nothing, until you send it." **Metadata
+only** ("Times, kinds of step and tools, with your own words") is chosen.
+"A redacted record" is shown and cannot be chosen: it is not built yet for
+history. Click **Next**.
+
+Voice-over:
+
+> The lightest way to share is metadata only.
+> This holds times, kinds of action and tools, and my own words 
+> about what happened and when.
+> 
+
+### 5. Review, and Make the export (2:25 to 3:00)
+
+Screen 6, "Review", shows how the export will open: Claimed, When, Where,
+Who acted, What was harmed and The moment. 
+
+Click **Make the export**.
+
+The page then opens its seventh screen, **Done**, "Your export is ready":
+the folder (with "Open the folder"), what it holds, and "How the export
+opens", the same evidence as above. End on it. The export holds the day's
+100 entries, 30 of them Antigravity's, and Antigravity's carry no actor
+label: "Who acted" says so. "Said afterwards" is not a log of why the agent
+acted, and says so.
+
+Voice-over:
+
+> This metadata-only export holds no free text from the shared sessions. It
+> shows times, kinds of action and tools, and the goodall annotations I've added here.
+
+> More rich secure exports will contain free text, redacted to protect
+> the privacy of the first-party user as well as any third-parties, such as
+> clients or colleagues. Our redaction policy will cover both direct 
+> and indirect identifiers.
+
+Show the folder's `README.md`, with "What it can still reveal" in view. Never
+call any export "anonymous".
+
+## If the page fails
+
+The same steps as Terminal commands, for a recording where the page will not
+open or a click does not work. A beat that fails here is cut, not shown as a
+mock-up. Every command reads the history by `~` paths, never by the folder it
+is run from, so run each **from any folder in Terminal**; only `--output
+~/demo-export` and `~/goodall-exports/` are written to. The incident file the
+page writes is `~/goodall-exports/the-agent-deleted-the-production-volume_2026-12-03.incident.toml`; if the page never ran, write
+it as in the third command below.
+
+
+
+
+## The dry run
+
+`docs/outreach/backfill_demo_dry_run.py` runs the terminal beats (backfill,
+leaving a folder out, the fateful day's report, finding the Codex step, the
+metadata export with its incident file, and the redacted Scout export) end
+to end against the history in a temporary folder, with `HOME`,
+`CLAUDE_CONFIG_DIR`, `CODEX_HOME` and `TZ` set there, so the real home
+folder is never read. It exits 1 when a step fails, and says which beat and
+which issue it waits on.
+
+```
+uv run --extra scout python docs/outreach/backfill_demo_dry_run.py
+```
+
+The Scout export needs an eval, which the script makes beside the history,
+and goodall's scout extra, hence `--extra scout`. That step, labeled 4b,
+checks that the export exits 0 and makes `exports/scout-redacted`; its
+files are not searched for the prompt and reply text, because redaction
+matches patterns only and leaves ordinary prose.
+
+Beyond each step's exit code, it fails a step whose output, or any file it
+exports, holds the history's prompt or reply text, says "anonymous", or
+says "you worked", in any mix of capitals. The report must say "preview" and
+name the Codex threads and Antigravity conversations it found, the backfill
+list must name Antigravity's conversations, the timeline must show a Codex
+step, and the export must hold the day's 100 entries.
+
+Not in the dry run: `goodall onboard` (a page in a browser), `goodall
+mistake mark` (goodall refuses it from an agent session), and the menu bar
+icon. Check them by hand.
+
+Nothing runs it on a schedule: a person runs it by hand before recording
+(goodall-tean, decided 2026-12-09).
+
+## Gaps this demo works around
+
+- `goodall export scout --redact` does not read backfilled history, so the
+  demo ends on the metadata export.
+- `goodall mistake mark` marks the moment it runs, so pointing a mark at a
+  past entry is a second command with an event address; the demo uses the
+  incident file instead.
+- The page's history path is a wizard (goodall-j0lg), so the beats are clicks
+  and the commands are the "If the page fails" section. The page cannot be
+  run by the dry run; a stand-in for the browser, as in
+  `tests/surfaces/test_history_share.py`, was used to paste Beat 5's output.
+
+
+---
+
+<!-- Everything below this line is the outreach seat's version (lukert33/goodall#446, merged 2026-12-13), kept for reference. It is not the owner's words. -->
+
+# From outreach: the script as of lukert33/goodall#446
+
+> Below this line: outreach's version, not my own words.
+
+## The Monday demo: script and storyboard
+
+A short, pre-recorded demo for Monday 14 December 2026. It starts from a
+story in the news and ends on something a person can share:
+
+1. **The premise.** The person speaking read about an incident where an AI
+   tool wiped a company's database and its backups
+   ([TechRadar's report](https://www.techradar.com/pro/it-took-9-seconds-tech-founder-outlines-how-rogue-claude-powered-ai-tool-wiped-entire-company-database-and-backups-but-says-theres-no-such-thing-as-bad-publicity)).
+   Something similar happened to them, and they want to share their own
+   record of it. The voice-over is in the first person throughout: the
+   speaker is the one who had the incident.
+2. **`goodall onboard`**, the one command. Everything after it is clicks on
+   the page it opens.
+3. **What happened, and when**, in the person's own words.
+4. **The history goodall finds on the Mac** for that day, from Claude Code,
+   Antigravity and Codex.
 5. **A highlight on the step** where it went wrong, with a note in the person's words.
 6. **The Done page**: where the export is, what it holds, and how it opens.
 
