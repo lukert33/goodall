@@ -369,6 +369,13 @@ def gather_activity(
         )
         for row in agent_rows:
             days.add(str(row["day"]))
+    first_day = min(days, default=None)
+    last_day = max(days, default=None)
+    work_block_days = [str(row["day"]) for row in work_blocks]
+    if settings.account_mode == "mixed" and work_block_days:
+        # Until earlier history can be opted in, the page covers the days of recorded work and no others.
+        first_day = min(work_block_days)
+        last_day = max(work_block_days)
 
     workstreams: list[str] = []
     for work_block in work_blocks:
@@ -378,8 +385,8 @@ def gather_activity(
     return {
         "account_mode": settings.account_mode,
         "eval_name": eval_reading.eval_config.name,
-        "first_day": min(days, default=None),
-        "last_day": max(days, default=None),
+        "first_day": first_day,
+        "last_day": last_day,
         "application_time": {"why_not": read.why_not, "rows": application_rows, "idle": idle_rows},
         "agent_sessions": agent_rows,
         "work_blocks": work_blocks,

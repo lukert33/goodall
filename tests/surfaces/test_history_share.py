@@ -13,9 +13,10 @@ import io
 import json
 import os
 import re
+import time
 from collections.abc import Callable
 from dataclasses import replace
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -137,7 +138,7 @@ def test_the_incident_file_is_one_goodalls_exports_read(tmp_path: Path) -> None:
 
     report = read_incident_file(incident_file)
 
-    assert incident_file.read_text().startswith("schema_version = 3\n")
+    assert incident_file.read_text().startswith("schema_version = 4\n")
     assert isinstance(report, IncidentReport)
     assert report.claim == 'A "quoted" word.'
     assert report.lost == "Three days of test orders"
@@ -154,6 +155,10 @@ class BrowserThatSaves:
         self.downloads = downloads
         self.real = RealRunner()
         self.page_text = ""
+        # What the page loads from the script file beside it once goodall has read the history (goodall-kei4).
+        self.history_beside_the_page: dict[str, Any] = {}
+        self.setup_folder = Path()
+        self.progress_when_the_summary_opened: list[str] = []
         self.opened_pages: list[str] = []
 
     def run(self, command: Command) -> CommandResult:
@@ -163,17 +168,34 @@ class BrowserThatSaves:
         page_text = page.read_text()
         if 'id="goodall-starting-answers"' not in page_text:
             self.opened_pages.append(page_text)
+            self.progress_when_the_summary_opened.append(
+                (self.setup_folder / "goodall-history-progress.js").read_text()
+            )
             return CommandResult(command=command, outcome=CommandOutcome.COMPLETED, exit_code=0)
         self.page_text = page_text
         match = re.search(r'id="goodall-starting-answers">(.*?)</script>', self.page_text, re.DOTALL)
         assert match is not None
         starting: dict[str, Any] = json.loads(match.group(1))
+        self.setup_folder = page.parent
+        self.history_beside_the_page = history_beside(page)
         self.downloads.mkdir(parents=True, exist_ok=True)
         (self.downloads / "goodall-answers.toml").write_text(self.save(starting["one_time_code"]))
         return CommandResult(command=command, outcome=CommandOutcome.COMPLETED, exit_code=0)
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self.real, name)
+
+
+def history_beside(page: Path) -> dict[str, Any]:
+    """The history goodall wrote beside the page once it had read it, waiting for the thread that reads it."""
+    progress_file = page.parent / "goodall-history-progress.js"
+    for _ in range(3000):
+        if progress_file.exists() and '"ready"' in progress_file.read_text():
+            break
+        time.sleep(0.01)
+    text = (page.parent / "goodall-history.js").read_text()
+    history: dict[str, Any] = json.loads(text.removeprefix("window.goodallHistory = ").rstrip().removesuffix(";"))
+    return history
 
 
 def run_onboard(browser: BrowserThatSaves) -> tuple[int, str, str]:
@@ -189,15 +211,27 @@ def test_onboard_offers_the_history_found_on_this_mac_on_its_first_screen(histor
 
     run_onboard(browser)
 
-    match = re.search(r'id="goodall-starting-answers">(.*?)</script>', browser.page_text, re.DOTALL)
-    assert match is not None
-    page_history = json.loads(match.group(1))["history"]
+    page_history = browser.history_beside_the_page
     folders = [session["folder"] for session in page_history["sessions"]]
     assert str(history.sessions["main_checkout"].cwd) in folders
     assert None in folders  # the sessions goodall could not place, which the page leaves unticked
     assert page_history["most_active_day"] in [day["day"] for day in page_history["days"]]
     assert "Share history already on this Mac" in browser.page_text
     assert "Start a new record today" in browser.page_text
+
+
+def test_the_page_is_told_the_export_is_being_made_until_goodall_has_made_it(history: SyntheticHistory) -> None:
+    """goodall-kei4: the saved answers file is only the request, so the page waits for goodall's word."""
+    repository = str(history.sessions["main_checkout"].cwd)
+    browser = BrowserThatSaves(
+        lambda code: history_answers_text(code=code, folders=[repository]), history.home / "Downloads"
+    )
+
+    exit_code, _output, errors = run_onboard(browser)
+
+    assert exit_code == exit_codes.SUCCESS, errors
+    assert len(browser.progress_when_the_summary_opened) == 1
+    assert '"stage": "making"' in browser.progress_when_the_summary_opened[0]
 
 
 def test_sharing_history_on_the_page_writes_the_incident_file_and_runs_the_metadata_export(
@@ -319,7 +353,8 @@ def test_the_export_holds_none_of_the_text_the_page_shows(history: SyntheticHist
     exit_code, _output, errors = run_onboard(browser)
 
     assert exit_code == exit_codes.SUCCESS, errors
-    assert "Please add a greeting function" in browser.page_text
+    # The text is in the file beside the page, which the page loads once goodall has read the history.
+    assert "Please add a greeting function" in json.dumps(browser.history_beside_the_page)
     exports = history.home / "goodall-exports"
     for written in exports.rglob("*"):
         if written.is_file():
@@ -451,16 +486,6 @@ def test_an_end_day_before_the_first_day_is_refused_naming_the_place(tmp_path: P
     assert "until" in reading[0].what_happened
 
 
-def test_a_range_longer_than_fourteen_days_is_refused_naming_the_place(tmp_path: Path) -> None:
-    text = history_answers_text(folders=["/Users/example/code/a"])
-    fourteen_days = read(tmp_path, text.replace("sharing_level", "until = 2026-12-11\nsharing_level", 1))
-    fifteen_days = read(tmp_path, text.replace("sharing_level", "until = 2026-12-12\nsharing_level", 1))
-
-    assert isinstance(fourteen_days, HistoryAnswers)
-    assert isinstance(fifteen_days, list)
-    assert "14 days" in fifteen_days[0].what_happened
-
-
 def test_a_marked_step_with_no_path_is_refused_naming_the_place(tmp_path: Path) -> None:
     reading = read(tmp_path, history_answers_text(folders=["/Users/example/code/a"]) + "\n[[moment]]\nposition = 3\n")
 
@@ -573,6 +598,36 @@ def test_days_to_hold_start_from_the_busiest_and_add_neighbors_up_to_the_cap() -
     assert chosen == ["2026-12-02", "2026-12-03", "2026-12-04"]
     assert history_share.days_to_hold(counts, 50) == ["2026-12-03"]
     assert history_share.days_to_hold({}, 50) == []
+
+
+def test_history_older_than_thirty_days_is_still_on_the_page(history: SyntheticHistory) -> None:
+    ninety_days_later = NOW + timedelta(days=90)
+
+    page_history: Any = history_share.history_for_page(RealRunner(), ninety_days_later)
+
+    assert page_history["days"], "the synthetic history is ninety days old and still has steps"
+    earliest_session_day = min(day for row in page_history["sessions"] for day in row["days"])
+    assert page_history["first_day"] == earliest_session_day
+    assert page_history["first_day"] < (ninety_days_later - timedelta(days=30)).date().isoformat()
+
+
+def test_a_range_of_any_length_is_accepted(tmp_path: Path) -> None:
+    text = history_answers_text(folders=["/Users/example/code/a"])
+    long_range = read(tmp_path, text.replace("sharing_level", "until = 2027-12-12\nsharing_level", 1))
+
+    assert isinstance(long_range, HistoryAnswers)
+
+
+def test_the_owners_copy_changes_are_on_the_page() -> None:
+    """The owner's decisions of 2026-12-13 (goodall-yrff): words a person reads, held so they are not undone."""
+    script = pages.packaged_text("setup_page_wizard.js")
+    combined = setup_page.page_template_text() + script
+
+    assert "An agent did something it should not have." not in combined
+    assert "Click one to choose it." not in script
+    assert "<h1>Choose export format</h1>" in script
+    assert "Goodall will save the secure export to your device, and you decide who to share it with." in script
+    assert "Nothing, until you send it." not in script
 
 
 # ---------------------------------------------------------------------------
@@ -701,3 +756,88 @@ def test_the_page_shows_the_middle_format_as_a_choice_that_cannot_be_made_yet() 
         < script.index("sharing-redacted-highlights")
         < script.index('id="sharing-redacted"')
     )
+
+
+# A note on each highlight (goodall-5gct)
+
+NOTED_HIGHLIGHT = """
+[[highlight]]
+first = { kept_in = "codex_home", path = "sessions/2026/12/02/rollout-example.jsonl", position = 12 }
+note = "  This is where it ran the migration on the wrong database.  "
+[highlight.window]
+started_at = 2026-12-02T15:00:00Z
+"""
+
+
+def test_a_highlights_note_is_written_into_the_incident_file_and_an_empty_one_is_left_out(tmp_path: Path) -> None:
+    empty_note = '\n[[highlight]]\nfirst = { kept_in = "codex_home", path = "a.jsonl", position = 3 }\nnote = "  "\n'
+    reading = read(tmp_path, history_answers_text(folders=["/Users/example/code/a"]) + NOTED_HIGHLIGHT + empty_note)
+
+    assert isinstance(reading, HistoryAnswers)
+    incident_file = tmp_path / "incident.toml"
+    incident_file.write_text(history_share.incident_file_text(reading))
+    report = read_incident_file(incident_file)
+    assert isinstance(report, IncidentReport)
+    assert incident_file.read_text().startswith("schema_version = 4\n")
+    assert report.highlights[0].note == "This is where it ran the migration on the wrong database."
+    assert report.highlights[0].window == ContextWindow(datetime(2026, 12, 2, 15, 0, tzinfo=UTC), None)
+    assert report.highlights[1].note is None
+
+
+@pytest.mark.parametrize(
+    ("note", "place"),
+    [
+        ('"It logged in with sk-ant-api03-' + "a" * 40 + '"', "[[highlight]] note looks like a key"),
+        ("3", "[[highlight]] note must be text"),
+        ('"' + "a" * 1001 + '"', "[[highlight]] note must be at most 1000 characters"),
+    ],
+)
+def test_a_note_the_export_could_not_use_is_refused_naming_its_place_and_never_its_words(
+    tmp_path: Path, note: str, place: str
+) -> None:
+    first = '{ kept_in = "codex_home", path = "a.jsonl", position = 3 }'
+    highlight = f"\n[[highlight]]\nfirst = {first}\nnote = {note}\n"
+    reading = read(tmp_path, history_answers_text(folders=["/Users/example/code/a"]) + highlight)
+
+    assert isinstance(reading, list)
+    assert place in reading[0].what_happened
+    assert "sk-ant-api03" not in reading[0].what_happened
+
+
+def test_a_note_on_a_highlight_reaches_the_exports_readme_redacted(history: SyntheticHistory) -> None:
+    repository = str(history.sessions["main_checkout"].cwd)
+    page_history: Any = history_share.history_for_page(RealRunner(), NOW)
+    first_day = page_history["days"][0]["day"]
+    marked = None
+    for step in page_history["days"][0]["steps"]:
+        if step["folder"] == repository:
+            marked = step
+            break
+    assert marked is not None
+    address = marked["address"]
+    highlight = (
+        "\n[[highlight]]\n"
+        f'first = {{ kept_in = "{address["kept_in"]}", path = "{address["path"]}", '
+        f"position = {address['position']} }}\n"
+        'note = "Here it dropped the table. Ask ops@example.com why."\n'
+    )
+    text = history_answers_text(folders=[repository]).replace("since = 2026-11-28", f"since = {first_day}")
+    text = text.replace("sharing_level", f"until = {first_day}\nsharing_level", 1) + highlight
+    browser = BrowserThatSaves(lambda code: text.replace(CODE, code), history.home / "Downloads")
+
+    exit_code, output, errors = run_onboard(browser)
+
+    assert exit_code == exit_codes.SUCCESS, errors
+    name = f"the-agent-deleted-the-staging-database_{first_day}"
+    export_folder = history.home / "goodall-exports" / name
+    readme = (export_folder / "README.md").read_text()
+    shown = " ".join(output.split())
+    for text_shown in (readme, shown):
+        assert "Note on highlight 1: “Here it dropped the table. Ask " in text_shown
+        assert "ops@example.com" not in text_shown
+    # The note is a sentence of the header, which timeline.json carries under `evidence` as the README shows it,
+    # redacted; it gains no field of its own for programs to read.
+    timeline_text = (export_folder / "timeline.json").read_text()
+    assert "ops@example.com" not in timeline_text
+    assert '"note"' not in timeline_text
+    assert "the words you gave in your incident file" in readme

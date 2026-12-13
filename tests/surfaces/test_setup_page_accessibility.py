@@ -86,6 +86,7 @@ function run(argv) {
       setAt(state, scenario.changes[changeIndex][0], scenario.changes[changeIndex][1]);
     }
     openItem = scenario.open;
+    historyProgress = scenario.progress || null;
     render();
     drawings.push({ name: scenario.name, html: appElement.innerHTML });
   }
@@ -142,7 +143,7 @@ def scenarios() -> list[dict[str, Any]]:
         ("the eval already on this Mac", existing, []),
         ("goodall settings", settings, api_keys),
     ]
-    found = []
+    found: list[dict[str, Any]] = []
     for state_name, starting, changes in states:
         for item in ["", "eval", "construct", "workstreams", "activitywatch", "who", "where", "secrets"]:
             found.append(
@@ -154,10 +155,29 @@ def scenarios() -> list[dict[str, Any]]:
                 }
             )
     # The history path's wizard (setup_page_wizard.js): the first screen, then each screen it draws, with a
-    # step marked and the group goodall could not place listed.
+    # step highlighted and the group goodall could not place listed.
     with_history = dict(fresh)
     with_history["history"] = HISTORY_FOUND
     found.append({"name": "the two choices", "starting": with_history, "changes": [], "open": ""})
+    # The first screen while goodall reads the history (goodall-kei4): each state of the bar.
+    still_reading = dict(fresh)
+    still_reading["history"] = {"reading": True}
+    progress_files: list[dict[str, Any] | None] = [
+        None,
+        {"stage": "reading", "done": 412, "total": 1987},
+        {"stage": "preparing", "done": 0, "total": 0},
+        {"stage": "failed", "done": 0, "total": 0},
+    ]
+    for progress in progress_files:
+        found.append(
+            {
+                "name": f"the two choices while the history is read ({progress['stage'] if progress else 'looking'})",
+                "starting": still_reading,
+                "changes": [],
+                "open": "",
+                "progress": progress,
+            }
+        )
     for screen in ["happened", "found", "moment", "leaves", "review"]:
         found.append(
             {
@@ -166,7 +186,18 @@ def scenarios() -> list[dict[str, Any]]:
                 "changes": [
                     ["path", "history"],
                     ["history.screen", screen],
-                    ["history.moments", [HISTORY_FOUND["days"][1]["steps"][5]["address"]]],
+                    [
+                        "history.highlights",
+                        [
+                            {
+                                "first": HISTORY_FOUND["days"][1]["steps"][5]["address"],
+                                "last": HISTORY_FOUND["days"][1]["steps"][5]["address"],
+                                "note": "Here it ran the migration.",
+                                "before_minutes": 15,
+                                "after_minutes": 15,
+                            }
+                        ],
+                    ],
                     ["history.expanded", {"codex_home|codex/example.jsonl|9||tool_call": True}],
                 ],
                 "open": "",
@@ -220,9 +251,14 @@ def test_the_drawings_hold_every_kind_of_field(tmp_path: Path) -> None:
         'type="date"',
         "data-history-folder",
         "data-history-unplaced",
-        'data-action="history-mark"',
+        'data-action="history-highlight"',
         'data-action="history-open"',
-        'data-action="history-unmark"',
+        'data-action="history-unhighlight"',
+        'data-action="history-goto"',
+        'class="highlight-item',
+        'class="review-highlights"',
+        "data-highlight-note",
+        "Your note: Here it ran the migration.",
         'data-action="history-window"',
         'type="search"',
         'class="step-contents"',

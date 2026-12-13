@@ -8,8 +8,8 @@ of seven screens, and this module is its Python half.
 
 Who calls it: goodall.surfaces.setup_page. `history_for_page` gives the
 page everything its screens show, when the page is written: nothing is
-listening behind the page (ADR 0030), so the sessions and the steps of the
-last DAYS_ON_THE_PAGE days are written into it, and the clicks stay in the
+listening behind the page (ADR 0030), so the sessions and the steps are
+written into it, and the clicks stay in the
 browser until Make the export saves one answers file. The waiting
 `goodall onboard` hands each file it finds to `read_history_file` and runs
 a good one with `run_history_answers`.
@@ -18,7 +18,7 @@ What it does with the answers, in order:
 
 1. Writes the person's words, and each step or range of steps they
    highlighted with the context they chose around it, as an incident file
-   of version 3 (docs/export/evidence-header.md), so nobody edits TOML by
+   of version 4 (docs/export/evidence-header.md), so nobody edits TOML by
    hand.
 2. Runs `goodall export metadata` on the history, as the command line
    would: the folders ticked become `--repo`, the first and last day
@@ -94,7 +94,7 @@ import re
 import tomllib
 import unicodedata
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 from goodall.attribution import timeline_command, timeline_entries, timeline_history
@@ -106,11 +106,11 @@ from goodall.capture.work_block_commands import Clock
 from goodall.core import exit_codes, quoting
 from goodall.core.runner import Runner
 from goodall.core.terminal import Failure, Terminal
-from goodall.export.evidence_header import INCIDENT_FILE_SCHEMA_VERSION
+from goodall.export.evidence_header import INCIDENT_FILE_SCHEMA_VERSION, MAXIMUM_WORDS_CHARACTERS
 from goodall.export.metadata_export import MetadataExportRequest, run_export_metadata
 from goodall.export.redaction import Redactor
 from goodall.setup.toml_writer import toml_text
-from goodall.surfaces import history_step_contents, history_summary_page, pages
+from goodall.surfaces import history_reading, history_step_contents, history_summary_page, pages
 
 STARTING_POINT = "history"
 EXPORTS_FOLDER_NAME = "goodall-exports"
@@ -131,12 +131,10 @@ SCHEMA_VERSION = 1
 MOST_MOMENTS = 50
 HIGHLIGHT_STEP_KEYS = ("first", "last")
 
-# How many days of history the page holds, counted back from today, and the most steps it holds in all. The page
-# carries every step in its own text, so a Mac with a long busy history must not make a page too heavy to open.
-DAYS_ON_THE_PAGE = 30
+# The most steps the page holds in all. The page carries every step in its own text, so a Mac with a long busy
+# history must not make a page too heavy to open. There is no limit on how far back the range can go, or how long it
+# is: longitudinal history is the point (goodall-yrff). Only the steps held are capped.
 MOST_STEPS_ON_THE_PAGE = 3000
-# The longest range a person can share from the page, in days, both ends counted.
-MOST_DAYS_SHARED = 14
 
 # The applications as a person says them, by the timeline's source (goodall.attribution.timeline_entries).
 CLAUDE_CODE = "Claude Code"
@@ -155,13 +153,15 @@ class HighlightAnswer:
 
     Each step is an event address as the page saved it (`kept_in`, `path`,
     `position`, and `content_block` and `kind` when given). Each end of the
-    window is a time with a zone, or None for a side left open.
+    window is a time with a zone, or None for a side left open. `note` is
+    the person's own words about this highlight, or "" when they wrote none.
     """
 
     first: dict[str, object]
     last: dict[str, object] | None
     window_started_at: datetime | None
     window_ended_at: datetime | None
+    note: str = ""
 
 
 @dataclass
@@ -190,10 +190,13 @@ class HistoryAnswers:
     recovered: str
 
 
-def history_for_page(runner: Runner, now: datetime) -> dict[str, object]:
+def history_for_page(
+    runner: Runner, now: datetime, report_progress: history_reading.ReportProgress | None = None
+) -> dict[str, object]:
     """The history on this Mac as the page's script reads it: who worked where on which days, and each day's steps.
 
-    It covers the last DAYS_ON_THE_PAGE days, in this Mac's time zone:
+    It covers all the history on this Mac, in this Mac's time zone, from the
+    earliest day any session was active to today:
 
     - `sessions` has one row for each Claude Code session, Codex thread and
       Antigravity conversation: its application, the folder it worked in
@@ -214,11 +217,22 @@ def history_for_page(runner: Runner, now: datetime) -> dict[str, object]:
       (MOST_STEPS_ON_THE_PAGE). The page holds the busiest day and the
       days beside it (days_to_hold), not the oldest steps.
 
+    `report_progress`, when given, is called with (stage, done, total) as the
+    reading goes (goodall.surfaces.history_reading): "looking" while the
+    sessions are found, "reading" with how many of how many sessions are
+    read, and "preparing" while the days are made up for the page.
+
     Never raises for what it cannot read: a Mac with no history gives empty
     lists, and the page says so.
     """
+
+    def report(stage: str, done: int, total: int) -> None:
+        if report_progress is not None:
+            report_progress(stage, done, total)
+
+    report("looking", 0, 0)
     last_day = now.astimezone().date()
-    first_day = last_day - timedelta(days=DAYS_ON_THE_PAGE - 1)
+    first_day = last_day
     document: dict[str, object] = {
         "first_day": first_day.isoformat(),
         "last_day": last_day.isoformat(),
@@ -229,7 +243,8 @@ def history_for_page(runner: Runner, now: datetime) -> dict[str, object]:
         "days": [],
         "steps_left_out": 0,
     }
-    selection = selection_from_flags(first_day.isoformat(), last_day.isoformat(), [], [])
+    # No first day: the range starts wherever the history does.
+    selection = selection_from_flags(None, last_day.isoformat(), [], [])
     if isinstance(selection, Failure):
         return document
     goodall_started, _settings_problems = goodall_started_from_settings()
@@ -239,7 +254,15 @@ def history_for_page(runner: Runner, now: datetime) -> dict[str, object]:
     )
     sessions, folders = sessions_for_page(inventory, projects_folder)
     document["sessions"] = sessions
-    read = timeline_history.read_history_of(inventory, selection, now)
+    for row in sessions:
+        for day_name in row["days"]:  # type: ignore[attr-defined]
+            if day_name < first_day.isoformat():
+                first_day = date.fromisoformat(day_name)
+    document["first_day"] = first_day.isoformat()
+    read = timeline_history.read_history_of(
+        inventory, selection, now, on_progress=lambda done, total: report("reading", done, total)
+    )
+    report("preparing", 0, 0)
     steps_of_the_page: list[TimelineEntry] = []
     step_counts: dict[str, int] = {}
     for entry in read.entries:
@@ -480,8 +503,6 @@ def problem_places_in(table: dict[str, object]) -> list[str]:
             places.append("until must be a date such as 2026-11-24")
         elif isinstance(since, date) and until < since:
             places.append("until must not be before since")
-        elif isinstance(since, date) and (until - since).days >= MOST_DAYS_SHARED:
-            places.append(f"since and until must be at most {MOST_DAYS_SHARED} days, both counted")
     if "highlight" in table and ("moment" in table or "window" in table):
         places.append("give [[highlight]] or [[moment]], not both")
     places.extend(moment_problem_places(table.get("moment")))
@@ -584,6 +605,14 @@ def one_highlight_problem_places(highlight: dict[str, object]) -> list[str]:
         if key in highlight:
             places.extend(one_moment_problem_places(highlight[key], f"[[highlight]] {key}"))
     places.extend(window_problem_places(highlight.get("window"), "[[highlight]] [highlight.window]"))
+    note = highlight.get("note")
+    if note is not None and not isinstance(note, str):
+        places.append("[[highlight]] note must be text")
+    elif isinstance(note, str) and quoting.key_format_in(note) is not None:
+        places.append("[[highlight]] note looks like a key")
+    elif isinstance(note, str) and len(note.strip()) > MAXIMUM_WORDS_CHARACTERS:
+        # Refused here, where the person can shorten it, rather than by the export after the incident file is written.
+        places.append(f"[[highlight]] note must be at most {MAXIMUM_WORDS_CHARACTERS} characters")
     return places
 
 
@@ -628,6 +657,7 @@ def answers_from(table: dict[str, object]) -> HistoryAnswers:
         for highlight in given_highlights:
             assert isinstance(highlight, dict)
             last = highlight.get("last")
+            note = highlight.get("note")
             started_at, ended_at = window_ends(highlight.get("window"))
             highlights.append(
                 HighlightAnswer(
@@ -635,6 +665,7 @@ def answers_from(table: dict[str, object]) -> HistoryAnswers:
                     last=dict(last) if isinstance(last, dict) else None,
                     window_started_at=started_at,
                     window_ended_at=ended_at,
+                    note=note.strip() if isinstance(note, str) else "",
                 )
             )
     # The page before highlights: each marked step, with the one window shared around them all.
@@ -693,6 +724,9 @@ def incident_file_text(answers: HistoryAnswers) -> str:
         lines.append(f"first = {step_text(highlight.first)}")
         if highlight.last is not None:
             lines.append(f"last = {step_text(highlight.last)}")
+        # An empty note is left out: the incident file refuses a note that holds no words.
+        if highlight.note:
+            lines.append(f"note = {toml_text(highlight.note)}")
         if highlight.window_started_at is not None or highlight.window_ended_at is not None:
             lines.append("[highlight.window]")
             if highlight.window_started_at is not None:

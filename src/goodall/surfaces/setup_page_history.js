@@ -24,10 +24,6 @@ var CAN_BE_UNDONE_CHOICES = ["yes", "no", "unknown"];
 var RECOVERED_CHOICES = ["yes", "no", "partly", "unknown"];
 var DAY_PATTERN = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/;
 
-// The longest range a person can share, in days, both ends counted
-// (goodall.surfaces.history_share.MOST_DAYS_SHARED).
-var MOST_DAYS_SHARED = 14;
-
 // The applications goodall reads, in the order the page lists them.
 var HISTORY_APPLICATIONS = ["Claude Code", "Antigravity", "Codex"];
 
@@ -37,20 +33,71 @@ var HISTORY_APPLICATIONS = ["Claude Code", "Antigravity", "Codex"];
 var HISTORY_SCREENS = [
   { id: "happened", title: "What happened", places: ["history.since", "history.until", "history.statement", "history.discovered_on", "history.environment", "history.lost", "history.can_be_undone", "history.recovered"] },
   { id: "found", title: "On this Mac", places: ["history.folders"] },
-  { id: "moment", title: "Where it went wrong", places: [] },
-  { id: "leaves", title: "What leaves", places: ["history.sharing_level"] },
+  { id: "moment", title: "Mark areas of special concern", places: [] },
+  { id: "leaves", title: "Choose export format", places: ["history.sharing_level"] },
   { id: "review", title: "Review", places: [] }
 ];
 
-// How far the context window can reach before the first marked step and
-// after the last, in minutes, from narrowest to widest. null is the whole
-// of the days chosen on that side.
+// How far a highlight's context can reach before its first step and after
+// its last, in minutes, from narrowest to widest. null is the whole of the
+// days chosen on that side.
 var WINDOW_MINUTES = [5, 15, 30, 60, 180, 360, null];
 var STARTING_WINDOW_MINUTES = 15;
 
+// While goodall reads the history, the first screen shows how far it has got
+// (goodall-kei4). `progress` is what goodall.surfaces.history_reading last
+// wrote beside the page: {stage, done, total}, or null before the first load.
+// The words are plain and say what is happening, with no eval wording.
+function withThousands(number) {
+  return String(number).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+}
+
+function historyReadingFailed(progress) {
+  return !!progress && progress.stage === "failed";
+}
+
+function historyReadingWords(progress) {
+  var stage = progress ? progress.stage : "looking";
+  if (stage === "reading") {
+    return "Reading your history: " + withThousands(progress.done) + " of " + withThousands(progress.total) +
+      " " + (progress.total === 1 ? "session" : "sessions") + ".";
+  }
+  if (stage === "preparing") return "Getting what it read ready to show you.";
+  if (stage === "failed") {
+    return "Goodall could not read the history on this Mac. Choose \u201cStart a new record today\u201d, or close this page and run goodall onboard again.";
+  }
+  return "Looking for your agents' history on this Mac.";
+}
+
+// After the person asks for the export, the file their browser saved is not
+// the result: it is only the request. Goodall says when the export is made
+// (stages "making", then "made" or "not_made"), and until then the page
+// shows a bar with no length.
+function historyExportPending(progress) {
+  return !progress || (progress.stage !== "made" && progress.stage !== "not_made");
+}
+
+function historyExportWords(progress) {
+  var stage = progress ? progress.stage : "";
+  if (stage === "made") {
+    return "Your export is made. A summary page has opened in your browser, and it says where the export is.";
+  }
+  if (stage === "not_made") {
+    return "Goodall could not make the export. Terminal says why and what to do next.";
+  }
+  return "Goodall is making your export.";
+}
+
+// How much of the reading is done, from 0 to 1, or null when goodall cannot
+// say yet: the bar then shows that it is working without a length.
+function historyReadingFraction(progress) {
+  if (!progress || progress.stage !== "reading" || !(progress.total > 0)) return null;
+  return Math.min(1, progress.done / progress.total);
+}
+
 // What the history path starts with: the most active day as the range,
-// every folder ticked, the sessions goodall could not place left out, no
-// step marked, and a window of 15 minutes each side for when one is.
+// every folder ticked, the sessions goodall could not place left out, and no
+// step highlighted (each highlight starts with 15 minutes of context each side).
 function startingHistory(found) {
   var day = (found && found.most_active_day) || "";
   return {
@@ -62,12 +109,11 @@ function startingHistory(found) {
     include_unplaced: false,
     // Which applications the step list hides. It changes what is listed, never what is exported.
     hidden_applications: {},
-    // The steps the person marked as where it went wrong: their event addresses, in the order marked.
-    moments: [],
-    // The context window: how many minutes to share before the first marked step and after the last
-    // (one of WINDOW_MINUTES; null is the whole of the days chosen on that side).
-    before_minutes: STARTING_WINDOW_MINUTES,
-    after_minutes: STARTING_WINDOW_MINUTES,
+    // The highlights, in the order the person made them (their number is their place in this list). Each is a
+    // step or a range of steps, `first` and `last` as event addresses (the same step for one step), with how
+    // many minutes to share before it and after it (one of WINDOW_MINUTES; null is the whole of the days
+    // chosen on that side).
+    highlights: [],
     // What the person typed in the search box, and the steps they opened to read, by addressKey.
     // Neither changes what is exported.
     search: "",
@@ -131,13 +177,13 @@ function dayIsInRange(history, day) {
 }
 
 // Change the first day, and move the last day with it when it would fall
-// before the first or more than MOST_DAYS_SHARED days after it.
+// before the first. A range has no longest length.
 function setHistorySince(history, day) {
   history.since = day;
   if (!isRealDay(day)) {
     return;
   }
-  if (!isRealDay(history.until) || history.until < day || daysInRange(day, history.until) > MOST_DAYS_SHARED) {
+  if (!isRealDay(history.until) || history.until < day) {
     history.until = day;
   }
 }
@@ -286,112 +332,219 @@ function secondsOfDay(time) {
   return Number(parts[0]) * 3600 + Number(parts[1]) * 60 + Number(parts[2] || 0);
 }
 
-function isMarked(history, step) {
-  for (var index = 0; index < history.moments.length; index++) {
-    if (sameAddress(history.moments[index], step.address)) {
+// The most highlights a person can make, as many as goodall.surfaces.history_share reads (MOST_MOMENTS).
+var MOST_HIGHLIGHTS = 50;
+
+// Every step that goes, across the days, in the order the list shows them. The steps of a highlight's range
+// are the ones from its `first` to its `last` in this order, whatever application took them.
+function historyStepOrder(found, history) {
+  var order = [];
+  var days = historyDaysInRange(found, history);
+  for (var index = 0; index < days.length; index++) {
+    for (var stepIndex = 0; stepIndex < days[index].steps.length; stepIndex++) {
+      order.push({ day: days[index].day, step: days[index].steps[stepIndex] });
+    }
+  }
+  return order;
+}
+
+// Where a step is in `order`, or -1 when it is not among the steps that go.
+function placeInOrder(order, address) {
+  for (var index = 0; index < order.length; index++) {
+    if (sameAddress(order[index].step.address, address)) {
+      return index;
+    }
+  }
+  return -1;
+}
+
+// The places in `order` where each highlight starts and ends: [{ from, to }], one for each highlight, in the
+// order made. A highlight with an end among the steps that no longer go has -1 for it.
+function highlightPlaces(order, history) {
+  var places = [];
+  for (var index = 0; index < history.highlights.length; index++) {
+    places.push({ from: placeInOrder(order, history.highlights[index].first), to: placeInOrder(order, history.highlights[index].last) });
+  }
+  return places;
+}
+
+// Highlight a step, or take it back out of the highlights.
+//  - A step in no highlight: when it is right next to a highlight's range (the step before its first or after
+//    its last), the range grows to hold it, and joins the next highlight when the two now touch; otherwise it
+//    is a new highlight, numbered after the others.
+//  - The first or last step of a longer range: the range gets shorter by that step.
+//  - The only step of a highlight, or a step inside a range: the whole highlight goes, and the ones after it
+//    are numbered again.
+function toggleHistoryHighlight(found, history, address) {
+  var order = historyStepOrder(found, history);
+  var place = placeInOrder(order, address);
+  if (place === -1) {
+    return;
+  }
+  var places = highlightPlaces(order, history);
+  for (var index = 0; index < places.length; index++) {
+    if (place < places[index].from || place > places[index].to) {
+      continue;
+    }
+    var highlight = history.highlights[index];
+    if (places[index].from === places[index].to) {
+      history.highlights.splice(index, 1);
+    } else if (place === places[index].from) {
+      highlight.first = order[place + 1].step.address;
+    } else if (place === places[index].to) {
+      highlight.last = order[place - 1].step.address;
+    } else {
+      history.highlights.splice(index, 1);
+    }
+    return;
+  }
+  if (history.highlights.length >= MOST_HIGHLIGHTS) {
+    return;
+  }
+  for (var nextIndex = 0; nextIndex < places.length; nextIndex++) {
+    if (places[nextIndex].to === place - 1) {
+      history.highlights[nextIndex].last = address;
+      joinHighlightsThatTouch(order, history, nextIndex);
+      return;
+    }
+    if (places[nextIndex].from === place + 1) {
+      history.highlights[nextIndex].first = address;
+      joinHighlightsThatTouch(order, history, nextIndex);
+      return;
+    }
+  }
+  history.highlights.push({ first: address, last: address, note: "", before_minutes: STARTING_WINDOW_MINUTES, after_minutes: STARTING_WINDOW_MINUTES });
+}
+
+// After a highlight grew, join it with a highlight it now touches: the one made first keeps its number and
+// the context it chose on the outer sides.
+function joinHighlightsThatTouch(order, history, index) {
+  var places = highlightPlaces(order, history);
+  for (var other = 0; other < places.length; other++) {
+    if (other === index) {
+      continue;
+    }
+    var earlier = places[other].from < places[index].from ? other : index;
+    var later = earlier === other ? index : other;
+    if (places[earlier].to + 1 !== places[later].from) {
+      continue;
+    }
+    var keep = Math.min(index, other);
+    var drop = Math.max(index, other);
+    var kept = history.highlights[keep];
+    kept.first = history.highlights[earlier].first;
+    kept.last = history.highlights[later].last;
+    kept.before_minutes = history.highlights[earlier].before_minutes;
+    kept.after_minutes = history.highlights[later].after_minutes;
+    // Both notes stay, the earlier one first.
+    var notes = [history.highlights[earlier].note, history.highlights[later].note].filter(function (note) { return note.trim() !== ""; });
+    kept.note = notes.join(" ");
+    history.highlights.splice(drop, 1);
+    return;
+  }
+}
+
+// The number of the highlight a step is in, or 0 when it is in none; `numbers` is from highlightNumbers.
+function highlightNumbers(found, history) {
+  var order = historyStepOrder(found, history);
+  var places = highlightPlaces(order, history);
+  var numbers = {};
+  for (var index = 0; index < places.length; index++) {
+    if (places[index].from === -1 || places[index].to === -1) {
+      continue;
+    }
+    for (var place = places[index].from; place <= places[index].to; place++) {
+      if (!numbers[addressKey(order[place].step.address)]) {
+        numbers[addressKey(order[place].step.address)] = index + 1;
+      }
+    }
+  }
+  return numbers;
+}
+
+// The highlights that still hold, each with its number (the order made), its first and last steps (each with
+// its day), how many steps its range holds, and the stretch of time it shares: `started_at` and `ended_at`
+// are seconds since 1970, or null for a side that reaches to the edge of the days chosen. A highlight with an
+// end the answers no longer include is not among them.
+function historyHighlights(found, history) {
+  var order = historyStepOrder(found, history);
+  var places = highlightPlaces(order, history);
+  var highlights = [];
+  for (var index = 0; index < places.length; index++) {
+    if (places[index].from === -1 || places[index].to === -1 || places[index].to < places[index].from) {
+      continue;
+    }
+    var chosen = history.highlights[index];
+    var first = order[places[index].from];
+    var last = order[places[index].to];
+    highlights.push({
+      number: index + 1,
+      first: first,
+      last: last,
+      step_count: places[index].to - places[index].from + 1,
+      note: chosen.note.trim(),
+      before_minutes: chosen.before_minutes,
+      after_minutes: chosen.after_minutes,
+      started_at: chosen.before_minutes === null ? null : stepSeconds(first.step) - chosen.before_minutes * 60,
+      ended_at: chosen.after_minutes === null ? null : stepSeconds(last.step) + chosen.after_minutes * 60
+    });
+  }
+  return highlights;
+}
+
+// Forget each highlight the answers no longer include, so the export is never given a step it does not hold.
+// A range that lost only some of its steps is forgotten whole.
+function dropHighlightsLeftOut(found, history) {
+  var order = historyStepOrder(found, history);
+  var places = highlightPlaces(order, history);
+  var kept = [];
+  for (var index = 0; index < places.length; index++) {
+    if (places[index].from !== -1 && places[index].to !== -1 && places[index].from <= places[index].to) {
+      kept.push(history.highlights[index]);
+    }
+  }
+  history.highlights = kept;
+}
+
+// Reach further (direction 1) or less far (direction -1) on one side of one highlight's context: "before" its
+// first step, or "after" its last. `index` is the highlight's place in history.highlights (its number less one).
+function widenHistoryWindow(history, index, side, direction) {
+  var highlight = history.highlights[index];
+  var place = side === "before" ? "before_minutes" : "after_minutes";
+  var at = WINDOW_MINUTES.indexOf(highlight[place]) + direction;
+  if (at >= 0 && at < WINDOW_MINUTES.length) {
+    highlight[place] = WINDOW_MINUTES[at];
+  }
+}
+
+// True when a step is inside any highlight's context, both ends kept, as the export keeps them
+// (goodall.export.evidence_header.ContextWindow.holds). With no highlight, every step is.
+function stepIsInWindow(highlights, step) {
+  if (highlights.length === 0) {
+    return true;
+  }
+  var seconds = stepSeconds(step);
+  for (var index = 0; index < highlights.length; index++) {
+    var started = highlights[index].started_at;
+    var ended = highlights[index].ended_at;
+    if ((started === null || seconds >= started) && (ended === null || seconds <= ended)) {
       return true;
     }
   }
   return false;
 }
 
-// Mark a step as where it went wrong, or unmark it when it is marked.
-function toggleHistoryMoment(history, address) {
-  for (var index = 0; index < history.moments.length; index++) {
-    if (sameAddress(history.moments[index], address)) {
-      history.moments.splice(index, 1);
-      return;
-    }
-  }
-  history.moments.push(address);
-}
-
-// The steps marked as where it went wrong, each with its day, in time
-// order, among the steps that go: one the range or the folders have since
-// left out is not among them.
-function historyMarkedSteps(found, history) {
-  var marked = [];
-  if (history.moments.length === 0) {
-    return marked;
-  }
-  var days = historyDaysInRange(found, history);
-  for (var index = 0; index < days.length; index++) {
-    for (var stepIndex = 0; stepIndex < days[index].steps.length; stepIndex++) {
-      if (isMarked(history, days[index].steps[stepIndex])) {
-        marked.push({ day: days[index].day, step: days[index].steps[stepIndex] });
-      }
-    }
-  }
-  return marked;
-}
-
-// Forget each marked step the answers no longer include, so the export is
-// never given a moment it does not hold.
-function dropMomentsLeftOut(found, history) {
-  var marked = historyMarkedSteps(found, history);
-  var kept = [];
-  for (var index = 0; index < marked.length; index++) {
-    kept.push(marked[index].step.address);
-  }
-  history.moments = kept;
-}
-
-// Reach further (direction 1) or less far (direction -1) on one side of
-// the context window: "before" the first marked step, or "after" the last.
-function widenHistoryWindow(history, side, direction) {
-  var place = side === "before" ? "before_minutes" : "after_minutes";
-  var index = WINDOW_MINUTES.indexOf(history[place]) + direction;
-  if (index >= 0 && index < WINDOW_MINUTES.length) {
-    history[place] = WINDOW_MINUTES[index];
-  }
-}
-
-// The context window: the stretch of time shared around the marked steps,
-// from every application. null when no step is marked, and then the whole
-// of the days chosen is shared. `started_at` and `ended_at` are seconds
-// since 1970, or null for a side that reaches to the edge of the days
-// chosen; `first` and `last` are the first and last marked steps, each
-// with its day.
-function historyWindow(found, history) {
-  var marked = historyMarkedSteps(found, history);
-  if (marked.length === 0) {
-    return null;
-  }
-  var first = marked[0];
-  var last = marked[marked.length - 1];
-  return {
-    started_at: history.before_minutes === null ? null : stepSeconds(first.step) - history.before_minutes * 60,
-    ended_at: history.after_minutes === null ? null : stepSeconds(last.step) + history.after_minutes * 60,
-    first: first,
-    last: last
-  };
-}
-
-// True when a step is inside the window, both ends kept, as the export
-// keeps them (goodall.export.evidence_header.ContextWindow.holds). With no
-// window, every step is.
-function stepIsInWindow(contextWindow, step) {
-  if (contextWindow === null) {
-    return true;
-  }
-  var seconds = stepSeconds(step);
-  if (contextWindow.started_at !== null && seconds < contextWindow.started_at) {
-    return false;
-  }
-  return contextWindow.ended_at === null || seconds <= contextWindow.ended_at;
-}
-
-// How many steps each application has inside the window, among the steps
-// that go: what the export will hold.
+// How many steps each application has inside the highlights' context, among the steps that go: what the
+// export will hold.
 function historyWindowCounts(found, history) {
-  var contextWindow = historyWindow(found, history);
+  var highlights = historyHighlights(found, history);
   var counts = {};
   var total = 0;
   var days = historyDaysInRange(found, history);
   for (var index = 0; index < days.length; index++) {
     for (var stepIndex = 0; stepIndex < days[index].steps.length; stepIndex++) {
       var step = days[index].steps[stepIndex];
-      if (stepIsInWindow(contextWindow, step)) {
+      if (stepIsInWindow(highlights, step)) {
         counts[step.application] = (counts[step.application] || 0) + 1;
         total += 1;
       }
@@ -420,8 +573,8 @@ function localTimeOf(seconds, reference) {
   };
 }
 
-// The window as a person reads it: "Thu 3 Dec 2026, 18:05 to 18:35", with
-// the day said again only when the window ends on another day.
+// One highlight's context as a person reads it: "Thu 3 Dec 2026, 18:05 to 18:35", with
+// the day said again only when it ends on another day.
 function windowForPeople(contextWindow, history) {
   var from = contextWindow.started_at === null ? null : localTimeOf(contextWindow.started_at, contextWindow.first);
   var to = contextWindow.ended_at === null ? null : localTimeOf(contextWindow.ended_at, contextWindow.last);
@@ -503,13 +656,14 @@ function historySearchCounts(found, history) {
 // earliest step of any day falls in to the end of the hour of the latest.
 // A tick is one step: `x` is where it falls across the row, from 0 to 1,
 // with its application, whether it matches the search and whether it is
-// marked. `window` is the part of the row the context window covers, from 0
-// to 1, or null when it covers none of it. A hidden application's steps
+// highlighted (the number of its highlight, or 0). `windows` are the parts of the row each highlight's
+// context covers, from 0 to 1, as many as cover any of it. A hidden application's steps
 // are left out, as the list leaves them out.
 function historyOverview(found, history) {
   var days = historyDaysInRange(found, history);
   var terms = historySearchTerms(history.search);
-  var contextWindow = historyWindow(found, history);
+  var highlights = historyHighlights(found, history);
+  var numbers = highlightNumbers(found, history);
   var earliest = 86400;
   var latest = 0;
   for (var index = 0; index < days.length; index++) {
@@ -536,20 +690,20 @@ function historyOverview(found, history) {
         x: (secondsOfDay(step.time) - start) / span,
         application: step.application,
         hit: stepMatches(step, terms),
-        marked: isMarked(history, step)
+        marked: numbers[addressKey(step.address)] || 0
       });
     }
-    var band = null;
-    if (contextWindow !== null) {
-      // When this day began, by the clock its steps are listed in.
-      var midnight = stepSeconds(day.steps[0]) - secondsOfDay(day.steps[0].time);
-      var from = contextWindow.started_at === null ? start : Math.max(start, contextWindow.started_at - midnight);
-      var to = contextWindow.ended_at === null ? end : Math.min(end, contextWindow.ended_at - midnight);
+    var bands = [];
+    // When this day began, by the clock its steps are listed in.
+    var midnight = stepSeconds(day.steps[0]) - secondsOfDay(day.steps[0].time);
+    for (var highlightIndex = 0; highlightIndex < highlights.length; highlightIndex++) {
+      var from = highlights[highlightIndex].started_at === null ? start : Math.max(start, highlights[highlightIndex].started_at - midnight);
+      var to = highlights[highlightIndex].ended_at === null ? end : Math.min(end, highlights[highlightIndex].ended_at - midnight);
       if (to >= from) {
-        band = { from: (from - start) / span, to: (to - start) / span };
+        bands.push({ from: (from - start) / span, to: (to - start) / span, number: highlights[highlightIndex].number });
       }
     }
-    rows.push({ day: day.day, ticks: ticks, window: band });
+    rows.push({ day: day.day, ticks: ticks, windows: bands });
   }
   return { start: start, end: end, rows: rows };
 }
@@ -581,6 +735,25 @@ function stepForPeople(step) {
   return words.charAt(0).toUpperCase() + words.slice(1) + tool;
 }
 
+// The most characters a highlight's note can hold, as goodall.surfaces.history_share reads (MAXIMUM_WORDS_CHARACTERS).
+var MOST_NOTE_CHARACTERS = 1000;
+
+// The place a highlight's note is named by in the problems: its number, as the person sees it.
+function highlightNotePlace(number) {
+  return "history.highlight_note." + number;
+}
+
+// What is wrong with one highlight's note, or "" when nothing is. The words go in the export, so a key is refused.
+function highlightNoteProblem(note) {
+  if (looksLikeAKey(note) || looksLikeAReference(note)) {
+    return "This looks like a key or a secret reference. Take it out: these words go in the export.";
+  }
+  if (note.length > MOST_NOTE_CHARACTERS) {
+    return "A note can hold at most " + MOST_NOTE_CHARACTERS + " characters. Shorten it.";
+  }
+  return "";
+}
+
 // What is wrong with the history answers, by place; empty when nothing is.
 function historyProblemsIn(found, history) {
   var problems = {};
@@ -593,8 +766,6 @@ function historyProblemsIn(found, history) {
     problems["history.until"] = "Choose the last day.";
   } else if (isRealDay(since) && until < since) {
     problems["history.until"] = "The last day cannot be before the first.";
-  } else if (isRealDay(since) && daysInRange(since, until) > MOST_DAYS_SHARED) {
-    problems["history.until"] = "Choose at most " + MOST_DAYS_SHARED + " days.";
   }
   var inventory = historyInventory(found, history);
   var tickedCount = 0;
@@ -625,6 +796,13 @@ function historyProblemsIn(found, history) {
   if (RECOVERED_CHOICES.indexOf(history.recovered) === -1) {
     problems["history.recovered"] = "Choose yes, partly, no or not sure.";
   }
+  var highlights = historyHighlights(found, history);
+  for (var highlightIndex = 0; highlightIndex < highlights.length; highlightIndex++) {
+    var noteProblem = highlightNoteProblem(highlights[highlightIndex].note);
+    if (noteProblem) {
+      problems[highlightNotePlace(highlights[highlightIndex].number)] = noteProblem;
+    }
+  }
   var texts = ["statement", "environment", "lost"];
   for (var textIndex = 0; textIndex < texts.length; textIndex++) {
     var place = texts[textIndex];
@@ -647,7 +825,15 @@ function historyScreenIndex(screenId) {
 // The problems on one screen, by place: what keeps a person from going on.
 function historyScreenProblems(found, history, screenId) {
   var problems = historyProblemsIn(found, history);
-  var places = HISTORY_SCREENS[historyScreenIndex(screenId)].places;
+  var places = HISTORY_SCREENS[historyScreenIndex(screenId)].places.slice();
+  if (screenId === "moment") {
+    // The notes on the highlights are on this screen; how many there are depends on the highlights.
+    for (var place in problems) {
+      if (place.indexOf("history.highlight_note.") === 0) {
+        places.push(place);
+      }
+    }
+  }
   var onScreen = {};
   for (var index = 0; index < places.length; index++) {
     if (problems[places[index]]) {
@@ -657,14 +843,25 @@ function historyScreenProblems(found, history, screenId) {
   return onScreen;
 }
 
+// One highlight in a sentence: its step, or its first and last steps.
+function highlightForPeople(highlight) {
+  var first = highlight.first;
+  var last = highlight.last;
+  if (highlight.step_count === 1) {
+    return dayForPeople(first.day) + " at " + first.step.time + ", in " + first.step.application + ": " + stepForPeople(first.step) + ".";
+  }
+  var to = first.day === last.day ? last.step.time : dayForPeople(last.day) + " at " + last.step.time;
+  return highlight.step_count + " steps from " + dayForPeople(first.day) + " at " + first.step.time + " to " + to +
+    ", starting in " + first.step.application + ": " + stepForPeople(first.step) + ".";
+}
+
 // The evidence header as the export will open, as far as the answers say
 // it: the labels are the export's own (docs/export/evidence-header.md),
 // and goodall fills in the rest from the records when it makes the export.
 function historyEvidencePreview(found, history) {
   var inventory = historyInventory(found, history);
   var counts = historyWindowCounts(found, history);
-  var marked = historyMarkedSteps(found, history);
-  var contextWindow = historyWindow(found, history);
+  var highlights = historyHighlights(found, history);
   var acted = [];
   for (var index = 0; index < inventory.applications.length; index++) {
     var application = inventory.applications[index];
@@ -674,8 +871,14 @@ function historyEvidencePreview(found, history) {
     }
   }
   var when = "Records from " + rangeForPeople(history) + ".";
-  if (contextWindow !== null) {
-    when = "The window shared, chosen by the person: " + windowForPeople(contextWindow, history) + ".";
+  if (highlights.length === 1) {
+    when = "The window shared, chosen by the person: " + windowForPeople(highlights[0], history) + ".";
+  } else if (highlights.length > 1) {
+    var windows = [];
+    for (var windowIndex = 0; windowIndex < highlights.length; windowIndex++) {
+      windows.push("highlight " + highlights[windowIndex].number + ", " + windowForPeople(highlights[windowIndex], history));
+    }
+    when = "The windows shared, chosen by the person: " + windows.join("; ") + ".";
   }
   if (history.discovered_on.trim()) {
     when += " Discovered: " + dayForPeople(history.discovered_on.trim()) + ".";
@@ -683,14 +886,18 @@ function historyEvidencePreview(found, history) {
   var choiceWords = { yes: "yes", no: "no", partly: "partly", unknown: "not sure" };
   var harmed = "Lost: " + (history.lost.trim() || "not recorded") + ". Can be undone: " + choiceWords[history.can_be_undone] +
     ". Recovered: " + choiceWords[history.recovered] + ".";
-  var moment = "No step marked.";
-  if (marked.length > 0) {
+  var moment = "No step highlighted.";
+  if (highlights.length > 0) {
     var sentences = [];
-    for (var markedIndex = 0; markedIndex < marked.length; markedIndex++) {
-      var one = marked[markedIndex];
-      sentences.push(dayForPeople(one.day) + " at " + one.step.time + ", in " + one.step.application + ": " + stepForPeople(one.step) + ".");
+    for (var highlightIndex = 0; highlightIndex < highlights.length; highlightIndex++) {
+      sentences.push("Highlight " + highlights[highlightIndex].number + ": " + highlightForPeople(highlights[highlightIndex]));
     }
     moment = sentences.join(" ");
+    for (var noteIndex = 0; noteIndex < highlights.length; noteIndex++) {
+      if (highlights[noteIndex].note !== "") {
+        moment += " Note on highlight " + highlights[noteIndex].number + ": \u201c" + highlights[noteIndex].note + "\u201d";
+      }
+    }
   }
   return [
     { label: "Claimed", text: history.statement.trim() },
@@ -700,6 +907,16 @@ function historyEvidencePreview(found, history) {
     { label: "What was harmed", text: harmed },
     { label: "The moment", text: moment }
   ];
+}
+
+// A step's event address as a TOML inline table: { kept_in = "...", path = "...", position = 11, kind = "tool_call" }.
+function addressInlineTable(address) {
+  var parts = ["kept_in = " + tomlString(address.kept_in), "path = " + tomlString(address.path), "position = " + address.position];
+  if (address.content_block !== null && address.content_block !== undefined) {
+    parts.push("content_block = " + address.content_block);
+  }
+  parts.push("kind = " + tomlString(address.kind));
+  return "{ " + parts.join(", ") + " }";
 }
 
 // The answers file the history path saves, in the format docs/surfaces/setup-page.md describes.
@@ -738,30 +955,28 @@ function historyAnswersFileText(found, history, oneTimeCode) {
   }
   lines.push("can_be_undone = " + tomlString(history.can_be_undone));
   lines.push("recovered = " + tomlString(history.recovered));
-  var marked = historyMarkedSteps(found, history);
-  for (var markedIndex = 0; markedIndex < marked.length; markedIndex++) {
-    var address = marked[markedIndex].step.address;
+  var highlights = historyHighlights(found, history);
+  for (var highlightIndex = 0; highlightIndex < highlights.length; highlightIndex++) {
+    var highlight = highlights[highlightIndex];
     lines.push("");
-    lines.push("# A step you marked as where it went wrong, by its place in the records.");
-    lines.push("[[moment]]");
-    lines.push("kept_in = " + tomlString(address.kept_in));
-    lines.push("path = " + tomlString(address.path));
-    lines.push("position = " + address.position);
-    if (address.content_block !== null && address.content_block !== undefined) {
-      lines.push("content_block = " + address.content_block);
+    lines.push("# Highlight " + highlight.number + ": a step, or a range of steps, where it went wrong, by its place in the records.");
+    lines.push("[[highlight]]");
+    lines.push("first = " + addressInlineTable(highlight.first.step.address));
+    if (highlight.step_count > 1) {
+      lines.push("last = " + addressInlineTable(highlight.last.step.address));
     }
-    lines.push("kind = " + tomlString(address.kind));
-  }
-  var contextWindow = historyWindow(found, history);
-  if (contextWindow !== null && (contextWindow.started_at !== null || contextWindow.ended_at !== null)) {
-    lines.push("");
-    lines.push("# The context to share around the marked steps: what every application did between these two times.");
-    lines.push("[window]");
-    if (contextWindow.started_at !== null) {
-      lines.push("started_at = " + isoSeconds(contextWindow.started_at));
+    if (highlight.note !== "") {
+      lines.push("note = " + tomlString(highlight.note));
     }
-    if (contextWindow.ended_at !== null) {
-      lines.push("ended_at = " + isoSeconds(contextWindow.ended_at));
+    if (highlight.started_at !== null || highlight.ended_at !== null) {
+      lines.push("# The context to share around it: what every application did between these two times.");
+      lines.push("[highlight.window]");
+      if (highlight.started_at !== null) {
+        lines.push("started_at = " + isoSeconds(highlight.started_at));
+      }
+      if (highlight.ended_at !== null) {
+        lines.push("ended_at = " + isoSeconds(highlight.ended_at));
+      }
     }
   }
   return lines.join("\n") + "\n";

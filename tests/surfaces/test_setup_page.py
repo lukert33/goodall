@@ -220,3 +220,33 @@ def test_the_activitywatch_question_says_what_it_records_and_how_to_pause_it(tmp
     assert "Pause or Quit goodall in the menu bar does the same to ActivityWatch" in page_text
     # Nothing here sends a person to the internal checklist.
     assert "setup-by-hand.md" not in page_text
+
+
+def policy_of(page_text: str) -> str:
+    """The page's Content-Security-Policy, as written in its meta element."""
+    match = re.search(r'http-equiv="Content-Security-Policy" content="([^"]*)"', page_text)
+    assert match is not None
+    return match.group(1)
+
+
+def test_a_page_that_reads_history_may_load_script_files_from_disk_and_nothing_from_the_network(
+    tmp_path: Path,
+) -> None:
+    """goodall-kei4: the progress bar and the history arrive as script files beside the page."""
+    starting = setup_page.StartingAnswers(history=setup_page.HISTORY_STILL_BEING_READ)
+
+    policy = policy_of(setup_page.write_setup_page(tmp_path, starting, "0123456789abcdef").read_text())
+
+    assert "default-src 'none'" in policy
+    assert "script-src 'unsafe-inline' file:" in policy
+    assert "connect-src" not in policy
+    assert "http" not in policy
+
+
+def test_a_page_with_no_history_to_read_keeps_the_policy_that_loads_no_file(tmp_path: Path) -> None:
+    policy = policy_of(
+        setup_page.write_setup_page(tmp_path, setup_page.StartingAnswers(), "0123456789abcdef").read_text()
+    )
+
+    assert "script-src 'unsafe-inline';" in policy
+    assert "file:" not in policy

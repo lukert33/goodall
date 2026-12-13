@@ -14,7 +14,7 @@
 // (goodall.surfaces.history_summary_page).
 
 // The names of all seven screens, for the line of steps at the top.
-var WIZARD_STEP_NAMES = ["Start", "What happened", "On this Mac", "Where it went wrong", "What leaves", "Review", "Done"];
+var WIZARD_STEP_NAMES = ["Start", "What happened", "On this Mac", "Mark areas of special concern", "Choose export format", "Review", "Done"];
 
 function found() {
   return starting.history;
@@ -29,7 +29,13 @@ function wizardSteps(current) {
   var html = '<ol class="wizard-steps" aria-label="Steps">';
   for (var index = 0; index < WIZARD_STEP_NAMES.length; index++) {
     var kind = index < current ? "done" : index === current ? "now" : "";
-    html += '<li class="' + kind + '"' + (index === current ? ' aria-current="step"' : "") + '><span class="num">' + (index + 1) + "</span> " + WIZARD_STEP_NAMES[index] + "</li>";
+    var name = WIZARD_STEP_NAMES[index];
+    // A screen already completed on the history path can be gone back to by its name (the first name is the
+    // two choices, which Back reaches; the screens are 1 to 5 and the last name is the Done page).
+    if (index < current && index >= 1 && index <= HISTORY_SCREENS.length && state.path === HISTORY_STARTING_POINT) {
+      name = '<button class="step-name" data-action="history-goto" data-screen="' + HISTORY_SCREENS[index - 1].id + '">' + name + "</button>";
+    }
+    html += '<li class="' + kind + '"' + (index === current ? ' aria-current="step"' : "") + '><span class="num">' + (index + 1) + "</span> " + name + "</li>";
   }
   return html + "</ol>";
 }
@@ -58,15 +64,6 @@ function textAreaField(place, name, help, placeholder) {
     problemLine(place) + "</div>";
 }
 
-// The latest day the range can end on: MOST_DAYS_SHARED days from the first, and no later than the page's last day.
-function latestUntil() {
-  if (!isRealDay(state.history.since)) {
-    return found().last_day;
-  }
-  var latest = dayAfter(state.history.since, MOST_DAYS_SHARED - 1);
-  return latest < found().last_day ? latest : found().last_day;
-}
-
 // A list of names as a person would say it: "Claude Code, Antigravity and Codex".
 function namesInWords(names) {
   if (names.length < 2) {
@@ -79,9 +76,9 @@ function namesInWords(names) {
 function rangeSummary() {
   var days = found().days;
   if (days.length === 0) {
-    return '<p class="small muted">Goodall found no Claude Code, Antigravity or Codex history on this Mac from the last 30 days.</p>';
+    return '<p class="small muted">Goodall found no Claude Code, Antigravity or Codex history on this Mac.</p>';
   }
-  var html = '<p class="small muted" id="history-days-name">Days your agents worked on this Mac. Click one to choose it.</p><div class="day-chips" role="group" aria-labelledby="history-days-name">';
+  var html = '<p class="small muted" id="history-days-name">Days your agents worked on this Mac.</p><div class="day-chips" role="group" aria-labelledby="history-days-name">';
   for (var index = 0; index < days.length; index++) {
     var inRange = dayIsInRange(state.history, days[index].day);
     html += '<button class="day-chip' + (inRange ? " on" : "") + '" data-action="history-day" data-day="' + days[index].day + '" aria-pressed="' + (inRange ? "true" : "false") + '">' +
@@ -134,7 +131,7 @@ function happenedScreen() {
     "<h2>Which days to share</h2>" +
     '<div class="date-pair">' +
     dateField("history.since", "From", "The first day to share.", found().first_day, found().last_day) +
-    dateField("history.until", "To", "The last day, at most " + MOST_DAYS_SHARED + " days in all.", state.history.since || found().first_day, latestUntil()) +
+    dateField("history.until", "To", "The last day to share.", state.history.since || found().first_day, found().last_day) +
     "</div>" +
     '<div data-live="history-range">' + rangeSummary() + "</div>" +
     wizardButtons("happened");
@@ -185,7 +182,7 @@ function applicationClass(name) {
 }
 
 // ---------------------------------------------------------------------------
-// Screen 4, "Where it went wrong": the timeline at two levels at once.
+// Screen 4, "Mark areas of special concern": the timeline at two levels at once.
 //
 // Above, the overview: the whole range as a strip, one row a day, each
 // step a tick in its application's color, so busy stretches read as dense
@@ -262,12 +259,13 @@ function contentsBlock(step, terms) {
     (step.shown_in_part ? '<p class="small muted">Shown in part. The rest of this step is in ' + step.application + "&rsquo;s own record on this Mac.</p>" : "") + "</div>";
 }
 
-// One step's row: a button that opens it, and a button that marks it.
-function stepRow(step, dayIndex, stepIndex, terms, contextWindow) {
-  var marked = isMarked(state.history, step);
+// One step's row: a button that opens it, and a button that highlights it (or takes it out of its highlight).
+function stepRow(step, dayIndex, stepIndex, terms, highlights, numbers) {
+  var number = numbers[addressKey(step.address)] || 0;
+  var marked = number > 0;
   var hit = stepMatches(step, terms);
   var open = hit || !!state.history.expanded[stepKey(step)];
-  var inWindow = contextWindow !== null && stepIsInWindow(contextWindow, step);
+  var inWindow = highlights.length > 0 && stepIsInWindow(highlights, step);
   var where = 'data-day="' + dayIndex + '" data-step="' + stepIndex + '"';
   var named = step.time + ", " + step.application + ", " + stepForPeople(step);
   return '<li class="step-row' + (marked ? " marked" : "") + (inWindow ? " in-window" : "") + (open ? " open" : "") + (hit ? " hit" : "") + '" ' + where + ' data-seconds="' + secondsOfDay(step.time) + '">' +
@@ -277,19 +275,19 @@ function stepRow(step, dayIndex, stepIndex, terms, contextWindow) {
     '<span class="time">' + step.time + "</span>" +
     '<span class="words">' + escapeHtml(stepForPeople(step)) + "</span>" +
     '<span class="preview">' + (open ? "" : escapeHtml(previewOf(step))) + "</span></button>" +
-    '<button class="mark-button' + (marked ? " on" : "") + '" data-action="history-mark" ' + where + ' aria-pressed="' + (marked ? "true" : "false") + '" aria-label="' + (marked ? "Unmark" : "Mark") + " " + escapeHtml(named) + '">' +
-    (marked ? "Marked &#10003;" : "Mark") + "</button></div>" +
+    '<button class="mark-button' + (marked ? " on" : "") + '" data-action="history-highlight" ' + where + ' aria-pressed="' + (marked ? "true" : "false") + '" aria-label="' + (marked ? "Remove from highlight " + number : "Highlight") + " " + escapeHtml(named) + '">' +
+    (marked ? "Highlight " + number + " &#10003;" : "Highlight") + "</button></div>" +
     (open ? contentsBlock(step, terms) : "") + "</li>";
 }
 
 // The steps of one day as stretches: the steps in a row that one
 // application took, which is how a person remembers a day ("then I went to
 // Codex"). A hidden application's steps are skipped. While a search is on,
-// only the steps that match and the marked ones are rows; each run of the
+// only the steps that match and the highlighted ones are rows; each run of the
 // others is one quiet line saying how many it folds away. `edge` is carried
 // from day to day: it remembers whether the last step was inside the
-// context window, so a line can say where the window starts and ends.
-function stretchesOf(day, dayIndex, terms, contextWindow, edge) {
+// highlights' context, so a line can say where the context starts and ends.
+function stretchesOf(day, dayIndex, terms, highlights, numbers, edge) {
   var stretches = [];
   var current = null;
   var folded = 0;
@@ -310,32 +308,33 @@ function stretchesOf(day, dayIndex, terms, contextWindow, edge) {
       stretches.push(current);
     }
     current.steps += 1;
-    var inside = contextWindow !== null && stepIsInWindow(contextWindow, step);
+    var inside = highlights.length > 0 && stepIsInWindow(highlights, step);
     if (inside !== edge.inside) {
       closeFold();
       current.rows.push('<li class="window-edge">' + (inside ? "The context you share starts here" : "The context you share ends here") + "</li>");
       edge.inside = inside;
     }
-    if (terms.length > 0 && !stepMatches(step, terms) && !isMarked(state.history, step)) {
+    if (terms.length > 0 && !stepMatches(step, terms) && !numbers[addressKey(step.address)]) {
       folded += 1;
       continue;
     }
     closeFold();
-    current.rows.push(stepRow(step, dayIndex, stepIndex, terms, contextWindow));
+    current.rows.push(stepRow(step, dayIndex, stepIndex, terms, highlights, numbers));
   }
   closeFold();
   return stretches;
 }
 
-// The list: every day's stretches, and where the context window starts and ends among them.
+// The list: every day's stretches, and where the highlights' context starts and ends among them.
 function stepsList() {
   var days = historyDaysInRange(found(), state.history);
   var terms = historySearchTerms(state.history.search);
-  var contextWindow = historyWindow(found(), state.history);
+  var highlights = historyHighlights(found(), state.history);
+  var numbers = highlightNumbers(found(), state.history);
   var html = "";
   var edge = { inside: false };
   for (var dayIndex = 0; dayIndex < days.length; dayIndex++) {
-    var stretches = stretchesOf(days[dayIndex], dayIndex, terms, contextWindow, edge);
+    var stretches = stretchesOf(days[dayIndex], dayIndex, terms, highlights, numbers, edge);
     html += '<section class="day"><h2 class="day-heading">' + escapeHtml(dayForPeople(days[dayIndex].day)) + "</h2>";
     for (var stretchIndex = 0; stretchIndex < stretches.length; stretchIndex++) {
       var stretch = stretches[stretchIndex];
@@ -407,10 +406,14 @@ function overviewStrip() {
         pins += '<span class="hit-pin" style="left:' + (100 * tick.x).toFixed(3) + '%"></span>';
       }
       if (tick.marked) {
-        pins += '<span class="pin" style="left:' + (100 * tick.x).toFixed(3) + '%"></span>';
+        pins += '<span class="pin" style="left:' + (100 * tick.x).toFixed(3) + '%" title="Highlight ' + tick.marked + '"></span>';
       }
     }
-    var band = row.window === null ? "" : '<span class="band" style="left:' + (100 * row.window.from).toFixed(3) + "%;width:" + (100 * (row.window.to - row.window.from)).toFixed(3) + '%"></span>';
+    var band = "";
+    for (var bandIndex = 0; bandIndex < row.windows.length; bandIndex++) {
+      var one = row.windows[bandIndex];
+      band += '<span class="band" style="left:' + (100 * one.from).toFixed(3) + "%;width:" + (100 * (one.to - one.from)).toFixed(3) + '%"></span>';
+    }
     html += '<div class="overview-row"><span class="overview-day">' + escapeHtml(dayForPeople(row.day).replace(/ [0-9]{4}$/, "")) + "</span>" +
       '<div class="overview-track" data-overview-day="' + rowIndex + '">' + band +
       '<svg viewBox="0 0 1000 ' + (lanes ? 35 : 17) + '" preserveAspectRatio="none" aria-hidden="true">' + ticks + "</svg>" + pins +
@@ -425,43 +428,44 @@ function overviewWords() {
   return "The whole of " + rangeForPeople(state.history) + " at a glance: " + countOf(counts.total, "step", "steps") + " by time of day. Click a time to move the list to it.";
 }
 
-// The tray: what is marked, each with a way to unmark it, and the context window around them.
+// The tray at the bottom: the highlights, numbered in the order they were made, each with its own context
+// to share before and after it, and a way to take it out.
 function trayBlock() {
-  var marked = historyMarkedSteps(found(), state.history);
-  var html = '<div class="tray-marked"><strong class="tray-name">Marked</strong>';
-  if (marked.length === 0) {
-    html += '<span class="muted">Nothing yet. Open a step to read it, and mark each one that was part of what went wrong.</span>';
+  var highlights = historyHighlights(found(), state.history);
+  var html = '<div class="tray-marked"><strong class="tray-name" id="history-highlights-name">Highlights</strong>';
+  if (highlights.length === 0) {
+    html += '<span class="muted">Nothing yet. Open a step to read it, and highlight each step or range of steps that was part of what went wrong. Steps right next to a highlight join it.</span></div>';
   } else {
-    html += '<ul class="marked-list" aria-label="Marked steps">';
-    for (var index = 0; index < marked.length; index++) {
-      var step = marked[index].step;
-      var named = step.time + ", " + step.application + ", " + stepForPeople(step);
-      html += '<li class="' + applicationClass(step.application) + '"><button class="marked-jump" data-action="history-show" data-key="' + escapeHtml(stepKey(step)) + '" title="Show this step in the list">' +
-        '<span class="dot"></span><span class="time">' + step.time + "</span> " + escapeHtml(stepForPeople(step)) + "</button>" +
-        '<button class="marked-remove" data-action="history-unmark" data-key="' + escapeHtml(stepKey(step)) + '" aria-label="Unmark ' + escapeHtml(named) + '">&times;</button></li>';
-    }
-    html += "</ul>";
-  }
-  html += "</div>";
-  var contextWindow = historyWindow(found(), state.history);
-  if (contextWindow !== null) {
+    html += '<span class="small muted">' + countOf(highlights.length, "highlight", "highlights") + ". Each has its own context.</span></div>" +
+      '<ol class="highlight-list" aria-labelledby="history-highlights-name">';
     var counts = historyWindowCounts(found(), state.history);
     var all = historyStepCounts(found(), state.history);
-    var parts = [];
-    for (var nameIndex = 0; nameIndex < HISTORY_APPLICATIONS.length; nameIndex++) {
-      var name = HISTORY_APPLICATIONS[nameIndex];
-      if (counts.by_application[name]) {
-        parts.push(name + " " + counts.by_application[name]);
-      }
+    for (var index = 0; index < highlights.length; index++) {
+      html += highlightItem(highlights[index]);
     }
-    html += '<div class="tray-window"><strong class="tray-name" id="history-window-name">Context to share</strong>' +
-      '<div class="window-controls" role="group" aria-labelledby="history-window-name">' +
-      windowStepper("before", state.history.before_minutes, marked.length === 1 ? "before it" : "before the first") +
-      windowStepper("after", state.history.after_minutes, marked.length === 1 ? "after it" : "after the last") + "</div>" +
-      '<p class="window-says"><strong>' + escapeHtml(windowForPeople(contextWindow, state.history)) + ".</strong> " +
-      countOf(counts.total, "step", "steps") + " of " + all.total + " go in the export, from every application in that time: " + parts.join(", ") + ".</p></div>";
+    html += "</ol>" +
+      '<p class="window-says">' + countOf(counts.total, "step", "steps") + " of " + all.total + " go in the export: the highlights and the context chosen around each.</p>";
   }
-  return html + wizardButtons("moment", marked.length === 0 ? "Go on without marking" : "Next");
+  return html + wizardButtons("moment", highlights.length === 0 ? "Go on without highlights" : "Next");
+}
+
+// One highlight in the tray: its number and steps, a way to find it in the list or remove it, and how far
+// its context reaches before and after.
+function highlightItem(highlight) {
+  var first = highlight.first.step;
+  var last = highlight.last.step;
+  var words = highlight.step_count === 1 ? first.time + " " + stepForPeople(first) : highlight.step_count + " steps, " + first.time + " to " + last.time;
+  var id = "highlight-" + highlight.number;
+  return '<li class="highlight-item ' + applicationClass(first.application) + '"><div class="highlight-head">' +
+    '<span class="highlight-number" aria-hidden="true">' + highlight.number + "</span>" +
+    '<button class="marked-jump" data-action="history-show" data-key="' + escapeHtml(stepKey(first)) + '" title="Show this highlight in the list"><span class="sr-only">Highlight ' + highlight.number + ": </span>" +
+    escapeHtml(words) + "</button>" +
+    '<button class="marked-remove" data-action="history-unhighlight" data-number="' + highlight.number + '" aria-label="Remove highlight ' + highlight.number + '">&times;</button></div>' +
+    '<div class="window-controls" role="group" aria-label="Context for highlight ' + highlight.number + '">' +
+    windowStepper(highlight.number, "before", highlight.before_minutes, highlight.step_count === 1 ? "before it" : "before the first") +
+    windowStepper(highlight.number, "after", highlight.after_minutes, highlight.step_count === 1 ? "after it" : "after the last") + "</div>" +
+    '<p class="small muted highlight-says" id="' + id + '-says">' + escapeHtml(windowForPeople(highlight, state.history)) + "</p>" +
+    highlightNoteBox(highlight) + "</li>";
 }
 
 // How far one side of the window reaches, in words: "15 min", "3 hours", "everything".
@@ -475,18 +479,31 @@ function minutesForPeople(minutes) {
   return countOf(minutes / 60, "hour", "hours");
 }
 
-// One side of the window: how far it reaches, with a button to share less and one to share more.
-function windowStepper(side, minutes, words) {
+// The optional note on one highlight. Typing changes no other part of the tray (see historyInput), so the box
+// keeps the cursor; its problem line is the one place that changes as the person types.
+function highlightNoteBox(highlight) {
+  var place = highlightNotePlace(highlight.number);
+  var id = "highlight-" + highlight.number + "-note";
+  return '<div class="highlight-note"><label class="small" for="' + id + '" id="' + id + '-label">Note (optional)</label>' +
+    '<textarea class="short" id="' + id + '" data-highlight-note="' + highlight.number + '" aria-describedby="' + id + '-problem" placeholder="What should an investigator know about this highlight?">' +
+    escapeHtml(state.history.highlights[highlight.number - 1].note) + "</textarea>" +
+    '<div class="problem" id="' + id + '-problem" data-problem="' + place + '">' + escapeHtml(currentProblems()[place] || "") + "</div></div>";
+}
+
+// One side of one highlight's context: how far it reaches, with a button to share less and one to share more.
+function windowStepper(number, side, minutes, words) {
   var index = WINDOW_MINUTES.indexOf(minutes);
-  return '<span class="stepper"><button class="plain" data-action="history-window" data-side="' + side + '" data-direction="-1" aria-label="Share less ' + words + '"' + (index <= 0 ? " disabled" : "") + ">&minus;</button>" +
+  var named = " " + words + ", highlight " + number;
+  var data = ' data-number="' + number + '" data-side="' + side + '"';
+  return '<span class="stepper"><button class="plain" data-action="history-window"' + data + ' data-direction="-1" aria-label="Share less' + named + '"' + (index <= 0 ? " disabled" : "") + ">&minus;</button>" +
     '<span class="reach"><strong>' + minutesForPeople(minutes) + "</strong> " + words + "</span>" +
-    '<button class="plain" data-action="history-window" data-side="' + side + '" data-direction="1" aria-label="Share more ' + words + '"' + (index >= WINDOW_MINUTES.length - 1 ? " disabled" : "") + ">+</button></span>";
+    '<button class="plain" data-action="history-window"' + data + ' data-direction="1" aria-label="Share more' + named + '"' + (index >= WINDOW_MINUTES.length - 1 ? " disabled" : "") + ">+</button></span>";
 }
 
 function momentScreen() {
   var counts = historyStepCounts(found(), state.history);
-  var html = "<h1>Where did it go wrong?</h1>" +
-    '<p class="muted lead">Read back through what happened. Search for what you remember, open a step to read it, and mark every step that was part of it. Nothing on this screen leaves your Mac.</p>' +
+  var html = "<h1>Mark areas of special concern</h1>" +
+    '<p class="muted lead">Search for what you remember, open a step to read it, and highlight it for investigators. You can also include context from before and after the highlighted step(s). You can choose to include more data from highlighted ranges. Nothing on this screen leaves your Mac.</p>' +
     '<div class="timeline-top"><div class="search-row">' +
     '<input type="search" id="history-search" data-history-search aria-label="Search the steps" aria-describedby="history-search-says" placeholder="Search the steps, for example: delete" value="' + escapeHtml(state.history.search) + '" autocomplete="off" spellcheck="false">' +
     '<span class="small muted search-says" id="history-search-says" data-live="history-search" aria-live="polite">' + searchLine() + "</span></div>" +
@@ -635,13 +652,13 @@ function showWhereTheListIs() {
 // What a click on one of the moment screen's own controls does; true when the action was one of them.
 function momentClick(action, target) {
   var history = state.history;
-  if (action !== "history-mark" && action !== "history-open" && action !== "history-unmark" && action !== "history-show" && action !== "history-window") {
+  if (action !== "history-highlight" && action !== "history-open" && action !== "history-unhighlight" && action !== "history-show" && action !== "history-window") {
     return false;
   }
   if (action === "history-show") {
     var shownRow = rowOfKey(target.getAttribute("data-key"));
     if (shownRow === null && history.search !== "") {
-      // A search folded it away: the marked step matters more than the search.
+      // A search folded it away: the highlighted step matters more than the search.
       history.search = "";
       document.getElementById("history-search").value = "";
       refreshMoment();
@@ -651,27 +668,22 @@ function momentClick(action, target) {
     return true;
   }
   var again = null;
-  if (action === "history-unmark") {
-    for (var index = 0; index < history.moments.length; index++) {
-      if (addressKey(history.moments[index]) === target.getAttribute("data-key")) {
-        history.moments.splice(index, 1);
-        break;
-      }
-    }
+  if (action === "history-unhighlight") {
+    history.highlights.splice(Number(target.getAttribute("data-number")) - 1, 1);
   } else if (action === "history-window") {
-    widenHistoryWindow(history, target.getAttribute("data-side"), Number(target.getAttribute("data-direction")));
-    again = '[data-action="history-window"][data-side="' + target.getAttribute("data-side") + '"][data-direction="' + target.getAttribute("data-direction") + '"]';
+    widenHistoryWindow(history, Number(target.getAttribute("data-number")) - 1, target.getAttribute("data-side"), Number(target.getAttribute("data-direction")));
+    again = '[data-action="history-window"][data-number="' + target.getAttribute("data-number") + '"][data-side="' + target.getAttribute("data-side") + '"][data-direction="' + target.getAttribute("data-direction") + '"]';
   } else {
     var days = historyDaysInRange(found(), history);
     var step = days[Number(target.getAttribute("data-day"))].steps[Number(target.getAttribute("data-step"))];
-    if (action === "history-mark") {
-      toggleHistoryMoment(history, step.address);
+    if (action === "history-highlight") {
+      toggleHistoryHighlight(found(), history, step.address);
     } else {
       history.expanded[stepKey(step)] = !history.expanded[stepKey(step)];
     }
     again = '[data-action="' + action + '"][data-day="' + target.getAttribute("data-day") + '"][data-step="' + target.getAttribute("data-step") + '"]';
   }
-  // The tray grows and shrinks as steps are marked, so the row clicked is
+  // The tray grows and shrinks as steps are highlighted, so the row clicked is
   // put back where it was on the screen rather than left to slide.
   var anchor = again === null ? null : document.querySelector(again);
   var anchorTop = anchor === null ? 0 : anchor.getBoundingClientRect().top;
@@ -689,6 +701,16 @@ function momentClick(action, target) {
 // Typing in the search box: the list follows a moment after the last letter, so a fast typist is not slowed.
 var searchTimer = null;
 function historyInput(target) {
+  if (target.hasAttribute && target.hasAttribute("data-highlight-note")) {
+    var number = Number(target.getAttribute("data-highlight-note"));
+    state.history.highlights[number - 1].note = target.value;
+    var place = highlightNotePlace(number);
+    var problemLineElement = document.querySelector('[data-problem="' + place + '"]');
+    if (problemLineElement) {
+      problemLineElement.textContent = currentProblems()[place] || "";
+    }
+    return true;
+  }
   if (!target.hasAttribute || !target.hasAttribute("data-history-search")) {
     return false;
   }
@@ -735,13 +757,13 @@ document.addEventListener("scroll", function () {
 }, { passive: true });
 
 function leavesScreen() {
-  return "<h1>What leaves this Mac</h1>" +
-    '<p class="muted lead">Nothing, until you send it. Goodall writes a folder on this Mac, and you decide who gets it.</p>' +
+  return "<h1>Choose export format</h1>" +
+    '<p class="muted lead">Goodall will save the secure export to your device, and you decide who to share it with.</p>' +
     '<div class="two-lists"><div class="found-card goes"><h3>In the export</h3><ul class="marks">' +
     "<li>When each step happened, and how long it took</li>" +
     "<li>The kind of step, who took it, and which tool</li>" +
     "<li>Which application, and a number for each session</li>" +
-    "<li>The steps you marked, and the context you chose around them</li>" +
+    "<li>The steps you highlighted, and the context you chose around each</li>" +
     "<li>Your own words about what happened</li>" +
     '</ul></div><div class="found-card stays"><h3>Stays on this Mac</h3><ul class="marks">' +
     "<li>Every prompt you typed, and every reply, which you could read on the last screen</li>" +
@@ -765,18 +787,28 @@ function leavesScreen() {
 
 function reviewScreen() {
   var rows = historyEvidencePreview(found(), state.history);
+  var highlights = historyHighlights(found(), state.history);
   var html = "<h1>Review</h1>" +
     '<p class="muted lead">This is how the export opens. Goodall fills in the rest from the records.</p>' +
     '<div class="found-card evidence"><dl>';
   for (var index = 0; index < rows.length; index++) {
-    // The last row is the step the person marked, the point of the whole export.
-    var rowClass = index === rows.length - 1 && historyMarkedSteps(found(), state.history).length ? ' class="moment"' : "";
+    // The last row is the highlights, the point of the whole export.
+    var rowClass = index === rows.length - 1 && highlights.length ? ' class="moment"' : "";
     html += "<dt" + rowClass + ">" + rows[index].label + "</dt><dd" + rowClass + ">" + escapeHtml(rows[index].text) + "</dd>";
   }
   html += "</dl></div>";
+  if (highlights.length > 0) {
+    html += '<div class="found-card"><h3 id="review-highlights-name">' + countOf(highlights.length, "highlight", "highlights") + '</h3><ol class="review-highlights" aria-labelledby="review-highlights-name">';
+    for (var highlightIndex = 0; highlightIndex < highlights.length; highlightIndex++) {
+      var highlight = highlights[highlightIndex];
+      html += '<li><strong>' + escapeHtml(highlightForPeople(highlight)) + "</strong><br>" +
+        '<span class="small muted">Context shared: ' + escapeHtml(windowForPeople(highlight, state.history)) + ".</span>" +
+        (highlight.note === "" ? "" : '<br><span class="small">Your note: ' + escapeHtml(highlight.note) + "</span>") + "</li>";
+    }
+    html += "</ol></div>";
+  }
   var inventory = historyInventory(found(), state.history);
   var counts = historyWindowCounts(found(), state.history);
-  var contextWindow = historyWindow(found(), state.history);
   var leftOut = [];
   for (var folderIndex = 0; folderIndex < inventory.folders.length; folderIndex++) {
     if (state.history.unticked[inventory.folders[folderIndex]]) {
@@ -786,14 +818,20 @@ function reviewScreen() {
   if (inventory.unplaced > 0 && !state.history.include_unplaced) {
     leftOut.push("work goodall could not place in a folder");
   }
+  var shared = rangeForPeople(state.history);
+  if (highlights.length === 1) {
+    shared = windowForPeople(highlights[0], state.history);
+  } else if (highlights.length > 1) {
+    shared = "the context of " + highlights.length + " highlights, each with its own window";
+  }
   html += '<div class="two-lists"><div class="found-card goes"><h3>In the export</h3><ul class="marks">' +
-    "<li>" + countOf(counts.total, "step", "steps") + ", from every application: " + escapeHtml(contextWindow === null ? rangeForPeople(state.history) : windowForPeople(contextWindow, state.history)) + "</li>" +
+    "<li>" + countOf(counts.total, "step", "steps") + ", from every application: " + escapeHtml(shared) + "</li>" +
     "<li>Times, kinds of step and tools</li>" +
     "<li>Your words above</li>" +
     '</ul></div><div class="found-card stays"><h3>Stays on this Mac</h3><ul class="marks">' +
     "<li>Every prompt, reply and command</li>" +
     "<li>File names, folder paths and project names</li>" +
-    (contextWindow === null ? "" : "<li>Every step outside the context you chose</li>") +
+    (highlights.length === 0 ? "" : "<li>Every step outside the context you chose</li>") +
     (leftOut.length ? "<li>Left out: " + leftOut.join(", ") + "</li>" : "") +
     "</ul></div></div>" +
     '<div class="finish" data-live="finish"></div>' +
@@ -820,9 +858,9 @@ function historyFinishBlock() {
   html += '<div class="make-row"><button class="finish-button" data-action="finish"' + (messages.length ? ' aria-disabled="true"' : "") + ">Make the export</button>" +
     '<p>Goodall writes it to <span class="mono">' + escapeHtml(found().export_folder) + "</span> on this Mac. Nothing is sent anywhere.</p></div>";
   if (finishPresses > 0 && !messages.length) {
-    html += '<div class="handed" data-history-saved><strong>Goodall is making your export.</strong> The summary opens here in a few seconds.' +
+    html += '<div class="handed" data-history-saved><div data-live="history-export">' + exportBlock() + "</div>" +
       '<p class="small muted">Your browser saved your answers as ' + escapeHtml(starting.answers_file_name) + " in " + escapeHtml(starting.downloads_folder) +
-      ". If it asks where to save the file, choose that folder. If no page opens, look at the Terminal window where you ran goodall onboard.</p></div>";
+      ". It is your request, not the export. If it asks where to save the file, choose that folder. If no page opens, look at the Terminal window where you ran goodall onboard.</p></div>";
   }
   return html;
 }
@@ -856,10 +894,15 @@ function historyClick(action, target) {
     }
     finishWasPressedWithProblems = false;
     history.screen = HISTORY_SCREENS[index + 1].id;
+  } else if (action === "history-goto") {
+    // Back to a screen already completed, by its name in the line of steps.
+    history.screen = target.getAttribute("data-screen");
+    finishWasPressedWithProblems = false;
+    finishPresses = 0;
   } else if (action === "history-day") {
     history.since = target.getAttribute("data-day");
     history.until = history.since;
-    dropMomentsLeftOut(found(), history);
+    dropHighlightsLeftOut(found(), history);
     render();
     return true;
   } else if (action === "history-application") {
@@ -894,7 +937,7 @@ function historyChange(target) {
     return false;
   }
   markLeft("history.folders");
-  dropMomentsLeftOut(found(), state.history);
+  dropHighlightsLeftOut(found(), state.history);
   render();
   return true;
 }
@@ -906,11 +949,10 @@ function historyDatesChanged(place) {
     var untilBox = document.querySelector('[data-field="history.until"]');
     if (untilBox) {
       untilBox.min = state.history.since;
-      untilBox.max = latestUntil();
       untilBox.value = state.history.until;
     }
   }
-  dropMomentsLeftOut(found(), state.history);
+  dropHighlightsLeftOut(found(), state.history);
   var range = document.querySelector('[data-live="history-range"]');
   if (range) range.innerHTML = rangeSummary();
 }

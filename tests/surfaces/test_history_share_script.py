@@ -30,6 +30,15 @@ pytestmark = pytest.mark.skipif(
 DRIVER = """
 function run(argv) {
   var input = JSON.parse(argv[0]);
+  if (input.ask === "reading") {
+    return JSON.stringify({
+      words: historyReadingWords(input.progress),
+      fraction: historyReadingFraction(input.progress),
+      failed: historyReadingFailed(input.progress),
+      export_words: historyExportWords(input.progress),
+      export_pending: historyExportPending(input.progress)
+    });
+  }
   var found = input.starting.history;
   var state = startingState(input.starting);
   var history = state.history;
@@ -38,14 +47,16 @@ function run(argv) {
     var value = input.changes[index][1];
     if (place === "untick") {
       history.unticked[value] = true;
-      dropMomentsLeftOut(found, history);
+      dropHighlightsLeftOut(found, history);
     } else if (place === "since") {
       setHistorySince(history, value);
-      dropMomentsLeftOut(found, history);
+      dropHighlightsLeftOut(found, history);
     } else if (place === "mark") {
-      toggleHistoryMoment(history, found.days[value[0]].steps[value[1]].address);
+      toggleHistoryHighlight(found, history, found.days[value[0]].steps[value[1]].address);
+    } else if (place === "note") {
+      history.highlights[value[1] || 0].note = value[0];
     } else if (place === "widen") {
-      widenHistoryWindow(history, value[0], value[1]);
+      widenHistoryWindow(history, value[2] || 0, value[0], value[1]);
     } else {
       history[place] = value;
     }
@@ -53,17 +64,21 @@ function run(argv) {
   if (input.ask === "answers") {
     return historyAnswersFileText(found, history, input.starting.one_time_code);
   }
-  var contextWindow = historyWindow(found, history);
+  var highlights = historyHighlights(found, history);
+  var words = [];
+  for (var index = 0; index < highlights.length; index++) {
+    words.push(windowForPeople(highlights[index], history));
+  }
   return JSON.stringify({
     path: state.path,
     history: history,
     problems: historyProblemsIn(found, history),
     screen_problems: historyScreenProblems(found, history, "happened"),
+    moment_problems: historyScreenProblems(found, history, "moment"),
     inventory: historyInventory(found, history),
     days: historyDaysInRange(found, history),
-    marked: historyMarkedSteps(found, history),
-    context_window: historyWindow(found, history),
-    window_words: contextWindow === null ? null : windowForPeople(contextWindow, history),
+    highlights: highlights,
+    window_words: words,
     window_counts: historyWindowCounts(found, history),
     search_counts: historySearchCounts(found, history),
     overview: historyOverview(found, history),
@@ -159,15 +174,17 @@ def driver_script(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return script
 
 
-def starting_document(settings_run: bool = False, with_history: bool = True) -> dict[str, Any]:
+def starting_document(
+    settings_run: bool = False, with_history: bool = True, history: dict[str, Any] | None = None
+) -> dict[str, Any]:
     document = setup_page.page_document(setup_page.starting_answers_from_this_account(), CODE, "Setting up")
     document = dict(json.loads(json.dumps(document)))
     document["settings_run"] = settings_run
-    document["history"] = FOUND if with_history else None
+    document["history"] = history if history is not None else (FOUND if with_history else None)
     return document
 
 
-def ask(driver_script: Path, changes: list[list[Any]], what: str = "state", **kwargs: bool) -> str:
+def ask(driver_script: Path, changes: list[list[Any]], what: str = "state", **kwargs: Any) -> str:
     driver_input = json.dumps({"starting": starting_document(**kwargs), "changes": changes, "ask": what})
     completed = subprocess.run(
         ["osascript", "-l", "JavaScript", str(driver_script), driver_input],
@@ -252,7 +269,7 @@ def test_what_the_page_saves_is_history_answers_goodall_reads(driver_script: Pat
     assert reading.include_unplaced is False
     assert reading.statement == "The agent deleted the staging database."
     assert (reading.can_be_undone, reading.recovered) == ("no", "partly")
-    # The page saves marked steps and one window; goodall reads each step as a highlight with that window.
+    # The page saves each highlight with its own window.
     [highlight] = reading.highlights
     assert highlight.first == {
         "kept_in": "codex_home",
@@ -266,10 +283,11 @@ def test_what_the_page_saves_is_history_answers_goodall_reads(driver_script: Pat
     assert highlight.window_ended_at == datetime(2026, 12, 3, 18, 35, 37, tzinfo=UTC)
 
 
-def test_several_marked_steps_are_saved_in_time_order_with_a_window_from_the_first_to_the_last(
+def test_neighboring_steps_highlighted_one_after_the_other_are_one_range_with_one_window(
     driver_script: Path, tmp_path: Path
 ) -> None:
-    # Marked latest first, with the window made wider before (to an hour) and narrower after (to 5 minutes).
+    # Highlighted latest first, then the step just before it: one range, its window made wider before (to an hour)
+    # and narrower after (to 5 minutes).
     changes = [*FILLED_IN, CODEX_DELETE, CODEX_DEPLOY, ["widen", ["before", 1]], ["widen", ["before", 1]]]
     changes.append(["widen", ["after", -1]])
     answers_file = tmp_path / "goodall-answers.toml"
@@ -278,16 +296,114 @@ def test_several_marked_steps_are_saved_in_time_order_with_a_window_from_the_fir
     reading = history_share.read_history_file(answers_file, CODE)
 
     assert isinstance(reading, HistoryAnswers), reading
-    assert [highlight.first["position"] for highlight in reading.highlights] == [9, 11]
-    for highlight in reading.highlights:
-        assert highlight.window_started_at == datetime(2026, 12, 3, 17, 12, 0, tzinfo=UTC)
-        assert highlight.window_ended_at == datetime(2026, 12, 3, 18, 25, 37, tzinfo=UTC)
+    [highlight] = reading.highlights
+    assert highlight.first["position"] == 9
+    assert highlight.last is not None and highlight.last["position"] == 11
+    assert highlight.window_started_at == datetime(2026, 12, 3, 17, 12, 0, tzinfo=UTC)
+    assert highlight.window_ended_at == datetime(2026, 12, 3, 18, 25, 37, tzinfo=UTC)
     state = state_after(driver_script, changes)
-    assert state["window_words"] == "Thu 3 Dec 2026, 17:12 to 18:25"
+    assert state["window_words"] == ["Thu 3 Dec 2026, 17:12 to 18:25"]
     assert state["window_counts"] == {"by_application": {"Codex": 2}, "total": 2}
     when = state["evidence"][1]
     assert when == {"label": "When", "text": "The window shared, chosen by the person: Thu 3 Dec 2026, 17:12 to 18:25."}
-    assert state["evidence"][-1]["text"].count("in Codex") == 2
+    assert state["evidence"][-1]["text"].startswith("Highlight 1: 2 steps from")
+
+
+FIRST_STEP = ["mark", [1, 0]]
+
+
+def test_a_highlights_note_is_saved_beside_it_and_an_empty_note_saves_no_key(
+    driver_script: Path, tmp_path: Path
+) -> None:
+    changes = [
+        *FILLED_IN,
+        CODEX_DEPLOY,
+        FIRST_STEP,
+        ["note", ["  Here it ran the migration.  ", 0]],
+        ["note", ["   ", 1]],
+    ]
+    answers_text = ask(driver_script, changes, "answers")
+    answers_file = tmp_path / "goodall-answers.toml"
+    answers_file.write_text(answers_text)
+
+    reading = history_share.read_history_file(answers_file, CODE)
+
+    assert isinstance(reading, HistoryAnswers), reading
+    assert [highlight.note for highlight in reading.highlights] == ["Here it ran the migration.", ""]
+    assert answers_text.count("note = ") == 1
+    state = state_after(driver_script, changes)
+    assert state["problems"] == {}
+    assert state["evidence"][-1]["text"].endswith("Note on highlight 1: \u201cHere it ran the migration.\u201d")
+
+
+def test_a_note_that_looks_like_a_key_or_is_too_long_is_a_problem_the_page_names_for_that_highlight(
+    driver_script: Path,
+) -> None:
+    changes = [*FILLED_IN, CODEX_DEPLOY, FIRST_STEP, ["note", ["sk-ant-api03-abcdefghijklmnopqrstuvwxyz", 0]]]
+    changes.append(["note", ["x" * 1001, 1]])
+    state = state_after(driver_script, changes)
+    assert set(state["problems"]) == {"history.highlight_note.1", "history.highlight_note.2"}
+    assert "key" in state["problems"]["history.highlight_note.1"]
+    assert "1000" in state["problems"]["history.highlight_note.2"]
+    assert set(state["moment_problems"]) == set(state["problems"])
+
+
+def test_joining_two_highlights_keeps_both_notes_the_earlier_first(driver_script: Path) -> None:
+    changes = [["mark", [1, 0]], ["mark", [1, 3]], ["note", ["First one.", 0]], ["note", ["Second one.", 1]]]
+    state = state_after(driver_script, [*changes, ["mark", [1, 1]]])
+    assert [highlight["note"] for highlight in state["highlights"]] == ["First one. Second one."]
+
+
+def test_highlights_that_do_not_touch_are_numbered_in_the_order_made_each_with_its_own_window(
+    driver_script: Path, tmp_path: Path
+) -> None:
+    # Highlight 1 is the last step of the day, made first; highlight 2 is the first step of the day. The second
+    # reaches 3 hours after it, the first stays at 15 minutes each side.
+    changes = [*FILLED_IN, CODEX_DELETE, FIRST_STEP, ["widen", ["after", 1, 1]], ["widen", ["after", 1, 1]]]
+    changes.append(["widen", ["after", 1, 1]])
+    answers_file = tmp_path / "goodall-answers.toml"
+    answers_file.write_text(ask(driver_script, changes, "answers"))
+
+    reading = history_share.read_history_file(answers_file, CODE)
+
+    assert isinstance(reading, HistoryAnswers), reading
+    assert [highlight.first["position"] for highlight in reading.highlights] == [11, 2]
+    assert [highlight.last for highlight in reading.highlights] == [None, None]
+    assert reading.highlights[0].window_started_at == datetime(2026, 12, 3, 18, 5, 37, tzinfo=UTC)
+    assert reading.highlights[1].window_started_at == datetime(2026, 12, 3, 9, 45, 0, tzinfo=UTC)
+    assert reading.highlights[1].window_ended_at == datetime(2026, 12, 3, 13, 0, 0, tzinfo=UTC)
+    state = state_after(driver_script, changes)
+    assert [highlight["number"] for highlight in state["highlights"]] == [1, 2]
+    assert state["window_words"] == ["Thu 3 Dec 2026, 18:05 to 18:35", "Thu 3 Dec 2026, 09:45 to 13:00"]
+    # Steps at 10:00, 10:05 and 11:00 are in the second window; 18:12 and 18:20 in the first.
+    assert state["window_counts"]["total"] == 5
+    text = state["evidence"][-1]["text"]
+    assert text.index("Highlight 1:") < text.index("Highlight 2:")
+
+
+def test_highlighting_the_step_between_two_highlights_joins_them_into_the_earlier_one(driver_script: Path) -> None:
+    # The steps that go, in order: 10:00, 10:05, 11:00, 18:12, 18:20 (the one at 10:06 is not placed in a folder).
+    apart = state_after(driver_script, [["mark", [1, 0]], ["mark", [1, 3]]])
+    assert [highlight["number"] for highlight in apart["highlights"]] == [1, 2]
+
+    joined = state_after(driver_script, [["mark", [1, 0]], ["mark", [1, 3]], ["mark", [1, 1]]])
+
+    [highlight] = joined["highlights"]
+    assert highlight["number"] == 1
+    assert highlight["first"]["step"]["time"] == "10:00:00"
+    assert highlight["last"]["step"]["time"] == "11:00:00"
+    assert highlight["step_count"] == 3
+
+
+def test_unhighlighting_an_end_step_shortens_the_range_and_the_only_step_removes_the_highlight(
+    driver_script: Path,
+) -> None:
+    shortened = state_after(driver_script, [CODEX_DEPLOY, CODEX_DELETE, CODEX_DELETE])
+    [highlight] = shortened["highlights"]
+    assert highlight["first"]["step"]["time"] == highlight["last"]["step"]["time"] == "18:12:00"
+
+    removed = state_after(driver_script, [CODEX_DELETE, CODEX_DELETE])
+    assert removed["highlights"] == []
 
 
 def test_the_window_can_reach_the_whole_of_the_days_chosen_and_then_names_no_time_on_that_side(
@@ -304,7 +420,7 @@ def test_the_window_can_reach_the_whole_of_the_days_chosen_and_then_names_no_tim
     assert isinstance(reading, HistoryAnswers), reading
     assert reading.highlights[0].window_started_at is None
     assert reading.highlights[0].window_ended_at == datetime(2026, 12, 3, 18, 35, 37, tzinfo=UTC)
-    assert state["window_words"] == "everything up to Thu 3 Dec 2026, 18:35"
+    assert state["window_words"] == ["everything up to Thu 3 Dec 2026, 18:35"]
     # Every application's steps before the marked one are in: Claude Code's two, Antigravity's, and Codex's two.
     assert state["window_counts"]["by_application"] == {"Claude Code": 2, "Antigravity": 1, "Codex": 2}
 
@@ -315,8 +431,8 @@ def test_with_no_step_marked_there_is_no_window_and_the_whole_range_is_shared(
     text = ask(driver_script, FILLED_IN, "answers")
     state = state_after(driver_script, FILLED_IN)
 
-    assert "[window]" not in text and "[[moment]]" not in text
-    assert state["context_window"] is None
+    assert "[highlight.window]" not in text and "[[highlight]]" not in text
+    assert state["highlights"] == []
     assert state["window_counts"]["total"] == 5
     assert state["evidence"][1]["text"] == "Records from Thu 3 Dec 2026."
 
@@ -349,7 +465,7 @@ def test_the_overview_places_each_step_on_the_days_clock_with_its_hits_marks_and
     assert [tick["marked"] for tick in ticks] == [False, False, False, False, True]
     assert ticks[4]["x"] == pytest.approx((18 * 3600 + 20 * 60 + 37 - 10 * 3600) / (9 * 3600))
     # The window is 18:05:37 to 18:35:37 on that clock.
-    band = overview["rows"][0]["window"]
+    [band] = overview["rows"][0]["windows"]
     assert band["from"] == pytest.approx((8 * 3600 + 5 * 60 + 37) / (9 * 3600))
     assert band["to"] == pytest.approx((8 * 3600 + 35 * 60 + 37) / (9 * 3600))
 
@@ -361,12 +477,12 @@ def test_a_marked_step_is_shown_in_the_review_and_forgotten_when_its_folder_is_l
     marked = state_after(driver_script, [*FILLED_IN, CODEX_DELETE])
     left_out = state_after(driver_script, [*FILLED_IN, CODEX_DELETE, ["untick", GARDEN]])
 
-    assert [one["step"]["time"] for one in marked["marked"]] == ["18:20:37"]
+    assert [one["first"]["step"]["time"] for one in marked["highlights"]] == ["18:20:37"]
     moment_row = marked["evidence"][-1]
     assert moment_row["label"] == "The moment"
     assert "18:20:37" in moment_row["text"] and "Codex" in moment_row["text"]
-    assert left_out["history"]["moments"] == []
-    assert left_out["evidence"][-1]["text"] == "No step marked."
+    assert left_out["history"]["highlights"] == []
+    assert left_out["evidence"][-1]["text"] == "No step highlighted."
 
 
 def test_moving_the_first_day_past_the_last_moves_the_last_with_it(driver_script: Path) -> None:
@@ -375,16 +491,12 @@ def test_moving_the_first_day_past_the_last_moves_the_last_with_it(driver_script
     assert (history["since"], history["until"]) == ("2026-12-05", "2026-12-05")
 
 
-def test_a_last_day_before_the_first_or_more_than_fourteen_days_is_a_problem_the_page_names(
-    driver_script: Path,
-) -> None:
+def test_a_last_day_before_the_first_is_a_problem_but_a_long_range_is_not(driver_script: Path) -> None:
     backward = state_after(driver_script, [*FILLED_IN, ["until", "2026-12-01"]])["problems"]
-    fourteen = state_after(driver_script, [*FILLED_IN, ["since", "2026-11-20"], ["until", "2026-12-03"]])["problems"]
-    fifteen = state_after(driver_script, [*FILLED_IN, ["since", "2026-11-19"], ["until", "2026-12-03"]])["problems"]
+    long_range = state_after(driver_script, [*FILLED_IN, ["since", "2026-11-13"], ["until", "2026-12-12"]])["problems"]
 
     assert "history.until" in backward
-    assert "history.until" not in fourteen
-    assert "14 days" in fifteen["history.until"]
+    assert "history.until" not in long_range
 
 
 def test_leaving_a_folder_out_and_keeping_the_unplaced_sessions_is_a_problem_the_page_names(
@@ -407,3 +519,72 @@ def test_no_folder_a_key_or_days_with_nothing_is_a_problem_the_page_names(driver
 
     assert set(problems) == {"history.folders", "history.environment"}
     assert "history.folders" in empty_days
+
+
+def reading_of(driver_script: Path, progress: dict[str, Any] | None) -> dict[str, Any]:
+    """What the page says and draws for one progress file's contents, or for none yet (None)."""
+    driver_input = json.dumps({"starting": starting_document(), "changes": [], "ask": "reading", "progress": progress})
+    completed = subprocess.run(
+        ["osascript", "-l", "JavaScript", str(driver_script), driver_input],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert completed.returncode == 0, completed.stderr
+    reading: dict[str, Any] = json.loads(completed.stdout)
+    return reading
+
+
+def test_while_the_history_is_read_the_page_starts_on_the_first_screen_with_nothing_to_list(
+    driver_script: Path,
+) -> None:
+    driver_input = json.dumps({"starting": starting_document(history={"reading": True}), "changes": [], "ask": "state"})
+    completed = subprocess.run(
+        ["osascript", "-l", "JavaScript", str(driver_script), driver_input], capture_output=True, text=True, check=False
+    )
+
+    assert completed.returncode == 0, completed.stderr
+    assert json.loads(completed.stdout)["path"] == "choose"
+
+
+def test_the_page_says_how_far_the_reading_has_got(driver_script: Path) -> None:
+    looking = reading_of(driver_script, {"stage": "looking", "done": 0, "total": 0})
+    nothing_yet = reading_of(driver_script, None)
+    reading = reading_of(driver_script, {"stage": "reading", "done": 412, "total": 1987})
+    one_left = reading_of(driver_script, {"stage": "reading", "done": 0, "total": 1})
+    preparing = reading_of(driver_script, {"stage": "preparing", "done": 0, "total": 0})
+
+    assert looking["words"] == "Looking for your agents' history on this Mac."
+    assert looking["fraction"] is None
+    assert nothing_yet["words"] == looking["words"]
+    assert reading["words"] == "Reading your history: 412 of 1,987 sessions."
+    assert round(reading["fraction"], 3) == 0.207
+    assert one_left["words"] == "Reading your history: 0 of 1 session."
+    assert preparing["words"] == "Getting what it read ready to show you."
+    assert preparing["fraction"] is None
+
+
+def test_a_reading_that_failed_is_said_plainly_with_what_to_do_next(driver_script: Path) -> None:
+    failed = reading_of(driver_script, {"stage": "failed", "done": 0, "total": 0})
+
+    assert failed["failed"] is True
+    assert "could not read" in failed["words"]
+    assert "Start a new record today" in failed["words"]
+
+
+def test_after_the_export_is_asked_for_the_page_says_it_is_being_made_until_goodall_has_made_it(
+    driver_script: Path,
+) -> None:
+    """The saved answers file is not the result: the page waits for goodall to say the export is made (goodall-kei4)."""
+    waiting_for_the_file = reading_of(driver_script, {"stage": "ready", "done": 0, "total": 0})
+    making = reading_of(driver_script, {"stage": "making", "done": 0, "total": 0})
+    made = reading_of(driver_script, {"stage": "made", "done": 0, "total": 0})
+    not_made = reading_of(driver_script, {"stage": "not_made", "done": 0, "total": 0})
+
+    assert waiting_for_the_file["export_pending"] is True
+    assert making["export_pending"] is True
+    assert making["export_words"] == "Goodall is making your export."
+    assert made["export_pending"] is False
+    assert made["export_words"].startswith("Your export is made.")
+    assert not_made["export_pending"] is False
+    assert "Terminal" in not_made["export_words"]

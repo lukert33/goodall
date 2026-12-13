@@ -30,20 +30,34 @@ The wizard's screens, in order:
 
 1. **Start**: the two buttons.
 2. **What happened**: a first and a last day, with date pickers that open on
-   the day with the most steps (the last day not before the first, at most 14
-   days in all), and the incident in the person's words: what happened,
+   the day with the most steps (the last day not before the first; a range has no
+   longest length, and every day with history can be chosen), and the incident in the person's words: what happened,
    where, what was harmed or lost, the day they found out, whether it can be
    undone and whether it was recovered.
 3. **On this Mac**: Claude Code, Antigravity and Codex, each with its folders
    and how many sessions it has in those days. Every folder is ticked and the
    work goodall could not place is not. Antigravity keeps no folder for a
    conversation, so its conversations go whatever is ticked.
-4. **Where it went wrong**: the steps of those days at two levels at once
-   (goodall-fxs6; see "The timeline at two levels" below). The person reads
-   and searches them, marks every step that was part of what went wrong, or
-   goes on without, and chooses how much context to share around the
-   marked steps.
-5. **What leaves**: metadata only. The middle format, "Redacted records of
+4. **Mark areas of special concern**: the steps of those days at two levels
+   at once (goodall-fxs6; see "The timeline at two levels" below). The person
+   reads and searches them and highlights what was part of what went wrong,
+   or goes on without (goodall-2mw8). A highlight is a step or a range of
+   steps, and a person makes as many as they need, which need not touch.
+   Highlighting a step right next to a highlight grows that highlight (and
+   joins two that now touch); highlighting the first or last step of a range
+   again shortens it, and highlighting its only step, or a step inside it,
+   removes the whole highlight. Highlights are numbered in the order made;
+   the list at the bottom shows each with its own context, how far before its
+   first step and after its last to share (5 minutes up to everything), which
+   the person widens or narrows per highlight. Each highlight is written as a
+   `[[highlight]]` (format below). The titles of the screens already
+   completed in the line of steps go back to them. Each highlight in the list has
+   an optional "Note (optional)" box, saved as `note` in its `[[highlight]]`
+   (nothing is saved for an empty box) and shown on Review after "Your note:".
+   A note that looks like a key or a secret reference, or runs past 1000
+   characters, is a problem the page names under its box and blocks "Next", as
+   the statement is. When two highlights join, both notes stay, the earlier first.
+5. **Choose export format**: metadata only. The middle format, "Redacted records of
    highlighted steps, metadata only for the rest of the selected range."
    (goodall-q55e), and a redacted record are shown and cannot be chosen:
    neither is built yet for history, because `goodall export scout
@@ -54,15 +68,31 @@ The wizard's screens, in order:
    `~/goodall-exports/<folder name>.summary.html`: where the export is, a link that
    opens its folder, what it holds, and the evidence header as the export has it.
 
-Nothing is listening behind the page, so `goodall onboard` writes into it
-everything screens 3 and 4 show: each session, thread and conversation of the
-last 30 days with its folder and active days, and each day's steps, read the
+Nothing is listening behind the page, and reading the history takes a minute
+or more, so the page opens first (goodall-kei4). The first screen shows the
+choice to share history as waiting, with a progress bar and words ("Reading
+your history: 412 of 1,987 sessions."), while `goodall onboard` reads on a
+thread of its own (`history_reading.py`). It keeps two script files in the
+page's private folder, `goodall-history-progress.js` and `goodall-history.js`,
+and the page loads them again every second or so, because a page opened from
+a file can load a file beside it and hear nothing else. When the history has
+arrived the choice opens. If the files cannot be loaded five times running,
+or the reading fails, the page says so and offers the other choice. The
+page's Content-Security-Policy then allows script files from disk (`file:`,
+which a browser matches by scheme alone) and still loads nothing from a
+network. After Make the export the same files say when the export is being
+made and when it is made, so the answers file the browser saves is not taken
+for the result.
+
+Everything screens 3 and 4 show is written into the second file: each session, thread and conversation of the
+history on this Mac with its folder and active days, and each day's steps, read the
 way `goodall timeline --since --until` reads them (at most 3000 steps; the
 page says when there are more), each with its contents. The clicks stay in
 the browser until Make the export saves an answers file with
 `starting_point = "history"` (format below). Goodall writes the incident file
-(`docs/export/evidence-header.md`, version 3), with each highlight as a
-`[[highlight]]` and its context as its `[highlight.window]`, and runs
+(`docs/export/evidence-header.md`, version 4), with each highlight as a
+`[[highlight]]`, its note as its `note`, and its context as its
+`[highlight.window]`, and runs
 `goodall export metadata` with the ticked folders as `--repo`, the days as
 `--since` and `--until`, and the incident file, whose highlights' windows
 cut the export to those stretches of time. Terminal shows the summary,
@@ -116,6 +146,7 @@ recovered = "partly"              # yes, no, partly or unknown
 [[highlight]]
 first = { kept_in = "codex_home", path = "sessions/2026/12/03/rollout-2026-12-03T14-00-00-example.jsonl", position = 11, kind = "tool_call" }
 last = { kept_in = "codex_home", path = "sessions/2026/12/03/rollout-2026-12-03T14-00-00-example.jsonl", position = 15 }   # optional: for a range
+note = "Here it ran the migration against staging."   # optional: the person's own words about this highlight, at most 1000 characters
 [highlight.window]
 started_at = 2026-12-03T18:05:37Z
 ended_at = 2026-12-03T18:35:37Z
@@ -149,25 +180,27 @@ Screen 4 shows the same steps twice, linked (goodall-fxs6):
   application's color, so a busy stretch reads as a dense one. With up to
   three days each application has a lane of its own; with more, a row is one
   thin lane. A dot with a line marks each step the search matches, a pointer
-  each marked step, a shaded band the context window, and a box the part of
+  each highlighted step, a shaded band each highlight's context, and a box the part of
   the list now on screen. Clicking or dragging on a row moves the list to
   the nearest step at that time.
 - **The list**: the steps in stretches of one application. A step opens to
   show its contents, read from its raw record when the page was written and
   cut to 1500 characters with a line saying it is shown in part
-  (`history_step_contents.py`). Each has a Mark button.
+  (`history_step_contents.py`). Each has a Highlight button, which says
+  "Highlight 2" once the step is in highlight 2.
 - **Search** is over the text in the page: a step matches when its contents,
   what it was or its application hold every word typed, in any case. The
   steps that match are opened with the words marked, and each run of steps
-  between them is folded into one line. Marked steps stay listed.
-- **The tray**, which stays at the bottom: each marked step, with a button
-  that shows it in the list and one that unmarks it, and the **context to
-  share**: how far before the first marked step and after the last, each
-  stepped through 5, 15 and 30 minutes, 1, 3 and 6 hours, and everything in
-  the days chosen. It opens at 15 minutes each side and says the times and
-  how many steps of each application fall inside. The steps inside are
-  tinted in the list, with a line where the context starts and ends. With
-  nothing marked there is no window, and the whole of the days chosen goes.
+  between them is folded into one line. Highlighted steps stay listed.
+- **The tray**, which stays at the bottom: the numbered highlights, each with
+  a button that shows it in the list, one that removes it, and its own
+  **context to share**: how far before its first step and after its last,
+  each stepped through 5, 15 and 30 minutes, 1, 3 and 6 hours, and everything
+  in the days chosen. A new highlight opens at 15 minutes each side. The
+  steps inside any highlight's context are tinted in the list, with a line
+  where the context starts and ends. With no highlight there is no window,
+  and the whole of the days chosen goes. Review lists each highlight with
+  its context.
 
 The page holds transcript text, where before it held only times and kinds
 of step. It is the person's own history on their own Mac, in a page only

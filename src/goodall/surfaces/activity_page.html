@@ -48,6 +48,9 @@ keyboard, and every checkbox, radio and date field has a visible label
   .day-chip strong { color: var(--ink); font-weight: 600; }
   .day-chip.on { background: var(--canopy); border-color: var(--forest); color: var(--forest); }
   .day-chip.on strong { color: var(--forest); }
+  /* A day with sessions but no work block: outlined, so it reads as not part of the recorded work. */
+  .day-chip.outside { background: transparent; border-style: dashed; }
+  .day-chip.outside.on { background: var(--paper); border-color: var(--forest); color: var(--forest); }
   .quiet-days { font-size: .78rem; color: var(--muted); padding: 0 2px; white-space: nowrap; }
   /* A row that opens: the line everyone sees, and what only the person who opens it sees. */
   details.row { border-top: 1px solid var(--line); }
@@ -83,7 +86,8 @@ keyboard, and every checkbox, radio and date field has a visible label
   .tag.note-tag { background: var(--ochre-soft); color: var(--ochre); border-color: transparent; }
   .split { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
   .split .side { border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; }
-  .split .side.block-side { border-left: 4px solid var(--forest); }
+  .split .side.block-side { background: var(--canopy); border-color: var(--forest); border-left-width: 4px; }
+  .split .side.else-side { border: 2px dotted var(--muted); background: transparent; }
   .split .side h3 { margin: 0 0 4px; }
   .split .side p { margin: 0 0 2px; }
   .legend { display: flex; gap: 14px; font-size: .78rem; color: var(--muted); margin: 0 0 6px; }
@@ -314,7 +318,7 @@ function drawDays() {
       chips.appendChild(el("span", "quiet-days", countOf(day.quietDaysBefore, "quiet day", "quiet days")));
     }
     var chosen = dayIsChosen(state, day.day);
-    var chip = el("button", "day-chip" + (chosen ? " on" : ""));
+    var chip = el("button", "day-chip" + (chosen ? " on" : "") + (mixed && !day.inWorkBlocks ? " outside" : ""));
     chip.type = "button";
     chip.setAttribute("aria-pressed", chosen ? "true" : "false");
     chip.setAttribute("data-day", day.day);
@@ -353,7 +357,7 @@ function drawTiles(numbers) {
     tiles.appendChild(tile("At the keyboard", durationWords(numbers.keyboardSeconds), "idle " + durationWords(numbers.idleSeconds) + ", set apart"));
   }
   var sessions = numbers.insideSessions + (mixed ? 0 : numbers.outsideSessions);
-  tiles.appendChild(tile("Agent sessions", String(sessions), mixed ? "in your work blocks" : "across your tools"));
+  tiles.appendChild(tile("Agent sessions", String(sessions), mixed ? "within recorded work blocks" : "across your tools"));
   tiles.appendChild(tile("Steps", String(numbers.personSteps + numbers.agentSteps + numbers.unlabeledSteps),
     whoActedWords({ personSteps: numbers.personSteps, agentSteps: numbers.agentSteps, unlabeledSteps: numbers.unlabeledSteps })));
 }
@@ -367,12 +371,23 @@ function drawSplit(numbers, tools) {
   var split = byId("split");
   clear(split);
   var inside = el("div", "side block-side");
-  inside.appendChild(el("h3", "", "In your work blocks"));
+  inside.appendChild(el("h3", "", "Within recorded work blocks"));
   inside.appendChild(el("p", "", countOf(numbers.workBlocks, "work block", "work blocks") + ", " + durationWords(numbers.workBlockSeconds)));
-  inside.appendChild(el("p", "", countOf(numbers.insideSessions, "agent session", "agent sessions") + ", " +
+  inside.appendChild(el("p", "", countOf(numbers.insideSessions, "agent session", "agent sessions") + ", steps: " +
     whoActedWords({ personSteps: numbers.personSteps, agentSteps: numbers.agentSteps, unlabeledSteps: numbers.unlabeledSteps })));
   if (data.application_time.why_not === null) {
-    inside.appendChild(el("p", "", durationWords(numbers.keyboardSeconds) + " at the keyboard"));
+    var keyboardWords = durationWords(numbers.keyboardSeconds) + " at the keyboard";
+    var firstApplicationDay = null;
+    for (var place = 0; place < data.application_time.rows.length; place++) {
+      var applicationDay = data.application_time.rows[place].day;
+      if (firstApplicationDay === null || applicationDay < firstApplicationDay) {
+        firstApplicationDay = applicationDay;
+      }
+    }
+    if (firstApplicationDay !== null && firstApplicationDay > data.first_day) {
+      keyboardWords += ", as ActivityWatch recorded it from " + dayForPeople(firstApplicationDay);
+    }
+    inside.appendChild(el("p", "", keyboardWords));
   }
   inside.appendChild(el("p", "small muted", "Recorded. An export is made from this."));
   var projects = {};
@@ -386,7 +401,7 @@ function drawSplit(numbers, tools) {
       }
     }
   }
-  var outside = el("div", "side");
+  var outside = el("div", "side else-side");
   outside.appendChild(el("h3", "", "Everything else"));
   outside.appendChild(el("p", "", countOf(numbers.outsideSessions, "agent session", "agent sessions") + " on this Mac outside a work block"));
   if (projectCount > 0) {
@@ -474,7 +489,7 @@ function applicationRow(row, longest, index) {
 
 function drawAgents(tools) {
   byId("agents-help").textContent = mixed
-    ? "Sessions with a step in one of your work blocks, with who acted. Open a tool to see its projects, and the sessions outside your work blocks."
+    ? "Sessions with a step within recorded work blocks, with who acted. Open a tool to see its projects, and the sessions outside your work blocks."
     : "Sessions by tool, with who acted. Open a tool to see its projects.";
   var holder = byId("agents");
   clear(holder);

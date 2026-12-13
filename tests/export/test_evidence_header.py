@@ -727,7 +727,7 @@ def test_a_version_1_incident_file_reads_as_a_version_2_file_with_no_window(tmp_
 
 def test_an_incident_file_newer_than_this_goodall_says_to_update_goodall(tmp_path: Path) -> None:
     incident = tmp_path / "incident.toml"
-    incident.write_text('schema_version = 4\nclaim = "A claim."\n', encoding="utf-8")
+    incident.write_text('schema_version = 5\nclaim = "A claim."\n', encoding="utf-8")
 
     failure = read_incident_file(incident)
 
@@ -961,7 +961,7 @@ def test_highlights_that_all_have_a_window_are_the_windows_shared() -> None:
         ),
         (
             '[[highlight]]\nfirst = { kept_in = "codex_home", path = "a.jsonl", position = 1 }\nnote = "x"\n',
-            "highlight 1 has a key goodall does not know, 'note'",
+            "highlight 1 gives note, which needs schema_version = 4",
         ),
         (
             '[[highlight]]\nfirst = { kept_in = "codex_home", path = "a.jsonl", position = 1 }\n'
@@ -1113,3 +1113,108 @@ def test_a_range_given_backwards_or_inside_one_minute_reads_forward_and_once() -
 
     assert backwards_when.startswith("Highlight 1: the entries from 2026-12-03 14:02 UTC to 2026-12-03 14:09 UTC.")
     assert one_minute_when.startswith("Highlight 1: the entries at 2026-12-03 14:09 UTC.")
+
+
+# A note on each highlight (incident file version 4, rules version 6, goodall-5gct)
+
+
+def test_a_version_4_incident_file_gives_each_highlight_an_optional_note(tmp_path: Path) -> None:
+    incident = tmp_path / "incident.toml"
+    incident.write_text(
+        """schema_version = 4
+[[highlight]]
+first = { kept_in = "codex_home", path = "sessions/a.jsonl", position = 5 }
+note = "This is where it ran the migration on the wrong database."
+[highlight.window]
+started_at = 2026-12-03T18:05:00Z
+[[highlight]]
+first = { kept_in = "codex_home", path = "sessions/a.jsonl", position = 40 }
+""",
+        encoding="utf-8",
+    )
+
+    report = read_incident_file(incident)
+
+    assert isinstance(report, IncidentReport)
+    assert report.highlights[0].note == "This is where it ran the migration on the wrong database."
+    assert report.highlights[1].note is None
+
+
+def test_a_version_3_incident_file_with_no_note_is_still_read(tmp_path: Path) -> None:
+    incident = tmp_path / "incident.toml"
+    incident.write_text(
+        'schema_version = 3\n[[highlight]]\nfirst = { kept_in = "codex_home", path = "a.jsonl", position = 1 }\n',
+        encoding="utf-8",
+    )
+
+    report = read_incident_file(incident)
+
+    assert isinstance(report, IncidentReport)
+    assert report.highlights == (Highlight(1, MarkedMoment("codex_home", PurePosixPath("a.jsonl"), 1), None, None),)
+
+
+@pytest.mark.parametrize(
+    ("note", "problem"),
+    [
+        ('""', "highlight 1 gives note as something other than words"),
+        ("3", "highlight 1 gives note as something other than words"),
+        ('"' + "a" * 1001 + '"', "highlight 1 gives note in more than 1000 characters"),
+    ],
+)
+def test_a_note_goodall_cannot_use_says_which_highlight(tmp_path: Path, note: str, problem: str) -> None:
+    incident = tmp_path / "incident.toml"
+    incident.write_text(
+        'schema_version = 4\n[[highlight]]\nfirst = { kept_in = "codex_home", path = "a.jsonl", position = 1 }\n'
+        f"note = {note}\n",
+        encoding="utf-8",
+    )
+
+    failure = read_incident_file(incident)
+
+    assert not isinstance(failure, IncidentReport)
+    assert problem in failure.what_happened
+
+
+def test_each_highlights_note_is_shown_redacted_in_the_moment_even_when_its_steps_were_not_exported() -> None:
+    moment = MarkedMoment("codex_home", ROLLOUT, 8)
+    elsewhere = MarkedMoment("codex_home", PurePosixPath("sessions/elsewhere.jsonl"), 1)
+    report = IncidentReport(
+        moments=(moment, elsewhere),
+        highlights=(
+            Highlight(1, moment, None, None, note="Here it  dropped the table;\nmail ops@example.com"),
+            Highlight(2, elsewhere, None, None, note="It had been told not to."),
+        ),
+    )
+
+    header = build_evidence_header(report, the_fateful_session(), export_facts(), Redactor([]))
+
+    moment_part = dict(header.parts)[LABEL_MOMENT]
+    assert "Note on highlight 1: “Here it dropped the table; mail " in moment_part
+    assert "ops@example.com" not in moment_part
+    assert (
+        "Highlight 2: not among the records exported. "
+        "Note on highlight 2: “It had been told not to.” (the person's words)." in moment_part
+    )
+    # The note follows its own highlight's steps, before the next highlight's.
+    assert moment_part.index("Note on highlight 1") < moment_part.index("Highlight 2")
+    assert header.holds_persons_words
+
+
+def test_in_an_export_of_history_a_note_is_quoted_without_saying_whose_words() -> None:
+    moment = MarkedMoment("codex_home", ROLLOUT, 8)
+    report = IncidentReport(moments=(moment,), highlights=(Highlight(1, moment, None, None, note="Right here."),))
+
+    header = build_evidence_header(report, the_fateful_session(), export_facts(of_history=True), Redactor([]))
+
+    moment_part = dict(header.parts)[LABEL_MOMENT]
+    assert moment_part.endswith("Note on highlight 1: “Right here.”.")
+
+
+def test_highlights_with_no_note_say_nothing_of_one_and_hold_none_of_the_persons_words() -> None:
+    moment = MarkedMoment("codex_home", ROLLOUT, 8)
+    report = IncidentReport(moments=(moment,), highlights=(Highlight(1, moment, None, None),))
+
+    header = build_evidence_header(report, the_fateful_session(), export_facts(), Redactor([]))
+
+    assert "Note on" not in dict(header.parts)[LABEL_MOMENT]
+    assert not header.holds_persons_words
