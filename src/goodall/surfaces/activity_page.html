@@ -639,11 +639,16 @@ function workBlockRow(block) {
   wordsList(inside, "Your notes", block.notes, "note-words");
   wordsList(inside, "What you asked", block.asked, "");
   if (block.asked_left_out > 0) {
-    inside.appendChild(el("p", "small muted", "And " + countOf(block.asked_left_out, "more prompt", "more prompts") + ". goodall summary shows the whole work block."));
+    inside.appendChild(el("p", "small muted", "And " + countOf(block.asked_left_out, "more prompt", "more prompts") + " are on the work block page."));
   }
   if (!inside.firstChild) {
     inside.appendChild(el("p", "muted", "Nothing was asked in this work block, and it has no note or marked mistake."));
   }
+  var more = el("p", "small muted");
+  more.appendChild(document.createTextNode("To see the whole work block, or to change a mistake you marked, run "));
+  more.appendChild(el("code", "", summaryCommandFor(block)));
+  more.appendChild(document.createTextNode(" in the Terminal."));
+  inside.appendChild(more);
   details.appendChild(inside);
   return details;
 }

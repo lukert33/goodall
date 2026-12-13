@@ -74,6 +74,12 @@ function durationWords(seconds) {
   return hours + "h " + (minutes % 60) + "m";
 }
 
+// The command that opens one work block on the work block page, where marked mistakes can be edited. This page
+// has no server and cannot open that page itself (ADR 0012), so it shows the command to run.
+function summaryCommandFor(block) {
+  return "goodall summary " + block.id;
+}
+
 function countOf(number, one, many) {
   return number + " " + (number === 1 ? one : many);
 }
