@@ -14,6 +14,7 @@ import json
 import os
 import re
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
@@ -26,8 +27,8 @@ from goodall.core import exit_codes
 from goodall.core.fake_runner import FakeRunner
 from goodall.core.runner import Command, CommandOutcome, CommandResult, RealRunner
 from goodall.core.terminal import Failure, Terminal
-from goodall.export.evidence_header import IncidentReport, read_incident_file
-from goodall.surfaces import history_share, history_summary_page, pages, setup_page
+from goodall.export.evidence_header import ContextWindow, IncidentReport, read_incident_file
+from goodall.surfaces import history_share, history_step_contents, history_summary_page, pages, setup_page
 from goodall.surfaces.history_share import HistoryAnswers
 
 NOW = datetime(2026, 12, 8, 12, 0, tzinfo=UTC)
@@ -261,7 +262,9 @@ def test_a_fake_runner_finds_no_history_when_the_mac_has_none(tmp_path: Path, mo
 # Part two (goodall-j0lg): the steps of the days, the one the person clicks, and the export it makes
 
 
-def test_the_pages_steps_are_the_days_entries_with_an_address_and_no_prompt_text(history: SyntheticHistory) -> None:
+def test_the_pages_steps_are_the_days_entries_with_an_address_a_time_and_their_contents(
+    history: SyntheticHistory,
+) -> None:
     page_history: Any = history_share.history_for_page(RealRunner(), NOW)
 
     assert page_history["days"], "the synthetic history has days with steps"
@@ -270,7 +273,64 @@ def test_the_pages_steps_are_the_days_entries_with_an_address_and_no_prompt_text
     assert step["chosen_by_folder"] is True
     assert set(step["address"]) == {"kept_in", "path", "position", "content_block", "kind"}
     assert step["address"]["kept_in"] == "claude_projects"
-    assert "Please add a greeting function" not in json.dumps(page_history)
+    # The page is the person's own, so it holds what each step said: the prompt they typed, among the rest
+    # (goodall-fxs6). When it happened is in UTC to the second, for the context window.
+    assert re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", step["at"])
+    prompts = []
+    for day in page_history["days"]:
+        for listed in day["steps"]:
+            if listed["kind"] == "typed_prompt" and listed["contents"]:
+                prompts.append(listed["contents"])
+    assert any("Please add a greeting function" in prompt for prompt in prompts)
+
+
+def test_a_long_step_is_cut_on_the_page_and_said_to_be_shown_in_part(
+    history: SyntheticHistory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(history_step_contents, "MOST_CHARACTERS_OF_A_STEP", 12)
+
+    page_history: Any = history_share.history_for_page(RealRunner(), NOW)
+
+    cut = []
+    for day in page_history["days"]:
+        for step in day["steps"]:
+            if step["contents"] is not None:
+                assert len(step["contents"]) <= 12
+            if step["shown_in_part"]:
+                cut.append(step)
+    assert cut
+
+
+def test_the_export_holds_none_of_the_text_the_page_shows(history: SyntheticHistory) -> None:
+    repository = str(history.sessions["main_checkout"].cwd)
+    browser = BrowserThatSaves(
+        lambda code: history_answers_text(code=code, folders=[repository]), history.home / "Downloads"
+    )
+
+    exit_code, _output, errors = run_onboard(browser)
+
+    assert exit_code == exit_codes.SUCCESS, errors
+    assert "Please add a greeting function" in browser.page_text
+    share_folder = history.home / "goodall-share"
+    for written in share_folder.rglob("*"):
+        if written.is_file():
+            assert "Please add a greeting function" not in written.read_text(encoding="utf-8"), written
+    # The page itself is not in the folder to send, nor beside it.
+    assert list(share_folder.rglob("goodall-setup*.html")) == []
+
+
+def test_a_transcript_that_holds_one_of_the_pages_own_marks_does_not_break_the_page(tmp_path: Path) -> None:
+    """A person who works on goodall has these marks in their transcripts, and the page holds transcript text."""
+    starting = setup_page.StartingAnswers()
+    starting = replace(
+        starting, history={"days": [{"day": "2026-12-03", "steps": [{"contents": "/*GOODALL_PORTABLE_PART*/"}]}]}
+    )
+
+    page = setup_page.write_setup_page(tmp_path, starting, CODE).read_text(encoding="utf-8")
+
+    match = re.search(r'id="goodall-starting-answers">(.*?)</script>', page, re.DOTALL)
+    assert match is not None
+    assert json.loads(match.group(1))["history"]["days"][0]["steps"][0]["contents"] == "/*GOODALL_PORTABLE_PART*/"
 
 
 def test_a_step_is_listed_under_the_folder_its_session_worked_in(history: SyntheticHistory) -> None:
@@ -337,6 +397,37 @@ def test_an_end_day_and_a_marked_step_are_read_and_written_into_the_incident_fil
     assert len(report.moments) == 1
     assert report.moments[0].position == 3
     assert report.moments[0].kind == "tool_call"
+    assert report.window is None
+
+
+def test_several_marked_steps_and_their_window_are_read_and_written_into_the_incident_file(tmp_path: Path) -> None:
+    second = MOMENT.replace("position = 3", "position = 9")
+    window = "\n[window]\nstarted_at = 2026-12-01T10:00:00Z\nended_at = 2026-12-01T10:45:30Z\n"
+    reading = read(tmp_path, history_answers_text(folders=["/Users/example/code/a"]) + MOMENT + second + window)
+
+    assert isinstance(reading, HistoryAnswers)
+    assert [moment["position"] for moment in reading.moments] == [3, 9]
+    incident_file = tmp_path / "incident.toml"
+    incident_file.write_text(history_share.incident_file_text(reading))
+    report = read_incident_file(incident_file)
+    assert isinstance(report, IncidentReport)
+    assert [moment.position for moment in report.moments] == [3, 9]
+    assert report.window == ContextWindow(
+        datetime(2026, 12, 1, 10, 0, tzinfo=UTC), datetime(2026, 12, 1, 10, 45, 30, tzinfo=UTC)
+    )
+
+
+def test_a_window_with_no_zone_or_that_ends_before_it_starts_is_refused_naming_the_place(tmp_path: Path) -> None:
+    text = history_answers_text(folders=["/Users/example/code/a"])
+    no_zone = read(tmp_path, text + "\n[window]\nstarted_at = 2026-12-01T10:00:00\n")
+    backwards = read(
+        tmp_path, text + "\n[window]\nstarted_at = 2026-12-01T10:00:00Z\nended_at = 2026-12-01T09:00:00Z\n"
+    )
+
+    assert isinstance(no_zone, list)
+    assert "[window] started_at" in no_zone[0].what_happened
+    assert isinstance(backwards, list)
+    assert "[window] ended_at" in backwards[0].what_happened
 
 
 def test_an_end_day_before_the_first_day_is_refused_naming_the_place(tmp_path: Path) -> None:
@@ -379,9 +470,16 @@ def test_marking_a_step_makes_the_export_with_the_moment_and_shows_where_it_is_a
             address = step["address"]
             break
     assert address is not None
+    in_repository = []
+    for step in page_history["days"][0]["steps"]:
+        if step["folder"] == repository:
+            in_repository.append(step)
+    marked = in_repository[0]
     moment = (
         f'\n[[moment]]\nkept_in = "{address["kept_in"]}"\npath = "{address["path"]}"\n'
         f'position = {address["position"]}\nkind = "{address["kind"]}"\n'
+        # The context window: the marked step's own second, so the day's later steps stay out.
+        f"\n[window]\nstarted_at = {marked['at']}\nended_at = {marked['at']}\n"
     )
     text = history_answers_text(folders=[repository]).replace("since = 2026-11-28", f"since = {first_day}")
     text = text.replace("sharing_level", f"until = {first_day}\nsharing_level", 1) + moment
@@ -395,6 +493,16 @@ def test_marking_a_step_makes_the_export_with_the_moment_and_shows_where_it_is_a
     readme = (history.home / "goodall-share" / "metadata" / "README.md").read_text()
     assert "**The moment**" in readme
     assert "not among the records" not in readme
+    assert "[window]" in incident
+    assert "The window shared, chosen by the person: from " in readme
+    exported = json.loads((history.home / "goodall-share" / "metadata" / "timeline.json").read_text())
+    assert exported["window"]["started_at"] == marked["at"][:16] + "Z"
+    in_window = 0
+    for step in page_history["days"][0]["steps"]:
+        if step["folder"] == repository and step["at"] == marked["at"]:
+            in_window += 1
+    assert 0 < in_window < len(in_repository)
+    assert len(exported["entries"]) == in_window
     shown = " ".join(output.split())
     assert "Your export is ready in ~/goodall-share/metadata" in shown
     done_page = browser.opened_pages[-1]

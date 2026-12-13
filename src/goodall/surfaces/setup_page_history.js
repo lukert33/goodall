@@ -6,8 +6,9 @@
 //
 // The history path is a wizard: a person says what happened and when, sees
 // what Claude Code, Antigravity and Codex kept on this Mac in those days,
-// clicks the step where it went wrong, sees what leaves, reviews, and
-// presses Make the export. Everything the screens show was written into
+// reads and searches the steps and marks each one where it went wrong,
+// chooses how much context to share around them, sees what leaves, reviews,
+// and presses Make the export. Everything the screens show was written into
 // the page by goodall.surfaces.history_share.history_for_page (`found`
 // below): nothing is listening behind the page, so every count and every
 // list here is worked out from `found` and the person's answers (`history`).
@@ -41,9 +42,15 @@ var HISTORY_SCREENS = [
   { id: "review", title: "Review", places: [] }
 ];
 
+// How far the context window can reach before the first marked step and
+// after the last, in minutes, from narrowest to widest. null is the whole
+// of the days chosen on that side.
+var WINDOW_MINUTES = [5, 15, 30, 60, 180, 360, null];
+var STARTING_WINDOW_MINUTES = 15;
+
 // What the history path starts with: the most active day as the range,
-// every folder ticked, the sessions goodall could not place left out, and
-// no step marked.
+// every folder ticked, the sessions goodall could not place left out, no
+// step marked, and a window of 15 minutes each side for when one is.
 function startingHistory(found) {
   var day = (found && found.most_active_day) || "";
   return {
@@ -55,8 +62,16 @@ function startingHistory(found) {
     include_unplaced: false,
     // Which applications the step list hides. It changes what is listed, never what is exported.
     hidden_applications: {},
-    // The step the person clicked as where it went wrong: its event address, or null.
-    moment: null,
+    // The steps the person marked as where it went wrong: their event addresses, in the order marked.
+    moments: [],
+    // The context window: how many minutes to share before the first marked step and after the last
+    // (one of WINDOW_MINUTES; null is the whole of the days chosen on that side).
+    before_minutes: STARTING_WINDOW_MINUTES,
+    after_minutes: STARTING_WINDOW_MINUTES,
+    // What the person typed in the search box, and the steps they opened to read, by addressKey.
+    // Neither changes what is exported.
+    search: "",
+    expanded: {},
     sharing_level: "metadata",
     statement: "",
     discovered_on: "",
@@ -255,30 +270,288 @@ function sameAddress(first, second) {
     first.content_block === second.content_block && first.kind === second.kind;
 }
 
-// The step marked as where it went wrong, with its day, when it is among
-// the steps that go; null when none is marked or the range or the folders
-// have since left it out.
-function historyMomentStep(found, history) {
-  if (!history.moment) {
-    return null;
+// One text for an event address, to look a step up by.
+function addressKey(address) {
+  return [address.kept_in, address.path, address.position, address.content_block, address.kind].join("|");
+}
+
+// When a step happened, in seconds since 1970, from its `at` (UTC, to the second).
+function stepSeconds(step) {
+  return Math.floor(Date.parse(step.at) / 1000);
+}
+
+// How far into its day a step happened, in seconds, by this Mac's clock, from its `time` (HH:MM:SS).
+function secondsOfDay(time) {
+  var parts = String(time).split(":");
+  return Number(parts[0]) * 3600 + Number(parts[1]) * 60 + Number(parts[2] || 0);
+}
+
+function isMarked(history, step) {
+  for (var index = 0; index < history.moments.length; index++) {
+    if (sameAddress(history.moments[index], step.address)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// Mark a step as where it went wrong, or unmark it when it is marked.
+function toggleHistoryMoment(history, address) {
+  for (var index = 0; index < history.moments.length; index++) {
+    if (sameAddress(history.moments[index], address)) {
+      history.moments.splice(index, 1);
+      return;
+    }
+  }
+  history.moments.push(address);
+}
+
+// The steps marked as where it went wrong, each with its day, in time
+// order, among the steps that go: one the range or the folders have since
+// left out is not among them.
+function historyMarkedSteps(found, history) {
+  var marked = [];
+  if (history.moments.length === 0) {
+    return marked;
   }
   var days = historyDaysInRange(found, history);
   for (var index = 0; index < days.length; index++) {
     for (var stepIndex = 0; stepIndex < days[index].steps.length; stepIndex++) {
-      if (sameAddress(days[index].steps[stepIndex].address, history.moment)) {
-        return { day: days[index].day, step: days[index].steps[stepIndex] };
+      if (isMarked(history, days[index].steps[stepIndex])) {
+        marked.push({ day: days[index].day, step: days[index].steps[stepIndex] });
       }
     }
   }
-  return null;
+  return marked;
 }
 
-// Forget a marked step the answers no longer include, so the export is
+// Forget each marked step the answers no longer include, so the export is
 // never given a moment it does not hold.
-function dropMomentLeftOut(found, history) {
-  if (history.moment && historyMomentStep(found, history) === null) {
-    history.moment = null;
+function dropMomentsLeftOut(found, history) {
+  var marked = historyMarkedSteps(found, history);
+  var kept = [];
+  for (var index = 0; index < marked.length; index++) {
+    kept.push(marked[index].step.address);
   }
+  history.moments = kept;
+}
+
+// Reach further (direction 1) or less far (direction -1) on one side of
+// the context window: "before" the first marked step, or "after" the last.
+function widenHistoryWindow(history, side, direction) {
+  var place = side === "before" ? "before_minutes" : "after_minutes";
+  var index = WINDOW_MINUTES.indexOf(history[place]) + direction;
+  if (index >= 0 && index < WINDOW_MINUTES.length) {
+    history[place] = WINDOW_MINUTES[index];
+  }
+}
+
+// The context window: the stretch of time shared around the marked steps,
+// from every application. null when no step is marked, and then the whole
+// of the days chosen is shared. `started_at` and `ended_at` are seconds
+// since 1970, or null for a side that reaches to the edge of the days
+// chosen; `first` and `last` are the first and last marked steps, each
+// with its day.
+function historyWindow(found, history) {
+  var marked = historyMarkedSteps(found, history);
+  if (marked.length === 0) {
+    return null;
+  }
+  var first = marked[0];
+  var last = marked[marked.length - 1];
+  return {
+    started_at: history.before_minutes === null ? null : stepSeconds(first.step) - history.before_minutes * 60,
+    ended_at: history.after_minutes === null ? null : stepSeconds(last.step) + history.after_minutes * 60,
+    first: first,
+    last: last
+  };
+}
+
+// True when a step is inside the window, both ends kept, as the export
+// keeps them (goodall.export.evidence_header.ContextWindow.holds). With no
+// window, every step is.
+function stepIsInWindow(contextWindow, step) {
+  if (contextWindow === null) {
+    return true;
+  }
+  var seconds = stepSeconds(step);
+  if (contextWindow.started_at !== null && seconds < contextWindow.started_at) {
+    return false;
+  }
+  return contextWindow.ended_at === null || seconds <= contextWindow.ended_at;
+}
+
+// How many steps each application has inside the window, among the steps
+// that go: what the export will hold.
+function historyWindowCounts(found, history) {
+  var contextWindow = historyWindow(found, history);
+  var counts = {};
+  var total = 0;
+  var days = historyDaysInRange(found, history);
+  for (var index = 0; index < days.length; index++) {
+    for (var stepIndex = 0; stepIndex < days[index].steps.length; stepIndex++) {
+      var step = days[index].steps[stepIndex];
+      if (stepIsInWindow(contextWindow, step)) {
+        counts[step.application] = (counts[step.application] || 0) + 1;
+        total += 1;
+      }
+    }
+  }
+  return { by_application: counts, total: total };
+}
+
+// A moment in UTC as TOML writes one: 2026-12-03T18:05:37Z.
+function isoSeconds(seconds) {
+  return new Date(seconds * 1000).toISOString().slice(0, 19) + "Z";
+}
+
+// The day and the clock time of a moment by this Mac's clock, worked out
+// from a step nearby (`reference`, with its day) rather than from the
+// browser's time zone, so the page says the times the step list says.
+function localTimeOf(seconds, reference) {
+  var fromMidnight = secondsOfDay(reference.step.time) + (seconds - stepSeconds(reference.step));
+  var dayShift = Math.floor(fromMidnight / 86400);
+  var inDay = fromMidnight - dayShift * 86400;
+  var hours = Math.floor(inDay / 3600);
+  var minutes = Math.floor((inDay - hours * 3600) / 60);
+  return {
+    day: dayAfter(reference.day, dayShift),
+    time: (hours < 10 ? "0" : "") + hours + ":" + (minutes < 10 ? "0" : "") + minutes
+  };
+}
+
+// The window as a person reads it: "Thu 3 Dec 2026, 18:05 to 18:35", with
+// the day said again only when the window ends on another day.
+function windowForPeople(contextWindow, history) {
+  var from = contextWindow.started_at === null ? null : localTimeOf(contextWindow.started_at, contextWindow.first);
+  var to = contextWindow.ended_at === null ? null : localTimeOf(contextWindow.ended_at, contextWindow.last);
+  if (from === null && to === null) {
+    return "all of " + rangeForPeople(history);
+  }
+  if (from === null) {
+    return "everything up to " + dayForPeople(to.day) + ", " + to.time;
+  }
+  if (to === null) {
+    return "everything from " + dayForPeople(from.day) + ", " + from.time + " on";
+  }
+  if (from.day === to.day) {
+    return dayForPeople(from.day) + ", " + from.time + " to " + to.time;
+  }
+  return dayForPeople(from.day) + ", " + from.time + " to " + dayForPeople(to.day) + ", " + to.time;
+}
+
+// The words a search looks for: what was typed, in small letters, split at spaces.
+function historySearchTerms(query) {
+  var words = String(query || "").toLowerCase().split(/\s+/);
+  var terms = [];
+  for (var index = 0; index < words.length; index++) {
+    if (words[index] !== "" && terms.indexOf(words[index]) === -1) {
+      terms.push(words[index]);
+    }
+  }
+  return terms;
+}
+
+// Everything about a step a search reads, in small letters: its contents,
+// what it was, its tool and its application. Worked out once for a step and
+// kept on it (under a name JSON would not carry), since a search runs on
+// every few letters typed, over every step on the page.
+function searchTextOf(step) {
+  if (step.searchText === undefined) {
+    step.searchText = ((step.contents || "") + "\n" + stepForPeople(step) + "\n" + step.application).toLowerCase();
+  }
+  return step.searchText;
+}
+
+// True when a step holds every one of the search's words. No words match nothing.
+function stepMatches(step, terms) {
+  if (terms.length === 0) {
+    return false;
+  }
+  var text = searchTextOf(step);
+  for (var index = 0; index < terms.length; index++) {
+    if (text.indexOf(terms[index]) === -1) {
+      return false;
+    }
+  }
+  return true;
+}
+
+// How many of the steps that go match the search, and in which applications.
+function historySearchCounts(found, history) {
+  var terms = historySearchTerms(history.search);
+  var counts = {};
+  var total = 0;
+  if (terms.length === 0) {
+    return { by_application: counts, total: 0 };
+  }
+  var days = historyDaysInRange(found, history);
+  for (var index = 0; index < days.length; index++) {
+    for (var stepIndex = 0; stepIndex < days[index].steps.length; stepIndex++) {
+      var step = days[index].steps[stepIndex];
+      if (stepMatches(step, terms)) {
+        counts[step.application] = (counts[step.application] || 0) + 1;
+        total += 1;
+      }
+    }
+  }
+  return { by_application: counts, total: total };
+}
+
+// The whole range at a glance, for the strip above the step list: one row
+// for each day with steps, every row on the same clock, from the hour the
+// earliest step of any day falls in to the end of the hour of the latest.
+// A tick is one step: `x` is where it falls across the row, from 0 to 1,
+// with its application, whether it matches the search and whether it is
+// marked. `window` is the part of the row the context window covers, from 0
+// to 1, or null when it covers none of it. A hidden application's steps
+// are left out, as the list leaves them out.
+function historyOverview(found, history) {
+  var days = historyDaysInRange(found, history);
+  var terms = historySearchTerms(history.search);
+  var contextWindow = historyWindow(found, history);
+  var earliest = 86400;
+  var latest = 0;
+  for (var index = 0; index < days.length; index++) {
+    var steps = days[index].steps;
+    earliest = Math.min(earliest, secondsOfDay(steps[0].time));
+    latest = Math.max(latest, secondsOfDay(steps[steps.length - 1].time));
+  }
+  if (days.length === 0) {
+    return { start: 0, end: 86400, rows: [] };
+  }
+  var start = Math.floor(earliest / 3600) * 3600;
+  var end = Math.min(86400, (Math.floor(latest / 3600) + 1) * 3600);
+  var span = end - start;
+  var rows = [];
+  for (var dayIndex = 0; dayIndex < days.length; dayIndex++) {
+    var day = days[dayIndex];
+    var ticks = [];
+    for (var stepIndex = 0; stepIndex < day.steps.length; stepIndex++) {
+      var step = day.steps[stepIndex];
+      if (history.hidden_applications[step.application]) {
+        continue;
+      }
+      ticks.push({
+        x: (secondsOfDay(step.time) - start) / span,
+        application: step.application,
+        hit: stepMatches(step, terms),
+        marked: isMarked(history, step)
+      });
+    }
+    var band = null;
+    if (contextWindow !== null) {
+      // When this day began, by the clock its steps are listed in.
+      var midnight = stepSeconds(day.steps[0]) - secondsOfDay(day.steps[0].time);
+      var from = contextWindow.started_at === null ? start : Math.max(start, contextWindow.started_at - midnight);
+      var to = contextWindow.ended_at === null ? end : Math.min(end, contextWindow.ended_at - midnight);
+      if (to >= from) {
+        band = { from: (from - start) / span, to: (to - start) / span };
+      }
+    }
+    rows.push({ day: day.day, ticks: ticks, window: band });
+  }
+  return { start: start, end: end, rows: rows };
 }
 
 // What a step was, in a person's words. Who did it comes from the kind
@@ -389,8 +662,9 @@ function historyScreenProblems(found, history, screenId) {
 // and goodall fills in the rest from the records when it makes the export.
 function historyEvidencePreview(found, history) {
   var inventory = historyInventory(found, history);
-  var counts = historyStepCounts(found, history);
-  var marked = historyMomentStep(found, history);
+  var counts = historyWindowCounts(found, history);
+  var marked = historyMarkedSteps(found, history);
+  var contextWindow = historyWindow(found, history);
   var acted = [];
   for (var index = 0; index < inventory.applications.length; index++) {
     var application = inventory.applications[index];
@@ -400,6 +674,9 @@ function historyEvidencePreview(found, history) {
     }
   }
   var when = "Records from " + rangeForPeople(history) + ".";
+  if (contextWindow !== null) {
+    when = "The window shared, chosen by the person: " + windowForPeople(contextWindow, history) + ".";
+  }
   if (history.discovered_on.trim()) {
     when += " Discovered: " + dayForPeople(history.discovered_on.trim()) + ".";
   }
@@ -407,8 +684,13 @@ function historyEvidencePreview(found, history) {
   var harmed = "Lost: " + (history.lost.trim() || "not recorded") + ". Can be undone: " + choiceWords[history.can_be_undone] +
     ". Recovered: " + choiceWords[history.recovered] + ".";
   var moment = "No step marked.";
-  if (marked !== null) {
-    moment = dayForPeople(marked.day) + " at " + marked.step.time + ", in " + marked.step.application + ": " + stepForPeople(marked.step) + ".";
+  if (marked.length > 0) {
+    var sentences = [];
+    for (var markedIndex = 0; markedIndex < marked.length; markedIndex++) {
+      var one = marked[markedIndex];
+      sentences.push(dayForPeople(one.day) + " at " + one.step.time + ", in " + one.step.application + ": " + stepForPeople(one.step) + ".");
+    }
+    moment = sentences.join(" ");
   }
   return [
     { label: "Claimed", text: history.statement.trim() },
@@ -456,11 +738,11 @@ function historyAnswersFileText(found, history, oneTimeCode) {
   }
   lines.push("can_be_undone = " + tomlString(history.can_be_undone));
   lines.push("recovered = " + tomlString(history.recovered));
-  var marked = historyMomentStep(found, history);
-  if (marked !== null) {
-    var address = marked.step.address;
+  var marked = historyMarkedSteps(found, history);
+  for (var markedIndex = 0; markedIndex < marked.length; markedIndex++) {
+    var address = marked[markedIndex].step.address;
     lines.push("");
-    lines.push("# The step you marked as where it went wrong, by its place in the records.");
+    lines.push("# A step you marked as where it went wrong, by its place in the records.");
     lines.push("[[moment]]");
     lines.push("kept_in = " + tomlString(address.kept_in));
     lines.push("path = " + tomlString(address.path));
@@ -469,6 +751,18 @@ function historyAnswersFileText(found, history, oneTimeCode) {
       lines.push("content_block = " + address.content_block);
     }
     lines.push("kind = " + tomlString(address.kind));
+  }
+  var contextWindow = historyWindow(found, history);
+  if (contextWindow !== null && (contextWindow.started_at !== null || contextWindow.ended_at !== null)) {
+    lines.push("");
+    lines.push("# The context to share around the marked steps: what every application did between these two times.");
+    lines.push("[window]");
+    if (contextWindow.started_at !== null) {
+      lines.push("started_at = " + isoSeconds(contextWindow.started_at));
+    }
+    if (contextWindow.ended_at !== null) {
+      lines.push("ended_at = " + isoSeconds(contextWindow.ended_at));
+    }
   }
   return lines.join("\n") + "\n";
 }

@@ -38,10 +38,11 @@ The wizard's screens, in order:
    and how many sessions it has in those days. Every folder is ticked and the
    work goodall could not place is not. Antigravity keeps no folder for a
    conversation, so its conversations go whatever is ticked.
-4. **Where it went wrong**: every step of those days that goes in the export,
-   in time order under a heading for each day, with its time, application and
-   what it was, in the timeline's words. The person clicks one, or goes on
-   without. The page shows no prompt, reply or command.
+4. **Where it went wrong**: the steps of those days at two levels at once
+   (goodall-fxs6; see "The timeline at two levels" below). The person reads
+   and searches them, marks every step that was part of what went wrong, or
+   goes on without, and chooses how much context to share around the
+   marked steps.
 5. **What leaves**: metadata only. A redacted record is shown and cannot be
    chosen: it is not built yet for history, because
    `goodall export scout --redact` reads an eval's records.
@@ -55,13 +56,14 @@ Nothing is listening behind the page, so `goodall onboard` writes into it
 everything screens 3 and 4 show: each session, thread and conversation of the
 last 30 days with its folder and active days, and each day's steps, read the
 way `goodall timeline --since --until` reads them (at most 3000 steps; the
-page says when there are more). The clicks stay in the browser until Make the
-export saves an answers file with `starting_point = "history"` (format
-below). Goodall writes the incident file (`docs/export/evidence-header.md`),
-with the step clicked as its `[[moment]]`, to `~/goodall-share/incident.toml`
+page says when there are more), each with its contents. The clicks stay in
+the browser until Make the export saves an answers file with
+`starting_point = "history"` (format below). Goodall writes the incident file
+(`docs/export/evidence-header.md`), with each step marked as a `[[moment]]`
+and the context chosen as its `[window]`, to `~/goodall-share/incident.toml`
 and runs `goodall export metadata` with the ticked folders as `--repo`, the
-days as `--since` and `--until`, and the incident file, into
-`~/goodall-share/metadata`. Terminal shows the summary, evidence header
+days as `--since` and `--until`, and the incident file, whose window cuts
+the export to that stretch of time, into `~/goodall-share/metadata`. Terminal shows the summary, evidence header
 first, then where the export is; the Done page opens and says the same.
 
 The metadata export can include folders but not leave them out, so unticked
@@ -92,13 +94,56 @@ lost = "Three days of test orders"                  # optional
 can_be_undone = "no"              # yes, no or unknown
 recovered = "partly"              # yes, no, partly or unknown
 
-# Optional: the step clicked as where it went wrong, by its event address.
+# Optional, and as many as were marked (at most 50): a step marked as where
+# it went wrong, by its event address.
 [[moment]]
 kept_in = "codex_home"
 path = "sessions/2026/12/03/rollout-2026-12-03T14-00-00-example.jsonl"
 position = 11
 kind = "tool_call"
+
+# Optional: the context to share around the marked steps. Either time may be
+# left out, for the whole of the days chosen on that side.
+[window]
+started_at = 2026-12-03T18:05:37Z
+ended_at = 2026-12-03T18:35:37Z
 ```
+
+### The timeline at two levels
+
+Screen 4 shows the same steps twice, linked (goodall-fxs6):
+
+- **The overview**, which stays at the top of the window: the whole range as
+  a strip, one row for each day on the same clock, each step a tick in its
+  application's color, so a busy stretch reads as a dense one. With up to
+  three days each application has a lane of its own; with more, a row is one
+  thin lane. A dot with a line marks each step the search matches, a pointer
+  each marked step, a shaded band the context window, and a box the part of
+  the list now on screen. Clicking or dragging on a row moves the list to
+  the nearest step at that time.
+- **The list**: the steps in stretches of one application. A step opens to
+  show its contents, read from its raw record when the page was written and
+  cut to 1500 characters with a line saying it is shown in part
+  (`history_step_contents.py`). Each has a Mark button.
+- **Search** is over the text in the page: a step matches when its contents,
+  what it was or its application hold every word typed, in any case. The
+  steps that match are opened with the words marked, and each run of steps
+  between them is folded into one line. Marked steps stay listed.
+- **The tray**, which stays at the bottom: each marked step, with a button
+  that shows it in the list and one that unmarks it, and the **context to
+  share**: how far before the first marked step and after the last, each
+  stepped through 5, 15 and 30 minutes, 1, 3 and 6 hours, and everything in
+  the days chosen. It opens at 15 minutes each side and says the times and
+  how many steps of each application fall inside. The steps inside are
+  tinted in the list, with a line where the context starts and ends. With
+  nothing marked there is no window, and the whole of the days chosen goes.
+
+The page holds transcript text, where before it held only times and kinds
+of step. It is the person's own history on their own Mac, in a page only
+their account can read, in a folder that is deleted when `goodall onboard`
+ends, and never in `~/goodall-share/metadata`. The export gains none of it:
+the answers file carries addresses and times, and `goodall export metadata`
+keeps no text.
 
 The code is `src/goodall/surfaces/history_share.py` and
 `history_summary_page.py`, and in the page `setup_page_history.js` (the
@@ -107,7 +152,9 @@ screens). Tests: `tests/surfaces/test_history_share.py`,
 `test_history_share_script.py` and the wizard's screens in
 `test_setup_page_accessibility.py`. Check by hand: both buttons, Back and Next
 on every screen, a key typed into "What happened" is refused, a day chip
-changes the range, unticking a folder drops its steps from screen 4, and the
+changes the range, unticking a folder drops its steps from screen 4, a
+search opens the steps that match, a click on the overview moves the list,
+the context steppers move the band, and the
 Done page's link opens the folder.
 
 ## What happens
