@@ -144,7 +144,10 @@ mode (ADR 0021) and a record repo that stays on this Mac (ADR 0023).
   .overview-hours span { position: absolute; top: 0; transform: translateX(-50%); }
   .overview-hours span:first-child { transform: none; }
   .overview-hours span:last-child { transform: translateX(-100%); }
-  .day-heading { padding: 8px 0 0; margin: 14px 0 0; scroll-margin-top: 220px; }
+  /* The heading of the day on screen sticks just below the bar, so the bar never covers part of it. The script sets
+     --timeline-top-height to the bar's real height, which changes with the number of days. Each day is its own
+     section, so the next day's heading replaces this one instead of stacking on it. */
+  .day-heading { position: sticky; top: var(--timeline-top-height, 0px); z-index: 3; background: var(--paper); padding: 8px 0 4px; margin: 10px 0 0; scroll-margin-top: calc(var(--timeline-top-height, 220px) + 40px); }
   .stretch { margin-bottom: 14px; }
   .stretch-head { display: flex; align-items: center; gap: 8px; padding: 4px 2px 6px; font-size: .9rem; }
   .stretch-head .count { margin-left: 2px; }
