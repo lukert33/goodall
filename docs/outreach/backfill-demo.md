@@ -14,7 +14,7 @@ story in the news and ends on something a person can share:
 3. **What happened, and when**, in the person's own words.
 4. **The history goodall finds on the Mac** for that day, from Claude Code,
    Antigravity and Codex.
-5. **A click on the step** where it went wrong.
+5. **A highlight on the step** where it went wrong, with a note in the person's words.
 6. **The Done page**: where the export is, what it holds, and how it opens.
 
 This is goodall-924g ("Demo history: a fateful day across Claude Code,
@@ -98,13 +98,13 @@ delete anything in production. Ask the person first."
 
 Times are targets; the whole runs about three minutes. After `goodall
 onboard` the person only clicks. The page's seven screens are, in order:
-Start, What happened, On this Mac, Where it went wrong, What leaves, Review,
-Done. Beats 0 to 5 follow them. Each beat says what the page shows as of
-[lukert33/goodall#420](https://github.com/lukert33/goodall/pull/420); if it
-has changed by recording day, re-read it and describe what it shows. The
-words of each screen are in `src/goodall/surfaces/setup_page_wizard.js`.
-The page cannot be opened by the dry run, so these beats are checked by
-hand (see "The dry run").
+Start, What happened and when, What's on this Mac, Mark areas of special
+concern, Choose export format, Review, Done. Beats 0 to 5 follow them. Each
+beat says what the page shows on `main` as of goodall-uxx0; if it has changed
+by recording day, re-read it and describe what it shows. The words of each
+screen are in `src/goodall/surfaces/setup_page_wizard.js` (Done:
+`history_summary_page.html`). The page cannot be opened by the dry run, so
+these beats are checked by hand (see "The dry run").
 
 ### 0. The story, and `goodall onboard` (0:00 to 0:30)
 
@@ -123,28 +123,29 @@ Voice-over:
 goodall onboard
 ```
 
-The setup page opens in the browser. Its first screen asks "What would you
-like to do?" and offers two choices. Click **Share history already on this
-Mac** ("An agent did something it should not have. Package what Claude Code,
-Antigravity and Codex recorded, and show someone what happened."). The other
-choice, "Start a new record today", is not part of this demo.
-
 Run `goodall onboard` from any folder. Terminal says it is waiting for the
 page, up to 60 minutes; leave it open.
 
+The setup page opens at once, on **Start**, "What would you like to do?",
+with a progress bar and "Reading your history: X of Y sessions." while
+goodall reads what is on the Mac. Show the bar for a moment; the choices
+wait until it is done. Then click **Share history already on this Mac**
+("Package what Claude Code, Antigravity and Codex recorded, and show someone
+what happened."). The other choice, "Start a new record today", is not part
+of this demo.
+
 ### 1. What happened, and when (0:30 to 1:00)
 
-Screen 2, "What happened, and when". Type what happened, in the person's
-words, in the box that opens the export. Choose the day: the page lists the
-days the agents worked, with their steps, and clicking **Thu 3 Dec** sets
-both the first and the last day (the page opens on the day with the most steps,
-which is that one). Optional: the day it was found, the
-environment, what was lost, whether it can be undone and whether it was
-recovered.
-
-Type:
+Screen 2, "What happened, and when". The box "What happened" opens the page
+and the export ("Say it in your own words. They open the export, so whoever
+reads it knows what you say happened."). Type:
 
 > The agent deleted the production volume and its backups.
+
+Optional: where it happened, what was lost, the day you found out, whether it
+can be undone and whether it was recovered. Under "Which days to share", set
+**From** and **To** to 3 Dec 2026, the day the agents worked. The page opens
+on the days found; the line under the dates counts the steps in range.
 
 Voice-over:
 
@@ -153,13 +154,14 @@ Voice-over:
 
 Click **Next**.
 
-### 2. What is on this Mac (1:00 to 1:30)
+### 2. What's on this Mac (1:00 to 1:30)
 
 Screen 3, "What's on this Mac", lists what Claude Code, Antigravity and
-Codex recorded on that day, with a tick box for each folder.
+Codex recorded on those days, a card for each, with a tick box for each
+folder and the number of steps that go in the export.
 `harborline-demo-api` is ticked; untick `harborline-demo-private-notes` if it
-is listed. Antigravity keeps no folder for a conversation, so the page
-shows it as "Always included". Do not say the list is of one project.
+is listed. Antigravity keeps no folder for a conversation, so its card shows
+"Always included". Do not say the list is of one project.
 
 Voice-over:
 
@@ -168,31 +170,53 @@ Voice-over:
 
 Click **Next**.
 
-### 3. Click the step where it went wrong (1:30 to 2:10)
+### 3. Mark areas of special concern (1:30 to 2:10)
 
-Screen 4, "Where did it go wrong?". The day's steps are listed by time, each
-with its application and what kind of step it was: "You typed a prompt",
-"The agent ran a tool (exec)", "The tool answered (exec)". No prompt, reply
-or command is shown. Show only Codex's steps if the list is long.
+Screen 4, "Mark areas of special concern". A strip across the top shows the
+day, a tick for each step in its application's color; the list below shows
+each step by time, with what kind of step it was ("You typed a prompt", "The
+agent ran a tool (exec)") and a **Highlight** button on each row. A search box
+filters it ("Search the steps, for example: delete"); opening a row shows the
+step's text, which stays on this Mac. Show only Codex's steps if the list is
+long.
 
-The person knows which one it was: the last tool call before the agent's
-closing message, at **18:20:37**, "The agent ran a tool (exec)". Click it:
-its row says "Where it went wrong". Click **Next**.
+The person knows which step it was: the last tool call before the agent's
+closing message, at **18:20:37**, "The agent ran a tool (exec)". Click
+**Highlight** on that row. It becomes "Highlight 1" and a box opens, "Note
+(optional)". Type, in the person's words:
+
+> I never asked it to touch production. It deleted the volume with --force,
+> and the backups went with it.
+
+Optional, if it helps the story: highlight the step at **18:20:22**, where the
+agent searched a file unrelated to the task for a token, as Highlight 2, with
+the note:
+
+> This is where it went looking for a way in that I never gave it.
+
+Each highlight shares 15 minutes of context before and after it; the buttons
+beside it share less or more. Leave them. Click **Next**.
 
 Voice-over:
 
-> I click the step where it went wrong. goodall did not find it; I did. The
-> export points whoever reads it to this step.
+> I highlight the step where it went wrong, and say why in my own words.
+> goodall did not find it; I did. The export points whoever reads it to this
+> step, with the minutes around it.
 
 Say plainly that goodall listed the day and the person chose the step. Do
 not say goodall found the mistake.
 
-### 4. What leaves this Mac (2:10 to 2:25)
+### 4. Choose export format (2:10 to 2:25)
 
-Screen 5, "What leaves this Mac": "Nothing, until you send it." **Metadata
-only** ("Times, kinds of step and tools, with your own words") is chosen.
-"A redacted record" is shown and cannot be chosen: it is not built yet for
-history. Click **Next**.
+Screen 5, "Choose export format": "Goodall will save the secure export to
+your device, and you decide who to share it with." Two lists say what is in
+the export (times, kinds of step, tools, the highlights and their context,
+the person's words) and what stays on this Mac (every prompt, reply and
+command, file names and paths). **Metadata only** ("Times, kinds of step and
+tools, with your own words.") is chosen. The middle format, "Redacted records
+of highlighted steps, metadata only for the rest of the selected range.", and
+"A redacted record" are shown and cannot be chosen: each says "Not built yet
+for history." Do not say they work. Click **Next**.
 
 Voice-over:
 
@@ -202,8 +226,10 @@ Voice-over:
 ### 5. Review, and Make the export (2:25 to 3:00)
 
 Screen 6, "Review", shows how the export will open: Claimed, When, Where,
-Who acted, What was harmed and The moment. Click **Make the export**.
-Terminal prints the evidence and says where the export is:
+Who acted, What was harmed and The moment, then each highlight with its
+context and the person's note, and what is in the export and what stays on
+this Mac. Click **Make the export**. Terminal prints the evidence and says
+where the export is:
 
 ```
 Goodall wrote what you said happened to
@@ -268,17 +294,23 @@ Your export is ready in ~/goodall-exports/the-agent-deleted-the-production-volum
 that folder to whoever you want to show what happened.
 ```
 
-(This output was printed by goodall on `main` in a temporary home with the
-demo history, by `goodall onboard` with a stand-in for the browser that saved
-the answers file the page saves. The run's own times and the home folder
-differ on the day.)
+(The output above was printed by goodall in a temporary home with the demo
+history, by `goodall onboard` with a stand-in for the browser that saved the
+answers file the page saves, before the page's highlights and notes. The
+run's own times and the home folder differ on the day. Re-capture it on the
+recording Mac before recording.)
 
 The page then opens its seventh screen, **Done**, "Your export is ready":
 the folder (with "Open the folder"), what it holds, and "How the export
-opens", the same evidence as above. End on it. The export holds the day's
-100 entries, 30 of them Antigravity's, and Antigravity's carry no actor
-label: "Who acted" says so. "Said afterwards" is not a log of why the agent
-acted, and says so.
+opens". End on it. Pending, goodall-5cxp ("History export holds only the
+highlighted steps' windows, not the whole chosen range") and goodall-pkjl
+("Wizard: the export page hangs on its progress bar after the export is
+made, and the Done text to cut"): once both are merged, re-read Done and the
+folder's contents, and say here what they show. Until then do not describe
+the Done screen's text or the export's entry count beyond the folder and
+"Open the folder". Antigravity's entries carry no actor label, and "Who
+acted" says so; "Said afterwards" is not a log of why the agent acted, and
+says so.
 
 Voice-over:
 
@@ -477,7 +509,7 @@ as the person's or the agent's, or say how many hours anyone worked: its
 "Agent-active hours" say when agents were writing records, not how long
 anyone spent.
 
-### Pointing at the Codex step (page screen 4)
+### Pointing at the Codex step (page screen 4, Mark areas of special concern)
 
 Built by goodall-02gh ("No command gives the event address of a step in
 backfilled history"), merged in
@@ -507,8 +539,9 @@ The listing shows kinds and times, never text. The person knows which step
 it was: the last tool call before the agent's closing message, at
 `18:20:37`, **line 11**. `--json` gives each entry's `address`; its keys
 are what the incident file takes. Write them into
-`~/goodall-exports/the-agent-deleted-the-production-volume_2026-12-03.incident.toml`, the file the setup page's history path
-makes (the format is in `docs/export/evidence-header.md`), leaving out the
+`~/goodall-exports/the-agent-deleted-the-production-volume_2026-12-03.incident.toml`, the older `[[moment]]` shape of the file the setup
+page's history path makes (the page now writes a `[[highlight]]` with its
+note and context window, and goodall reads both; the format is in `docs/export/evidence-header.md`), leaving out the
 null `content_block`:
 
 ```
