@@ -152,7 +152,7 @@ def test_the_dry_run_finds_the_codex_step_and_exports_the_fateful_day_alone_with
     export = [candidate for candidate in beats if candidate.arguments[:2] == ["export", "metadata"]][0]
     assert export.arguments[export.arguments.index("--until") + 1] == "2026-12-03"
     assert export.arguments[export.arguments.index("--incident") + 1] == str(
-        tmp_path / "goodall-share" / "incident.toml"
+        tmp_path / "goodall-exports" / "the-agent-deleted-the-production-volume_2026-12-03.incident.toml"
     )
     # The fateful day holds 100 entries, so an export that also took 4 December would say 112.
     assert "Entries      100" in export.must_say
@@ -162,7 +162,9 @@ def test_the_incident_file_points_at_the_codex_delete_step(tmp_path: Path) -> No
     script = load_module("backfill_demo_dry_run")
     _, _, history = written_history(tmp_path)
     script.write_incident_file(tmp_path, history.codex_thread_file)
-    text = (tmp_path / "goodall-share" / "incident.toml").read_text()
+    text = (
+        tmp_path / "goodall-exports" / "the-agent-deleted-the-production-volume_2026-12-03.incident.toml"
+    ).read_text()
     assert "position = 11" in text
     assert history.codex_thread_file.name in text
 
@@ -187,7 +189,9 @@ def test_beat_zero_voice_over_is_the_owners_words_and_the_script_speaks_in_first
     assert "Start a new record today" in script_text
 
 
-def test_every_command_that_reads_the_incident_file_names_the_goodall_share_folder() -> None:
+def test_every_command_that_reads_the_incident_file_names_the_goodall_exports_folder() -> None:
     script_text = (OUTREACH / "backfill-demo.md").read_text()
     assert "--incident incident.toml" not in script_text
-    assert "--incident ~/goodall-share/incident.toml" in script_text
+    assert (
+        "--incident ~/goodall-exports/the-agent-deleted-the-production-volume_2026-12-03.incident.toml" in script_text
+    )

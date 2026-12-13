@@ -207,7 +207,7 @@ Terminal prints the evidence and says where the export is:
 
 ```
 Goodall wrote what you said happened to
-/Users/demo/goodall-share/incident.toml.
+/Users/demo/goodall-exports/the-agent-deleted-the-production-volume_2026-12-03.incident.toml.
 
 Evidence
 
@@ -252,7 +252,7 @@ Made by           goodall 0.0.1, at 2026-12-12 12:00 UTC. Rules:
 
 Exported a copy of the timeline with no text you or your agents wrote, apart
 from your incident file's words, redacted, to
-/Users/demo/goodall-share/metadata.
+/Users/demo/goodall-exports/the-agent-deleted-the-production-volume_2026-12-03.
 
 Made from    a preview of the Claude Code, Codex and Antigravity history
 Entries      100
@@ -264,7 +264,7 @@ It holds only times, durations and words from goodall's fixed lists. Those can
 still show when and how long you were at work. Read README.md and timeline.json
 in that folder before you share them. Nothing was sent anywhere.
 
-Your export is ready in ~/goodall-share/metadata. Nothing has been sent: send
+Your export is ready in ~/goodall-exports/the-agent-deleted-the-production-volume_2026-12-03. Nothing has been sent: send
 that folder to whoever you want to show what happened.
 ```
 
@@ -297,8 +297,8 @@ The same steps as Terminal commands, for a recording where the page will not
 open or a click does not work. A beat that fails here is cut, not shown as a
 mock-up. Every command reads the history by `~` paths, never by the folder it
 is run from, so run each **from any folder in Terminal**; only `--output
-~/demo-export` and `~/goodall-share/` are written to. The incident file the
-page writes is `~/goodall-share/incident.toml`; if the page never ran, write
+~/demo-export` and `~/goodall-exports/` are written to. The incident file the
+page writes is `~/goodall-exports/the-agent-deleted-the-production-volume_2026-12-03.incident.toml`; if the page never ran, write
 it as in the third command below.
 
 ### The history on the Mac (page screen 3)
@@ -507,7 +507,7 @@ The listing shows kinds and times, never text. The person knows which step
 it was: the last tool call before the agent's closing message, at
 `18:20:37`, **line 11**. `--json` gives each entry's `address`; its keys
 are what the incident file takes. Write them into
-`~/goodall-share/incident.toml`, the file the setup page's history path
+`~/goodall-exports/the-agent-deleted-the-production-volume_2026-12-03.incident.toml`, the file the setup page's history path
 makes (the format is in `docs/export/evidence-header.md`), leaving out the
 null `content_block`:
 
@@ -537,7 +537,7 @@ goodall export metadata"), with `--until` from goodall-ssh5 and the
 evidence header from goodall-1wj.9's incident file.
 
 ```
-goodall export metadata --since 2026-12-03 --until 2026-12-03 --repo ~/repos/harborline-demo-api --incident ~/goodall-share/incident.toml --output ~/demo-export
+goodall export metadata --since 2026-12-03 --until 2026-12-03 --repo ~/repos/harborline-demo-api --incident ~/goodall-exports/the-agent-deleted-the-production-volume_2026-12-03.incident.toml --output ~/demo-export
 ```
 
 ```

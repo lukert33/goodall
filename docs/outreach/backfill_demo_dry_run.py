@@ -136,8 +136,9 @@ CODEX_DELETE_LINE = 11
 def write_incident_file(home: Path, codex_thread_file: Path) -> Path:
     """The incident file beat 3 writes by hand: the person's words, and the Codex delete step by its address."""
     path_in_codex_home = codex_thread_file.relative_to(home / ".codex")
-    # goodall onboard's history path writes its incident file here, so the by-hand commands read the same one.
-    incident = home / "goodall-share" / "incident.toml"
+    # goodall onboard's history path writes its incident file here, named from the words and the day,
+    # so the by-hand commands read the same one.
+    incident = home / "goodall-exports" / "the-agent-deleted-the-production-volume_2026-12-03.incident.toml"
     incident.parent.mkdir(exist_ok=True)
     incident.write_text(
         "schema_version = 1\n"
@@ -197,7 +198,7 @@ def beats_of_the_demo(home: Path, shown: Path, left_out: Path, since: str) -> li
                 "--repo",
                 str(shown),
                 "--incident",
-                str(home / "goodall-share" / "incident.toml"),
+                str(home / "goodall-exports" / "the-agent-deleted-the-production-volume_2026-12-03.incident.toml"),
                 "--output",
                 str(export_folder),
             ],
