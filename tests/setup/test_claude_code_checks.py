@@ -2,7 +2,8 @@
 
 import pytest
 
-from goodall.setup.claude_code_checks import GoodallHookCommand, read_goodall_hook_command
+from goodall.capture.hook_commands import GoodallHookCommand
+from goodall.setup.claude_code_checks import read_goodall_hook_command
 
 
 @pytest.mark.parametrize(
@@ -10,15 +11,33 @@ from goodall.setup.claude_code_checks import GoodallHookCommand, read_goodall_ho
     [
         (
             "/Users/ada/.local/bin/goodall hook UserPromptSubmit",
-            GoodallHookCommand(program="/Users/ada/.local/bin/goodall", event_name="UserPromptSubmit"),
+            GoodallHookCommand(
+                program="/Users/ada/.local/bin/goodall",
+                event_name="UserPromptSubmit",
+                for_antigravity=False,
+                is_fail_open=False,
+            ),
         ),
-        ("goodall hook Stop", GoodallHookCommand(program="goodall", event_name="Stop")),
-        ("  goodall   hook   Stop  ", GoodallHookCommand(program="goodall", event_name="Stop")),
+        (
+            "goodall hook Stop",
+            GoodallHookCommand(program="goodall", event_name="Stop", for_antigravity=False, is_fail_open=False),
+        ),
+        (
+            "  goodall   hook   Stop  ",
+            GoodallHookCommand(program="goodall", event_name="Stop", for_antigravity=False, is_fail_open=False),
+        ),
         (
             "'/Users/ada/my tools/goodall' hook Stop",
-            GoodallHookCommand(program="/Users/ada/my tools/goodall", event_name="Stop"),
+            GoodallHookCommand(
+                program="/Users/ada/my tools/goodall", event_name="Stop", for_antigravity=False, is_fail_open=False
+            ),
         ),
-        ("~/.local/bin/goodall hook", GoodallHookCommand(program="~/.local/bin/goodall", event_name=None)),
+        (
+            "~/.local/bin/goodall hook",
+            GoodallHookCommand(
+                program="~/.local/bin/goodall", event_name=None, for_antigravity=False, is_fail_open=False
+            ),
+        ),
     ],
 )
 def test_a_goodall_hook_command_is_read_as_its_program_and_event(command: str, expected: GoodallHookCommand) -> None:
@@ -35,6 +54,7 @@ def test_a_goodall_hook_command_is_read_as_its_program_and_event(command: str, e
         "goodall hook 'Stop",
         "",
         "echo goodall hook Stop",
+        "goodall hook antigravity Stop",
     ],
 )
 def test_anything_else_is_not_a_goodall_hook_command(command: str) -> None:

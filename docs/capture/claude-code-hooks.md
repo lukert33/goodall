@@ -67,33 +67,70 @@ own settings point to.
 ## The settings
 
 Add this to the eval account's Claude Code user settings,
-`~/.claude/settings.json`, merging it with any `hooks` already there.
-Replace `/Users/ada/.local/bin/goodall` with the full path that
-`command -v goodall` prints in that account. A full path is used because
-Claude Code may run hooks without the folders your terminal adds to `PATH`;
-if it cannot find `goodall`, the prompt gate cannot run.
+`~/.claude/settings.json`, merging it with any `hooks` already there. It
+names goodall where the administrator install puts it,
+`/usr/local/goodall/bin/goodall`; if goodall is installed somewhere else,
+put the full path that `command -v goodall` prints in that account in its
+place. A full path is used because Claude Code may run hooks without the
+folders your terminal adds to `PATH`.
+
+Only the `UserPromptSubmit` hook is shown in full; each of the others is
+the same command with its own event's name at the end:
 
 ```json
 {
   "hooks": {
     "UserPromptSubmit": [
-      { "hooks": [{ "type": "command", "command": "/Users/ada/.local/bin/goodall hook UserPromptSubmit" }] }
+      { "hooks": [{ "type": "command", "timeout": 10, "command": "/bin/sh -c 'if [ -e \"${GOODALL_CONFIG_DIR:-$HOME/.config/goodall}/hooks-off\" ] || [ ! -x \"$1\" ]; then exit 0; fi; \"$@\"; if [ $? -eq 2 ]; then exit 2; fi; exit 0' goodall-hook /usr/local/goodall/bin/goodall hook UserPromptSubmit" }] }
     ],
     "PostToolUse": [
-      { "matcher": "*", "hooks": [{ "type": "command", "command": "/Users/ada/.local/bin/goodall hook PostToolUse" }] }
+      { "matcher": "*", "hooks": [{ "type": "command", "timeout": 10, "command": "<the same> PostToolUse" }] }
     ],
     "Stop": [
-      { "hooks": [{ "type": "command", "command": "/Users/ada/.local/bin/goodall hook Stop" }] }
+      { "hooks": [{ "type": "command", "timeout": 10, "command": "<the same> Stop" }] }
     ],
     "SessionEnd": [
-      { "hooks": [{ "type": "command", "command": "/Users/ada/.local/bin/goodall hook SessionEnd" }] }
+      { "hooks": [{ "type": "command", "timeout": 10, "command": "<the same> SessionEnd" }] }
     ],
     "SessionStart": [
-      { "hooks": [{ "type": "command", "command": "/Users/ada/.local/bin/goodall hook SessionStart" }] }
+      { "hooks": [{ "type": "command", "timeout": 10, "command": "<the same> SessionStart" }] }
     ]
   }
 }
 ```
+
+## When goodall itself is missing or broken
+
+Goodall's hooks must never stop your work because goodall is missing,
+broken or set up wrong. So each command is a short `/bin/sh` script around
+`goodall hook <event>` that:
+
+- does nothing, and lets the prompt through, when the goodall it names is
+  not there or cannot be run (removed, moved, or an update half done);
+- does nothing while the **hooks-off file**, `~/.config/goodall/hooks-off`,
+  exists;
+- otherwise runs goodall, and passes on only goodall's own refusal (exit 2);
+  a crash or any other error lets the prompt through.
+
+Claude Code ends a hook that runs longer than its `timeout`, 10 seconds,
+and carries on.
+
+**To turn every goodall hook off at once**, in Claude Code and Antigravity
+alike, without editing any settings, run this in Terminal:
+
+```sh
+touch ~/.config/goodall/hooks-off
+```
+
+Every refusal names this file. While it exists, goodall records no
+heartbeats and checks no prompt, and `goodall doctor` fails until you
+remove it (`rm ~/.config/goodall/hooks-off`). Agent sessions are still
+copied when a work block ends.
+
+Hooks written by a goodall older than this have no script around them;
+`goodall doctor` warns about them, and running `goodall onboard` again
+rewrites them. Before removing or moving goodall, run `goodall teardown`,
+which takes goodall's hooks out first.
 
 Each command names its event on purpose. Goodall reads the event from the
 command, not from what Claude Code sends, so the prompt gate knows it is the
@@ -107,11 +144,12 @@ Which account mode applies is read from local settings on every prompt
 
 | What goodall finds | Dedicated account mode | Mixed account mode |
 | --- | --- | --- |
-| Local settings are missing or cannot be read | Refused | Refused: without them goodall cannot know the mode, and dedicated is the safe assumption |
-| The log directory cannot be reached | Refused | Goes through, nothing recorded |
+| goodall is missing or cannot run, or the hooks-off file exists | Goes through, nothing recorded | The same |
+| Local settings are missing or cannot be read | Goes through, with a notice saying what to fix | The same |
+| The log directory cannot be reached | Goes through, with a notice saying what to fix | Goes through, nothing recorded |
 | No work block is active | Refused | Goes through, nothing recorded |
 | Recording is paused (`goodall pause`), so no work block is active | Refused, with a message saying that goodall is paused | Goes through, nothing recorded |
-| An unexpected error inside goodall | Refused | Goes through, nothing printed |
+| An unexpected error inside goodall | Goes through, with a notice saying what to fix | Goes through, nothing printed |
 | A work block is active | Goes through, with a heartbeat | The same |
 | A work block is active but what Claude Code sent cannot be read | Goes through, with a notice (next section) | The same |
 | A work block is active but its telemetry receiver has stopped | Goes through, with a notice (below) | The same |
@@ -148,8 +186,7 @@ afterwards is done by time: its prompts fall inside the work block, at the
 moments noted. No goodall command does that yet.
 
 With no work block active, unreadable details change nothing: the prompt is
-refused as usual. An unexpected error inside the hook still refuses the
-prompt. (In mixed account mode neither refuses it; see the table above.)
+refused as usual. (In mixed account mode it is not; see the table above.)
 
 ## A Claude Code session goodall starts itself
 

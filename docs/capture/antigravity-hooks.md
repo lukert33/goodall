@@ -29,13 +29,18 @@ block ends, whether or not the hooks ran ([source-applications.md](source-applic
 
 Each of these was seen in Antigravity 2.35.2 on 2026-12-01.
 
-- **The gate fails open.** Antigravity acts only on the JSON a hook prints.
-  A hook that cannot be started, exits with an error, prints anything else,
-  or takes longer than its timeout (30 seconds by default) is passed over,
-  and the prompt goes through, after a retry Antigravity shows as "model
-  unavailable". Goodall's hook catches its own errors and refuses on them,
-  but if goodall cannot run at all, Antigravity prompts are not gated. Run
-  `goodall doctor` after any change to the account.
+- **A broken goodall never holds up a prompt.** Antigravity acts only on
+  the JSON a hook prints. A hook that cannot be started, exits with an
+  error or prints anything else is passed over only after retries that
+  Antigravity shows as "model unavailable", for minutes. So goodall's hook
+  command prints `{}`, which lets the prompt through, whenever goodall is
+  missing or fails, and goodall itself lets a prompt through with a notice
+  when it is not set up or hits an unexpected problem. Only goodall,
+  running and finding no work block, refuses a prompt. Then nothing is
+  gated, so run `goodall doctor` after any change to the account.
+- **The hooks-off file turns goodall's hooks off.** While
+  `~/.config/goodall/hooks-off` exists, every goodall hook answers `{}` at
+  once, here and in Claude Code ([claude-code-hooks.md](claude-code-hooks.md#when-goodall-itself-is-missing-or-broken)).
 - **A refused prompt stays in the conversation.** Gemini reads it along
   with the next prompt that goes through, so the refusal asks you to send
   the prompt again in a new conversation once goodall is recording. The
@@ -50,25 +55,31 @@ Each of these was seen in Antigravity 2.35.2 on 2026-12-01.
 
 Antigravity's hooks file is `~/.gemini/config/hooks.json`. It is a table of
 named entries; goodall's is the one named `goodall`. Add it beside any
-entries already there, and replace `/Users/ada/.local/bin/goodall` with the
-full path that `command -v goodall` prints in the eval account. A full path
-is used because Antigravity runs hooks without the folders a terminal adds
-to `PATH`.
+entries already there. It names goodall where the administrator install
+puts it, `/usr/local/goodall/bin/goodall`; if goodall is installed somewhere
+else, put the full path that `command -v goodall` prints in the eval
+account in its place. A full path is used because Antigravity runs hooks
+without the folders a terminal adds to `PATH`.
+
+Each command is a short `/bin/sh` script around `goodall hook antigravity
+<event>` that answers `{}` when goodall is missing, fails, or the hooks-off
+file exists. Only `PreInvocation` is shown in full; each of the others is
+the same command with its own event's name at the end:
 
 ```json
 {
   "goodall": {
     "PreInvocation": [
-      { "type": "command", "command": "/Users/ada/.local/bin/goodall hook antigravity PreInvocation" }
+      { "type": "command", "command": "/bin/sh -c 'if [ -e \"${GOODALL_CONFIG_DIR:-$HOME/.config/goodall}/hooks-off\" ] || [ ! -x \"$1\" ]; then echo {}; exit 0; fi; \"$@\" || echo {}; exit 0' goodall-hook /usr/local/goodall/bin/goodall hook antigravity PreInvocation" }
     ],
     "SessionStart": [
-      { "type": "command", "command": "/Users/ada/.local/bin/goodall hook antigravity SessionStart" }
+      { "type": "command", "command": "<the same> SessionStart" }
     ],
     "PostToolUse": [
-      { "matcher": "*", "hooks": [{ "type": "command", "command": "/Users/ada/.local/bin/goodall hook antigravity PostToolUse" }] }
+      { "matcher": "*", "hooks": [{ "type": "command", "command": "<the same> PostToolUse" }] }
     ],
     "Stop": [
-      { "type": "command", "command": "/Users/ada/.local/bin/goodall hook antigravity Stop" }
+      { "type": "command", "command": "<the same> Stop" }
     ]
   }
 }
@@ -80,8 +91,9 @@ that makes no decision as a refusal, and would block every tool.
 ## Checking it
 
 `goodall doctor` checks, under "Antigravity", that the file has goodall's
-entry with a hook on each event above and that it is not turned off with
-`"enabled": false`. It warns rather than fails, because goodall cannot tell
+entry with a hook on each event above, that it is not turned off with
+`"enabled": false`, that the goodall it names is there to run, and that it
+was written in the fail-open form above. It warns rather than fails, because goodall cannot tell
 whether Antigravity is used in the account.
 
 In the eval account, with no work block active, send Antigravity any

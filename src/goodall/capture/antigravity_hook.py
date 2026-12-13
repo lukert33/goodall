@@ -59,13 +59,11 @@ antigravity-hook-spike`):
 """
 
 import json
-import shlex
 from datetime import datetime
 from pathlib import Path
 
 from goodall.capture import records, work_blocks
 from goodall.capture.hook import (
-    ANTIGRAVITY_WORD,
     HOOK_INPUT_LIMIT,
     UNEXPECTED_PROBLEM_NOTICE,
     Clock,
@@ -73,6 +71,7 @@ from goodall.capture.hook import (
     hooks_off_sentence,
     prompt_gate_is_off,
 )
+from goodall.capture.hook_commands import antigravity_hook_command
 from goodall.core.local_settings import LocalSettings, read_local_settings
 from goodall.core.terminal import Terminal
 
@@ -233,11 +232,6 @@ def antigravity_hooks_file() -> Path:
     return Path.home() / ".gemini" / "config" / "hooks.json"
 
 
-def hook_command(program: str, event_name: str) -> str:
-    """The command one of goodall's Antigravity hooks runs, with the goodall program quoted for the shell."""
-    return f"{shlex.quote(program)} hook {ANTIGRAVITY_WORD} {event_name}"
-
-
 def goodall_hooks_entry(program: str) -> dict[str, object]:
     """goodall's entry in Antigravity's hooks file, in the shape Antigravity's documentation gives.
 
@@ -248,7 +242,7 @@ def goodall_hooks_entry(program: str) -> dict[str, object]:
     """
     entry: dict[str, object] = {}
     for event_name in KNOWN_EVENTS:
-        handler = {"type": "command", "command": hook_command(program, event_name)}
+        handler = {"type": "command", "command": antigravity_hook_command(program, event_name)}
         if event_name == "PostToolUse":
             entry[event_name] = [{"matcher": "*", "hooks": [handler]}]
         else:

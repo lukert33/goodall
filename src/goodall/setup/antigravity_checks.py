@@ -24,16 +24,18 @@ Decisions a reader would otherwise reverse-engineer:
 - The goodall program a hook names is not started here, as the Claude Code
   check's second step does: onboard writes the same program into both
   files, and that step starts it.
+- A command written before goodall-kbl1, with no fail-open script around
+  goodall, warns: if goodall is ever missing, Antigravity retries "model
+  unavailable" for minutes on every prompt.
 - The file is never quoted: a parse error is reported by its line number
   only, because the text there could be anything.
 """
 
 import json
-import shlex
 from pathlib import Path
 
 from goodall.capture.antigravity_hook import HOOKS_ENTRY_NAME, KNOWN_EVENTS, antigravity_hooks_file
-from goodall.capture.hook import ANTIGRAVITY_WORD
+from goodall.capture.hook_commands import GoodallHookCommand, read_hook_command
 from goodall.core.terminal import Failure
 from goodall.setup.checks import Check, CheckContext, CheckOutcome, passed, warned
 from goodall.setup.settings_checks import LOCAL_SETTINGS_VALID
@@ -89,22 +91,29 @@ def check_hooks_installed(context: CheckContext) -> CheckOutcome:
     if entry.get("enabled") is False:
         return warned([hooks_turned_off_failure(hooks_file)])
     missing_events = []
+    events_not_fail_open = []
     for event_name in KNOWN_EVENTS:
-        if not runs_goodall_for(entry.get(event_name), event_name):
+        hook_command = goodall_command_for(entry.get(event_name), event_name)
+        if hook_command is None:
             missing_events.append(event_name)
+            continue
+        if not hook_command.is_fail_open:
+            events_not_fail_open.append(event_name)
     if missing_events:
         return warned([hooks_missing_failure(hooks_file, missing_events)])
+    if events_not_fail_open:
+        return warned([hook_not_fail_open_failure(hooks_file, events_not_fail_open)])
     return passed()
 
 
-def runs_goodall_for(handlers: object, event_name: str) -> bool:
-    """True when one event's handlers include a `goodall hook antigravity <that event>` command.
+def goodall_command_for(handlers: object, event_name: str) -> GoodallHookCommand | None:
+    """The first `goodall hook antigravity <that event>` command in one event's handlers, or None.
 
     A handler is either the hook itself or, for tool events, a matcher with
     a nested list of hooks; both shapes are looked in.
     """
     if not isinstance(handlers, list):
-        return False
+        return None
     for handler in handlers:
         if not isinstance(handler, dict):
             continue
@@ -112,22 +121,12 @@ def runs_goodall_for(handlers: object, event_name: str) -> bool:
         if not isinstance(hooks, list):
             continue
         for hook in hooks:
-            if isinstance(hook, dict) and is_goodall_command_for(hook.get("command"), event_name):
-                return True
-    return False
-
-
-def is_goodall_command_for(command: object, event_name: str) -> bool:
-    """True for `<some goodall> hook antigravity <event_name>`, split as a shell would split it."""
-    if not isinstance(command, str):
-        return False
-    try:
-        words = shlex.split(command)
-    except ValueError:
-        return False
-    if len(words) != 4:
-        return False
-    return Path(words[0]).name == "goodall" and words[1:] == ["hook", ANTIGRAVITY_WORD, event_name]
+            if not isinstance(hook, dict) or not isinstance(hook.get("command"), str):
+                continue
+            hook_command = read_hook_command(str(hook["command"]))
+            if hook_command is not None and hook_command.for_antigravity and hook_command.event_name == event_name:
+                return hook_command
+    return None
 
 
 def names_joined(names: list[str]) -> str:
@@ -164,6 +163,25 @@ def hooks_missing_failure(hooks_file: Path, missing_events: list[str]) -> Failur
             f"Run goodall onboard again, which adds goodall's entry to {hooks_file} and keeps every other entry, "
             f"or add it by hand as {HOOKS_DOCUMENT} shows. If Antigravity is not used in this account, this can "
             "be left. Then run goodall doctor again."
+        ),
+    )
+
+
+def hook_not_fail_open_failure(hooks_file: Path, events: list[str]) -> Failure:
+    """The warning for goodall hooks in Antigravity's file written before goodall's hook commands failed open."""
+    return Failure(
+        kind="antigravity_hook_not_fail_open",
+        what_happened=(
+            f"The goodall hooks on {names_joined(events)} in {hooks_file} were written by an older goodall. If "
+            "goodall is ever removed or broken, Antigravity may hold up every prompt for minutes."
+        ),
+        why=(
+            "The hooks goodall writes now do nothing when goodall is missing or broken, so a problem with goodall "
+            "never stops your work."
+        ),
+        what_to_do_next=(
+            "Run goodall onboard again in this eval account, which rewrites goodall's entry and keeps every other "
+            f"entry, or copy it from {HOOKS_DOCUMENT}. Then run goodall doctor again."
         ),
     )
 

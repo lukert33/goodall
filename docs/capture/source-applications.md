@@ -171,8 +171,9 @@ content. Two conversations held 175 steps.
   database does has not been checked.
 - **A prompt gate that cannot fail.** Goodall's Antigravity hooks refuse a
   prompt sent outside a work block ([antigravity-hooks.md](antigravity-hooks.md)),
-  but Antigravity lets a prompt through whenever a hook fails or times out,
-  so a goodall that cannot run gates nothing. A refused prompt also stays
+  but a goodall that cannot run, or the hooks-off file, lets every prompt
+  through, so a goodall that cannot run gates nothing. The same holds for
+  Claude Code (goodall-kbl1). A refused prompt also stays
   in the conversation, and Gemini reads it with the next one let through.
 - **Anything written after the copy**, and **conversations kept only in
   the person's Google account**, as for the Claude family.
