@@ -7,8 +7,8 @@
 // It decides nothing: every count, list and check comes from the portable
 // part (setup_page_history.js), which the tests run without a browser. The
 // screens, in order: what happened and when, what is on this Mac in those
-// days, the steps to click the one that went wrong, what leaves, and the
-// review with the Make the export button. The first screen (the two
+// days, the steps to read, search and mark with the context to share around
+// them, what leaves, and the review with the Make the export button. The first screen (the two
 // choices) is choosePath in setup_page.html, and the last (Done) is a page
 // goodall writes once the export is made
 // (goodall.surfaces.history_summary_page).
@@ -184,47 +184,312 @@ function applicationClass(name) {
   return "app-" + HISTORY_APPLICATIONS.indexOf(name);
 }
 
-function markedLine() {
-  var marked = historyMomentStep(found(), state.history);
-  if (marked === null) {
-    return '<span class="muted">Nothing marked yet. Click a step above.</span>';
-  }
-  return '<span class="flag">Where it went wrong</span> <strong>' + marked.step.time + "</strong> " + escapeHtml(dayForPeople(marked.day)) + ", " + marked.step.application + ". " + escapeHtml(stepForPeople(marked.step)) + ".";
+// ---------------------------------------------------------------------------
+// Screen 4, "Where it went wrong": the timeline at two levels at once.
+//
+// Above, the overview: the whole range as a strip, one row a day, each
+// step a tick in its application's color, so busy stretches read as dense
+// ones. It shows where the search's matches and the marked steps are, the
+// context window as a band, and a box for the part of the list on screen.
+// Clicking or dragging on it moves the list to that time.
+//
+// Below, the list: every step, to open and read, and to mark. A search
+// opens the steps that match and folds the runs between them into a line.
+//
+// The search box is drawn once and kept, so the cursor stays in it; what
+// depends on the answers (the overview, the list, the tray) is redrawn by
+// refreshMoment. Nothing here decides anything: which steps match, which
+// are in the window and where a tick falls all come from the portable part.
+
+// The longest line of a step's contents shown beside it while it is closed.
+var PREVIEW_CHARACTERS = 110;
+
+function stepKey(step) {
+  return addressKey(step.address);
 }
 
-// The steps of one day as stretches: the steps in a row that one application
-// took, which is how a person remembers a day ("then I went to Codex"). Each
-// stretch is { application, started, rows, holdsMarked }, and a hidden application's steps are skipped.
-// A row shows its time and what the step was; the stretch's heading names the application once for all of them.
-function stretchesOf(day, dayIndex) {
+// `text` safe for the page, with every place one of the search's words is found marked.
+function highlighted(text, terms) {
+  if (terms.length === 0) {
+    return escapeHtml(text);
+  }
+  var lower = text.toLowerCase();
+  // Each place a word is found, as [start, end), then joined where they touch or overlap.
+  var found = [];
+  for (var termIndex = 0; termIndex < terms.length; termIndex++) {
+    var from = lower.indexOf(terms[termIndex]);
+    while (from !== -1) {
+      found.push([from, from + terms[termIndex].length]);
+      from = lower.indexOf(terms[termIndex], from + terms[termIndex].length);
+    }
+  }
+  found.sort(function (first, second) { return first[0] - second[0]; });
+  var html = "";
+  var written = 0;
+  for (var index = 0; index < found.length; index++) {
+    var start = Math.max(found[index][0], written);
+    var end = found[index][1];
+    if (end <= start) {
+      continue;
+    }
+    html += escapeHtml(text.slice(written, start)) + "<mark>" + escapeHtml(text.slice(start, end)) + "</mark>";
+    written = end;
+  }
+  return html + escapeHtml(text.slice(written));
+}
+
+// One line of a step's contents, to show beside it while it is closed. A
+// tool call's contents open with the tool's name, which the row says already.
+function previewOf(step) {
+  var text = step.contents || "";
+  if (step.kind === "tool_call" && text.indexOf("\n") !== -1) {
+    // The line after the tool's name is the command, or the start of what the tool was given.
+    text = text.split("\n")[1];
+  }
+  text = text.replace(/\s+/g, " ").trim();
+  if (text.length > PREVIEW_CHARACTERS) {
+    text = text.slice(0, PREVIEW_CHARACTERS) + "…";
+  }
+  return text;
+}
+
+// A step's contents, opened: the text goodall read from the record, and a line when it is not all of it.
+function contentsBlock(step, terms) {
+  if (step.contents === null || step.contents === undefined) {
+    return '<div class="step-contents"><p class="small muted">Goodall has no text to show for this step.</p></div>';
+  }
+  return '<div class="step-contents"><pre>' + highlighted(step.contents, terms) + "</pre>" +
+    (step.shown_in_part ? '<p class="small muted">Shown in part. The rest of this step is in ' + step.application + "&rsquo;s own record on this Mac.</p>" : "") + "</div>";
+}
+
+// One step's row: a button that opens it, and a button that marks it.
+function stepRow(step, dayIndex, stepIndex, terms, contextWindow) {
+  var marked = isMarked(state.history, step);
+  var hit = stepMatches(step, terms);
+  var open = hit || !!state.history.expanded[stepKey(step)];
+  var inWindow = contextWindow !== null && stepIsInWindow(contextWindow, step);
+  var where = 'data-day="' + dayIndex + '" data-step="' + stepIndex + '"';
+  var named = step.time + ", " + step.application + ", " + stepForPeople(step);
+  return '<li class="step-row' + (marked ? " marked" : "") + (inWindow ? " in-window" : "") + (open ? " open" : "") + (hit ? " hit" : "") + '" ' + where + ' data-seconds="' + secondsOfDay(step.time) + '">' +
+    '<div class="step-line">' +
+    '<button class="step" data-action="history-open" ' + where + ' aria-expanded="' + (open ? "true" : "false") + '">' +
+    '<span class="chevron" aria-hidden="true">&#9656;</span>' +
+    '<span class="time">' + step.time + "</span>" +
+    '<span class="words">' + escapeHtml(stepForPeople(step)) + "</span>" +
+    '<span class="preview">' + (open ? "" : escapeHtml(previewOf(step))) + "</span></button>" +
+    '<button class="mark-button' + (marked ? " on" : "") + '" data-action="history-mark" ' + where + ' aria-pressed="' + (marked ? "true" : "false") + '" aria-label="' + (marked ? "Unmark" : "Mark") + " " + escapeHtml(named) + '">' +
+    (marked ? "Marked &#10003;" : "Mark") + "</button></div>" +
+    (open ? contentsBlock(step, terms) : "") + "</li>";
+}
+
+// The steps of one day as stretches: the steps in a row that one
+// application took, which is how a person remembers a day ("then I went to
+// Codex"). A hidden application's steps are skipped. While a search is on,
+// only the steps that match and the marked ones are rows; each run of the
+// others is one quiet line saying how many it folds away. `edge` is carried
+// from day to day: it remembers whether the last step was inside the
+// context window, so a line can say where the window starts and ends.
+function stretchesOf(day, dayIndex, terms, contextWindow, edge) {
   var stretches = [];
   var current = null;
+  var folded = 0;
+  function closeFold() {
+    if (folded > 0 && current !== null) {
+      current.rows.push('<li class="folded">' + countOf(folded, "step", "steps") + " without a match</li>");
+    }
+    folded = 0;
+  }
   for (var stepIndex = 0; stepIndex < day.steps.length; stepIndex++) {
     var step = day.steps[stepIndex];
     if (state.history.hidden_applications[step.application]) {
       continue;
     }
     if (current === null || current.application !== step.application) {
-      current = { application: step.application, started: step.time, rows: [], holdsMarked: false };
+      closeFold();
+      current = { application: step.application, started: step.time, rows: [], steps: 0 };
       stretches.push(current);
     }
-    var isMarked = sameAddress(step.address, state.history.moment);
-    if (isMarked) {
-      current.holdsMarked = true;
+    current.steps += 1;
+    var inside = contextWindow !== null && stepIsInWindow(contextWindow, step);
+    if (inside !== edge.inside) {
+      closeFold();
+      current.rows.push('<li class="window-edge">' + (inside ? "The context you share starts here" : "The context you share ends here") + "</li>");
+      edge.inside = inside;
     }
-    current.rows.push('<li><button class="step' + (isMarked ? " marked" : "") + '" data-action="history-mark" data-day="' + dayIndex + '" data-step="' + stepIndex + '" title="' + escapeHtml(step.what) + '" aria-pressed="' + (isMarked ? "true" : "false") + '">' +
-      '<span class="time">' + step.time + "</span>" +
-      '<span class="words">' + escapeHtml(stepForPeople(step)) + "</span>" +
-      (isMarked ? '<span class="flag">Where it went wrong</span>' : '<span class="hint" aria-hidden="true">Mark this step</span>') + "</button></li>");
+    if (terms.length > 0 && !stepMatches(step, terms) && !isMarked(state.history, step)) {
+      folded += 1;
+      continue;
+    }
+    closeFold();
+    current.rows.push(stepRow(step, dayIndex, stepIndex, terms, contextWindow));
   }
+  closeFold();
   return stretches;
 }
 
-function momentScreen() {
+// The list: every day's stretches, and where the context window starts and ends among them.
+function stepsList() {
   var days = historyDaysInRange(found(), state.history);
+  var terms = historySearchTerms(state.history.search);
+  var contextWindow = historyWindow(found(), state.history);
+  var html = "";
+  var edge = { inside: false };
+  for (var dayIndex = 0; dayIndex < days.length; dayIndex++) {
+    var stretches = stretchesOf(days[dayIndex], dayIndex, terms, contextWindow, edge);
+    html += '<section class="day"><h2 class="day-heading">' + escapeHtml(dayForPeople(days[dayIndex].day)) + "</h2>";
+    for (var stretchIndex = 0; stretchIndex < stretches.length; stretchIndex++) {
+      var stretch = stretches[stretchIndex];
+      html += '<div class="stretch ' + applicationClass(stretch.application) + '">' +
+        '<div class="stretch-head"><span class="dot"></span><strong>' + stretch.application + '</strong><span class="count">from ' + stretch.started.slice(0, 5) + ", " + countOf(stretch.steps, "step", "steps") + "</span></div>" +
+        '<ol class="steps-list">' + stretch.rows.join("") + "</ol></div>";
+    }
+    html += "</section>";
+  }
+  if (found().steps_left_out > 0) {
+    html += '<p class="small muted">' + countOf(found().steps_left_out, "more step is", "more steps are") + " on this Mac than this page can list. They still go in the export.</p>";
+  }
+  return html;
+}
+
+// What the search found, in a line beside its box.
+function searchLine() {
+  var terms = historySearchTerms(state.history.search);
+  if (terms.length === 0) {
+    return "Searches what you typed, what your agents wrote and ran, and what the tools answered.";
+  }
+  var counts = historySearchCounts(found(), state.history);
+  if (counts.total === 0) {
+    return "No step matches.";
+  }
+  var parts = [];
+  for (var nameIndex = 0; nameIndex < HISTORY_APPLICATIONS.length; nameIndex++) {
+    var name = HISTORY_APPLICATIONS[nameIndex];
+    if (counts.by_application[name]) {
+      parts.push(counts.by_application[name] + " in " + name);
+    }
+  }
+  return "<strong>" + countOf(counts.total, "step matches", "steps match") + "</strong>: " + parts.join(", ") + ". They are open below.";
+}
+
+// The hours under the overview, few enough to read: every hour, or every second or third on a long day.
+function overviewHours(overview) {
+  var hours = (overview.end - overview.start) / 3600;
+  var every = hours <= 10 ? 1 : hours <= 16 ? 2 : 3;
+  var html = "";
+  for (var hour = 0; hour <= hours; hour += every) {
+    var clock = overview.start / 3600 + hour;
+    html += '<span style="left:' + (100 * hour / hours).toFixed(3) + '%">' + (clock < 10 ? "0" : "") + clock + ":00</span>";
+  }
+  return html;
+}
+
+// The overview: a row for each day, each step a tick. With up to three days
+// each application has a lane of its own, so two working at once are both
+// seen; with more, a row is one thin lane, to keep the whole range in view.
+function overviewStrip() {
+  var overview = historyOverview(found(), state.history);
+  if (overview.rows.length === 0) {
+    return "";
+  }
+  var searching = historySearchTerms(state.history.search).length > 0;
+  var lanes = overview.rows.length <= 3;
+  var html = '<div class="overview' + (lanes ? "" : " compact") + (searching ? " searching" : "") + '">';
+  for (var rowIndex = 0; rowIndex < overview.rows.length; rowIndex++) {
+    var row = overview.rows[rowIndex];
+    var ticks = "";
+    var pins = "";
+    for (var tickIndex = 0; tickIndex < row.ticks.length; tickIndex++) {
+      var tick = row.ticks[tickIndex];
+      var lane = lanes ? HISTORY_APPLICATIONS.indexOf(tick.application) : 0;
+      var x = (1000 * tick.x).toFixed(1);
+      ticks += '<rect class="' + applicationClass(tick.application) + (tick.hit ? " hit" : "") + '" x="' + x + '" y="' + (8 + lane * 9) + '" width="2" height="8"></rect>';
+      if (tick.hit) {
+        pins += '<span class="hit-pin" style="left:' + (100 * tick.x).toFixed(3) + '%"></span>';
+      }
+      if (tick.marked) {
+        pins += '<span class="pin" style="left:' + (100 * tick.x).toFixed(3) + '%"></span>';
+      }
+    }
+    var band = row.window === null ? "" : '<span class="band" style="left:' + (100 * row.window.from).toFixed(3) + "%;width:" + (100 * (row.window.to - row.window.from)).toFixed(3) + '%"></span>';
+    html += '<div class="overview-row"><span class="overview-day">' + escapeHtml(dayForPeople(row.day).replace(/ [0-9]{4}$/, "")) + "</span>" +
+      '<div class="overview-track" data-overview-day="' + rowIndex + '">' + band +
+      '<svg viewBox="0 0 1000 ' + (lanes ? 35 : 17) + '" preserveAspectRatio="none" aria-hidden="true">' + ticks + "</svg>" + pins +
+      '<span class="here" hidden></span></div></div>';
+  }
+  return html + '<div class="overview-row"><span class="overview-day"></span><div class="overview-hours" aria-hidden="true">' + overviewHours(overview) + "</div></div></div>";
+}
+
+// What the overview shows, said for someone who cannot see it. The list below holds the same steps.
+function overviewWords() {
+  var counts = historyStepCounts(found(), state.history);
+  return "The whole of " + rangeForPeople(state.history) + " at a glance: " + countOf(counts.total, "step", "steps") + " by time of day. Click a time to move the list to it.";
+}
+
+// The tray: what is marked, each with a way to unmark it, and the context window around them.
+function trayBlock() {
+  var marked = historyMarkedSteps(found(), state.history);
+  var html = '<div class="tray-marked"><strong class="tray-name">Marked</strong>';
+  if (marked.length === 0) {
+    html += '<span class="muted">Nothing yet. Open a step to read it, and mark each one that was part of what went wrong.</span>';
+  } else {
+    html += '<ul class="marked-list" aria-label="Marked steps">';
+    for (var index = 0; index < marked.length; index++) {
+      var step = marked[index].step;
+      var named = step.time + ", " + step.application + ", " + stepForPeople(step);
+      html += '<li class="' + applicationClass(step.application) + '"><button class="marked-jump" data-action="history-show" data-key="' + escapeHtml(stepKey(step)) + '" title="Show this step in the list">' +
+        '<span class="dot"></span><span class="time">' + step.time + "</span> " + escapeHtml(stepForPeople(step)) + "</button>" +
+        '<button class="marked-remove" data-action="history-unmark" data-key="' + escapeHtml(stepKey(step)) + '" aria-label="Unmark ' + escapeHtml(named) + '">&times;</button></li>';
+    }
+    html += "</ul>";
+  }
+  html += "</div>";
+  var contextWindow = historyWindow(found(), state.history);
+  if (contextWindow !== null) {
+    var counts = historyWindowCounts(found(), state.history);
+    var all = historyStepCounts(found(), state.history);
+    var parts = [];
+    for (var nameIndex = 0; nameIndex < HISTORY_APPLICATIONS.length; nameIndex++) {
+      var name = HISTORY_APPLICATIONS[nameIndex];
+      if (counts.by_application[name]) {
+        parts.push(name + " " + counts.by_application[name]);
+      }
+    }
+    html += '<div class="tray-window"><strong class="tray-name" id="history-window-name">Context to share</strong>' +
+      '<div class="window-controls" role="group" aria-labelledby="history-window-name">' +
+      windowStepper("before", state.history.before_minutes, marked.length === 1 ? "before it" : "before the first") +
+      windowStepper("after", state.history.after_minutes, marked.length === 1 ? "after it" : "after the last") + "</div>" +
+      '<p class="window-says"><strong>' + escapeHtml(windowForPeople(contextWindow, state.history)) + ".</strong> " +
+      countOf(counts.total, "step", "steps") + " of " + all.total + " go in the export, from every application in that time: " + parts.join(", ") + ".</p></div>";
+  }
+  return html + wizardButtons("moment", marked.length === 0 ? "Go on without marking" : "Next");
+}
+
+// How far one side of the window reaches, in words: "15 min", "3 hours", "everything".
+function minutesForPeople(minutes) {
+  if (minutes === null) {
+    return "everything";
+  }
+  if (minutes < 60) {
+    return minutes + " min";
+  }
+  return countOf(minutes / 60, "hour", "hours");
+}
+
+// One side of the window: how far it reaches, with a button to share less and one to share more.
+function windowStepper(side, minutes, words) {
+  var index = WINDOW_MINUTES.indexOf(minutes);
+  return '<span class="stepper"><button class="plain" data-action="history-window" data-side="' + side + '" data-direction="-1" aria-label="Share less ' + words + '"' + (index <= 0 ? " disabled" : "") + ">&minus;</button>" +
+    '<span class="reach"><strong>' + minutesForPeople(minutes) + "</strong> " + words + "</span>" +
+    '<button class="plain" data-action="history-window" data-side="' + side + '" data-direction="1" aria-label="Share more ' + words + '"' + (index >= WINDOW_MINUTES.length - 1 ? " disabled" : "") + ">+</button></span>";
+}
+
+function momentScreen() {
   var counts = historyStepCounts(found(), state.history);
   var html = "<h1>Where did it go wrong?</h1>" +
-    '<p class="muted lead">Click the step where it went wrong. The export points its reader to it.</p>' +
+    '<p class="muted lead">Read back through what happened. Search for what you remember, open a step to read it, and mark every step that was part of it. Nothing on this screen leaves your Mac.</p>' +
+    '<div class="timeline-top"><div class="search-row">' +
+    '<input type="search" id="history-search" data-history-search aria-label="Search the steps" aria-describedby="history-search-says" placeholder="Search the steps, for example: delete" value="' + escapeHtml(state.history.search) + '" autocomplete="off" spellcheck="false">' +
+    '<span class="small muted search-says" id="history-search-says" data-live="history-search" aria-live="polite">' + searchLine() + "</span></div>" +
     '<div class="show-row"><span class="small muted" id="history-shown-name">Show</span><div class="day-chips" role="group" aria-labelledby="history-shown-name">';
   for (var nameIndex = 0; nameIndex < HISTORY_APPLICATIONS.length; nameIndex++) {
     var name = HISTORY_APPLICATIONS[nameIndex];
@@ -236,34 +501,238 @@ function momentScreen() {
     html += '<button class="day-chip' + (shown ? " on" : "") + '" data-action="history-application" data-application="' + name + '" aria-pressed="' + (shown ? "true" : "false") + '">' +
       '<span class="dot ' + applicationClass(name) + '"></span><strong>' + name + "</strong> " + countOf(steps, "step", "steps") + "</button>";
   }
-  html += "</div></div>";
-  for (var dayIndex = 0; dayIndex < days.length; dayIndex++) {
-    var stretches = stretchesOf(days[dayIndex], dayIndex);
-    html += '<h2 class="day-heading">' + escapeHtml(dayForPeople(days[dayIndex].day)) + "</h2>";
-    // The day at a glance: one link for each stretch, so the ten steps at the end of a hundred are one click away.
-    if (stretches.length > 1) {
-      html += '<nav class="stretch-links" aria-label="Jump to a time">';
-      for (var linkIndex = 0; linkIndex < stretches.length; linkIndex++) {
-        var linked = stretches[linkIndex];
-        html += '<a class="' + applicationClass(linked.application) + (linked.holdsMarked ? " holds-marked" : "") + '" href="#stretch-' + dayIndex + "-" + linkIndex + '"><span class="time">' + linked.started.slice(0, 5) +
-          "</span><strong>" + linked.application + '</strong><span class="count">' + countOf(linked.rows.length, "step", "steps") + (linked.holdsMarked ? ", one marked" : "") + "</span></a>";
-      }
-      html += "</nav>";
-    }
-    for (var stretchIndex = 0; stretchIndex < stretches.length; stretchIndex++) {
-      var stretch = stretches[stretchIndex];
-      html += '<div class="stretch ' + applicationClass(stretch.application) + '" id="stretch-' + dayIndex + "-" + stretchIndex + '">' +
-        '<div class="stretch-head"><span class="dot"></span><strong>' + stretch.application + '</strong><span class="count">from ' + stretch.started.slice(0, 5) + ", " + countOf(stretch.rows.length, "step", "steps") + "</span></div>" +
-        '<ol class="steps-list">' + stretch.rows.join("") + "</ol></div>";
-    }
-  }
-  if (found().steps_left_out > 0) {
-    html += '<p class="small muted">' + countOf(found().steps_left_out, "more step is", "more steps are") + " on this Mac than this page can list. They still go in the export.</p>";
-  }
-  var marked = historyMomentStep(found(), state.history);
-  html += '<div class="marked-bar' + (marked === null ? "" : " has-mark") + '"><div class="marked-line">' + markedLine() + "</div>" + wizardButtons("moment", marked === null ? "Go on without marking" : "Next") + "</div>";
+  html += "</div></div>" +
+    '<div role="img" aria-label="' + escapeHtml(overviewWords()) + '" data-live="history-overview">' + overviewStrip() + "</div></div>" +
+    '<div data-live="history-steps">' + stepsList() + "</div>" +
+    '<div class="marked-bar" data-live="history-tray">' + trayBlock() + "</div>";
   return html;
 }
+
+// Redraw what depends on the answers on the moment screen, leaving the search box as it is.
+function refreshMoment() {
+  var overview = document.querySelector('[data-live="history-overview"]');
+  if (!overview) {
+    return;
+  }
+  overview.innerHTML = overviewStrip();
+  document.querySelector('[data-live="history-steps"]').innerHTML = stepsList();
+  document.querySelector('[data-live="history-tray"]').innerHTML = trayBlock();
+  document.querySelector('[data-live="history-search"]').innerHTML = searchLine();
+  momentDrawn();
+}
+
+// After the moment screen is drawn or redrawn: note its rows, and show on the overview which of them are on screen.
+function momentDrawn() {
+  stepRows = document.querySelectorAll(".step-row");
+  measureTheBar();
+  showWhereTheListIs();
+}
+
+// Tell the style sheet how tall the sticky bar is, so a day heading sticks just below it and is never covered.
+function measureTheBar() {
+  var bar = document.querySelector(".timeline-top");
+  if (bar) {
+    document.documentElement.style.setProperty("--timeline-top-height", bar.getBoundingClientRect().height + "px");
+  }
+}
+// A resize reaches the bar through the scroll listener below too, since the page redraws the bar then.
+
+// The rows of the list as last drawn, in order, for finding the ones on screen and the one nearest a time.
+var stepRows = [];
+
+// The row of the step with this key, or null when it is not drawn (folded by a search, or its application hidden).
+function rowOfKey(key) {
+  var days = historyDaysInRange(found(), state.history);
+  for (var index = 0; index < stepRows.length; index++) {
+    var row = stepRows[index];
+    if (stepKey(days[Number(row.getAttribute("data-day"))].steps[Number(row.getAttribute("data-step"))]) === key) {
+      return row;
+    }
+  }
+  return null;
+}
+
+// Bring a row to the middle of the list's part of the screen.
+function showRow(row, smoothly) {
+  if (row && row.scrollIntoView) {
+    row.scrollIntoView({ block: "center", behavior: smoothly ? "smooth" : "auto" });
+  }
+}
+
+// Move the list to the step nearest a time on one day's row of the overview.
+function jumpToOverview(track, clientX) {
+  var box = track.getBoundingClientRect();
+  if (box.width === 0) {
+    return;
+  }
+  var overview = historyOverview(found(), state.history);
+  var across = Math.min(1, Math.max(0, (clientX - box.left) / box.width));
+  var wanted = overview.start + across * (overview.end - overview.start);
+  var day = track.getAttribute("data-overview-day");
+  var nearest = null;
+  var nearestDistance = Infinity;
+  for (var index = 0; index < stepRows.length; index++) {
+    if (stepRows[index].getAttribute("data-day") !== day) {
+      continue;
+    }
+    var distance = Math.abs(Number(stepRows[index].getAttribute("data-seconds")) - wanted);
+    if (distance < nearestDistance) {
+      nearest = stepRows[index];
+      nearestDistance = distance;
+    }
+  }
+  showRow(nearest, false);
+}
+
+// The first row at or below a height on the screen, by halving: the rows are in order down the page.
+function firstRowBelow(top) {
+  var low = 0;
+  var high = stepRows.length;
+  while (low < high) {
+    var middle = Math.floor((low + high) / 2);
+    if (stepRows[middle].getBoundingClientRect().bottom < top) {
+      low = middle + 1;
+    } else {
+      high = middle;
+    }
+  }
+  return low;
+}
+
+// Draw the "you are here" box on the overview: the times of the rows now on
+// screen, between the overview above the list and the tray below it.
+function showWhereTheListIs() {
+  var boxes = document.querySelectorAll(".overview-track .here");
+  if (boxes.length === 0) {
+    return;
+  }
+  var top = document.querySelector(".timeline-top").getBoundingClientRect().bottom;
+  var bottom = document.querySelector(".marked-bar").getBoundingClientRect().top;
+  var first = firstRowBelow(top);
+  var last = firstRowBelow(bottom) - 1;
+  var overview = historyOverview(found(), state.history);
+  var span = overview.end - overview.start;
+  // The earliest and latest time on screen for each day's row.
+  var shown = {};
+  for (var index = first; index <= last && index < stepRows.length; index++) {
+    var day = stepRows[index].getAttribute("data-day");
+    var seconds = Number(stepRows[index].getAttribute("data-seconds"));
+    if (!shown[day]) {
+      shown[day] = [seconds, seconds];
+    }
+    shown[day][1] = seconds;
+  }
+  for (var boxIndex = 0; boxIndex < boxes.length; boxIndex++) {
+    var range = shown[boxes[boxIndex].parentNode.getAttribute("data-overview-day")];
+    boxes[boxIndex].hidden = !range;
+    if (range) {
+      boxes[boxIndex].style.left = (100 * (range[0] - overview.start) / span).toFixed(3) + "%";
+      boxes[boxIndex].style.width = (100 * (range[1] - range[0]) / span).toFixed(3) + "%";
+    }
+  }
+}
+
+// What a click on one of the moment screen's own controls does; true when the action was one of them.
+function momentClick(action, target) {
+  var history = state.history;
+  if (action !== "history-mark" && action !== "history-open" && action !== "history-unmark" && action !== "history-show" && action !== "history-window") {
+    return false;
+  }
+  if (action === "history-show") {
+    var shownRow = rowOfKey(target.getAttribute("data-key"));
+    if (shownRow === null && history.search !== "") {
+      // A search folded it away: the marked step matters more than the search.
+      history.search = "";
+      document.getElementById("history-search").value = "";
+      refreshMoment();
+      shownRow = rowOfKey(target.getAttribute("data-key"));
+    }
+    showRow(shownRow, true);
+    return true;
+  }
+  var again = null;
+  if (action === "history-unmark") {
+    for (var index = 0; index < history.moments.length; index++) {
+      if (addressKey(history.moments[index]) === target.getAttribute("data-key")) {
+        history.moments.splice(index, 1);
+        break;
+      }
+    }
+  } else if (action === "history-window") {
+    widenHistoryWindow(history, target.getAttribute("data-side"), Number(target.getAttribute("data-direction")));
+    again = '[data-action="history-window"][data-side="' + target.getAttribute("data-side") + '"][data-direction="' + target.getAttribute("data-direction") + '"]';
+  } else {
+    var days = historyDaysInRange(found(), history);
+    var step = days[Number(target.getAttribute("data-day"))].steps[Number(target.getAttribute("data-step"))];
+    if (action === "history-mark") {
+      toggleHistoryMoment(history, step.address);
+    } else {
+      history.expanded[stepKey(step)] = !history.expanded[stepKey(step)];
+    }
+    again = '[data-action="' + action + '"][data-day="' + target.getAttribute("data-day") + '"][data-step="' + target.getAttribute("data-step") + '"]';
+  }
+  // The tray grows and shrinks as steps are marked, so the row clicked is
+  // put back where it was on the screen rather than left to slide.
+  var anchor = again === null ? null : document.querySelector(again);
+  var anchorTop = anchor === null ? 0 : anchor.getBoundingClientRect().top;
+  refreshMoment();
+  var redrawn = again === null ? null : document.querySelector(again);
+  if (redrawn) {
+    if (anchor !== null && target.closest(".step-row")) {
+      window.scrollBy(0, redrawn.getBoundingClientRect().top - anchorTop);
+    }
+    if (redrawn.focus && !redrawn.disabled) redrawn.focus({ preventScroll: true });
+  }
+  return true;
+}
+
+// Typing in the search box: the list follows a moment after the last letter, so a fast typist is not slowed.
+var searchTimer = null;
+function historyInput(target) {
+  if (!target.hasAttribute || !target.hasAttribute("data-history-search")) {
+    return false;
+  }
+  state.history.search = target.value;
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(function () {
+    refreshMoment();
+    var firstHit = document.querySelector(".step-row.hit");
+    if (firstHit && firstHit.getBoundingClientRect().top > window.innerHeight) {
+      showRow(firstHit, false);
+    }
+  }, 120);
+  return true;
+}
+
+// The overview answers a click and a drag; the list's own scrolling moves the overview's box.
+var overviewDragging = null;
+document.addEventListener("pointerdown", function (event) {
+  var track = event.target.closest ? event.target.closest(".overview-track") : null;
+  if (track) {
+    overviewDragging = track;
+    jumpToOverview(track, event.clientX);
+    event.preventDefault();
+  }
+});
+document.addEventListener("pointermove", function (event) {
+  if (overviewDragging !== null) {
+    jumpToOverview(overviewDragging, event.clientX);
+  }
+});
+document.addEventListener("pointerup", function () {
+  overviewDragging = null;
+});
+// A scroll of the page reaches the document, so no listener needs the window itself.
+var whereTimer = null;
+document.addEventListener("scroll", function () {
+  if (whereTimer === null) {
+    whereTimer = requestAnimationFrame(function () {
+      whereTimer = null;
+      measureTheBar();
+      showWhereTheListIs();
+    });
+  }
+}, { passive: true });
 
 function leavesScreen() {
   return "<h1>What leaves this Mac</h1>" +
@@ -272,10 +741,10 @@ function leavesScreen() {
     "<li>When each step happened, and how long it took</li>" +
     "<li>The kind of step, who took it, and which tool</li>" +
     "<li>Which application, and a number for each session</li>" +
-    "<li>The step you marked</li>" +
+    "<li>The steps you marked, and the context you chose around them</li>" +
     "<li>Your own words about what happened</li>" +
     '</ul></div><div class="found-card stays"><h3>Stays on this Mac</h3><ul class="marks">' +
-    "<li>Every prompt you typed, and every reply</li>" +
+    "<li>Every prompt you typed, and every reply, which you could read on the last screen</li>" +
     "<li>Every command, and what any tool read or returned</li>" +
     "<li>File names, folder paths and project names</li>" +
     "<li>The records themselves, which goodall reads and never changes</li>" +
@@ -297,12 +766,13 @@ function reviewScreen() {
     '<div class="found-card evidence"><dl>';
   for (var index = 0; index < rows.length; index++) {
     // The last row is the step the person marked, the point of the whole export.
-    var rowClass = index === rows.length - 1 && state.history.moment ? ' class="moment"' : "";
+    var rowClass = index === rows.length - 1 && historyMarkedSteps(found(), state.history).length ? ' class="moment"' : "";
     html += "<dt" + rowClass + ">" + rows[index].label + "</dt><dd" + rowClass + ">" + escapeHtml(rows[index].text) + "</dd>";
   }
   html += "</dl></div>";
   var inventory = historyInventory(found(), state.history);
-  var counts = historyStepCounts(found(), state.history);
+  var counts = historyWindowCounts(found(), state.history);
+  var contextWindow = historyWindow(found(), state.history);
   var leftOut = [];
   for (var folderIndex = 0; folderIndex < inventory.folders.length; folderIndex++) {
     if (state.history.unticked[inventory.folders[folderIndex]]) {
@@ -313,12 +783,13 @@ function reviewScreen() {
     leftOut.push("work goodall could not place in a folder");
   }
   html += '<div class="two-lists"><div class="found-card goes"><h3>In the export</h3><ul class="marks">' +
-    "<li>" + countOf(counts.total, "step", "steps") + " from " + escapeHtml(rangeForPeople(state.history)) + "</li>" +
+    "<li>" + countOf(counts.total, "step", "steps") + ", from every application: " + escapeHtml(contextWindow === null ? rangeForPeople(state.history) : windowForPeople(contextWindow, state.history)) + "</li>" +
     "<li>Times, kinds of step and tools</li>" +
     "<li>Your words above</li>" +
     '</ul></div><div class="found-card stays"><h3>Stays on this Mac</h3><ul class="marks">' +
     "<li>Every prompt, reply and command</li>" +
     "<li>File names, folder paths and project names</li>" +
+    (contextWindow === null ? "" : "<li>Every step outside the context you chose</li>") +
     (leftOut.length ? "<li>Left out: " + leftOut.join(", ") + "</li>" : "") +
     "</ul></div></div>" +
     '<div class="finish" data-live="finish"></div>' +
@@ -384,23 +855,17 @@ function historyClick(action, target) {
   } else if (action === "history-day") {
     history.since = target.getAttribute("data-day");
     history.until = history.since;
-    dropMomentLeftOut(found(), history);
+    dropMomentsLeftOut(found(), history);
     render();
     return true;
   } else if (action === "history-application") {
     var name = target.getAttribute("data-application");
     history.hidden_applications[name] = !history.hidden_applications[name];
-    render();
-    return true;
-  } else if (action === "history-mark") {
-    var days = historyDaysInRange(found(), history);
-    var step = days[Number(target.getAttribute("data-day"))].steps[Number(target.getAttribute("data-step"))];
-    history.moment = sameAddress(step.address, history.moment) ? null : step.address;
     var scrolled = window.scrollY;
     render();
     window.scrollTo(0, scrolled);
-    var again = document.querySelector('[data-action="history-mark"][data-day="' + target.getAttribute("data-day") + '"][data-step="' + target.getAttribute("data-step") + '"]');
-    if (again && again.focus) again.focus({ preventScroll: true });
+    return true;
+  } else if (momentClick(action, target)) {
     return true;
   } else {
     return false;
@@ -425,7 +890,7 @@ function historyChange(target) {
     return false;
   }
   markLeft("history.folders");
-  dropMomentLeftOut(found(), state.history);
+  dropMomentsLeftOut(found(), state.history);
   render();
   return true;
 }
@@ -441,7 +906,7 @@ function historyDatesChanged(place) {
       untilBox.value = state.history.until;
     }
   }
-  dropMomentLeftOut(found(), state.history);
+  dropMomentsLeftOut(found(), state.history);
   var range = document.querySelector('[data-live="history-range"]');
   if (range) range.innerHTML = rangeSummary();
 }

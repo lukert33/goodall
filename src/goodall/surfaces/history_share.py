@@ -16,12 +16,14 @@ a good one with `run_history_answers`.
 
 What it does with the answers, in order:
 
-1. Writes the person's words, and the step they clicked as where it went
-   wrong, as an incident file (docs/export/evidence-header.md), so nobody
-   edits TOML by hand.
+1. Writes the person's words, each step they marked as where it went
+   wrong, and the context window they chose around those steps, as an
+   incident file (docs/export/evidence-header.md), so nobody edits TOML
+   by hand.
 2. Runs `goodall export metadata` on the history, as the command line
    would: the folders ticked become `--repo`, the first and last day
-   `--since` and `--until`, and the incident file `--incident`. Its
+   `--since` and `--until`, and the incident file `--incident`, whose
+   window cuts the export to the stretch of time the person chose. Its
    summary, evidence header first, is what the person sees in Terminal.
 3. Writes and opens the wizard's last screen, Done
    (goodall.surfaces.history_summary_page): where the export is, what it
@@ -32,9 +34,19 @@ Decisions a reader would otherwise reverse-engineer:
 - The steps are read the way `goodall timeline --since --until` reads them
   (goodall.attribution.timeline_history.read_history_of), from the same
   inventory the sessions are counted from, so a step the page lists is one
-  the export holds and its address is one the export finds. The page holds
-  the timeline's own words for a step and never a prompt, a reply or a
-  command.
+  the export holds and its address is one the export finds.
+- The page holds transcript text (goodall-fxs6): each step's contents, cut
+  to a length (goodall.surfaces.history_step_contents), so the person can
+  read and search their own history to find where it went wrong. That is
+  acceptable because the page is theirs and is not the export: it is
+  written for one run to the private folder every setup page is written to
+  (goodall.surfaces.setup_page), on their own Mac, readable by their
+  account alone, deleted when `goodall onboard` ends, and never inside
+  `~/goodall-share/metadata`, the folder to send. It shows them nothing
+  they could not open in the applications' own folders. The export gains
+  none of it: it is still made by `goodall export metadata`, which keeps
+  no text, and the answers file the page saves carries addresses and
+  times, never contents.
 - Not built yet, and said so rather than faked: the redacted record export
   of history. `goodall export scout --redact` reads an eval's log directory,
   not the history on this Mac. The page shows the choice and does not let
@@ -65,7 +77,7 @@ Decisions a reader would otherwise reverse-engineer:
 
 import tomllib
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 from goodall.attribution import timeline_command, timeline_entries, timeline_history
@@ -77,9 +89,10 @@ from goodall.capture.work_block_commands import Clock
 from goodall.core import exit_codes, quoting
 from goodall.core.runner import Runner
 from goodall.core.terminal import Failure, Terminal
+from goodall.export.evidence_header import INCIDENT_FILE_SCHEMA_VERSION
 from goodall.export.metadata_export import MetadataExportRequest, run_export_metadata
 from goodall.setup.toml_writer import toml_text
-from goodall.surfaces import history_summary_page, pages
+from goodall.surfaces import history_step_contents, history_summary_page, pages
 
 STARTING_POINT = "history"
 SHARE_FOLDER_NAME = "goodall-share"
@@ -90,6 +103,8 @@ CAN_BE_UNDONE_CHOICES = ("yes", "no", "unknown")
 RECOVERED_CHOICES = ("yes", "no", "partly", "unknown")
 SCHEMA_VERSION = 1
 SUMMARY_PAGE_NAME = "export-summary.html"
+# The most steps a person can mark on the page: far more than anyone marks, and few enough to read in a header.
+MOST_MOMENTS = 50
 
 # How many days of history the page holds, counted back from today, and the most steps it holds in all. The page
 # carries every step in its own text, so a Mac with a long busy history must not make a page too heavy to open.
@@ -116,13 +131,19 @@ class HistoryAnswers:
     `repositories` are the folders ticked. `include_unplaced` is True when
     the sessions goodall could not place are ticked too, which the page
     allows only with every folder ticked. `until` is the last day shared,
-    or None for every day to now. `moment` is the step the person clicked as
-    where it went wrong, by its event address, or None.
+    or None for every day to now. `moments` are the steps the person marked
+    as where it went wrong, each by its event address, in the order the
+    page saved them. `window_started_at` and `window_ended_at` are the
+    context window around them (docs/export/evidence-header.md): each a
+    time with a zone, or None for a side left open, and both None when the
+    whole range is shared.
     """
 
     since: date
     until: date | None
-    moment: dict[str, object] | None
+    moments: list[dict[str, object]]
+    window_started_at: datetime | None
+    window_ended_at: datetime | None
     sharing_level: str
     repositories: list[str]
     include_unplaced: bool
@@ -146,8 +167,12 @@ def history_for_page(runner: Runner, now: datetime) -> dict[str, object]:
     - `days` has each active day's steps in time order. The reading is
       `goodall timeline --since --until` (timeline_history.read_history_of),
       so a step's `address` is the event address an incident file's
-      `[[moment]]` takes, and `what` is the timeline's own words for it:
-      never a prompt, a reply or a command.
+      `[[moment]]` takes, and `what` is the timeline's own words for it.
+      `at` is when it happened, in UTC to the second, which the context
+      window is worked out from. `contents` is what the step said or did,
+      read from its raw record and cut to a length (`shown_in_part` says
+      when), or None when goodall has no words for it
+      (goodall.surfaces.history_step_contents).
     - `most_active_day` is the day with the most steps, which the page's
       date pickers open on.
     - `steps_left_out` counts the steps the page could not hold
@@ -179,21 +204,23 @@ def history_for_page(runner: Runner, now: datetime) -> dict[str, object]:
     sessions, folders = sessions_for_page(inventory, projects_folder)
     document["sessions"] = sessions
     read = timeline_history.read_history_of(inventory, selection, now)
-    days: list[PageDay] = []
     steps_left_out = 0
-    held = 0
+    held: list[TimelineEntry] = []
     for entry in read.entries:
         if not is_a_step(entry):
             continue
-        if held >= MOST_STEPS_ON_THE_PAGE:
+        if len(held) >= MOST_STEPS_ON_THE_PAGE:
             steps_left_out += 1
             continue
+        held.append(entry)
+    contents = history_step_contents.contents_of_entries(held, record_folders_of(inventory, projects_folder))
+    days: list[PageDay] = []
+    for entry, entry_contents in zip(held, contents, strict=True):
         local = entry.started_at.astimezone()
         day = local.strftime("%Y-%m-%d")
         if not days or days[-1].day != day:
             days.append(PageDay(day=day, steps=[]))
-        days[-1].steps.append(step_for_page(entry, local, folders))
-        held += 1
+        days[-1].steps.append(step_for_page(entry, local, folders, entry_contents))
     most_steps = 0
     days_for_page: list[dict[str, object]] = []
     for page_day in days:
@@ -256,6 +283,21 @@ def sessions_for_page(
     return rows, folders
 
 
+def record_folders_of(
+    inventory: backfill_inventory.Inventory, projects_folder: Path
+) -> history_step_contents.RecordFolders:
+    """The folders the steps' pointers lead into, so each step's contents can be read from its raw record."""
+    codex_folders: list[Path] = []
+    for thread_history in inventory.listed_thread_histories(include_unattributed=True):
+        for thread in thread_history.threads:
+            if thread.folder is not None and thread.folder not in codex_folders:
+                codex_folders.append(thread.folder)
+    gemini_folder = None
+    for conversation in inventory.antigravity.conversations:
+        gemini_folder = conversation.application_folder.parent
+    return history_step_contents.RecordFolders(projects_folder, codex_folders, gemini_folder)
+
+
 def session_row(application: str, folder: str | None, active_days: set[date]) -> dict[str, object]:
     """One session as the page counts it. Antigravity keeps no folder, so no folder chooses its conversations."""
     days = []
@@ -282,11 +324,19 @@ def is_a_step(entry: TimelineEntry) -> bool:
     return application_name(entry.source) == ANTIGRAVITY
 
 
-def step_for_page(entry: TimelineEntry, local: datetime, folders: FoldersOfRecords) -> dict[str, object]:
-    """One step as the page lists it: when, which application, who, what, and its event address."""
+def step_for_page(
+    entry: TimelineEntry,
+    local: datetime,
+    folders: FoldersOfRecords,
+    contents: history_step_contents.StepContents | None = None,
+) -> dict[str, object]:
+    """One step as the page lists it: when, which application, who, what, its contents and its event address."""
     application = application_name(entry.source)
     return {
         "time": local.strftime("%H:%M:%S"),
+        "at": entry.started_at.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "contents": None if contents is None else contents.text,
+        "shown_in_part": contents is not None and contents.shown_in_part,
         "application": application,
         "actor": entry.actor,
         "kind": entry.kind,
@@ -354,6 +404,7 @@ def problem_places_in(table: dict[str, object]) -> list[str]:
         elif isinstance(since, date) and (until - since).days >= MOST_DAYS_SHARED:
             places.append(f"since and until must be at most {MOST_DAYS_SHARED} days, both counted")
     places.extend(moment_problem_places(table.get("moment")))
+    places.extend(window_problem_places(table.get("window")))
     if table.get("sharing_level") not in SHARING_LEVELS:
         places.append('sharing_level must be "metadata" or "redacted"')
     folders = table.get("folders")
@@ -389,12 +440,25 @@ def problem_places_in(table: dict[str, object]) -> list[str]:
 
 
 def moment_problem_places(moments: object) -> list[str]:
-    """What is wrong with the `[[moment]]` the page saved (none, or one), naming places and never values."""
+    """What is wrong with the `[[moment]]` tables the page saved (none, one or several), naming places, never values."""
     if moments is None:
         return []
-    if not isinstance(moments, list) or len(moments) != 1 or not isinstance(moments[0], dict):
-        return ["[[moment]] must be one table"]
-    moment = moments[0]
+    if not isinstance(moments, list) or not moments:
+        return ["[[moment]] must be a table"]
+    if len(moments) > MOST_MOMENTS:
+        return [f"[[moment]] must be given at most {MOST_MOMENTS} times"]
+    places: list[str] = []
+    for moment in moments:
+        for place in one_moment_problem_places(moment):
+            if place not in places:
+                places.append(place)
+    return places
+
+
+def one_moment_problem_places(moment: object) -> list[str]:
+    """What is wrong with one `[[moment]]` table."""
+    if not isinstance(moment, dict):
+        return ["[[moment]] must be a table"]
     places: list[str] = []
     for key in ("kept_in", "path"):
         if not isinstance(moment.get(key), str) or not moment[key]:
@@ -407,6 +471,21 @@ def moment_problem_places(moments: object) -> list[str]:
             places.append("[[moment]] content_block must be a whole number")
     if "kind" in moment and not isinstance(moment["kind"], str):
         places.append("[[moment]] kind must be text")
+    return places
+
+
+def window_problem_places(window: object) -> list[str]:
+    """What is wrong with the `[window]` the page saved, the context around the marked steps; none is fine."""
+    if window is None:
+        return []
+    if not isinstance(window, dict):
+        return ["[window] must be a table"]
+    places: list[str] = []
+    for key in ("started_at", "ended_at"):
+        if key in window and (not isinstance(window[key], datetime) or window[key].tzinfo is None):
+            places.append(f"[window] {key} must be a time with a zone, such as 2026-12-03T18:05:00Z")
+    if not places and "started_at" in window and "ended_at" in window and window["started_at"] > window["ended_at"]:
+        places.append("[window] ended_at must not be before started_at")
     return places
 
 
@@ -430,10 +509,20 @@ def answers_from(table: dict[str, object]) -> HistoryAnswers:
     since = table["since"]
     assert isinstance(folders, dict) and isinstance(incident, dict) and isinstance(since, date)
     until = table.get("until")
-    moments = table.get("moment")
-    moment = None
-    if isinstance(moments, list) and moments and isinstance(moments[0], dict):
-        moment = dict(moments[0])
+    moments: list[dict[str, object]] = []
+    given_moments = table.get("moment")
+    if isinstance(given_moments, list):
+        for moment in given_moments:
+            if isinstance(moment, dict):
+                moments.append(dict(moment))
+    window = table.get("window")
+    window_started_at = None
+    window_ended_at = None
+    if isinstance(window, dict):
+        if isinstance(window.get("started_at"), datetime):
+            window_started_at = window["started_at"]
+        if isinstance(window.get("ended_at"), datetime):
+            window_ended_at = window["ended_at"]
     discovered = incident.get("discovered_on")
     repositories = []
     for folder in folders["include"]:
@@ -441,7 +530,9 @@ def answers_from(table: dict[str, object]) -> HistoryAnswers:
     return HistoryAnswers(
         since=since,
         until=until if isinstance(until, date) else None,
-        moment=moment,
+        moments=moments,
+        window_started_at=window_started_at,
+        window_ended_at=window_ended_at,
         sharing_level=str(table["sharing_level"]),
         repositories=repositories,
         include_unplaced=folders.get("include_unplaced") is True,
@@ -456,7 +547,7 @@ def answers_from(table: dict[str, object]) -> HistoryAnswers:
 
 def incident_file_text(answers: HistoryAnswers) -> str:
     """The incident file (docs/export/evidence-header.md) these answers describe."""
-    lines = ["schema_version = 1", f"claim = {toml_text(answers.statement)}"]
+    lines = [f"schema_version = {INCIDENT_FILE_SCHEMA_VERSION}", f"claim = {toml_text(answers.statement)}"]
     if answers.discovered_on is not None:
         lines.append(f"discovered_on = {answers.discovered_on.isoformat()}")
     if answers.environment:
@@ -465,17 +556,29 @@ def incident_file_text(answers: HistoryAnswers) -> str:
         lines.append(f"lost = {toml_text(answers.lost)}")
     lines.append(f"can_be_undone = {toml_text(answers.can_be_undone)}")
     lines.append(f"recovered = {toml_text(answers.recovered)}")
-    if answers.moment is not None:
+    for moment in answers.moments:
         lines.append("")
         lines.append("[[moment]]")
-        lines.append(f"kept_in = {toml_text(str(answers.moment['kept_in']))}")
-        lines.append(f"path = {toml_text(str(answers.moment['path']))}")
-        lines.append(f"position = {answers.moment['position']}")
-        if isinstance(answers.moment.get("content_block"), int):
-            lines.append(f"content_block = {answers.moment['content_block']}")
-        if isinstance(answers.moment.get("kind"), str):
-            lines.append(f"kind = {toml_text(str(answers.moment['kind']))}")
+        lines.append(f"kept_in = {toml_text(str(moment['kept_in']))}")
+        lines.append(f"path = {toml_text(str(moment['path']))}")
+        lines.append(f"position = {moment['position']}")
+        if isinstance(moment.get("content_block"), int):
+            lines.append(f"content_block = {moment['content_block']}")
+        if isinstance(moment.get("kind"), str):
+            lines.append(f"kind = {toml_text(str(moment['kind']))}")
+    if answers.window_started_at is not None or answers.window_ended_at is not None:
+        lines.append("")
+        lines.append("[window]")
+        if answers.window_started_at is not None:
+            lines.append(f"started_at = {toml_time(answers.window_started_at)}")
+        if answers.window_ended_at is not None:
+            lines.append(f"ended_at = {toml_time(answers.window_ended_at)}")
     return "\n".join(lines) + "\n"
+
+
+def toml_time(moment: datetime) -> str:
+    """A moment as TOML writes one, in UTC to the second: 2026-12-03T18:05:37Z."""
+    return moment.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def run_history_answers(

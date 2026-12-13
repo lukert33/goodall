@@ -11,6 +11,7 @@ import json
 import shutil
 import subprocess
 import sys
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -37,12 +38,14 @@ function run(argv) {
     var value = input.changes[index][1];
     if (place === "untick") {
       history.unticked[value] = true;
-      dropMomentLeftOut(found, history);
+      dropMomentsLeftOut(found, history);
     } else if (place === "since") {
       setHistorySince(history, value);
-      dropMomentLeftOut(found, history);
+      dropMomentsLeftOut(found, history);
     } else if (place === "mark") {
-      history.moment = found.days[value[0]].steps[value[1]].address;
+      toggleHistoryMoment(history, found.days[value[0]].steps[value[1]].address);
+    } else if (place === "widen") {
+      widenHistoryWindow(history, value[0], value[1]);
     } else {
       history[place] = value;
     }
@@ -50,6 +53,7 @@ function run(argv) {
   if (input.ask === "answers") {
     return historyAnswersFileText(found, history, input.starting.one_time_code);
   }
+  var contextWindow = historyWindow(found, history);
   return JSON.stringify({
     path: state.path,
     history: history,
@@ -57,7 +61,12 @@ function run(argv) {
     screen_problems: historyScreenProblems(found, history, "happened"),
     inventory: historyInventory(found, history),
     days: historyDaysInRange(found, history),
-    marked: historyMomentStep(found, history),
+    marked: historyMarkedSteps(found, history),
+    context_window: historyWindow(found, history),
+    window_words: contextWindow === null ? null : windowForPeople(contextWindow, history),
+    window_counts: historyWindowCounts(found, history),
+    search_counts: historySearchCounts(found, history),
+    overview: historyOverview(found, history),
     evidence: historyEvidencePreview(found, history)
   });
 }
@@ -67,10 +76,22 @@ GARDEN = "/Users/example/code/garden-planner"
 TIDES = "/Users/example/code/tide-tables"
 
 
-def step(time: str, application: str, folder: str | None, position: int, kind: str = "tool_call") -> dict[str, Any]:
+def step(
+    time: str,
+    application: str,
+    folder: str | None,
+    position: int,
+    kind: str = "tool_call",
+    day: str = "2026-12-03",
+    contents: str | None = "ls",
+) -> dict[str, Any]:
+    """One step as history_for_page writes it. The made-up Mac keeps UTC, so `at` is the day and the time."""
     kept_in = {"Claude Code": "claude_projects", "Codex": "codex_home", "Antigravity": "gemini_folder"}[application]
     return {
         "time": time,
+        "at": f"{day}T{time}Z",
+        "contents": contents,
+        "shown_in_part": False,
         "application": application,
         "actor": "ai",
         "kind": kind,
@@ -114,15 +135,16 @@ FOUND: dict[str, Any] = {
         session("Antigravity", None, ["2026-12-03"]),
     ],
     "days": [
-        {"day": "2026-12-02", "steps": [step("09:00:00", "Claude Code", GARDEN, 1)]},
+        {"day": "2026-12-02", "steps": [step("09:00:00", "Claude Code", GARDEN, 1, day="2026-12-02")]},
         {
             "day": "2026-12-03",
             "steps": [
-                step("10:00:00", "Claude Code", GARDEN, 2),
+                step("10:00:00", "Claude Code", GARDEN, 2, contents="Bash\npytest tests/test_garden.py"),
                 step("10:05:00", "Claude Code", TIDES, 3),
                 step("10:06:00", "Claude Code", None, 4),
-                step("11:00:00", "Antigravity", None, 5, kind="entry"),
-                step("18:20:37", "Codex", GARDEN, 11),
+                step("11:00:00", "Antigravity", None, 5, kind="entry", contents="Make the search faster"),
+                step("18:12:00", "Codex", GARDEN, 9, contents="exec\ncloudctl deploy --env staging"),
+                step("18:20:37", "Codex", GARDEN, 11, contents="exec\ncloudctl volume delete vol-garden --force"),
             ],
         },
     ],
@@ -168,7 +190,8 @@ FILLED_IN: list[list[Any]] = [
     ["can_be_undone", "no"],
     ["recovered", "partly"],
 ]
-CODEX_DELETE = ["mark", [1, 4]]
+CODEX_DEPLOY = ["mark", [1, 4]]
+CODEX_DELETE = ["mark", [1, 5]]
 
 
 def test_onboard_starts_on_the_first_screen_and_settings_does_not(driver_script: Path) -> None:
@@ -209,10 +232,10 @@ def test_the_steps_listed_are_the_ones_that_go_in_time_order(driver_script: Path
 
     assert [day["day"] for day in days] == ["2026-12-03"]
     # Antigravity's step goes whatever is ticked; the step goodall could not place does not, until that group is ticked.
-    assert [step["time"] for step in days[0]["steps"]] == ["10:00:00", "10:05:00", "11:00:00", "18:20:37"]
+    assert [step["time"] for step in days[0]["steps"]] == ["10:00:00", "10:05:00", "11:00:00", "18:12:00", "18:20:37"]
 
     without_tides = state_after(driver_script, [["untick", TIDES]])["days"]
-    assert [step["time"] for step in without_tides[0]["steps"]] == ["10:00:00", "11:00:00", "18:20:37"]
+    assert [step["time"] for step in without_tides[0]["steps"]] == ["10:00:00", "11:00:00", "18:12:00", "18:20:37"]
 
 
 def test_what_the_page_saves_is_history_answers_goodall_reads(driver_script: Path, tmp_path: Path) -> None:
@@ -229,23 +252,113 @@ def test_what_the_page_saves_is_history_answers_goodall_reads(driver_script: Pat
     assert reading.include_unplaced is False
     assert reading.statement == "The agent deleted the staging database."
     assert (reading.can_be_undone, reading.recovered) == ("no", "partly")
-    assert reading.moment == {
-        "kept_in": "codex_home",
-        "path": "codex/example.jsonl",
-        "position": 11,
-        "kind": "tool_call",
-    }
+    assert reading.moments == [
+        {"kept_in": "codex_home", "path": "codex/example.jsonl", "position": 11, "kind": "tool_call"}
+    ]
+    # The window opens at 15 minutes each side of the one marked step.
+    assert reading.window_started_at == datetime(2026, 12, 3, 18, 5, 37, tzinfo=UTC)
+    assert reading.window_ended_at == datetime(2026, 12, 3, 18, 35, 37, tzinfo=UTC)
+
+
+def test_several_marked_steps_are_saved_in_time_order_with_a_window_from_the_first_to_the_last(
+    driver_script: Path, tmp_path: Path
+) -> None:
+    # Marked latest first, with the window made wider before (to an hour) and narrower after (to 5 minutes).
+    changes = [*FILLED_IN, CODEX_DELETE, CODEX_DEPLOY, ["widen", ["before", 1]], ["widen", ["before", 1]]]
+    changes.append(["widen", ["after", -1]])
+    answers_file = tmp_path / "goodall-answers.toml"
+    answers_file.write_text(ask(driver_script, changes, "answers"))
+
+    reading = history_share.read_history_file(answers_file, CODE)
+
+    assert isinstance(reading, HistoryAnswers), reading
+    assert [moment["position"] for moment in reading.moments] == [9, 11]
+    assert reading.window_started_at == datetime(2026, 12, 3, 17, 12, 0, tzinfo=UTC)
+    assert reading.window_ended_at == datetime(2026, 12, 3, 18, 25, 37, tzinfo=UTC)
+    state = state_after(driver_script, changes)
+    assert state["window_words"] == "Thu 3 Dec 2026, 17:12 to 18:25"
+    assert state["window_counts"] == {"by_application": {"Codex": 2}, "total": 2}
+    when = state["evidence"][1]
+    assert when == {"label": "When", "text": "The window shared, chosen by the person: Thu 3 Dec 2026, 17:12 to 18:25."}
+    assert state["evidence"][-1]["text"].count("in Codex") == 2
+
+
+def test_the_window_can_reach_the_whole_of_the_days_chosen_and_then_names_no_time_on_that_side(
+    driver_script: Path, tmp_path: Path
+) -> None:
+    widest = [["widen", ["before", 1]]] * 6
+    changes = [*FILLED_IN, CODEX_DELETE, *widest]
+    answers_file = tmp_path / "goodall-answers.toml"
+    answers_file.write_text(ask(driver_script, changes, "answers"))
+
+    reading = history_share.read_history_file(answers_file, CODE)
+    state = state_after(driver_script, changes)
+
+    assert isinstance(reading, HistoryAnswers), reading
+    assert reading.window_started_at is None
+    assert reading.window_ended_at == datetime(2026, 12, 3, 18, 35, 37, tzinfo=UTC)
+    assert state["window_words"] == "everything up to Thu 3 Dec 2026, 18:35"
+    # Every application's steps before the marked one are in: Claude Code's two, Antigravity's, and Codex's two.
+    assert state["window_counts"]["by_application"] == {"Claude Code": 2, "Antigravity": 1, "Codex": 2}
+
+
+def test_with_no_step_marked_there_is_no_window_and_the_whole_range_is_shared(
+    driver_script: Path, tmp_path: Path
+) -> None:
+    text = ask(driver_script, FILLED_IN, "answers")
+    state = state_after(driver_script, FILLED_IN)
+
+    assert "[window]" not in text and "[[moment]]" not in text
+    assert state["context_window"] is None
+    assert state["window_counts"]["total"] == 5
+    assert state["evidence"][1]["text"] == "Records from Thu 3 Dec 2026."
+
+
+def test_a_search_finds_the_steps_whose_contents_hold_every_word_whatever_the_case(driver_script: Path) -> None:
+    volume = state_after(driver_script, [["search", "VOLUME delete"]])
+    cloudctl = state_after(driver_script, [["search", "cloudctl"]])
+    by_what_it_was = state_after(driver_script, [["search", "antigravity"]])
+    nothing = state_after(driver_script, [["search", "  "]])
+
+    assert volume["search_counts"] == {"by_application": {"Codex": 1}, "total": 1}
+    assert cloudctl["search_counts"]["total"] == 2
+    assert by_what_it_was["search_counts"]["by_application"] == {"Antigravity": 1}
+    assert nothing["search_counts"]["total"] == 0
+
+
+def test_the_overview_places_each_step_on_the_days_clock_with_its_hits_marks_and_the_window(
+    driver_script: Path,
+) -> None:
+    state = state_after(driver_script, [["search", "volume"], CODEX_DELETE])
+
+    overview = state["overview"]
+    # The day runs from 10:00 to 18:20, so the strip runs from 10:00 to 19:00.
+    assert (overview["start"], overview["end"]) == (10 * 3600, 19 * 3600)
+    assert [row["day"] for row in overview["rows"]] == ["2026-12-03"]
+    ticks = overview["rows"][0]["ticks"]
+    assert [tick["application"] for tick in ticks] == ["Claude Code", "Claude Code", "Antigravity", "Codex", "Codex"]
+    assert ticks[0]["x"] == 0
+    assert [tick["hit"] for tick in ticks] == [False, False, False, False, True]
+    assert [tick["marked"] for tick in ticks] == [False, False, False, False, True]
+    assert ticks[4]["x"] == pytest.approx((18 * 3600 + 20 * 60 + 37 - 10 * 3600) / (9 * 3600))
+    # The window is 18:05:37 to 18:35:37 on that clock.
+    band = overview["rows"][0]["window"]
+    assert band["from"] == pytest.approx((8 * 3600 + 5 * 60 + 37) / (9 * 3600))
+    assert band["to"] == pytest.approx((8 * 3600 + 35 * 60 + 37) / (9 * 3600))
+
+    hidden = state_after(driver_script, [["hidden_applications", {"Codex": True}]])["overview"]
+    assert [tick["application"] for tick in hidden["rows"][0]["ticks"]] == ["Claude Code", "Claude Code", "Antigravity"]
 
 
 def test_a_marked_step_is_shown_in_the_review_and_forgotten_when_its_folder_is_left_out(driver_script: Path) -> None:
     marked = state_after(driver_script, [*FILLED_IN, CODEX_DELETE])
     left_out = state_after(driver_script, [*FILLED_IN, CODEX_DELETE, ["untick", GARDEN]])
 
-    assert marked["marked"]["step"]["time"] == "18:20:37"
+    assert [one["step"]["time"] for one in marked["marked"]] == ["18:20:37"]
     moment_row = marked["evidence"][-1]
     assert moment_row["label"] == "The moment"
     assert "18:20:37" in moment_row["text"] and "Codex" in moment_row["text"]
-    assert left_out["history"]["moment"] is None
+    assert left_out["history"]["moments"] == []
     assert left_out["evidence"][-1]["text"] == "No step marked."
 
 

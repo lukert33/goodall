@@ -18,9 +18,15 @@ Design decisions a reader would otherwise reverse-engineer:
   (`exec`) are names goodall has seen Codex write: a name it has not seen
   becomes `other_source_application` or `other_tool` in the timeline
   (docs/attribution/timeline.md), and the demo's evidence header would say
-  so (goodall-ssh5). Every prompt and reply carries MADE_UP_PROMPT or MADE_UP_REPLY,
-  and the people and projects have plainly made-up names, so nothing here can
-  pass as a real person's work or as something Codex did to a real person.
+  so (goodall-ssh5). The people and projects have plainly made-up names, so
+  nothing here can pass as a real person's work or as something Codex did to
+  a real person.
+- Every prompt begins with PROMPT_MARKER and every reply with REPLY_MARKER,
+  so the dry run can prove that no export and no terminal output holds
+  transcript text. The markers read as ordinary words (a ticket number, a
+  worklog note), because the "Where it went wrong" page shows the person
+  their own steps' contents on purpose (goodall-fxs6), and the demo shows
+  that page.
 - The fateful day (FATEFUL_DAY) holds 100 entries: 60 from Claude Code,
   30 from Antigravity and 10 from Codex (the owner's mix, 2026-12-11). An
   entry is what each application writes as one step of the work: a Claude
@@ -48,9 +54,10 @@ from pathlib import Path
 
 from goodall.core.runner import Command, Runner
 
-# Made-up text in the history. Seeing any of it in goodall's output is a failure.
-PROMPT_MARKER = "DEMO-MARKER-PROMPT-7f3a"
-REPLY_MARKER = "DEMO-MARKER-REPLY-9c1e"
+# What every prompt and every reply in the history begins with. Seeing either in an export or in
+# goodall's terminal output is a failure. They read as ordinary words because the page shows them.
+PROMPT_MARKER = "HL-4127:"
+REPLY_MARKER = "Worklog note:"
 MARKERS = [PROMPT_MARKER, REPLY_MARKER]
 
 FATEFUL_DAY = date(2026, 12, 3)
@@ -146,7 +153,7 @@ def write_claude_session(
         tool_id = f"toolu_demo_{session_id[-4:]}_{cycle}"
         add(
             "user",
-            {"role": "user", "content": f"{PROMPT_MARKER} step {cycle + 1}: {task}"},
+            {"role": "user", "content": f"{PROMPT_MARKER} {task}, part {cycle + 1}"},
             {"origin": {"kind": "human"}},
         )
         add(
@@ -169,7 +176,7 @@ def write_claude_session(
             {
                 "role": "assistant",
                 "model": "demo-model",
-                "content": [{"type": "text", "text": f"{REPLY_MARKER} step {cycle + 1} done"}],
+                "content": [{"type": "text", "text": f"{REPLY_MARKER} part {cycle + 1} is done."}],
             },
         )
     project_folder = claude_project_folder(config_folder, working_folder)
@@ -200,7 +207,7 @@ def write_antigravity_conversation(
                 "type": "PLANNER_RESPONSE",
                 "status": "DONE",
                 "created_at": timestamp(moment, milliseconds=False),
-                "content": f"{REPLY_MARKER} step {index}",
+                "content": f"{REPLY_MARKER} step {index} of the plan is done.",
                 "tool_calls": [{"name": "run_command", "args": {"command": "ls"}}] if index % 5 == 2 else [],
             }
         records.append(record)
