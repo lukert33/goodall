@@ -72,9 +72,18 @@ function historyReadingWords(progress) {
 // After the person asks for the export, the file their browser saved is not
 // the result: it is only the request. Goodall says when the export is made
 // (stages "making", then "made" or "not_made"), and until then the page
-// shows a bar with no length.
+// shows a bar with no length. The page's folder is removed when goodall
+// onboard ends, so goodall lingers a few seconds after "made" (setup_page.py),
+// and a page that still cannot load the file calls its own stage "gone":
+// the bar must stop either way (goodall-pkjl).
 function historyExportPending(progress) {
-  return !progress || (progress.stage !== "made" && progress.stage !== "not_made");
+  var stage = progress ? progress.stage : "";
+  return stage !== "made" && stage !== "not_made" && stage !== "gone";
+}
+
+// True once goodall has said the export is made: the page then shows its basic Done screen.
+function historyExportDone(progress) {
+  return !!progress && progress.stage === "made";
 }
 
 function historyExportWords(progress) {
@@ -84,6 +93,9 @@ function historyExportWords(progress) {
   }
   if (stage === "not_made") {
     return "Goodall could not make the export. Terminal says why and what to do next.";
+  }
+  if (stage === "gone") {
+    return "Goodall has stopped waiting for this page. Look at the Terminal window where you ran goodall onboard to see whether the export was made.";
   }
   return "Goodall is making your export.";
 }
