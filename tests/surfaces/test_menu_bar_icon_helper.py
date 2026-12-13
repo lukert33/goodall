@@ -59,6 +59,7 @@ def test_every_goodall_command_the_helper_runs_is_one_the_command_line_has() -> 
         if "// goodall-command:" in line:
             command_names.append(line.split("// goodall-command:")[1].split()[0])
     assert sorted(command_names) == [
+        "activity",
         "annotate",
         "check-time-limit",
         "icon-state",
@@ -68,7 +69,6 @@ def test_every_goodall_command_the_helper_runs_is_one_the_command_line_has() -> 
         "settings",
         "start",
         "stop",
-        "summary",
     ]
     parser = cli.build_parser()
     for command_name in command_names:
