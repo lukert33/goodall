@@ -13,6 +13,7 @@ import io
 import json
 import os
 import re
+import time
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
@@ -154,6 +155,10 @@ class BrowserThatSaves:
         self.downloads = downloads
         self.real = RealRunner()
         self.page_text = ""
+        # What the page loads from the script file beside it once goodall has read the history (goodall-kei4).
+        self.history_beside_the_page: dict[str, Any] = {}
+        self.setup_folder = Path()
+        self.progress_when_the_summary_opened: list[str] = []
         self.opened_pages: list[str] = []
 
     def run(self, command: Command) -> CommandResult:
@@ -163,17 +168,34 @@ class BrowserThatSaves:
         page_text = page.read_text()
         if 'id="goodall-starting-answers"' not in page_text:
             self.opened_pages.append(page_text)
+            self.progress_when_the_summary_opened.append(
+                (self.setup_folder / "goodall-history-progress.js").read_text()
+            )
             return CommandResult(command=command, outcome=CommandOutcome.COMPLETED, exit_code=0)
         self.page_text = page_text
         match = re.search(r'id="goodall-starting-answers">(.*?)</script>', self.page_text, re.DOTALL)
         assert match is not None
         starting: dict[str, Any] = json.loads(match.group(1))
+        self.setup_folder = page.parent
+        self.history_beside_the_page = history_beside(page)
         self.downloads.mkdir(parents=True, exist_ok=True)
         (self.downloads / "goodall-answers.toml").write_text(self.save(starting["one_time_code"]))
         return CommandResult(command=command, outcome=CommandOutcome.COMPLETED, exit_code=0)
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self.real, name)
+
+
+def history_beside(page: Path) -> dict[str, Any]:
+    """The history goodall wrote beside the page once it had read it, waiting for the thread that reads it."""
+    progress_file = page.parent / "goodall-history-progress.js"
+    for _ in range(3000):
+        if progress_file.exists() and '"ready"' in progress_file.read_text():
+            break
+        time.sleep(0.01)
+    text = (page.parent / "goodall-history.js").read_text()
+    history: dict[str, Any] = json.loads(text.removeprefix("window.goodallHistory = ").rstrip().removesuffix(";"))
+    return history
 
 
 def run_onboard(browser: BrowserThatSaves) -> tuple[int, str, str]:
@@ -189,15 +211,27 @@ def test_onboard_offers_the_history_found_on_this_mac_on_its_first_screen(histor
 
     run_onboard(browser)
 
-    match = re.search(r'id="goodall-starting-answers">(.*?)</script>', browser.page_text, re.DOTALL)
-    assert match is not None
-    page_history = json.loads(match.group(1))["history"]
+    page_history = browser.history_beside_the_page
     folders = [session["folder"] for session in page_history["sessions"]]
     assert str(history.sessions["main_checkout"].cwd) in folders
     assert None in folders  # the sessions goodall could not place, which the page leaves unticked
     assert page_history["most_active_day"] in [day["day"] for day in page_history["days"]]
     assert "Share history already on this Mac" in browser.page_text
     assert "Start a new record today" in browser.page_text
+
+
+def test_the_page_is_told_the_export_is_being_made_until_goodall_has_made_it(history: SyntheticHistory) -> None:
+    """goodall-kei4: the saved answers file is only the request, so the page waits for goodall's word."""
+    repository = str(history.sessions["main_checkout"].cwd)
+    browser = BrowserThatSaves(
+        lambda code: history_answers_text(code=code, folders=[repository]), history.home / "Downloads"
+    )
+
+    exit_code, _output, errors = run_onboard(browser)
+
+    assert exit_code == exit_codes.SUCCESS, errors
+    assert len(browser.progress_when_the_summary_opened) == 1
+    assert '"stage": "making"' in browser.progress_when_the_summary_opened[0]
 
 
 def test_sharing_history_on_the_page_writes_the_incident_file_and_runs_the_metadata_export(
@@ -319,7 +353,8 @@ def test_the_export_holds_none_of_the_text_the_page_shows(history: SyntheticHist
     exit_code, _output, errors = run_onboard(browser)
 
     assert exit_code == exit_codes.SUCCESS, errors
-    assert "Please add a greeting function" in browser.page_text
+    # The text is in the file beside the page, which the page loads once goodall has read the history.
+    assert "Please add a greeting function" in json.dumps(browser.history_beside_the_page)
     exports = history.home / "goodall-exports"
     for written in exports.rglob("*"):
         if written.is_file():

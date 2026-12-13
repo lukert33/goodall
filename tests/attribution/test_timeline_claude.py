@@ -556,3 +556,21 @@ def test_each_transcript_line_is_parsed_once_for_its_labels_its_human_actions_an
 
     assert gathered.entries != []
     assert len(parsed_lines) == line_count
+
+
+def test_reading_transcripts_reports_how_many_of_how_many_it_has_read(tmp_path: Path) -> None:
+    """goodall-kei4: the setup page shows a progress bar while it reads, so the reader says how far it has got."""
+    projects_folder = tmp_path / "projects"
+    line = [made_up_prompt("u-1", SESSION_A, 1)]
+    write_transcript_lines(projects_folder / "-work-a" / f"{SESSION_A}.jsonl", line)
+    write_transcript_lines(projects_folder / "-work-b" / "bbbbbbbb-0000-4000-8000-000000000002.jsonl", line)
+    reported: list[tuple[int, int]] = []
+
+    timeline_claude.entries_from_projects_folder(
+        projects_folder,
+        IN_CLAUDE_PROJECTS,
+        PurePosixPath(),
+        on_progress=lambda done, total: reported.append((done, total)),
+    )
+
+    assert reported == [(0, 2), (1, 2), (2, 2)]

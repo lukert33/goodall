@@ -18,7 +18,7 @@ mode (ADR 0021) and a record repo that stays on this Mac (ADR 0023).
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'GOODALL_SCRIPT_FILES; style-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'">
 <title>goodall setup</title>
 <style>
 /*GOODALL_PAGE_STYLE*/
@@ -63,6 +63,11 @@ mode (ADR 0021) and a record repo that stays on this Mac (ADR 0023).
   .promises ul { list-style: none; margin: 0; padding: 0; }
   .promises li { margin: 0 0 .6rem; font-size: .9rem; color: var(--muted); }
   .promises li strong { color: var(--ink); }
+  /* The history being read, and the export being made (goodall-kei4). */
+  .reading { margin-top: 18px; max-width: 520px; }
+  .reading p { margin: 0 0 6px; }
+  progress { display: block; width: 100%; height: 10px; accent-color: var(--forest); }
+  .path-choice:disabled { opacity: .55; cursor: default; }
   .handed ol { margin: .5rem 0 .6rem; padding-left: 1.3rem; }
   .handed li { margin-bottom: .4rem; }
 
@@ -237,6 +242,8 @@ var starting = JSON.parse(document.getElementById("goodall-starting-answers").te
 var state = startingState(starting);
 var openItem = "";
 var finishPresses = 0;
+// What goodall last wrote beside the page about the history: {stage, done, total}, or null before the first load.
+var historyProgress = null;
 
 function escapeHtml(text) {
   return String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -648,13 +655,42 @@ function promisesBlock() {
 // The first screen of goodall onboard: two ways in. Each is a button, so a
 // keyboard reaches it and a screen reader announces its title and its text.
 function choosePath() {
+  var reading = historyIsBeingRead();
   var html = '<div class="wrap wizard">' + wizardSteps(0) + "<h1>What would you like to do?</h1>" +
     '<div class="choice">';
-  html += '<button class="plain path-choice first" data-action="pick-path" data-path="history" aria-describedby="path-history-help"><strong>Share history already on this Mac</strong>' +
+  // While goodall reads the history the choice waits, and says why just below (goodall-kei4).
+  html += '<button class="plain path-choice first" data-action="pick-path" data-path="history"' +
+    (reading ? ' disabled aria-describedby="path-history-help history-reading-words"' : ' aria-describedby="path-history-help"') +
+    '><strong>Share history already on this Mac</strong>' +
     '<span class="muted option-text" id="path-history-help">Package what Claude Code, Antigravity and Codex recorded, and show someone what happened.</span></button>';
   html += '<button class="plain path-choice" data-action="pick-path" data-path="new" aria-describedby="path-new-help"><strong>Start a new record today</strong>' +
     '<span class="muted option-text" id="path-new-help">Goodall records what you and your agents each do from now on. This is the full setup.</span></button>';
-  return html + "</div></div>";
+  html += "</div>";
+  if (reading) html += '<div class="reading" data-live="history-reading">' + readingBlock() + "</div>";
+  return html + "</div>";
+}
+
+// True while the history goodall reads for the first screen has not arrived: the starting answers hold only
+// the mark that it is coming (goodall.surfaces.setup_page.HISTORY_STILL_BEING_READ).
+function historyIsBeingRead() {
+  return !!starting.history && starting.history.reading === true;
+}
+
+// The progress bar and the words beside it. With no length to show, the bar has no value and moves on its own.
+function readingBlock() {
+  var words = '<p class="small muted" id="history-reading-words">' + escapeHtml(historyReadingWords(historyProgress)) + "</p>";
+  if (historyReadingFailed(historyProgress)) return words;
+  var fraction = historyReadingFraction(historyProgress);
+  var bar = fraction === null ? '<progress aria-labelledby="history-reading-words"></progress>' :
+    '<progress aria-labelledby="history-reading-words" max="1" value="' + fraction + '"></progress>';
+  return words + bar;
+}
+
+// After Make the export: the saved file is only the request, so the page says the export is being made until goodall says it is.
+function exportBlock() {
+  var words = '<p id="history-export-words"><strong>' + escapeHtml(historyExportWords(historyProgress)) + "</strong></p>";
+  var bar = historyExportPending(historyProgress) ? '<progress aria-labelledby="history-export-words"></progress>' : "";
+  return words + bar;
 }
 
 /*GOODALL_HISTORY_WIZARD*/
@@ -884,13 +920,83 @@ document.addEventListener("click", function (event) {
     document.body.removeChild(link);
     setTimeout(function () { URL.revokeObjectURL(link.href); }, 60000);
     finishPresses += 1;
+    if (state.path === "history") {
+      // Until goodall says the export is made, the page shows that it is being made.
+      historyProgress = { stage: "making", done: 0, total: 0 };
+      watchBesideThePage();
+    }
     refreshLive();
     var handed = document.querySelector(".handed");
     if (handed && handed.scrollIntoView) handed.scrollIntoView({ block: "nearest", behavior: "smooth" });
   }
 });
 
+// Hearing from goodall while nothing listens behind the page (ADR 0030): goodall keeps small script files
+// in the page's own folder, and the page loads them again and again. A file that cannot be loaded five times
+// running is treated as a reading that failed, so the person is never left looking at a bar that cannot move.
+var watching = false;
+var missedLoads = 0;
+
+function loadBesideThePage(fileName, whenLoaded, whenMissing) {
+  var script = document.createElement("script");
+  script.src = fileName + "?" + Date.now();
+  script.onload = function () { script.remove(); whenLoaded(); };
+  script.onerror = function () { script.remove(); whenMissing(); };
+  document.head.appendChild(script);
+}
+
+function watchBesideThePage() {
+  if (watching) return;
+  watching = true;
+  lookAtProgress();
+}
+
+function lookAtProgress() {
+  loadBesideThePage("goodall-history-progress.js", function () {
+    missedLoads = 0;
+    heardFromGoodall(window.goodallHistoryProgress);
+  }, function () {
+    missedLoads += 1;
+    if (missedLoads >= 5) {
+      watching = false;
+      if (historyIsBeingRead()) heardFromGoodall({ stage: "failed", done: 0, total: 0 });
+      return;
+    }
+    setTimeout(lookAtProgress, 1000);
+  });
+}
+
+function heardFromGoodall(progress) {
+  if (historyIsBeingRead()) {
+    historyProgress = progress;
+    if (progress.stage === "ready") {
+      loadBesideThePage("goodall-history.js", function () {
+        starting.history = window.goodallHistory;
+        state.history = startingHistory(starting.history);
+        // Only the first screen draws the reading, and it is the one place the history changes what is drawn.
+        if (state.path === "choose") render();
+        // A request for the export can only come after this, and then the page looks again.
+        watching = false;
+      }, function () {
+        heardFromGoodall({ stage: "failed", done: 0, total: 0 });
+      });
+      return;
+    }
+    var block = document.querySelector('[data-live="history-reading"]');
+    if (block) block.innerHTML = readingBlock();
+    if (progress.stage === "failed") { watching = false; return; }
+  } else {
+    // Before goodall has begun to make the export the file still says "ready": the page keeps its own "making".
+    if (progress.stage === "making" || progress.stage === "made" || progress.stage === "not_made") historyProgress = progress;
+    var exportPlace = document.querySelector('[data-live="history-export"]');
+    if (exportPlace) exportPlace.innerHTML = exportBlock();
+    if (!historyExportPending(historyProgress)) { watching = false; return; }
+  }
+  setTimeout(lookAtProgress, 700);
+}
+
 render();
+if (historyIsBeingRead()) watchBesideThePage();
 </script>
 </body>
 </html>

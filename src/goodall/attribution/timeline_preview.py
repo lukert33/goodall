@@ -39,7 +39,7 @@ goodall-1wj.5 and goodall-1wj.14) and the metadata export's preview.
 Standard library only.
 """
 
-from collections.abc import Collection
+from collections.abc import Callable, Collection
 from datetime import datetime, timedelta
 from pathlib import Path, PurePosixPath
 
@@ -68,6 +68,7 @@ def build_preview_timeline(
     codex_threads: Collection[str] | None = None,
     gemini_folder: Path | None = None,
     antigravity_conversations: Collection[tuple[str, str]] | None = None,
+    on_progress: Callable[[int, int], None] | None = None,
 ) -> BuildResult:
     """Build a preview timeline from the source applications' folders, read in place, and write it in `output_folder`.
 
@@ -95,6 +96,9 @@ def build_preview_timeline(
       (application folder name, conversation id), such as the ones the
       backfill found (Inventory.antigravity). None reads every conversation
       in `gemini_folder`.
+    - `on_progress`, when given, is called with (Claude transcripts looked at,
+      transcripts to read) as they are read (goodall-kei4). Codex threads and
+      Antigravity conversations report nothing: they are few and quick.
     - `output_folder` must exist and be outside `projects_folder`,
       `codex_folder` and `gemini_folder`. The timeline is written to `preview/timeline.sqlite3`
       inside it, readable only by this account, replacing an earlier
@@ -124,7 +128,7 @@ def build_preview_timeline(
                 )
                 return result
         gathered = timeline_claude.entries_from_projects_folder(
-            projects_folder, IN_CLAUDE_PROJECTS, PurePosixPath(), session_files
+            projects_folder, IN_CLAUDE_PROJECTS, PurePosixPath(), session_files, on_progress
         )
         if codex_folder is not None:
             gathered.add(

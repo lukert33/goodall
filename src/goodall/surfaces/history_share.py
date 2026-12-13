@@ -110,7 +110,7 @@ from goodall.export.evidence_header import INCIDENT_FILE_SCHEMA_VERSION
 from goodall.export.metadata_export import MetadataExportRequest, run_export_metadata
 from goodall.export.redaction import Redactor
 from goodall.setup.toml_writer import toml_text
-from goodall.surfaces import history_step_contents, history_summary_page, pages
+from goodall.surfaces import history_reading, history_step_contents, history_summary_page, pages
 
 STARTING_POINT = "history"
 EXPORTS_FOLDER_NAME = "goodall-exports"
@@ -188,7 +188,9 @@ class HistoryAnswers:
     recovered: str
 
 
-def history_for_page(runner: Runner, now: datetime) -> dict[str, object]:
+def history_for_page(
+    runner: Runner, now: datetime, report_progress: history_reading.ReportProgress | None = None
+) -> dict[str, object]:
     """The history on this Mac as the page's script reads it: who worked where on which days, and each day's steps.
 
     It covers all the history on this Mac, in this Mac's time zone, from the
@@ -213,9 +215,20 @@ def history_for_page(runner: Runner, now: datetime) -> dict[str, object]:
       (MOST_STEPS_ON_THE_PAGE). The page holds the busiest day and the
       days beside it (days_to_hold), not the oldest steps.
 
+    `report_progress`, when given, is called with (stage, done, total) as the
+    reading goes (goodall.surfaces.history_reading): "looking" while the
+    sessions are found, "reading" with how many of how many sessions are
+    read, and "preparing" while the days are made up for the page.
+
     Never raises for what it cannot read: a Mac with no history gives empty
     lists, and the page says so.
     """
+
+    def report(stage: str, done: int, total: int) -> None:
+        if report_progress is not None:
+            report_progress(stage, done, total)
+
+    report("looking", 0, 0)
     last_day = now.astimezone().date()
     first_day = last_day
     document: dict[str, object] = {
@@ -244,7 +257,10 @@ def history_for_page(runner: Runner, now: datetime) -> dict[str, object]:
             if day_name < first_day.isoformat():
                 first_day = date.fromisoformat(day_name)
     document["first_day"] = first_day.isoformat()
-    read = timeline_history.read_history_of(inventory, selection, now)
+    read = timeline_history.read_history_of(
+        inventory, selection, now, on_progress=lambda done, total: report("reading", done, total)
+    )
+    report("preparing", 0, 0)
     steps_of_the_page: list[TimelineEntry] = []
     step_counts: dict[str, int] = {}
     for entry in read.entries:

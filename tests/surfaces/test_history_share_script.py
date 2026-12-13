@@ -30,6 +30,15 @@ pytestmark = pytest.mark.skipif(
 DRIVER = """
 function run(argv) {
   var input = JSON.parse(argv[0]);
+  if (input.ask === "reading") {
+    return JSON.stringify({
+      words: historyReadingWords(input.progress),
+      fraction: historyReadingFraction(input.progress),
+      failed: historyReadingFailed(input.progress),
+      export_words: historyExportWords(input.progress),
+      export_pending: historyExportPending(input.progress)
+    });
+  }
   var found = input.starting.history;
   var state = startingState(input.starting);
   var history = state.history;
@@ -159,15 +168,17 @@ def driver_script(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return script
 
 
-def starting_document(settings_run: bool = False, with_history: bool = True) -> dict[str, Any]:
+def starting_document(
+    settings_run: bool = False, with_history: bool = True, history: dict[str, Any] | None = None
+) -> dict[str, Any]:
     document = setup_page.page_document(setup_page.starting_answers_from_this_account(), CODE, "Setting up")
     document = dict(json.loads(json.dumps(document)))
     document["settings_run"] = settings_run
-    document["history"] = FOUND if with_history else None
+    document["history"] = history if history is not None else (FOUND if with_history else None)
     return document
 
 
-def ask(driver_script: Path, changes: list[list[Any]], what: str = "state", **kwargs: bool) -> str:
+def ask(driver_script: Path, changes: list[list[Any]], what: str = "state", **kwargs: Any) -> str:
     driver_input = json.dumps({"starting": starting_document(**kwargs), "changes": changes, "ask": what})
     completed = subprocess.run(
         ["osascript", "-l", "JavaScript", str(driver_script), driver_input],
@@ -403,3 +414,72 @@ def test_no_folder_a_key_or_days_with_nothing_is_a_problem_the_page_names(driver
 
     assert set(problems) == {"history.folders", "history.environment"}
     assert "history.folders" in empty_days
+
+
+def reading_of(driver_script: Path, progress: dict[str, Any] | None) -> dict[str, Any]:
+    """What the page says and draws for one progress file's contents, or for none yet (None)."""
+    driver_input = json.dumps({"starting": starting_document(), "changes": [], "ask": "reading", "progress": progress})
+    completed = subprocess.run(
+        ["osascript", "-l", "JavaScript", str(driver_script), driver_input],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert completed.returncode == 0, completed.stderr
+    reading: dict[str, Any] = json.loads(completed.stdout)
+    return reading
+
+
+def test_while_the_history_is_read_the_page_starts_on_the_first_screen_with_nothing_to_list(
+    driver_script: Path,
+) -> None:
+    driver_input = json.dumps({"starting": starting_document(history={"reading": True}), "changes": [], "ask": "state"})
+    completed = subprocess.run(
+        ["osascript", "-l", "JavaScript", str(driver_script), driver_input], capture_output=True, text=True, check=False
+    )
+
+    assert completed.returncode == 0, completed.stderr
+    assert json.loads(completed.stdout)["path"] == "choose"
+
+
+def test_the_page_says_how_far_the_reading_has_got(driver_script: Path) -> None:
+    looking = reading_of(driver_script, {"stage": "looking", "done": 0, "total": 0})
+    nothing_yet = reading_of(driver_script, None)
+    reading = reading_of(driver_script, {"stage": "reading", "done": 412, "total": 1987})
+    one_left = reading_of(driver_script, {"stage": "reading", "done": 0, "total": 1})
+    preparing = reading_of(driver_script, {"stage": "preparing", "done": 0, "total": 0})
+
+    assert looking["words"] == "Looking for your agents' history on this Mac."
+    assert looking["fraction"] is None
+    assert nothing_yet["words"] == looking["words"]
+    assert reading["words"] == "Reading your history: 412 of 1,987 sessions."
+    assert round(reading["fraction"], 3) == 0.207
+    assert one_left["words"] == "Reading your history: 0 of 1 session."
+    assert preparing["words"] == "Getting what it read ready to show you."
+    assert preparing["fraction"] is None
+
+
+def test_a_reading_that_failed_is_said_plainly_with_what_to_do_next(driver_script: Path) -> None:
+    failed = reading_of(driver_script, {"stage": "failed", "done": 0, "total": 0})
+
+    assert failed["failed"] is True
+    assert "could not read" in failed["words"]
+    assert "Start a new record today" in failed["words"]
+
+
+def test_after_the_export_is_asked_for_the_page_says_it_is_being_made_until_goodall_has_made_it(
+    driver_script: Path,
+) -> None:
+    """The saved answers file is not the result: the page waits for goodall to say the export is made (goodall-kei4)."""
+    waiting_for_the_file = reading_of(driver_script, {"stage": "ready", "done": 0, "total": 0})
+    making = reading_of(driver_script, {"stage": "making", "done": 0, "total": 0})
+    made = reading_of(driver_script, {"stage": "made", "done": 0, "total": 0})
+    not_made = reading_of(driver_script, {"stage": "not_made", "done": 0, "total": 0})
+
+    assert waiting_for_the_file["export_pending"] is True
+    assert making["export_pending"] is True
+    assert making["export_words"] == "Goodall is making your export."
+    assert made["export_pending"] is False
+    assert made["export_words"].startswith("Your export is made.")
+    assert not_made["export_pending"] is False
+    assert "Terminal" in not_made["export_words"]

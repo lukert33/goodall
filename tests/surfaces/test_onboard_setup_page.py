@@ -15,6 +15,7 @@ import io
 import json
 import os
 import re
+import time
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -451,3 +452,30 @@ def test_a_path_with_control_characters_is_never_printed_raw(tmp_path: Path) -> 
     assert "\x1b" not in standard_output.getvalue()
     assert "down?[2Jloads" in one_line(standard_output.getvalue())
     assert "drag the file from Finder" in one_line(standard_output.getvalue())
+
+
+def test_the_page_opens_before_the_history_is_read_and_the_history_arrives_beside_it(tmp_path: Path) -> None:
+    """goodall-kei4: the page says the history is still being read, then a script file beside it holds the history."""
+    seen: dict[str, Any] = {}
+
+    def look_beside_the_page_then_finish(page: Path) -> tuple[str, str]:
+        seen["starting_history"] = starting_answers_in(page)["history"]
+        history_file = page.parent / "goodall-history.js"
+        progress_file = page.parent / "goodall-history-progress.js"
+        for _ in range(500):
+            if progress_file.exists() and "ready" in progress_file.read_text():
+                break
+            time.sleep(0.01)
+        seen["progress"] = progress_file.read_text()
+        seen["history"] = history_file.read_text()
+        return "goodall-answers.toml", answers_text(tmp_path, starting_answers_in(page)["one_time_code"])
+
+    person = PersonAtTheBrowser(look_beside_the_page_then_finish)
+
+    exit_code, _output, errors = run_onboard(person)
+
+    assert exit_code == exit_codes.SUCCESS, errors
+    assert seen["starting_history"] == {"reading": True}
+    assert '"stage": "ready"' in seen["progress"]
+    assert seen["history"].startswith("window.goodallHistory = {")
+    assert '"sessions": []' in seen["history"]

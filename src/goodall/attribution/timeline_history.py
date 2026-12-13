@@ -47,6 +47,7 @@ Decisions a reader would otherwise reverse-engineer:
 """
 
 import tempfile
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -197,12 +198,21 @@ def read_history(
     return read_history_of(inventory, selection, now)
 
 
-def read_history_of(inventory: Inventory, selection: Selection, now: datetime) -> HistoryRead:
+def read_history_of(
+    inventory: Inventory,
+    selection: Selection,
+    now: datetime,
+    on_progress: Callable[[int, int], None] | None = None,
+) -> HistoryRead:
     """The preview timeline's entries for what an inventory already made for `selection` holds, in time order.
 
     A caller that needs the inventory too, such as the setup page's history
     path (goodall.surfaces.history_share), finds it once and reads the
     entries here, so the sessions it counts are the ones the entries came from.
+
+    `on_progress`, when given, is called with (Claude transcripts looked at,
+    transcripts to read) as they are read, so the setup page can show a
+    progress bar (goodall-kei4).
     """
     projects_folder = claude_family.claude_projects_folder()
     read = HistoryRead(entries=[], problems=list(inventory.problems), metadata={})
@@ -246,6 +256,7 @@ def read_history_of(inventory: Inventory, selection: Selection, now: datetime) -
                 codex_threads=threads_by_folder[codex_folder] if codex_folder is not None else None,
                 gemini_folder=gemini_folder if place == 0 and conversations else None,
                 antigravity_conversations=conversations if place == 0 else None,
+                on_progress=on_progress if place == 0 else None,
             )
             for problem in build.problems:
                 if problem not in read.problems:
