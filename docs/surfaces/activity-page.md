@@ -59,7 +59,9 @@ row.
   harness's own lines are not steps.
 - **Work blocks**, by day, each with its workstream and counts. Open one to
   see the mistakes you marked, your notes, and what you asked (the first
-  five prompts).
+  five prompts). Each also gives the `goodall summary <work block id>`
+  command that opens it on the work block page, where a marked mistake can
+  be changed; the menu bar icon no longer opens that page directly.
 
 Untick an application or a workstream to leave it out of the page's
 numbers.

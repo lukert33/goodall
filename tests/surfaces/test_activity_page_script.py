@@ -45,6 +45,7 @@ function run(argv) {
     return JSON.stringify(viewFromHash(data, hashFromState(state, input.screen, input.open)));
   }
   if (input.ask === "view") { return JSON.stringify(viewFromHash(data, input.hash)); }
+  if (input.ask === "summary_command") { return JSON.stringify(data.work_blocks.map(summaryCommandFor)); }
   if (input.ask === "words") {
     return JSON.stringify([durationWords(0), durationWords(20), durationWords(720), durationWords(6000),
       dayForPeople("2026-12-05"), rangeForPeople("2026-12-05", "2026-12-07")]);
@@ -197,3 +198,11 @@ def test_lengths_of_time_and_days_are_said_as_a_person_says_them(dedicated: dict
         "Sat, Dec 5",
         "Sat, Dec 5 to Mon, Dec 7",
     ]
+
+
+def test_each_work_block_names_the_goodall_summary_command_that_opens_its_page(dedicated: dict[str, Any]) -> None:
+    commands = ask(dedicated, "summary_command")
+
+    ids = [block["id"] for block in dedicated["work_blocks"]]
+    assert commands == [f"goodall summary {block_id}" for block_id in ids]
+    assert len(commands) == 5
