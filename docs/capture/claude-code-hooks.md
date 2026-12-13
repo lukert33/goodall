@@ -126,7 +126,13 @@ touch ~/.config/goodall/hooks-off
 Every refusal names this file. While it exists, goodall records no
 heartbeats and checks no prompt, and `goodall doctor` fails until you
 remove it (`rm ~/.config/goodall/hooks-off`). Agent sessions are still
-copied when a work block ends.
+copied when a work block ends, but a work block with no heartbeat for
+3 hours ends by itself, at the last one.
+
+So it is never forgotten: `goodall start` and `goodall status` warn while
+it exists, `goodall status --json` says `"hooks_off": true`, the menu bar
+icon shows a line under its status line, `goodall onboard` warns and
+leaves the file alone, and `goodall teardown` removes it.
 
 Hooks written by a goodall older than this have no script around them;
 `goodall doctor` warns about them, and running `goodall onboard` again

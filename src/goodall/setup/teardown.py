@@ -22,8 +22,12 @@ What it removes, in this order (each is one `Removal`):
    Antigravity's hooks file. Every other hook and setting is kept as it
    was; an event whose only hooks were goodall's goes with them, as does
    a `hooks` table left empty, because goodall added them.
-4. The first-sign-in-done marker, the env file and local settings, and
-   goodall's settings folder if that leaves it empty.
+4. The first-sign-in-done marker, the hooks-off file, the env file and
+   local settings, and goodall's settings folder if that leaves it empty.
+   The hooks-off file (goodall.capture.hook_commands) is the switch that
+   turns every goodall hook off; left behind, a later `goodall onboard`
+   would start with its hooks off (goodall-wpiq). Goodall did not install
+   it, so it is not one of the teardown record's items.
 5. From an administrator account only, with `sudo` and the terminal handed
    over, as the administrator install does (goodall.setup.administrator_install):
    the two LaunchAgents, the PATH file and the staged files, then the
@@ -98,6 +102,7 @@ from goodall.attribution.timeline_command import build_timeline_after_work_block
 from goodall.capture import records, work_blocks
 from goodall.capture.antigravity_hook import HOOKS_ENTRY_NAME, antigravity_hooks_file
 from goodall.capture.claude_telemetry_settings import telemetry_environment
+from goodall.capture.hook_commands import HOOKS_OFF_FILE_NAME
 from goodall.capture.record_repo import RecordWriteOutcome, write_record
 from goodall.capture.work_block_commands import Clock, run_stop
 from goodall.core import exit_codes
@@ -196,8 +201,9 @@ class Removal:
     """One thing teardown would remove or end, and how.
 
     `id` is stable, for agents: one of records.TEARDOWN_ITEMS for a file or
-    folder, or "recording" and "menu_bar_icon" for what is ended rather than
-    removed. `what` names it for a person; `path` is where it is, or None
+    folder goodall installed or added, "hooks_off_file" for the switch a
+    person or agent may have made, or "recording" and "menu_bar_icon" for
+    what is ended rather than removed. `what` names it for a person; `path` is where it is, or None
     for recording.
     """
 
@@ -587,12 +593,16 @@ def plan_antigravity_hooks() -> Removal | Failure | None:
 
 
 def plan_account_files(location: LocalSettingsLocation) -> list[Removal]:
-    """The marker, the env file and local settings: goodall's own files in this account (see the module docstring)."""
+    """The marker, the hooks-off file, the env file and local settings: goodall's files here (module docstring)."""
     removals = []
     marker = location.config_directory / FIRST_SIGN_IN_DONE_FILE_NAME
     if os.path.lexists(marker):
         details = ["the note that first sign-in setup finished in this account"]
         removals.append(Removal("first_sign_in_marker", "First sign-in marker", marker, details, [RemoveFile(marker)]))
+    hooks_off = location.config_directory / HOOKS_OFF_FILE_NAME
+    if os.path.lexists(hooks_off):
+        details = ["turns goodall's hooks off; a later goodall onboard would otherwise start with them off"]
+        removals.append(Removal("hooks_off_file", "Hooks-off file", hooks_off, details, [RemoveFile(hooks_off)]))
     env_file = location.config_directory / ENV_FILE_NAME
     if os.path.lexists(env_file):
         details = ["holds only references into the secrets manager, never a secret; the secrets stay there"]

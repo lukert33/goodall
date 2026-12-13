@@ -41,13 +41,20 @@ recognized, so onboarding replaces them and teardown removes them;
 Imports: standard library and hook-safe goodall modules only (AGENTS.md
 invariant 7), because goodall.capture.hook reads the hooks-off switch on
 every prompt.
+
+goodall start, goodall status and goodall icon-state warn while the
+hooks-off file exists (goodall-wpiq), in the words below, so a work block
+never runs without its prompt gate and heartbeats unnoticed. Any agent with
+a terminal can create the file, and every refusal names it.
 """
 
 import shlex
 from dataclasses import dataclass
 from pathlib import Path
 
+from goodall.capture.work_blocks import IDLE_LIMIT
 from goodall.core.local_settings import RelativeConfigDirectoryError, find_local_settings_location
+from goodall.core.terminal import Failure
 
 # The file whose presence turns every goodall hook off, in the settings
 # folder beside local settings (`~/.config/goodall/hooks-off`).
@@ -196,3 +203,36 @@ def hooks_off_file_as_written() -> str:
         return "~/" + str(switch.relative_to(Path.home()))
     except ValueError:
         return str(switch)
+
+
+def hooks_off_warning() -> Failure:
+    """The warning goodall start and goodall status give while the hooks-off file exists.
+
+    It says only what stops. The prompt gate and the heartbeats stop; agent
+    sessions are still copied when a work block ends, because that copy
+    reads the applications' own files (goodall.capture.agent_session_copies),
+    and other collectors such as ActivityWatch and telemetry go on. A work
+    block that hears no heartbeat is closed at its last one once
+    IDLE_LIMIT passes, which is why the person is told.
+    """
+    switch = hooks_off_file_as_written()
+    idle_hours = int(IDLE_LIMIT.total_seconds() // 3600)
+    return Failure(
+        kind="goodall_hooks_turned_off",
+        what_happened=(
+            "Goodall's hooks are turned off, so goodall is not checking your prompts in Claude Code and "
+            "Antigravity or noting that you are still active there."
+        ),
+        why=(
+            f"The file {switch} turns them off; it is the switch for when goodall itself is not working. Agent "
+            f"sessions are still copied when a work block ends, but a work block with no activity for {idle_hours} h "
+            "ends by itself, at the last activity goodall noted."
+        ),
+        what_to_do_next="To turn the hooks back on, delete the file. Run this in Terminal:",
+        commands_to_try=(f"rm {switch}",),
+    )
+
+
+def hooks_off_menu_line() -> str:
+    """The line the menu bar icon shows under its status line while the hooks-off file exists."""
+    return f"Goodall's hooks are turned off. To turn them back on, delete {hooks_off_file_as_written()}."

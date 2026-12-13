@@ -19,8 +19,9 @@ What each command does, in order:
   what earlier work blocks left behind (below); then, unless a work block
   is already active, observe the machine and create the marker. With one already active it changes nothing, says which
   one and since when, and exits 0, so running it twice is harmless. Either
-  way it then brings the menu bar icon back, if its helper is installed
-  and not running (goodall.surfaces.menu_bar_icon).
+  way it then warns while the hooks-off file exists (goodall-wpiq), and
+  brings the menu bar icon back, if its helper is installed and not
+  running (goodall.surfaces.menu_bar_icon).
 - `goodall stop`: find the eval and settle, as above; then end the active
   work block cleanly, copy every agent session that has a record inside it
   into the log directory (goodall.capture.agent_session_copies), copy
@@ -89,6 +90,7 @@ from goodall.capture import (
     agent_session_copies,
     claude_family,
     goodall_started_sessions,
+    hook_commands,
     hook_problems,
     records,
     telemetry_capture,
@@ -195,6 +197,7 @@ def run_start(
     if active is not None:
         exit_code = report_already_active(terminal, active, workstream)
         make_sure_receiver_runs(terminal, runner, log_directory, active.id, telemetry_port, now)
+        show_hooks_off(terminal)
         show_icon_brought_back(terminal, runner)
         if not activitywatch_recording:
             show_notification(terminal, runner, notifications.activitywatch_not_recording(active.record.workstream))
@@ -245,6 +248,7 @@ def run_start(
         )
     terminal.show_paragraph(started + "Goodall is recording until you run goodall stop.")
     show_receiver_start(terminal, receiver_start, telemetry_port)
+    show_hooks_off(terminal)
     show_icon_brought_back(terminal, runner)
     if background is not None:
         show_notification(terminal, runner, notifications.background_start(workstream, background))
@@ -298,6 +302,18 @@ def show_notification(terminal: Terminal, runner: Runner, notification: notifica
     warning = notifications.show(runner, notification)
     if warning is not None:
         terminal.show_warnings([warning])
+
+
+def show_hooks_off(terminal: Terminal) -> None:
+    """Warn while the hooks-off file exists, once the work block is started or found active (goodall-wpiq).
+
+    The work block records all the same: the warning is there because no
+    prompt is checked and no heartbeat is left while the file exists
+    (goodall.capture.hook_commands). A start from the menu bar icon shows
+    no warning, so the icon shows a line of its own (goodall.surfaces.icon_state).
+    """
+    if hook_commands.hooks_are_off():
+        terminal.show_warnings([hook_commands.hooks_off_warning()])
 
 
 def show_icon_brought_back(terminal: Terminal, runner: Runner) -> None:

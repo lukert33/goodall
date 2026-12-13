@@ -978,3 +978,35 @@ def test_keep_recording_leaves_the_menu_when_the_work_block_is_paused_or_stopped
     [rendering] = run_driver(driver, [answered(PAUSED)])
 
     assert "Keep recording" not in row_titles(rendering)
+
+
+# ---------------------------------------------------------------------------
+# The hooks-off file (goodall-wpiq)
+# ---------------------------------------------------------------------------
+
+
+HOOKS_OFF_LINE = "Goodall's hooks are turned off. To turn them back on, delete ~/.config/goodall/hooks-off."
+
+
+def with_hooks_off(output: str) -> str:
+    """The same answer from goodall, while the hooks-off file exists."""
+    document = json.loads(output)
+    document["hooks_off"] = True
+    document["hooks_off_line"] = HOOKS_OFF_LINE
+    return json.dumps(document)
+
+
+def test_the_menu_shows_goodalls_hooks_off_line_under_the_status_line(driver: Path) -> None:
+    [rendering] = run_driver(driver, [answered(with_hooks_off(RECORDING))])
+
+    assert row_titles(rendering)[:3] == ["Recording research since 09:30", HOOKS_OFF_LINE, ""]
+    assert row(rendering, HOOKS_OFF_LINE)["enabled"] is False
+    # The rest of the menu works as before: the line only tells.
+    assert "Stop recording" in enabled_titles(rendering)
+
+
+def test_the_menu_has_no_hooks_off_line_when_goodall_gives_none(driver: Path) -> None:
+    # An older goodall's answer has no `hooks_off_line` key at all.
+    [rendering] = run_driver(driver, [answered(RECORDING)])
+
+    assert row_titles(rendering)[:2] == ["Recording research since 09:30", ""]

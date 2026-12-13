@@ -41,6 +41,8 @@ The document, which is a stable contract with the helper
     setup               {usable, reason}: reason is null when usable, else a sentence for a person
     watch_folder        the folder whose changes mean "ask again", or null
     ask_notification_permission   true once goodall is set up here: the icon may ask macOS
+    hooks_off           true while the hooks-off file exists, so goodall's hooks do nothing
+    hooks_off_line      while hooks_off, the gray line the menu shows under the status line; else null
 
 Decisions a reader would otherwise reverse-engineer:
 
@@ -93,13 +95,20 @@ Decisions a reader would otherwise reverse-engineer:
   System Settings, so it must not come before setup has told them it is
   coming. The icon asks the first time it reads true, once per run; macOS
   shows nothing when it has its answer already.
+- `hooks_off` and `hooks_off_line` (goodall-wpiq) are read whether or not
+  setup is usable: the hooks-off file is in the settings folder and does
+  not depend on the eval. While it exists no prompt is checked and no
+  heartbeat is left (goodall.capture.hook_commands), and a start from the
+  menu shows no terminal warning, so the menu says so itself. The line
+  names the file as a person would type it. Adding the keys did not raise
+  `schema_version`.
 - The exit code is 0 when setup is usable and 1 when it is not. The
   document is printed either way, and the helper reads the document.
 """
 
 from datetime import datetime, timedelta
 
-from goodall.capture import work_blocks
+from goodall.capture import hook_commands, work_blocks
 from goodall.capture.time_limit_check import WARNING_BEFORE
 from goodall.capture.work_block_commands import Clock, describe_duration, find_eval_for_work_blocks
 from goodall.core import exit_codes
@@ -139,6 +148,8 @@ def run_icon_state(terminal: Terminal, clock: Clock, as_json: bool) -> int:
         reason = setup_reason(document)
         if reason is not None:
             terminal.show_paragraph(reason)
+        if isinstance(document["hooks_off_line"], str):
+            terminal.show_paragraph(document["hooks_off_line"])
     return exit_code
 
 
@@ -242,6 +253,7 @@ def icon_state_document(eval_for_this_account: EvalForThisAccount, now: datetime
         "setup": {"usable": True, "reason": None},
         "watch_folder": str(watch_folder),
         "ask_notification_permission": True,
+        **hooks_off_keys(),
     }
 
 
@@ -277,7 +289,15 @@ def unusable_document(failures: list[Failure]) -> dict[str, object]:
         "setup": {"usable": False, "reason": reason},
         "watch_folder": None,
         "ask_notification_permission": False,
+        **hooks_off_keys(),
     }
+
+
+def hooks_off_keys() -> dict[str, object]:
+    """`hooks_off` and `hooks_off_line`, the same whether or not setup is usable."""
+    if hook_commands.hooks_are_off():
+        return {"hooks_off": True, "hooks_off_line": hook_commands.hooks_off_menu_line()}
+    return {"hooks_off": False, "hooks_off_line": None}
 
 
 def describe_since(moment: datetime, now: datetime) -> str:

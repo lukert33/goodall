@@ -906,3 +906,26 @@ def test_answers_that_leave_out_the_time_limit_write_none_and_keep_one_already_s
     settings = read_local_settings()
     assert isinstance(settings, LocalSettings)
     assert settings.work_block_time_limit_minutes == 90
+
+
+def test_onboard_warns_when_the_hooks_off_file_would_keep_goodalls_hooks_off(tmp_path: Path) -> None:
+    # Left by an earlier eval, or made by an agent (goodall-wpiq): goodall leaves it, and says so.
+    config_folder().mkdir(parents=True, exist_ok=True)
+    hooks_off = config_folder() / "hooks-off"
+    hooks_off.touch()
+    answers_file = write_answers(tmp_path, answers_text(tmp_path))
+
+    exit_code, _, errors = run_goodall(["onboard", "--answers", str(answers_file)])
+
+    assert exit_code == exit_codes.SUCCESS
+    assert hooks_off.exists()
+    assert f"{hooks_off} exists, so the hooks goodall is adding will do nothing" in one_line(errors)
+    assert f"rm {hooks_off}" in errors
+
+
+def test_onboard_says_nothing_about_the_hooks_off_file_when_there_is_none(tmp_path: Path) -> None:
+    answers_file = write_answers(tmp_path, answers_text(tmp_path))
+
+    _, _, errors = run_goodall(["onboard", "--answers", str(answers_file)])
+
+    assert "hooks-off" not in errors

@@ -217,6 +217,9 @@ def test_icon_state_when_not_recording_gives_the_whole_documented_shape(account:
         # goodall is set up here, so the icon may ask macOS for permission
         # to show notifications; macOS itself asks the person only once.
         "ask_notification_permission": True,
+        # The hooks-off file is not there, so goodall's hooks are on.
+        "hooks_off": False,
+        "hooks_off_line": None,
     }
 
 
@@ -426,6 +429,8 @@ def test_icon_state_without_local_settings_says_setup_is_not_usable_and_exits_1(
         "watch_folder": None,
         # Not before setup: the person has not yet been told the question is coming.
         "ask_notification_permission": False,
+        "hooks_off": False,
+        "hooks_off_line": None,
     }
     assert snapshot(account.root) == before
 
@@ -599,3 +604,50 @@ def test_a_time_limit_the_person_lifted_is_not_shown_and_keep_recording_is_not_o
     assert document["time_limit"] is None
     assert document["enabled"]["keep_recording"] is False
     assert document["status_line"] == "Recording research since 09:30"
+
+
+# ---------------------------------------------------------------------------
+# The hooks-off file (goodall-wpiq)
+# ---------------------------------------------------------------------------
+
+
+HOOKS_OFF_LINE = "Goodall's hooks are turned off. To turn them back on, delete ~/goodall-config/hooks-off."
+
+
+def test_icon_state_says_when_the_hooks_off_file_exists_with_a_line_for_the_menu(account: Account) -> None:
+    run_work_block_command(account, ["start"])
+    (account.config_directory / "hooks-off").touch()
+    before = snapshot(account.root)
+
+    document = run_icon_state(account).document
+
+    assert document["hooks_off"] is True
+    assert document["hooks_off_line"] == HOOKS_OFF_LINE
+    assert document["state"] == "recording"
+    assert snapshot(account.root) == before
+
+
+def test_icon_state_has_no_hooks_off_line_while_the_file_is_absent(account: Account) -> None:
+    document = run_icon_state(account).document
+
+    assert document["hooks_off"] is False
+    assert document["hooks_off_line"] is None
+
+
+def test_icon_state_says_hooks_off_even_when_setup_is_not_usable(account: Account) -> None:
+    (account.config_directory / "hooks-off").touch()
+    (account.config_directory / "local-settings.toml").unlink()
+
+    document = run_icon_state(account).document
+
+    assert document["hooks_off"] is True
+    assert document["hooks_off_line"] == HOOKS_OFF_LINE
+
+
+def test_icon_state_without_json_prints_the_hooks_off_line(account: Account) -> None:
+    (account.config_directory / "hooks-off").touch()
+
+    run = run_icon_state(account, as_json=False)
+
+    assert run.standard_output.startswith("Not recording\n\n")
+    assert " ".join(run.standard_output.split()) == "Not recording " + HOOKS_OFF_LINE
