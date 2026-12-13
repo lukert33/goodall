@@ -698,7 +698,8 @@ function readingBlock() {
 
 // After Make the export: the saved file is only the request, so the page says the export is being made until goodall says it is.
 function exportBlock() {
-  var words = '<p id="history-export-words"><strong>' + escapeHtml(historyExportWords(historyProgress)) + "</strong></p>";
+  var heading = historyExportDone(historyProgress) ? '<h2 id="history-export-done">Done</h2>' : "";
+  var words = heading + '<p id="history-export-words"><strong>' + escapeHtml(historyExportWords(historyProgress)) + "</strong></p>";
   var bar = historyExportPending(historyProgress) ? '<progress aria-labelledby="history-export-words"></progress>' : "";
   return words + bar;
 }
@@ -970,6 +971,7 @@ function lookAtProgress() {
     if (missedLoads >= 5) {
       watching = false;
       if (historyIsBeingRead()) heardFromGoodall({ stage: "failed", done: 0, total: 0 });
+      else if (finishPresses > 0 && historyExportPending(historyProgress)) heardFromGoodall({ stage: "gone", done: 0, total: 0 });
       return;
     }
     setTimeout(lookAtProgress, 1000);
@@ -997,7 +999,7 @@ function heardFromGoodall(progress) {
     if (progress.stage === "failed") { watching = false; return; }
   } else {
     // Before goodall has begun to make the export the file still says "ready": the page keeps its own "making".
-    if (progress.stage === "making" || progress.stage === "made" || progress.stage === "not_made") historyProgress = progress;
+    if (progress.stage === "making" || progress.stage === "made" || progress.stage === "not_made" || progress.stage === "gone") historyProgress = progress;
     var exportPlace = document.querySelector('[data-live="history-export"]');
     if (exportPlace) exportPlace.innerHTML = exportBlock();
     if (!historyExportPending(historyProgress)) { watching = false; return; }

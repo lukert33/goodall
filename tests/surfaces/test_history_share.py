@@ -234,6 +234,21 @@ def test_the_page_is_told_the_export_is_being_made_until_goodall_has_made_it(his
     assert '"stage": "making"' in browser.progress_when_the_summary_opened[0]
 
 
+def test_goodall_stays_long_enough_after_the_export_for_the_page_to_hear_it_is_made(
+    history: SyntheticHistory, no_real_waiting: list[float]
+) -> None:
+    """goodall-pkjl: the page's folder is removed when onboard ends, so the page never heard "made" and hung."""
+    repository = str(history.sessions["main_checkout"].cwd)
+    browser = BrowserThatSaves(
+        lambda code: history_answers_text(code=code, folders=[repository]), history.home / "Downloads"
+    )
+
+    exit_code, _output, errors = run_onboard(browser)
+
+    assert exit_code == exit_codes.SUCCESS, errors
+    assert no_real_waiting[-1] >= 2.0
+
+
 def test_sharing_history_on_the_page_writes_the_incident_file_and_runs_the_metadata_export(
     history: SyntheticHistory,
 ) -> None:
