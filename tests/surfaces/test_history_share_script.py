@@ -368,16 +368,12 @@ def test_moving_the_first_day_past_the_last_moves_the_last_with_it(driver_script
     assert (history["since"], history["until"]) == ("2026-12-05", "2026-12-05")
 
 
-def test_a_last_day_before_the_first_or_more_than_fourteen_days_is_a_problem_the_page_names(
-    driver_script: Path,
-) -> None:
+def test_a_last_day_before_the_first_is_a_problem_but_a_long_range_is_not(driver_script: Path) -> None:
     backward = state_after(driver_script, [*FILLED_IN, ["until", "2026-12-01"]])["problems"]
-    fourteen = state_after(driver_script, [*FILLED_IN, ["since", "2026-11-20"], ["until", "2026-12-03"]])["problems"]
-    fifteen = state_after(driver_script, [*FILLED_IN, ["since", "2026-11-19"], ["until", "2026-12-03"]])["problems"]
+    long_range = state_after(driver_script, [*FILLED_IN, ["since", "2026-11-13"], ["until", "2026-12-12"]])["problems"]
 
     assert "history.until" in backward
-    assert "history.until" not in fourteen
-    assert "14 days" in fifteen["history.until"]
+    assert "history.until" not in long_range
 
 
 def test_leaving_a_folder_out_and_keeping_the_unplaced_sessions_is_a_problem_the_page_names(

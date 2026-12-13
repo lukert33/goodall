@@ -8,8 +8,8 @@ of seven screens, and this module is its Python half.
 
 Who calls it: goodall.surfaces.setup_page. `history_for_page` gives the
 page everything its screens show, when the page is written: nothing is
-listening behind the page (ADR 0030), so the sessions and the steps of the
-last DAYS_ON_THE_PAGE days are written into it, and the clicks stay in the
+listening behind the page (ADR 0030), so the sessions and the steps are
+written into it, and the clicks stay in the
 browser until Make the export saves one answers file. The waiting
 `goodall onboard` hands each file it finds to `read_history_file` and runs
 a good one with `run_history_answers`.
@@ -77,7 +77,7 @@ Decisions a reader would otherwise reverse-engineer:
 
 import tomllib
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 from goodall.attribution import timeline_command, timeline_entries, timeline_history
@@ -106,12 +106,10 @@ SUMMARY_PAGE_NAME = "export-summary.html"
 # The most steps a person can mark on the page: far more than anyone marks, and few enough to read in a header.
 MOST_MOMENTS = 50
 
-# How many days of history the page holds, counted back from today, and the most steps it holds in all. The page
-# carries every step in its own text, so a Mac with a long busy history must not make a page too heavy to open.
-DAYS_ON_THE_PAGE = 30
+# The most steps the page holds in all. The page carries every step in its own text, so a Mac with a long busy
+# history must not make a page too heavy to open. There is no limit on how far back the range can go, or how long it
+# is: longitudinal history is the point (goodall-yrff). Only the steps held are capped.
 MOST_STEPS_ON_THE_PAGE = 3000
-# The longest range a person can share from the page, in days, both ends counted.
-MOST_DAYS_SHARED = 14
 
 # The applications as a person says them, by the timeline's source (goodall.attribution.timeline_entries).
 CLAUDE_CODE = "Claude Code"
@@ -158,7 +156,8 @@ class HistoryAnswers:
 def history_for_page(runner: Runner, now: datetime) -> dict[str, object]:
     """The history on this Mac as the page's script reads it: who worked where on which days, and each day's steps.
 
-    It covers the last DAYS_ON_THE_PAGE days, in this Mac's time zone:
+    It covers all the history on this Mac, in this Mac's time zone, from the
+    earliest day any session was active to today:
 
     - `sessions` has one row for each Claude Code session, Codex thread and
       Antigravity conversation: its application, the folder it worked in
@@ -183,7 +182,7 @@ def history_for_page(runner: Runner, now: datetime) -> dict[str, object]:
     lists, and the page says so.
     """
     last_day = now.astimezone().date()
-    first_day = last_day - timedelta(days=DAYS_ON_THE_PAGE - 1)
+    first_day = last_day
     document: dict[str, object] = {
         "first_day": first_day.isoformat(),
         "last_day": last_day.isoformat(),
@@ -194,7 +193,8 @@ def history_for_page(runner: Runner, now: datetime) -> dict[str, object]:
         "days": [],
         "steps_left_out": 0,
     }
-    selection = selection_from_flags(first_day.isoformat(), last_day.isoformat(), [], [])
+    # No first day: the range starts wherever the history does.
+    selection = selection_from_flags(None, last_day.isoformat(), [], [])
     if isinstance(selection, Failure):
         return document
     goodall_started, _settings_problems = goodall_started_from_settings()
@@ -204,6 +204,11 @@ def history_for_page(runner: Runner, now: datetime) -> dict[str, object]:
     )
     sessions, folders = sessions_for_page(inventory, projects_folder)
     document["sessions"] = sessions
+    for row in sessions:
+        for day_name in row["days"]:  # type: ignore[attr-defined]
+            if day_name < first_day.isoformat():
+                first_day = date.fromisoformat(day_name)
+    document["first_day"] = first_day.isoformat()
     read = timeline_history.read_history_of(inventory, selection, now)
     steps_of_the_page: list[TimelineEntry] = []
     step_counts: dict[str, int] = {}
@@ -445,8 +450,6 @@ def problem_places_in(table: dict[str, object]) -> list[str]:
             places.append("until must be a date such as 2026-11-24")
         elif isinstance(since, date) and until < since:
             places.append("until must not be before since")
-        elif isinstance(since, date) and (until - since).days >= MOST_DAYS_SHARED:
-            places.append(f"since and until must be at most {MOST_DAYS_SHARED} days, both counted")
     places.extend(moment_problem_places(table.get("moment")))
     places.extend(window_problem_places(table.get("window")))
     if table.get("sharing_level") not in SHARING_LEVELS:
