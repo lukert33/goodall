@@ -1,0 +1,169 @@
+"""The command lines goodall writes into Claude Code's and Antigravity's hook settings, and how to recognize them.
+
+goodall.setup.onboard writes these commands, goodall.setup.teardown takes
+them out, and goodall doctor's checks read them back, so all three agree
+here on one shape. goodall.capture.hook and goodall.capture.antigravity_hook
+read the hooks-off switch from here too.
+
+Why a hook is not simply `/usr/local/goodall/bin/goodall hook <event>`
+(goodall-kbl1, the owner, 2026-12-13): a hook must assume that goodall
+itself will some day be missing, broken or misconfigured, and must not stop
+the person's agents working in the meantime. A bare command fails closed
+when the program is gone: the shell exits 127, Claude Code's desktop app
+showed "Prompt blocked by a hook" on every prompt, and Antigravity, which
+passes over a hook that prints no JSON, retried "model unavailable" for
+minutes. So each command is a short `/bin/sh` script that
+
+- does nothing, successfully, when the hooks-off file exists (the switch a
+  person can use without editing JSON);
+- does nothing, successfully, when the goodall it names is not an
+  executable file;
+- otherwise runs goodall, and passes on only what goodall decided: for
+  Claude Code, exit 2 (goodall refusing the prompt) is kept and every other
+  failure becomes exit 0; for Antigravity, whose answer is the JSON printed,
+  a failure prints `{}`, which lets the prompt through.
+
+The script is fixed text, and the goodall program and event go after it as
+arguments (`sh -c <script> goodall-hook <program> hook <event>`), so a
+program path needs no quoting inside the script, and the arguments read
+the same as the older bare command. `/bin/sh` is named rather than left to
+the app's own shell, because a person's login shell may not be one that
+reads this syntax.
+
+A hang is the app's to end: Claude Code ends a hook at the `timeout` set
+beside it and carries on; Antigravity passes over a hook after its own
+30 seconds.
+
+Commands in the older bare shape, written before this module, are still
+recognized, so onboarding replaces them and teardown removes them;
+`is_fail_open` tells the two apart for goodall doctor.
+
+Imports: standard library and hook-safe goodall modules only (AGENTS.md
+invariant 7), because goodall.capture.hook reads the hooks-off switch on
+every prompt.
+"""
+
+import shlex
+from dataclasses import dataclass
+from pathlib import Path
+
+from goodall.core.local_settings import RelativeConfigDirectoryError, find_local_settings_location
+
+# The file whose presence turns every goodall hook off, in the settings
+# folder beside local settings (`~/.config/goodall/hooks-off`).
+HOOKS_OFF_FILE_NAME = "hooks-off"
+
+# The word after `goodall hook` that means the hook is Antigravity's.
+ANTIGRAVITY_WORD = "antigravity"
+
+# The shell every hook runs in, named in full (see the module docstring).
+SHELL = "/bin/sh"
+
+# The name the script runs under ($0), which also marks a command as goodall's.
+SCRIPT_NAME = "goodall-hook"
+
+# Where the shell looks for the hooks-off file: the same folder goodall's
+# local settings are in, GOODALL_CONFIG_DIR when it is set.
+HOOKS_OFF_TEST = '[ -e "${GOODALL_CONFIG_DIR:-$HOME/.config/goodall}/' + HOOKS_OFF_FILE_NAME + '" ]'
+
+# Claude Code's script. "$@" is the goodall program, `hook` and the event.
+# Only exit 2 is goodall refusing the prompt; anything else lets it through.
+CLAUDE_CODE_SCRIPT = (
+    f'if {HOOKS_OFF_TEST} || [ ! -x "$1" ]; then exit 0; fi; "$@"; if [ $? -eq 2 ]; then exit 2; fi; exit 0'
+)
+
+# Antigravity's script. Antigravity acts only on the JSON printed, and `{}`
+# lets everything through.
+ANTIGRAVITY_SCRIPT = f'if {HOOKS_OFF_TEST} || [ ! -x "$1" ]; then echo {{}}; exit 0; fi; "$@" || echo {{}}; exit 0'
+
+# How long Claude Code waits for one of goodall's hooks, in seconds, before
+# it ends the hook and carries on. The hook takes a fraction of a second.
+CLAUDE_CODE_TIMEOUT_SECONDS = 10
+
+
+@dataclass(frozen=True)
+class GoodallHookCommand:
+    """One goodall hook command from an app's hook settings.
+
+    - `program` is the goodall it runs, as written (a full path, a path
+      starting with `~/`, or just `goodall`). It is never shown.
+    - `event_name` is the event it names, or None for a bare `goodall hook`.
+    - `for_antigravity` is True for `goodall hook antigravity <event>`.
+    - `is_fail_open` is True when the command is the current wrapped shape,
+      False for an older bare command that fails closed when goodall is gone.
+    """
+
+    program: str
+    event_name: str | None
+    for_antigravity: bool
+    is_fail_open: bool
+
+
+def claude_code_hook_command(program: str, event_name: str) -> str:
+    """The command one of goodall's Claude Code hooks runs."""
+    return wrapped_command(CLAUDE_CODE_SCRIPT, [program, "hook", event_name])
+
+
+def antigravity_hook_command(program: str, event_name: str) -> str:
+    """The command one of goodall's Antigravity hooks runs."""
+    return wrapped_command(ANTIGRAVITY_SCRIPT, [program, "hook", ANTIGRAVITY_WORD, event_name])
+
+
+def wrapped_command(script: str, goodall_words: list[str]) -> str:
+    """`/bin/sh -c <script> goodall-hook <goodall words>`, each word quoted for the shell."""
+    words = [SHELL, "-c", script, SCRIPT_NAME, *goodall_words]
+    quoted = []
+    for word in words:
+        quoted.append(shlex.quote(word))
+    return " ".join(quoted)
+
+
+def read_hook_command(command: str) -> GoodallHookCommand | None:
+    """The goodall program and event in one hook command, wrapped or bare; None when it is not goodall's."""
+    try:
+        words = shlex.split(command)
+    except ValueError:
+        return None
+    is_fail_open = False
+    if len(words) >= 4 and Path(words[0]).name == "sh" and words[1] == "-c" and words[3] == SCRIPT_NAME:
+        script = words[2]
+        words = words[4:]
+        is_fail_open = script in [CLAUDE_CODE_SCRIPT, ANTIGRAVITY_SCRIPT]
+    if len(words) < 2 or Path(words[0]).name != "goodall" or words[1] != "hook":
+        return None
+    program = words[0]
+    if len(words) >= 3 and words[2] == ANTIGRAVITY_WORD:
+        if len(words) != 4:
+            return None
+        return GoodallHookCommand(program, words[3], for_antigravity=True, is_fail_open=is_fail_open)
+    if len(words) == 2:
+        return GoodallHookCommand(program, None, for_antigravity=False, is_fail_open=is_fail_open)
+    if len(words) == 3:
+        return GoodallHookCommand(program, words[2], for_antigravity=False, is_fail_open=is_fail_open)
+    return None
+
+
+def hooks_off_file() -> Path | None:
+    """The hooks-off file in this account's settings folder, or None when GOODALL_CONFIG_DIR is unusable."""
+    try:
+        location = find_local_settings_location()
+    except RelativeConfigDirectoryError:
+        return None
+    return location.config_directory / HOOKS_OFF_FILE_NAME
+
+
+def hooks_are_off() -> bool:
+    """True when the hooks-off file exists, so every goodall hook should do nothing."""
+    switch = hooks_off_file()
+    return switch is not None and switch.exists()
+
+
+def hooks_off_file_as_written() -> str:
+    """The hooks-off file as a person would type it: starting `~/` when it is in the home folder."""
+    switch = hooks_off_file()
+    if switch is None:
+        return "~/.config/goodall/" + HOOKS_OFF_FILE_NAME
+    try:
+        return "~/" + str(switch.relative_to(Path.home()))
+    except ValueError:
+        return str(switch)

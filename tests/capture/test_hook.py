@@ -64,6 +64,11 @@ def make_eval_account(tmp_path: Path, account_mode: str | None = None) -> EvalAc
     return EvalAccount(config_directory=config_directory, log_directory=log_directory)
 
 
+def hooks_off(eval_account: EvalAccount) -> str:
+    """The hooks-off file a refusal names, for local settings kept outside the home folder in these tests."""
+    return str(eval_account.config_directory / "hooks-off")
+
+
 def start_work_block(log_directory: Path) -> records.WorkBlockRecord:
     """Put a running work block's marker in the log directory, started a minute ago.
 
@@ -144,7 +149,8 @@ def test_a_prompt_with_no_work_block_is_refused_naming_the_menu_bar_icon_then_th
     assert completed.stderr == (
         "Goodall is not recording, so this prompt was not sent. "
         "Choose Record work block from goodall's menu bar icon, or run goodall start in Terminal, "
-        "then send your prompt again.\n"
+        "then send your prompt again. "
+        f"If goodall itself is not working, turn its hooks off with touch {hooks_off(eval_account)} in Terminal.\n"
     )
 
 
@@ -164,24 +170,40 @@ def test_a_prompt_while_recording_is_paused_is_refused_and_told_how_to_record_ag
     assert completed.stderr == (
         "Goodall is paused, so it is not recording and this prompt was not sent. "
         "To record again, choose Record work block from goodall's menu bar icon, or run goodall start in Terminal, "
-        "then send your prompt again.\n"
+        "then send your prompt again. "
+        f"If goodall itself is not working, turn its hooks off with touch {hooks_off(eval_account)} in Terminal.\n"
     )
 
 
-def test_a_prompt_is_refused_when_goodall_is_not_set_up(tmp_path: Path) -> None:
+def notice(completed: subprocess.CompletedProcess[str]) -> str:
+    """The notice a prompt that went through carried, from the one JSON object on standard output."""
+    answer = json.loads(completed.stdout)
+    assert sorted(answer) == ["systemMessage"]
+    return str(answer["systemMessage"])
+
+
+# A goodall that is not set up or is broken must never stop the person's
+# agents (goodall-kbl1): only goodall, running and finding no work block,
+# refuses a prompt. Each of these lets the prompt through and says why.
+
+
+def test_a_prompt_goes_through_with_a_notice_when_goodall_is_not_set_up(tmp_path: Path) -> None:
     empty_config_directory = tmp_path / "goodall-config"
     empty_config_directory.mkdir()
 
     completed = run_hook(empty_config_directory, ["UserPromptSubmit"], prompt_input())
 
-    assert completed.returncode == 2
-    assert completed.stderr == (
-        "Goodall is not set up in this macOS user account, so this prompt was not sent. "
-        "Run goodall onboard in a terminal to set it up, then send your prompt again.\n"
+    assert completed.returncode == 0, completed.stderr
+    assert completed.stderr == ""
+    assert notice(completed) == (
+        "Goodall is not set up in this macOS user account, so your prompt was sent without checking that goodall "
+        "is recording. Run goodall onboard in a terminal to set it up."
     )
 
 
-def test_a_prompt_is_refused_when_local_settings_are_broken_without_quoting_them(tmp_path: Path) -> None:
+def test_a_prompt_goes_through_with_a_notice_when_local_settings_are_broken_without_quoting_them(
+    tmp_path: Path,
+) -> None:
     eval_account = make_eval_account(tmp_path)
     # A secret pasted by mistake, unquoted, so the file is not valid TOML.
     settings_file = eval_account.config_directory / "local-settings.toml"
@@ -189,15 +211,17 @@ def test_a_prompt_is_refused_when_local_settings_are_broken_without_quoting_them
 
     completed = run_hook(eval_account.config_directory, ["UserPromptSubmit"], prompt_input())
 
-    assert completed.returncode == 2
-    assert completed.stderr == (
-        "Goodall cannot read its local settings, so this prompt was not sent. "
-        "Run goodall doctor in a terminal to see what to fix, then send your prompt again.\n"
+    assert completed.returncode == 0, completed.stderr
+    assert notice(completed) == (
+        "Goodall cannot read its local settings, so your prompt was sent without checking that goodall is "
+        "recording. Run goodall doctor in a terminal to see what to fix."
     )
-    assert "pastedbymistake" not in completed.stderr
+    assert "pastedbymistake" not in completed.stdout + completed.stderr
 
 
-def test_a_prompt_is_refused_when_the_log_directory_cannot_be_reached_without_naming_it(tmp_path: Path) -> None:
+def test_a_prompt_goes_through_with_a_notice_when_the_log_directory_cannot_be_reached_without_naming_it(
+    tmp_path: Path,
+) -> None:
     eval_account = make_eval_account(tmp_path)
     start_work_block(eval_account.log_directory)
     # As when the external drive holding the log directory is unplugged.
@@ -205,13 +229,27 @@ def test_a_prompt_is_refused_when_the_log_directory_cannot_be_reached_without_na
 
     completed = run_hook(eval_account.config_directory, ["UserPromptSubmit"], prompt_input())
 
-    assert completed.returncode == 2
-    assert completed.stderr == (
-        "Goodall cannot reach its log directory, so nothing can be recorded and this prompt was not sent. "
-        "If the log directory is on an external drive, connect it; then run goodall status in a terminal "
-        "and send your prompt again.\n"
+    assert completed.returncode == 0, completed.stderr
+    assert notice(completed) == (
+        "Goodall cannot reach its log directory, so your prompt was sent without checking that goodall is "
+        "recording. If the log directory is on an external drive, connect it; then run goodall status in a terminal."
     )
-    assert str(eval_account.log_directory) not in completed.stderr
+    assert str(eval_account.log_directory) not in completed.stdout
+
+
+def test_the_hooks_off_file_lets_every_prompt_through_silently_and_records_nothing(tmp_path: Path) -> None:
+    # Hooks written before goodall-kbl1 run goodall directly, with no shell
+    # around them to read the switch, so goodall reads it too.
+    eval_account = make_eval_account(tmp_path)
+    work_block = start_work_block(eval_account.log_directory)
+    (eval_account.config_directory / "hooks-off").touch()
+
+    prompt = run_hook(eval_account.config_directory, ["UserPromptSubmit"], prompt_input())
+    stop = run_hook(eval_account.config_directory, ["Stop"], hook_input("Stop"))
+
+    assert prompt.returncode == stop.returncode == 0
+    assert prompt.stdout == prompt.stderr == stop.stdout == stop.stderr == ""
+    assert heartbeat_sessions(eval_account.log_directory, work_block) == []
 
 
 # What Claude Code shows the person, through the hook's JSON `systemMessage`,
@@ -293,15 +331,14 @@ def test_a_prompt_whose_input_cannot_be_read_is_still_refused_when_no_work_block
     assert noted_hook_problems(eval_account.log_directory) == []
 
 
-def test_a_prompt_whose_input_cannot_be_read_is_still_refused_when_goodall_is_not_set_up(tmp_path: Path) -> None:
+def test_a_prompt_whose_input_cannot_be_read_goes_through_when_goodall_is_not_set_up(tmp_path: Path) -> None:
     not_set_up = tmp_path / "not-set-up"
     not_set_up.mkdir()
 
     completed = run_hook(not_set_up, ["UserPromptSubmit"], "{cut short")
 
-    assert completed.returncode == 2
-    assert completed.stdout == ""
-    assert "Goodall is not set up" in completed.stderr
+    assert completed.returncode == 0
+    assert "Goodall is not set up" in notice(completed)
 
 
 # Every hook event other than the prompt gate, each with the fields Claude
@@ -424,7 +461,8 @@ def test_in_dedicated_account_mode_a_prompt_while_paused_is_refused_with_the_pau
     assert completed.stderr == (
         "Goodall is paused, so it is not recording and this prompt was not sent. "
         "To record again, choose Record work block from goodall's menu bar icon, or run goodall start in Terminal, "
-        "then send your prompt again.\n"
+        "then send your prompt again. "
+        f"If goodall itself is not working, turn its hooks off with touch {hooks_off(dedicated_account)} in Terminal.\n"
     )
 
 
@@ -468,15 +506,13 @@ def test_an_account_mode_of_dedicated_written_out_keeps_the_prompt_gate_closed(t
     assert "run goodall start" in completed.stderr
 
 
-def test_an_account_mode_goodall_does_not_know_refuses_the_prompt_as_unreadable_settings_do(tmp_path: Path) -> None:
-    # Without a readable mode goodall cannot know the gate is off, and
-    # dedicated account mode is the safe assumption.
+def test_an_account_mode_goodall_does_not_know_is_treated_as_unreadable_settings(tmp_path: Path) -> None:
     misspelled_account = make_eval_account(tmp_path, account_mode="mixd")
 
     completed = run_hook(misspelled_account.config_directory, ["UserPromptSubmit"], prompt_input())
 
-    assert completed.returncode == 2
-    assert "Goodall cannot read its local settings" in completed.stderr
+    assert completed.returncode == 0
+    assert "Goodall cannot read its local settings" in notice(completed)
 
 
 def test_in_mixed_account_mode_an_unreachable_log_directory_does_not_refuse_the_prompt(tmp_path: Path) -> None:
