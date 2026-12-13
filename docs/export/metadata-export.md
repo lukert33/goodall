@@ -5,7 +5,7 @@ share: it holds no text they or their agents wrote. It applies ADR 0017's
 release steps to the timeline (docs/attribution/timeline.md). The code is
 `src/goodall/export/metadata_export.py`.
 
-Rules version: **8** (`METADATA_EXPORT_RULES_VERSION`). Change this file
+Rules version: **9** (`METADATA_EXPORT_RULES_VERSION`). Change this file
 and the version in the same edit as the rules.
 
 ## What it reads
@@ -107,8 +107,9 @@ shows them, for an eval.
 ## What it writes
 
 - `timeline.json`: facts about the export (`format`, `made_by`, `made_at`,
-  `made_from`, `goodall_version`, `rule_versions`, and `window` when the
-  export was cut to one), then `evidence` (the evidence header's parts),
+  `made_from`, `goodall_version`, `rule_versions`, and `window` or
+  `highlights` when the export was cut to the context the person chose),
+  then `evidence` (the evidence header's parts),
   `work_blocks`, `projects`, `sessions` and `entries`.
 - `README.md`: the evidence header first (`evidence-header.md`), then what
   is in the export, what is not, what it can still reveal, and every rule
@@ -128,6 +129,17 @@ outside but a count in the evidence header. `timeline.json` gives the
 window as `window`, with `started_at` and `ended_at` cut to the minute in
 UTC, or `null` for a side left open. A window that holds nothing stops the
 export. Without a `[window]`, the export is what it was in version 7.
+
+New in rules version 9 (goodall-q55e): an incident file of version 3 gives
+several numbered highlights, each with a window of its own
+(`evidence-header.md`). The export holds the entries that started inside
+any of those windows, and `timeline.json` gives `highlights` in place of
+`window`: a list of `{"number", "window"}`, in the highlights' order, each
+window as above. When a highlight gives no window it shares the whole
+range, so the export is not cut at all and gives no `highlights`; it
+warns when other highlights did give a window.
+The README's "In this evidence" then says what happened outside "the
+windows shared" was left out, when there are two or more.
 
 ## The person's own words
 

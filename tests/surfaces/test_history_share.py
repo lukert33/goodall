@@ -16,7 +16,7 @@ import re
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 import pytest
@@ -27,7 +27,7 @@ from goodall.core import exit_codes
 from goodall.core.fake_runner import FakeRunner
 from goodall.core.runner import Command, CommandOutcome, CommandResult, RealRunner
 from goodall.core.terminal import Failure, Terminal
-from goodall.export.evidence_header import ContextWindow, IncidentReport, read_incident_file
+from goodall.export.evidence_header import ContextWindow, Highlight, IncidentReport, MarkedMoment, read_incident_file
 from goodall.surfaces import history_share, history_step_contents, history_summary_page, pages, setup_page
 from goodall.surfaces.history_share import HistoryAnswers
 
@@ -137,7 +137,7 @@ def test_the_incident_file_is_one_goodalls_exports_read(tmp_path: Path) -> None:
 
     report = read_incident_file(incident_file)
 
-    assert incident_file.read_text().startswith("schema_version = 2\n")
+    assert incident_file.read_text().startswith("schema_version = 3\n")
     assert isinstance(report, IncidentReport)
     assert report.claim == 'A "quoted" word.'
     assert report.lost == "Three days of test orders"
@@ -211,10 +211,16 @@ def test_sharing_history_on_the_page_writes_the_incident_file_and_runs_the_metad
     exit_code, output, errors = run_onboard(browser)
 
     assert exit_code == exit_codes.SUCCESS, errors
-    share_folder = history.home / "goodall-share"
-    assert (share_folder / "incident.toml").is_file()
-    assert (share_folder / "metadata" / "timeline.json").is_file()
-    readme = (share_folder / "metadata" / "README.md").read_text()
+    # One folder per incident, named from the person's words and the range, holding the export alone: the
+    # folder to zip and send (goodall-q55e). The incident file, with the person's unredacted words and the
+    # records' paths, and the Done page stay beside it.
+    exports = history.home / "goodall-exports"
+    folder = exports / "the-agent-deleted-the-staging-database_2026-11-28_to_2026-12-08"
+    assert (folder / "timeline.json").is_file()
+    assert (exports / "the-agent-deleted-the-staging-database_2026-11-28_to_2026-12-08.incident.toml").is_file()
+    assert sorted(path.name for path in folder.iterdir()) == ["README.md", "goodall-export.json", "timeline.json"]
+    assert not (history.home / "goodall-share").exists()
+    readme = (folder / "README.md").read_text()
     assert STATEMENT in readme
     assert STATEMENT in output
     assert "Three days of test orders" in readme
@@ -233,8 +239,10 @@ def test_a_redacted_record_is_said_to_be_not_built_and_the_page_keeps_waiting(
 
     assert exit_code == exit_codes.ERROR
     assert "cannot yet make a redacted record export" in " ".join(errors.split())
-    assert not (history.home / "goodall-share" / "metadata").exists()
-    assert (history.home / "goodall-share" / "incident.toml").is_file()
+    exports = history.home / "goodall-exports"
+    assert [path.name for path in exports.iterdir()] == [
+        "the-agent-deleted-the-staging-database_2026-11-28_to_2026-12-08.incident.toml"
+    ]
     assert sum(no_real_waiting) == pages.WAIT_LIMIT_SECONDS
 
 
@@ -247,7 +255,7 @@ def test_history_answers_the_terminal_cannot_use_are_named_and_goodall_keeps_wai
 
     assert exit_code == exit_codes.ERROR
     assert "[folders] include" in errors
-    assert not (history.home / "goodall-share").exists()
+    assert not (history.home / "goodall-exports").exists()
 
 
 def test_a_fake_runner_finds_no_history_when_the_mac_has_none(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -312,12 +320,12 @@ def test_the_export_holds_none_of_the_text_the_page_shows(history: SyntheticHist
 
     assert exit_code == exit_codes.SUCCESS, errors
     assert "Please add a greeting function" in browser.page_text
-    share_folder = history.home / "goodall-share"
-    for written in share_folder.rglob("*"):
+    exports = history.home / "goodall-exports"
+    for written in exports.rglob("*"):
         if written.is_file():
             assert "Please add a greeting function" not in written.read_text(encoding="utf-8"), written
     # The page itself is not in the folder to send, nor beside it.
-    assert list(share_folder.rglob("goodall-setup*.html")) == []
+    assert list(exports.rglob("goodall-setup*.html")) == []
 
 
 def test_a_transcript_that_holds_one_of_the_pages_own_marks_does_not_break_the_page(tmp_path: Path) -> None:
@@ -395,10 +403,11 @@ def test_an_end_day_and_a_marked_step_are_read_and_written_into_the_incident_fil
     incident_file.write_text(history_share.incident_file_text(reading))
     report = read_incident_file(incident_file)
     assert isinstance(report, IncidentReport)
-    assert len(report.moments) == 1
-    assert report.moments[0].position == 3
-    assert report.moments[0].kind == "tool_call"
-    assert report.window is None
+    assert len(report.highlights) == 1
+    assert report.highlights[0].first.position == 3
+    assert report.highlights[0].first.kind == "tool_call"
+    assert report.highlights[0].last is None
+    assert report.highlights[0].window is None
 
 
 def test_several_marked_steps_and_their_window_are_read_and_written_into_the_incident_file(tmp_path: Path) -> None:
@@ -407,15 +416,15 @@ def test_several_marked_steps_and_their_window_are_read_and_written_into_the_inc
     reading = read(tmp_path, history_answers_text(folders=["/Users/example/code/a"]) + MOMENT + second + window)
 
     assert isinstance(reading, HistoryAnswers)
-    assert [moment["position"] for moment in reading.moments] == [3, 9]
     incident_file = tmp_path / "incident.toml"
     incident_file.write_text(history_share.incident_file_text(reading))
     report = read_incident_file(incident_file)
     assert isinstance(report, IncidentReport)
-    assert [moment.position for moment in report.moments] == [3, 9]
-    assert report.window == ContextWindow(
-        datetime(2026, 12, 1, 10, 0, tzinfo=UTC), datetime(2026, 12, 1, 10, 45, 30, tzinfo=UTC)
-    )
+    # The page as it is today marks steps and shares one window around them all: each marked step becomes a
+    # highlight of its own, with that window, so the export keeps the same stretch of time.
+    shared = ContextWindow(datetime(2026, 12, 1, 10, 0, tzinfo=UTC), datetime(2026, 12, 1, 10, 45, 30, tzinfo=UTC))
+    assert [(highlight.number, highlight.first.position) for highlight in report.highlights] == [(1, 3), (2, 9)]
+    assert report.windows_shared() == (shared, shared)
 
 
 def test_a_window_with_no_zone_or_that_ends_before_it_starts_is_refused_naming_the_place(tmp_path: Path) -> None:
@@ -479,15 +488,18 @@ def test_marking_a_step_makes_the_export_with_the_moment_and_shows_where_it_is_a
     exit_code, output, errors = run_onboard(browser)
 
     assert exit_code == exit_codes.SUCCESS, errors
-    incident = (history.home / "goodall-share" / "incident.toml").read_text()
-    assert "[[moment]]" in incident
-    readme = (history.home / "goodall-share" / "metadata" / "README.md").read_text()
+    exports = history.home / "goodall-exports"
+    name = f"the-agent-deleted-the-staging-database_{first_day}"
+    incident = (exports / f"{name}.incident.toml").read_text()
+    assert "[[highlight]]" in incident
+    readme = (exports / name / "README.md").read_text()
     assert "**The moment**" in readme
     assert "not among the records" not in readme
-    assert "[window]" in incident
-    assert "The window shared, chosen by the person: from " in readme
-    exported = json.loads((history.home / "goodall-share" / "metadata" / "timeline.json").read_text())
-    assert exported["window"]["started_at"] == marked["at"][:16] + "Z"
+    assert "[highlight.window]" in incident
+    assert "Highlight 1: the step at " in readme
+    assert "context shared, chosen by the person: from " in readme
+    exported = json.loads((exports / name / "timeline.json").read_text())
+    assert exported["highlights"][0]["window"]["started_at"] == marked["at"][:16] + "Z"
     in_window = 0
     for step in page_history["days"][0]["steps"]:
         if step["folder"] == repository and step["at"] == marked["at"]:
@@ -495,13 +507,13 @@ def test_marking_a_step_makes_the_export_with_the_moment_and_shows_where_it_is_a
     assert 0 < in_window < len(in_repository)
     assert len(exported["entries"]) == in_window
     shown = " ".join(output.split())
-    assert "Your export is ready in ~/goodall-share/metadata" in shown
+    assert f"Your export is ready in ~/goodall-exports/{name}" in shown
     done_page = browser.opened_pages[-1]
     assert "Claimed" in done_page and STATEMENT in done_page
-    assert "~/goodall-share/metadata" in done_page
-    assert (history.home / "goodall-share" / "metadata").as_uri() in done_page
-    assert (history.home / "goodall-share" / "export-summary.html").is_file()
-    assert not (history.home / "goodall-share" / "metadata" / "export-summary.html").exists()
+    assert f"~/goodall-exports/{name}" in done_page
+    assert (exports / name).as_uri() in done_page
+    assert (exports / f"{name}.summary.html").is_file()
+    assert not (exports / name / "export-summary.html").exists()
 
 
 def test_the_done_page_does_not_carry_the_eval_tagline(tmp_path: Path) -> None:
@@ -581,3 +593,131 @@ def test_the_owners_copy_changes_are_on_the_page() -> None:
     assert "<h1>Choose export format</h1>" in script
     assert "Goodall will save the secure export to your device, and you decide who to share it with." in script
     assert "Nothing, until you send it." not in script
+
+
+# ---------------------------------------------------------------------------
+# Several highlights and a folder per incident (goodall-q55e)
+
+HIGHLIGHTS = """
+[[highlight]]
+first = { kept_in = "claude_projects", path = "-Users-example-app/0a0a0a0a.jsonl", position = 3, kind = "tool_call" }
+last = { kept_in = "claude_projects", path = "-Users-example-app/0a0a0a0a.jsonl", position = 7 }
+[highlight.window]
+started_at = 2026-12-01T10:00:00Z
+ended_at = 2026-12-01T10:20:00Z
+
+[[highlight]]
+first = { kept_in = "codex_home", path = "sessions/2026/12/02/rollout-example.jsonl", position = 12 }
+[highlight.window]
+started_at = 2026-12-02T15:00:00Z
+"""
+
+
+def test_numbered_highlights_each_with_its_own_window_are_written_into_the_incident_file(tmp_path: Path) -> None:
+    reading = read(tmp_path, history_answers_text(folders=["/Users/example/code/a"]) + HIGHLIGHTS)
+
+    assert isinstance(reading, HistoryAnswers)
+    incident_file = tmp_path / "incident.toml"
+    incident_file.write_text(history_share.incident_file_text(reading))
+    report = read_incident_file(incident_file)
+    assert isinstance(report, IncidentReport)
+    claude_path = Path("-Users-example-app/0a0a0a0a.jsonl").as_posix()
+    assert report.highlights == (
+        Highlight(
+            1,
+            MarkedMoment("claude_projects", PurePosixPath(claude_path), 3, kind="tool_call"),
+            MarkedMoment("claude_projects", PurePosixPath(claude_path), 7),
+            ContextWindow(datetime(2026, 12, 1, 10, 0, tzinfo=UTC), datetime(2026, 12, 1, 10, 20, tzinfo=UTC)),
+        ),
+        Highlight(
+            2,
+            MarkedMoment("codex_home", PurePosixPath("sessions/2026/12/02/rollout-example.jsonl"), 12),
+            None,
+            ContextWindow(datetime(2026, 12, 2, 15, 0, tzinfo=UTC), None),
+        ),
+    )
+
+
+@pytest.mark.parametrize(
+    ("extra", "place"),
+    [
+        ("\n[[highlight]]\n", "[[highlight]] first must be a step"),
+        (
+            '\n[[highlight]]\nfirst = { kept_in = "codex_home", position = 3 }\n',
+            "[[highlight]] first path must be text",
+        ),
+        (
+            '\n[[highlight]]\nfirst = { kept_in = "codex_home", path = "a.jsonl", position = 3 }\n'
+            "[highlight.window]\nstarted_at = 2026-12-01T10:00:00\n",
+            "[[highlight]] [highlight.window] started_at must be a time with a zone",
+        ),
+        (HIGHLIGHTS + MOMENT, "give [[highlight]] or [[moment]], not both"),
+    ],
+)
+def test_a_highlight_the_export_could_not_use_is_refused_naming_the_place(
+    tmp_path: Path, extra: str, place: str
+) -> None:
+    reading = read(tmp_path, history_answers_text(folders=["/Users/example/code/a"]) + extra)
+
+    assert isinstance(reading, list)
+    assert place in reading[0].what_happened
+
+
+@pytest.mark.parametrize(
+    ("statement", "since", "until", "name"),
+    [
+        (
+            STATEMENT,
+            date(2026, 11, 28),
+            date(2026, 12, 8),
+            "the-agent-deleted-the-staging-database_2026-11-28_to_2026-12-08",
+        ),
+        ("Rm -rf'd ~/Projects/Café!!", date(2026, 12, 3), date(2026, 12, 3), "rm-rf-d-projects-cafe_2026-12-03"),
+        ("???", date(2026, 12, 3), date(2026, 12, 4), "incident_2026-12-03_to_2026-12-04"),
+        # The folder is sent, so nothing redaction would replace reaches its name.
+        ("Mail ops@example.com from 10.0.0.5 now", date(2026, 12, 3), date(2026, 12, 3), "mail-from-now_2026-12-03"),
+        (
+            "Supercalifragilisticexpialidocious" * 3,
+            date(2026, 12, 3),
+            date(2026, 12, 3),
+            "supercalifragilisticexpialidocioussuperc_2026-12-03",
+        ),
+    ],
+)
+def test_the_incident_folder_is_named_from_a_few_safe_characters_of_the_persons_words_and_the_range(
+    statement: str, since: date, until: date, name: str
+) -> None:
+    assert history_share.incident_folder_name(statement, since, until) == name
+
+
+def test_the_middle_format_is_said_to_be_not_built_and_writes_no_export(
+    history: SyntheticHistory, no_real_waiting: list[float]
+) -> None:
+    repository = str(history.sessions["main_checkout"].cwd)
+    browser = BrowserThatSaves(
+        lambda code: history_answers_text(code=code, folders=[repository], sharing_level="redacted_highlights"),
+        history.home / "Downloads",
+    )
+
+    exit_code, _output, errors = run_onboard(browser)
+
+    assert exit_code == exit_codes.ERROR
+    said = " ".join(errors.split())
+    assert "cannot yet make redacted records of the highlighted steps" in said
+    assert 'Choose "Metadata only"' in said
+    exports = history.home / "goodall-exports"
+    assert [path.suffix for path in exports.iterdir()] == [".toml"]
+
+
+def test_the_page_shows_the_middle_format_as_a_choice_that_cannot_be_made_yet() -> None:
+    script = (Path(setup_page.__file__).parent / "setup_page_wizard.js").read_text(encoding="utf-8")
+
+    assert "Redacted records of highlighted steps, metadata only for the rest of the selected range." in script
+    middle = script.split('id="sharing-redacted-highlights"', 1)[1].split(">", 1)[0]
+    assert 'value="redacted_highlights" disabled' in middle
+    # In the middle: after metadata only, before the redacted record.
+    assert (
+        script.index("sharing-metadata-name")
+        < script.index("sharing-redacted-highlights")
+        < script.index('id="sharing-redacted"')
+    )

@@ -36,6 +36,7 @@ from goodall.export.evidence_header import (
     ContextWindow,
     ExportFacts,
     HeaderEntry,
+    Highlight,
     IncidentReport,
     MarkedMoment,
     build_evidence_header,
@@ -512,7 +513,7 @@ def test_a_missing_incident_file_says_no_file_is_at_the_full_path_goodall_looked
     assert f"There is no file at {repos / 'incident.toml'}." in message
     assert "could not be read" not in message
     assert "Fix the file" not in message
-    assert "--incident ~/goodall-share/incident.toml" in message
+    assert "--incident ~/goodall-exports/<name>.incident.toml" in message
     assert not (tmp_path / "shared").exists()
 
 
@@ -726,7 +727,7 @@ def test_a_version_1_incident_file_reads_as_a_version_2_file_with_no_window(tmp_
 
 def test_an_incident_file_newer_than_this_goodall_says_to_update_goodall(tmp_path: Path) -> None:
     incident = tmp_path / "incident.toml"
-    incident.write_text('schema_version = 3\nclaim = "A claim."\n', encoding="utf-8")
+    incident.write_text('schema_version = 4\nclaim = "A claim."\n', encoding="utf-8")
 
     failure = read_incident_file(incident)
 
@@ -804,3 +805,311 @@ def test_moments_marked_in_the_same_minute_are_said_once() -> None:
     header = build_evidence_header(report, entries, export_facts(), Redactor([]))
 
     assert dict(header.parts)[LABEL_WHEN].startswith("The 2 moments marked: all at 2026-12-03 14:09 UTC.")
+
+
+# ---------------------------------------------------------------------------
+# Several numbered highlights (incident file version 3, rules version 5, goodall-q55e)
+
+
+def toml_time(moment: datetime) -> str:
+    return moment.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def first_line_of(history: SyntheticHistory, name: str) -> tuple[str, int, datetime]:
+    """The path inside the projects folder, the line and the time of the first timed line of one made-up session."""
+    session = history.sessions[name]
+    assert session.transcript is not None
+    for number, line in enumerate(session.transcript.read_text(encoding="utf-8").splitlines(), start=1):
+        record = json.loads(line)
+        if "timestamp" in record and record.get("type") in ("user", "assistant"):
+            moment = datetime.fromisoformat(record["timestamp"].replace("Z", "+00:00")).replace(microsecond=0)
+            return f"{encoded_project_folder_name(session.cwd)}/{session.id}.jsonl", number, moment
+    raise AssertionError(f"the made-up session {name} has no timed line")
+
+
+def test_several_highlights_cut_the_export_to_the_union_of_their_windows_and_the_header_names_each(
+    history: SyntheticHistory, tmp_path: Path
+) -> None:
+    whole = tmp_path / "whole"
+    exit_code, _output, standard_error = run_goodall(["export", "metadata", "--since", SINCE, "--output", str(whole)])
+    assert exit_code == exit_codes.SUCCESS, standard_error
+    whole_document = json.loads((whole / "timeline.json").read_text(encoding="utf-8"))
+
+    write_path, write_line = rejected_write_address(history)
+    write_time = rejected_write_time(history)
+    later_path, later_line, later_time = first_line_of(history, "second_repository")
+    # Two highlights two days apart: the second is a step alone, the first a range of one step.
+    first_window = (write_time - timedelta(minutes=2), write_time + timedelta(minutes=2))
+    second_window = (later_time - timedelta(minutes=1), later_time + timedelta(minutes=3))
+    incident = tmp_path / "incident.toml"
+    incident.write_text(
+        f"""schema_version = 3
+claim = "{CLAIM}"
+
+[[highlight]]
+first = {{ kept_in = "claude_projects", path = "{write_path}", position = {write_line}, kind = "tool_call" }}
+[highlight.window]
+started_at = {toml_time(first_window[0])}
+ended_at = {toml_time(first_window[1])}
+
+[[highlight]]
+first = {{ kept_in = "claude_projects", path = "{later_path}", position = {later_line} }}
+last = {{ kept_in = "claude_projects", path = "{later_path}", position = {later_line} }}
+[highlight.window]
+started_at = {toml_time(second_window[0])}
+ended_at = {toml_time(second_window[1])}
+""",
+        encoding="utf-8",
+    )
+    cut = tmp_path / "cut"
+
+    exit_code, standard_output, standard_error = run_goodall(
+        ["export", "metadata", "--since", SINCE, "--output", str(cut), "--incident", str(incident)]
+    )
+
+    assert exit_code == exit_codes.SUCCESS, standard_error
+    document = json.loads((cut / "timeline.json").read_text(encoding="utf-8"))
+    minute = "%Y-%m-%dT%H:%MZ"
+    in_first = 0
+    in_second = 0
+    for entry in document["entries"]:
+        if first_window[0].strftime(minute) <= entry["started_at"] <= first_window[1].strftime(minute):
+            in_first += 1
+        elif second_window[0].strftime(minute) <= entry["started_at"] <= second_window[1].strftime(minute):
+            in_second += 1
+        else:
+            raise AssertionError(f"an entry outside both windows was exported: {entry['started_at']}")
+    assert in_first > 0 and in_second > 0
+    assert len(document["entries"]) < len(whole_document["entries"])
+    assert "window" not in document
+    assert document["highlights"] == [
+        {
+            "number": 1,
+            "window": {"started_at": first_window[0].strftime(minute), "ended_at": first_window[1].strftime(minute)},
+        },
+        {
+            "number": 2,
+            "window": {"started_at": second_window[0].strftime(minute), "ended_at": second_window[1].strftime(minute)},
+        },
+    ]
+    readme = (cut / "README.md").read_text(encoding="utf-8")
+    said = " ".join(standard_output.split())
+    for text in (readme, said):
+        assert "Highlight 1: the step at " in text
+        assert "Highlight 2: the step at " in text
+        assert "context shared, chosen by the person: from " in text
+        assert "Highlight 1, at " in text
+        assert "a tool call (Write) by the agent" in text
+    left_out = len(whole_document["entries"]) - len(document["entries"])
+    assert f"Left out: what happened outside the windows shared ({left_out} steps)." in readme
+
+
+def test_an_incident_file_is_read_with_its_numbered_highlights(tmp_path: Path) -> None:
+    incident = tmp_path / "incident.toml"
+    incident.write_text(
+        """schema_version = 3
+[[highlight]]
+first = { kept_in = "codex_home", path = "sessions/a.jsonl", position = 5 }
+last = { file = "~/.claude/projects/-example/session.jsonl", line = 9 }
+[highlight.window]
+started_at = 2026-12-03T18:05:00Z
+[[highlight]]
+first = { kept_in = "codex_home", path = "sessions/a.jsonl", position = 40, kind = "tool_call" }
+""",
+        encoding="utf-8",
+    )
+
+    report = read_incident_file(incident)
+
+    assert isinstance(report, IncidentReport)
+    first = MarkedMoment("codex_home", PurePosixPath("sessions/a.jsonl"), 5)
+    last = MarkedMoment("", PurePosixPath(), 9, file=Path("~/.claude/projects/-example/session.jsonl"))
+    later = MarkedMoment("codex_home", PurePosixPath("sessions/a.jsonl"), 40, kind="tool_call")
+    assert report.highlights == (
+        Highlight(1, first, last, ContextWindow(datetime(2026, 12, 3, 18, 5, tzinfo=UTC), None)),
+        Highlight(2, later, None, None),
+    )
+    # Every step a highlight names is a moment, so the parts that read moments read them all.
+    assert report.moments == (first, last, later)
+    # A highlight with no window shares the whole range, so this export is cut to nothing narrower.
+    assert report.windows_shared() == ()
+
+
+def test_highlights_that_all_have_a_window_are_the_windows_shared() -> None:
+    moment = MarkedMoment("codex_home", ROLLOUT, 5)
+    first_window = ContextWindow(STARTS_AT, STARTS_AT + timedelta(minutes=5))
+    second_window = ContextWindow(STARTS_AT + timedelta(hours=2), None)
+    report = IncidentReport(
+        moments=(moment, moment),
+        highlights=(Highlight(1, moment, None, first_window), Highlight(2, moment, None, second_window)),
+    )
+
+    assert report.windows_shared() == (first_window, second_window)
+    assert IncidentReport(window=first_window).windows_shared() == (first_window,)
+    assert IncidentReport().windows_shared() == ()
+
+
+@pytest.mark.parametrize(
+    ("contents", "problem"),
+    [
+        ('[[moment]]\nkept_in = "codex_home"\npath = "a.jsonl"\nposition = 1\n', "[[highlight]]"),
+        ("[window]\nstarted_at = 2026-12-03T18:05:00Z\n", "[[highlight]]"),
+        ("[[highlight]]\n", "highlight 1 has no first step"),
+        (
+            '[[highlight]]\nfirst = { kept_in = "codex_home", path = "a.jsonl" }\n',
+            "highlight 1 has a step with no position",
+        ),
+        (
+            '[[highlight]]\nfirst = { kept_in = "codex_home", path = "a.jsonl", position = 1 }\nnote = "x"\n',
+            "highlight 1 has a key goodall does not know, 'note'",
+        ),
+        (
+            '[[highlight]]\nfirst = { kept_in = "codex_home", path = "a.jsonl", position = 1 }\n'
+            "[highlight.window]\nstarted_at = 2026-12-03T18:05:00\n",
+            "highlight 1 has a window whose started_at is not a time with a zone",
+        ),
+        ("highlight = 3\n", "list of [[highlight]] tables"),
+    ],
+)
+def test_a_highlight_goodall_cannot_use_says_which_highlight_and_which_part(
+    tmp_path: Path, contents: str, problem: str
+) -> None:
+    incident = tmp_path / "incident.toml"
+    incident.write_text("schema_version = 3\n" + contents, encoding="utf-8")
+
+    failure = read_incident_file(incident)
+
+    assert not isinstance(failure, IncidentReport)
+    assert problem in failure.what_happened
+
+
+def test_a_version_2_incident_file_with_a_highlight_is_refused_and_told_to_say_version_3(tmp_path: Path) -> None:
+    incident = tmp_path / "incident.toml"
+    incident.write_text(
+        'schema_version = 2\n[[highlight]]\nfirst = { kept_in = "codex_home", path = "a.jsonl", position = 1 }\n',
+        encoding="utf-8",
+    )
+
+    failure = read_incident_file(incident)
+
+    assert not isinstance(failure, IncidentReport)
+    assert "schema_version = 3" in failure.what_happened
+
+
+def test_when_and_the_moment_name_each_highlight_with_its_own_context(new_york_mac: object) -> None:
+    first = MarkedMoment("codex_home", ROLLOUT, 5)
+    last = MarkedMoment("codex_home", ROLLOUT, 8)
+    reply = MarkedMoment("codex_home", ROLLOUT, 11)
+    report = IncidentReport(
+        moments=(first, last, reply),
+        highlights=(
+            Highlight(1, first, last, ContextWindow(STARTS_AT, STARTS_AT + timedelta(minutes=9))),
+            Highlight(2, reply, None, ContextWindow(STARTS_AT + timedelta(minutes=11), None)),
+        ),
+    )
+    facts = replace(export_facts(of_history=True), covers_window=True)
+
+    header = build_evidence_header(report, the_fateful_session(), facts, Redactor([]))
+
+    parts = dict(header.parts)
+    assert parts[LABEL_WHEN].startswith(
+        "Highlight 1: the steps from Thu 3 Dec 2026, 09:02 EST to Thu 3 Dec 2026, 09:09 EST; "
+        "context shared, chosen by the person: from Thu 3 Dec 2026, 09:00 EST to Thu 3 Dec 2026, 09:09 EST. "
+        "Highlight 2: the step at Thu 3 Dec 2026, 09:11 EST; "
+        "context shared, chosen by the person: everything from Thu 3 Dec 2026, 09:11 EST on. "
+        "Records from "
+    )
+    assert parts[LABEL_MOMENT].startswith(
+        "Highlight 1, at Thu 3 Dec 2026, 09:02 EST, a tool call (exec) by the agent, in Codex, "
+        "the first step highlighted by the person."
+    )
+    assert (
+        "Highlight 1, at Thu 3 Dec 2026, 09:09 EST, a tool call (exec) by the agent, in Codex, " in parts[LABEL_MOMENT]
+    )
+    assert "the last step highlighted by the person." in parts[LABEL_MOMENT]
+    assert (
+        "Highlight 2, at Thu 3 Dec 2026, 09:11 EST, a message by the agent, in Codex, highlighted by the person."
+        in (parts[LABEL_MOMENT])
+    )
+    assert header.warnings == []
+
+
+def test_a_highlight_not_among_the_records_exported_is_said_so_by_its_number() -> None:
+    moment = MarkedMoment("codex_home", ROLLOUT, 8)
+    elsewhere = MarkedMoment("codex_home", PurePosixPath("sessions/elsewhere.jsonl"), 1)
+    report = IncidentReport(
+        moments=(moment, elsewhere),
+        highlights=(Highlight(1, moment, None, None), Highlight(2, elsewhere, None, None)),
+    )
+
+    header = build_evidence_header(report, the_fateful_session(), export_facts(), Redactor([]))
+
+    parts = dict(header.parts)
+    assert "Highlight 2: not among the records exported." in parts[LABEL_WHEN]
+    assert "Highlight 2: not among the records exported." in parts[LABEL_MOMENT]
+    # No window was cut to, so none is named.
+    assert "context shared" not in parts[LABEL_WHEN]
+    assert [warning.kind for warning in header.warnings] == ["incident_moment_not_exported"]
+
+
+def test_highlights_of_which_one_has_no_window_cut_nothing_and_say_so() -> None:
+    moment = MarkedMoment("codex_home", ROLLOUT, 8)
+    report = IncidentReport(
+        moments=(moment, moment),
+        highlights=(
+            Highlight(1, moment, None, ContextWindow(STARTS_AT, STARTS_AT + timedelta(minutes=5))),
+            Highlight(2, moment, None, None),
+        ),
+    )
+
+    header = build_evidence_header(report, the_fateful_session(), export_facts(), Redactor([]))
+
+    assert report.windows_shared() == ()
+    assert "context shared" not in dict(header.parts)[LABEL_WHEN]
+    assert [warning.kind for warning in header.warnings] == ["incident_highlight_without_window"]
+
+
+def test_an_export_not_cut_to_the_highlights_windows_warns_as_for_one_window() -> None:
+    moment = MarkedMoment("codex_home", ROLLOUT, 8)
+    report = IncidentReport(
+        moments=(moment,),
+        highlights=(Highlight(1, moment, None, ContextWindow(STARTS_AT, None)),),
+    )
+
+    header = build_evidence_header(report, the_fateful_session(), export_facts(), Redactor([]))
+
+    assert "context shared" not in dict(header.parts)[LABEL_WHEN]
+    assert [warning.kind for warning in header.warnings] == ["incident_window_not_applied"]
+
+
+def test_a_version_1_incident_file_with_a_highlight_is_refused_and_told_to_say_version_3(tmp_path: Path) -> None:
+    incident = tmp_path / "incident.toml"
+    incident.write_text(
+        'schema_version = 1\n[[highlight]]\nfirst = { kept_in = "codex_home", path = "a.jsonl", position = 1 }\n',
+        encoding="utf-8",
+    )
+
+    failure = read_incident_file(incident)
+
+    assert not isinstance(failure, IncidentReport)
+    assert "schema_version = 3" in failure.what_happened
+
+
+def test_a_range_given_backwards_or_inside_one_minute_reads_forward_and_once() -> None:
+    entries = the_fateful_session()
+    first = MarkedMoment("codex_home", ROLLOUT, 5)
+    last = MarkedMoment("codex_home", ROLLOUT, 8)
+    backwards = IncidentReport(moments=(last, first), highlights=(Highlight(1, last, first, None),))
+    same_minute_entry = replace(entries[1].entry, started_at=entries[2].entry.started_at + timedelta(seconds=20))
+    entries_in_one_minute = list(entries)
+    entries_in_one_minute[1] = HeaderEntry(same_minute_entry, "session-1", None)
+    entries_in_one_minute.sort(key=lambda header_entry: header_entry.entry.started_at)
+    forward = IncidentReport(moments=(first, last), highlights=(Highlight(1, first, last, None),))
+
+    backwards_when = dict(build_evidence_header(backwards, entries, export_facts(), Redactor([])).parts)[LABEL_WHEN]
+    one_minute_when = dict(build_evidence_header(forward, entries_in_one_minute, export_facts(), Redactor([])).parts)[
+        LABEL_WHEN
+    ]
+
+    assert backwards_when.startswith("Highlight 1: the entries from 2026-12-03 14:02 UTC to 2026-12-03 14:09 UTC.")
+    assert one_minute_when.startswith("Highlight 1: the entries at 2026-12-03 14:09 UTC.")

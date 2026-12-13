@@ -43,13 +43,15 @@ The wizard's screens, in order:
    and searches them, marks every step that was part of what went wrong, or
    goes on without, and chooses how much context to share around the
    marked steps.
-5. **Choose export format**: metadata only. A redacted record is shown and cannot be
-   chosen: it is not built yet for history, because
-   `goodall export scout --redact` reads an eval's records.
+5. **Choose export format**: metadata only. The middle format, "Redacted records of
+   highlighted steps, metadata only for the rest of the selected range."
+   (goodall-q55e), and a redacted record are shown and cannot be chosen:
+   neither is built yet for history, because `goodall export scout
+   --redact` reads an eval's records.
 6. **Review**: the evidence header as far as the answers say it, what goes
    and what stays, and the Make the export button.
 7. **Done**: a page goodall writes once the export is made, at
-   `~/goodall-share/export-summary.html`: where the export is, a link that
+   `~/goodall-exports/<folder name>.summary.html`: where the export is, a link that
    opens its folder, what it holds, and the evidence header as the export has it.
 
 Nothing is listening behind the page, so `goodall onboard` writes into it
@@ -59,17 +61,30 @@ way `goodall timeline --since --until` reads them (at most 3000 steps; the
 page says when there are more), each with its contents. The clicks stay in
 the browser until Make the export saves an answers file with
 `starting_point = "history"` (format below). Goodall writes the incident file
-(`docs/export/evidence-header.md`), with each step marked as a `[[moment]]`
-and the context chosen as its `[window]`, to `~/goodall-share/incident.toml`
-and runs `goodall export metadata` with the ticked folders as `--repo`, the
-days as `--since` and `--until`, and the incident file, whose window cuts
-the export to that stretch of time, into `~/goodall-share/metadata`. Terminal shows the summary, evidence header
-first, then where the export is; the Done page opens and says the same.
+(`docs/export/evidence-header.md`, version 3), with each highlight as a
+`[[highlight]]` and its context as its `[highlight.window]`, and runs
+`goodall export metadata` with the ticked folders as `--repo`, the days as
+`--since` and `--until`, and the incident file, whose highlights' windows
+cut the export to those stretches of time. Terminal shows the summary,
+evidence header first, then where the export is; the Done page opens and
+says the same.
+
+Everything goes in `~/goodall-exports/` (goodall-q55e). The export is a
+folder of its own, named from a few safe characters of the person's words
+and the days, such as
+`the-agent-deleted-the-staging-database_2026-12-02_to_2026-12-03`: the
+folder to zip and send, which holds the export alone. Beside it are the
+incident file, `<folder name>.incident.toml`, and the Done page,
+`<folder name>.summary.html`. The incident file stays out of the folder
+because it holds the person's words before redaction and the records'
+paths, which hold project folder names. Running again with the same words
+and days replaces that export.
 
 The metadata export can include folders but not leave them out, so unticked
 folders are simply not passed; ticking the work goodall could not place needs
-every folder ticked. A file that asks for the redacted record writes the
-incident file, shares nothing, exits 1 and says to choose metadata only.
+every folder ticked. A file that asks for the redacted record, or the
+middle format, writes the incident file, shares nothing, exits 1 and says
+to choose metadata only.
 `goodall onboard --answers` does not take a history file.
 
 The history answers file:
@@ -80,7 +95,7 @@ one_time_code = "..."
 starting_point = "history"
 since = 2026-12-03
 until = 2026-12-03                # optional: left out, every day to now
-sharing_level = "metadata"        # or "redacted" (not built yet)
+sharing_level = "metadata"        # or "redacted_highlights" or "redacted" (not built yet)
 
 [folders]
 include = ["/Users/example/code/garden-planner"]
@@ -94,8 +109,24 @@ lost = "Three days of test orders"                  # optional
 can_be_undone = "no"              # yes, no or unknown
 recovered = "partly"              # yes, no, partly or unknown
 
-# Optional, and as many as were marked (at most 50): a step marked as where
-# it went wrong, by its event address.
+# Optional, and as many as were made (at most 50), in the order they were
+# made: a step, or a range of steps, highlighted, each by its event address,
+# with the context to share around it. Either time may be left out, for the
+# whole of the days chosen on that side.
+[[highlight]]
+first = { kept_in = "codex_home", path = "sessions/2026/12/03/rollout-2026-12-03T14-00-00-example.jsonl", position = 11, kind = "tool_call" }
+last = { kept_in = "codex_home", path = "sessions/2026/12/03/rollout-2026-12-03T14-00-00-example.jsonl", position = 15 }   # optional: for a range
+[highlight.window]
+started_at = 2026-12-03T18:05:37Z
+ended_at = 2026-12-03T18:35:37Z
+```
+
+The page as it was before highlights saves, in place of `[[highlight]]`,
+marked steps and one window around them all. Goodall reads each marked
+step as a highlight with that window. A file gives one shape or the
+other, never both:
+
+```toml
 [[moment]]
 kept_in = "codex_home"
 path = "sessions/2026/12/03/rollout-2026-12-03T14-00-00-example.jsonl"
@@ -141,7 +172,7 @@ Screen 4 shows the same steps twice, linked (goodall-fxs6):
 The page holds transcript text, where before it held only times and kinds
 of step. It is the person's own history on their own Mac, in a page only
 their account can read, in a folder that is deleted when `goodall onboard`
-ends, and never in `~/goodall-share/metadata`. The export gains none of it:
+ends, and never in `~/goodall-exports`. The export gains none of it:
 the answers file carries addresses and times, and `goodall export metadata`
 keeps no text.
 

@@ -744,6 +744,10 @@ function leavesScreen() {
     '<div class="choice sharing" role="radiogroup" aria-labelledby="history-sharing-question">' +
     '<label class="on" for="sharing-metadata"><input type="radio" id="sharing-metadata" aria-labelledby="sharing-metadata-name" aria-describedby="sharing-metadata-help" name="sharing_level" data-choice="history.sharing_level" value="metadata" checked>' +
     '<strong id="sharing-metadata-name">Metadata only</strong><span class="small muted option-text" id="sharing-metadata-help">Times, kinds of step and tools, with your own words.</span></label>' +
+    // The middle format (goodall-q55e): shown and not yet choosable, as the redacted record is, because it says
+    // where goodall's redaction is going. The words are the owner's.
+    '<label class="unavailable" for="sharing-redacted-highlights"><input type="radio" id="sharing-redacted-highlights" aria-labelledby="sharing-redacted-highlights-name" aria-describedby="sharing-redacted-highlights-help" name="sharing_level" value="redacted_highlights" disabled>' +
+    '<strong id="sharing-redacted-highlights-name">Redacted records of highlighted steps, metadata only for the rest of the selected range.</strong><span class="small muted option-text" id="sharing-redacted-highlights-help">Not built yet for history.</span></label>' +
     '<label class="unavailable" for="sharing-redacted"><input type="radio" id="sharing-redacted" aria-labelledby="sharing-redacted-name" aria-describedby="sharing-redacted-help" name="sharing_level" value="redacted" disabled>' +
     '<strong id="sharing-redacted-name">A redacted record</strong><span class="small muted option-text" id="sharing-redacted-help">The conversations, with keys and addresses replaced. Not built yet for history.</span></label>' +
     "</div>" + problemLine("history.sharing_level") +
