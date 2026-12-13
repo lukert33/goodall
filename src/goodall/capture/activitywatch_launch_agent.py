@@ -88,8 +88,9 @@ Decisions a reader would otherwise reverse-engineer:
   ends.
 
 Not done here, on purpose: in mixed account mode, or for an eval without
-ActivityWatch, nothing about it is written or started (ADR 0021); the
-callers check that first.
+ActivityWatch, nothing about it is written, started or quit. A mixed
+account's ActivityWatch is the person's own, used as it is (ADR 0021,
+amended 2026-12-12); the callers check that first.
 """
 
 import os

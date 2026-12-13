@@ -260,8 +260,10 @@ onboarding otherwise never writes for an existing eval:
   list spread over several lines, say), goodall leaves the file alone and
   says to add the name by hand.
 - It may **add or remove ActivityWatch** (goodall-jc2b), under its own
-  heading, **ActivityWatch**, in a separate account only: Try it out has
-  no ActivityWatch (ADR 0021). The page shows the same words the setup
+  heading, **ActivityWatch**, in a separate account only: the page offers
+  no ActivityWatch for Try it out, where a person adds their own with
+  `goodall activitywatch add` in Terminal (ADR 0021, amended 2026-12-12).
+  The page shows the same words the setup
   page shows for the question, what it records and how to pause it, with
   the checkbox set as the eval config has it. It does not edit the eval
   config itself. When the saved choice differs from the eval config, goodall,

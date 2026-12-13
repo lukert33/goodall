@@ -128,7 +128,8 @@ eval = "new"
 name = "goodall-pilot"
 description = "Building a product to first recurring revenue with AI agents."
 workstreams = ["engineering", "research", "go-to-market"]
-# Optional; false when left out. Ignored in mixed account mode. See
+# Optional; false when left out. In mixed account mode onboarding always
+# writes false; goodall activitywatch add includes it afterwards. See
 # "ActivityWatch" below.
 activitywatch = false
 # Optional. When given, goodall writes CONSTRUCT.md.
@@ -232,8 +233,12 @@ would refuse:
 
 When the eval includes ActivityWatch (`activitywatch = true`), in dedicated
 account mode only, goodall onboard gives this account's ActivityWatch a port
-of its own and records the identifier it reports (ADR 0016). Mixed account
-mode leaves ActivityWatch out (ADR 0021), and touches none of its files.
+of its own and records the identifier it reports (ADR 0016). In mixed
+account mode onboarding sets up no ActivityWatch and touches none of its
+files: the ActivityWatch there is the person's own, and
+`goodall activitywatch add` includes it afterwards, kept to work blocks
+(ADR 0021, amended 2026-12-12; [setup-by-hand.md](setup-by-hand.md), "Mixed
+account mode").
 
 1. **The port.** `[activitywatch] port` if the answers give one, else the
    port local settings already record, else 5610. Never 5600: ports are

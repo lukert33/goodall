@@ -521,13 +521,13 @@ def test_local_settings_without_the_port_and_identifier_are_a_warning_that_names
         assert "activitywatch_device_id" in run.everything_printed
 
 
-def test_in_mixed_account_mode_activitywatch_is_never_asked_and_nothing_of_it_is_copied(
+def test_a_mixed_account_that_never_added_activitywatch_asks_it_nothing_and_copies_nothing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # ADR 0021: ActivityWatch records the whole account all the time, so it
-    # is left out where the account is also used for other things, even
-    # when the eval config includes it and local settings hold its port.
-    eval_account = make_eval_account(tmp_path, account_mode="mixed")
+    # ADR 0021, amended 2026-12-12: in a mixed account ActivityWatch is part
+    # of the record only once goodall activitywatch add has recorded its port
+    # and identifier, even when the eval config includes it.
+    eval_account = make_eval_account(tmp_path, account_mode="mixed", device_id=None)
 
     # With no server, any curl at all fails the test.
     run_goodall(eval_account, monkeypatch, ["start"], BLOCK_START, None)
@@ -537,6 +537,119 @@ def test_in_mixed_account_mode_activitywatch_is_never_asked_and_nothing_of_it_is
     assert stop.exit_code == 0, stop.standard_error
     assert "ActivityWatch" not in stop.everything_printed + status.everything_printed
     assert not eval_account.copies_folder.exists()
+
+
+def mixed_account_server() -> SimulatedActivityWatch:
+    """A person's own ActivityWatch, holding events from before, inside and after the work block."""
+    server = SimulatedActivityWatch()
+    server.add_bucket(
+        WINDOW_BUCKET_ID,
+        "currentwindow",
+        [
+            window_event(1, BLOCK_START - timedelta(days=2), 60.0),
+            # Crosses the work block's start: ten minutes before it, ten inside.
+            window_event(2, BLOCK_START - timedelta(minutes=10), 1200.0),
+            window_event(3, BLOCK_START + timedelta(minutes=30), 300.0),
+            # Crosses its end: five minutes inside, five after.
+            window_event(4, BLOCK_END - timedelta(minutes=5), 600.0),
+            window_event(5, BLOCK_END + timedelta(hours=1), 60.0),
+        ],
+    )
+    server.add_bucket(AFK_BUCKET_ID, "afkstatus", [afk_event(1, BLOCK_START - timedelta(hours=1), 6 * 3600.0)])
+    return server
+
+
+def event_times(events_file: Path) -> list[tuple[int, datetime, datetime]]:
+    """Each event in a copied events file as (id, start, end), oldest first."""
+    found = []
+    for copied in json.loads(events_file.read_text()):
+        started = datetime.fromisoformat(copied["timestamp"])
+        found.append((copied["id"], started, started + timedelta(seconds=copied["duration"])))
+    return sorted(found, key=lambda times: times[1])
+
+
+def test_in_mixed_account_mode_goodall_stop_copies_only_what_activitywatch_recorded_inside_the_work_block(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    eval_account = make_eval_account(tmp_path, account_mode="mixed")
+    server = mixed_account_server()
+
+    start = run_goodall(eval_account, monkeypatch, ["start"], BLOCK_START, server)
+    stop = run_goodall(eval_account, monkeypatch, ["stop"], BLOCK_END, server)
+
+    assert (start.exit_code, stop.exit_code) == (0, 0), stop.standard_error
+    copy_folder = only_copy(eval_account)
+    assert event_times(copy_folder / events_file_name(WINDOW_BUCKET_ID)) == [
+        (2, BLOCK_START, BLOCK_START + timedelta(minutes=10)),
+        (3, BLOCK_START + timedelta(minutes=30), BLOCK_START + timedelta(minutes=35)),
+        (4, BLOCK_END - timedelta(minutes=5), BLOCK_END),
+    ]
+    assert event_times(copy_folder / events_file_name(AFK_BUCKET_ID)) == [(1, BLOCK_START, BLOCK_END)]
+    # Every bucket was asked for the work block's own range, in times ending in Z.
+    events_requests = [request for request in server.requests if "/events" in request]
+    assert len(events_requests) == 2
+    for request in events_requests:
+        assert request.endswith("/events?start=2026-11-16T09:30:00Z&end=2026-11-16T10:30:00Z")
+    assert "ActivityWatch copied, 2 buckets" in stop.everything_printed
+    assert not activitywatch_copies.wanted_file(eval_account.log_directory).exists()
+
+
+def test_in_mixed_account_mode_goodall_neither_starts_nor_quits_the_persons_activitywatch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    eval_account = make_eval_account(tmp_path, account_mode="mixed")
+    server = mixed_account_server()
+
+    start = run_goodall(eval_account, monkeypatch, ["start"], BLOCK_START, server)
+    stop = run_goodall(eval_account, monkeypatch, ["stop"], BLOCK_END, server)
+
+    assert (start.exit_code, stop.exit_code) == (0, 0), stop.standard_error
+    assert server.times_opened == 0
+    assert server.launchctl_calls == []
+    assert server.times_asked_to_quit == 0
+    assert server.is_running()
+    assert "quit until you record again" not in stop.everything_printed
+
+
+def test_in_mixed_account_mode_a_start_with_activitywatch_not_running_warns_and_opens_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    eval_account = make_eval_account(tmp_path, account_mode="mixed")
+    server = mixed_account_server()
+    server.answering = False
+    install_helper()
+
+    start = run_goodall(eval_account, monkeypatch, ["start"], BLOCK_START, server)
+
+    assert start.exit_code == 0, start.standard_error
+    assert server.times_opened == 0
+    assert server.launchctl_calls == []
+    assert "goodall did not start it" in start.everything_printed
+    assert "Open ActivityWatch" in start.everything_printed
+    assert len(start.notifications()) == 1
+    assert_nothing_private_in(start.everything_printed)
+
+
+def test_in_mixed_account_mode_a_copy_that_fails_at_stop_is_taken_by_the_next_status_for_the_same_work_block(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    eval_account = make_eval_account(tmp_path, account_mode="mixed")
+    server = mixed_account_server()
+    run_goodall(eval_account, monkeypatch, ["start"], BLOCK_START, server)
+    server.answering = False
+
+    stop = run_goodall(eval_account, monkeypatch, ["stop"], BLOCK_END, server)
+    server.answering = True
+    status = run_goodall(eval_account, monkeypatch, ["status"], BLOCK_END + timedelta(hours=2), server)
+
+    assert stop.exit_code == 0, stop.standard_error
+    assert "WARN" in stop.everything_printed
+    assert "Copied ActivityWatch's data" in status.everything_printed
+    assert "WARN" not in status.everything_printed
+    # Taken two hours late, and still only the work block's own time.
+    copy_folder = only_copy(eval_account)
+    assert event_times(copy_folder / events_file_name(AFK_BUCKET_ID)) == [(1, BLOCK_START, BLOCK_END)]
+    assert [times[0] for times in event_times(copy_folder / events_file_name(WINDOW_BUCKET_ID))] == [2, 3, 4]
 
 
 def test_goodall_pause_copies_activitywatch_data_as_goodall_stop_does(
@@ -667,28 +780,27 @@ def test_goodall_waits_a_bounded_time_for_activitywatch_to_finish_quitting(
     assert "ActivityWatch is still running" in never_quits.everything_printed
 
 
-def test_in_mixed_account_mode_pausing_and_continuing_never_asks_activitywatch_and_copies_nothing(
+def test_in_mixed_account_mode_pausing_and_continuing_copies_each_work_block_and_nothing_between_them(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Pause ends a work block on its own path, and mixed account mode
-    # leaves ActivityWatch out on that path too (ADR 0021).
+    # Pause ends a work block on its own path. The person's ActivityWatch
+    # goes on recording through the pause, and none of that time is copied.
     eval_account = make_eval_account(tmp_path, account_mode="mixed")
+    server = mixed_account_server()
+    continued_at = BLOCK_END + timedelta(minutes=50)
+    stopped_at = BLOCK_END + timedelta(minutes=80)
 
-    # With no server, any curl at all fails the test.
-    run_goodall(eval_account, monkeypatch, ["start"], BLOCK_START, None)
-    pause = run_goodall(eval_account, monkeypatch, ["pause"], BLOCK_END, None)
-    pause_again = run_goodall(eval_account, monkeypatch, ["pause"], BLOCK_END + timedelta(minutes=1), None)
-    status = run_goodall(eval_account, monkeypatch, ["status"], BLOCK_END + timedelta(minutes=5), None)
-    start = run_goodall(eval_account, monkeypatch, ["start"], BLOCK_END + timedelta(minutes=10), None)
-    stop = run_goodall(eval_account, monkeypatch, ["stop"], BLOCK_END + timedelta(minutes=30), None)
+    run_goodall(eval_account, monkeypatch, ["start"], BLOCK_START, server)
+    pause = run_goodall(eval_account, monkeypatch, ["pause"], BLOCK_END, server)
+    start = run_goodall(eval_account, monkeypatch, ["start"], continued_at, server)
+    stop = run_goodall(eval_account, monkeypatch, ["stop"], stopped_at, server)
 
-    assert (pause.exit_code, pause_again.exit_code, start.exit_code, stop.exit_code) == (0, 0, 0, 0)
-    everything_printed = ""
-    for run in [pause, pause_again, status, start, stop]:
-        everything_printed += run.everything_printed
-    assert "ActivityWatch" not in everything_printed
-    assert not eval_account.copies_folder.exists()
-    assert not activitywatch_copies.wanted_file(eval_account.log_directory).exists()
+    assert (pause.exit_code, start.exit_code, stop.exit_code) == (0, 0, 0)
+    first_copy, second_copy = sorted(eval_account.copies_folder.iterdir())
+    assert event_times(first_copy / events_file_name(AFK_BUCKET_ID)) == [(1, BLOCK_START, BLOCK_END)]
+    assert event_times(second_copy / events_file_name(AFK_BUCKET_ID)) == [(1, continued_at, stopped_at)]
+    assert server.times_opened == 0
+    assert server.times_asked_to_quit == 0
 
 
 # ---------------------------------------------------------------------------
@@ -1474,3 +1586,183 @@ def test_opening_activitywatch_never_takes_the_keyboard(tmp_path: Path) -> None:
     [open_command] = [command for command in runner.calls if command.arguments[0] == "open"]
     # -g: macOS starts it without bringing it to the front.
     assert open_command.arguments == ["open", "-g", "-a", "ActivityWatch"]
+
+
+# ---------------------------------------------------------------------------
+# Copies of one work block (mixed account mode)
+
+
+def work_block_time(name: str, started: datetime, ended: datetime) -> activitywatch_copies.WorkBlockTime:
+    return activitywatch_copies.WorkBlockTime(name, started, ended)
+
+
+def copy_work_blocks(
+    log_directory: Path,
+    server: SimulatedActivityWatch,
+    ended_work_blocks: list[activitywatch_copies.WorkBlockTime],
+    now: datetime = NOW,
+) -> activitywatch_copies.WorkBlockCopies:
+    return activitywatch_copies.copy_work_blocks(
+        make_runner(server),
+        log_directory,
+        PORT,
+        DEVICE_ID,
+        log_directory / "local-settings.toml",
+        now,
+        ended_work_blocks,
+    )
+
+
+FIRST_WORK_BLOCK = "20261116T093000Z-ada-lovelace-7f3a9c2e"
+SECOND_WORK_BLOCK = "20261116T120000Z-ada-lovelace-1b2c3d4e"
+
+
+def test_each_work_block_without_a_copy_gets_one_holding_only_its_own_time(log_directory: Path) -> None:
+    server = mixed_account_server()
+    second_start = BLOCK_END + timedelta(hours=1, minutes=30)
+    second_end = second_start + timedelta(minutes=30)
+
+    result = copy_work_blocks(
+        log_directory,
+        server,
+        [
+            work_block_time(FIRST_WORK_BLOCK, BLOCK_START, BLOCK_END),
+            work_block_time(SECOND_WORK_BLOCK, second_start, second_end),
+        ],
+    )
+
+    assert (result.copied_count, result.bucket_count, result.problem) == (2, 2, None)
+    first_copy, second_copy = sorted((log_directory / "activitywatch").iterdir())
+    assert [times[0] for times in event_times(first_copy / events_file_name(WINDOW_BUCKET_ID))] == [2, 3, 4]
+    assert event_times(second_copy / events_file_name(WINDOW_BUCKET_ID)) == []
+    assert event_times(second_copy / events_file_name(AFK_BUCKET_ID)) == [(1, second_start, second_end)]
+    # Each copy has the layout every copy has, so the timeline reads it as it reads any other.
+    assert sorted(path.name for path in first_copy.iterdir()) == ["buckets.json", "events", "info.json"]
+
+
+def test_a_work_block_copy_leaves_a_note_named_after_the_work_block(log_directory: Path) -> None:
+    server = mixed_account_server()
+
+    copy_work_blocks(log_directory, server, [work_block_time(FIRST_WORK_BLOCK, BLOCK_START, BLOCK_END)])
+
+    note_file = log_directory / "activitywatch-sync" / "work-block-copies" / f"{FIRST_WORK_BLOCK}.json"
+    assert json.loads(note_file.read_text()) == {
+        "schema_version": 1,
+        "work_block_id": FIRST_WORK_BLOCK,
+        "started_at": "2026-11-16T09:30:00Z",
+        "ended_at": "2026-11-16T10:30:00Z",
+        "copied_at": "2026-11-16T10:30:00Z",
+        "device_id": DEVICE_ID,
+        "folder": "activitywatch/20261116T103000.250000Z",
+        "buckets": [
+            {
+                "id": WINDOW_BUCKET_ID,
+                "file": events_file_name(WINDOW_BUCKET_ID),
+                "start_at": "2026-11-16T09:30:00Z",
+                "end_at": "2026-11-16T10:30:00Z",
+            },
+            {
+                "id": AFK_BUCKET_ID,
+                "file": events_file_name(AFK_BUCKET_ID),
+                "start_at": "2026-11-16T09:30:00Z",
+                "end_at": "2026-11-16T10:30:00Z",
+            },
+        ],
+    }
+    assert stat.S_IMODE(note_file.stat().st_mode) == 0o600
+    # The whole-account copies' notes are a folder of their own, and this is not one of them.
+    assert not (log_directory / "activitywatch-sync" / "copies").exists()
+    assert activitywatch_copies.work_block_is_copied(log_directory, FIRST_WORK_BLOCK)
+
+
+def test_a_work_block_that_has_its_copy_is_passed_over_and_asks_nothing(log_directory: Path) -> None:
+    server = mixed_account_server()
+    ended_work_blocks = [work_block_time(FIRST_WORK_BLOCK, BLOCK_START, BLOCK_END)]
+    copy_work_blocks(log_directory, server, ended_work_blocks)
+    requests_before = len(server.requests)
+
+    again = copy_work_blocks(log_directory, server, ended_work_blocks, NOW + timedelta(hours=1))
+
+    assert (again.copied_count, again.problem) == (0, None)
+    assert len(server.requests) == requests_before
+    assert len(list((log_directory / "activitywatch").iterdir())) == 1
+
+
+def test_work_block_copies_that_stop_part_way_keep_those_made_and_the_next_run_makes_the_rest(
+    log_directory: Path,
+) -> None:
+    server = mixed_account_server()
+    activitywatch_copies.note_copy_wanted(log_directory, NOW)
+    ended_work_blocks = [work_block_time(FIRST_WORK_BLOCK, BLOCK_START, BLOCK_END)]
+    first = copy_work_blocks(log_directory, server, ended_work_blocks)
+    ended_work_blocks.append(
+        work_block_time(SECOND_WORK_BLOCK, BLOCK_END + timedelta(hours=2), BLOCK_END + timedelta(hours=3))
+    )
+    activitywatch_copies.note_copy_wanted(log_directory, NOW)
+    server.failing_events_of = AFK_BUCKET_ID
+
+    stopped = copy_work_blocks(log_directory, server, ended_work_blocks, NOW + timedelta(hours=4))
+
+    assert (first.copied_count, stopped.copied_count) == (1, 0)
+    assert stopped.problem is not None
+    assert activitywatch_copies.copy_is_wanted(log_directory)
+    assert len(list((log_directory / "activitywatch").iterdir())) == 1
+    assert not (log_directory / "activitywatch-sync" / "copy-in-progress").exists()
+
+    server.failing_events_of = None
+    finished = copy_work_blocks(log_directory, server, ended_work_blocks, NOW + timedelta(hours=5))
+
+    assert (finished.copied_count, finished.problem) == (1, None)
+    assert not activitywatch_copies.copy_is_wanted(log_directory)
+    assert len(list((log_directory / "activitywatch").iterdir())) == 2
+
+
+def test_another_accounts_activitywatch_stops_a_work_block_copy_and_none_of_its_answer_is_kept(
+    log_directory: Path,
+) -> None:
+    server = mixed_account_server()
+    server.device_id = OTHER_ACCOUNTS_DEVICE_ID
+
+    result = copy_work_blocks(log_directory, server, [work_block_time(FIRST_WORK_BLOCK, BLOCK_START, BLOCK_END)])
+
+    assert result.copied_count == 0
+    assert result.problem is not None
+    assert result.problem.kind == "activitywatch_device_id_changed"
+    assert not (log_directory / "activitywatch").exists()
+    assert not activitywatch_copies.work_block_is_copied(log_directory, FIRST_WORK_BLOCK)
+
+
+def test_a_whole_account_copy_does_not_count_a_work_block_copy_as_where_it_last_ended(log_directory: Path) -> None:
+    # An account switched from mixed to dedicated: the work block copies hold only work blocks' time, so the
+    # first whole-account copy still asks for everything.
+    server = mixed_account_server()
+    copy_work_blocks(log_directory, server, [work_block_time(FIRST_WORK_BLOCK, BLOCK_START, BLOCK_END)])
+    server.requests.clear()
+
+    take_copy(log_directory, server, NOW + timedelta(hours=1))
+
+    events_requests = [request for request in server.requests if "/events" in request]
+    assert len(events_requests) == 2
+    for request in events_requests:
+        assert "?" not in request
+
+
+def test_in_mixed_account_mode_start_only_checks_that_activitywatch_answers(tmp_path: Path) -> None:
+    server = mixed_account_server()
+    server.answering = False
+
+    check = activitywatch_running.check_it_answers(make_runner(server), PORT, DEVICE_ID, tmp_path / "settings.toml")
+
+    assert check.started is False
+    assert check.problem is not None
+    assert check.problem.kind == "activitywatch_not_running"
+    assert server.times_opened == 0
+    server.answering = True
+    assert (
+        activitywatch_running.check_it_answers(make_runner(server), PORT, DEVICE_ID, tmp_path / "settings.toml")
+        == activitywatch_running.RunningCheck()
+    )
+    server.device_id = OTHER_ACCOUNTS_DEVICE_ID
+    other = activitywatch_running.check_it_answers(make_runner(server), PORT, DEVICE_ID, tmp_path / "settings.toml")
+    assert other.problem is not None
+    assert other.problem.kind == "activitywatch_device_id_changed"

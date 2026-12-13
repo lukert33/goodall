@@ -34,7 +34,9 @@ What it writes, in this order (each is one `PlannedChange`):
 9. The Antigravity hooks, goodall's entry in Antigravity's hooks file
    (`~/.gemini/config/hooks.json`), beside every other entry there.
 10. For an eval that includes ActivityWatch, in dedicated account mode
-    only: a port of its own in ActivityWatch's two settings files; then a
+    only (in a mixed account the ActivityWatch is the person's own, and
+    `goodall activitywatch add` includes it without changing it): a port
+    of its own in ActivityWatch's two settings files; then a
     LaunchAgent in this account that starts ActivityWatch at sign-in and
     again after a crash (goodall.capture.activitywatch_launch_agent); then its port
     and identifier in local settings, found by asking it, and starting it
@@ -126,6 +128,7 @@ from goodall.core import exit_codes
 from goodall.core.eval_config import (
     EVAL_CONFIG_FILE_NAME,
     EvalConfig,
+    activitywatch_is_kept_to_work_blocks,
     activitywatch_is_used,
     check_eval_config_table,
     contributor_not_in_roster_failure,
@@ -586,7 +589,11 @@ def plan_onboarding(answers: Answers, runner: Runner, now: datetime) -> Onboardi
         check_settings_against_eval(planning, local_settings, eval_config)
     plan_claude_code_hooks(planning)
     plan_antigravity_hooks(planning)
-    if local_settings is not None and eval_config is not None and activitywatch_is_used(local_settings, eval_config):
+    if (
+        local_settings is not None
+        and eval_config is not None
+        and activitywatch_is_set_up_by_goodall(local_settings, eval_config)
+    ):
         plan_activitywatch(planning, local_settings)
 
     if planning.failures:
@@ -1443,6 +1450,18 @@ def plan_antigravity_hooks(planning: Planning) -> None:
     )
 
 
+def activitywatch_is_set_up_by_goodall(local_settings: LocalSettings, eval_config: EvalConfig) -> bool:
+    """True when onboarding is to give ActivityWatch its port and LaunchAgent: the eval includes it, in dedicated mode.
+
+    In mixed account mode the ActivityWatch is the person's own, and
+    goodall changes nothing of it, even once `goodall activitywatch add`
+    has included it (ADR 0021, amended 2026-12-12).
+    """
+    return activitywatch_is_used(local_settings, eval_config) and not activitywatch_is_kept_to_work_blocks(
+        local_settings
+    )
+
+
 def plan_activitywatch(planning: Planning, local_settings: LocalSettings) -> None:
     """Plan ActivityWatch's port in its two settings files, then recording its port and identifier.
 
@@ -1801,21 +1820,32 @@ def record_activitywatch_identifier(step: RecordActivityWatchIdentifier, runner:
         return found
     if step.recorded_device_id is not None and found != step.recorded_device_id:
         return activitywatch_setup.identifier_differs_warning(step.settings_file)
-    wanted: dict[str, TomlValue] = {"activitywatch_port": step.port, "activitywatch_device_id": found}
+    return write_activitywatch_settings(step.settings_file, step.port, found, step.now)
+
+
+def write_activitywatch_settings(settings_file: Path, port: int, device_id: str, now: datetime) -> Failure | None:
+    """Record ActivityWatch's port and identifier in local settings, changing nothing else; what went wrong if not.
+
+    The file is read here, changed only in the two settings, and checked
+    by its own reader before it is written back. `now` dates the block of
+    lines added. Also called by `goodall activitywatch add` in a mixed
+    account (goodall.setup.activitywatch_command).
+    """
+    wanted: dict[str, TomlValue] = {"activitywatch_port": port, "activitywatch_device_id": device_id}
     try:
-        existing_text = step.settings_file.read_text(encoding="utf-8")
+        existing_text = settings_file.read_text(encoding="utf-8")
         existing_table = tomllib.loads(existing_text)
-        edit = edit_local_settings(existing_text, existing_table, wanted, step.now, [])
+        edit = edit_local_settings(existing_text, existing_table, wanted, now, [])
         if edit.keys_not_replaceable:
             key = edit.keys_not_replaceable[0]
-            return local_setting_not_replaceable_failure(step.settings_file, key, wanted[key])
-        checked = check_settings_table(step.settings_file, tomllib.loads(edit.text))
+            return local_setting_not_replaceable_failure(settings_file, key, wanted[key])
+        checked = check_settings_table(settings_file, tomllib.loads(edit.text))
         if isinstance(checked, list):
             return checked[0]
-        mode = stat.S_IMODE(step.settings_file.stat().st_mode)
-        write_file_in_one_step(step.settings_file, edit.text, mode)
+        mode = stat.S_IMODE(settings_file.stat().st_mode)
+        write_file_in_one_step(settings_file, edit.text, mode)
     except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError):
-        return local_settings_unusable_failure(step.settings_file)
+        return local_settings_unusable_failure(settings_file)
     return None
 
 

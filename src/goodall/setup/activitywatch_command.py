@@ -8,7 +8,7 @@ Both offer `--json`, ask no question (the settings page is where a person
 chooses, ADR 0030) and can be run again: what is already true is reported
 unchanged, and a run that stopped part way is finished by running it again.
 
-`add`, in this order, each change shown as it is made:
+`add` in a dedicated eval account, in this order, each change shown as it is made:
 
 1. `activitywatch = true` in the eval config, committed on its own in the
    record repo. A person's other uncommitted edits to eval.toml are never
@@ -22,10 +22,37 @@ unchanged, and a run that stopped part way is finished by running it again.
    settings already hold, so an ActivityWatch that was removed and is added
    again keeps its port, else 5610.
 
+`add` in a mixed account, one the person also uses for other things (ADR
+0021, amended 2026-12-12). There the ActivityWatch is the person's own, it
+records the whole account all the time, and goodall keeps only what it
+recorded inside work blocks. In this order:
+
+1. The account's ActivityWatch is found as it is: the port its own
+   settings name (5600 unless they say another), asked once for its
+   identifier, which must be the one in this account's ActivityWatch
+   folder. Goodall installs nothing, starts nothing, writes neither of
+   ActivityWatch's settings files and no LaunchAgent. When it does not
+   answer, or is another account's, `add` refuses and changes nothing.
+2. `activitywatch = true` in the eval config, committed on its own, as in
+   a dedicated account.
+3. The port and identifier recorded in local settings. From here on
+   ActivityWatch is part of this account's record
+   (goodall.core.eval_config.activitywatch_is_used): each work block that ends
+   gets a copy of what ActivityWatch recorded between its start and end.
+4. The earlier work blocks filled in: for each ended work block that has
+   no copy yet, what the account's ActivityWatch holds for that work
+   block's time is copied, cut to its start and end, by the same function
+   that copies a work block when it ends
+   (goodall.capture.activitywatch_copies.copy_work_blocks). The report says how
+   many were filled in. A copy that fails is a warning, and running `add`
+   again fills in the rest.
+
 `remove`, in this order:
 
 1. ActivityWatch quit in this account, and goodall's LaunchAgent unloaded
-   and deleted, so nothing starts it at the next sign-in.
+   and deleted, so nothing starts it at the next sign-in. Not in a mixed
+   account, where goodall started nothing and the ActivityWatch is the
+   person's to quit.
 2. `activitywatch = false` in the eval config, committed on its own.
 
 Decisions a reader would otherwise reverse-engineer:
@@ -43,9 +70,16 @@ Decisions a reader would otherwise reverse-engineer:
   does the rest. Add does the config first, because the later steps only
   warn: an ActivityWatch that is not installed yet is finished by running
   `add` again.
-- **Only an eval account in dedicated account mode can add it.** In mixed
-  account mode ActivityWatch is left out on purpose (ADR 0021), so `add`
-  refuses there and changes nothing.
+- **In a mixed account `add` checks ActivityWatch before it edits the
+  config**, the other way round from a dedicated account, because there
+  goodall cannot finish the setup itself later: it never installs or
+  starts the person's ActivityWatch. So a config that says ActivityWatch
+  is included is never left beside an ActivityWatch goodall has not seen.
+- **In a mixed account goodall never starts ActivityWatch**, at sign-in or
+  at `goodall start`. Starting it would leave a program that records the
+  whole account running after the work block, in an account used for
+  other things; `goodall start` warns when it is not running instead
+  (goodall.capture.activitywatch_running.check_it_answers).
 - **Homebrew runs as this account, never with sudo**, with the terminal
   handed over, as the administrator install does
   (goodall.setup.activitywatch_application). In a standard eval account it
@@ -61,14 +95,21 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
-from goodall.capture import activitywatch_launch_agent
+from goodall.capture import activitywatch_copies, activitywatch_launch_agent
 from goodall.capture.record_repo import run_git
+from goodall.capture.work_block_records import ended_work_block_records
 from goodall.core import exit_codes
-from goodall.core.eval_config import EVAL_CONFIG_FILE_NAME, EvalConfig, check_eval_config_table, read_eval_config
+from goodall.core.eval_config import (
+    EVAL_CONFIG_FILE_NAME,
+    EvalConfig,
+    activitywatch_is_kept_to_work_blocks,
+    check_eval_config_table,
+    read_eval_config,
+)
 from goodall.core.local_settings import LocalSettings, read_local_settings
 from goodall.core.runner import Command, CommandOutcome, Runner
 from goodall.core.terminal import Failure, Terminal
-from goodall.setup import activitywatch_application, system_places
+from goodall.setup import activitywatch_application, activitywatch_setup, system_places
 from goodall.setup.answers_file import EXISTING_EVAL, Answers
 from goodall.setup.onboard import (
     ORDINARY_FILE,
@@ -84,6 +125,7 @@ from goodall.setup.onboard import (
     git_identity_missing_failure,
     plan_activitywatch,
     read_text_if_present,
+    write_activitywatch_settings,
 )
 from goodall.setup.toml_writer import TABLE_HEADER_PATTERN, replace_top_level_value
 
@@ -100,14 +142,18 @@ class ActivityWatchReport:
     `outcome` is one of "applied", "nothing_to_change", "stopped" (a change
     failed part way) and "rejected" (nothing was changed, and the failures
     say why). `changes` holds each change in the order it was planned, as
-    `PlannedChange.as_json` gives it.
+    `PlannedChange.as_json` gives it. `kept_to_work_blocks` is True in a
+    mixed account, and only chooses the words a person reads at the end.
     """
 
     action: str
     outcome: str = "nothing_to_change"
     changes: list[dict[str, object]] = field(default_factory=list)
+    # How many earlier work blocks `add` filled in from the account's ActivityWatch: mixed account mode only.
+    work_blocks_filled_in: int = 0
     warnings: list[Failure] = field(default_factory=list)
     failures: list[Failure] = field(default_factory=list)
+    kept_to_work_blocks: bool = False
 
     def as_json(self) -> dict[str, object]:
         warnings = []
@@ -120,6 +166,7 @@ class ActivityWatchReport:
             "action": self.action,
             "outcome": self.outcome,
             "changes": self.changes,
+            "work_blocks_filled_in": self.work_blocks_filled_in,
             "warnings": warnings,
             "failures": failures,
         }
@@ -132,10 +179,8 @@ def run_activitywatch_add(terminal: Terminal, runner: Runner, clock: Clock, as_j
     if settings is None:
         return finish(terminal, report, as_json)
     local_settings, eval_config = settings
-    if local_settings.account_mode != "dedicated":
-        report.failures.append(mixed_account_mode_failure(local_settings))
-        report.outcome = "rejected"
-        return finish(terminal, report, as_json)
+    if activitywatch_is_kept_to_work_blocks(local_settings):
+        return add_in_mixed_account(terminal, runner, clock, as_json, report, local_settings, eval_config)
 
     planning = new_planning(local_settings, runner, clock())
     if not eval_config.activitywatch:
@@ -164,6 +209,128 @@ def run_activitywatch_add(terminal: Terminal, runner: Runner, clock: Clock, as_j
     return finish(terminal, report, as_json)
 
 
+def add_in_mixed_account(
+    terminal: Terminal,
+    runner: Runner,
+    clock: Clock,
+    as_json: bool,
+    report: ActivityWatchReport,
+    local_settings: LocalSettings,
+    eval_config: EvalConfig,
+) -> int:
+    """Include the person's own ActivityWatch, kept to work blocks, and fill in the earlier ones; the exit code.
+
+    The four steps the module docstring lists for a mixed account.
+    """
+    report.kept_to_work_blocks = True
+    now = clock()
+
+    # 1. The account's ActivityWatch, as it is. Nothing is changed until it has answered as this account's.
+    port = local_settings.activitywatch_port
+    if port is None:
+        port = activitywatch_setup.port_in_own_settings()
+    found = activitywatch_setup.find_identifier_as_it_is(runner, port, activitywatch_setup.device_id_file())
+    if isinstance(found, Failure):
+        report.failures.append(found)
+        report.outcome = "rejected"
+        return finish(terminal, report, as_json)
+    recorded_device_id = local_settings.activitywatch_device_id
+    if recorded_device_id is not None and found != recorded_device_id:
+        report.failures.append(activitywatch_setup.identifier_differs_warning(local_settings.settings_file))
+        report.outcome = "rejected"
+        return finish(terminal, report, as_json)
+
+    # 2. The eval config.
+    if not eval_config.activitywatch:
+        planning = new_planning(local_settings, runner, now)
+        plan_eval_config_choice(planning, local_settings, eval_config, wanted=True)
+        if planning.failures:
+            report.failures.extend(planning.failures)
+            report.outcome = "rejected"
+            return finish(terminal, report, as_json)
+        if not make_changes(terminal, runner, planning, report, as_json):
+            return finish(terminal, report, as_json)
+
+    # 3. Its port and identifier in local settings.
+    settings_recorded = local_settings.activitywatch_port == port and recorded_device_id == found
+    if not settings_recorded:
+        problem = write_activitywatch_settings(local_settings.settings_file, port, found, now)
+        if problem is not None:
+            report.failures.append(problem)
+            report.outcome = "stopped"
+            return finish(terminal, report, as_json)
+        if not as_json:
+            terminal.show_paragraph(
+                f"Local settings: activitywatch_port = {port} and activitywatch_device_id recorded in "
+                f"{local_settings.settings_file}, the ones this account's own ActivityWatch has. Nothing of "
+                "ActivityWatch's is changed."
+            )
+    report.changes.append(
+        {
+            "id": "activitywatch_identifier",
+            "what": "ActivityWatch identifier",
+            "path": str(local_settings.settings_file),
+            "action": "unchanged" if settings_recorded else "change",
+            "details": [
+                f"activitywatch_port = {port} and activitywatch_device_id, the ones this account's own "
+                "ActivityWatch has; nothing of ActivityWatch's is changed"
+            ],
+            "done": not settings_recorded,
+        }
+    )
+
+    # 4. The earlier work blocks.
+    fill_in_earlier_work_blocks(runner, report, local_settings, port, found, now)
+    return finish(terminal, report, as_json)
+
+
+def fill_in_earlier_work_blocks(
+    runner: Runner, report: ActivityWatchReport, local_settings: LocalSettings, port: int, device_id: str, now: datetime
+) -> None:
+    """Copy what ActivityWatch holds for each ended work block that has no copy yet, cut to that work block.
+
+    Every ended work block of this contributor is offered, and
+    goodall.capture.activitywatch_copies.copy_work_blocks passes over those that
+    have their copy, so running `add` again copies nothing twice. A copy
+    that could not be taken is a warning: the work blocks copied before it
+    keep theirs, and the next `add`, or the next work block to end, tries
+    the rest.
+    """
+    log_directory = local_settings.log_directory.path
+    ended_work_blocks = []
+    for record in ended_work_block_records(local_settings.record_repo.path, log_directory):
+        if record.contributor_id != local_settings.contributor or record.ended_at is None:
+            continue
+        ended_work_blocks.append(activitywatch_copies.WorkBlockTime(record.id, record.started_at, record.ended_at))
+    copies = activitywatch_copies.copy_work_blocks(
+        runner, log_directory, port, device_id, local_settings.settings_file, now, ended_work_blocks
+    )
+    report.work_blocks_filled_in = copies.copied_count
+    if copies.copied_count > 0:
+        report.changes.append(
+            {
+                "id": "activitywatch_work_blocks_filled_in",
+                "what": "Earlier work blocks",
+                "path": str(log_directory / activitywatch_copies.COPIES_FOLDER_NAME),
+                "action": "create",
+                "details": [
+                    f"{describe_work_blocks(copies.copied_count)} filled in: a copy of what ActivityWatch recorded "
+                    "between its start and its end, and nothing from outside it"
+                ],
+                "done": True,
+            }
+        )
+    if copies.problem is not None:
+        report.warnings.append(not_filled_in_warning(copies.problem))
+
+
+def describe_work_blocks(count: int) -> str:
+    """`1 earlier work block`, `2 earlier work blocks`."""
+    if count == 1:
+        return "1 earlier work block"
+    return f"{count} earlier work blocks"
+
+
 def run_activitywatch_remove(terminal: Terminal, runner: Runner, clock: Clock, as_json: bool) -> int:
     """Take ActivityWatch out of this eval account; return the exit code."""
     report = ActivityWatchReport(action="remove")
@@ -172,8 +339,10 @@ def run_activitywatch_remove(terminal: Terminal, runner: Runner, clock: Clock, a
         return finish(terminal, report, as_json)
     local_settings, eval_config = settings
 
+    report.kept_to_work_blocks = activitywatch_is_kept_to_work_blocks(local_settings)
     agent_file = system_places.activitywatch_agent_file()
-    if eval_config.activitywatch or agent_file.exists():
+    # In a mixed account the ActivityWatch is the person's own: goodall started none, and quits none.
+    if not report.kept_to_work_blocks and (eval_config.activitywatch or agent_file.exists()):
         stopped = stop_activitywatch(terminal, runner, report, as_json)
         if not stopped:
             return finish(terminal, report, as_json)
@@ -492,15 +661,40 @@ def show_report(terminal: Terminal, report: ActivityWatchReport) -> None:
     if report.failures:
         terminal.show_failures(report.failures)
     if report.outcome == "nothing_to_change":
-        if report.action == "add":
+        if report.action == "add" and report.kept_to_work_blocks:
+            terminal.show_paragraph(
+                "Nothing to change: this eval already includes ActivityWatch, and every earlier work block has its "
+                "copy."
+            )
+        elif report.action == "add":
             terminal.show_paragraph("Nothing to change: this eval already includes ActivityWatch and it is set up.")
+        elif report.kept_to_work_blocks:
+            terminal.show_paragraph("Nothing to change: this eval does not include ActivityWatch.")
         else:
             terminal.show_paragraph("Nothing to change: this eval does not include ActivityWatch and none runs.")
     elif report.outcome == "applied":
-        if report.action == "add":
+        if report.action == "add" and report.kept_to_work_blocks:
+            if report.work_blocks_filled_in > 0:
+                filled_in = (
+                    f"Filled in {describe_work_blocks(report.work_blocks_filled_in)} from this account's ActivityWatch."
+                )
+            else:
+                filled_in = "No earlier work block needed filling in."
+            terminal.show_paragraph(
+                "Done. This eval now includes ActivityWatch, kept to work blocks: goodall copies only what "
+                "ActivityWatch recorded between a work block's start and its end, and nothing from the rest of your "
+                f"day. {filled_in} Goodall does not start or quit ActivityWatch in this account, so keep it running "
+                "while you record. Next: run goodall doctor, which checks the whole setup."
+            )
+        elif report.action == "add":
             terminal.show_paragraph(
                 "Done. Next: run goodall doctor, which checks the whole setup. Grant ActivityWatch's window watcher "
                 "the macOS permissions it asks for, if you have not."
+            )
+        elif report.kept_to_work_blocks:
+            terminal.show_paragraph(
+                "Done. Goodall keeps the copies it made for your work blocks and copies no more. Your ActivityWatch "
+                "is left running as it was. Run goodall activitywatch add to include it again."
             )
         else:
             terminal.show_paragraph(
@@ -526,21 +720,20 @@ def not_set_up_failure(action: str) -> Failure:
     )
 
 
-def mixed_account_mode_failure(local_settings: LocalSettings) -> Failure:
+def not_filled_in_warning(problem: Failure) -> Failure:
+    """The warning for earlier work blocks whose copies of ActivityWatch's data could not all be taken."""
     return Failure(
-        kind="activitywatch_mixed_account_mode",
+        kind="activitywatch_work_blocks_not_filled_in",
         what_happened=(
-            f"This account's settings say account_mode = mixed ({local_settings.settings_file}), and goodall leaves "
-            "ActivityWatch out of a mixed account. Nothing was changed."
+            "ActivityWatch is included, but goodall could not copy what it recorded during every earlier work "
+            f"block: {problem.what_happened}"
         ),
         why=(
-            "ActivityWatch records everything on the screen, and a mixed account is also used for work that is "
-            "not part of the eval (ADR 0021)."
+            "ActivityWatch keeps its own history, so nothing is lost: the work blocks already filled in keep their "
+            "copies, and the rest can be copied later."
         ),
-        what_to_do_next=(
-            "Use a dedicated eval account for an eval that includes ActivityWatch: run goodall onboard there, "
-            "choosing ActivityWatch on the setup page, or goodall activitywatch add once it is set up."
-        ),
+        what_to_do_next=f"{problem.what_to_do_next} Then run goodall activitywatch add again to fill in the rest.",
+        commands_to_try=("goodall activitywatch add",),
     )
 
 

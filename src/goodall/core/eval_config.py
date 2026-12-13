@@ -366,23 +366,48 @@ def read_activitywatch(config_file: Path, table: dict[str, object], problems: li
 
 
 def activitywatch_is_used(local_settings: LocalSettings, eval_config: EvalConfig) -> bool:
-    """True when this account's ActivityWatch is part of the record: the eval includes it, in dedicated account mode.
+    """True when this account's ActivityWatch is part of the record.
 
-    Mixed account mode leaves ActivityWatch out whatever the eval config
-    says (ADR 0021), because ActivityWatch records the whole account all the
-    time and the account is also used for things that are not the eval.
-    Every place that asks ActivityWatch anything, or notes that its data is
-    to be copied, asks this first.
+    In dedicated account mode, that is whenever the eval includes it. In
+    mixed account mode the eval must include it and local settings must
+    hold its port and identifier, which `goodall activitywatch add` records
+    there (ADR 0021, amended 2026-12-12): onboarding sets up no
+    ActivityWatch in a mixed account, so a mixed account whose eval config
+    includes it, and that never ran `add`, goes on without it, as it did
+    before the amendment. Every place that asks ActivityWatch anything, or
+    notes that its data is to be copied, asks this first.
+
+    What "part of the record" means differs by mode, and
+    `activitywatch_is_kept_to_work_blocks` says which applies.
     """
-    return eval_config.activitywatch and local_settings.account_mode != MIXED_ACCOUNT_MODE
+    if not eval_config.activitywatch:
+        return False
+    if local_settings.account_mode != MIXED_ACCOUNT_MODE:
+        return True
+    return local_settings.activitywatch_port is not None and local_settings.activitywatch_device_id is not None
+
+
+def activitywatch_is_kept_to_work_blocks(local_settings: LocalSettings) -> bool:
+    """True in mixed account mode, where goodall keeps only what ActivityWatch recorded inside work blocks.
+
+    ActivityWatch records the whole account all the time, and a mixed
+    account is also used for things that are not the eval. So there goodall
+    asks ActivityWatch only for a work block's own time, start to end, and
+    neither starts nor quits it: it is the person's own (ADR 0021, amended
+    2026-12-12). In dedicated account mode the account itself is the
+    consent boundary, goodall runs ActivityWatch, and a copy holds
+    everything since the last one (ADR 0016).
+    """
+    return local_settings.account_mode == MIXED_ACCOUNT_MODE
 
 
 def missing_activitywatch_settings(local_settings: LocalSettings, eval_config: EvalConfig) -> list[str]:
     """Name each ActivityWatch setting this account's local settings lack, when the eval includes ActivityWatch.
 
     Returns an empty list when the eval does not include ActivityWatch, or
-    the account is in mixed account mode, which does not use it: the
-    settings then have no effect, so having them or not is fine. A cross-check
+    the account is in mixed account mode, where ActivityWatch is used only
+    once both settings are recorded (`activitywatch_is_used`), so none can
+    be missing. A cross-check
     between the two files, run by `goodall doctor` only. Other commands keep
     working without these settings, because ActivityWatch keeps its own
     history and a copy missed now can be taken once they are recorded.

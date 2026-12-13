@@ -9,6 +9,7 @@ claimed twice, so a rename in one place cannot leave a command routed nowhere.
 from test_help_golden import walk_parser
 
 from goodall.command_line import (
+    activity_command,
     activitywatch_command,
     analyze_command,
     automatic_commands,
@@ -33,6 +34,7 @@ COMMAND_MODULES = (
     briefing_command,
     timeline_command,
     summary_command,
+    activity_command,
     analyze_command,
     report_command,
     backfill_command,

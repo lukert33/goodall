@@ -7,7 +7,22 @@ on a local port. This module copies its answers, byte for byte, into the
 log directory, where they are raw records (ADR 0003).
 
 Who calls it: goodall.capture.work_block_commands, and only for an eval whose
-config includes ActivityWatch. Never a hook.
+config includes ActivityWatch; `goodall activitywatch add`
+(goodall.setup.activitywatch_command), to fill in a mixed account's earlier
+work blocks; and the timeline of a work block still running
+(goodall.attribution.timeline_active). Never a hook.
+
+There are two kinds of copy, in the same layout, and the account mode
+decides which is taken (goodall.core.eval_config.activitywatch_is_kept_to_work_blocks):
+
+- In dedicated account mode, where the account is used for the eval and
+  nothing else, a copy holds everything ActivityWatch recorded since the
+  last copy (`copy_if_wanted`). "How it works" below describes it.
+- In mixed account mode, where the account is also used for other things,
+  a copy is of one work block, and holds only what ActivityWatch recorded
+  between that work block's start and its end (`copy_work_blocks`; ADR
+  0021, amended 2026-12-12). "Copies of one work block" below describes
+  what differs.
 
 How it works:
 
@@ -35,6 +50,30 @@ How it works:
    left in `activitywatch/`, and the next goodall start, stop or status
    tries again. ActivityWatch keeps its own history, so a copy taken late
    holds the same events.
+
+Copies of one work block (mixed account mode):
+
+- Every bucket is asked for the work block's own range, `start` its start
+  and `end` its end, with no overlap: nothing from outside a work block
+  may enter the eval's records. ActivityWatch's server cuts an event that
+  crosses either edge to fit, keeping its id (hand test of 2026-11-26), so
+  an event that began before the work block is copied only from the work
+  block's start on.
+- Each work block gets a copy of its own, in a folder named after the
+  moment the copy was taken, like any other copy. Its note goes to
+  `activitywatch-sync/work-block-copies/<work block id>.json`, and that
+  file is how goodall knows a work block has its copy: `copy_work_blocks`
+  is given every ended work block and copies those without one. That is
+  what makes it safe to run again, and it is the same function whether a
+  work block has just ended or `goodall activitywatch add` is filling in
+  the work blocks from before ActivityWatch was included.
+- The same note of a wanted copy (step 1) decides when `goodall stop`,
+  `start` and `status` call it, so nothing is asked of ActivityWatch while
+  a work block runs.
+- ActivityWatch keeps its own history, so a work block from weeks ago is
+  filled in with what its server still holds for that time. A work block
+  from a time when ActivityWatch was not running gets a copy with no
+  events in it, which is what was recorded.
 
 Decisions a reader would otherwise reverse-engineer:
 
@@ -124,6 +163,13 @@ WANTED_FILE_NAME = "copy-wanted.json"
 IN_PROGRESS_FOLDER_NAME = "copy-in-progress"
 NOTES_FOLDER_NAME = "copies"
 
+# In `activitywatch-sync/`: the folder of notes for copies of one work
+# block (mixed account mode), one for each work block, named after its id.
+WORK_BLOCK_NOTES_FOLDER_NAME = "work-block-copies"
+
+# The version of a work block copy's note, written into it as `schema_version`.
+WORK_BLOCK_NOTE_SCHEMA_VERSION = 1
+
 # Inside one copy.
 INFO_FILE_NAME = "info.json"
 BUCKETS_FILE_NAME = "buckets.json"
@@ -162,6 +208,30 @@ class CopyResult:
     """
 
     copied: bool = False
+    bucket_count: int = 0
+    problem: Failure | None = None
+
+
+@dataclass(frozen=True)
+class WorkBlockTime:
+    """An ended work block, as much of it as a copy of its time needs: its id, its start and its end."""
+
+    id: str
+    started_at: datetime
+    ended_at: datetime
+
+
+@dataclass(frozen=True)
+class WorkBlockCopies:
+    """What one attempt to copy ActivityWatch's data for work blocks that had no copy did.
+
+    `copied_count` is how many work blocks now have a copy that had none,
+    and `bucket_count` how many buckets the last of those copies holds.
+    `problem` says why a copy stopped, with a next step; the work blocks
+    copied before it keep their copies, and the rest are tried again.
+    """
+
+    copied_count: int = 0
     bucket_count: int = 0
     problem: Failure | None = None
 
@@ -237,10 +307,135 @@ def copy_if_wanted(
         return CopyResult(problem=log_directory_failure(describe_error(error)))
 
 
+def work_block_note_file(log_directory: Path, work_block_id: str) -> Path:
+    """Where the note for one work block's copy is kept. A work block's id is safe in a file name."""
+    return log_directory / SYNC_FOLDER_NAME / WORK_BLOCK_NOTES_FOLDER_NAME / f"{work_block_id}.json"
+
+
+def work_block_is_copied(log_directory: Path, work_block_id: str) -> bool:
+    """True when ActivityWatch's data for this work block's time has been copied (mixed account mode)."""
+    return work_block_note_file(log_directory, work_block_id).exists()
+
+
+def work_block_copy_places(log_directory: Path, work_block_id: str) -> list[Path]:
+    """The folder of one work block's copy, and its note, whichever are named: what `goodall delete` removes.
+
+    The folder is the one the note names, and only when it is a folder
+    directly inside `activitywatch/`: a note is goodall's own file, but a
+    deletion must never follow a damaged one out of the copies. With no
+    note there is nothing, because nothing else says which copy is the
+    work block's.
+    """
+    note_file = work_block_note_file(log_directory, work_block_id)
+    try:
+        note = json.loads(note_file.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return []
+    except (OSError, ValueError):
+        return [note_file]
+    places = []
+    copy_name = copy_name_in(note)
+    if copy_name is not None:
+        places.append(log_directory / COPIES_FOLDER_NAME / copy_name)
+    places.append(note_file)
+    return places
+
+
+def work_block_copy_names(log_directory: Path) -> set[str]:
+    """The names of the folders in `activitywatch/` that are copies of one work block, read from their notes."""
+    names: set[str] = set()
+    notes_folder = log_directory / SYNC_FOLDER_NAME / WORK_BLOCK_NOTES_FOLDER_NAME
+    try:
+        note_files = sorted(notes_folder.glob("*.json"))
+    except OSError:
+        return names
+    for note_file in note_files:
+        try:
+            copy_name = copy_name_in(json.loads(note_file.read_text(encoding="utf-8")))
+        except (OSError, ValueError):
+            continue
+        if copy_name is not None:
+            names.add(copy_name)
+    return names
+
+
+def copy_name_in(note: object) -> str | None:
+    """The name of the copy's folder a work block copy's note gives, or None when it names no folder of a copy."""
+    if not isinstance(note, dict):
+        return None
+    folder = note.get("folder")
+    prefix = f"{COPIES_FOLDER_NAME}/"
+    if not isinstance(folder, str) or not folder.startswith(prefix):
+        return None
+    copy_name = folder.removeprefix(prefix)
+    if copy_name in ["", ".", ".."] or "/" in copy_name:
+        return None
+    return copy_name
+
+
+def copy_work_blocks(
+    runner: Runner,
+    log_directory: Path,
+    port: int,
+    recorded_device_id: str,
+    settings_file: Path,
+    now: datetime,
+    ended_work_blocks: list[WorkBlockTime],
+) -> WorkBlockCopies:
+    """Copy, for each of `ended_work_blocks` that has no copy yet, what ActivityWatch recorded during it.
+
+    For mixed account mode (see the module docstring). Give it every ended
+    work block: one that has its copy is passed over, so calling it again
+    copies nothing twice. Each copy holds only the events between that
+    work block's start and end. Never raises for anything about the server
+    or the disk: what went wrong becomes the result's `problem`, and the
+    note that a copy is wanted stays. When every work block has its copy,
+    that note is removed.
+    """
+    copied_count = 0
+    bucket_count = 0
+    try:
+        with held_lock(log_directory, COPYING_LOCK_NAME, "another goodall command copying ActivityWatch's data"):
+            for work_block in ended_work_blocks:
+                # Looked at inside the lock, so a copy another goodall took while this one waited is not taken twice.
+                if work_block_is_copied(log_directory, work_block.id):
+                    continue
+                # A copy's folder is named after the moment it was taken, and
+                # every copy here is taken in one command at one `now`, so
+                # each is given a moment a microsecond after the one before.
+                copied_at = now + timedelta(microseconds=copied_count)
+                try:
+                    bucket_count = take_copy(
+                        runner, log_directory, port, recorded_device_id, settings_file, copied_at, work_block
+                    )
+                finally:
+                    remove_copy_in_progress(log_directory)
+                copied_count += 1
+            wanted_file(log_directory).unlink(missing_ok=True)
+    except CopyStopped as stopped:
+        return WorkBlockCopies(copied_count, bucket_count, problem=stopped.failure)
+    except TimeoutError:
+        return WorkBlockCopies(copied_count, bucket_count, problem=another_copy_running_failure())
+    except OSError as error:
+        return WorkBlockCopies(copied_count, bucket_count, problem=log_directory_failure(describe_error(error)))
+    return WorkBlockCopies(copied_count, bucket_count)
+
+
 def take_copy(
-    runner: Runner, log_directory: Path, port: int, recorded_device_id: str, settings_file: Path, now: datetime
+    runner: Runner,
+    log_directory: Path,
+    port: int,
+    recorded_device_id: str,
+    settings_file: Path,
+    now: datetime,
+    work_block: WorkBlockTime | None = None,
 ) -> int:
     """Fetch one whole copy, move it into `activitywatch/`, write its note, and return how many buckets it holds.
+
+    With `work_block`, the copy is of that work block alone: every bucket
+    is asked for the events between its start and its end, and the note is
+    the work block's (mixed account mode). Without it, each bucket is asked
+    from where its last copy ended.
 
     Raises CopyStopped, with the failure to report, when the server does
     not answer, is not this account's, or answers something unfamiliar;
@@ -268,13 +463,19 @@ def take_copy(
     if not isinstance(buckets, dict):
         raise CopyStopped(answer_unfamiliar_failure())
 
-    # 3. Each bucket's events, from where its last copy ended.
-    last_copied_at = read_last_copies(log_directory, recorded_device_id)
+    # 3. Each bucket's events: those inside the work block, or, with no
+    # work block, those from where the bucket's last copy ended.
+    last_copied_at: dict[str, datetime] = {}
+    if work_block is None:
+        last_copied_at = read_last_copies(log_directory, recorded_device_id)
     bucket_notes: list[dict[str, object]] = []
     for bucket_id in buckets:
         start = None
         end = None
-        if bucket_id in last_copied_at:
+        if work_block is not None:
+            start = work_block.started_at
+            end = work_block.ended_at
+        elif bucket_id in last_copied_at:
             start = last_copied_at[bucket_id] - OVERLAP
             end = copied_at
         relative_file = f"{EVENTS_FOLDER_NAME}/{quote(bucket_id, safe='')}.json"
@@ -298,6 +499,19 @@ def take_copy(
     # 5. What was asked, for the next copy and for whoever reads this one.
     # Written last: a goodall killed just before it copies the same range
     # again next time, which repeats events and loses none.
+    if work_block is not None:
+        work_block_note = {
+            "schema_version": WORK_BLOCK_NOTE_SCHEMA_VERSION,
+            "work_block_id": work_block.id,
+            "started_at": work_blocks.format_timestamp(work_block.started_at),
+            "ended_at": work_blocks.format_timestamp(work_block.ended_at),
+            "copied_at": work_blocks.format_timestamp(copied_at),
+            "device_id": recorded_device_id,
+            "folder": f"{COPIES_FOLDER_NAME}/{copy_name}",
+            "buckets": bucket_notes,
+        }
+        write_note(log_directory, WORK_BLOCK_NOTES_FOLDER_NAME, work_block.id, work_block_note)
+        return len(bucket_notes)
     note = {
         "schema_version": NOTE_SCHEMA_VERSION,
         "copied_at": work_blocks.format_timestamp(copied_at),
@@ -306,7 +520,7 @@ def take_copy(
         "overlap_seconds": int(OVERLAP.total_seconds()),
         "buckets": bucket_notes,
     }
-    write_note(log_directory, copy_name, note)
+    write_note(log_directory, NOTES_FOLDER_NAME, copy_name, note)
     return len(bucket_notes)
 
 
@@ -374,16 +588,21 @@ def remove_copy_in_progress(log_directory: Path) -> None:
         shutil.rmtree(in_progress)
 
 
-def write_note(log_directory: Path, copy_name: str, note: dict[str, object]) -> None:
-    """Write the note for one copy, whole and then renamed into place, so a reader never sees half a note."""
-    notes_folder = make_folders(log_directory, [SYNC_FOLDER_NAME, NOTES_FOLDER_NAME])
-    temporary_file = notes_folder / f".{copy_name}.{secrets.token_hex(4)}{TEMPORARY_SUFFIX}"
+def write_note(log_directory: Path, notes_folder_name: str, note_name: str, note: dict[str, object]) -> None:
+    """Write the note for one copy, whole and then renamed into place, so a reader never sees half a note.
+
+    `notes_folder_name` is the folder in `activitywatch-sync/` it goes in,
+    and `note_name` its file's name without `.json`: the copy's moment, or
+    the work block's id for a copy of one work block.
+    """
+    notes_folder = make_folders(log_directory, [SYNC_FOLDER_NAME, notes_folder_name])
+    temporary_file = notes_folder / f".{note_name}.{secrets.token_hex(4)}{TEMPORARY_SUFFIX}"
     try:
         descriptor = os.open(temporary_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, FILE_PERMISSIONS)
         with os.fdopen(descriptor, "w", encoding="utf-8") as temporary:
             json.dump(note, temporary, indent=2)
             temporary.write("\n")
-        os.replace(temporary_file, notes_folder / f"{copy_name}.json")
+        os.replace(temporary_file, notes_folder / f"{note_name}.json")
     finally:
         temporary_file.unlink(missing_ok=True)
 
