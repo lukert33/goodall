@@ -176,15 +176,23 @@ mode (ADR 0021) and a record repo that stays on this Mac (ADR 0023).
   .step-contents p { margin: 6px 0 0; }
   mark { background: var(--ochre-soft); color: inherit; box-shadow: 0 0 0 1px var(--ochre); border-radius: 2px; }
   .flag { display: inline-block; background: var(--earth); color: var(--card); border-radius: 999px; padding: 2px 12px; font-size: .78rem; font-weight: 600; white-space: nowrap; }
-  /* The tray: what is marked, and the context to share around it. */
+  /* The tray: the numbered highlights, each with the context to share around it. */
   .marked-bar { position: sticky; bottom: 0; z-index: 4; background: var(--paper); border-top: 2px solid var(--line); padding: 10px 0 12px; margin-top: 16px; }
   .marked-bar .wizard-buttons { margin-top: 10px; }
   .tray-marked, .tray-window { display: flex; align-items: baseline; gap: 6px 12px; flex-wrap: wrap; }
   .tray-window { margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--line); align-items: center; }
   .tray-name { flex: 0 0 auto; font-size: .78rem; letter-spacing: .06em; text-transform: uppercase; color: var(--earth); }
-  .marked-list { list-style: none; display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; max-height: 92px; overflow-y: auto; flex: 1; }
-  .marked-list li { display: inline-flex; align-items: center; background: var(--earth-soft); border: 1px solid var(--earth); border-radius: 999px; font-size: .85rem; }
-  .marked-list button { font: inherit; color: var(--ink); background: none; border: none; cursor: pointer; }
+  .highlight-list { list-style: none; display: flex; flex-direction: column; gap: 8px; margin: 8px 0 0; padding: 0; max-height: 34vh; overflow-y: auto; }
+  .highlight-item { background: var(--earth-soft); border: 1px solid var(--earth); border-radius: 10px; padding: 6px 10px; font-size: .85rem; }
+  .highlight-head { display: flex; align-items: center; gap: 8px; }
+  .highlight-head button { font: inherit; color: var(--ink); background: none; border: none; cursor: pointer; }
+  .highlight-number { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 50%; background: var(--earth); color: var(--card); font-weight: 700; font-size: .78rem; }
+  .highlight-item .window-controls { margin-top: 6px; }
+  .highlight-says { margin: 4px 0 0; }
+  .review-highlights { margin: 8px 0 0; padding-left: 22px; }
+  .review-highlights li + li { margin-top: 8px; }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .wizard-steps .step-name { font: inherit; color: inherit; background: none; border: none; padding: 0; cursor: pointer; text-decoration: underline; }
   .marked-jump { display: inline-flex; align-items: center; gap: 6px; padding: 3px 4px 3px 10px; border-radius: 999px 0 0 999px; }
   .marked-jump .time { font-family: var(--mono); font-size: .8rem; color: var(--earth); font-weight: 700; }
   .marked-remove { padding: 3px 10px 3px 6px; border-radius: 0 999px 999px 0; font-size: 1rem; line-height: 1; opacity: .7; }
