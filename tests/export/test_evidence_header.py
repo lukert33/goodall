@@ -754,12 +754,16 @@ def test_an_export_that_was_not_cut_to_the_window_warns_and_names_no_window() ->
 
 def test_moments_marked_in_the_same_minute_are_said_once() -> None:
     entries = the_fateful_session()
-    same_minute = replace(entries[1].entry, started_at=entries[2].entry.started_at - timedelta(seconds=15))
+    # The second marked step is at 14:09:00, so the first is moved to the same time
+    # and the second 15 seconds on: both are inside minute 14:09.
+    same_minute = replace(entries[1].entry, started_at=entries[2].entry.started_at)
     entries[1] = HeaderEntry(same_minute, "session-1", None)
+    seconds_later = replace(entries[2].entry, started_at=entries[2].entry.started_at + timedelta(seconds=15))
+    entries[2] = HeaderEntry(seconds_later, "session-1", None)
     report = IncidentReport(
         moments=(MarkedMoment("codex_home", ROLLOUT, 5), MarkedMoment("codex_home", ROLLOUT, 8)),
     )
 
     header = build_evidence_header(report, entries, export_facts(), Redactor([]))
 
-    assert dict(header.parts)[LABEL_WHEN].startswith("The 2 moments marked: all at 2026-12-03 14:08 UTC.")
+    assert dict(header.parts)[LABEL_WHEN].startswith("The 2 moments marked: all at 2026-12-03 14:09 UTC.")
