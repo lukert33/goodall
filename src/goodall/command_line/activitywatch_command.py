@@ -21,10 +21,13 @@ def add_arguments(commands: argparse._SubParsersAction) -> None:  # type: ignore
     # goodall activitywatch (goodall.setup.activitywatch_command): add ActivityWatch to this eval account, or remove it.
     activitywatch = commands.add_parser(
         "activitywatch",
-        help="Add ActivityWatch to this eval account after setup, or take it out again.",
+        help="Add ActivityWatch to this eval after setup, or take it out again.",
         description=(
             "Change whether this eval includes ActivityWatch once it is set up. Both subcommands can be run "
-            "again safely; remove keeps everything ActivityWatch recorded."
+            "again safely; remove keeps everything ActivityWatch recorded. In a separate account, add installs "
+            "ActivityWatch if it is missing, gives it its port and starts it. In an account you also use for "
+            "other things, add includes your own ActivityWatch as it is, which you keep open yourself, and "
+            "goodall keeps only what it recorded inside work blocks."
         ),
     )
     activitywatch.set_defaults(group_parser=activitywatch)
@@ -32,12 +35,20 @@ def add_arguments(commands: argparse._SubParsersAction) -> None:  # type: ignore
         title="activitywatch commands", metavar="<activitywatch command>"
     )
     activitywatch_add = activitywatch_commands.add_parser(
-        "add", help="Include ActivityWatch: install it if missing, give it its port, start it, record the choice."
+        "add",
+        help=(
+            "Include ActivityWatch and record the choice. In a separate account, also install it if missing, "
+            "give it its port and start it."
+        ),
     )
     activitywatch_add.add_argument("--json", action="store_true", help="Print the result as one JSON document.")
     activitywatch_add.set_defaults(command_name="activitywatch add")
     activitywatch_remove = activitywatch_commands.add_parser(
-        "remove", help="Leave ActivityWatch out: stop it, stop it starting at sign-in, record the choice."
+        "remove",
+        help=(
+            "Leave ActivityWatch out and record the choice. In a separate account, also stop it and stop it "
+            "starting at sign-in."
+        ),
     )
     activitywatch_remove.add_argument("--json", action="store_true", help="Print the result as one JSON document.")
     activitywatch_remove.set_defaults(command_name="activitywatch remove")
