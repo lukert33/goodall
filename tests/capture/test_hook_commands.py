@@ -101,6 +101,25 @@ def test_a_claude_code_hook_passes_on_what_goodall_prints_and_reads_and_its_argu
     assert (program.parent / "input").read_text() == '{"prompt": "hi"}'
 
 
+DASH = Path("/bin/dash")
+
+
+@pytest.mark.skipif(not DASH.exists(), reason="dash is not installed here")
+def test_goodall_reads_the_apps_input_when_the_hook_shell_is_dash(tmp_path: Path) -> None:
+    # Linux's /bin/sh is dash, which gives a command started with `&` no
+    # input at all unless its input comes from another descriptor.
+    program = stand_in_goodall(tmp_path, 'cat > "$(dirname "$0")/input"; echo "{}"')
+    claude_code = claude_code_hook_command(str(program), "UserPromptSubmit")
+    antigravity = antigravity_hook_command(str(program), "PreInvocation")
+
+    for command in [claude_code, antigravity]:
+        under_dash = str(DASH) + command.removeprefix("/bin/sh")
+        (program.parent / "input").unlink(missing_ok=True)
+        completed = run_as_the_app(under_dash, tmp_path, standard_input='{"prompt": "hi"}')
+        assert completed.returncode == 0
+        assert (program.parent / "input").read_text() == '{"prompt": "hi"}'
+
+
 def test_an_antigravity_hook_answers_with_an_empty_object_when_goodall_fails(tmp_path: Path) -> None:
     program = stand_in_goodall(tmp_path, "exit 1")
 

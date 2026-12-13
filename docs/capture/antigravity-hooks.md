@@ -70,7 +70,7 @@ the same command with its own event's name at the end:
 {
   "goodall": {
     "PreInvocation": [
-      { "type": "command", "command": "/bin/sh -c 'if [ -e \"${GOODALL_CONFIG_DIR:-$HOME/.config/goodall}/hooks-off\" ] || [ ! -x \"$1\" ]; then echo {}; exit 0; fi; answer=$(\"$@\" <&0 & p=$!; (sleep 5; kill $p) >/dev/null 2>&1 </dev/null & w=$!; wait $p 2>/dev/null; s=$?; kill $w 2>/dev/null; exit $s); if [ $? -eq 0 ] && [ -n \"$answer\" ]; then printf \"%s\\n\" \"$answer\"; else echo {}; fi; exit 0' goodall-hook /usr/local/goodall/bin/goodall hook antigravity PreInvocation" }
+      { "type": "command", "command": "/bin/sh -c 'if [ -e \"${GOODALL_CONFIG_DIR:-$HOME/.config/goodall}/hooks-off\" ] || [ ! -x \"$1\" ]; then echo {}; exit 0; fi; answer=$(exec 3<&0; \"$@\" <&3 3<&- & p=$!; exec 3<&-; (sleep 5; kill $p) >/dev/null 2>&1 </dev/null & w=$!; wait $p 2>/dev/null; s=$?; kill $w 2>/dev/null; exit $s); if [ $? -eq 0 ] && [ -n \"$answer\" ]; then printf \"%s\\n\" \"$answer\"; else echo {}; fi; exit 0' goodall-hook /usr/local/goodall/bin/goodall hook antigravity PreInvocation" }
     ],
     "SessionStart": [
       { "type": "command", "command": "<the same> SessionStart" }

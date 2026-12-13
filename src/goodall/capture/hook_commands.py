@@ -74,13 +74,16 @@ WATCHDOG_SECONDS = 5
 # Runs goodall ("$@": the program, `hook` and the event) with a watchdog
 # that stops it after WATCHDOG_SECONDS, and leaves its exit status in $s.
 # Traps: a command started with `&` in a script reads nothing unless given
-# standard input explicitly (`<&0`); the watchdog's own output goes nowhere,
+# standard input from another descriptor. `<&0` is enough for macOS's
+# /bin/sh but not for dash, Linux's /bin/sh, which still gives it nothing;
+# so the app's input is copied to descriptor 3 first and goodall reads that,
+# and 3 is closed again everywhere else. The watchdog's own output goes nowhere,
 # so a `sleep` left behind holds no pipe the app is waiting on; and `wait`'s
 # note that goodall was stopped is kept out of what the app shows. Only
 # goodall's own process is stopped: the hook path starts no programs
 # (goodall.capture.hook), so nothing of its own is left holding the pipe.
 RUN_WITH_WATCHDOG = (
-    '"$@" <&0 & p=$!; '
+    'exec 3<&0; "$@" <&3 3<&- & p=$!; exec 3<&-; '
     f"(sleep {WATCHDOG_SECONDS}; kill $p) >/dev/null 2>&1 </dev/null & w=$!; "
     "wait $p 2>/dev/null; s=$?; kill $w 2>/dev/null"
 )

@@ -81,7 +81,7 @@ the same command with its own event's name at the end:
 {
   "hooks": {
     "UserPromptSubmit": [
-      { "hooks": [{ "type": "command", "timeout": 10, "command": "/bin/sh -c 'if [ -e \"${GOODALL_CONFIG_DIR:-$HOME/.config/goodall}/hooks-off\" ] || [ ! -x \"$1\" ]; then exit 0; fi; \"$@\" <&0 & p=$!; (sleep 5; kill $p) >/dev/null 2>&1 </dev/null & w=$!; wait $p 2>/dev/null; s=$?; kill $w 2>/dev/null; if [ $s -eq 2 ]; then exit 2; fi; exit 0' goodall-hook /usr/local/goodall/bin/goodall hook UserPromptSubmit" }] }
+      { "hooks": [{ "type": "command", "timeout": 10, "command": "/bin/sh -c 'if [ -e \"${GOODALL_CONFIG_DIR:-$HOME/.config/goodall}/hooks-off\" ] || [ ! -x \"$1\" ]; then exit 0; fi; exec 3<&0; \"$@\" <&3 3<&- & p=$!; exec 3<&-; (sleep 5; kill $p) >/dev/null 2>&1 </dev/null & w=$!; wait $p 2>/dev/null; s=$?; kill $w 2>/dev/null; if [ $s -eq 2 ]; then exit 2; fi; exit 0' goodall-hook /usr/local/goodall/bin/goodall hook UserPromptSubmit" }] }
     ],
     "PostToolUse": [
       { "matcher": "*", "hooks": [{ "type": "command", "timeout": 10, "command": "<the same> PostToolUse" }] }
