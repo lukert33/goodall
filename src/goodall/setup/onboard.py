@@ -1292,6 +1292,10 @@ def hooks_goodall_program(planning: Planning) -> str | None:
     Asked by each app's hook plan, so the failure is added only once.
     """
     program = planning.answers.goodall_program
+    if program is not None:
+        # The hook command's script tests the program before it runs it,
+        # and a `~` inside its quotes is never expanded, so it would never run.
+        program = os.path.expanduser(program)
     if program is None and os.access(system_places.installed_goodall(), os.X_OK):
         program = str(system_places.installed_goodall())
     if program is None:

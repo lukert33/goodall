@@ -10,11 +10,13 @@ import json
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
 
 from goodall.capture.hook_commands import (
+    WATCHDOG_SECONDS,
     GoodallHookCommand,
     antigravity_hook_command,
     claude_code_hook_command,
@@ -193,3 +195,26 @@ def test_a_wrapped_command_with_a_script_goodall_did_not_write_is_not_fail_open(
 )
 def test_anything_else_is_not_a_goodall_hook_command(command: str) -> None:
     assert read_hook_command(command) is None
+
+
+def test_a_goodall_that_hangs_is_stopped_and_the_prompt_goes_through(tmp_path: Path) -> None:
+    # One process that hangs, as goodall is: the hook path starts no programs.
+    program = stand_in_goodall(tmp_path, "exec sleep 60")
+
+    started = time.monotonic()
+    claude_code = run_as_the_app(claude_code_hook_command(str(program), "UserPromptSubmit"), tmp_path)
+    antigravity = run_as_the_app(antigravity_hook_command(str(program), "PreInvocation"), tmp_path)
+    took = time.monotonic() - started
+
+    assert claude_code.returncode == 0
+    assert json.loads(antigravity.stdout) == {}
+    # Two hooks, each stopped by the watchdog; well inside either app's timeout.
+    assert took < 2 * WATCHDOG_SECONDS + 4
+
+
+def test_an_antigravity_hook_never_prints_half_an_answer_when_goodall_fails_part_way(tmp_path: Path) -> None:
+    program = stand_in_goodall(tmp_path, 'printf "{\\"injectSteps\\": ["; exit 1')
+
+    completed = run_as_the_app(antigravity_hook_command(str(program), "PreInvocation"), tmp_path)
+
+    assert json.loads(completed.stdout) == {}

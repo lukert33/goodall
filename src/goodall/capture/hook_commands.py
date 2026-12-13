@@ -30,9 +30,9 @@ the same as the older bare command. `/bin/sh` is named rather than left to
 the app's own shell, because a person's login shell may not be one that
 reads this syntax.
 
-A hang is the app's to end: Claude Code ends a hook at the `timeout` set
-beside it and carries on; Antigravity passes over a hook after its own
-30 seconds.
+A hang is the script's to end: a watchdog stops goodall after
+WATCHDOG_SECONDS and the prompt goes through. Claude Code's own `timeout`
+beside each hook is a second line, longer than the watchdog.
 
 Commands in the older bare shape, written before this module, are still
 recognized, so onboarding replaces them and teardown removes them;
@@ -66,15 +66,41 @@ SCRIPT_NAME = "goodall-hook"
 # local settings are in, GOODALL_CONFIG_DIR when it is set.
 HOOKS_OFF_TEST = '[ -e "${GOODALL_CONFIG_DIR:-$HOME/.config/goodall}/' + HOOKS_OFF_FILE_NAME + '" ]'
 
-# Claude Code's script. "$@" is the goodall program, `hook` and the event.
-# Only exit 2 is goodall refusing the prompt; anything else lets it through.
+# How long goodall may take before the script stops it and lets the prompt
+# through. The hook takes a fraction of a second; one that takes this long
+# is stuck. Shorter than either app's own timeout, so the script decides.
+WATCHDOG_SECONDS = 5
+
+# Runs goodall ("$@": the program, `hook` and the event) with a watchdog
+# that stops it after WATCHDOG_SECONDS, and leaves its exit status in $s.
+# Traps: a command started with `&` in a script reads nothing unless given
+# standard input explicitly (`<&0`); the watchdog's own output goes nowhere,
+# so a `sleep` left behind holds no pipe the app is waiting on; and `wait`'s
+# note that goodall was stopped is kept out of what the app shows. Only
+# goodall's own process is stopped: the hook path starts no programs
+# (goodall.capture.hook), so nothing of its own is left holding the pipe.
+RUN_WITH_WATCHDOG = (
+    '"$@" <&0 & p=$!; '
+    f"(sleep {WATCHDOG_SECONDS}; kill $p) >/dev/null 2>&1 </dev/null & w=$!; "
+    "wait $p 2>/dev/null; s=$?; kill $w 2>/dev/null"
+)
+
+# Claude Code's script. Only exit 2 is goodall refusing the prompt; anything
+# else, a crash or a stop by the watchdog included, lets it through.
 CLAUDE_CODE_SCRIPT = (
-    f'if {HOOKS_OFF_TEST} || [ ! -x "$1" ]; then exit 0; fi; "$@"; if [ $? -eq 2 ]; then exit 2; fi; exit 0'
+    f'if {HOOKS_OFF_TEST} || [ ! -x "$1" ]; then exit 0; fi; '
+    f"{RUN_WITH_WATCHDOG}; if [ $s -eq 2 ]; then exit 2; fi; exit 0"
 )
 
 # Antigravity's script. Antigravity acts only on the JSON printed, and `{}`
-# lets everything through.
-ANTIGRAVITY_SCRIPT = f'if {HOOKS_OFF_TEST} || [ ! -x "$1" ]; then echo {{}}; exit 0; fi; "$@" || echo {{}}; exit 0'
+# lets everything through. Goodall's answer is held until it has finished,
+# and printed only when goodall succeeded, so a failure part way through
+# never leaves Antigravity half an answer.
+ANTIGRAVITY_SCRIPT = (
+    f'if {HOOKS_OFF_TEST} || [ ! -x "$1" ]; then echo {{}}; exit 0; fi; '
+    f"answer=$({RUN_WITH_WATCHDOG}; exit $s); "
+    'if [ $? -eq 0 ] && [ -n "$answer" ]; then printf "%s\\n" "$answer"; else echo {}; fi; exit 0'
+)
 
 # How long Claude Code waits for one of goodall's hooks, in seconds, before
 # it ends the hook and carries on. The hook takes a fraction of a second.

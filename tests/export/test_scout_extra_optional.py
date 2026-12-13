@@ -92,8 +92,9 @@ def test_every_module_except_the_scout_database_imports_without_the_scout_extra(
 
 
 def test_the_prompt_gate_runs_without_the_scout_extra(tmp_path: Path) -> None:
-    # No local settings, so the gate refuses the prompt with Claude Code's
-    # refusal code. What matters is that it got that far without the extra.
+    # No local settings, so the gate lets the prompt through with a notice
+    # that goodall is not set up. What matters is that it got that far
+    # without the extra.
     environment = dict(os.environ)
     environment["GOODALL_CONFIG_DIR"] = str(tmp_path / "no-settings-here")
     completed = subprocess.run(
@@ -105,6 +106,7 @@ def test_the_prompt_gate_runs_without_the_scout_extra(tmp_path: Path) -> None:
         timeout=30,
         env=environment,
     )
-    assert completed.returncode == 2, completed.stderr
+    assert completed.returncode == 0, completed.stderr
+    assert "Goodall is not set up" in completed.stdout
     assert "ModuleNotFoundError" not in completed.stderr
     assert "Traceback" not in completed.stderr

@@ -127,6 +127,16 @@ def claude_code_settings(goodall_program: str = HOOK_GOODALL) -> dict[str, objec
     return {"env": env, "model": "opus", "hooks": hooks}
 
 
+def bare_claude_code_settings(goodall_program: str) -> dict[str, object]:
+    """Claude Code settings whose goodall hooks are in the older bare form, `<goodall> hook <event>`."""
+    settings = claude_code_settings(goodall_program)
+    hooks = settings["hooks"]
+    assert isinstance(hooks, dict)
+    for event, matcher_groups in hooks.items():
+        matcher_groups[0]["hooks"] = [{"type": "command", "command": f"{goodall_program} hook {event}"}]
+    return settings
+
+
 def antigravity_hooks(goodall_program: str = HOOK_GOODALL) -> dict[str, object]:
     """Antigravity's hooks file as docs/capture/antigravity-hooks.md shows it, beside an entry of someone else's."""
     entry: dict[str, object] = {}
@@ -603,8 +613,8 @@ def test_invalid_local_settings_fail_once_and_name_every_problem(healthy_account
     assert "have no contributor" in standard_output
     assert "favorite_color" in standard_output
     assert standard_output.count("        Next: ") == 2
-    assert "  skip        29 checks, waiting for: Local settings are valid\n" in standard_output
-    assert standard_output.endswith("7 passed, 0 warned, 1 failed, 29 skipped, 0 unverified\n")
+    assert "  skip        28 checks, waiting for: Local settings are valid\n" in standard_output
+    assert standard_output.endswith("8 passed, 0 warned, 1 failed, 28 skipped, 0 unverified\n")
 
 
 def test_relative_settings_folder_override_fails_the_found_check(
@@ -2706,14 +2716,17 @@ def test_a_hook_that_does_not_name_its_event_works_but_warns(healthy_account: Ev
 def test_a_hook_that_names_goodall_without_its_full_path_warns_and_is_still_tried(
     healthy_account: EvalAccount,
 ) -> None:
-    healthy_account.write_claude_settings(claude_code_settings(goodall_program="goodall"))
+    healthy_account.write_claude_settings(bare_claude_code_settings("goodall"))
     runner = healthy_runner()
     runner.answer(["goodall", "--version"])
 
     exit_code, document = doctor_json(runner)
 
     assert exit_code == exit_codes.SUCCESS
-    assert failure_kinds(document, "claude_code.hooks_installed") == ["claude_code_hook_not_full_path"]
+    assert failure_kinds(document, "claude_code.hooks_installed") == [
+        "claude_code_hook_not_fail_open",
+        "claude_code_hook_not_full_path",
+    ]
     next_step = check_document(document, "claude_code.hooks_installed")["next_step"]
     assert isinstance(next_step, str)
     assert "command -v goodall" in next_step
@@ -2721,15 +2734,28 @@ def test_a_hook_that_names_goodall_without_its_full_path_warns_and_is_still_trie
 
 
 def test_a_hook_path_starting_with_a_tilde_is_a_full_path(healthy_account: EvalAccount) -> None:
-    # Claude Code runs a hook command through a shell, which expands ~.
-    healthy_account.write_claude_settings(claude_code_settings(goodall_program="~/.local/bin/goodall"))
+    # Claude Code runs a bare hook command through a shell, which expands ~.
+    healthy_account.write_claude_settings(bare_claude_code_settings("~/.local/bin/goodall"))
     runner = healthy_runner()
     runner.answer([str(healthy_account.home_folder / ".local/bin/goodall"), "--version"])
 
     _, document = doctor_json(runner)
 
-    assert check_document(document, "claude_code.hooks_installed")["status"] == "pass"
+    assert failure_kinds(document, "claude_code.hooks_installed") == ["claude_code_hook_not_fail_open"]
     assert check_document(document, "claude_code.hooks_run_goodall")["status"] == "pass"
+
+
+def test_a_fail_open_hook_naming_goodall_by_a_tilde_path_fails_because_it_never_runs_goodall(
+    healthy_account: EvalAccount,
+) -> None:
+    # The script tests the program as written, inside quotes, where ~ is
+    # never expanded, so the hook would let every prompt through unrecorded.
+    healthy_account.write_claude_settings(claude_code_settings(goodall_program="~/.local/bin/goodall"))
+
+    exit_code, document = doctor_json()
+
+    assert exit_code == exit_codes.ERROR
+    assert failure_kinds(document, "claude_code.hooks_installed") == ["claude_code_hook_never_runs_goodall"]
 
 
 @pytest.mark.parametrize("how_it_breaks", ["not found", "exits 1", "never finishes"])

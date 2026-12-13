@@ -34,7 +34,7 @@ Each of these was seen in Antigravity 2.35.2 on 2026-12-01.
   error or prints anything else is passed over only after retries that
   Antigravity shows as "model unavailable", for minutes. So goodall's hook
   command prints `{}`, which lets the prompt through, whenever goodall is
-  missing or fails, and goodall itself lets a prompt through with a notice
+  missing, fails or takes longer than 5 seconds, and goodall itself lets a prompt through with a notice
   when it is not set up or hits an unexpected problem. Only goodall,
   running and finding no work block, refuses a prompt. Then nothing is
   gated, so run `goodall doctor` after any change to the account.
@@ -62,15 +62,15 @@ account in its place. A full path is used because Antigravity runs hooks
 without the folders a terminal adds to `PATH`.
 
 Each command is a short `/bin/sh` script around `goodall hook antigravity
-<event>` that answers `{}` when goodall is missing, fails, or the hooks-off
-file exists. Only `PreInvocation` is shown in full; each of the others is
+<event>` that answers `{}` when goodall is missing, fails, takes longer than
+5 seconds, or the hooks-off file exists. Only `PreInvocation` is shown in full; each of the others is
 the same command with its own event's name at the end:
 
 ```json
 {
   "goodall": {
     "PreInvocation": [
-      { "type": "command", "command": "/bin/sh -c 'if [ -e \"${GOODALL_CONFIG_DIR:-$HOME/.config/goodall}/hooks-off\" ] || [ ! -x \"$1\" ]; then echo {}; exit 0; fi; \"$@\" || echo {}; exit 0' goodall-hook /usr/local/goodall/bin/goodall hook antigravity PreInvocation" }
+      { "type": "command", "command": "/bin/sh -c 'if [ -e \"${GOODALL_CONFIG_DIR:-$HOME/.config/goodall}/hooks-off\" ] || [ ! -x \"$1\" ]; then echo {}; exit 0; fi; answer=$(\"$@\" <&0 & p=$!; (sleep 5; kill $p) >/dev/null 2>&1 </dev/null & w=$!; wait $p 2>/dev/null; s=$?; kill $w 2>/dev/null; exit $s); if [ $? -eq 0 ] && [ -n \"$answer\" ]; then printf \"%s\\n\" \"$answer\"; else echo {}; fi; exit 0' goodall-hook /usr/local/goodall/bin/goodall hook antigravity PreInvocation" }
     ],
     "SessionStart": [
       { "type": "command", "command": "<the same> SessionStart" }
@@ -92,8 +92,9 @@ that makes no decision as a refusal, and would block every tool.
 
 `goodall doctor` checks, under "Antigravity", that the file has goodall's
 entry with a hook on each event above, that it is not turned off with
-`"enabled": false`, that the goodall it names is there to run, and that it
-was written in the fail-open form above. It warns rather than fails, because goodall cannot tell
+`"enabled": false`, and that it was written in the fail-open form above.
+Whether the goodall it names starts is checked under "Claude Code", for the
+goodall Claude Code's hooks name, which onboarding makes the same one. It warns rather than fails, because goodall cannot tell
 whether Antigravity is used in the account.
 
 In the eval account, with no work block active, send Antigravity any

@@ -81,7 +81,7 @@ the same command with its own event's name at the end:
 {
   "hooks": {
     "UserPromptSubmit": [
-      { "hooks": [{ "type": "command", "timeout": 10, "command": "/bin/sh -c 'if [ -e \"${GOODALL_CONFIG_DIR:-$HOME/.config/goodall}/hooks-off\" ] || [ ! -x \"$1\" ]; then exit 0; fi; \"$@\"; if [ $? -eq 2 ]; then exit 2; fi; exit 0' goodall-hook /usr/local/goodall/bin/goodall hook UserPromptSubmit" }] }
+      { "hooks": [{ "type": "command", "timeout": 10, "command": "/bin/sh -c 'if [ -e \"${GOODALL_CONFIG_DIR:-$HOME/.config/goodall}/hooks-off\" ] || [ ! -x \"$1\" ]; then exit 0; fi; \"$@\" <&0 & p=$!; (sleep 5; kill $p) >/dev/null 2>&1 </dev/null & w=$!; wait $p 2>/dev/null; s=$?; kill $w 2>/dev/null; if [ $s -eq 2 ]; then exit 2; fi; exit 0' goodall-hook /usr/local/goodall/bin/goodall hook UserPromptSubmit" }] }
     ],
     "PostToolUse": [
       { "matcher": "*", "hooks": [{ "type": "command", "timeout": 10, "command": "<the same> PostToolUse" }] }
@@ -112,8 +112,9 @@ broken or set up wrong. So each command is a short `/bin/sh` script around
 - otherwise runs goodall, and passes on only goodall's own refusal (exit 2);
   a crash or any other error lets the prompt through.
 
-Claude Code ends a hook that runs longer than its `timeout`, 10 seconds,
-and carries on.
+A goodall that hangs is stopped after 5 seconds, and the prompt goes
+through; Claude Code's own `timeout` beside each hook, 10 seconds, is a
+second line.
 
 **To turn every goodall hook off at once**, in Claude Code and Antigravity
 alike, without editing any settings, run this in Terminal:

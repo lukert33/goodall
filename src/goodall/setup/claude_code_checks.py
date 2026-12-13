@@ -102,7 +102,7 @@ from goodall.capture.hook_commands import (
 from goodall.core.runner import Command, CommandOutcome, CommandResult, OutputMode
 from goodall.core.terminal import Failure
 from goodall.setup.checks import Check, CheckContext, CheckOutcome, failed, passed, warned
-from goodall.setup.settings_checks import LOCAL_SETTINGS_VALID
+from goodall.setup.settings_checks import LOCAL_SETTINGS_FOUND, LOCAL_SETTINGS_VALID
 
 GROUP = "Claude Code"
 
@@ -157,11 +157,17 @@ def check_hooks_installed(context: CheckContext) -> CheckOutcome:
     events_without_their_name = []
     events_without_a_full_path = []
     events_not_fail_open = []
+    events_never_run = []
     for event in KNOWN_EVENTS:
         names_its_event = False
         for hook_command in commands_by_event[event]:
             if not hook_command.is_fail_open and event not in events_not_fail_open:
                 events_not_fail_open.append(event)
+            # The fail-open script tests the program as written, quoted, so
+            # neither `~/` nor a bare name ever passes and goodall never runs.
+            if hook_command.is_fail_open and not hook_command.program.startswith("/"):
+                if event not in events_never_run:
+                    events_never_run.append(event)
             events_for_program = programs.setdefault(hook_command.program, [])
             if event not in events_for_program:
                 events_for_program.append(event)
@@ -172,6 +178,8 @@ def check_hooks_installed(context: CheckContext) -> CheckOutcome:
         if not names_its_event:
             events_without_their_name.append(event)
     context.hook_goodall_programs = programs
+    if events_never_run:
+        return failed([hook_never_runs_goodall_failure(settings_file, events_never_run)])
 
     warnings = []
     if events_not_fail_open:
@@ -378,6 +386,23 @@ def hook_not_fail_open_failure(settings_file: Path, events: list[str]) -> Failur
         what_to_do_next=(
             "Run goodall onboard again in this eval account, which rewrites goodall's hooks and leaves every other "
             f"hook alone, or copy them from {HOOKS_DOCUMENT}. Then run goodall doctor again."
+        ),
+    )
+
+
+def hook_never_runs_goodall_failure(settings_file: Path, events: list[str]) -> Failure:
+    """The failure for fail-open goodall hooks that name goodall by `~/` or by name alone, so never run it."""
+    return Failure(
+        kind="claude_code_hook_never_runs_goodall",
+        what_happened=(
+            f"The goodall hooks on {names_joined(events)} in {settings_file} name goodall without a path starting "
+            "with /, so they never run it: they record nothing and check no prompt against a work block."
+        ),
+        why=WHY_HOOKS_MATTER,
+        what_to_do_next=(
+            "Run goodall onboard again in this eval account, which writes goodall's full path into its hooks, or "
+            "run command -v goodall in Terminal and put the full path it prints in place of the program in each of "
+            f"those commands in {settings_file}. Then run goodall doctor again."
         ),
     )
 
@@ -596,7 +621,9 @@ CLAUDE_CODE_CHECKS = [
         id=HOOKS_ARE_ON,
         group=GROUP,
         summary="Goodall's hooks are not turned off",
-        prerequisites=[LOCAL_SETTINGS_VALID],
+        # Not waiting for valid settings: broken settings are when the switch
+        # is most likely on.
+        prerequisites=[LOCAL_SETTINGS_FOUND],
         run=check_hooks_are_on,
     ),
     Check(
