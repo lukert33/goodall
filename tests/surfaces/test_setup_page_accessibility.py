@@ -192,6 +192,7 @@ def scenarios() -> list[dict[str, Any]]:
                             {
                                 "first": HISTORY_FOUND["days"][1]["steps"][5]["address"],
                                 "last": HISTORY_FOUND["days"][1]["steps"][5]["address"],
+                                "note": "Here it ran the migration.",
                                 "before_minutes": 15,
                                 "after_minutes": 15,
                             }
@@ -256,6 +257,8 @@ def test_the_drawings_hold_every_kind_of_field(tmp_path: Path) -> None:
         'data-action="history-goto"',
         'class="highlight-item',
         'class="review-highlights"',
+        "data-highlight-note",
+        "Your note: Here it ran the migration.",
         'data-action="history-window"',
         'type="search"',
         'class="step-contents"',
