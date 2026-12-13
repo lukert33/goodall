@@ -289,3 +289,16 @@ def test_the_settings_page_asks_about_activitywatch_with_the_privacy_text_setup_
     ]:
         assert words in settings_drawing, words
         assert words in new_eval_drawing, words
+
+
+def test_try_it_out_offers_activitywatch_with_words_that_say_goodall_keeps_only_work_blocks(tmp_path: Path) -> None:
+    drawings = draw_every_scenario(tmp_path)
+
+    mixed_drawing = ""
+    for drawing in drawings:
+        if drawing["name"] == "Try it out, with no workstreams, eval step open":
+            mixed_drawing = drawing["html"]
+    assert "Also record which apps and windows are in front, with ActivityWatch" in mixed_drawing
+    assert "Goodall keeps only what ActivityWatch recorded inside work blocks" in mixed_drawing
+    assert "you keep it open yourself" in mixed_drawing
+    assert "Pause or Quit goodall in the menu bar does the same to ActivityWatch" not in mixed_drawing

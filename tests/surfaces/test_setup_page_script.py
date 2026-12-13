@@ -212,14 +212,14 @@ def test_references_are_left_out_when_the_person_says_no_api_keys(driver_script:
     assert answers.secret_references == {}
 
 
-def test_try_it_out_saves_mixed_account_mode_without_activitywatch(driver_script: Path, tmp_path: Path) -> None:
+def test_try_it_out_saves_the_activitywatch_choice_for_a_mixed_account(driver_script: Path, tmp_path: Path) -> None:
     changes = [*new_eval_changes(tmp_path), ["account_mode", "mixed"], ["new_eval.activitywatch", True]]
 
     answers = read_back(run_page_script(driver_script, fresh_page_document(), changes, "answers"), tmp_path)
 
     assert answers.account_mode == "mixed"
     assert answers.new_eval is not None
-    assert answers.new_eval.activitywatch is False
+    assert answers.new_eval.activitywatch is True
 
 
 def test_a_key_pasted_as_a_reference_is_caught_on_the_page_and_by_goodall(driver_script: Path, tmp_path: Path) -> None:
@@ -363,13 +363,13 @@ def test_a_settings_page_saves_the_activitywatch_choice_for_goodall_to_apply(
     assert read_back(turned_off, tmp_path).existing_activitywatch is False
 
 
-def test_a_settings_page_in_try_it_out_mode_saves_no_activitywatch_choice(driver_script: Path, tmp_path: Path) -> None:
-    # ActivityWatch records the whole account, so a mixed account never has it (ADR 0021).
+def test_a_settings_page_in_try_it_out_mode_saves_the_activitywatch_choice(driver_script: Path, tmp_path: Path) -> None:
+    # A mixed account may include its own ActivityWatch, kept to work blocks (ADR 0021, amended 2026-12-12).
     changes: list[list[Any]] = [["account_mode", "mixed"], ["new_eval.activitywatch", True]]
 
     text = run_page_script(driver_script, settings_page_document(tmp_path), changes, "answers")
 
-    assert read_back(text, tmp_path).existing_activitywatch is None
+    assert read_back(text, tmp_path).existing_activitywatch is True
 
 
 def test_a_page_that_is_not_a_settings_page_saves_no_existing_eval_activitywatch_choice(
