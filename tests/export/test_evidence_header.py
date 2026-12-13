@@ -260,7 +260,7 @@ def rejected_write_time(history: SyntheticHistory) -> datetime:
     return datetime.fromisoformat(record["timestamp"].replace("Z", "+00:00")).replace(microsecond=0)
 
 
-def test_a_context_window_in_the_incident_file_cuts_the_export_to_it_and_the_header_names_it(
+def test_a_context_window_in_the_incident_file_marks_the_context_and_cuts_nothing_from_the_export(
     history: SyntheticHistory, tmp_path: Path
 ) -> None:
     whole = tmp_path / "whole"
@@ -280,31 +280,29 @@ def test_a_context_window_in_the_incident_file_cuts_the_export_to_it_and_the_hea
         f"ended_at = {ended_at.strftime('%Y-%m-%dT%H:%M:%SZ')}\n"
     )
     incident.write_text(incident.read_text(encoding="utf-8") + window, encoding="utf-8")
-    cut = tmp_path / "cut"
+    marked = tmp_path / "marked"
 
     exit_code, standard_output, standard_error = run_goodall(
-        ["export", "metadata", "--since", SINCE, "--output", str(cut), "--incident", str(incident)]
+        ["export", "metadata", "--since", SINCE, "--output", str(marked), "--incident", str(incident)]
     )
 
     assert exit_code == exit_codes.SUCCESS, standard_error
-    document = json.loads((cut / "timeline.json").read_text(encoding="utf-8"))
-    # Only what started inside the window is in the export, and it says which window that was, to the minute.
-    assert 0 < len(document["entries"]) < len(whole_document["entries"])
-    for entry in document["entries"]:
-        assert started_at.strftime("%Y-%m-%dT%H:%MZ") <= entry["started_at"] <= ended_at.strftime("%Y-%m-%dT%H:%MZ")
+    document = json.loads((marked / "timeline.json").read_text(encoding="utf-8"))
+    # The window marks the context and cuts nothing (goodall-5cxp): the export holds the whole range, and says
+    # which window was chosen, to the minute.
+    assert document["entries"] == whole_document["entries"]
     assert document["window"] == {
         "started_at": started_at.strftime("%Y-%m-%dT%H:%MZ"),
         "ended_at": ended_at.strftime("%Y-%m-%dT%H:%MZ"),
     }
-    left_out = len(whole_document["entries"]) - len(document["entries"])
-    readme = (cut / "README.md").read_text(encoding="utf-8")
-    assert "The window shared, chosen by the person: from " in readme
-    assert "The window shared, chosen by the person: from " in " ".join(standard_output.split())
-    assert f"Left out: what happened outside the window shared ({left_out} steps)." in readme
+    readme = (marked / "README.md").read_text(encoding="utf-8")
+    assert "The context chosen by the person: from " in readme
+    assert "The context chosen by the person: from " in " ".join(standard_output.split())
+    assert "Left out: what happened outside" not in readme
     assert "a tool call (Write) by the agent" in readme
 
 
-def test_a_context_window_that_holds_nothing_exports_nothing_and_says_to_widen_it(
+def test_a_context_window_that_holds_nothing_still_exports_the_whole_range(
     history: SyntheticHistory, tmp_path: Path
 ) -> None:
     incident = write_incident_file(
@@ -312,15 +310,13 @@ def test_a_context_window_that_holds_nothing_exports_nothing_and_says_to_widen_i
     )
     output = tmp_path / "shared"
 
-    exit_code, standard_output, standard_error = run_goodall(
+    exit_code, _standard_output, standard_error = run_goodall(
         ["export", "metadata", "--since", SINCE, "--output", str(output), "--incident", str(incident)]
     )
 
-    assert exit_code == exit_codes.ERROR
-    said = " ".join((standard_output + standard_error).split())
-    assert "nothing happened inside the incident file's window" in said
-    assert "Widen the window" in said
-    assert not output.exists()
+    assert exit_code == exit_codes.SUCCESS, standard_error
+    document = json.loads((output / "timeline.json").read_text(encoding="utf-8"))
+    assert len(document["entries"]) > 0
 
 
 # ---------------------------------------------------------------------------
@@ -746,7 +742,7 @@ def test_the_window_keeps_both_its_ends_by_the_second() -> None:
     assert ContextWindow(STARTS_AT, None).holds(STARTS_AT + timedelta(days=400))
 
 
-def test_when_names_several_moments_and_the_window_an_export_was_cut_to(new_york_mac: object) -> None:
+def test_when_names_several_moments_and_the_context_chosen_around_them(new_york_mac: object) -> None:
     report = IncidentReport(
         moments=(
             MarkedMoment("codex_home", ROLLOUT, 5, kind="tool_call"),
@@ -754,21 +750,21 @@ def test_when_names_several_moments_and_the_window_an_export_was_cut_to(new_york
         ),
         window=ContextWindow(STARTS_AT - timedelta(minutes=15), STARTS_AT + timedelta(minutes=24)),
     )
-    facts = replace(export_facts(of_history=True), covers_window=True)
+    facts = export_facts(of_history=True)
 
     header = build_evidence_header(report, the_fateful_session(), facts, Redactor([]))
 
     when = dict(header.parts)[LABEL_WHEN]
     assert when.startswith(
         "The moments marked: from Thu 3 Dec 2026, 09:02 EST to Thu 3 Dec 2026, 09:09 EST. "
-        "The window shared, chosen by the person: from Thu 3 Dec 2026, 08:45 EST to Thu 3 Dec 2026, 09:24 EST. "
+        "The context chosen by the person: from Thu 3 Dec 2026, 08:45 EST to Thu 3 Dec 2026, 09:24 EST. "
         "Records from "
     )
     assert header.warnings == []
 
 
 def test_a_window_with_one_side_open_says_which() -> None:
-    facts = replace(export_facts(), covers_window=True)
+    facts = export_facts()
 
     until = build_evidence_header(
         IncidentReport(window=ContextWindow(None, STARTS_AT)), the_fateful_session(), facts, Redactor([])
@@ -781,13 +777,14 @@ def test_a_window_with_one_side_open_says_which() -> None:
     assert "everything from 2026-12-03 14:00 UTC on." in dict(onward.parts)[LABEL_WHEN]
 
 
-def test_an_export_that_was_not_cut_to_the_window_warns_and_names_no_window() -> None:
+def test_any_export_names_the_context_chosen_and_warns_of_nothing() -> None:
+    # A window marks the context and cuts nothing (goodall-5cxp), so every export names it, the Scout export too.
     report = IncidentReport(window=ContextWindow(STARTS_AT, STARTS_AT + timedelta(minutes=5)))
 
     header = build_evidence_header(report, the_fateful_session(), export_facts(), Redactor([]))
 
-    assert "window" not in dict(header.parts)[LABEL_WHEN]
-    assert [warning.kind for warning in header.warnings] == ["incident_window_not_applied"]
+    assert "The context chosen by the person: from 2026-12-03 14:00 UTC" in dict(header.parts)[LABEL_WHEN]
+    assert header.warnings == []
 
 
 def test_moments_marked_in_the_same_minute_are_said_once() -> None:
@@ -827,7 +824,7 @@ def first_line_of(history: SyntheticHistory, name: str) -> tuple[str, int, datet
     raise AssertionError(f"the made-up session {name} has no timed line")
 
 
-def test_several_highlights_cut_the_export_to_the_union_of_their_windows_and_the_header_names_each(
+def test_several_highlights_mark_the_export_without_cutting_it_and_the_header_names_each(
     history: SyntheticHistory, tmp_path: Path
 ) -> None:
     whole = tmp_path / "whole"
@@ -861,27 +858,22 @@ ended_at = {toml_time(second_window[1])}
 """,
         encoding="utf-8",
     )
-    cut = tmp_path / "cut"
+    marked = tmp_path / "marked"
 
     exit_code, standard_output, standard_error = run_goodall(
-        ["export", "metadata", "--since", SINCE, "--output", str(cut), "--incident", str(incident)]
+        ["export", "metadata", "--since", SINCE, "--output", str(marked), "--incident", str(incident), "--json"]
     )
 
     assert exit_code == exit_codes.SUCCESS, standard_error
-    document = json.loads((cut / "timeline.json").read_text(encoding="utf-8"))
+    document = json.loads((marked / "timeline.json").read_text(encoding="utf-8"))
     minute = "%Y-%m-%dT%H:%MZ"
-    in_first = 0
-    in_second = 0
-    for entry in document["entries"]:
-        if first_window[0].strftime(minute) <= entry["started_at"] <= first_window[1].strftime(minute):
-            in_first += 1
-        elif second_window[0].strftime(minute) <= entry["started_at"] <= second_window[1].strftime(minute):
-            in_second += 1
-        else:
-            raise AssertionError(f"an entry outside both windows was exported: {entry['started_at']}")
-    assert in_first > 0 and in_second > 0
-    assert len(document["entries"]) < len(whole_document["entries"])
+    # The whole range is exported; the highlights only mark two stretches of it (goodall-5cxp).
+    assert document["entries"] == whole_document["entries"]
     assert "window" not in document
+    assert document["highlighted_entries"] == 2
+    result = json.loads(standard_output)
+    assert result["counts"]["highlighted_entries"] == 2
+    assert result["warnings"] == []
     assert document["highlights"] == [
         {
             "number": 1,
@@ -892,16 +884,15 @@ ended_at = {toml_time(second_window[1])}
             "window": {"started_at": second_window[0].strftime(minute), "ended_at": second_window[1].strftime(minute)},
         },
     ]
-    readme = (cut / "README.md").read_text(encoding="utf-8")
-    said = " ".join(standard_output.split())
-    for text in (readme, said):
-        assert "Highlight 1: the step at " in text
-        assert "Highlight 2: the step at " in text
-        assert "context shared, chosen by the person: from " in text
-        assert "Highlight 1, at " in text
-        assert "a tool call (Write) by the agent" in text
-    left_out = len(whole_document["entries"]) - len(document["entries"])
-    assert f"Left out: what happened outside the windows shared ({left_out} steps)." in readme
+    readme = (marked / "README.md").read_text(encoding="utf-8")
+    assert "Highlight 1: the step at " in readme
+    assert "Highlight 2: the step at " in readme
+    assert "context chosen by the person: from " in readme
+    assert "Highlight 1, at " in readme
+    assert "a tool call (Write) by the agent" in readme
+    assert f"Holds {len(whole_document['entries'])} steps" in readme
+    assert "2 of those steps are highlighted." in readme
+    assert "Left out: what happened outside" not in readme
 
 
 def test_an_incident_file_is_read_with_its_numbered_highlights(tmp_path: Path) -> None:
@@ -931,22 +922,6 @@ first = { kept_in = "codex_home", path = "sessions/a.jsonl", position = 40, kind
     )
     # Every step a highlight names is a moment, so the parts that read moments read them all.
     assert report.moments == (first, last, later)
-    # A highlight with no window shares the whole range, so this export is cut to nothing narrower.
-    assert report.windows_shared() == ()
-
-
-def test_highlights_that_all_have_a_window_are_the_windows_shared() -> None:
-    moment = MarkedMoment("codex_home", ROLLOUT, 5)
-    first_window = ContextWindow(STARTS_AT, STARTS_AT + timedelta(minutes=5))
-    second_window = ContextWindow(STARTS_AT + timedelta(hours=2), None)
-    report = IncidentReport(
-        moments=(moment, moment),
-        highlights=(Highlight(1, moment, None, first_window), Highlight(2, moment, None, second_window)),
-    )
-
-    assert report.windows_shared() == (first_window, second_window)
-    assert IncidentReport(window=first_window).windows_shared() == (first_window,)
-    assert IncidentReport().windows_shared() == ()
 
 
 @pytest.mark.parametrize(
@@ -1007,16 +982,16 @@ def test_when_and_the_moment_name_each_highlight_with_its_own_context(new_york_m
             Highlight(2, reply, None, ContextWindow(STARTS_AT + timedelta(minutes=11), None)),
         ),
     )
-    facts = replace(export_facts(of_history=True), covers_window=True)
+    facts = export_facts(of_history=True)
 
     header = build_evidence_header(report, the_fateful_session(), facts, Redactor([]))
 
     parts = dict(header.parts)
     assert parts[LABEL_WHEN].startswith(
         "Highlight 1: the steps from Thu 3 Dec 2026, 09:02 EST to Thu 3 Dec 2026, 09:09 EST; "
-        "context shared, chosen by the person: from Thu 3 Dec 2026, 09:00 EST to Thu 3 Dec 2026, 09:09 EST. "
+        "context chosen by the person: from Thu 3 Dec 2026, 09:00 EST to Thu 3 Dec 2026, 09:09 EST. "
         "Highlight 2: the step at Thu 3 Dec 2026, 09:11 EST; "
-        "context shared, chosen by the person: everything from Thu 3 Dec 2026, 09:11 EST on. "
+        "context chosen by the person: everything from Thu 3 Dec 2026, 09:11 EST on. "
         "Records from "
     )
     assert parts[LABEL_MOMENT].startswith(
@@ -1047,12 +1022,12 @@ def test_a_highlight_not_among_the_records_exported_is_said_so_by_its_number() -
     parts = dict(header.parts)
     assert "Highlight 2: not among the records exported." in parts[LABEL_WHEN]
     assert "Highlight 2: not among the records exported." in parts[LABEL_MOMENT]
-    # No window was cut to, so none is named.
-    assert "context shared" not in parts[LABEL_WHEN]
+    # Neither highlight gives a window, so no context is named.
+    assert "context chosen" not in parts[LABEL_WHEN]
     assert [warning.kind for warning in header.warnings] == ["incident_moment_not_exported"]
 
 
-def test_highlights_of_which_one_has_no_window_cut_nothing_and_say_so() -> None:
+def test_a_highlight_with_no_window_names_no_context_and_warns_of_nothing() -> None:
     moment = MarkedMoment("codex_home", ROLLOUT, 8)
     report = IncidentReport(
         moments=(moment, moment),
@@ -1064,22 +1039,36 @@ def test_highlights_of_which_one_has_no_window_cut_nothing_and_say_so() -> None:
 
     header = build_evidence_header(report, the_fateful_session(), export_facts(), Redactor([]))
 
-    assert report.windows_shared() == ()
-    assert "context shared" not in dict(header.parts)[LABEL_WHEN]
-    assert [warning.kind for warning in header.warnings] == ["incident_highlight_without_window"]
+    when = dict(header.parts)[LABEL_WHEN]
+    assert when.count("context chosen by the person") == 1
+    assert header.warnings == []
 
 
-def test_an_export_not_cut_to_the_highlights_windows_warns_as_for_one_window() -> None:
-    moment = MarkedMoment("codex_home", ROLLOUT, 8)
+def test_the_evidence_counts_each_highlighted_step_once_from_every_highlight_first_to_last() -> None:
+    first = MarkedMoment("codex_home", ROLLOUT, 5)
+    last = MarkedMoment("codex_home", ROLLOUT, 8)
     report = IncidentReport(
-        moments=(moment,),
-        highlights=(Highlight(1, moment, None, ContextWindow(STARTS_AT, None)),),
+        moments=(first, last, last),
+        highlights=(Highlight(1, first, last, None), Highlight(2, last, None, None)),
     )
+    entries = the_fateful_session()
+    covered = 0
+    for header_entry in entries:
+        if entries[1].entry.started_at <= header_entry.entry.started_at <= entries[2].entry.started_at:
+            covered += 1
+
+    header = build_evidence_header(report, entries, export_facts(), Redactor([]))
+
+    assert header.highlighted_entries == covered
+    assert f"{covered} of those entries are highlighted." in dict(header.parts)[LABEL_EVIDENCE]
+
+
+def test_the_evidence_says_nothing_of_highlights_when_the_incident_file_gives_none() -> None:
+    report = IncidentReport(moments=(MarkedMoment("codex_home", ROLLOUT, 8),))
 
     header = build_evidence_header(report, the_fateful_session(), export_facts(), Redactor([]))
 
-    assert "context shared" not in dict(header.parts)[LABEL_WHEN]
-    assert [warning.kind for warning in header.warnings] == ["incident_window_not_applied"]
+    assert "highlighted" not in dict(header.parts)[LABEL_EVIDENCE]
 
 
 def test_a_version_1_incident_file_with_a_highlight_is_refused_and_told_to_say_version_3(tmp_path: Path) -> None:

@@ -311,7 +311,7 @@ function stretchesOf(day, dayIndex, terms, highlights, numbers, edge) {
     var inside = highlights.length > 0 && stepIsInWindow(highlights, step);
     if (inside !== edge.inside) {
       closeFold();
-      current.rows.push('<li class="window-edge">' + (inside ? "The context you share starts here" : "The context you share ends here") + "</li>");
+      current.rows.push('<li class="window-edge">' + (inside ? "The context you chose starts here" : "The context you chose ends here") + "</li>");
       edge.inside = inside;
     }
     if (terms.length > 0 && !stepMatches(step, terms) && !numbers[addressKey(step.address)]) {
@@ -438,13 +438,13 @@ function trayBlock() {
   } else {
     html += '<span class="small muted">' + countOf(highlights.length, "highlight", "highlights") + ". Each has its own context.</span></div>" +
       '<ol class="highlight-list" aria-labelledby="history-highlights-name">';
-    var counts = historyWindowCounts(found(), state.history);
     var all = historyStepCounts(found(), state.history);
     for (var index = 0; index < highlights.length; index++) {
       html += highlightItem(highlights[index]);
     }
+    // The export holds the whole range; the highlights and their context only mark it (goodall-5cxp).
     html += "</ol>" +
-      '<p class="window-says">' + countOf(counts.total, "step", "steps") + " of " + all.total + " go in the export: the highlights and the context chosen around each.</p>";
+      '<p class="window-says">All ' + countOf(all.total, "step", "steps") + " go in the export. " + highlightedStepsWords(highlights) + ", with the context chosen around each.</p>";
   }
   return html + wizardButtons("moment", highlights.length === 0 ? "Go on without highlights" : "Next");
 }
@@ -490,14 +490,23 @@ function highlightNoteBox(highlight) {
     '<div class="problem" id="' + id + '-problem" data-problem="' + place + '">' + escapeHtml(currentProblems()[place] || "") + "</div></div>";
 }
 
-// One side of one highlight's context: how far it reaches, with a button to share less and one to share more.
+// How many of the steps the highlights hold, in words. Highlights never overlap: steps next to one join it.
+function highlightedStepsWords(highlights) {
+  var steps = 0;
+  for (var index = 0; index < highlights.length; index++) {
+    steps += highlights[index].step_count;
+  }
+  return countOf(steps, "step is", "steps are") + " highlighted";
+}
+
+// One side of one highlight's context: how far it reaches, with a button for less and one for more.
 function windowStepper(number, side, minutes, words) {
   var index = WINDOW_MINUTES.indexOf(minutes);
   var named = " " + words + ", highlight " + number;
   var data = ' data-number="' + number + '" data-side="' + side + '"';
-  return '<span class="stepper"><button class="plain" data-action="history-window"' + data + ' data-direction="-1" aria-label="Share less' + named + '"' + (index <= 0 ? " disabled" : "") + ">&minus;</button>" +
+  return '<span class="stepper"><button class="plain" data-action="history-window"' + data + ' data-direction="-1" aria-label="Less context' + named + '"' + (index <= 0 ? " disabled" : "") + ">&minus;</button>" +
     '<span class="reach"><strong>' + minutesForPeople(minutes) + "</strong> " + words + "</span>" +
-    '<button class="plain" data-action="history-window"' + data + ' data-direction="1" aria-label="Share more' + named + '"' + (index >= WINDOW_MINUTES.length - 1 ? " disabled" : "") + ">+</button></span>";
+    '<button class="plain" data-action="history-window"' + data + ' data-direction="1" aria-label="More context' + named + '"' + (index >= WINDOW_MINUTES.length - 1 ? " disabled" : "") + ">+</button></span>";
 }
 
 function momentScreen() {
@@ -802,13 +811,13 @@ function reviewScreen() {
     for (var highlightIndex = 0; highlightIndex < highlights.length; highlightIndex++) {
       var highlight = highlights[highlightIndex];
       html += '<li><strong>' + escapeHtml(highlightForPeople(highlight)) + "</strong><br>" +
-        '<span class="small muted">Context shared: ' + escapeHtml(windowForPeople(highlight, state.history)) + ".</span>" +
+        '<span class="small muted">Context: ' + escapeHtml(windowForPeople(highlight, state.history)) + ".</span>" +
         (highlight.note === "" ? "" : '<br><span class="small">Your note: ' + escapeHtml(highlight.note) + "</span>") + "</li>";
     }
     html += "</ol></div>";
   }
   var inventory = historyInventory(found(), state.history);
-  var counts = historyWindowCounts(found(), state.history);
+  var counts = historyStepCounts(found(), state.history);
   var leftOut = [];
   for (var folderIndex = 0; folderIndex < inventory.folders.length; folderIndex++) {
     if (state.history.unticked[inventory.folders[folderIndex]]) {
@@ -818,20 +827,14 @@ function reviewScreen() {
   if (inventory.unplaced > 0 && !state.history.include_unplaced) {
     leftOut.push("work goodall could not place in a folder");
   }
-  var shared = rangeForPeople(state.history);
-  if (highlights.length === 1) {
-    shared = windowForPeople(highlights[0], state.history);
-  } else if (highlights.length > 1) {
-    shared = "the context of " + highlights.length + " highlights, each with its own window";
-  }
   html += '<div class="two-lists"><div class="found-card goes"><h3>In the export</h3><ul class="marks">' +
-    "<li>" + countOf(counts.total, "step", "steps") + ", from every application: " + escapeHtml(shared) + "</li>" +
+    "<li>" + countOf(counts.total, "step", "steps") + ", from every application: " + escapeHtml(rangeForPeople(state.history)) + "</li>" +
+    (highlights.length === 0 ? "" : "<li>" + highlightedStepsWords(highlights) + ", with the context chosen around each</li>") +
     "<li>Times, kinds of step and tools</li>" +
     "<li>Your words above</li>" +
     '</ul></div><div class="found-card stays"><h3>Stays on this Mac</h3><ul class="marks">' +
     "<li>Every prompt, reply and command</li>" +
     "<li>File names, folder paths and project names</li>" +
-    (highlights.length === 0 ? "" : "<li>Every step outside the context you chose</li>") +
     (leftOut.length ? "<li>Left out: " + leftOut.join(", ") + "</li>" : "") +
     "</ul></div></div>" +
     '<div class="finish" data-live="finish"></div>' +

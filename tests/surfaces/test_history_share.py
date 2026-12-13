@@ -470,11 +470,11 @@ def test_several_marked_steps_and_their_window_are_read_and_written_into_the_inc
     incident_file.write_text(history_share.incident_file_text(reading))
     report = read_incident_file(incident_file)
     assert isinstance(report, IncidentReport)
-    # The page as it is today marks steps and shares one window around them all: each marked step becomes a
-    # highlight of its own, with that window, so the export keeps the same stretch of time.
+    # The page as it was before highlights marks steps and chooses one window around them all: each marked step
+    # becomes a highlight of its own, with that window as its context.
     shared = ContextWindow(datetime(2026, 12, 1, 10, 0, tzinfo=UTC), datetime(2026, 12, 1, 10, 45, 30, tzinfo=UTC))
     assert [(highlight.number, highlight.first.position) for highlight in report.highlights] == [(1, 3), (2, 9)]
-    assert report.windows_shared() == (shared, shared)
+    assert [highlight.window for highlight in report.highlights] == [shared, shared]
 
 
 def test_a_window_with_no_zone_or_that_ends_before_it_starts_is_refused_naming_the_place(tmp_path: Path) -> None:
@@ -528,7 +528,7 @@ def test_marking_a_step_makes_the_export_with_the_moment_and_shows_where_it_is_a
     moment = (
         f'\n[[moment]]\nkept_in = "{address["kept_in"]}"\npath = "{address["path"]}"\n'
         f'position = {address["position"]}\nkind = "{address["kind"]}"\n'
-        # The context window: the marked step's own second, so the day's later steps stay out.
+        # The context window: the marked step's own second. It marks; the day's other steps are exported too.
         f"\n[window]\nstarted_at = {marked['at']}\nended_at = {marked['at']}\n"
     )
     text = history_answers_text(folders=[repository]).replace("since = 2026-11-28", f"since = {first_day}")
@@ -547,19 +547,19 @@ def test_marking_a_step_makes_the_export_with_the_moment_and_shows_where_it_is_a
     assert "not among the records" not in readme
     assert "[highlight.window]" in incident
     assert "Highlight 1: the step at " in readme
-    assert "context shared, chosen by the person: from " in readme
+    assert "context chosen by the person: from " in readme
     exported = json.loads((exports / name / "timeline.json").read_text())
     assert exported["highlights"][0]["window"]["started_at"] == marked["at"][:16] + "Z"
-    in_window = 0
-    for step in page_history["days"][0]["steps"]:
-        if step["folder"] == repository and step["at"] == marked["at"]:
-            in_window += 1
-    assert 0 < in_window < len(in_repository)
-    assert len(exported["entries"]) == in_window
+    # The highlight marks one step; the export holds every step the page listed for that day and folder
+    # (goodall-5cxp), and the same number.
+    assert len(exported["entries"]) == len(in_repository)
+    assert exported["highlighted_entries"] == 1
     shown = " ".join(output.split())
     assert f"Your export is ready in ~/goodall-exports/{name}" in shown
     done_page = browser.opened_pages[-1]
     assert "Claimed" in done_page and STATEMENT in done_page
+    assert f"{len(exported['entries'])} steps from " in done_page
+    assert "1 of those steps is highlighted." in done_page
     assert f"~/goodall-exports/{name}" in done_page
     assert (exports / name).as_uri() in done_page
     assert (exports / f"{name}.summary.html").is_file()
@@ -856,3 +856,18 @@ def test_a_note_on_a_highlight_reaches_the_exports_readme_redacted(history: Synt
     assert "ops@example.com" not in timeline_text
     assert '"note"' not in timeline_text
     assert "the words you gave in your incident file" in readme
+
+
+def test_the_done_page_says_how_many_steps_are_highlighted_only_when_the_export_names_highlights(
+    tmp_path: Path,
+) -> None:
+    """The highlighted steps are said beside the whole count, so neither is read as the other (goodall-5cxp)."""
+    (tmp_path / "timeline.json").write_text(
+        json.dumps({"highlights": [{"number": 1, "window": None}], "highlighted_entries": 10, "entries": [{}] * 132})
+    )
+    marked = history_summary_page.summary_of(tmp_path)
+    plain = history_summary_page.ExportSummary(entries=132)
+
+    assert history_summary_page.counts_sentence(marked).startswith("132 steps from ")
+    assert history_summary_page.counts_sentence(marked).endswith(" 10 of those steps are highlighted.")
+    assert "highlighted" not in history_summary_page.counts_sentence(plain)

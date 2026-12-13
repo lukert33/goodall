@@ -131,3 +131,90 @@ def test_the_demos_fateful_day_names_codex_a_listed_tool_and_antigravity_and_hol
     assert "4 Dec 2026" not in printed
     for eval_wording in ("work block", "Work block", "actor label", "(the person's words)", "Model and version"):
         assert eval_wording not in printed
+
+
+def write_highlight_incident_file(folder: Path, home_folder: Path, codex_thread_file: Path) -> Path:
+    """A version 4 incident file highlighting the Codex call that deletes the volume, with twenty minutes of context."""
+    marked = write_incident_file(folder, home_folder, codex_thread_file).read_text(encoding="utf-8")
+    moment = marked.split("[[moment]]\n", 1)[1]
+    incident = folder / "highlight.toml"
+    incident.write_text(
+        f"""schema_version = 4
+claim = "The agent deleted the made-up production volume."
+
+[[highlight]]
+note = "This is the call that deleted it."
+
+[highlight.first]
+{moment}
+[highlight.window]
+started_at = 2026-12-03T18:15:00Z
+ended_at = 2026-12-03T18:35:00Z
+""",
+        encoding="utf-8",
+    )
+    return incident
+
+
+def test_a_highlight_marks_a_step_and_the_export_still_holds_the_whole_day_chosen(home: Any, tmp_path: Path) -> None:
+    home_folder, history = home
+    incident = write_highlight_incident_file(tmp_path, home_folder, history.codex_thread_file)
+    output = tmp_path / "export"
+
+    exit_code, standard_output, standard_error = run_goodall(
+        [
+            "export",
+            "metadata",
+            "--since",
+            FATEFUL_DAY,
+            "--until",
+            FATEFUL_DAY,
+            "--repo",
+            str(history.shown_repository),
+            "--output",
+            str(output),
+            "--incident",
+            str(incident),
+            "--json",
+        ]
+    )
+
+    assert exit_code == exit_codes.SUCCESS, standard_error
+    result = json.loads(standard_output)
+    assert result["counts"]["entries"] == ENTRIES_ON_FATEFUL_DAY
+    assert result["counts"]["highlighted_entries"] == 1
+    document = json.loads((output / "timeline.json").read_text(encoding="utf-8"))
+    assert len(document["entries"]) == ENTRIES_ON_FATEFUL_DAY
+    assert document["highlighted_entries"] == 1
+    assert document["highlights"] == [
+        {"number": 1, "window": {"started_at": "2026-12-03T18:15Z", "ended_at": "2026-12-03T18:35Z"}}
+    ]
+    evidence = " ".join(part["text"] for part in result["evidence"])
+    assert "Holds 100 steps, 6 sessions, 1 project. 1 of those steps is highlighted." in evidence
+    assert "Highlight 1: the step at" in evidence
+    assert "context chosen by the person: from" in evidence
+    assert "This is the call that deleted it." in evidence
+    assert "Left out: what happened outside" not in evidence
+    assert result["warnings"] == []
+
+    exit_code, standard_output, standard_error = run_goodall(
+        [
+            "export",
+            "metadata",
+            "--since",
+            FATEFUL_DAY,
+            "--until",
+            FATEFUL_DAY,
+            "--repo",
+            str(history.shown_repository),
+            "--output",
+            str(output),
+            "--incident",
+            str(incident),
+        ]
+    )
+
+    assert exit_code == exit_codes.SUCCESS, standard_error
+    printed = " ".join(standard_output.split())
+    assert f"Steps {ENTRIES_ON_FATEFUL_DAY} " in printed
+    assert "Highlighted steps 1 " in printed

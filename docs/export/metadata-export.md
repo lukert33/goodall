@@ -5,7 +5,7 @@ share: it holds no text they or their agents wrote. It applies ADR 0017's
 release steps to the timeline (docs/attribution/timeline.md). The code is
 `src/goodall/export/metadata_export.py`.
 
-Rules version: **9** (`METADATA_EXPORT_RULES_VERSION`). Change this file
+Rules version: **10** (`METADATA_EXPORT_RULES_VERSION`). Change this file
 and the version in the same edit as the rules.
 
 ## What it reads
@@ -107,8 +107,9 @@ shows them, for an eval.
 ## What it writes
 
 - `timeline.json`: facts about the export (`format`, `made_by`, `made_at`,
-  `made_from`, `goodall_version`, `rule_versions`, and `window` or
-  `highlights` when the export was cut to the context the person chose),
+  `made_from`, `goodall_version`, `rule_versions`, and `window`, or
+  `highlights` and `highlighted_entries`, when the incident file marks
+  the context the person chose),
   then `evidence` (the evidence header's parts),
   `work_blocks`, `projects`, `sessions` and `entries`.
 - `README.md`: the evidence header first (`evidence-header.md`), then what
@@ -118,6 +119,26 @@ shows them, for an eval.
   replace it.
 
 ## The context window
+
+From rules version 10 (goodall-5cxp), a window marks and cuts nothing.
+The export holds the whole range chosen: every entry from every
+application in the days and folders given, as it did before version 8.
+The owner asked for this on 2026-12-13, after an export of one day held
+10 of the day's 132 steps: the highlights and their context were taken
+for the whole export. `timeline.json` still gives `window`, or
+`highlights` as a list of `{"number", "window"}` in the highlights'
+order (a highlight with no window has `"window": null`), and, with
+highlights, `highlighted_entries`: how many of its entries the
+highlights cover. A highlight of one step covers that entry; a range
+covers every entry, from every application, from its first step's time
+to its last's. Each entry is counted once. `--json` gives the same count
+as `counts.highlighted_entries` (0 with no highlights), and the summary
+in Terminal says it beside the count of all steps. Nothing warns of a
+window any more, and the evidence header no longer counts what was
+"left out" outside it. The context will matter again for the middle
+format, which is to redact the records of the highlighted steps only.
+
+What versions 8 and 9 did, for an export made by them:
 
 New in rules version 8 (goodall-fxs6): when the incident file given with
 `--incident` has a `[window]` (`evidence-header.md`), the export holds only
