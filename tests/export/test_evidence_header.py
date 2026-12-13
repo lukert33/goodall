@@ -102,7 +102,7 @@ def write_incident_file(folder: Path, history: SyntheticHistory, extra: str = ""
     path, line = rejected_write_address(history)
     incident = folder / "incident.toml"
     incident.write_text(
-        f"""schema_version = 1
+        f"""schema_version = 2
 claim = "{CLAIM} Write to me at person@example.com."
 discovered_on = 2026-12-01
 environment = "A staging copy of the example app"
@@ -665,7 +665,7 @@ def test_a_history_export_shows_its_times_in_the_zone_the_incident_file_names(ne
 def test_an_incident_file_is_read_with_its_window(tmp_path: Path) -> None:
     incident = tmp_path / "incident.toml"
     incident.write_text(
-        "schema_version = 1\n[window]\nstarted_at = 2026-12-03T18:05:00Z\nended_at = 2026-12-03T13:40:00-05:00\n",
+        "schema_version = 2\n[window]\nstarted_at = 2026-12-03T18:05:00Z\nended_at = 2026-12-03T13:40:00-05:00\n",
         encoding="utf-8",
     )
 
@@ -689,12 +689,49 @@ def test_an_incident_file_is_read_with_its_window(tmp_path: Path) -> None:
 )
 def test_a_window_goodall_cannot_use_says_which_part(tmp_path: Path, contents: str, problem: str) -> None:
     incident = tmp_path / "incident.toml"
-    incident.write_text("schema_version = 1\n" + contents, encoding="utf-8")
+    incident.write_text("schema_version = 2\n" + contents, encoding="utf-8")
 
     failure = read_incident_file(incident)
 
     assert not isinstance(failure, IncidentReport)
     assert problem in failure.what_happened
+
+
+def test_a_version_1_incident_file_with_a_window_is_refused_and_told_to_say_version_2(tmp_path: Path) -> None:
+    # Version 2 added [window] (goodall-p1ma). A version 1 file never had
+    # one, so a window there is a file written for a shape it does not name.
+    incident = tmp_path / "incident.toml"
+    incident.write_text("schema_version = 1\n[window]\nstarted_at = 2026-12-03T18:05:00Z\n", encoding="utf-8")
+
+    failure = read_incident_file(incident)
+
+    assert not isinstance(failure, IncidentReport)
+    assert "schema_version = 2" in failure.what_happened
+
+
+def test_a_version_1_incident_file_reads_as_a_version_2_file_with_no_window(tmp_path: Path) -> None:
+    contents = 'claim = "A claim."\n[[moment]]\nkept_in = "codex_home"\npath = "sessions/a.jsonl"\nposition = 4\n'
+    version_1 = tmp_path / "version-1.toml"
+    version_1.write_text("schema_version = 1\n" + contents, encoding="utf-8")
+    version_2 = tmp_path / "version-2.toml"
+    version_2.write_text("schema_version = 2\n" + contents, encoding="utf-8")
+
+    report = read_incident_file(version_1)
+
+    assert isinstance(report, IncidentReport)
+    assert report.window is None
+    assert report == read_incident_file(version_2)
+    assert version_1.read_text(encoding="utf-8").startswith("schema_version = 1\n")
+
+
+def test_an_incident_file_newer_than_this_goodall_says_to_update_goodall(tmp_path: Path) -> None:
+    incident = tmp_path / "incident.toml"
+    incident.write_text('schema_version = 3\nclaim = "A claim."\n', encoding="utf-8")
+
+    failure = read_incident_file(incident)
+
+    assert not isinstance(failure, IncidentReport)
+    assert "update goodall" in failure.what_happened
 
 
 def test_the_window_keeps_both_its_ends_by_the_second() -> None:

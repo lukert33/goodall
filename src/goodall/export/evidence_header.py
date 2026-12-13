@@ -72,6 +72,7 @@ import tomllib
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, tzinfo
 from pathlib import Path, PurePosixPath
+from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from goodall.attribution.timeline_entries import KEPT_IN, TimelineEntry
@@ -82,8 +83,10 @@ from goodall.export.redaction import Redactor
 EVIDENCE_HEADER_RULES_VERSION = "4"
 
 # The version of the incident file's shape (ADR 0028: a file goodall
-# cannot rebuild keeps its shape, and a new shape raises this).
-INCIDENT_FILE_SCHEMA_VERSION = 1
+# cannot rebuild keeps its shape, and a new shape raises this). Version 2
+# added the optional [window] (goodall-p1ma); a version 1 file is read by
+# `incident_version_1_to_2`, in memory, and never rewritten.
+INCIDENT_FILE_SCHEMA_VERSION = 2
 
 # The name a person knows each family of source applications by, from
 # the start of goodall's word for the application. The header shows it
@@ -316,6 +319,10 @@ def read_incident_file(path: Path) -> IncidentReport | Failure:
         return incident_file_unreadable_failure(path, "could not be read")
     except tomllib.TOMLDecodeError:
         return incident_file_unreadable_failure(path, "is not TOML")
+    upgraded = upgraded_incident_document(document)
+    if isinstance(upgraded, str):
+        return incident_file_unreadable_failure(path, upgraded)
+    document = upgraded
     problem = incident_problem(document)
     if problem is not None:
         return incident_file_unreadable_failure(path, problem)
@@ -372,6 +379,37 @@ def window_of(document: dict[str, object]) -> ContextWindow | None:
         started_at=started_at if isinstance(started_at, datetime) else None,
         ended_at=ended_at if isinstance(ended_at, datetime) else None,
     )
+
+
+def upgraded_incident_document(document: dict[str, Any]) -> dict[str, Any] | str:
+    """The incident file's contents in the current shape, or what stops goodall reading its version.
+
+    Each older version passes through one step function (ADR 0028), so
+    everything after this reads only the current shape.
+    """
+    version = document.get("schema_version")
+    if isinstance(version, int) and not isinstance(version, bool) and version > INCIDENT_FILE_SCHEMA_VERSION:
+        return (
+            f"says schema_version = {version}, newer than this goodall reads"
+            f" ({INCIDENT_FILE_SCHEMA_VERSION}): update goodall"
+        )
+    if version == 1:
+        return incident_version_1_to_2(document)
+    return document
+
+
+def incident_version_1_to_2(document: dict[str, Any]) -> dict[str, Any] | str:
+    """Read a version 1 incident file as version 2, which only added the optional [window].
+
+    A version 1 file that gives a [window] was written for version 2 and
+    names the wrong version, so it is refused with what to write instead:
+    reading the window anyway would leave the version saying nothing.
+    """
+    if "window" in document:
+        return "gives a [window], which needs schema_version = 2"
+    upgraded = dict(document)
+    upgraded["schema_version"] = 2
+    return upgraded
 
 
 def incident_problem(document: dict[str, object]) -> str | None:

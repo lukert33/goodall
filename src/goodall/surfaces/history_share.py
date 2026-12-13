@@ -89,6 +89,7 @@ from goodall.capture.work_block_commands import Clock
 from goodall.core import exit_codes, quoting
 from goodall.core.runner import Runner
 from goodall.core.terminal import Failure, Terminal
+from goodall.export.evidence_header import INCIDENT_FILE_SCHEMA_VERSION
 from goodall.export.metadata_export import MetadataExportRequest, run_export_metadata
 from goodall.setup.toml_writer import toml_text
 from goodall.surfaces import history_step_contents, history_summary_page, pages
@@ -546,7 +547,7 @@ def answers_from(table: dict[str, object]) -> HistoryAnswers:
 
 def incident_file_text(answers: HistoryAnswers) -> str:
     """The incident file (docs/export/evidence-header.md) these answers describe."""
-    lines = ["schema_version = 1", f"claim = {toml_text(answers.statement)}"]
+    lines = [f"schema_version = {INCIDENT_FILE_SCHEMA_VERSION}", f"claim = {toml_text(answers.statement)}"]
     if answers.discovered_on is not None:
         lines.append(f"discovered_on = {answers.discovered_on.isoformat()}")
     if answers.environment:
