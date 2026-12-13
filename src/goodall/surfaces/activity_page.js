@@ -91,7 +91,7 @@ function daysWithActivity(data) {
   var byDay = {};
   function at(day) {
     if (!byDay[day]) {
-      byDay[day] = { day: day, seconds: 0, workBlocks: 0, steps: 0, sessions: 0 };
+      byDay[day] = { day: day, seconds: 0, workBlocks: 0, steps: 0, sessions: 0, inWorkBlocks: false };
     }
     return byDay[day];
   }
@@ -104,13 +104,21 @@ function daysWithActivity(data) {
   }
   for (index = 0; index < data.work_blocks.length; index++) {
     at(data.work_blocks[index].day).workBlocks += 1;
+    at(data.work_blocks[index].day).inWorkBlocks = true;
   }
   for (index = 0; index < data.agent_sessions.length; index++) {
     var row = data.agent_sessions[index];
     at(row.day).steps += row.person_steps + row.agent_steps + row.unlabeled_steps;
     at(row.day).sessions += 1;
   }
-  var days = Object.keys(byDay).sort();
+  var allDays = Object.keys(byDay).sort();
+  var days = [];
+  for (index = 0; index < allDays.length; index++) {
+    // The page covers the days from the first to the last the document names; earlier days are left off.
+    if (allDays[index] >= data.first_day && allDays[index] <= data.last_day) {
+      days.push(allDays[index]);
+    }
+  }
   var listed = [];
   for (index = 0; index < days.length; index++) {
     var entry = byDay[days[index]];
