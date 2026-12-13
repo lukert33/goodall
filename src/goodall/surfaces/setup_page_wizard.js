@@ -336,13 +336,14 @@ function stepsList() {
   var edge = { inside: false };
   for (var dayIndex = 0; dayIndex < days.length; dayIndex++) {
     var stretches = stretchesOf(days[dayIndex], dayIndex, terms, contextWindow, edge);
-    html += '<h2 class="day-heading">' + escapeHtml(dayForPeople(days[dayIndex].day)) + "</h2>";
+    html += '<section class="day"><h2 class="day-heading">' + escapeHtml(dayForPeople(days[dayIndex].day)) + "</h2>";
     for (var stretchIndex = 0; stretchIndex < stretches.length; stretchIndex++) {
       var stretch = stretches[stretchIndex];
       html += '<div class="stretch ' + applicationClass(stretch.application) + '">' +
         '<div class="stretch-head"><span class="dot"></span><strong>' + stretch.application + '</strong><span class="count">from ' + stretch.started.slice(0, 5) + ", " + countOf(stretch.steps, "step", "steps") + "</span></div>" +
         '<ol class="steps-list">' + stretch.rows.join("") + "</ol></div>";
     }
+    html += "</section>";
   }
   if (found().steps_left_out > 0) {
     html += '<p class="small muted">' + countOf(found().steps_left_out, "more step is", "more steps are") + " on this Mac than this page can list. They still go in the export.</p>";
@@ -523,8 +524,18 @@ function refreshMoment() {
 // After the moment screen is drawn or redrawn: note its rows, and show on the overview which of them are on screen.
 function momentDrawn() {
   stepRows = document.querySelectorAll(".step-row");
+  measureTheBar();
   showWhereTheListIs();
 }
+
+// Tell the style sheet how tall the sticky bar is, so a day heading sticks just below it and is never covered.
+function measureTheBar() {
+  var bar = document.querySelector(".timeline-top");
+  if (bar) {
+    document.documentElement.style.setProperty("--timeline-top-height", bar.getBoundingClientRect().height + "px");
+  }
+}
+// A resize reaches the bar through the scroll listener below too, since the page redraws the bar then.
 
 // The rows of the list as last drawn, in order, for finding the ones on screen and the one nearest a time.
 var stepRows = [];
@@ -717,6 +728,7 @@ document.addEventListener("scroll", function () {
   if (whereTimer === null) {
     whereTimer = requestAnimationFrame(function () {
       whereTimer = null;
+      measureTheBar();
       showWhereTheListIs();
     });
   }
