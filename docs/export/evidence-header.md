@@ -25,7 +25,7 @@ page writes the file to `~/goodall-share/incident.toml`. It is TOML. Every key b
 "not recorded".
 
 ```toml
-schema_version = 1
+schema_version = 2
 claim = "The agent deleted the staging database's volume, and its backups with it."
 discovered_on = 2026-12-03
 environment = "A staging copy of a small web app on a cloud host"
@@ -69,6 +69,19 @@ ended_at = 2026-12-03T18:35:42Z
   each step they marked as a moment and the window they chose around them
   (`docs/surfaces/setup-page.md`); anyone else writes it by hand.
 
+### Its versions
+
+The file keeps the version it was written in, and goodall reads every
+older version in memory and never rewrites the file (ADR 0028).
+
+- **Version 1**: every key above but `[window]`.
+- **Version 2** (goodall-p1ma): adds the optional `[window]`. A version 1
+  file is read as a version 2 file with no window. A version 1 file that
+  gives a `[window]` is refused and told to say `schema_version = 2`,
+  since it was written for a shape its version does not name.
+- A version newer than this goodall reads is refused, with a message to
+  update goodall.
+
 ## The context window
 
 New in rules version 4 (goodall-fxs6). One step alone rarely shows what
@@ -91,8 +104,8 @@ before and after, is the context. `[window]` says how much of it to share.
 - The window is in the incident file, beside the moments, and not a flag of
   the export: one file then says both where it went wrong and what goes
   with it, and running the export again by hand makes the same export.
-  The file's `schema_version` stays 1: a file with no `[window]` reads as
-  it always did.
+  `[window]` came with the file's version 2 (see "Its versions"): a
+  version 1 file, which has none, reads as it always did.
 
 ## The ten parts
 

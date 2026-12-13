@@ -137,6 +137,7 @@ def test_the_incident_file_is_one_goodalls_exports_read(tmp_path: Path) -> None:
 
     report = read_incident_file(incident_file)
 
+    assert incident_file.read_text().startswith("schema_version = 2\n")
     assert isinstance(report, IncidentReport)
     assert report.claim == 'A "quoted" word.'
     assert report.lost == "Three days of test orders"
