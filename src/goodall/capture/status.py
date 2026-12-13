@@ -49,9 +49,17 @@ document on standard output, so the two renderings cannot drift apart. The
 JSON document always has the keys `work_block_active`, `account_mode`, `eval`,
 `contributor`, `work_block`, `ended_work_blocks`,
 `work_blocks_waiting_for_workstream`, `paused`, `paused_work_block`,
-`warnings` and `failures`; `eval`, `contributor` and `account_mode` are null
+`hooks_off`, `warnings` and `failures`; `eval`, `contributor` and `account_mode` are null
 whenever `failures` is not empty, `work_block` is null whenever no work
 block is active, and `paused_work_block` is null whenever `paused` is false.
+
+`hooks_off` is true while the hooks-off file exists
+(goodall.capture.hook_commands, goodall-wpiq): every goodall hook then does
+nothing, so no prompt is checked and no heartbeat is left. It is read even
+when `failures` is not empty, because the file does not depend on the eval.
+When the eval was found and it is true, the warning that says so is in
+`warnings` too, every time, until the file is gone. Text output shows that warning on standard
+error.
 
 `account_mode` is `dedicated` or `mixed`, as local settings say now
 (ADR 0021). It is shown because it changes what "no work block is active"
@@ -63,7 +71,7 @@ The folder checks themselves live in goodall.core.folders, because
 way.
 """
 
-from goodall.capture import telemetry_capture, telemetry_receivers, work_blocks
+from goodall.capture import hook_commands, telemetry_capture, telemetry_receivers, work_blocks
 from goodall.capture.fixblock import WaitingWorkBlock, waiting_work_blocks
 from goodall.capture.work_block_commands import (
     Clock,
@@ -97,26 +105,29 @@ def run_status(
     settling = settle(runner, eval_reading, now, timeline_builder=timeline_builder)
     active = work_blocks.active_work_block(log_directory, now)
     receiver = None
-    receiver_warnings = []
+    status_warnings = []
     if active is not None:
         receiver = telemetry_receivers.receiver_status(runner, log_directory, active.id)
         if not receiver.running:
             # Noted, so the work block's record says its telemetry is incomplete.
             telemetry_capture.note_receiver_down(log_directory, active.id, now, telemetry_capture.NOT_RUNNING)
-            receiver_warnings.append(receiver_not_running_failure())
+            status_warnings.append(receiver_not_running_failure())
     # Paused only while no work block is active: settling has already
     # forgotten a pause left behind by a work block that is running.
     pause = None
     if active is None:
         pause = work_blocks.read_pause(log_directory)
     waiting = waiting_work_blocks(eval_reading)
+    hooks_off = hook_commands.hooks_are_off()
+    if hooks_off:
+        status_warnings.append(hook_commands.hooks_off_warning())
     if as_json:
         terminal.write_json(
-            status_document(eval_reading, settling, active, waiting, receiver, receiver_warnings, pause)
+            status_document(eval_reading, settling, active, waiting, receiver, status_warnings, pause, hooks_off)
         )
     else:
         show_settling(terminal, settling)
-        waiting_warnings = list(receiver_warnings)
+        waiting_warnings = list(status_warnings)
         for waiting_work_block in waiting:
             waiting_warnings.append(waiting_work_block.as_warning())
         terminal.show_warnings(waiting_warnings)
@@ -212,15 +223,17 @@ def status_document(
     active: work_blocks.RunningWorkBlock | None,
     waiting: list[WaitingWorkBlock],
     receiver: telemetry_receivers.ReceiverStatus | None,
-    receiver_warnings: list[Failure],
+    status_warnings: list[Failure],
     pause: work_blocks.Pause | None,
+    hooks_off: bool,
 ) -> dict[str, object]:
     """The `goodall status --json` document when the eval was found. Times are UTC, as in records.
 
     Work blocks waiting for their workstream are listed under their own key,
     not in `warnings`, so an agent can read each one's id and commands. The
     active work block's telemetry receiver is under `work_block`, and a
-    receiver not running is one of the `warnings`. `paused` is true while
+    receiver not running is one of the `warnings` (`status_warnings`, with the
+    hooks-off warning while `hooks_off` is true). `paused` is true while
     recording is paused, and `paused_work_block` then says which work block
     was paused; an agent that reads `work_block_active` alone still gets
     the right answer, false.
@@ -263,7 +276,7 @@ def status_document(
     for waiting_work_block in waiting:
         waiting_documents.append(waiting_work_block.as_json())
     warning_documents = []
-    for warning in settling.warnings + receiver_warnings:
+    for warning in settling.warnings + status_warnings:
         warning_documents.append(warning.as_json())
     return {
         "work_block_active": active is not None,
@@ -279,6 +292,7 @@ def status_document(
         "work_blocks_waiting_for_workstream": waiting_documents,
         "paused": pause is not None,
         "paused_work_block": paused_work_block,
+        "hooks_off": hooks_off,
         "warnings": warning_documents,
         "failures": [],
     }
@@ -291,7 +305,8 @@ def report_failures(terminal: Terminal, failures: list[Failure], as_json: bool) 
     can be active while goodall is failing, so `work_block_active` is false
     and `work_block` null, and `eval`, `contributor` and `account_mode` are
     null because goodall has not confirmed them. `paused` is false for the
-    same reason: goodall could not look.
+    same reason: goodall could not look. `hooks_off` is read all the same,
+    since the hooks-off file does not depend on the eval.
     """
     if as_json:
         failure_documents = []
@@ -308,6 +323,7 @@ def report_failures(terminal: Terminal, failures: list[Failure], as_json: bool) 
                 "work_blocks_waiting_for_workstream": [],
                 "paused": False,
                 "paused_work_block": None,
+                "hooks_off": hook_commands.hooks_are_off(),
                 "warnings": [],
                 "failures": failure_documents,
             }

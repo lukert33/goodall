@@ -31,6 +31,12 @@ once you choose either choice under **Keep recording** (the first moves the
 stop a whole time limit later, the second removes it) or the work block ends. It is there for a person who turned goodall's
 notifications off, or whose Focus mode hides them.
 
+A gray line under the status line, "Goodall's hooks are turned off. To turn
+them back on, delete ~/.config/goodall/hooks-off.", means the hooks-off file
+turns every goodall hook off: nothing checks your prompts, and a work block
+hears of no activity. It appears within a minute of the file being made, and
+goes when it is deleted.
+
 ## The menu
 
 | Item | The one command it runs |
@@ -220,7 +226,9 @@ The document is printed either way.
   "time_limit": {"stops_at": "2026-11-16T10:30:00Z", "near": false},
   "setup": {"usable": true, "reason": null},
   "watch_folder": "/Volumes/EvalLogs/goodall-pilot/work-blocks",
-  "ask_notification_permission": true
+  "ask_notification_permission": true,
+  "hooks_off": false,
+  "hooks_off_line": null
 }
 ```
 
@@ -238,6 +246,8 @@ The document is printed either way.
 | `setup` | `usable` is false when goodall cannot record in this account at all, for example with no local settings or an unreachable log directory. `reason` is then one sentence for a person, which points at `goodall status`; otherwise `null`. |
 | `watch_folder` | The folder whose changes mean "ask again": the one holding `active-work-block.json` and `pause.json`, or, before the first work block has made that folder, the log directory it will appear in. `null` when setup is not usable. |
 | `ask_notification_permission` | `true` when setup is usable, `false` otherwise. The first time the helper reads `true` in a run, it asks macOS whether goodall may show notifications (see "Notifications" below). |
+| `hooks_off` | `true` while the hooks-off file (`~/.config/goodall/hooks-off`) exists, so goodall's hooks do nothing: no prompt is checked and no heartbeat is left (docs/capture/claude-code-hooks.md). Read whether or not setup is usable. |
+| `hooks_off_line` | While `hooks_off`, the gray line the menu shows under the status line, such as "Goodall's hooks are turned off. To turn them back on, delete ~/.config/goodall/hooks-off."; otherwise `null`. |
 
 Nothing in `status_line` or `setup.reason` says "eval": the icon shows them
 as they are.

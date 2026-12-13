@@ -114,6 +114,9 @@ struct IconState: Decodable {
     let askNotificationPermission: Bool
     // Added with the time limit (goodall-ec0k); absent in an older goodall's answer.
     let timeLimit: TimeLimit?
+    // goodall's words while the hooks-off file turns its hooks off (goodall-wpiq), shown under
+    // the status line; nil when the hooks are on, and absent in an older goodall's answer.
+    let hooksOffLine: String?
 }
 
 // When the work block that is recording stops, and whether that is inside the warning window.
@@ -403,6 +406,9 @@ struct MenuModel {
             grayLines.append(iconState.statusLine)
             if let reason = iconState.setup.reason {
                 grayLines.append(reason)
+            }
+            if let hooksOffLine = iconState.hooksOffLine {
+                grayLines.append(hooksOffLine)
             }
         } else {
             grayLines.append("goodall did not answer.")

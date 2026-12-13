@@ -1793,6 +1793,7 @@ def test_status_json_while_a_work_block_is_active_describes_it(eval_account: Eva
         "work_blocks_waiting_for_workstream": [],
         "paused": False,
         "paused_work_block": None,
+        "hooks_off": False,
         "warnings": [],
         "failures": [],
     }
@@ -2593,3 +2594,85 @@ def test_a_work_block_with_no_versioned_transcript_keeps_no_claude_code_version_
 
     [record] = eval_account.work_block_records()
     assert record["machine"]["claude_code_version"] is None
+
+
+# ---------------------------------------------------------------------------
+# The hooks-off file: start and status warn while it exists (goodall-wpiq)
+# ---------------------------------------------------------------------------
+
+
+def turn_hooks_off(eval_account: EvalAccount) -> None:
+    """Create the hooks-off file, the switch that turns every goodall hook off (goodall-kbl1)."""
+    (eval_account.config_directory / "hooks-off").touch()
+
+
+def test_start_warns_while_the_hooks_off_file_exists_and_still_starts(eval_account: EvalAccount) -> None:
+    turn_hooks_off(eval_account)
+
+    start = run_goodall(eval_account, ["start"])
+
+    assert start.exit_code == exit_codes.SUCCESS, start.standard_error
+    assert "Started a work block on research" in start.standard_output
+    warning = " ".join(start.standard_error.split())
+    assert warning.startswith("WARN Goodall's hooks are turned off, so goodall is not checking your prompts")
+    assert "Agent sessions are still copied when a work block ends" in warning
+    assert "with no activity for 3 h ends by itself" in warning
+    assert "rm ~/goodall-config/hooks-off" in warning
+
+
+def test_start_with_a_work_block_already_active_still_warns_while_hooks_are_off(eval_account: EvalAccount) -> None:
+    run_goodall(eval_account, ["start"])
+    turn_hooks_off(eval_account)
+
+    again = run_goodall(eval_account, ["start"])
+
+    assert again.exit_code == exit_codes.SUCCESS
+    assert "Goodall's hooks are turned off" in again.everything_printed
+
+
+def test_start_and_status_say_nothing_about_hooks_while_the_file_is_absent(eval_account: EvalAccount) -> None:
+    start = run_goodall(eval_account, ["start"])
+    status = run_goodall(eval_account, ["status"])
+
+    assert "hooks" not in start.everything_printed
+    assert "hooks" not in status.everything_printed
+
+
+def test_status_warns_while_the_hooks_off_file_exists(eval_account: EvalAccount) -> None:
+    run_goodall(eval_account, ["start"])
+    turn_hooks_off(eval_account)
+
+    status = run_goodall(eval_account, ["status"])
+
+    assert status.exit_code == exit_codes.SUCCESS
+    assert "Goodall's hooks are turned off" in " ".join(status.standard_error.split())
+    assert "A work block is active on research" in status.everything_printed
+
+
+def test_status_json_says_hooks_off_and_lists_the_warning_every_time(eval_account: EvalAccount) -> None:
+    run_goodall(eval_account, ["start"])
+    turn_hooks_off(eval_account)
+
+    for _ in range(2):
+        document = json.loads(run_goodall(eval_account, ["status", "--json"]).standard_output)
+        assert document["hooks_off"] is True
+        [warning] = document["warnings"]
+        assert warning["kind"] == "goodall_hooks_turned_off"
+        assert warning["commands_to_try"] == ["rm ~/goodall-config/hooks-off"]
+
+
+def test_status_json_says_hooks_are_not_off_when_the_file_is_absent(eval_account: EvalAccount) -> None:
+    document = json.loads(run_goodall(eval_account, ["status", "--json"]).standard_output)
+
+    assert document["hooks_off"] is False
+    assert document["warnings"] == []
+
+
+def test_status_json_says_hooks_off_even_when_goodall_finds_no_eval(eval_account: EvalAccount) -> None:
+    turn_hooks_off(eval_account)
+    (eval_account.record_repo / "eval.toml").unlink()
+
+    document = json.loads(run_goodall(eval_account, ["status", "--json"]).standard_output)
+
+    assert document["failures"] != []
+    assert document["hooks_off"] is True

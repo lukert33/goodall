@@ -841,3 +841,25 @@ def test_once_goodalls_hooks_were_the_only_ones_the_hooks_table_goes_with_them()
     [step] = removal.steps
     assert isinstance(step, teardown.WriteFile)
     assert json.loads(step.text) == {"model": "opus"}
+
+
+def test_teardown_removes_the_hooks_off_file_and_says_so_but_leaves_it_out_of_the_record(tmp_path: Path) -> None:
+    # A later goodall onboard must not start with goodall's hooks turned off (goodall-wpiq).
+    eval_account = onboard_this_account(tmp_path)
+    hooks_off = config_folder() / "hooks-off"
+    hooks_off.touch()
+
+    plan = run_goodall(["teardown"])
+    assert hooks_off.exists()
+    assert "Hooks-off file" in plan.screen
+    assert "turns goodall's hooks off" in " ".join(plan.screen.split())
+
+    run = run_goodall(["teardown", "--remove-setup"])
+
+    assert run.exit_code == exit_codes.SUCCESS, run.screen
+    assert not hooks_off.exists()
+    # Goodall did not install it: the switch is not one of the teardown record's items.
+    [record_file] = teardown_records(eval_account.record_repo)
+    parsed = records.parse_teardown(record_file.read_text())
+    assert parsed.record is not None
+    assert "hooks_off_file" not in parsed.record.removed

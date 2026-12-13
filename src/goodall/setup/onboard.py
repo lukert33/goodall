@@ -32,7 +32,9 @@ What it writes, in this order (each is one `PlannedChange`):
 8. The Claude Code hooks, in Claude Code's user settings, merged with
    whatever else is there. Each hook command fails open: it does nothing
    when goodall is missing or broken, or while the hooks-off file exists
-   (goodall.capture.hook_commands, goodall-kbl1).
+   (goodall.capture.hook_commands, goodall-kbl1). A hooks-off file already
+   there is left alone, with a warning (goodall-wpiq): it is a person's
+   switch, and removing it is theirs to choose.
 9. The Antigravity hooks, goodall's entry in Antigravity's hooks file
    (`~/.gemini/config/hooks.json`), beside every other entry there.
 10. For an eval that includes ActivityWatch, in dedicated account mode
@@ -125,7 +127,12 @@ from goodall.capture.claude_telemetry_settings import (
     variables_not_set_for_goodall,
 )
 from goodall.capture.hook import KNOWN_EVENTS
-from goodall.capture.hook_commands import CLAUDE_CODE_TIMEOUT_SECONDS, claude_code_hook_command
+from goodall.capture.hook_commands import (
+    CLAUDE_CODE_TIMEOUT_SECONDS,
+    claude_code_hook_command,
+    hooks_are_off,
+    hooks_off_file_as_written,
+)
 from goodall.capture.record_repo import COMMIT_TIMEOUT_SECONDS, IDENTITY_SETTINGS, run_git
 from goodall.core import exit_codes
 from goodall.core.eval_config import (
@@ -1344,6 +1351,8 @@ def plan_claude_code_hooks(planning: Planning) -> None:
         action = ChangeAction.CHANGE
         if settings.get("disableAllHooks") is True:
             planning.warnings.append(hooks_disabled_warning(settings_file))
+    if hooks_are_off():
+        planning.warnings.append(hooks_off_file_warning())
 
     hooks = settings.get("hooks", {})
     if not isinstance(hooks, dict):
@@ -2320,6 +2329,21 @@ def log_directory_open_to_others_warning(log_directory: Path) -> Failure:
         why="It holds every raw record, transcripts included, which are among the most private files goodall keeps.",
         what_to_do_next="Goodall left it as it is. To keep others out, run the command below.",
         commands_to_try=(f"chmod 700 {shlex.quote(str(log_directory))}",),
+    )
+
+
+def hooks_off_file_warning() -> Failure:
+    """The warning for a hooks-off file that would keep every goodall hook off once onboarding is done."""
+    switch = hooks_off_file_as_written()
+    return Failure(
+        kind="goodall_hooks_turned_off",
+        what_happened=f"{switch} exists, so the hooks goodall is adding will do nothing until it is gone.",
+        why=(
+            "That file turns every goodall hook off, the switch for when goodall itself is not working. Left in "
+            "place, goodall would not check your prompts in Claude Code and Antigravity or note that you are active."
+        ),
+        what_to_do_next="Goodall left the file alone. Unless you turned the hooks off on purpose, delete it:",
+        commands_to_try=(f"rm {switch}",),
     )
 
 
