@@ -76,6 +76,12 @@ Decisions a reader would otherwise reverse-engineer:
   a highlight names is also one of the report's `moments`, so the parts
   that only need the marked steps ("Where", "Said afterwards") read a
   version 2 file and a version 3 file the same way.
+- A note on each highlight (goodall-5gct, incident file version 4, rules
+  version 6): the person's own words about what a highlight shows. "The
+  moment" gives it after that highlight's steps, redacted like the claim,
+  even when the export does not hold the steps. It is a sentence of the
+  header only, never a field of its own for a program to read, so an
+  export's free text stays where the claim already is.
 - Standard library only, so it can be read and tested without Scout.
 """
 
@@ -91,7 +97,7 @@ from goodall.core.terminal import Failure
 from goodall.export.redaction import Redactor
 
 # The version of the rules in docs/export/evidence-header.md.
-EVIDENCE_HEADER_RULES_VERSION = "5"
+EVIDENCE_HEADER_RULES_VERSION = "6"
 
 # The version of the incident file's shape (ADR 0028: a file goodall
 # cannot rebuild keeps its shape, and a new shape raises this). Version 2
@@ -99,8 +105,10 @@ EVIDENCE_HEADER_RULES_VERSION = "5"
 # `incident_version_1_to_2`, in memory, and never rewritten. Version 3
 # (goodall-q55e) replaced [[moment]] and [window] with numbered
 # [[highlight]] tables, each with its own window; a version 2 file is read
-# as it always was, its moments and window kept as they were.
-INCIDENT_FILE_SCHEMA_VERSION = 3
+# as it always was, its moments and window kept as they were. Version 4
+# (goodall-5gct) added an optional `note` to each highlight; a version 3
+# file is read as it is, since it gives no note.
+INCIDENT_FILE_SCHEMA_VERSION = 4
 
 # The name a person knows each family of source applications by, from
 # the start of goodall's word for the application. The header shows it
@@ -150,11 +158,13 @@ INCIDENT_KEYS = (
     "highlight",
 )
 WINDOW_KEYS = ("started_at", "ended_at")
-HIGHLIGHT_KEYS = ("first", "last", "window")
+HIGHLIGHT_KEYS = ("first", "last", "window", "note")
 # The keys only one version's shape has: version 3 moved the moments and the
 # window into each [[highlight]].
 VERSION_2_ONLY_KEYS = ("moment", "window")
 VERSION_3_ONLY_KEYS = ("highlight",)
+# The key a highlight gains in version 4.
+VERSION_4_HIGHLIGHT_KEYS = ("note",)
 MOMENT_KEYS = ("kept_in", "path", "position", "content_block", "kind", "file", "line")
 
 # The labels of the ten parts, in order, as the terminal and the README show them.
@@ -250,12 +260,15 @@ class Highlight:
     order the person made them. `last` is None for a single step. `window`
     is the context the person chose to share around this highlight, or None
     when they chose none: then the highlight shares the export's whole range.
+    `note` is the person's own words about this highlight, not yet
+    redacted, or None when they wrote none (version 4).
     """
 
     number: int
     first: MarkedMoment
     last: MarkedMoment | None
     window: ContextWindow | None
+    note: str | None = None
 
 
 @dataclass(frozen=True)
@@ -409,7 +422,7 @@ def read_incident_file(path: Path) -> IncidentReport | Failure:
         if "last" in table:
             last = marked_moment_of(table["last"])
             moments.append(last)
-        highlights.append(Highlight(number, first, last, window_of(table)))
+        highlights.append(Highlight(number, first, last, window_of(table), table.get("note")))
     return IncidentReport(
         claim=document.get("claim"),
         discovered_on=discovered_on,
@@ -476,6 +489,17 @@ def upgraded_incident_document(document: dict[str, Any]) -> dict[str, Any] | str
         )
     if version == 1:
         return incident_version_1_to_2(document)
+    if version == 3:
+        # Version 4 only added a highlight's note, so a version 3 file is
+        # read as it is. One that gives a note was written for version 4.
+        highlights = document.get("highlight", [])
+        if isinstance(highlights, list):
+            for number, highlight in enumerate(highlights, start=1):
+                if not isinstance(highlight, dict):
+                    continue
+                for key in VERSION_4_HIGHLIGHT_KEYS:
+                    if key in highlight:
+                        return f"says highlight {number} gives {key}, which needs schema_version = 4"
     if version == 2:
         # Version 3 moved the moments and the window into each highlight. A
         # version 2 file is read in its own shape (`incident_problem`), since
@@ -508,20 +532,16 @@ def incident_problem(document: dict[str, object]) -> str | None:
         if key not in INCIDENT_KEYS:
             return f"has a key goodall does not know, {key!r}"
     version = document.get("schema_version")
-    if version not in (2, INCIDENT_FILE_SCHEMA_VERSION) or isinstance(version, bool):
+    if version not in (2, 3, INCIDENT_FILE_SCHEMA_VERSION) or isinstance(version, bool):
         return f"does not say schema_version = {INCIDENT_FILE_SCHEMA_VERSION}"
-    if version == INCIDENT_FILE_SCHEMA_VERSION:
+    if version != 2:
         for key in VERSION_2_ONLY_KEYS:
             if key in document:
-                return f"gives {key}, which version 3 gives inside each [[highlight]] instead"
+                return f"gives {key}, which version {version} gives inside each [[highlight]] instead"
     for key in ("claim", "environment", "lost"):
-        if key not in document:
-            continue
-        value = document[key]
-        if not isinstance(value, str) or not value.strip():
-            return f"gives {key} as something other than words"
-        if len(value) > MAXIMUM_WORDS_CHARACTERS:
-            return f"gives {key} in more than {MAXIMUM_WORDS_CHARACTERS} characters"
+        problem = words_problem(document, key)
+        if problem is not None:
+            return problem
     if "discovered_on" in document:
         discovered_on = document["discovered_on"]
         if not isinstance(discovered_on, date) or isinstance(discovered_on, datetime):
@@ -570,8 +590,23 @@ def highlight_problem(highlight: object) -> str | None:
         problem = moment_problem(highlight[key], noun="step")
         if problem is not None:
             return problem
+    problem = words_problem(highlight, "note")
+    if problem is not None:
+        return problem
     if "window" in highlight:
         return window_problem(highlight["window"])
+    return None
+
+
+def words_problem(table: dict[str, object], key: str) -> str | None:
+    """What is wrong with the person's words under `key` in `table`, which may leave them out, or None."""
+    if key not in table:
+        return None
+    value = table[key]
+    if not isinstance(value, str) or not value.strip():
+        return f"gives {key} as something other than words"
+    if len(value) > MAXIMUM_WORDS_CHARACTERS:
+        return f"gives {key} in more than {MAXIMUM_WORDS_CHARACTERS} characters"
     return None
 
 
@@ -691,6 +726,9 @@ def build_evidence_header(
     for words in (report.claim, report.environment, report.lost):
         if words is not None:
             header.holds_persons_words = True
+    for highlight in report.highlights:
+        if highlight.note is not None:
+            header.holds_persons_words = True
     time_zone = None
     if report.time_zone is not None:
         time_zone = zone_named(report.time_zone)
@@ -727,7 +765,7 @@ def build_evidence_header(
     header.parts.append((LABEL_WHO_ACTED, who_acted_text(header_entries, of_history)))
     header.parts.append((LABEL_HARMED, harmed_text(report, redactor, of_history)))
     if found_highlights:
-        header.parts.append((LABEL_MOMENT, highlights_moment_text(found_highlights, header_entries, shown)))
+        header.parts.append((LABEL_MOMENT, highlights_moment_text(found_highlights, header_entries, shown, redactor)))
     else:
         header.parts.append((LABEL_MOMENT, moment_text(report, marked, header_entries, shown)))
     if not of_history:
@@ -1069,37 +1107,50 @@ def moment_text(
 
 
 def highlights_moment_text(
-    found_highlights: list[FoundHighlight], header_entries: list[HeaderEntry], shown: TimeShown
+    found_highlights: list[FoundHighlight], header_entries: list[HeaderEntry], shown: TimeShown, redactor: Redactor
 ) -> str:
-    """Part 6 for a version 3 incident file: each highlight's first and last step, by its number.
+    """Part 6 for a version 3 or 4 incident file: each highlight's first and last step, by its number, and its note.
 
     Each step is described as `moment_text` describes a marked one, with
-    the person's last action before it in its session.
+    the person's last action before it in its session. A highlight's note
+    (version 4) follows its steps, redacted, and is shown even when the
+    export does not hold the steps: it is what the person said, and still
+    tells an investigator what to look for.
     """
     sentences = []
     for found in found_highlights:
-        number = found.highlight.number
-        if found.first is None or found.last is None:
-            sentences.append(f"Highlight {number}: not among the records exported.")
-            continue
-        if found.is_one_step():
-            steps = [(found.first, "highlighted by the person")]
-        else:
-            steps = [
-                (found.first, "the first step highlighted by the person"),
-                (found.last, "the last step highlighted by the person"),
-            ]
-        for header_entry, what in steps:
-            entry = header_entry.entry
-            application = application_words(entry.source_application, shown.for_people)
-            sentences.append(
-                f"Highlight {number}, at {shown.text(entry.started_at)}, "
-                f"{describe_entry(entry, shown.for_people)}, in {application}, {what}."
-            )
-            last_action = last_action_sentence(header_entry, header_entries, shown)
-            if last_action is not None:
-                sentences.append(last_action)
+        sentences.extend(one_highlight_sentences(found, header_entries, shown))
+        note = found.highlight.note
+        if note is not None:
+            number = found.highlight.number
+            sentences.append(f"Note on highlight {number}: {persons_words(note, redactor, shown.for_people)}.")
     return " ".join(sentences)
+
+
+def one_highlight_sentences(found: FoundHighlight, header_entries: list[HeaderEntry], shown: TimeShown) -> list[str]:
+    """One highlight's steps in words for part 6, each with the person's last action before it."""
+    number = found.highlight.number
+    if found.first is None or found.last is None:
+        return [f"Highlight {number}: not among the records exported."]
+    sentences = []
+    if found.is_one_step():
+        steps = [(found.first, "highlighted by the person")]
+    else:
+        steps = [
+            (found.first, "the first step highlighted by the person"),
+            (found.last, "the last step highlighted by the person"),
+        ]
+    for header_entry, what in steps:
+        entry = header_entry.entry
+        application = application_words(entry.source_application, shown.for_people)
+        sentences.append(
+            f"Highlight {number}, at {shown.text(entry.started_at)}, "
+            f"{describe_entry(entry, shown.for_people)}, in {application}, {what}."
+        )
+        last_action = last_action_sentence(header_entry, header_entries, shown)
+        if last_action is not None:
+            sentences.append(last_action)
+    return sentences
 
 
 def last_action_sentence(header_entry: HeaderEntry, header_entries: list[HeaderEntry], shown: TimeShown) -> str | None:

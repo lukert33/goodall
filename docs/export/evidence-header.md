@@ -11,7 +11,7 @@ of `{"label", "text"}`.
 
 The code is `src/goodall/export/evidence_header.py`.
 
-Rules version: **5** (`EVIDENCE_HEADER_RULES_VERSION`). Change this file
+Rules version: **6** (`EVIDENCE_HEADER_RULES_VERSION`). Change this file
 and the version in the same edit as the rules.
 
 ## The incident file
@@ -62,15 +62,18 @@ its own. They are numbered from 1 in the order the file gives them, the
 order the person made them, and need not touch. `first` is the step, or
 the first of a range; `last`, for a range only, is its last step. Each is
 given as a moment is above, by address or by file and line, as an inline
-table. The setup page writes this version.
+table. Version 4 (goodall-5gct) adds an optional `note` to each highlight:
+the person's own words about it, at most 1000 characters, as the claim
+is. The setup page writes version 4.
 
 ```toml
-schema_version = 3
+schema_version = 4
 claim = "The agent deleted the staging database's volume, and its backups with it."
 
 [[highlight]]
 first = { kept_in = "codex_home", path = "sessions/2026/12/03/rollout-2026-12-03T14-00-00-example.jsonl", position = 42 }
 last = { kept_in = "codex_home", path = "sessions/2026/12/03/rollout-2026-12-03T14-00-00-example.jsonl", position = 57 }
+note = "Here it ran the migration against staging instead of my local copy."  # optional (version 4)
 [highlight.window]      # optional: the context to share around this highlight
 started_at = 2026-12-03T18:05:37Z
 ended_at = 2026-12-03T18:35:42Z
@@ -114,6 +117,10 @@ older version in memory and never rewrites the file (ADR 0028).
   are not highlights the person made, so goodall does not turn them into
   any. A version 2 file that gives a `[[highlight]]` is refused and told
   to say `schema_version = 3`.
+- **Version 4** (goodall-5gct): adds the optional `note` to each
+  `[[highlight]]`. A version 3 file is read as it is, with no notes. A
+  version 3 file that gives a note is refused and told to say
+  `schema_version = 4`.
 - A version newer than this goodall reads is refused, with a message to
   update goodall.
 
@@ -169,6 +176,27 @@ stretches, hours or days apart, each with what came before and after it.
   marked moment, so they read as they do for version 2. The steps inside
   a range, between its first and last, are context: no part names them.
 - `goodall export scout` is not cut to the windows (see above) and warns.
+
+## A note on each highlight
+
+New in rules version 6 (goodall-5gct), for an incident file of version 4.
+The person may say, in their own words, what each highlight shows.
+
+- "The moment" gives a highlight's note after that highlight's steps:
+  "Note on highlight 1: “…” (the person's words)." In an export of
+  history the quotation marks alone say whose words they are, as they do
+  for the claim (rule 9).
+- The note passes redaction like every other text the person gave
+  (rule 1), with its runs of spaces and line breaks made one space.
+- A note is shown even when the export does not hold its highlight's
+  steps: it is what the person said, and still tells an investigator
+  what to look for.
+- A note is a sentence of the header and nothing more. The export's
+  `highlights` list in `timeline.json` gains no field for it, so a
+  program reading the export finds the person's free text only where it
+  finds the claim, in the header's own parts.
+- An export whose highlights carry a note says it holds words the person
+  gave, as it does for the claim.
 
 ## The ten parts
 
