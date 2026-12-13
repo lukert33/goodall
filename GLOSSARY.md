@@ -118,6 +118,10 @@ _Avoid_: Memory (by itself), context, CLAUDE.md (instructions a person writes fo
 The check that refuses a prompt to an agent while no work block is active.
 _Avoid_: Session gate, guard, lock
 
+**Hooks-off file**:
+The file `~/.config/goodall/hooks-off`, whose presence turns every goodall hook off at once, in every source application, without editing any settings. It is the way around goodall when goodall itself is not working (ADR 0046).
+_Avoid_: Kill switch, bypass flag
+
 **Heartbeat**:
 Evidence, left each time a hook fires, that a work block was still active at that moment.
 

@@ -104,7 +104,8 @@ Decisions a reader would otherwise reverse-engineer:
   work, done because the person asked for it, not the person's other use
   of the account (ADR 0021 is about that).
 - It is recognized only after local settings and the log directory are
-  found, since its record lives there; goodall not set up still refuses it.
+  found, since its record lives there; goodall not set up lets it through
+  with a notice, as it does any prompt (goodall-kbl1).
 - Standard library only: the hook imports this module (AGENTS.md
   invariant 7). Asked when the variable is not set, the check reads
   nothing, so the prompt gate stays as fast as before.
