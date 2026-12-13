@@ -53,6 +53,8 @@ function run(argv) {
       dropHighlightsLeftOut(found, history);
     } else if (place === "mark") {
       toggleHistoryHighlight(found, history, found.days[value[0]].steps[value[1]].address);
+    } else if (place === "note") {
+      history.highlights[value[1] || 0].note = value[0];
     } else if (place === "widen") {
       widenHistoryWindow(history, value[2] || 0, value[0], value[1]);
     } else {
@@ -72,6 +74,7 @@ function run(argv) {
     history: history,
     problems: historyProblemsIn(found, history),
     screen_problems: historyScreenProblems(found, history, "happened"),
+    moment_problems: historyScreenProblems(found, history, "moment"),
     inventory: historyInventory(found, history),
     days: historyDaysInRange(found, history),
     highlights: highlights,
@@ -307,6 +310,48 @@ def test_neighboring_steps_highlighted_one_after_the_other_are_one_range_with_on
 
 
 FIRST_STEP = ["mark", [1, 0]]
+
+
+def test_a_highlights_note_is_saved_beside_it_and_an_empty_note_saves_no_key(
+    driver_script: Path, tmp_path: Path
+) -> None:
+    changes = [
+        *FILLED_IN,
+        CODEX_DEPLOY,
+        FIRST_STEP,
+        ["note", ["  Here it ran the migration.  ", 0]],
+        ["note", ["   ", 1]],
+    ]
+    answers_text = ask(driver_script, changes, "answers")
+    answers_file = tmp_path / "goodall-answers.toml"
+    answers_file.write_text(answers_text)
+
+    reading = history_share.read_history_file(answers_file, CODE)
+
+    assert isinstance(reading, HistoryAnswers), reading
+    assert [highlight.note for highlight in reading.highlights] == ["Here it ran the migration.", ""]
+    assert answers_text.count("note = ") == 1
+    state = state_after(driver_script, changes)
+    assert state["problems"] == {}
+    assert state["evidence"][-1]["text"].endswith("Note on highlight 1: \u201cHere it ran the migration.\u201d")
+
+
+def test_a_note_that_looks_like_a_key_or_is_too_long_is_a_problem_the_page_names_for_that_highlight(
+    driver_script: Path,
+) -> None:
+    changes = [*FILLED_IN, CODEX_DEPLOY, FIRST_STEP, ["note", ["sk-ant-api03-abcdefghijklmnopqrstuvwxyz", 0]]]
+    changes.append(["note", ["x" * 1001, 1]])
+    state = state_after(driver_script, changes)
+    assert set(state["problems"]) == {"history.highlight_note.1", "history.highlight_note.2"}
+    assert "key" in state["problems"]["history.highlight_note.1"]
+    assert "1000" in state["problems"]["history.highlight_note.2"]
+    assert set(state["moment_problems"]) == set(state["problems"])
+
+
+def test_joining_two_highlights_keeps_both_notes_the_earlier_first(driver_script: Path) -> None:
+    changes = [["mark", [1, 0]], ["mark", [1, 3]], ["note", ["First one.", 0]], ["note", ["Second one.", 1]]]
+    state = state_after(driver_script, [*changes, ["mark", [1, 1]]])
+    assert [highlight["note"] for highlight in state["highlights"]] == ["First one. Second one."]
 
 
 def test_highlights_that_do_not_touch_are_numbered_in_the_order_made_each_with_its_own_window(

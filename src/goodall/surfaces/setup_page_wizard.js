@@ -464,7 +464,8 @@ function highlightItem(highlight) {
     '<div class="window-controls" role="group" aria-label="Context for highlight ' + highlight.number + '">' +
     windowStepper(highlight.number, "before", highlight.before_minutes, highlight.step_count === 1 ? "before it" : "before the first") +
     windowStepper(highlight.number, "after", highlight.after_minutes, highlight.step_count === 1 ? "after it" : "after the last") + "</div>" +
-    '<p class="small muted highlight-says" id="' + id + '-says">' + escapeHtml(windowForPeople(highlight, state.history)) + "</p></li>";
+    '<p class="small muted highlight-says" id="' + id + '-says">' + escapeHtml(windowForPeople(highlight, state.history)) + "</p>" +
+    highlightNoteBox(highlight) + "</li>";
 }
 
 // How far one side of the window reaches, in words: "15 min", "3 hours", "everything".
@@ -476,6 +477,17 @@ function minutesForPeople(minutes) {
     return minutes + " min";
   }
   return countOf(minutes / 60, "hour", "hours");
+}
+
+// The optional note on one highlight. Typing changes no other part of the tray (see historyInput), so the box
+// keeps the cursor; its problem line is the one place that changes as the person types.
+function highlightNoteBox(highlight) {
+  var place = highlightNotePlace(highlight.number);
+  var id = "highlight-" + highlight.number + "-note";
+  return '<div class="highlight-note"><label class="small" for="' + id + '" id="' + id + '-label">Note (optional)</label>' +
+    '<textarea class="short" id="' + id + '" data-highlight-note="' + highlight.number + '" aria-describedby="' + id + '-problem" placeholder="What should an investigator know about this highlight?">' +
+    escapeHtml(state.history.highlights[highlight.number - 1].note) + "</textarea>" +
+    '<div class="problem" id="' + id + '-problem" data-problem="' + place + '">' + escapeHtml(currentProblems()[place] || "") + "</div></div>";
 }
 
 // One side of one highlight's context: how far it reaches, with a button to share less and one to share more.
@@ -689,6 +701,16 @@ function momentClick(action, target) {
 // Typing in the search box: the list follows a moment after the last letter, so a fast typist is not slowed.
 var searchTimer = null;
 function historyInput(target) {
+  if (target.hasAttribute && target.hasAttribute("data-highlight-note")) {
+    var number = Number(target.getAttribute("data-highlight-note"));
+    state.history.highlights[number - 1].note = target.value;
+    var place = highlightNotePlace(number);
+    var problemLineElement = document.querySelector('[data-problem="' + place + '"]');
+    if (problemLineElement) {
+      problemLineElement.textContent = currentProblems()[place] || "";
+    }
+    return true;
+  }
   if (!target.hasAttribute || !target.hasAttribute("data-history-search")) {
     return false;
   }
@@ -780,7 +802,8 @@ function reviewScreen() {
     for (var highlightIndex = 0; highlightIndex < highlights.length; highlightIndex++) {
       var highlight = highlights[highlightIndex];
       html += '<li><strong>' + escapeHtml(highlightForPeople(highlight)) + "</strong><br>" +
-        '<span class="small muted">Context shared: ' + escapeHtml(windowForPeople(highlight, state.history)) + ".</span></li>";
+        '<span class="small muted">Context shared: ' + escapeHtml(windowForPeople(highlight, state.history)) + ".</span>" +
+        (highlight.note === "" ? "" : '<br><span class="small">Your note: ' + escapeHtml(highlight.note) + "</span>") + "</li>";
     }
     html += "</ol></div>";
   }

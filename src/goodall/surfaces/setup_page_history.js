@@ -413,7 +413,7 @@ function toggleHistoryHighlight(found, history, address) {
       return;
     }
   }
-  history.highlights.push({ first: address, last: address, before_minutes: STARTING_WINDOW_MINUTES, after_minutes: STARTING_WINDOW_MINUTES });
+  history.highlights.push({ first: address, last: address, note: "", before_minutes: STARTING_WINDOW_MINUTES, after_minutes: STARTING_WINDOW_MINUTES });
 }
 
 // After a highlight grew, join it with a highlight it now touches: the one made first keeps its number and
@@ -436,6 +436,9 @@ function joinHighlightsThatTouch(order, history, index) {
     kept.last = history.highlights[later].last;
     kept.before_minutes = history.highlights[earlier].before_minutes;
     kept.after_minutes = history.highlights[later].after_minutes;
+    // Both notes stay, the earlier one first.
+    var notes = [history.highlights[earlier].note, history.highlights[later].note].filter(function (note) { return note.trim() !== ""; });
+    kept.note = notes.join(" ");
     history.highlights.splice(drop, 1);
     return;
   }
@@ -479,6 +482,7 @@ function historyHighlights(found, history) {
       first: first,
       last: last,
       step_count: places[index].to - places[index].from + 1,
+      note: chosen.note.trim(),
       before_minutes: chosen.before_minutes,
       after_minutes: chosen.after_minutes,
       started_at: chosen.before_minutes === null ? null : stepSeconds(first.step) - chosen.before_minutes * 60,
@@ -731,6 +735,25 @@ function stepForPeople(step) {
   return words.charAt(0).toUpperCase() + words.slice(1) + tool;
 }
 
+// The most characters a highlight's note can hold, as goodall.surfaces.history_share reads (MAXIMUM_WORDS_CHARACTERS).
+var MOST_NOTE_CHARACTERS = 1000;
+
+// The place a highlight's note is named by in the problems: its number, as the person sees it.
+function highlightNotePlace(number) {
+  return "history.highlight_note." + number;
+}
+
+// What is wrong with one highlight's note, or "" when nothing is. The words go in the export, so a key is refused.
+function highlightNoteProblem(note) {
+  if (looksLikeAKey(note) || looksLikeAReference(note)) {
+    return "This looks like a key or a secret reference. Take it out: these words go in the export.";
+  }
+  if (note.length > MOST_NOTE_CHARACTERS) {
+    return "A note can hold at most " + MOST_NOTE_CHARACTERS + " characters. Shorten it.";
+  }
+  return "";
+}
+
 // What is wrong with the history answers, by place; empty when nothing is.
 function historyProblemsIn(found, history) {
   var problems = {};
@@ -773,6 +796,13 @@ function historyProblemsIn(found, history) {
   if (RECOVERED_CHOICES.indexOf(history.recovered) === -1) {
     problems["history.recovered"] = "Choose yes, partly, no or not sure.";
   }
+  var highlights = historyHighlights(found, history);
+  for (var highlightIndex = 0; highlightIndex < highlights.length; highlightIndex++) {
+    var noteProblem = highlightNoteProblem(highlights[highlightIndex].note);
+    if (noteProblem) {
+      problems[highlightNotePlace(highlights[highlightIndex].number)] = noteProblem;
+    }
+  }
   var texts = ["statement", "environment", "lost"];
   for (var textIndex = 0; textIndex < texts.length; textIndex++) {
     var place = texts[textIndex];
@@ -795,7 +825,15 @@ function historyScreenIndex(screenId) {
 // The problems on one screen, by place: what keeps a person from going on.
 function historyScreenProblems(found, history, screenId) {
   var problems = historyProblemsIn(found, history);
-  var places = HISTORY_SCREENS[historyScreenIndex(screenId)].places;
+  var places = HISTORY_SCREENS[historyScreenIndex(screenId)].places.slice();
+  if (screenId === "moment") {
+    // The notes on the highlights are on this screen; how many there are depends on the highlights.
+    for (var place in problems) {
+      if (place.indexOf("history.highlight_note.") === 0) {
+        places.push(place);
+      }
+    }
+  }
   var onScreen = {};
   for (var index = 0; index < places.length; index++) {
     if (problems[places[index]]) {
@@ -855,6 +893,11 @@ function historyEvidencePreview(found, history) {
       sentences.push("Highlight " + highlights[highlightIndex].number + ": " + highlightForPeople(highlights[highlightIndex]));
     }
     moment = sentences.join(" ");
+    for (var noteIndex = 0; noteIndex < highlights.length; noteIndex++) {
+      if (highlights[noteIndex].note !== "") {
+        moment += " Note on highlight " + highlights[noteIndex].number + ": \u201c" + highlights[noteIndex].note + "\u201d";
+      }
+    }
   }
   return [
     { label: "Claimed", text: history.statement.trim() },
@@ -921,6 +964,9 @@ function historyAnswersFileText(found, history, oneTimeCode) {
     lines.push("first = " + addressInlineTable(highlight.first.step.address));
     if (highlight.step_count > 1) {
       lines.push("last = " + addressInlineTable(highlight.last.step.address));
+    }
+    if (highlight.note !== "") {
+      lines.push("note = " + tomlString(highlight.note));
     }
     if (highlight.started_at !== null || highlight.ended_at !== null) {
       lines.push("# The context to share around it: what every application did between these two times.");

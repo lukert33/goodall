@@ -51,10 +51,12 @@ The wizard's screens, in order:
    first step and after its last to share (5 minutes up to everything), which
    the person widens or narrows per highlight. Each highlight is written as a
    `[[highlight]]` (format below). The titles of the screens already
-   completed in the line of steps go back to them. Not built: a note of the
-   person's own on each highlight, because the answers file and the incident
-   file have no place for one (the page would show a note on Review that goodall
-   then dropped); it waits for that.
+   completed in the line of steps go back to them. Each highlight in the list has
+   an optional "Note (optional)" box, saved as `note` in its `[[highlight]]`
+   (nothing is saved for an empty box) and shown on Review after "Your note:".
+   A note that looks like a key or a secret reference, or runs past 1000
+   characters, is a problem the page names under its box and blocks "Next", as
+   the statement is. When two highlights join, both notes stay, the earlier first.
 5. **Choose export format**: metadata only. The middle format, "Redacted records of
    highlighted steps, metadata only for the rest of the selected range."
    (goodall-q55e), and a redacted record are shown and cannot be chosen:
