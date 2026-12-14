@@ -130,14 +130,14 @@ def recorded_block(summary: ExportSummary) -> str:
     for kind, written_at, text in summary.recorded:
         label = "Note, written at the time"
         if kind == notes_and_mistakes.KIND_MISTAKE:
-            label = "Mistake, marked at the time"
+            label = "Mistake marked at the time"
         items.append(
             f"      <li><strong>{label}</strong> "
             f'<span class="small muted">{html.escape(time_for_people(written_at))}</span><br>'
             f"“{html.escape(text)}”</li>"
         )
     return (
-        "  <h2>Your notes and mistakes from the time</h2>\n"
+        "  <h2>Annotations you recorded during goodall work blocks</h2>\n"
         '  <div class="found-card recorded">\n    <ul>\n' + "\n".join(items) + "\n    </ul>\n  </div>"
     )
 
@@ -187,7 +187,7 @@ def not_in_it_sentence(summary: ExportSummary) -> str:
     if not summary.recorded:
         return "No prompt, reply, command, file name or path is in it."
     return (
-        "No prompt, reply or command from your sessions is in it. Your notes and mistakes are in it as you wrote "
+        "No prompt, reply or command from your sessions is in it. Your annotations are in it as you wrote "
         "them, with keys and addresses replaced: read them below before you send the folder."
     )
 

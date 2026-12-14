@@ -765,38 +765,62 @@ document.addEventListener("scroll", function () {
   }
 }, { passive: true });
 
+// The ids of the formats' radios, which the page's tests and styles know them by.
+var FORMAT_RADIO_IDS = {
+  metadata: "sharing-metadata",
+  notes_and_mistakes: "sharing-notes-and-mistakes",
+  redacted_highlights: "sharing-redacted-highlights",
+  redacted: "sharing-redacted"
+};
+
+// "Choose export format" as a table (the owner's review of goodall-kmq9): a column for each format, headed by
+// its radio and its name, and a row for each thing a format can include, with a check or a cross. What goes
+// in it is historyFormatTable's; this only draws it. A mark is a picture for the eye, so each has its words
+// beside it for a screen reader.
+function formatTable() {
+  var table = historyFormatTable(found(), state.history);
+  var html = '<table class="formats" role="radiogroup" aria-labelledby="history-sharing-question">' +
+    '<thead><tr><td></td>';
+  for (var index = 0; index < table.columns.length; index++) {
+    var column = table.columns[index];
+    var id = FORMAT_RADIO_IDS[column.level];
+    var classes = (column.chosen ? "on" : "") + (column.built ? "" : " unavailable");
+    html += '<th scope="col" class="' + classes + '"><label for="' + id + '">' +
+      '<input type="radio" id="' + id + '" name="sharing_level" value="' + column.level + '"' +
+      (column.built ? ' data-choice="history.sharing_level"' : " disabled") +
+      (column.chosen ? " checked" : "") + ">" +
+      '<span class="format-name">' + escapeHtml(column.name) + "</span>" +
+      (column.built ? "" : '<span class="small muted not-built">Not built yet for history.</span>') +
+      "</label></th>";
+  }
+  html += "</tr></thead><tbody>";
+  for (var rowIndex = 0; rowIndex < table.rows.length; rowIndex++) {
+    var row = table.rows[rowIndex];
+    html += '<tr><th scope="row">' + escapeHtml(row.words) + "</th>";
+    for (var markIndex = 0; markIndex < row.marks.length; markIndex++) {
+      var cellClasses = (table.columns[markIndex].chosen ? "on" : "") + (table.columns[markIndex].built ? "" : " unavailable");
+      if (row.marks[markIndex]) {
+        html += '<td class="yes ' + cellClasses + '"><span aria-hidden="true">\u2713</span><span class="sr-only">Included</span></td>';
+      } else {
+        html += '<td class="no ' + cellClasses + '"><span aria-hidden="true">\u2717</span><span class="sr-only">Not included</span></td>';
+      }
+    }
+    html += "</tr>";
+  }
+  return html + "</tbody></table>";
+}
+
 function leavesScreen() {
-  var withRecorded = state.history.sharing_level === "notes_and_mistakes";
   return "<h1>Choose export format</h1>" +
     '<p class="muted lead">Goodall will save the secure export to your device, and you decide who to share it with.</p>' +
-    '<div class="two-lists"><div class="found-card goes"><h3>In the export</h3><ul class="marks">' +
-    "<li>When each step happened, and how long it took</li>" +
-    "<li>The kind of step, who took it, and which tool</li>" +
-    "<li>Which application, and a number for each session</li>" +
-    "<li>Your own words about what happened, first</li>" +
-    "<li>The steps you highlighted, the context you chose around each, and your note on each</li>" +
-    '</ul></div><div class="found-card stays"><h3>Stays on this Mac</h3><ul class="marks">' +
+    '<h3 id="history-sharing-question" class="name">How much to share</h3>' +
+    formatTable() + problemLine("history.sharing_level") +
+    '<div class="found-card stays"><h3>Stays on this Mac in every format you can choose</h3><ul class="marks">' +
     "<li>Every prompt you typed, and every reply, which you could read on the last screen</li>" +
     "<li>Every command, and what any tool read or returned</li>" +
     "<li>File names, folder paths and project names</li>" +
     "<li>The records themselves, which goodall reads and never changes</li>" +
-    "</ul></div></div>" +
-    '<h3 id="history-sharing-question" class="name">How much to share</h3>' +
-    '<div class="choice sharing" role="radiogroup" aria-labelledby="history-sharing-question">' +
-    // The lowest format (goodall-kmq9): the metadata, opening with everything the person wrote on these pages.
-    '<label class="' + (withRecorded ? "" : "on") + '" for="sharing-metadata"><input type="radio" id="sharing-metadata" aria-labelledby="sharing-metadata-name" aria-describedby="sharing-metadata-help" name="sharing_level" data-choice="history.sharing_level" value="metadata"' + (withRecorded ? "" : " checked") + ">" +
-    '<strong id="sharing-metadata-name">Metadata and what you wrote here</strong><span class="small muted option-text" id="sharing-metadata-help">Times, kinds of step and tools for everything in the days you chose. It opens with what you wrote on these pages: what happened, what was lost, and each highlight with its context and your note.</span></label>' +
-    // The next format up adds what the person recorded with goodall while they worked. It can always be chosen;
-    // its help says how many notes and mistakes the days hold, or that they hold none.
-    '<label class="' + (withRecorded ? "on" : "") + '" for="sharing-notes-and-mistakes"><input type="radio" id="sharing-notes-and-mistakes" aria-labelledby="sharing-notes-and-mistakes-name" aria-describedby="sharing-notes-and-mistakes-help" name="sharing_level" data-choice="history.sharing_level" value="notes_and_mistakes"' + (withRecorded ? " checked" : "") + ">" +
-    '<strong id="sharing-notes-and-mistakes-name">Metadata, what you wrote here, and your notes and mistakes from the time</strong><span class="small muted option-text" id="sharing-notes-and-mistakes-help">' + escapeHtml(notesAndMistakesHelp(found(), state.history)) + "</span></label>" +
-    // The format after that (goodall-q55e): shown and not yet choosable, as the redacted record is, because it
-    // says where goodall's redaction is going. The words are the owner's.
-    '<label class="unavailable" for="sharing-redacted-highlights"><input type="radio" id="sharing-redacted-highlights" aria-labelledby="sharing-redacted-highlights-name" aria-describedby="sharing-redacted-highlights-help" name="sharing_level" value="redacted_highlights" disabled>' +
-    '<strong id="sharing-redacted-highlights-name">Redacted records of highlighted steps, metadata only for the rest of the selected range.</strong><span class="small muted option-text" id="sharing-redacted-highlights-help">Not built yet for history.</span></label>' +
-    '<label class="unavailable" for="sharing-redacted"><input type="radio" id="sharing-redacted" aria-labelledby="sharing-redacted-name" aria-describedby="sharing-redacted-help" name="sharing_level" value="redacted" disabled>' +
-    '<strong id="sharing-redacted-name">A redacted record</strong><span class="small muted option-text" id="sharing-redacted-help">The conversations, with keys and addresses replaced. Not built yet for history.</span></label>' +
-    "</div>" + problemLine("history.sharing_level") +
+    "</ul></div>" +
     wizardButtons("leaves");
 }
 

@@ -758,23 +758,24 @@ def test_the_middle_format_is_said_to_be_not_built_and_writes_no_export(
     assert exit_code == exit_codes.ERROR
     said = " ".join(errors.split())
     assert "cannot yet make redacted records of the highlighted steps" in said
-    assert "Choose one of the first two formats" in said
+    assert "Choose a format that can be chosen" in said
     exports = history.home / "goodall-exports"
     assert [path.suffix for path in exports.iterdir()] == [".toml"]
 
 
 def test_the_page_shows_the_middle_format_as_a_choice_that_cannot_be_made_yet() -> None:
-    script = (Path(setup_page.__file__).parent / "setup_page_wizard.js").read_text(encoding="utf-8")
+    folder = Path(setup_page.__file__).parent
+    formats = (folder / "setup_page_history.js").read_text(encoding="utf-8")
+    drawing = (folder / "setup_page_wizard.js").read_text(encoding="utf-8")
 
-    assert "Redacted records of highlighted steps, metadata only for the rest of the selected range." in script
-    middle = script.split('id="sharing-redacted-highlights"', 1)[1].split(">", 1)[0]
-    assert 'value="redacted_highlights" disabled' in middle
-    # After the two formats that are built, before the redacted record.
-    assert (
-        script.index("sharing-notes-and-mistakes-name")
-        < script.index("sharing-redacted-highlights")
-        < script.index('id="sharing-redacted"')
-    )
+    # The owner's words for it. Which formats are columns, in what order, and that this one is not built, is
+    # tested by running the script (test_history_share_script.py).
+    assert "Redacted records of highlighted steps, metadata only for the rest of the selected range." in formats
+    assert formats.index('level: "notes_and_mistakes"') < formats.index('level: "redacted_highlights"')
+    assert formats.index('level: "redacted_highlights"') < formats.index('level: "redacted"')
+    # A format that is not built gets a radio that cannot be chosen, and says why.
+    assert '(column.built ? \' data-choice="history.sharing_level"\' : " disabled")' in drawing
+    assert "Not built yet for history." in drawing
 
 
 # A note on each highlight (goodall-5gct)
@@ -932,7 +933,7 @@ def test_the_lowest_tier_opens_with_what_the_person_entered_and_holds_no_note_or
     one_line = " ".join(readme.split())
     assert "Sharing level: metadata, with what the person entered for this export." in one_line
     assert "metadata only" not in one_line
-    assert "every note and mistake recorded with goodall at the time" in one_line
+    assert "every annotation recorded with goodall at the time" in one_line
     assert "notes_and_mistakes" not in json.loads((export_folder / "timeline.json").read_text())
 
 
@@ -945,8 +946,8 @@ def test_the_middle_tier_adds_the_notes_and_mistakes_of_the_range_redacted_and_l
 
     readme = (export_folder / "README.md").read_text()
     one_line = " ".join(readme.split())
-    assert "## Notes and mistakes recorded at the time" in readme
-    assert readme.index("## Evidence") < readme.index("## Notes and mistakes recorded at the time")
+    assert "## Annotations recorded at the time" in readme
+    assert readme.index("## Evidence") < readme.index("## Annotations recorded at the time")
     assert "Told the agent to stop." in one_line
     assert MISTAKE_AT_THE_TIME in one_line
     assert "written at the time" in one_line
@@ -962,8 +963,9 @@ def test_the_middle_tier_adds_the_notes_and_mistakes_of_the_range_redacted_and_l
     assert NOTE_ON_ANOTHER_DAY not in everything
     # No id or path from the record repo leaves with them.
     assert CONTRIBUTOR not in everything
-    assert "1 note and 1 mistake" in one_line
-    assert "Notes 1" in said and "Mistakes 1" in said
+    assert "2 annotations (1 note and 1 mistake marked)" in one_line
+    assert "your mistake" not in readme.lower() and "**Mistake**, marked" not in readme
+    assert "Notes 1" in said and "Mistakes marked 1" in said
 
 
 def test_the_middle_tier_with_no_note_or_mistake_in_the_range_makes_the_lowest_tiers_export_and_says_so(
@@ -977,7 +979,7 @@ def test_the_middle_tier_with_no_note_or_mistake_in_the_range_makes_the_lowest_t
     middle = {path.name: path.read_text() for path in sorted(middle_folder.iterdir())}
 
     assert middle == lowest
-    assert "No note or mistake was recorded with goodall in these days" in said
+    assert "No annotation was recorded with goodall in these days" in said
 
 
 def test_the_page_is_told_which_days_hold_a_note_or_a_mistake_and_never_their_words(
@@ -1003,17 +1005,14 @@ def test_the_page_offers_the_two_tiers_that_are_built_and_shows_the_two_that_are
     script = (Path(setup_page.__file__).parent / "setup_page_wizard.js").read_text(encoding="utf-8")
 
     assert "Metadata only" not in script
-    assert "Metadata and what you wrote here" in script
-    assert "Metadata, what you wrote here, and your notes and mistakes from the time" in script
-    # In order: the lowest, the one with notes and mistakes, then the two that are not built.
-    assert (
-        script.index('id="sharing-metadata"')
-        < script.index('id="sharing-notes-and-mistakes"')
-        < script.index('id="sharing-redacted-highlights"')
-        < script.index('id="sharing-redacted"')
-    )
-    chosen = script.split('id="sharing-notes-and-mistakes"', 1)[1].split(">", 1)[0]
-    assert "disabled" not in chosen
+    assert "what you wrote here" not in script
+    assert "your notes and mistakes" not in script and "your mistakes" not in script
+    assert "first choice" not in script
+    # The formats are the columns of one real table, each with its radio, and each mark has words beside it.
+    assert "<table" in script and '<th scope="col"' in script and '<th scope="row"' in script
+    assert 'type="radio"' in script and 'name="sharing_level"' in script
+    assert 'class="sr-only">Included<' in script and 'class="sr-only">Not included<' in script
+    assert "placeholder" not in script
 
 
 def test_the_done_page_shows_the_notes_and_mistakes_the_export_holds_after_how_it_opens(tmp_path: Path) -> None:
@@ -1041,11 +1040,14 @@ def test_the_done_page_shows_the_notes_and_mistakes_the_export_holds_after_how_i
     (tmp_path / "timeline.json").write_text(json.dumps({"entries": [{}] * 3}))
     without = history_summary_page.page_for(history_summary_page.summary_of(tmp_path), tmp_path)
 
-    assert with_them.index("How the export opens") < with_them.index("Your notes and mistakes from the time")
+    assert with_them.index("How the export opens") < with_them.index(
+        "Annotations you recorded during goodall work blocks"
+    )
     assert "Told the agent to stop &lt;now&gt;." in with_them
     assert MISTAKE_AT_THE_TIME in with_them
     assert "Note, written at the time" in with_them
-    assert "Mistake, marked at the time" in with_them
-    assert "1 note and 1 mistake you recorded with goodall at the time" in with_them
-    assert "Your notes and mistakes from the time" not in without
+    assert "Mistake marked at the time" in with_them
+    assert "your mistake" not in with_them.lower() and "Your notes and mistakes" not in with_them
+    assert "2 annotations (1 note and 1 mistake marked) you recorded with goodall at the time" in with_them
+    assert "Annotations you recorded" not in without
     assert "recorded with goodall" not in without

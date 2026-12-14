@@ -7,6 +7,7 @@ The metadata export has tiers by whose words it carries and when they were writt
 - The redaction policy matches patterns and misses names and what only context reveals (ADR 0017). The export's README says so beside the words, and the setup page's last screen shows every note and mistake that leaves.
 - A note is never edited, so its words are the ones written at the time. A marked mistake may be changed later (ADR 0039); the export carries its words as the person last saved them and never an earlier version from git, since a person who took something out meant it gone. Its postmortem summary and the judgments added at a retrospective stay out: they were not written at the time.
 - Only the prose, its moments and a fixed word for who wrote it leave. A record's id, its contributor and a mistake origin's pointers stay out.
-- When the range holds no note or mistake, the tier's export is the lowest tier's, file for file.
+- When the range holds no note or mistake, the tier's export is the lowest tier's, file for file, and the setup page does not offer the tier: an export of history from before goodall was installed has nothing for it to add.
+- What a person reads calls a note and a marked mistake both "annotations", and a mistake "marked", never theirs. The owner, reviewing the first wording on 2026-12-14: "That phrasing is confusing and pins mistakes on the user."
 - The Scout export still leaves a note's prose out (ADR 0031): this decision is about the metadata export.
 - "Redacted records of highlighted steps" stays above this tier, shown on the setup page and not yet built.

@@ -81,7 +81,7 @@ def add_arguments(commands: argparse._SubParsersAction) -> None:  # type: ignore
         description=(
             "Write a copy of a timeline that holds only times, durations and words from goodall's fixed lists: "
             "no prompt, reply, tool output, note, title, address or path. With --incident it opens with what you "
-            "say happened, redacted, and with --notes-and-mistakes it also holds the notes and mistakes you "
+            "say happened, redacted, and with --notes-and-mistakes it also holds the annotations you "
             "recorded at the time, redacted. With --since, --until or --repo it is a "
             "preview of the Claude Code, Codex and Antigravity history on this Mac, read in place; otherwise it is "
             "this eval's timeline. The folder's README.md says what is in it and what it can still reveal."
@@ -140,9 +140,9 @@ def add_arguments(commands: argparse._SubParsersAction) -> None:  # type: ignore
         "--notes-and-mistakes",
         action="store_true",
         help=(
-            "Also export the notes (goodall annotate) and marked mistakes (goodall mistake mark) recorded in the "
-            "range, their words redacted and labeled as written at the time. When there are none, the export is "
-            "the same as without this."
+            "Also export the annotations recorded in the range: the notes (goodall annotate) and the mistakes "
+            "marked (goodall mistake mark), their words redacted and labeled as recorded at the time. When there "
+            "are none, the export is the same as without this, and goodall says so."
         ),
     )
     export_metadata.add_argument(

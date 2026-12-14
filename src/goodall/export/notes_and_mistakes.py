@@ -1,8 +1,9 @@
 """The notes and mistakes a person recorded with goodall at the time, for the export tier that carries them.
 
 Called by goodall.export.metadata_export, when the person asked for the
-tier above the lowest one (`--notes-and-mistakes`, or "Metadata, what you
-wrote here, and your notes and mistakes from the time" on the setup page),
+tier above the lowest one (`--notes-and-mistakes`, or the format with
+"contemporaneous annotations" on the setup page, which calls a note and a
+marked mistake both annotations),
 and by goodall.surfaces.history_share, which tells the page which days hold
 one so the page can say how many the days chosen hold. The rules are in
 docs/export/metadata-export.md ("The tiers"); change both together and
@@ -61,7 +62,7 @@ RECORDED_KINDS = (KIND_NOTE, KIND_MISTAKE)
 WRITTEN_BY = "human"
 
 # The heading of the README's section, which the Done page looks for too.
-SECTION_HEADING = "Notes and mistakes recorded at the time"
+SECTION_HEADING = "Annotations recorded at the time"
 
 
 @dataclass(frozen=True)
@@ -170,15 +171,23 @@ def released(gathered: Gathered, redactor: Redactor, work_block_of: dict[int, st
 
 
 def counted_words(notes: int, mistakes: int) -> str:
-    """How many there are, in words: `2 notes and 1 mistake`, `1 note`, `3 mistakes`."""
+    """How many there are, in words: `3 annotations (2 notes and 1 mistake marked)`, `1 annotation (1 note)`.
+
+    A note and a marked mistake are both called annotations wherever a
+    person reads about them, and a mistake is "marked", never "theirs":
+    the person recorded it, and whose mistake it was is not something
+    these words say (the owner's review of goodall-kmq9, 2026-12-14).
+    """
     parts = []
     if notes > 0:
         parts.append("1 note" if notes == 1 else f"{notes} notes")
     if mistakes > 0:
-        parts.append("1 mistake" if mistakes == 1 else f"{mistakes} mistakes")
+        parts.append("1 mistake marked" if mistakes == 1 else f"{mistakes} mistakes marked")
     if not parts:
-        return "no notes or mistakes"
-    return " and ".join(parts)
+        return "no annotations"
+    total = notes + mistakes
+    noun = "annotation" if total == 1 else "annotations"
+    return f"{total} {noun} ({' and '.join(parts)})"
 
 
 def counts_in(documents: list[dict[str, object]]) -> tuple[int, int]:
@@ -210,16 +219,18 @@ def as_markdown(
     lines = [
         f"## {SECTION_HEADING}",
         "",
-        f"The person wrote these with goodall while the work went on, before this export was made: "
+        f"The person recorded these with goodall while the work went on, before this export was made: "
         f"{counted_words(notes, mistakes)}, in time order. Each passed redaction policy version "
         f"{redaction_policy_version}, which replaces keys, addresses and the like with placeholders. A note is "
-        "never changed after it is written. A mistake's words are as the person last saved them.",
+        "never changed after it is written. The account of a marked mistake is as the person last saved it.",
         "",
     ]
     for words, document in zip(gathered.recorded, documents, strict=True):
         text = document["text"]
         if words.kind == KIND_MISTAKE:
-            lines.append(f"- **Mistake**, marked at the time by the person, {time_text(words.occurred_at)}: “{text}”")
+            lines.append(
+                f"- **Mistake marked**, recorded at the time by the person, {time_text(words.occurred_at)}: “{text}”"
+            )
         elif minute_of(words.occurred_at) == minute_of(words.written_at):
             lines.append(f"- **Note**, written at the time by the person, {time_text(words.written_at)}: “{text}”")
         else:

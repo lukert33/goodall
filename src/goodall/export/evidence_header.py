@@ -185,9 +185,9 @@ MOMENT_KEYS = ("kept_in", "path", "position", "content_block", "kind", "file", "
 SHARING_LEVEL_METADATA_ONLY = "metadata only"
 SHARING_LEVEL_WITH_ENTERED = "metadata, with what the person entered for this export"
 SHARING_LEVEL_WITH_ENTERED_AND_RECORDED = (
-    "metadata, with what the person entered for this export and the notes and mistakes they recorded at the time"
+    "metadata, with what the person entered for this export and the annotations they recorded at the time"
 )
-SHARING_LEVEL_WITH_RECORDED_ALONE = "metadata, with the notes and mistakes the person recorded at the time"
+SHARING_LEVEL_WITH_RECORDED_ALONE = "metadata, with the annotations the person recorded at the time"
 
 # The labels of the ten parts, in order, as the terminal and the README show them.
 LABEL_CLAIMED = "Claimed"

@@ -23,8 +23,8 @@ What it does with the answers, in order:
 2. Runs `goodall export metadata` on the history, as the command line
    would: the folders ticked become `--repo`, the first and last day
    `--since` and `--until`, the incident file `--incident`, and the
-   format "Metadata, what you wrote here, and your notes and mistakes
-   from the time" `--notes-and-mistakes` (goodall-kmq9). The
+   format with the annotations recorded during goodall work blocks
+   `--notes-and-mistakes` (goodall-kmq9). The
    export holds the whole range; the highlights and their windows mark it
    and cut nothing (goodall-5cxp). Its summary, evidence header first, is what the person sees in
    Terminal.
@@ -892,8 +892,8 @@ def redacted_not_built_failure(incident_file: Path, sharing_level: str) -> Failu
             f"in {incident_file}, and nothing was shared."
         ),
         what_to_do_next=(
-            "Choose one of the first two formats on the setup page, which is still open, and press Make the "
-            "export again. Both share times and counts, with what you wrote on the page, and no text from your "
+            "Choose a format that can be chosen on the setup page, which is still open, and press Make the "
+            "export again. Each shares times and counts, with what you wrote on the page, and no text from your "
             "sessions."
         ),
     )

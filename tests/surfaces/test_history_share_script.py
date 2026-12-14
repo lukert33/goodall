@@ -85,7 +85,8 @@ function run(argv) {
     overview: historyOverview(found, history),
     evidence: historyEvidencePreview(found, history),
     notes_and_mistakes: historyNotesAndMistakes(found, history),
-    notes_and_mistakes_help: notesAndMistakesHelp(found, history),
+    format_table: historyFormatTable(found, history),
+    sharing_level: historySharingLevel(found, history),
     review_lists: historyReviewLists(found, history)
   });
 }
@@ -621,34 +622,75 @@ def test_the_made_export_is_headed_done(driver_script: Path) -> None:
 # The export tiers (goodall-kmq9)
 
 
-def test_the_notes_and_mistakes_format_says_how_many_the_days_chosen_hold(driver_script: Path) -> None:
+FIRST_FORMAT = "Metadata and what you wrote in this export summary"
+SECOND_FORMAT = (
+    "Metadata, what you wrote in this export summary, and contemporaneous annotations you recorded during "
+    "goodall work blocks"
+)
+
+
+def test_the_format_with_annotations_is_a_column_only_when_the_days_chosen_hold_some(driver_script: Path) -> None:
     one_day = state_after(driver_script, FILLED_IN)
     day_before = state_after(driver_script, [*FILLED_IN, ["since", "2026-12-02"], ["until", "2026-12-02"]])
-
-    assert one_day["notes_and_mistakes"] == {"notes": 2, "mistakes": 1}
-    assert "the 2 notes and 1 mistake you recorded with goodall in these days" in one_day["notes_and_mistakes_help"]
-    assert "marked as written at the time" in one_day["notes_and_mistakes_help"]
-    assert day_before["notes_and_mistakes"] == {"notes": 1, "mistakes": 0}
-    assert "the 1 note you recorded with goodall in these days" in day_before["notes_and_mistakes_help"]
-
-
-def test_the_notes_and_mistakes_format_says_when_the_days_hold_none_and_can_still_be_chosen(
-    driver_script: Path, tmp_path: Path
-) -> None:
-    changes = [*FILLED_IN, ["since", "2026-12-08"], ["sharing_level", "notes_and_mistakes"]]
-    none = state_after(driver_script, changes)
+    none = state_after(driver_script, [*FILLED_IN, ["since", "2026-12-08"]])
     without_a_record = json.loads(
         ask(driver_script, FILLED_IN, history={key: FOUND[key] for key in FOUND if key != "notes_and_mistakes"})
     )
 
-    said = "You recorded no notes or mistakes with goodall in these days, so this makes the same export"
-    assert none["notes_and_mistakes"] == {"notes": 0, "mistakes": 0}
-    assert said in none["notes_and_mistakes_help"]
+    assert one_day["notes_and_mistakes"] == {"notes": 2, "mistakes": 1}
+    columns = one_day["format_table"]["columns"]
+    assert [column["level"] for column in columns] == [
+        "metadata",
+        "notes_and_mistakes",
+        "redacted_highlights",
+        "redacted",
+    ]
+    assert [column["name"] for column in columns][:2] == [FIRST_FORMAT, SECOND_FORMAT]
+    assert [column["built"] for column in columns] == [True, True, False, False]
+    assert [column["chosen"] for column in columns] == [True, False, False, False]
+    assert day_before["notes_and_mistakes"] == {"notes": 1, "mistakes": 0}
+    assert len(day_before["format_table"]["columns"]) == 4
+    for table in (none["format_table"], without_a_record["format_table"]):
+        assert [column["level"] for column in table["columns"]] == ["metadata", "redacted_highlights", "redacted"]
+        assert "annotation" not in json.dumps(table)
+
+
+def test_the_format_table_marks_what_each_format_includes_and_says_nothing_twice(driver_script: Path) -> None:
+    table = state_after(driver_script, FILLED_IN)["format_table"]
+    none = state_after(driver_script, [*FILLED_IN, ["since", "2026-12-08"]])["format_table"]
+
+    assert [row["marks"] for row in table["rows"]] == [
+        [True, True, True, True],
+        [True, True, True, True],
+        [False, True, True, True],
+        [False, False, True, True],
+        [False, False, False, True],
+    ]
+    assert table["rows"][2]["words"].startswith("The 3 annotations (2 notes and 1 mistake marked) you recorded")
+    assert [row["marks"] for row in none["rows"]] == [
+        [True, True, True],
+        [True, True, True],
+        [False, True, True],
+        [False, False, True],
+    ]
+    said = json.dumps(table).lower()
+    assert "your mistake" not in said and "first choice" not in said
+
+
+def test_a_format_chosen_whose_annotations_the_days_no_longer_hold_falls_back_to_the_first(
+    driver_script: Path,
+) -> None:
+    changes = [*FILLED_IN, ["sharing_level", "notes_and_mistakes"], ["since", "2026-12-08"]]
+    none = state_after(driver_script, changes)
+    answers = ask(driver_script, changes, "answers")
+
+    assert none["sharing_level"] == "metadata"
     assert "history.sharing_level" not in none["problems"]
-    assert said in without_a_record["notes_and_mistakes_help"]
+    assert [column["chosen"] for column in none["format_table"]["columns"]] == [True, False, False]
+    assert 'sharing_level = "metadata"' in answers
 
 
-def test_choosing_notes_and_mistakes_is_saved_and_read_and_a_format_not_built_is_a_problem(
+def test_choosing_the_format_with_annotations_is_saved_and_read_and_a_format_not_built_is_a_problem(
     driver_script: Path, tmp_path: Path
 ) -> None:
     chosen = [*FILLED_IN, ["sharing_level", "notes_and_mistakes"]]
@@ -661,15 +703,17 @@ def test_choosing_notes_and_mistakes_is_saved_and_read_and_a_format_not_built_is
     assert isinstance(reading, HistoryAnswers), reading
     assert reading.sharing_level == "notes_and_mistakes"
     assert state_after(driver_script, chosen)["problems"] == {}
-    assert "first two" in not_built["history.sharing_level"]
+    assert state_after(driver_script, chosen)["format_table"]["columns"][1]["chosen"] is True
+    assert "not built yet" in not_built["history.sharing_level"]
+    assert "first two" not in not_built["history.sharing_level"]
 
 
-def test_review_says_whether_the_notes_and_mistakes_go_or_stay(driver_script: Path) -> None:
+def test_review_says_whether_the_annotations_go_or_stay(driver_script: Path) -> None:
     lowest = state_after(driver_script, FILLED_IN)["review_lists"]
     with_them = state_after(driver_script, [*FILLED_IN, ["sharing_level", "notes_and_mistakes"]])["review_lists"]
 
-    line = "The 2 notes and 1 mistake you recorded with goodall in these days"
-    assert lowest["goes"][0] == "Your words above, first in the export"
+    line = "The 3 annotations (2 notes and 1 mistake marked) you recorded during goodall work blocks in these days"
+    assert lowest["goes"][0] == "What you wrote in this export summary, first in the export"
     assert [words for words in lowest["stays"] if words.startswith(line)] == [line]
     assert [words for words in lowest["goes"] if words.startswith(line)] == []
     assert [words for words in with_them["goes"] if words.startswith(line)] == [

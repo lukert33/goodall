@@ -224,7 +224,7 @@ its own: see "An export of history" below.
 | The moment | Each marked entry: its time, kind, tool and actor, its application, and the person's last action before it in the same session. | The timeline, by the moment's address |
 | Rules in force | Always "not recorded" today. | Not read yet |
 | Said afterwards | How many messages the agent wrote after the moment, in the same session, said to be written after the fact and not a log of why it acted, and whether their text is in the export. | The timeline |
-| In this evidence | The sharing level (rule 11), the counts, the redaction policy the person's words passed, the notes and mistakes that follow the header when the export holds any, and what was withheld and left out. | The export |
+| In this evidence | The sharing level (rule 11), the counts, the redaction policy the person's words passed, the annotations (notes, and mistakes marked) that follow the header when the export holds any, and what was withheld and left out. | The export |
 | Made by | Goodall's version, when it was built, every rule version, and that the raw records were read and not changed. | The export |
 
 ## The rules
@@ -287,13 +287,13 @@ its own: see "An export of history" below.
     | The export holds | "Sharing level" | "Withheld" |
     | --- | --- | --- |
     | nothing anyone wrote | metadata only | every prompt, reply, tool input and output, note, title, address and path, because this export keeps only times and words from goodall's fixed lists |
-    | what the person entered for it (a word of the incident file, a highlight or a marked moment) | metadata, with what the person entered for this export | every prompt, reply, tool input and output, title, address and path, and every note and mistake recorded with goodall at the time |
-    | that, and notes or mistakes recorded at the time | metadata, with what the person entered for this export and the notes and mistakes they recorded at the time | every prompt, reply, tool input and output, title, address and path |
-    | notes or mistakes recorded at the time, and nothing entered | metadata, with the notes and mistakes the person recorded at the time | the same |
+    | what the person entered for it (a word of the incident file, a highlight or a marked moment) | metadata, with what the person entered for this export | every prompt, reply, tool input and output, title, address and path, and every annotation recorded with goodall at the time |
+    | that, and annotations (notes, or mistakes marked) recorded at the time | metadata, with what the person entered for this export and the annotations they recorded at the time | every prompt, reply, tool input and output, title, address and path |
+    | annotations recorded at the time, and nothing entered | metadata, with the annotations the person recorded at the time | the same |
 
-    With notes or mistakes, the part also says "After this header come 2
-    notes and 1 mistake the person recorded with goodall at the time, which
-    passed redaction policy version 0." (`metadata-export.md`, "The tiers").
+    With annotations, the part also says "After this header come 3
+    annotations (2 notes and 1 mistake marked) the person recorded with
+    goodall at the time, which passed redaction policy version 0." (`metadata-export.md`, "The tiers").
     A Scout export's two levels are unchanged.
 
 ## An export of history

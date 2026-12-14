@@ -929,7 +929,7 @@ def evidence_header_of(
         ]
     elif entered:
         sharing_level = SHARING_LEVEL_WITH_ENTERED
-        left_out = [f"Withheld: {withheld}, and every note and mistake recorded with goodall at the time."]
+        left_out = [f"Withheld: {withheld}, and every annotation recorded with goodall at the time."]
     else:
         sharing_level = SHARING_LEVEL_METADATA_ONLY
         left_out = [
@@ -1174,13 +1174,13 @@ def readme_text(
     if holds_persons_words and holds_recorded:
         holds_text = (
             "It opens with what you entered when you made it (what happened, what was harmed, and your note on "
-            "each highlight), after redaction, in the Evidence section. The notes and mistakes you recorded with "
+            "each highlight), after redaction, in the Evidence section. The annotations you recorded with "
             "goodall at the time follow, after redaction. It holds no other text you or your agents wrote."
         )
         not_in_it_note = ""
     elif holds_recorded:
         holds_text = (
-            "It holds the notes and mistakes you recorded with goodall at the time, after redaction, and no other "
+            "It holds the annotations you recorded with goodall at the time, after redaction, and no other "
             "text you or your agents wrote."
         )
         not_in_it_note = ""
@@ -1188,9 +1188,9 @@ def readme_text(
         holds_text = (
             "It opens with what you entered when you made it (what happened, what was harmed, and your note on "
             "each highlight), after redaction, in the Evidence section. It holds no other text you or your agents "
-            "wrote, and none of the notes or mistakes recorded with goodall at the time."
+            "wrote, and none of the annotations recorded with goodall at the time."
         )
-        not_in_it_note = "no note or mistake recorded with goodall at the time; "
+        not_in_it_note = "no annotation recorded with goodall at the time; "
     # The list under "What is not in it" is about the sessions and the
     # records. Words the person wrote themselves may name anything, and
     # redaction replaces only what its patterns find, so the README says so
@@ -1199,9 +1199,9 @@ def readme_text(
     if holds_persons_words or holds_recorded:
         own_words = "what you entered when you made this export"
         if holds_recorded and holds_persons_words:
-            own_words += ", and your notes and mistakes"
+            own_words += ", and your annotations"
         elif holds_recorded:
-            own_words = "your notes and mistakes"
+            own_words = "your annotations"
         own_words_note = (
             f"\nThat is about your sessions and the records goodall read. The words you wrote yourself ({own_words}) "
             "are in it as you wrote them, but for what the redaction policy's patterns replaced. They may still "
@@ -1215,9 +1215,9 @@ def readme_text(
     recorded_in_it = ""
     if holds_recorded:
         recorded_in_it = (
-            "\n`timeline.json` also holds `notes_and_mistakes`: each note and marked mistake above, with its kind, "
-            "the minute it is about (`occurred_at`) and was written (`written_at`), who wrote it (`actor`), its "
-            "work block if any, and its words after redaction.\n"
+            "\n`timeline.json` also holds `notes_and_mistakes`: each annotation above (a note, or a mistake marked), "
+            "with its kind, the minute it is about (`occurred_at`) and was written (`written_at`), who wrote it "
+            "(`actor`), its work block if any, and its words after redaction.\n"
         )
     return f"""# A goodall metadata export
 
@@ -1369,8 +1369,8 @@ def notes_or_mistakes_left_out_warning(unreadable_count: int) -> Failure:
     return Failure(
         kind="metadata_export_notes_or_mistakes_left_out",
         what_happened=(
-            f"Goodall could not read {unreadable_count} of the notes and mistakes in the record repo, so the "
-            "export does not hold them."
+            f"Goodall could not read {unreadable_count} of the annotations (notes, and mistakes marked) in the "
+            "record repo, so the export does not hold them."
         ),
         why="Which files they are is not shown here, because their names hold a contributor's id.",
         what_to_do_next=("Nothing needs doing to share what was exported. To see which records, run goodall logs."),
@@ -1521,12 +1521,12 @@ def show_result(terminal: Terminal, result: MetadataExportResult, as_json: bool)
         )
     if recorded > 0:
         holds_text = (
-            "with the notes and mistakes you recorded with goodall at the time, redacted, and no other text you or "
+            "with the annotations you recorded with goodall at the time, redacted, and no other text you or "
             "your agents wrote,"
         )
     if recorded > 0 and holds_persons_words:
         holds_text = (
-            "that opens with what you entered for it, then the notes and mistakes you recorded with goodall at the "
+            "that opens with what you entered for it, then the annotations you recorded with goodall at the "
             "time, all redacted, and holds no other text you or your agents wrote,"
         )
     terminal.show_paragraph(f"Exported a copy of the timeline {holds_text} to {result.folder}.")
@@ -1550,12 +1550,12 @@ def show_result(terminal: Terminal, result: MetadataExportResult, as_json: bool)
         facts.append(("Work blocks", str(result.counts["work_blocks"])))
     if recorded > 0:
         facts.append(("Notes", str(result.counts["notes"])))
-        facts.append(("Mistakes", str(result.counts["mistakes"])))
+        facts.append(("Mistakes marked", str(result.counts["mistakes"])))
     terminal.show_facts(facts)
     if result.asked_for_notes_and_mistakes and recorded == 0:
         days = "in these days" if result.made_from == MADE_FROM_PREVIEW else "in this eval"
         terminal.show_paragraph(
-            f"No note or mistake was recorded with goodall {days}, so this export is the same as one made without "
+            f"No annotation was recorded with goodall {days}, so this export is the same as one made without "
             "asking for them."
         )
     rest = "Everything else in it is times, durations and words from goodall's fixed lists."

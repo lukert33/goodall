@@ -31,7 +31,7 @@ include redacted free text. Today the redacted export covers the Claude
 Code conversations of work recorded with goodall, and its pattern rules
 miss names and context, so read it before sharing it. An export of history
 that was already on the Mac holds metadata and what you write about the
-incident when you make it, and, if you choose, the notes and mistakes you
+incident when you make it, and, if you choose, the annotations you
 recorded with goodall at the time; it holds no text from your sessions. We
 plan for future versions to facilitate 1:1 sharing via data enclaves.
 

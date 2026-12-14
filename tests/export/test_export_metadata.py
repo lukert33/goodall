@@ -1019,10 +1019,16 @@ def test_an_eval_export_asked_for_notes_and_mistakes_holds_their_words_redacted_
     for private_value in ("SYNTHETIC-POSTMORTEM", "costly_fix", "ops@example.com", "ada-lovelace", *ids):
         assert private_value not in written
     readme = " ".join((export_folder / "README.md").read_text().split())
-    assert "Sharing level: metadata, with the notes and mistakes the person recorded at the time." in readme
-    assert "After this header come 1 note and 1 mistake the person recorded with goodall at the time" in readme
+    assert "Sharing level: metadata, with the annotations the person recorded at the time." in readme
+    assert (
+        "After this header come 2 annotations (1 note and 1 mistake marked) the person recorded with goodall at the"
+        in readme
+    )
     assert "**Note**, written at the time by the person, 2026-11-16 09:50 UTC: “SYNTHETIC-NOTE-PROSE" in readme
-    assert "**Mistake**, marked at the time by the person, 2026-11-16 09:53 UTC: “SYNTHETIC-MISTAKE-PROSE" in readme
+    assert (
+        "**Mistake marked**, recorded at the time by the person, 2026-11-16 09:53 UTC: “SYNTHETIC-MISTAKE-PROSE"
+        in readme
+    )
     assert "They may still name a person, a file or a project" in readme
     counts = json.loads(run.standard_output)["counts"]
     assert (counts["notes"], counts["mistakes"]) == (1, 1)

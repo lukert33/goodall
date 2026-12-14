@@ -17,21 +17,30 @@ first, by whose words it carries and when they were written:
 
 | Tier | Asked for by | It holds |
 | --- | --- | --- |
-| Metadata, with what the person entered for the export | `--incident <file>`; on the setup page, "Metadata and what you wrote here" | The metadata (the rules below), and first, in the evidence header (`evidence-header.md`), everything the person entered to make the export: what is claimed, the environment, what was harmed, and each highlight with its range, its context and its note. Redacted. No note (`goodall annotate`) and no marked mistake (`goodall mistake mark`) recorded at the time. |
-| The same, with the notes and mistakes recorded at the time | `--notes-and-mistakes`; on the setup page, "Metadata, what you wrote here, and your notes and mistakes from the time" | The tier above, and after the evidence header the words of each note and each marked mistake recorded with goodall in the range, redacted and labeled as written at the time (below). |
+| Metadata, with what the person entered for the export | `--incident <file>`; on the setup page, "Metadata and what you wrote in this export summary" | The metadata (the rules below), and first, in the evidence header (`evidence-header.md`), everything the person entered to make the export: what is claimed, the environment, what was harmed, and each highlight with its range, its context and its note. Redacted. No note (`goodall annotate`) and no marked mistake (`goodall mistake mark`) recorded at the time. |
+| The same, with the annotations recorded at the time | `--notes-and-mistakes`; on the setup page, "Metadata, what you wrote in this export summary, and contemporaneous annotations you recorded during goodall work blocks", offered only when the days chosen hold one | The tier above, and after the evidence header the words of each note and each marked mistake recorded with goodall in the range, redacted and labeled as written at the time (below). |
 
 Without `--incident` and without `--notes-and-mistakes` the export holds
 no text anyone wrote, and its evidence header calls it "metadata only". The
 header names the tier by what the export holds, never by what was asked
 for: `--notes-and-mistakes` over a range with no note or mistake makes
 the lowest tier's export, file for file, and the summary in Terminal says
-so.
+so ("No annotation was recorded with goodall in these days, so this export
+is the same as one made without asking for them."). The setup page does not
+offer the tier over such a range.
+
+Wherever a person reads about them (the setup page, the README, the
+evidence header, Terminal), a note and a marked mistake are both
+**annotations**, and a mistake is "marked", never the person's: they
+recorded it, and the words do not say whose it was (the owner's review,
+2026-12-14). The flag, the answers file's value and the key in
+`timeline.json` keep the name `notes_and_mistakes`.
 
 Two more formats are named on the setup page and not built: "Redacted
 records of highlighted steps, metadata only for the rest of the selected
 range." and "A redacted record".
 
-### Notes and mistakes recorded at the time
+### Annotations: notes and mistakes recorded at the time
 
 - **Where they are read from.** The record repo: for an eval's export, this
   eval's; for a preview, the one this account's local settings name, if
@@ -54,10 +63,10 @@ range." and "A redacted record".
   be changed later (ADR 0039), and the export carries its words as the
   person last saved them, never an earlier version from git: a person who
   took something out meant it gone. The README says both.
-- **Where they go.** `README.md` gets a section "Notes and mistakes
-  recorded at the time" after the evidence header, each one said to be
-  "written at the time by the person" (a mistake: "marked at the time by
-  the person") with its time as the header shows a time. A note the person
+- **Where they go.** `README.md` gets a section "Annotations recorded at
+  the time" after the evidence header, each one labeled "**Note**, written
+  at the time by the person" or "**Mistake marked**, recorded at the time
+  by the person", with its time as the header shows a time. A note the person
   backdated says the moment it is about and when it was written instead.
   `timeline.json` gets `notes_and_mistakes`, a list of `{"kind",
   "occurred_at", "written_at", "actor", "work_block", "text"}` in time
