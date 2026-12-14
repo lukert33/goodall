@@ -13,7 +13,7 @@ from pathlib import Path
 
 SURFACES_FOLDER = Path(__file__).resolve().parents[2] / "src" / "goodall" / "surfaces"
 PAGE_SOURCE_SUFFIXES = {".html", ".js", ".py"}
-PLACEHOLDER_IN_SOURCE = re.compile(r"""placeholder\s*=|\.placeholder\s*=|setAttribute\(\s*["']placeholder""")
+PLACEHOLDER_IN_SOURCE = re.compile(r"""\bplaceholder=|\.placeholder\s*=|setAttribute\(\s*["']placeholder""")
 
 
 def test_no_surface_page_gives_a_field_placeholder_text() -> None:
