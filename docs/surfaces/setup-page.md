@@ -57,16 +57,33 @@ The wizard's screens, in order:
    A note that looks like a key or a secret reference, or runs past 1000
    characters, is a problem the page names under its box and blocks "Next", as
    the statement is. When two highlights join, both notes stay, the earlier first.
-5. **Choose export format**: metadata only. The middle format, "Redacted records of
-   highlighted steps, metadata only for the rest of the selected range."
-   (goodall-q55e), and a redacted record are shown and cannot be chosen:
+5. **Choose export format**: four formats, lowest first (goodall-kmq9;
+   `docs/export/metadata-export.md`, "The tiers"). Two can be chosen.
+   "Metadata and what you wrote here" is chosen to start with: the
+   metadata, opening with everything written on these pages (what
+   happened, what was lost, each highlight with its context and note).
+   "Metadata, what you wrote here, and your notes and mistakes from the
+   time" adds the notes and marked mistakes recorded with goodall in the
+   days chosen, redacted; its help says how many those days hold ("the 2
+   notes and 1 mistake you recorded with goodall in these days"), or that
+   they hold none and the export will be the same as the first choice. The
+   page is given each one's kind and day (`notes_and_mistakes` in the
+   history written beside the page) and never its words. "Redacted records
+   of highlighted steps, metadata only for the rest of the selected range."
+   (goodall-q55e) and "A redacted record" are shown and cannot be chosen:
    neither is built yet for history, because `goodall export scout
    --redact` reads an eval's records.
 6. **Review**: the evidence header as far as the answers say it, what goes
-   and what stays, and the Make the export button.
+   and what stays, and the Make the export button. "In the export" starts
+   with "Your words above, first in the export". The notes and mistakes of
+   the days chosen are listed under "In the export" when their format is
+   chosen and under "Stays on this Mac" when it is not; with none, neither
+   list names them.
 7. **Done**: a page goodall writes once the export is made, at
    `~/goodall-exports/<folder name>.summary.html`: where the export is, a link that
    opens its folder, what it holds, and the evidence header as the export has it.
+   When the export holds notes and mistakes, they follow under "Your notes
+   and mistakes from the time", each as the export has it, redacted.
 
 Nothing is listening behind the page, and reading the history takes a minute
 or more, so the page opens first (goodall-kei4). The first screen shows the
@@ -116,8 +133,8 @@ and days replaces that export.
 The metadata export can include folders but not leave them out, so unticked
 folders are simply not passed; ticking the work goodall could not place needs
 every folder ticked. A file that asks for the redacted record, or the
-middle format, writes the incident file, shares nothing, exits 1 and says
-to choose metadata only.
+redacted records of the highlighted steps, writes the incident file,
+shares nothing, exits 1 and says to choose one of the first two formats.
 `goodall onboard --answers` does not take a history file.
 
 The history answers file:
@@ -128,7 +145,7 @@ one_time_code = "..."
 starting_point = "history"
 since = 2026-12-03
 until = 2026-12-03                # optional: left out, every day to now
-sharing_level = "metadata"        # or "redacted_highlights" or "redacted" (not built yet)
+sharing_level = "metadata"        # or "notes_and_mistakes"; "redacted_highlights" and "redacted" are not built yet
 
 [folders]
 include = ["/Users/example/code/garden-planner"]

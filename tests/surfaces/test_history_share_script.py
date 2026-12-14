@@ -83,7 +83,10 @@ function run(argv) {
     window_counts: historyWindowCounts(found, history),
     search_counts: historySearchCounts(found, history),
     overview: historyOverview(found, history),
-    evidence: historyEvidencePreview(found, history)
+    evidence: historyEvidencePreview(found, history),
+    notes_and_mistakes: historyNotesAndMistakes(found, history),
+    notes_and_mistakes_help: notesAndMistakesHelp(found, history),
+    review_lists: historyReviewLists(found, history)
   });
 }
 """
@@ -165,6 +168,13 @@ FOUND: dict[str, Any] = {
         },
     ],
     "steps_left_out": 0,
+    # The notes and mistakes recorded with goodall on the made-up Mac: their kinds and days, never their words.
+    "notes_and_mistakes": [
+        {"kind": "note", "day": "2026-12-02"},
+        {"kind": "note", "day": "2026-12-03"},
+        {"kind": "note", "day": "2026-12-03"},
+        {"kind": "mistake", "day": "2026-12-03"},
+    ],
 }
 
 
@@ -606,3 +616,63 @@ def test_the_made_export_is_headed_done(driver_script: Path) -> None:
     made = reading_of(driver_script, {"stage": "made", "done": 0, "total": 0})
 
     assert made["export_done"] is True
+
+
+# The export tiers (goodall-kmq9)
+
+
+def test_the_notes_and_mistakes_format_says_how_many_the_days_chosen_hold(driver_script: Path) -> None:
+    one_day = state_after(driver_script, FILLED_IN)
+    day_before = state_after(driver_script, [*FILLED_IN, ["since", "2026-12-02"], ["until", "2026-12-02"]])
+
+    assert one_day["notes_and_mistakes"] == {"notes": 2, "mistakes": 1}
+    assert "the 2 notes and 1 mistake you recorded with goodall in these days" in one_day["notes_and_mistakes_help"]
+    assert "marked as written at the time" in one_day["notes_and_mistakes_help"]
+    assert day_before["notes_and_mistakes"] == {"notes": 1, "mistakes": 0}
+    assert "the 1 note you recorded with goodall in these days" in day_before["notes_and_mistakes_help"]
+
+
+def test_the_notes_and_mistakes_format_says_when_the_days_hold_none_and_can_still_be_chosen(
+    driver_script: Path, tmp_path: Path
+) -> None:
+    changes = [*FILLED_IN, ["since", "2026-12-08"], ["sharing_level", "notes_and_mistakes"]]
+    none = state_after(driver_script, changes)
+    without_a_record = json.loads(
+        ask(driver_script, FILLED_IN, history={key: FOUND[key] for key in FOUND if key != "notes_and_mistakes"})
+    )
+
+    said = "You recorded no notes or mistakes with goodall in these days, so this makes the same export"
+    assert none["notes_and_mistakes"] == {"notes": 0, "mistakes": 0}
+    assert said in none["notes_and_mistakes_help"]
+    assert "history.sharing_level" not in none["problems"]
+    assert said in without_a_record["notes_and_mistakes_help"]
+
+
+def test_choosing_notes_and_mistakes_is_saved_and_read_and_a_format_not_built_is_a_problem(
+    driver_script: Path, tmp_path: Path
+) -> None:
+    chosen = [*FILLED_IN, ["sharing_level", "notes_and_mistakes"]]
+    answers_file = tmp_path / "goodall-answers.toml"
+    answers_file.write_text(ask(driver_script, chosen, "answers"))
+
+    reading = history_share.read_history_file(answers_file, CODE)
+    not_built = state_after(driver_script, [*FILLED_IN, ["sharing_level", "redacted_highlights"]])["problems"]
+
+    assert isinstance(reading, HistoryAnswers), reading
+    assert reading.sharing_level == "notes_and_mistakes"
+    assert state_after(driver_script, chosen)["problems"] == {}
+    assert "first two" in not_built["history.sharing_level"]
+
+
+def test_review_says_whether_the_notes_and_mistakes_go_or_stay(driver_script: Path) -> None:
+    lowest = state_after(driver_script, FILLED_IN)["review_lists"]
+    with_them = state_after(driver_script, [*FILLED_IN, ["sharing_level", "notes_and_mistakes"]])["review_lists"]
+
+    line = "The 2 notes and 1 mistake you recorded with goodall in these days"
+    assert lowest["goes"][0] == "Your words above, first in the export"
+    assert [words for words in lowest["stays"] if words.startswith(line)] == [line]
+    assert [words for words in lowest["goes"] if words.startswith(line)] == []
+    assert [words for words in with_them["goes"] if words.startswith(line)] == [
+        line + ", with keys and addresses replaced"
+    ]
+    assert [words for words in with_them["stays"] if words.startswith(line)] == []

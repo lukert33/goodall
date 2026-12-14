@@ -766,14 +766,15 @@ document.addEventListener("scroll", function () {
 }, { passive: true });
 
 function leavesScreen() {
+  var withRecorded = state.history.sharing_level === "notes_and_mistakes";
   return "<h1>Choose export format</h1>" +
     '<p class="muted lead">Goodall will save the secure export to your device, and you decide who to share it with.</p>' +
     '<div class="two-lists"><div class="found-card goes"><h3>In the export</h3><ul class="marks">' +
     "<li>When each step happened, and how long it took</li>" +
     "<li>The kind of step, who took it, and which tool</li>" +
     "<li>Which application, and a number for each session</li>" +
-    "<li>The steps you highlighted, and the context you chose around each</li>" +
-    "<li>Your own words about what happened</li>" +
+    "<li>Your own words about what happened, first</li>" +
+    "<li>The steps you highlighted, the context you chose around each, and your note on each</li>" +
     '</ul></div><div class="found-card stays"><h3>Stays on this Mac</h3><ul class="marks">' +
     "<li>Every prompt you typed, and every reply, which you could read on the last screen</li>" +
     "<li>Every command, and what any tool read or returned</li>" +
@@ -782,16 +783,30 @@ function leavesScreen() {
     "</ul></div></div>" +
     '<h3 id="history-sharing-question" class="name">How much to share</h3>' +
     '<div class="choice sharing" role="radiogroup" aria-labelledby="history-sharing-question">' +
-    '<label class="on" for="sharing-metadata"><input type="radio" id="sharing-metadata" aria-labelledby="sharing-metadata-name" aria-describedby="sharing-metadata-help" name="sharing_level" data-choice="history.sharing_level" value="metadata" checked>' +
-    '<strong id="sharing-metadata-name">Metadata only</strong><span class="small muted option-text" id="sharing-metadata-help">Times, kinds of step and tools, with your own words.</span></label>' +
-    // The middle format (goodall-q55e): shown and not yet choosable, as the redacted record is, because it says
-    // where goodall's redaction is going. The words are the owner's.
+    // The lowest format (goodall-kmq9): the metadata, opening with everything the person wrote on these pages.
+    '<label class="' + (withRecorded ? "" : "on") + '" for="sharing-metadata"><input type="radio" id="sharing-metadata" aria-labelledby="sharing-metadata-name" aria-describedby="sharing-metadata-help" name="sharing_level" data-choice="history.sharing_level" value="metadata"' + (withRecorded ? "" : " checked") + ">" +
+    '<strong id="sharing-metadata-name">Metadata and what you wrote here</strong><span class="small muted option-text" id="sharing-metadata-help">Times, kinds of step and tools for everything in the days you chose. It opens with what you wrote on these pages: what happened, what was lost, and each highlight with its context and your note.</span></label>' +
+    // The next format up adds what the person recorded with goodall while they worked. It can always be chosen;
+    // its help says how many notes and mistakes the days hold, or that they hold none.
+    '<label class="' + (withRecorded ? "on" : "") + '" for="sharing-notes-and-mistakes"><input type="radio" id="sharing-notes-and-mistakes" aria-labelledby="sharing-notes-and-mistakes-name" aria-describedby="sharing-notes-and-mistakes-help" name="sharing_level" data-choice="history.sharing_level" value="notes_and_mistakes"' + (withRecorded ? " checked" : "") + ">" +
+    '<strong id="sharing-notes-and-mistakes-name">Metadata, what you wrote here, and your notes and mistakes from the time</strong><span class="small muted option-text" id="sharing-notes-and-mistakes-help">' + escapeHtml(notesAndMistakesHelp(found(), state.history)) + "</span></label>" +
+    // The format after that (goodall-q55e): shown and not yet choosable, as the redacted record is, because it
+    // says where goodall's redaction is going. The words are the owner's.
     '<label class="unavailable" for="sharing-redacted-highlights"><input type="radio" id="sharing-redacted-highlights" aria-labelledby="sharing-redacted-highlights-name" aria-describedby="sharing-redacted-highlights-help" name="sharing_level" value="redacted_highlights" disabled>' +
     '<strong id="sharing-redacted-highlights-name">Redacted records of highlighted steps, metadata only for the rest of the selected range.</strong><span class="small muted option-text" id="sharing-redacted-highlights-help">Not built yet for history.</span></label>' +
     '<label class="unavailable" for="sharing-redacted"><input type="radio" id="sharing-redacted" aria-labelledby="sharing-redacted-name" aria-describedby="sharing-redacted-help" name="sharing_level" value="redacted" disabled>' +
     '<strong id="sharing-redacted-name">A redacted record</strong><span class="small muted option-text" id="sharing-redacted-help">The conversations, with keys and addresses replaced. Not built yet for history.</span></label>' +
     "</div>" + problemLine("history.sharing_level") +
     wizardButtons("leaves");
+}
+
+// Lines of one of Review's lists, each a list item.
+function reviewLines(lines) {
+  var html = "";
+  for (var index = 0; index < lines.length; index++) {
+    html += "<li>" + escapeHtml(lines[index]) + "</li>";
+  }
+  return html;
 }
 
 function reviewScreen() {
@@ -827,14 +842,18 @@ function reviewScreen() {
   if (inventory.unplaced > 0 && !state.history.include_unplaced) {
     leftOut.push("work goodall could not place in a folder");
   }
+  // What the person wrote comes first in the export, so it comes first in this list (goodall-kmq9).
+  var reviewLists = historyReviewLists(found(), state.history);
   html += '<div class="two-lists"><div class="found-card goes"><h3>In the export</h3><ul class="marks">' +
+    reviewLines(reviewLists.goes.slice(0, 1)) +
     "<li>" + countOf(counts.total, "step", "steps") + ", from every application: " + escapeHtml(rangeForPeople(state.history)) + "</li>" +
     (highlights.length === 0 ? "" : "<li>" + highlightedStepsWords(highlights) + ", with the context chosen around each</li>") +
     "<li>Times, kinds of step and tools</li>" +
-    "<li>Your words above</li>" +
+    reviewLines(reviewLists.goes.slice(1)) +
     '</ul></div><div class="found-card stays"><h3>Stays on this Mac</h3><ul class="marks">' +
     "<li>Every prompt, reply and command</li>" +
     "<li>File names, folder paths and project names</li>" +
+    reviewLines(reviewLists.stays) +
     (leftOut.length ? "<li>Left out: " + leftOut.join(", ") + "</li>" : "") +
     "</ul></div></div>" +
     '<div class="finish" data-live="finish"></div>' +
@@ -857,7 +876,6 @@ function historyFinishBlock() {
     }
     html += "</ul></div>";
   }
-  // The export's folder is named for how much is shared, and metadata is the one level the history path makes today.
   html += '<div class="make-row"><button class="finish-button" data-action="finish"' + (messages.length ? ' aria-disabled="true"' : "") + ">Make the export</button>" +
     '<p>Goodall writes it to <span class="mono">' + escapeHtml(found().export_folder) + "</span> on this Mac. Nothing is sent anywhere.</p></div>";
   if (finishPresses > 0 && !messages.length) {

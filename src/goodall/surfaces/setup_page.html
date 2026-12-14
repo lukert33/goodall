@@ -215,7 +215,8 @@ mode (ADR 0021) and a record repo that stays on this Mac (ADR 0023).
   /* Screens 5 and 6. */
   .choice label.unavailable { cursor: not-allowed; opacity: .6; }
   .choice.sharing { margin: 0 0 4px; }
-  .choice.sharing label { padding: 10px 14px; }
+  /* The export formats are a ladder, least shared first, so they are one under another and never side by side. */
+  .choice.sharing label { flex: 1 1 100%; padding: 10px 14px; }
   .two-lists { display: flex; gap: 12px; flex-wrap: wrap; margin: 0 0 22px; }
   .two-lists .found-card { flex: 1 1 280px; margin-bottom: 0; }
   .two-lists h3 { margin-bottom: .6rem; }

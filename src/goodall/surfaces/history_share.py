@@ -22,7 +22,9 @@ What it does with the answers, in order:
    hand.
 2. Runs `goodall export metadata` on the history, as the command line
    would: the folders ticked become `--repo`, the first and last day
-   `--since` and `--until`, and the incident file `--incident`. The
+   `--since` and `--until`, the incident file `--incident`, and the
+   format "Metadata, what you wrote here, and your notes and mistakes
+   from the time" `--notes-and-mistakes` (goodall-kmq9). The
    export holds the whole range; the highlights and their windows mark it
    and cut nothing (goodall-5cxp). Its summary, evidence header first, is what the person sees in
    Terminal.
@@ -46,13 +48,20 @@ Decisions a reader would otherwise reverse-engineer:
   `~/goodall-exports`, where the folder to send goes. It shows them nothing
   they could not open in the applications' own folders. The export gains
   none of it: it is still made by `goodall export metadata`, which keeps
-  no text, and the answers file the page saves carries addresses and
-  times, never contents.
+  no text from a session, and the answers file the page saves carries
+  addresses and times, never contents.
+- The page offers the export's tiers, lowest first
+  (docs/export/metadata-export.md, "The tiers"). What the person writes
+  on these pages opens every export: it is what they mean to share. The
+  notes and mistakes they recorded with goodall while they worked go
+  only when they choose the format that names them. The page is told
+  each one's kind and day, never its words, so it can say how many the
+  days chosen hold, or that they hold none.
 - Not built yet, and said so rather than faked: the redacted record export
-  of history, and the middle format between it and metadata only (redacted
-  records of the highlighted steps, metadata only for the rest of the
-  range, goodall-q55e). `goodall export scout --redact` reads an eval's log
-  directory, not the history on this Mac. The page shows both choices and
+  of history, and the format below it (redacted records of the highlighted
+  steps, metadata only for the rest of the range, goodall-q55e). `goodall
+  export scout --redact` reads an eval's log directory, not the history
+  on this Mac. The page shows both choices and
   does not let them be chosen, which says where goodall is going; a file
   that asks for one anyway writes the incident file, says what is missing
   and exits 1, because the thing asked for did not happen.
@@ -105,8 +114,9 @@ from goodall.capture.work_block_commands import Clock
 from goodall.core import exit_codes, quoting
 from goodall.core.runner import Runner
 from goodall.core.terminal import Failure, Terminal
+from goodall.export import notes_and_mistakes
 from goodall.export.evidence_header import INCIDENT_FILE_SCHEMA_VERSION, MAXIMUM_WORDS_CHARACTERS
-from goodall.export.metadata_export import MetadataExportRequest, run_export_metadata
+from goodall.export.metadata_export import MetadataExportRequest, record_repo_of_this_account, run_export_metadata
 from goodall.export.redaction import Redactor
 from goodall.setup.toml_writer import toml_text
 from goodall.surfaces import history_reading, history_step_contents, history_summary_page, pages
@@ -119,9 +129,15 @@ SUMMARY_PAGE_SUFFIX = ".summary.html"
 # a letter or a digit goodall keeps.
 MOST_NAME_CHARACTERS = 40
 UNNAMED_INCIDENT = "incident"
-# "redacted_highlights" is the middle format: redacted records of the highlighted steps, metadata only for the
-# rest of the range. Neither it nor "redacted" is built for history yet.
-SHARING_LEVELS = ("metadata", "redacted_highlights", "redacted")
+# The export tiers, lowest first (goodall-kmq9). "metadata" opens with what the person entered on these pages;
+# "notes_and_mistakes" adds the notes and mistakes they recorded with goodall in the days chosen, redacted.
+# "redacted_highlights" (redacted records of the highlighted steps, metadata for the rest of the range) and
+# "redacted" are not built for history yet. The first keeps the word the page has always saved for it, so an
+# answers file saved by an earlier page still reads.
+SHARING_LEVEL_METADATA = "metadata"
+SHARING_LEVEL_NOTES_AND_MISTAKES = "notes_and_mistakes"
+SHARING_LEVELS = (SHARING_LEVEL_METADATA, SHARING_LEVEL_NOTES_AND_MISTAKES, "redacted_highlights", "redacted")
+SHARING_LEVELS_BUILT = (SHARING_LEVEL_METADATA, SHARING_LEVEL_NOTES_AND_MISTAKES)
 CAN_BE_UNDONE_CHOICES = ("yes", "no", "unknown")
 RECOVERED_CHOICES = ("yes", "no", "partly", "unknown")
 SCHEMA_VERSION = 1
@@ -210,6 +226,11 @@ def history_for_page(
       read from its raw record and cut to a length (`shown_in_part` says
       when), or None when goodall has no words for it
       (goodall.surfaces.history_step_contents).
+    - `notes_and_mistakes` has the kind and the day of each note and marked
+      mistake recorded with goodall on this Mac, never its words
+      (goodall.export.notes_and_mistakes.days_recorded), so "Choose export
+      format" can say how many the days chosen hold. It is empty when
+      goodall was never set up to record here.
     - `most_active_day` is the day with the most steps, which the page's
       date pickers open on.
     - `steps_left_out` counts the steps the page could not hold
@@ -238,6 +259,7 @@ def history_for_page(
         "most_active_day": last_day.isoformat(),
         "home_folder": str(Path.home()),
         "export_folder": pages.as_written_for_people(Path.home() / EXPORTS_FOLDER_NAME),
+        "notes_and_mistakes": notes_and_mistakes.days_recorded(record_repo_of_this_account()),
         "sessions": [],
         "days": [],
         "steps_left_out": 0,
@@ -500,7 +522,7 @@ def problem_places_in(table: dict[str, object]) -> list[str]:
     places.extend(window_problem_places(table.get("window")))
     places.extend(highlight_problem_places(table.get("highlight")))
     if table.get("sharing_level") not in SHARING_LEVELS:
-        places.append('sharing_level must be "metadata", "redacted_highlights" or "redacted"')
+        places.append('sharing_level must be "metadata", "notes_and_mistakes", "redacted_highlights" or "redacted"')
     folders = table.get("folders")
     if not isinstance(folders, dict) or not isinstance(folders.get("include"), list):
         places.append("[folders] include must be a list of folders")
@@ -798,7 +820,7 @@ def run_history_answers(
         terminal.show_failures([incident_not_written_failure(folder, str(error.strerror))])
         return exit_codes.ERROR
     terminal.show_paragraph(f"Goodall wrote what you said happened to {incident_file}.")
-    if answers.sharing_level != "metadata":
+    if answers.sharing_level not in SHARING_LEVELS_BUILT:
         terminal.show_failures([redacted_not_built_failure(incident_file, answers.sharing_level)])
         return exit_codes.ERROR
     repositories: list[Path] = []
@@ -814,6 +836,7 @@ def run_history_answers(
         as_json=False,
         incident=incident_file,
         steps_only=True,
+        notes_and_mistakes=answers.sharing_level == SHARING_LEVEL_NOTES_AND_MISTAKES,
     )
     exit_code = run_export_metadata(terminal, runner, clock, request)
     if exit_code != exit_codes.SUCCESS:
@@ -869,7 +892,8 @@ def redacted_not_built_failure(incident_file: Path, sharing_level: str) -> Failu
             f"in {incident_file}, and nothing was shared."
         ),
         what_to_do_next=(
-            'Choose "Metadata only" on the setup page, which is still open, and press Make the export again. '
-            "That shares times and counts, and no text you or your agents wrote."
+            "Choose one of the first two formats on the setup page, which is still open, and press Make the "
+            "export again. Both share times and counts, with what you wrote on the page, and no text from your "
+            "sessions."
         ),
     )

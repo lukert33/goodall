@@ -42,6 +42,10 @@ var HISTORY_SCREENS = [
 // its last, in minutes, from narrowest to widest. null is the whole of the
 // days chosen on that side.
 var WINDOW_MINUTES = [5, 15, 30, 60, 180, 360, null];
+// The export formats goodall can make from history today, lowest first (goodall.surfaces.history_share,
+// SHARING_LEVELS_BUILT): "metadata" opens with what the person wrote on these pages, and "notes_and_mistakes"
+// adds the notes and mistakes they recorded with goodall in the days chosen.
+var SHARING_LEVELS_BUILT = ["metadata", "notes_and_mistakes"];
 var STARTING_WINDOW_MINUTES = 15;
 
 // While goodall reads the history, the first screen shows how far it has got
@@ -302,6 +306,64 @@ function historyDaysInRange(found, history) {
     }
   }
   return days;
+}
+
+// How many notes and how many mistakes the person recorded with goodall in the days chosen. The page is given
+// each one's kind and day and never its words (goodall.export.notes_and_mistakes.days_recorded), and counts
+// by day as the export chooses them, so the number said here is the number the export holds. No folder
+// chooses a note: it is about a moment, not a session.
+function historyNotesAndMistakes(found, history) {
+  var counts = { notes: 0, mistakes: 0 };
+  var recorded = (found && found.notes_and_mistakes) || [];
+  for (var index = 0; index < recorded.length; index++) {
+    if (!dayIsInRange(history, recorded[index].day)) {
+      continue;
+    }
+    if (recorded[index].kind === "mistake") {
+      counts.mistakes += 1;
+    } else {
+      counts.notes += 1;
+    }
+  }
+  return counts;
+}
+
+// Those counts in words, "2 notes and 1 mistake", or "" when there are none.
+function notesAndMistakesCounted(counts) {
+  var parts = [];
+  if (counts.notes > 0) {
+    parts.push(counts.notes + (counts.notes === 1 ? " note" : " notes"));
+  }
+  if (counts.mistakes > 0) {
+    parts.push(counts.mistakes + (counts.mistakes === 1 ? " mistake" : " mistakes"));
+  }
+  return parts.join(" and ");
+}
+
+// What "Choose export format" says under the format that adds the notes and mistakes: how many the days chosen
+// hold, or that they hold none, and then the export is the lowest format's (goodall-kmq9).
+function notesAndMistakesHelp(found, history) {
+  var counted = notesAndMistakesCounted(historyNotesAndMistakes(found, history));
+  if (counted === "") {
+    return "You recorded no notes or mistakes with goodall in these days, so this makes the same export as the first choice.";
+  }
+  return "Everything in the first choice. After it, the " + counted + " you recorded with goodall in these days, with keys and addresses replaced, each marked as written at the time.";
+}
+
+// The lines of Review's two lists that depend on the format chosen: what goes first, and whether the notes and
+// mistakes recorded in these days go or stay.
+function historyReviewLists(found, history) {
+  var lists = { goes: ["Your words above, first in the export"], stays: [] };
+  var counted = notesAndMistakesCounted(historyNotesAndMistakes(found, history));
+  if (counted !== "") {
+    var line = "The " + counted + " you recorded with goodall in these days";
+    if (history.sharing_level === "notes_and_mistakes") {
+      lists.goes.push(line + ", with keys and addresses replaced");
+    } else {
+      lists.stays.push(line);
+    }
+  }
+  return lists;
 }
 
 // How many steps each application has in the range, among the steps that go.
@@ -793,8 +855,8 @@ function historyProblemsIn(found, history) {
   } else if (history.include_unplaced && tickedCount < inventory.folders.length) {
     problems["history.folders"] = "Goodall cannot yet leave a folder out and keep the sessions it could not place. Tick every folder, or untick that group.";
   }
-  if (history.sharing_level !== "metadata") {
-    problems["history.sharing_level"] = "Choose metadata only: the redacted record is not built yet for history.";
+  if (SHARING_LEVELS_BUILT.indexOf(history.sharing_level) === -1) {
+    problems["history.sharing_level"] = "Choose one of the first two formats: the redacted record is not built yet for history.";
   }
   if (history.statement.trim() === "") {
     problems["history.statement"] = "Say in a sentence or two what happened.";
