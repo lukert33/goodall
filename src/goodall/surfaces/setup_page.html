@@ -326,10 +326,10 @@ function namedBy(id) {
   return ' id="' + id + '" aria-labelledby="' + id + '-name" aria-describedby="' + id + '-help"';
 }
 
-function textField(place, name, help, placeholder) {
+function textField(place, name, help) {
   var id = fieldId(place);
   return '<div class="field">' + fieldHeading(id, name, help) +
-    '<input type="text"' + namedBy(id) + ' data-field="' + place + '" value="' + escapeHtml(valueAt(place)) + '" placeholder="' + escapeHtml(placeholder || "") + '">' +
+    '<input type="text"' + namedBy(id) + ' data-field="' + place + '" value="' + escapeHtml(valueAt(place)) + '">' +
     problemLine(place) + "</div>";
 }
 
@@ -383,7 +383,7 @@ function evalField() {
 
 // A list of short names shown as chips, for workstreams.
 // The first `lockedCount` chips have no remove button: goodall settings only adds workstreams.
-function chipsField(place, name, help, placeholder, problemPlace, lockedCount) {
+function chipsField(place, name, help, problemPlace, lockedCount) {
   var items = valueAt(place);
   var chips = "";
   for (var index = 0; index < items.length; index++) {
@@ -392,7 +392,7 @@ function chipsField(place, name, help, placeholder, problemPlace, lockedCount) {
   }
   var id = fieldId(place);
   return '<div class="field">' + fieldHeading(id, name, help) +
-    '<div class="chips">' + chips + '</div><div class="row"><input type="text"' + namedBy(id) + ' data-new-chip="' + place + '" placeholder="' + escapeHtml(placeholder) + '">' +
+    '<div class="chips">' + chips + '</div><div class="row"><input type="text"' + namedBy(id) + ' data-new-chip="' + place + '">' +
     '<button class="plain" data-action="add-chip" data-place="' + place + '" aria-describedby="' + id + '-name">Add</button></div>' + problemLine(problemPlace) + "</div>";
 }
 
@@ -422,7 +422,7 @@ function remoteModelItemBody() {
     return html;
   }
   return html + textField("remote_model.model", "Which model",
-    "The name or alias Claude Code knows the model by. It is passed to Claude Code as it is.", "sonnet") +
+    "The name or alias Claude Code knows the model by. It is passed to Claude Code as it is.") +
     '<div class="note"><strong>What is sent:</strong> the words of every agent conversation in that work block, whichever company\'s agent it was with, and the notes you wrote. The company that runs this model therefore sees what you asked your other agents too. Window activity goes only as counts and application names, never titles or web addresses. Marked mistakes are not sent. <strong>What is not sent:</strong> anything from a work block you did not ask about. The summary is kept on this Mac, labeled with the model that wrote it, and is never part of an export.</div>';
 }
 
@@ -430,20 +430,20 @@ function remoteModelItemBody() {
 function timeLimitItemBody() {
   var standing = state.account_mode === "dedicated" ? "off" : "120 minutes";
   return textField("work_block.time_limit_minutes", "Longest a work block may run, in minutes",
-    "Goodall ends the work block when the time is up, so one you forgot to end does not run overnight. From 15 to 1440 minutes (a day); 0 turns the time limit off. Left empty, it is " + standing + " in this setup.", "120");
+    "Goodall ends the work block when the time is up, so one you forgot to end does not run overnight. From 15 to 1440 minutes (a day); 0 turns the time limit off. Left empty, it is " + standing + " in this setup.");
 }
 
 function evalItemBody() {
-  var html = textField("new_eval.name", "Project name", "A short name used in file names and reports.", "river-survey") +
-    textField("new_eval.description", "What the work is", "One sentence, shown beside the project's name. It goes in a file that is made to be published, so no email addresses.", "Mapping a river's water quality with a small team and AI agents.") +
-    chipsField("new_eval.workstreams", "Workstreams", "The divisions of the work, used to attribute effort and cost. Lowercase, with hyphens: go-to-market.", "Add a workstream", "new_eval.workstreams");
+  var html = textField("new_eval.name", "Project name", "A short name used in file names and reports.") +
+    textField("new_eval.description", "What the work is", "One sentence, shown beside the project's name. It goes in a file that is made to be published, so no email addresses.") +
+    chipsField("new_eval.workstreams", "Workstreams", "The divisions of the work, used to attribute effort and cost. Lowercase, with hyphens: go-to-market.", "new_eval.workstreams");
   html += activityWatchField();
   return html;
 }
 
 function workstreamsItemBody() {
   return chipsField("known_workstreams", "Workstreams", "The divisions of the work. You can add one; goodall adds it to the project's list and never removes one, because work already recorded names its workstream. Lowercase, with hyphens: go-to-market.",
-    "Add a workstream", "known_workstreams", starting.known_workstreams.length);
+    "known_workstreams", starting.known_workstreams.length);
 }
 
 // ActivityWatch, for the project already here. Its choice is applied by goodall activitywatch add or
@@ -455,14 +455,14 @@ function activityWatchItemBody() {
 function constructItemBody() {
   var id = fieldId("new_eval.construct");
   return '<div class="field">' + fieldHeading(id, "What do you want to learn about AI's impact on this project?", "Try to be specific: a clear question makes the record easier to analyze and learn from. You can refine it later; its history is kept.") +
-    "<textarea" + namedBy(id) + ' data-field="new_eval.construct" placeholder="Which parts of the survey can AI agents do on their own, and where does a person have to step in?">' +
+    "<textarea" + namedBy(id) + ' data-field="new_eval.construct">' +
     escapeHtml(state.new_eval.construct) + "</textarea>" + problemLine("new_eval.construct") + "</div>";
 }
 
 function mainWorkstreamField() {
   var workstreams = state.eval === "new" ? state.new_eval.workstreams : state.known_workstreams;
   if (workstreams.length === 0) {
-    return textField("contributor.main_workstream", "Your main workstream", "Type one of the project's workstreams. Goodall checks it against the project's list.", "research");
+    return textField("contributor.main_workstream", "Your main workstream", "Type one of the project's workstreams. Goodall checks it against the project's list.");
   }
   var options = "";
   for (var index = 0; index < workstreams.length; index++) {
@@ -477,10 +477,10 @@ function mainWorkstreamField() {
 function whoItemBody() {
   var html = "";
   if (state.eval === "new") {
-    html += textField("contributor.display_name", "Your display name", "Shown beside your work in the record. Not your email address.", "Ada Lovelace");
+    html += textField("contributor.display_name", "Your display name", "Shown beside your work in the record. Not your email address.");
   }
   html += textField("contributor.id", "Your contributor id",
-    state.eval === "new" ? "On every record you make. Made from your display name unless you change it." : "As this project's list of contributors has it.", "ada-lovelace");
+    state.eval === "new" ? "On every record you make. Made from your display name unless you change it." : "As this project's list of contributors has it.");
   return html + mainWorkstreamField();
 }
 
@@ -488,8 +488,8 @@ function whoItemBody() {
 // and in goodall settings: a new project's folders take their suggested
 // places without a question (foldersToSave in the portable part).
 function whereItemBody() {
-  return textField("folders.record_repo", "Record folder", "The folder of this project's record on this Mac.", "~/projects/river-survey-records") +
-    textField("folders.log_directory", "Raw records folder", "The folder for raw records: conversations and telemetry. Only this macOS user account can open it. A name ending in .noindex keeps Spotlight out of it.", "~/projects/river-survey-logs.noindex") +
+  return textField("folders.record_repo", "Record folder", "The folder of this project's record on this Mac.") +
+    textField("folders.log_directory", "Raw records folder", "The folder for raw records: conversations and telemetry. Only this macOS user account can open it. A name ending in .noindex keeps Spotlight out of it.") +
     '<div class="note caution">This page cannot look at your Mac, so it cannot tell whether these folders exist. Goodall checks them when you finish, and tells you in Terminal.</div>';
 }
 
@@ -499,8 +499,8 @@ function referenceRows() {
     var row = state.secret_references[index];
     var rowNumber = index + 1;
     html += '<div class="field"><div class="reference-row">' +
-      '<input type="text" class="mono" data-reference-name="' + index + '" value="' + escapeHtml(row.name) + '" placeholder="ANTHROPIC_API_KEY" aria-label="Variable name, reference ' + rowNumber + '">' +
-      '<input type="text" class="mono" data-reference-value="' + index + '" value="' + escapeHtml(row.reference) + '" placeholder="op://vault/item/field" aria-label="Secret reference ' + rowNumber + ', op://vault/item/field">' +
+      '<input type="text" class="mono" data-reference-name="' + index + '" value="' + escapeHtml(row.name) + '" aria-label="Variable name, reference ' + rowNumber + '">' +
+      '<input type="text" class="mono" data-reference-value="' + index + '" value="' + escapeHtml(row.reference) + '" aria-label="Secret reference ' + rowNumber + ', op://vault/item/field">' +
       '<button class="plain" data-action="remove-reference" data-index="' + index + '" title="Remove" aria-label="Remove reference ' + rowNumber + '">Remove</button></div>' +
       problemLine("secret_references." + index) + "</div>";
   }
@@ -643,7 +643,7 @@ function evalAccountItem() {
     html += '<p class="small muted" data-account-kind-note>Goodall chose this because the account you are in now is a standard account.</p>';
   }
   if (state.eval_account.choice === "create") {
-    html += textField("eval_account.name", "The new account's name", "Its short name, as macOS shows it: a lowercase letter, then lowercase letters, digits and hyphens. No account on this Mac may have it yet.", "study-account");
+    html += textField("eval_account.name", "The new account's name", "Its short name, as macOS shows it: a lowercase letter, then lowercase letters, digits and hyphens. No account on this Mac may have it yet.");
   }
   return html + problemLine("eval_account.choice") + "</div></div>";
 }

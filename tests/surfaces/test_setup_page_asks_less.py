@@ -43,9 +43,8 @@ INSIDER_WORDS = re.compile(r"\b(evals?|repos?|repository|construct)\b", re.IGNOR
 
 
 def words_a_person_reads(html: str) -> str:
-    """The page's text and its placeholders, without tags, ids and the other attributes nobody sees."""
-    placeholders = " ".join(re.findall(r'placeholder="([^"]*)"', html))
-    return re.sub(r"<[^>]+>", " ", html) + " " + placeholders
+    """The page's text, without tags, ids and the other attributes nobody sees."""
+    return re.sub(r"<[^>]+>", " ", html)
 
 
 def drawings_a_new_person_reaches(tmp_path: Path) -> list[dict[str, str]]:
