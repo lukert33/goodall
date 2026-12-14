@@ -30,8 +30,10 @@ Goodall's exports can be metadata-only (the most privacy-preserving), or
 include redacted free text. Today the redacted export covers the Claude
 Code conversations of work recorded with goodall, and its pattern rules
 miss names and context, so read it before sharing it. An export of history
-that was already on the Mac is metadata-only. We plan for future versions
-to facilitate 1:1 sharing via data enclaves.
+that was already on the Mac holds metadata and what you write about the
+incident when you make it, and, if you choose, the notes and mistakes you
+recorded with goodall at the time; it holds no text from your sessions. We
+plan for future versions to facilitate 1:1 sharing via data enclaves.
 
 For every single person who publicly shares the details of a small scale AI
 catastrophe that affected them, like
@@ -70,8 +72,9 @@ open a new Terminal window, and run `goodall onboard` again.
 `goodall onboard` opens a page in your browser with two choices:
 
 - **Share history already on this Mac.** For a person whose agent did
-  damage and who wants to show someone what happened. It makes a
-  metadata-only export of the days you choose.
+  damage and who wants to show someone what happened. It makes an export
+  of the days you choose: metadata, opening with what you write about what
+  happened.
 - **Start a new record today.** Record your work from now on, in an eval
   account (a standard macOS account used for nothing else, which is the
   recommended setup) or in the account you are in. For an eval account,

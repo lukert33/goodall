@@ -1,12 +1,73 @@
 # The metadata export
 
 `goodall export metadata` writes a copy of a timeline that a person can
-share: it holds no text they or their agents wrote. It applies ADR 0017's
-release steps to the timeline (docs/attribution/timeline.md). The code is
+share: it holds no text from their sessions, theirs or their agents'. It
+applies ADR 0017's release steps to the timeline
+(docs/attribution/timeline.md). The code is
 `src/goodall/export/metadata_export.py`.
 
-Rules version: **10** (`METADATA_EXPORT_RULES_VERSION`). Change this file
+Rules version: **11** (`METADATA_EXPORT_RULES_VERSION`). Change this file
 and the version in the same edit as the rules.
+
+## The tiers
+
+New in rules version 11 (Beads `goodall-kmq9`, ADR 0047, at the owner's
+request of 2026-12-14). An export of this family is one of these, lowest
+first, by whose words it carries and when they were written:
+
+| Tier | Asked for by | It holds |
+| --- | --- | --- |
+| Metadata, with what the person entered for the export | `--incident <file>`; on the setup page, "Metadata and what you wrote here" | The metadata (the rules below), and first, in the evidence header (`evidence-header.md`), everything the person entered to make the export: what is claimed, the environment, what was harmed, and each highlight with its range, its context and its note. Redacted. No note (`goodall annotate`) and no marked mistake (`goodall mistake mark`) recorded at the time. |
+| The same, with the notes and mistakes recorded at the time | `--notes-and-mistakes`; on the setup page, "Metadata, what you wrote here, and your notes and mistakes from the time" | The tier above, and after the evidence header the words of each note and each marked mistake recorded with goodall in the range, redacted and labeled as written at the time (below). |
+
+Without `--incident` and without `--notes-and-mistakes` the export holds
+no text anyone wrote, and its evidence header calls it "metadata only". The
+header names the tier by what the export holds, never by what was asked
+for: `--notes-and-mistakes` over a range with no note or mistake makes
+the lowest tier's export, file for file, and the summary in Terminal says
+so.
+
+Two more formats are named on the setup page and not built: "Redacted
+records of highlighted steps, metadata only for the rest of the selected
+range." and "A redacted record".
+
+### Notes and mistakes recorded at the time
+
+- **Where they are read from.** The record repo: for an eval's export, this
+  eval's; for a preview, the one this account's local settings name, if
+  any. A person who never set goodall up to record has none.
+- **Which are chosen.** For an eval's export, all of them. For a preview,
+  those whose moment falls from the start of the `--since` day to the end
+  of the `--until` day, in this Mac's time zone. A note's moment is the one
+  it is about (`occurred_at`); a mistake's is when it was marked.
+- **What leaves.** Its kind (`note` or `mistake`), that moment and when it
+  was written, each cut to the minute in UTC, the fixed word `human` for
+  who wrote it (goodall refuses both commands when an agent runs them), the
+  export's own id of the work block running then, and its words after
+  redaction policy version 0 (`redaction-rules.md`), with the record repo's
+  term list.
+- **What does not.** The record's id and its contributor; a mistake's
+  origin, which is a pointer; and a mistake's postmortem summary, impact,
+  who made it and where it was caught, which are added looking back and
+  were not written at the time.
+- **Whose words, as of when.** A note is never edited. A marked mistake may
+  be changed later (ADR 0039), and the export carries its words as the
+  person last saved them, never an earlier version from git: a person who
+  took something out meant it gone. The README says both.
+- **Where they go.** `README.md` gets a section "Notes and mistakes
+  recorded at the time" after the evidence header, each one said to be
+  "written at the time by the person" (a mistake: "marked at the time by
+  the person") with its time as the header shows a time. A note the person
+  backdated says the moment it is about and when it was written instead.
+  `timeline.json` gets `notes_and_mistakes`, a list of `{"kind",
+  "occurred_at", "written_at", "actor", "work_block", "text"}` in time
+  order, left out when there are none. `--json` gives `counts.notes` and
+  `counts.mistakes` (0 when none were asked for or found).
+- **What cannot be read** is left out and counted in a warning, never
+  named: a record's file name holds its contributor's id.
+- **What it cannot promise.** Redaction replaces what its patterns find.
+  A note may name a person, a file or a project, and the README says so
+  beside the list of what is not in the export.
 
 ## What it reads
 
@@ -71,8 +132,9 @@ and the version in the same edit as the rules.
   written in. Which work blocks and mistakes it quoted are pointers, so
   they are dropped with the rest, and its text and the path it was written
   to are never in the timeline. The briefing's record itself is not read:
-  it quotes marked mistakes word for word, which ADR 0039 keeps out of
-  every export, and `written_to` may hold the Mac account's name.
+  it quotes marked mistakes word for word, which leave only redacted and
+  only when the person asks for them ("The tiers"), and `written_to` may
+  hold the Mac account's name.
   `tests/export/test_export_metadata.py` fails if its text, its path or
   any id it names reaches the export.
 
@@ -110,11 +172,14 @@ shows them, for an eval.
   `made_from`, `goodall_version`, `rule_versions`, and `window`, or
   `highlights` and `highlighted_entries`, when the incident file marks
   the context the person chose),
-  then `evidence` (the evidence header's parts),
+  then `evidence` (the evidence header's parts), `notes_and_mistakes`
+  when the export holds any ("The tiers"),
   `work_blocks`, `projects`, `sessions` and `entries`.
-- `README.md`: the evidence header first (`evidence-header.md`), then what
-  is in the export, what is not, what it can still reveal, and every rule
-  version.
+- `README.md`: the evidence header first (`evidence-header.md`), which
+  holds what the person entered for the export; then the notes and
+  mistakes recorded at the time, when the export holds any; then which
+  text the export holds and that it holds no other, what is in it, what is
+  not, what it can still reveal, and every rule version.
 - `goodall-export.json`: what made the folder, so a later export may
   replace it.
 
@@ -167,10 +232,14 @@ windows shared" was left out, when there are two or more.
 New in rules version 4: with `--incident <file>`, the export holds the
 words the person wrote in their incident file (what is claimed, the
 environment, what was lost), after redaction policy version 0, in the
-evidence header (`evidence-header.md`). They are the one text in the
-export, the README and the summary say so, and they are there only
-because the person gave the file. Without `--incident` the export holds no
-text anyone wrote, as before. The incident file's marked moment is used
+evidence header (`evidence-header.md`). From rules version 6 of that
+header a highlight's note is among them. Unless notes and mistakes are
+asked for ("The tiers"), they are the one text in the export, the README
+and the summary say so, and they are there only because the person gave
+the file. From rules version 11 the README says the export "opens with"
+them, and no longer calls them an exception to an export of no text:
+they are what the person means to be read first. Without `--incident`
+the export holds no text anyone wrote, as before. The incident file's marked moment is used
 to find an entry and is not itself exported: only the entry's time, kind,
 tool, actor, application and the export's own session and project names
 are.
@@ -208,7 +277,9 @@ are.
    `src/goodall/attribution/timeline_entries.py`, each id must be one the
    export gave, and `end_state` must be on its list. One value off its list
    refuses the whole export, and the failure names the column, never the
-   value.
+   value. A note's or a mistake's `kind`, `actor` and `work_block` are
+   checked the same way; its `text` is the one value that is not from a
+   list, and it has passed redaction.
 
 ## What it cannot promise
 

@@ -77,10 +77,12 @@ def add_arguments(commands: argparse._SubParsersAction) -> None:  # type: ignore
     # goodall export metadata (goodall.export.metadata_export).
     export_metadata = export_commands.add_parser(
         "metadata",
-        help="Write a copy of a timeline to share, holding no text you or your agents wrote.",
+        help="Write a copy of a timeline to share, holding no text from your sessions.",
         description=(
             "Write a copy of a timeline that holds only times, durations and words from goodall's fixed lists: "
-            "no prompt, reply, tool output, note, title, address or path. With --since, --until or --repo it is a "
+            "no prompt, reply, tool output, note, title, address or path. With --incident it opens with what you "
+            "say happened, redacted, and with --notes-and-mistakes it also holds the notes and mistakes you "
+            "recorded at the time, redacted. With --since, --until or --repo it is a "
             "preview of the Claude Code, Codex and Antigravity history on this Mac, read in place; otherwise it is "
             "this eval's timeline. The folder's README.md says what is in it and what it can still reveal."
         ),
@@ -135,6 +137,15 @@ def add_arguments(commands: argparse._SubParsersAction) -> None:  # type: ignore
         ),
     )
     export_metadata.add_argument(
+        "--notes-and-mistakes",
+        action="store_true",
+        help=(
+            "Also export the notes (goodall annotate) and marked mistakes (goodall mistake mark) recorded in the "
+            "range, their words redacted and labeled as written at the time. When there are none, the export is "
+            "the same as without this."
+        ),
+    )
+    export_metadata.add_argument(
         "--json",
         action="store_true",
         help="Print the result as one JSON document on standard output, for agents and scripts.",
@@ -159,6 +170,7 @@ def run(command_name: str, arguments: argparse.Namespace, context: CommandContex
         as_json=arguments.json,
         incident=arguments.incident,
         until=arguments.until,
+        notes_and_mistakes=arguments.notes_and_mistakes,
     )
     return run_export_metadata(context.terminal, context.runner, context.clock, metadata_request)
 

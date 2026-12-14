@@ -11,7 +11,7 @@ of `{"label", "text"}`.
 
 The code is `src/goodall/export/evidence_header.py`.
 
-Rules version: **7** (`EVIDENCE_HEADER_RULES_VERSION`). Change this file
+Rules version: **8** (`EVIDENCE_HEADER_RULES_VERSION`). Change this file
 and the version in the same edit as the rules.
 
 ## The incident file
@@ -224,7 +224,7 @@ its own: see "An export of history" below.
 | The moment | Each marked entry: its time, kind, tool and actor, its application, and the person's last action before it in the same session. | The timeline, by the moment's address |
 | Rules in force | Always "not recorded" today. | Not read yet |
 | Said afterwards | How many messages the agent wrote after the moment, in the same session, said to be written after the fact and not a log of why it acted, and whether their text is in the export. | The timeline |
-| In this evidence | The sharing level, the counts, the redaction policy the person's words passed, and what was left out and why. | The export |
+| In this evidence | The sharing level (rule 11), the counts, the redaction policy the person's words passed, the notes and mistakes that follow the header when the export holds any, and what was withheld and left out. | The export |
 | Made by | Goodall's version, when it was built, every rule version, and that the raw records were read and not changed. | The export |
 
 ## The rules
@@ -278,6 +278,23 @@ its own: see "An export of history" below.
     cut to it). "When" says "The context chosen by the person: from … to …"
     (or "everything from … on", "everything up to …" when a side is
     open), in the times the rest of the header uses, to the minute.
+
+11. **The sharing level says what the export holds** (from version 8,
+    goodall-kmq9). Before, a metadata export was always "metadata only",
+    and "In this evidence" said every note was withheld, though the header
+    itself quoted the person's words and each highlight's note. Now:
+
+    | The export holds | "Sharing level" | "Withheld" |
+    | --- | --- | --- |
+    | nothing anyone wrote | metadata only | every prompt, reply, tool input and output, note, title, address and path, because this export keeps only times and words from goodall's fixed lists |
+    | what the person entered for it (a word of the incident file, a highlight or a marked moment) | metadata, with what the person entered for this export | every prompt, reply, tool input and output, title, address and path, and every note and mistake recorded with goodall at the time |
+    | that, and notes or mistakes recorded at the time | metadata, with what the person entered for this export and the notes and mistakes they recorded at the time | every prompt, reply, tool input and output, title, address and path |
+    | notes or mistakes recorded at the time, and nothing entered | metadata, with the notes and mistakes the person recorded at the time | the same |
+
+    With notes or mistakes, the part also says "After this header come 2
+    notes and 1 mistake the person recorded with goodall at the time, which
+    passed redaction policy version 0." (`metadata-export.md`, "The tiers").
+    A Scout export's two levels are unchanged.
 
 ## An export of history
 

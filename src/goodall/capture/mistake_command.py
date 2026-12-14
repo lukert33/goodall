@@ -26,7 +26,8 @@ A mistake is the person's own account, so, as with a note, `mark`, `change`
 and `restore` refuse before reading anything when Claude Code started them
 (goodall.core.caller); reading is allowed. Prose and a postmortem summary
 pass the secrets check a note's prose does, and may hold an email address
-(ADR 0031), because a marked mistake stays out of exports until redaction.
+(ADR 0031), because a marked mistake leaves this Mac only redacted, in the
+export tier a person chooses for it (ADR 0047).
 
 A file the person edited by hand and did not commit is committed as it is,
 as a version of its own, before goodall changes or restores it, so their

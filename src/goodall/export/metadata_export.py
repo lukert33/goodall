@@ -1,4 +1,4 @@
-"""`goodall export metadata`: a copy of a timeline to share, holding no text anyone wrote.
+"""`goodall export metadata`: a copy of a timeline to share, holding no text from the sessions.
 
 Called by goodall.command_line.cli. It applies ADR 0017's release steps to
 a timeline (goodall.attribution.timeline) and writes the result to a
@@ -68,8 +68,22 @@ Decisions a reader would otherwise reverse-engineer:
 - The evidence header (goodall.export.evidence_header) comes first in the
   summary and the README, and in timeline.json under `evidence`. With
   `--incident`, it quotes the person's own words from their incident
-  file, redacted, and then the README and the summary say that those
-  words are the one text in the export.
+  file, redacted: what they entered to make the export is what they mean
+  to be read first (goodall-kmq9, rules version 11, the owner's request
+  of 2026-12-14), so the export is no longer called "metadata only" once
+  it holds them.
+- The export has tiers by whose words it carries and when they were
+  written (ADR 0047, docs/export/metadata-export.md, "The tiers"). The
+  lowest holds what the person entered for the export. The next, asked
+  for with `--notes-and-mistakes`, adds the notes and marked mistakes
+  they recorded with goodall at the time, redacted
+  (goodall.export.notes_and_mistakes), after the header. When the range
+  holds none, that export is the lowest tier's, file for file, so
+  nothing in it depends on what was asked for, only on what it holds.
+- The README says exactly which text the export holds and that it holds
+  no other. Its list of what is not in the export is about the sessions
+  and the records; of the person's own words it says that redaction
+  replaces only what its patterns find.
 - An incident file's context window (`[window]`, goodall-fxs6), and each
   highlight's (goodall-q55e), marks the steps to look at around what went
   wrong; it cuts nothing. The export holds the whole range chosen, every
@@ -128,21 +142,29 @@ from goodall.core.derived_folders import EXPORT_MARKER_FILE_NAME
 from goodall.core.local_settings import read_local_settings
 from goodall.core.runner import Runner
 from goodall.core.terminal import Failure, Terminal
+from goodall.export import notes_and_mistakes
 from goodall.export.evidence_header import (
     EVIDENCE_HEADER_RULES_VERSION,
+    SHARING_LEVEL_METADATA_ONLY,
+    SHARING_LEVEL_WITH_ENTERED,
+    SHARING_LEVEL_WITH_ENTERED_AND_RECORDED,
+    SHARING_LEVEL_WITH_RECORDED_ALONE,
     ContextWindow,
     EvidenceHeader,
     ExportFacts,
     HeaderEntry,
     IncidentReport,
+    TimeShown,
     build_evidence_header,
+    entered_for_the_export,
     read_incident_file,
+    zone_named,
 )
 from goodall.export.redaction import REDACTION_POLICY_VERSION, TERM_LIST_FILE_NAME, Redactor, read_term_list
 
 # The version of the rules in docs/export/metadata-export.md: what an entry
 # keeps, how ids are given and how times are cut.
-METADATA_EXPORT_RULES_VERSION = "10"
+METADATA_EXPORT_RULES_VERSION = "11"
 
 # The files an export folder holds.
 TIMELINE_FILE_NAME = "timeline.json"
@@ -185,7 +207,10 @@ class MetadataExportRequest:
     hides without --all (the same rule the setup page lists steps by,
     timeline_command.is_a_listed_step), so the count of steps in a history
     export made from that page equals the page's. `goodall export metadata`
-    run by hand keeps every entry.
+    run by hand keeps every entry. `notes_and_mistakes` asks for the tier
+    above the lowest (`--notes-and-mistakes`): the notes and marked
+    mistakes recorded with goodall in the range, redacted
+    (goodall.export.notes_and_mistakes).
     """
 
     since: date | None
@@ -195,6 +220,7 @@ class MetadataExportRequest:
     incident: Path | None = None
     until: date | None = None
     steps_only: bool = False
+    notes_and_mistakes: bool = False
 
     @property
     def is_preview(self) -> bool:
@@ -211,6 +237,9 @@ class MetadataExportResult:
     counts: dict[str, int] = field(default_factory=dict)
     evidence: EvidenceHeader | None = None
     has_highlights: bool = False
+    # True when the person asked for the notes and mistakes recorded at the
+    # time; `counts` says how many the export holds, which may be none.
+    asked_for_notes_and_mistakes: bool = False
     warnings: list[Failure] = field(default_factory=list)
     failures: list[Failure] = field(default_factory=list)
     exit_code: int = exit_codes.SUCCESS
@@ -240,7 +269,12 @@ class TimelineRead:
 
 @dataclass
 class ReleasedTimeline:
-    """What timeline.json holds: facts about the export, then its work blocks, projects, sessions and entries."""
+    """What timeline.json holds: facts about the export, then its work blocks, projects, sessions and entries.
+
+    `notes_and_mistakes` is empty in the lowest tier, and in the tier above
+    it when the range holds none: the key is then left out, so the two
+    exports are the same file for file.
+    """
 
     about: dict[str, object]
     work_blocks: list[dict[str, object]]
@@ -248,12 +282,16 @@ class ReleasedTimeline:
     sessions: list[dict[str, object]]
     entries: list[dict[str, object]]
     evidence: EvidenceHeader | None = None
+    notes_and_mistakes: list[dict[str, object]] = field(default_factory=list)
+    notes_and_mistakes_markdown: str = ""
 
     def as_json(self) -> dict[str, object]:
         """timeline.json's whole document."""
         document = dict(self.about)
         if self.evidence is not None:
             document["evidence"] = self.evidence.as_json()
+        if self.notes_and_mistakes:
+            document["notes_and_mistakes"] = self.notes_and_mistakes
         document["work_blocks"] = self.work_blocks
         document["projects"] = self.projects
         document["sessions"] = self.sessions
@@ -278,6 +316,7 @@ def export_metadata(runner: Runner, clock: Clock, request: MetadataExportRequest
             return failed(result, report_or_failure)
         report = report_or_failure
     terms: list[str] = []
+    record_repo_or_none: Path | None = None
     if request.since is not None and request.until is not None and request.since > request.until:
         result.failures.append(range_backwards_failure(request.since, request.until))
         result.exit_code = exit_codes.USAGE_ERROR
@@ -295,6 +334,7 @@ def export_metadata(runner: Runner, clock: Clock, request: MetadataExportRequest
         sessions_to_leave_out = goodall_started_session_ids(log_directory_or_none)
         if isinstance(sessions_to_leave_out, Failure):
             return failed(result, sessions_to_leave_out)
+        record_repo_or_none = record_repo_of_this_account()
         reading = read_preview(runner, clock, request, claude_family.claude_projects_folder(), sessions_to_leave_out)
     else:
         eval_reading = find_eval_for_work_blocks()
@@ -310,6 +350,7 @@ def export_metadata(runner: Runner, clock: Clock, request: MetadataExportRequest
         if failure is not None:
             return failed(result, failure)
         record_repo = eval_reading.local_settings.record_repo.path
+        record_repo_or_none = record_repo
         try:
             terms = read_term_list(record_repo / TERM_LIST_FILE_NAME)
         except (OSError, UnicodeDecodeError):
@@ -336,10 +377,45 @@ def export_metadata(runner: Runner, clock: Clock, request: MetadataExportRequest
         released.about["highlights"] = highlights
     elif report is not None and report.window is not None:
         released.about["window"] = window_document(report.window)
+    # The tier above the lowest: the notes and mistakes recorded with goodall
+    # in the range. When the range holds none, nothing below differs from the
+    # lowest tier, so the two exports are the same file for file.
+    gathered = notes_and_mistakes.Gathered()
+    if request.notes_and_mistakes:
+        result.asked_for_notes_and_mistakes = True
+        if request.is_preview:
+            gathered = notes_and_mistakes.gather(record_repo_or_none, request.since, request.until)
+        else:
+            gathered = notes_and_mistakes.gather(record_repo_or_none)
+        if gathered.unreadable:
+            result.warnings.append(notes_or_mistakes_left_out_warning(gathered.unreadable))
+    if gathered.recorded and request.is_preview and record_repo_or_none is not None:
+        # A preview has no eval, so it reads no term list for the person's
+        # incident words. Notes and mistakes come from a record repo, whose
+        # term list is the person's own list of what to replace in them.
+        try:
+            terms = read_term_list(record_repo_or_none / TERM_LIST_FILE_NAME)
+        except (OSError, UnicodeDecodeError):
+            terms = []
+    redactor = Redactor(terms)
+    recorded_counts = (
+        gathered.count_of(notes_and_mistakes.KIND_NOTE),
+        gathered.count_of(notes_and_mistakes.KIND_MISTAKE),
+    )
+    released.evidence = evidence_header_of(report, reading, released, redactor, request.is_preview, recorded_counts)
+    if gathered.recorded:
+        work_block_of: dict[int, str | None] = {}
+        work_block_ids = [str(work_block["id"]) for work_block in released.work_blocks]
+        for place, words in enumerate(gathered.recorded):
+            work_block_of[place] = work_block_at(words.occurred_at, reading.work_blocks, work_block_ids)
+        released.notes_and_mistakes = notes_and_mistakes.released(gathered, redactor, work_block_of)
+        shown = time_shown_for(report, request.is_preview)
+        released.notes_and_mistakes_markdown = notes_and_mistakes.as_markdown(
+            gathered, released.notes_and_mistakes, shown.text, REDACTION_POLICY_VERSION
+        )
     problems = released_problems(released)
     if problems:
         return failed(result, release_refused_failure(problems))
-    released.evidence = evidence_header_of(report, reading, released, Redactor(terms), request.is_preview)
     if report is not None and report.highlights:
         released.about["highlighted_entries"] = released.evidence.highlighted_entries
         result.has_highlights = True
@@ -357,8 +433,30 @@ def export_metadata(runner: Runner, clock: Clock, request: MetadataExportRequest
         "projects": len(released.projects),
         "work_blocks": len(released.work_blocks),
         "highlighted_entries": released.evidence.highlighted_entries,
+        "notes": recorded_counts[0],
+        "mistakes": recorded_counts[1],
     }
     return result
+
+
+def record_repo_of_this_account() -> Path | None:
+    """The record repo local settings name, or None when there are none: a preview needs no eval.
+
+    A person sharing history may never have set goodall up to record, and
+    then there are no notes or mistakes to find.
+    """
+    settings_reading = read_local_settings()
+    if isinstance(settings_reading, list):
+        return None
+    return settings_reading.record_repo.path
+
+
+def time_shown_for(report: IncidentReport | None, of_history: bool) -> TimeShown:
+    """How this export shows a time outside the evidence header: as the header itself does."""
+    time_zone = None
+    if report is not None and report.time_zone is not None:
+        time_zone = zone_named(report.time_zone)
+    return TimeShown(time_zone, of_history)
 
 
 def failed(result: MetadataExportResult, failure: Failure) -> MetadataExportResult:
@@ -768,8 +866,14 @@ def evidence_header_of(
     released: ReleasedTimeline,
     redactor: Redactor,
     of_history: bool,
+    recorded_counts: tuple[int, int] = (0, 0),
 ) -> EvidenceHeader:
     """The evidence header for this export, from the timeline's entries and the export's own names for them.
+
+    `recorded_counts` is how many notes and how many mistakes recorded at
+    the time the export carries after the header: (0, 0) in the lowest
+    tier. Part 9 names the tier by what the export holds, never by what
+    was asked for, so it is exactly true of the files beside it.
 
     `of_history` is true for a preview of the history on this Mac, which
     has no eval: its header is worded for a person (goodall.export.evidence_header).
@@ -811,13 +915,30 @@ def evidence_header_of(
             ("projects", len(released.projects)),
             ("work blocks", len(released.work_blocks)),
         ]
-    left_out = [
-        "Withheld: every prompt, reply, tool input and output, note, title, address and path, because this "
-        "export keeps only times and words from goodall's fixed lists.",
-        "Left out: the sessions goodall started itself, which were not the person's work.",
-    ]
+    entered = entered_for_the_export(report)
+    notes, mistakes = recorded_counts
+    withheld = "every prompt, reply, tool input and output, title, address and path"
+    if notes + mistakes > 0:
+        sharing_level = SHARING_LEVEL_WITH_RECORDED_ALONE
+        if entered:
+            sharing_level = SHARING_LEVEL_WITH_ENTERED_AND_RECORDED
+        left_out = [
+            f"After this header come {notes_and_mistakes.counted_words(notes, mistakes)} the person recorded with "
+            f"goodall at the time, which passed redaction policy version {REDACTION_POLICY_VERSION}.",
+            f"Withheld: {withheld}.",
+        ]
+    elif entered:
+        sharing_level = SHARING_LEVEL_WITH_ENTERED
+        left_out = [f"Withheld: {withheld}, and every note and mistake recorded with goodall at the time."]
+    else:
+        sharing_level = SHARING_LEVEL_METADATA_ONLY
+        left_out = [
+            "Withheld: every prompt, reply, tool input and output, note, title, address and path, because this "
+            "export keeps only times and words from goodall's fixed lists.",
+        ]
+    left_out.append("Left out: the sessions goodall started itself, which were not the person's work.")
     facts = ExportFacts(
-        sharing_level="metadata only",
+        sharing_level=sharing_level,
         holds_agent_text=False,
         counts=counts,
         left_out=left_out,
@@ -836,6 +957,16 @@ def work_block_holding(
     """The export's id of the work block an entry started in, or None when it started in none."""
     for work_block, work_block_id in zip(work_blocks, work_block_ids, strict=True):
         if work_block.started_at <= entry.started_at <= work_block.ended_at:
+            return work_block_id
+    return None
+
+
+def work_block_at(
+    moment: datetime, work_blocks: Sequence[TimelineWorkBlock], work_block_ids: Sequence[str]
+) -> str | None:
+    """The export's id of the work block running at `moment`, or None: where a note or a mistake was recorded."""
+    for work_block, work_block_id in zip(work_blocks, work_block_ids, strict=True):
+        if work_block.started_at <= moment <= work_block.ended_at:
             return work_block_id
     return None
 
@@ -891,6 +1022,13 @@ def released_problems(released: ReleasedTimeline) -> list[str]:
     for work_block in released.work_blocks:
         if work_block["end_state"] is not None and work_block["end_state"] not in END_STATES:
             problems.add("a work block's end_state is not on its list")
+    for recorded in released.notes_and_mistakes:
+        if recorded["kind"] not in notes_and_mistakes.RECORDED_KINDS:
+            problems.add("a note or mistake's kind is not on its list")
+        if recorded["actor"] not in ACTORS:
+            problems.add("a note or mistake's actor is not on its list")
+        if recorded["work_block"] is not None and not is_export_id(recorded["work_block"]):
+            problems.add("a note or mistake's work_block is not an id this export gave")
     return sorted(problems)
 
 
@@ -977,7 +1115,8 @@ def write_export_folder(destination: Path, released: ReleasedTimeline) -> None:
                 shutil.rmtree(leftover)
         building.mkdir()
         (building / TIMELINE_FILE_NAME).write_text(json.dumps(released.as_json(), indent=2) + "\n", encoding="utf-8")
-        (building / README_FILE_NAME).write_text(readme_text(released.about, released.evidence), encoding="utf-8")
+        readme = readme_text(released.about, released.evidence, released.notes_and_mistakes_markdown)
+        (building / README_FILE_NAME).write_text(readme, encoding="utf-8")
         marker = {
             "built_by": MADE_BY,
             "built_at": released.about["made_at"],
@@ -1000,12 +1139,17 @@ def write_export_folder(destination: Path, released: ReleasedTimeline) -> None:
     shutil.rmtree(set_aside, ignore_errors=True)
 
 
-def readme_text(about: dict[str, object], evidence: EvidenceHeader | None = None) -> str:
+def readme_text(
+    about: dict[str, object], evidence: EvidenceHeader | None = None, notes_and_mistakes_markdown: str = ""
+) -> str:
     """The README.md that travels with the export: the evidence header, what is in it, and what it can still reveal.
 
     The evidence header comes first, because it is what a reader of an
-    incident looks for. When the person gave words in an incident file,
-    the README says that those words, redacted, are the one text in it.
+    incident looks for, and because it holds what the person entered for
+    the export, which they mean to be read first (goodall-kmq9). The notes
+    and mistakes recorded at the time follow it, in the tier that carries
+    them (`notes_and_mistakes_markdown`, empty otherwise). The README then
+    says exactly which text the export holds, and that it holds no other.
     """
     rule_versions = about["rule_versions"]
     assert isinstance(rule_versions, dict)
@@ -1023,15 +1167,58 @@ def readme_text(about: dict[str, object], evidence: EvidenceHeader | None = None
     for name, version in rule_versions.items():
         version_lines.append(f"- {name}: {version}")
     versions_text = "\n".join(version_lines)
+    holds_persons_words = evidence is not None and evidence.holds_persons_words
+    holds_recorded = notes_and_mistakes_markdown != ""
     holds_text = "It holds no text you or your agents wrote."
+    not_in_it_note = "no note; "
+    if holds_persons_words and holds_recorded:
+        holds_text = (
+            "It opens with what you entered when you made it (what happened, what was harmed, and your note on "
+            "each highlight), after redaction, in the Evidence section. The notes and mistakes you recorded with "
+            "goodall at the time follow, after redaction. It holds no other text you or your agents wrote."
+        )
+        not_in_it_note = ""
+    elif holds_recorded:
+        holds_text = (
+            "It holds the notes and mistakes you recorded with goodall at the time, after redaction, and no other "
+            "text you or your agents wrote."
+        )
+        not_in_it_note = ""
+    elif holds_persons_words:
+        holds_text = (
+            "It opens with what you entered when you made it (what happened, what was harmed, and your note on "
+            "each highlight), after redaction, in the Evidence section. It holds no other text you or your agents "
+            "wrote, and none of the notes or mistakes recorded with goodall at the time."
+        )
+        not_in_it_note = "no note or mistake recorded with goodall at the time; "
+    # The list under "What is not in it" is about the sessions and the
+    # records. Words the person wrote themselves may name anything, and
+    # redaction replaces only what its patterns find, so the README says so
+    # rather than promise more than is true.
+    own_words_note = ""
+    if holds_persons_words or holds_recorded:
+        own_words = "what you entered when you made this export"
+        if holds_recorded and holds_persons_words:
+            own_words += ", and your notes and mistakes"
+        elif holds_recorded:
+            own_words = "your notes and mistakes"
+        own_words_note = (
+            f"\nThat is about your sessions and the records goodall read. The words you wrote yourself ({own_words}) "
+            "are in it as you wrote them, but for what the redaction policy's patterns replaced. They may still "
+            "name a person, a file or a project: read them before you share this.\n"
+        )
     evidence_text = ""
     if evidence is not None:
         evidence_text = "\n" + evidence.as_markdown()
-        if evidence.holds_persons_words:
-            holds_text = (
-                "It holds no text you or your agents wrote, apart from the words you gave in your incident file, "
-                "after redaction, in the Evidence section."
-            )
+    if holds_recorded:
+        evidence_text += "\n" + notes_and_mistakes_markdown
+    recorded_in_it = ""
+    if holds_recorded:
+        recorded_in_it = (
+            "\n`timeline.json` also holds `notes_and_mistakes`: each note and marked mistake above, with its kind, "
+            "the minute it is about (`occurred_at`) and was written (`written_at`), who wrote it (`actor`), its "
+            "work block if any, and its words after redaction.\n"
+        )
     return f"""# A goodall metadata export
 
 Made by `goodall export metadata`, goodall {about["goodall_version"]}, at {about["made_at"]} (UTC),
@@ -1064,13 +1251,13 @@ something only inside this export. A project is one git repository. A session in
 is in no repository, one goodall could not place, and every Codex session are in no project.
 A session whose folder has since been removed is placed by its path alone, so if that folder
 was a repository of its own inside another, its session is counted in the outer one.
-{antigravity_note}
+{antigravity_note}{recorded_in_it}
 ## What is not in it
 
-No prompt, reply, reasoning, tool input or tool output; no note; no window title or page
+No prompt, reply, reasoning, tool input or tool output; {not_in_it_note}no window title or page
 address; no file or folder path; no name of a repository, a project folder, a workstream, a
 person or a Mac; and no session id or work block id from the original records.
-
+{own_words_note}
 ## What it can still reveal
 
 The times and lengths of activity remain. They show when and how long someone was at work, how
@@ -1171,6 +1358,22 @@ def records_left_out_warning(problem_count: int, made_from: str) -> Failure:
         ),
         why="Which records they are is not shown here, because their names hold folder names and session ids.",
         what_to_do_next=what_to_do_next,
+    )
+
+
+def notes_or_mistakes_left_out_warning(unreadable_count: int) -> Failure:
+    """The warning for notes or mistakes in the record repo that could not be read: the export holds the rest.
+
+    Only the count is said: a record's file name holds the contributor's id.
+    """
+    return Failure(
+        kind="metadata_export_notes_or_mistakes_left_out",
+        what_happened=(
+            f"Goodall could not read {unreadable_count} of the notes and mistakes in the record repo, so the "
+            "export does not hold them."
+        ),
+        why="Which files they are is not shown here, because their names hold a contributor's id.",
+        what_to_do_next=("Nothing needs doing to share what was exported. To see which records, run goodall logs."),
     )
 
 
@@ -1309,9 +1512,23 @@ def show_result(terminal: Terminal, result: MetadataExportResult, as_json: bool)
     if result.evidence is not None:
         terminal.show_paragraph("Evidence")
         terminal.show_facts(result.evidence.parts)
+    holds_persons_words = result.evidence is not None and result.evidence.holds_persons_words
+    recorded = result.counts["notes"] + result.counts["mistakes"]
     holds_text = "with no text you or your agents wrote"
-    if result.evidence is not None and result.evidence.holds_persons_words:
-        holds_text = "with no text you or your agents wrote, apart from your incident file's words, redacted,"
+    if holds_persons_words:
+        holds_text = (
+            "that opens with what you entered for it, redacted, and holds no other text you or your agents wrote,"
+        )
+    if recorded > 0:
+        holds_text = (
+            "with the notes and mistakes you recorded with goodall at the time, redacted, and no other text you or "
+            "your agents wrote,"
+        )
+    if recorded > 0 and holds_persons_words:
+        holds_text = (
+            "that opens with what you entered for it, then the notes and mistakes you recorded with goodall at the "
+            "time, all redacted, and holds no other text you or your agents wrote,"
+        )
     terminal.show_paragraph(f"Exported a copy of the timeline {holds_text} to {result.folder}.")
     made_from = "this eval"
     if result.made_from == MADE_FROM_PREVIEW:
@@ -1331,10 +1548,21 @@ def show_result(terminal: Terminal, result: MetadataExportResult, as_json: bool)
     facts.append(("Projects", str(result.counts["projects"])))
     if result.made_from != MADE_FROM_PREVIEW:
         facts.append(("Work blocks", str(result.counts["work_blocks"])))
+    if recorded > 0:
+        facts.append(("Notes", str(result.counts["notes"])))
+        facts.append(("Mistakes", str(result.counts["mistakes"])))
     terminal.show_facts(facts)
+    if result.asked_for_notes_and_mistakes and recorded == 0:
+        days = "in these days" if result.made_from == MADE_FROM_PREVIEW else "in this eval"
+        terminal.show_paragraph(
+            f"No note or mistake was recorded with goodall {days}, so this export is the same as one made without "
+            "asking for them."
+        )
+    rest = "Everything else in it is times, durations and words from goodall's fixed lists."
+    if recorded == 0 and not holds_persons_words:
+        rest = "It holds only times, durations and words from goodall's fixed lists."
     terminal.show_paragraph(
-        "It holds only times, durations and words from goodall's fixed lists. Those can still show when and how "
-        "long you were at work. Read README.md and timeline.json in that folder before you share them. Nothing was "
-        "sent anywhere."
+        f"{rest} Those can still show when and how long you were at work. Read README.md and timeline.json in that "
+        "folder before you share them. Nothing was sent anywhere."
     )
     terminal.show_warnings(result.warnings)
