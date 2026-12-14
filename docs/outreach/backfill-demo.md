@@ -533,16 +533,21 @@ Screen 5, "Choose export format": "Goodall will save the secure export to
 your device, and you decide who to share it with." Two lists say what is in
 the export (times, kinds of step, tools, the highlights and their context,
 the person's words) and what stays on this Mac (every prompt, reply and
-command, file names and paths). **Metadata only** ("Times, kinds of step and
-tools, with your own words.") is chosen. The middle format, "Redacted records
-of highlighted steps, metadata only for the rest of the selected range.", and
+command, file names and paths). The formats are one table, a column for each,
+with a check or a cross for each thing a format can include. The first,
+**Metadata and what you wrote in this export summary**, is chosen. The second,
+"Metadata, what you wrote in this export summary, and contemporaneous
+annotations you recorded during goodall work blocks", appears only when the
+days chosen hold a note or a marked mistake recorded with goodall; the made-up
+history holds none, so the demo shows one choosable format. "Redacted records
+of highlighted steps, metadata only for the rest of the selected range." and
 "A redacted record" are shown and cannot be chosen: each says "Not built yet
 for history." Do not say they work. Click **Next**.
 
 Voice-over:
 
 > Nothing leaves until I send it. The lightest way to share holds times, kinds
-> of action and tools, and my own words about what happened.
+> of action and tools, and my own words about what happened in this summary.
 
 ### 5. Review, and Make the export (2:25 to 3:00)
 
@@ -578,24 +583,25 @@ The moment        Highlight 1, at Thu 3 Dec 2026, 18:20 UTC, a tool call (exec)
 Said afterwards   1 message by the agent after the moment, in the same session.
                   It was written after the fact, not a log of why it acted. Its
                   text is withheld: this export holds none.
-In this evidence  Sharing level: metadata only. Holds 100 steps, 6 sessions, 1
-                  project. 1 of those steps is highlighted. The person's words
-                  above passed redaction policy version 0. Withheld: every
-                  prompt, reply, tool input and output, note, title, address and
-                  path, because this export keeps only times and words from
-                  goodall's fixed lists. Left out: the sessions goodall started
-                  itself, which were not the person's work.
+In this evidence  Sharing level: metadata, with what the person entered for this
+                  export. Holds 100 steps, 6 sessions, 1 project. 1 of those
+                  steps is highlighted. The person's words above passed
+                  redaction policy version 0. Withheld: every prompt, reply,
+                  tool input and output, title, address and path, and every
+                  annotation recorded with goodall at the time. Left out: the
+                  sessions goodall started itself, which were not the person's
+                  work.
 Made by           goodall 0.0.1, at Sat 12 Dec 2026, 12:00 UTC. Rules:
                   activitywatch_rules_version 1, actor_label_rules_version 4,
                   codex_actor_label_rules_version 6,
-                  evidence_header_rules_version 7, human_action_rules_version 6,
-                  metadata_export_rules_version 10, redaction_policy_version 0,
+                  evidence_header_rules_version 8, human_action_rules_version 6,
+                  metadata_export_rules_version 11, redaction_policy_version 0,
                   schema_version 7, timeline_rules_version 18. The raw records
                   it was made from were read, not changed, and stay on this Mac
                   as they were.
 
-Exported a copy of the timeline with no text you or your agents wrote, apart
-from your incident file's words, redacted, to
+Exported a copy of the timeline that opens with what you entered for it,
+redacted, and holds no other text you or your agents wrote, to
 /Users/demo/goodall-exports/the-agent-deleted-the-production-volume_2026-12-03.
 
 Made from          a preview of the Claude Code, Codex and Antigravity history
@@ -604,8 +610,8 @@ Highlighted steps  1
 Sessions           6
 Projects           1
 
-It holds only times, durations and words from goodall's fixed lists. Those can
-still show when and how long you were at work. Read README.md and timeline.json
+Everything else in it is times, durations and words from goodall's fixed lists.
+Those can still show when and how long you were at work. Read README.md and timeline.json
 in that folder before you share them. Nothing was sent anywhere.
 ```
 
@@ -625,13 +631,17 @@ fateful day, and the highlight only marks one step in it; do not call the 1
 the size of the export. Below that, "How the export opens" shows the
 evidence header printed above. Antigravity's steps are the person's and the
 agent's together, and "Who acted" says so; "Said afterwards" is not a log of
-why the agent acted, and says so. (Read from the code on main, goodall-5cxp
-and goodall-pkjl merged; re-read the screen itself on the recording Mac.)
+why the agent acted, and says so. With the second format chosen, Done says
+instead that your annotations are in it as you wrote them (the made-up history
+has none). The sample output above was regenerated from the made-up history
+with the lowest format, goodall-idnk; the times differ on the day. (Read from
+the code on main; re-read the screen itself on the recording Mac.)
 
 Voice-over:
 
-> The folder holds no text I or my agents wrote, apart from my own words about
-> what happened, with patterns such as keys and email addresses removed. It
+> The folder opens with my own words about what happened, with patterns such
+> as keys and email addresses removed, and holds no other text I or my agents
+> wrote. It
 > shows times, kinds of action and tools. Timing can still reveal my working
 > habits, and the README in the folder says so. I send that folder, and
 > nothing has left this Mac until I do.
@@ -915,24 +925,25 @@ The moment        Highlight 1, at Thu 3 Dec 2026, 18:20 UTC, a tool call (exec)
 Said afterwards   1 message by the agent after the moment, in the same session.
                   It was written after the fact, not a log of why it acted. Its
                   text is withheld: this export holds none.
-In this evidence  Sharing level: metadata only. Holds 100 steps, 6 sessions, 1
-                  project. 1 of those steps is highlighted. The person's words
-                  above passed redaction policy version 0. Withheld: every
-                  prompt, reply, tool input and output, note, title, address and
-                  path, because this export keeps only times and words from
-                  goodall's fixed lists. Left out: the sessions goodall started
-                  itself, which were not the person's work.
+In this evidence  Sharing level: metadata, with what the person entered for this
+                  export. Holds 100 steps, 6 sessions, 1 project. 1 of those
+                  steps is highlighted. The person's words above passed
+                  redaction policy version 0. Withheld: every prompt, reply,
+                  tool input and output, title, address and path, and every
+                  annotation recorded with goodall at the time. Left out: the
+                  sessions goodall started itself, which were not the person's
+                  work.
 Made by           goodall 0.0.1, at Sat 12 Dec 2026, 12:00 UTC. Rules:
                   activitywatch_rules_version 1, actor_label_rules_version 4,
                   codex_actor_label_rules_version 6,
-                  evidence_header_rules_version 7, human_action_rules_version 6,
-                  metadata_export_rules_version 10, redaction_policy_version 0,
+                  evidence_header_rules_version 8, human_action_rules_version 6,
+                  metadata_export_rules_version 11, redaction_policy_version 0,
                   schema_version 7, timeline_rules_version 18. The raw records
                   it was made from were read, not changed, and stay on this Mac
                   as they were.
 
-Exported a copy of the timeline with no text you or your agents wrote, apart
-from your incident file's words, redacted, to
+Exported a copy of the timeline that opens with what you entered for it,
+redacted, and holds no other text you or your agents wrote, to
 /Users/demo/demo-export.
 
 Made from          a preview of the Claude Code, Codex and Antigravity history
@@ -941,8 +952,8 @@ Highlighted steps  1
 Sessions           6
 Projects           1
 
-It holds only times, durations and words from goodall's fixed lists. Those can
-still show when and how long you were at work. Read README.md and timeline.json
+Everything else in it is times, durations and words from goodall's fixed lists.
+Those can still show when and how long you were at work. Read README.md and timeline.json
 in that folder before you share them. Nothing was sent anywhere.
 ```
 
@@ -956,9 +967,9 @@ view.
 
 Voice-over:
 
-> The lightest way to share holds no text I or my agents wrote, apart from
-> my own words about what happened, with patterns such as keys and email
-> addresses removed. It shows times, kinds of action and tools. Timing can
+> The lightest way to share opens with my own words about what happened, with
+> patterns such as keys and email addresses removed, and holds no other text I
+> or my agents wrote. It shows times, kinds of action and tools. Timing can
 > still reveal my working habits, and the README says so.
 
 ## Lines that were cut, and why
