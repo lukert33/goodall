@@ -57,10 +57,10 @@ function dateField(place, name, help, earliest, latest) {
     problemLine(place) + "</div>";
 }
 
-function textAreaField(place, name, help, placeholder) {
+function textAreaField(place, name, help) {
   var id = fieldId(place);
   return '<div class="field">' + fieldHeading(id, name, help) +
-    '<textarea class="short"' + namedBy(id) + ' data-field="' + place + '" placeholder="' + escapeHtml(placeholder || "") + '">' + escapeHtml(valueAt(place)) + "</textarea>" +
+    '<textarea class="short"' + namedBy(id) + ' data-field="' + place + '">' + escapeHtml(valueAt(place)) + "</textarea>" +
     problemLine(place) + "</div>";
 }
 
@@ -107,10 +107,10 @@ function rangeSummary() {
 function happenedScreen() {
   return "<h1>What happened, and when</h1>" +
     '<p class="muted lead">Say it in your own words. They open the export, so whoever reads it knows what you say happened.</p>' +
-    textAreaField("history.statement", "What happened", "One or two sentences.", "The agent deleted the production volume and its backups.") +
+    textAreaField("history.statement", "What happened", "One or two sentences.") +
     '<div class="field-pair">' +
-    textField("history.environment", "Where it happened", "Optional. A few words about the system.", "The production server of a small web app") +
-    textField("history.lost", "What was lost", "Optional. A few words.", "Six months of customer uploads") +
+    textField("history.environment", "Where it happened", "Optional. A few words about the system.") +
+    textField("history.lost", "What was lost", "Optional. A few words.") +
     "</div>" +
     '<div class="quick-row">' +
     dateField("history.discovered_on", "The day you found out", "Optional.", found().first_day, found().last_day) +
@@ -485,7 +485,7 @@ function highlightNoteBox(highlight) {
   var place = highlightNotePlace(highlight.number);
   var id = "highlight-" + highlight.number + "-note";
   return '<div class="highlight-note"><label class="small" for="' + id + '" id="' + id + '-label">Note (optional)</label>' +
-    '<textarea class="short" id="' + id + '" data-highlight-note="' + highlight.number + '" aria-describedby="' + id + '-problem" placeholder="What should an investigator know about this highlight?">' +
+    '<textarea class="short" id="' + id + '" data-highlight-note="' + highlight.number + '" aria-describedby="' + id + '-problem">' +
     escapeHtml(state.history.highlights[highlight.number - 1].note) + "</textarea>" +
     '<div class="problem" id="' + id + '-problem" data-problem="' + place + '">' + escapeHtml(currentProblems()[place] || "") + "</div></div>";
 }
@@ -514,7 +514,7 @@ function momentScreen() {
   var html = "<h1>Mark areas of special concern</h1>" +
     '<p class="muted lead">Search for what you remember, open a step to read it, and highlight it for investigators. You can also include context from before and after the highlighted step(s). You can choose to include more data from highlighted ranges. Nothing on this screen leaves your Mac.</p>' +
     '<div class="timeline-top"><div class="search-row">' +
-    '<input type="search" id="history-search" data-history-search aria-label="Search the steps" aria-describedby="history-search-says" placeholder="Search the steps, for example: delete" value="' + escapeHtml(state.history.search) + '" autocomplete="off" spellcheck="false">' +
+    '<input type="search" id="history-search" data-history-search aria-label="Search the steps" aria-describedby="history-search-says" value="' + escapeHtml(state.history.search) + '" autocomplete="off" spellcheck="false">' +
     '<span class="small muted search-says" id="history-search-says" data-live="history-search" aria-live="polite">' + searchLine() + "</span></div>" +
     '<div class="show-row"><span class="small muted" id="history-shown-name">Show</span><div class="day-chips" role="group" aria-labelledby="history-shown-name">';
   for (var nameIndex = 0; nameIndex < HISTORY_APPLICATIONS.length; nameIndex++) {

@@ -1,31 +1,34 @@
-"""The setup page's example text is made up, not a person's own earlier answers.
+"""The setup page and the history-sharing wizard have no placeholder text in any field.
 
-A placeholder that looks like an answer already given is hard to tell from
-one (goodall-prq). The owner confirmed on 2026-12-10 that "book-venture" on
-both the project name and the account name, and the "first recurring revenue"
-research question, read as their own prior answers. These tests read the
-page's source, so they need no browser.
+Example text inside a box looked like an answer already given, and kept echoing
+the scenario being discussed (goodall-prq, goodall-wne8). The owner's decision
+on 2026-12-14: remove every placeholder from the free-text fields. These tests
+read the page's source, so they need no browser.
 """
 
 import re
 from pathlib import Path
 
 SURFACES = Path(__file__).resolve().parents[2] / "src" / "goodall" / "surfaces"
-PAGE_HTML = (SURFACES / "setup_page.html").read_text()
-PAGE_SCRIPT = (SURFACES / "setup_page_answers.js").read_text()
+SOURCES = {
+    "setup_page.html": (SURFACES / "setup_page.html").read_text(),
+    "setup_page_answers.js": (SURFACES / "setup_page_answers.js").read_text(),
+    "setup_page_wizard.js": (SURFACES / "setup_page_wizard.js").read_text(),
+}
 
 
-def example_for(field: str) -> str:
-    match = re.search(r'textField\("' + re.escape(field) + r'",.*?, "([^"]*)"\)', PAGE_HTML)
-    assert match, field
-    return match.group(1)
+def test_no_field_carries_a_placeholder_attribute() -> None:
+    for name, text in SOURCES.items():
+        assert "placeholder=" not in text, name
 
 
-def test_account_name_example_differs_from_project_name_example() -> None:
-    assert example_for("eval_account.name") != example_for("new_eval.name")
+def test_field_helpers_take_no_placeholder_parameter() -> None:
+    for name, text in SOURCES.items():
+        for signature in re.findall(r"function (?:textField|textAreaField|chipsField)\(([^)]*)\)", text):
+            assert "placeholder" not in signature, name
 
 
 def test_no_example_is_the_owners_own_project() -> None:
-    for text in [PAGE_HTML, PAGE_SCRIPT]:
+    for text in SOURCES.values():
         assert "recurring revenue" not in text
         assert "book-venture" not in text
