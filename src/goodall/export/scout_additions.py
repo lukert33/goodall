@@ -40,9 +40,10 @@ Design decisions a reader would otherwise reverse-engineer:
   intervention's category, decision and Claude session stay in the note's
   `kept_fields`, in its data.
 - A note's prose is left out (ADR 0031). It may hold email addresses and
-  names, and no export carries it until the redaction policy decides how
-  it may (goodall-5rj.1), as ADR 0016 did for window titles and page
-  addresses. The note's event keeps everything else: its id, moment,
+  names, and the Scout export does not carry it, as ADR 0016 decided for
+  window titles and page addresses. The one export that does is the
+  metadata export, when the person asks for its notes and mistakes, and
+  then redacted (ADR 0047, goodall.export.notes_and_mistakes). The note's event keeps everything else: its id, moment,
   `written_at`, work block and contributor, so an analyst still sees that
   a note was written and when. `data` simply has no `body` key, rather than
   a placeholder in it, so nothing can be mistaken for the person's words;

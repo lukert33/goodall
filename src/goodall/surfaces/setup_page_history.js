@@ -42,6 +42,10 @@ var HISTORY_SCREENS = [
 // its last, in minutes, from narrowest to widest. null is the whole of the
 // days chosen on that side.
 var WINDOW_MINUTES = [5, 15, 30, 60, 180, 360, null];
+// The export formats goodall can make from history today, lowest first (goodall.surfaces.history_share,
+// SHARING_LEVELS_BUILT): "metadata" opens with what the person wrote on these pages, and "notes_and_mistakes"
+// adds the annotations (notes, and mistakes marked) they recorded with goodall in the days chosen.
+var SHARING_LEVELS_BUILT = ["metadata", "notes_and_mistakes"];
 var STARTING_WINDOW_MINUTES = 15;
 
 // While goodall reads the history, the first screen shows how far it has got
@@ -302,6 +306,126 @@ function historyDaysInRange(found, history) {
     }
   }
   return days;
+}
+
+// How many notes and how many mistakes the person recorded with goodall in the days chosen. The page is given
+// each one's kind and day and never its words (goodall.export.notes_and_mistakes.days_recorded), and counts
+// by day as the export chooses them, so the number said here is the number the export holds. No folder
+// chooses a note: it is about a moment, not a session.
+function historyNotesAndMistakes(found, history) {
+  var counts = { notes: 0, mistakes: 0 };
+  var recorded = (found && found.notes_and_mistakes) || [];
+  for (var index = 0; index < recorded.length; index++) {
+    if (!dayIsInRange(history, recorded[index].day)) {
+      continue;
+    }
+    if (recorded[index].kind === "mistake") {
+      counts.mistakes += 1;
+    } else {
+      counts.notes += 1;
+    }
+  }
+  return counts;
+}
+
+// Those counts in words, "3 annotations (2 notes and 1 mistake marked)", or "" when there are none. A note and
+// a marked mistake are both annotations: the person recorded them, and the words never say whose mistake it
+// was (the owner's review of goodall-kmq9, 2026-12-14).
+function annotationsCounted(counts) {
+  var parts = [];
+  if (counts.notes > 0) {
+    parts.push(counts.notes + (counts.notes === 1 ? " note" : " notes"));
+  }
+  if (counts.mistakes > 0) {
+    parts.push(counts.mistakes + (counts.mistakes === 1 ? " mistake marked" : " mistakes marked"));
+  }
+  var total = counts.notes + counts.mistakes;
+  if (total === 0) {
+    return "";
+  }
+  return total + (total === 1 ? " annotation (" : " annotations (") + parts.join(" and ") + ")";
+}
+
+// The format the export will be made in. The format with annotations exists only while the days chosen hold
+// some, so a person who chose it and then chose other days is back on the first format rather than on one
+// the page no longer shows.
+function historySharingLevel(found, history) {
+  var counts = historyNotesAndMistakes(found, history);
+  if (history.sharing_level === "notes_and_mistakes" && counts.notes + counts.mistakes === 0) {
+    return "metadata";
+  }
+  return history.sharing_level;
+}
+
+// "Choose export format" as one table: a column for each format, least shared first, and a row for each
+// thing a format can include, so nothing a later format shares with an earlier one is said twice. `marks`
+// has one true or false for each column. The format with annotations, and its row, are there only when the
+// days chosen hold annotations. The two formats not built yet are shown and cannot be chosen, which says
+// where goodall is going (goodall-q55e).
+function historyFormatTable(found, history) {
+  var counted = annotationsCounted(historyNotesAndMistakes(found, history));
+  var chosen = historySharingLevel(found, history);
+  var formats = [
+    { level: "metadata", name: "Metadata and what you wrote in this export summary", built: true, includes: 2 }
+  ];
+  var rows = [
+    { words: "Times, kinds of step, tools and applications, for everything in the days you chose", from: 1 },
+    { words: "What you wrote in this export summary: what happened, what was lost, and each highlight with its context and your note", from: 1 }
+  ];
+  if (counted !== "") {
+    formats.push({
+      level: "notes_and_mistakes",
+      name: "Metadata, what you wrote in this export summary, and contemporaneous annotations you recorded during goodall work blocks",
+      built: true
+    });
+    rows.push({
+      words: "The " + counted + " you recorded during goodall work blocks in these days, with keys and addresses replaced",
+      from: formats.length
+    });
+  }
+  formats.push({
+    level: "redacted_highlights",
+    name: "Redacted records of highlighted steps, metadata only for the rest of the selected range.",
+    built: false
+  });
+  rows.push({ words: "The records of the steps you highlighted, with keys and addresses replaced", from: formats.length });
+  formats.push({ level: "redacted", name: "A redacted record", built: false });
+  rows.push({ words: "The conversations in full, with keys and addresses replaced", from: formats.length });
+
+  var table = { columns: [], rows: [] };
+  for (var index = 0; index < formats.length; index++) {
+    table.columns.push({
+      level: formats[index].level,
+      name: formats[index].name,
+      built: formats[index].built,
+      chosen: formats[index].level === chosen
+    });
+  }
+  for (var rowIndex = 0; rowIndex < rows.length; rowIndex++) {
+    var marks = [];
+    // A row's `from` is the first column, counted from 1, that includes it: every later format does too.
+    for (var column = 1; column <= formats.length; column++) {
+      marks.push(column >= rows[rowIndex].from);
+    }
+    table.rows.push({ words: rows[rowIndex].words, marks: marks });
+  }
+  return table;
+}
+
+// The lines of Review's two lists that depend on the format chosen: what goes first, and whether the
+// annotations recorded in these days go or stay.
+function historyReviewLists(found, history) {
+  var lists = { goes: ["What you wrote in this export summary, first in the export"], stays: [] };
+  var counted = annotationsCounted(historyNotesAndMistakes(found, history));
+  if (counted !== "") {
+    var line = "The " + counted + " you recorded during goodall work blocks in these days";
+    if (historySharingLevel(found, history) === "notes_and_mistakes") {
+      lists.goes.push(line + ", with keys and addresses replaced");
+    } else {
+      lists.stays.push(line);
+    }
+  }
+  return lists;
 }
 
 // How many steps each application has in the range, among the steps that go.
@@ -793,8 +917,8 @@ function historyProblemsIn(found, history) {
   } else if (history.include_unplaced && tickedCount < inventory.folders.length) {
     problems["history.folders"] = "Goodall cannot yet leave a folder out and keep the sessions it could not place. Tick every folder, or untick that group.";
   }
-  if (history.sharing_level !== "metadata") {
-    problems["history.sharing_level"] = "Choose metadata only: the redacted record is not built yet for history.";
+  if (SHARING_LEVELS_BUILT.indexOf(historySharingLevel(found, history)) === -1) {
+    problems["history.sharing_level"] = "Choose a format that can be chosen: the redacted formats are not built yet for history.";
   }
   if (history.statement.trim() === "") {
     problems["history.statement"] = "Say in a sentence or two what happened.";
@@ -942,7 +1066,7 @@ function historyAnswersFileText(found, history, oneTimeCode) {
   lines.push("starting_point = " + tomlString(HISTORY_STARTING_POINT));
   lines.push("since = " + history.since.trim());
   lines.push("until = " + history.until.trim());
-  lines.push("sharing_level = " + tomlString(history.sharing_level));
+  lines.push("sharing_level = " + tomlString(historySharingLevel(found, history)));
   var inventory = historyInventory(found, history);
   var included = [];
   for (var index = 0; index < inventory.folders.length; index++) {

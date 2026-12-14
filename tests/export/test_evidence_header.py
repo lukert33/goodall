@@ -40,6 +40,7 @@ from goodall.export.evidence_header import (
     IncidentReport,
     MarkedMoment,
     build_evidence_header,
+    entered_for_the_export,
     read_incident_file,
 )
 from goodall.export.redaction import Redactor
@@ -1207,3 +1208,15 @@ def test_highlights_with_no_note_say_nothing_of_one_and_hold_none_of_the_persons
 
     assert "Note on" not in dict(header.parts)[LABEL_MOMENT]
     assert not header.holds_persons_words
+
+
+def test_an_export_is_more_than_metadata_once_the_person_entered_anything_for_it() -> None:
+    """goodall-kmq9: part 9 calls the lowest tier "metadata only" only when the person entered nothing."""
+    step = MarkedMoment("codex_home", ROLLOUT, 8, kind="tool_call")
+
+    assert not entered_for_the_export(None)
+    assert not entered_for_the_export(IncidentReport())
+    assert not entered_for_the_export(IncidentReport(discovered_on=date(2026, 12, 3)))
+    assert entered_for_the_export(IncidentReport(lost="Three days of test orders"))
+    assert entered_for_the_export(IncidentReport(moments=(step,)))
+    assert entered_for_the_export(IncidentReport(moments=(step,), highlights=(Highlight(1, step, None, None),)))

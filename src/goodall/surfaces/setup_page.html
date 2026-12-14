@@ -214,8 +214,23 @@ mode (ADR 0021) and a record repo that stays on this Mac (ADR 0023).
   .window-says strong { color: var(--ink); }
   /* Screens 5 and 6. */
   .choice label.unavailable { cursor: not-allowed; opacity: .6; }
-  .choice.sharing { margin: 0 0 4px; }
-  .choice.sharing label { padding: 10px 14px; }
+  /* The export formats: one table, a column for each format and a row for each thing a format can include. */
+  table.formats { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0; margin: 0 0 6px; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; font-size: .875rem; }
+  table.formats th, table.formats td { padding: 10px; border-top: 1px solid var(--line); border-left: 1px solid var(--line); text-align: left; vertical-align: top; }
+  table.formats thead th, table.formats thead td { border-top: none; }
+  table.formats tr > :first-child { border-left: none; width: 24%; }
+  table.formats tbody th { font-weight: 400; }
+  table.formats thead th { font-weight: 600; font-size: .8125rem; line-height: 1.35; overflow-wrap: break-word; }
+  table.formats thead label { display: block; cursor: pointer; }
+  table.formats thead input { display: block; margin: 0 0 6px; accent-color: var(--forest); }
+  table.formats .format-name, table.formats .not-built { display: block; }
+  table.formats .not-built { font-weight: 400; margin-top: 4px; }
+  table.formats tbody td { text-align: center; vertical-align: middle; font-size: 1.05rem; }
+  table.formats td.yes { color: var(--forest); }
+  table.formats td.no { color: var(--muted); }
+  table.formats .on { background: var(--canopy); }
+  table.formats .unavailable { opacity: .6; }
+  table.formats th.unavailable label { cursor: not-allowed; }
   .two-lists { display: flex; gap: 12px; flex-wrap: wrap; margin: 0 0 22px; }
   .two-lists .found-card { flex: 1 1 280px; margin-bottom: 0; }
   .two-lists h3 { margin-bottom: .6rem; }

@@ -83,7 +83,11 @@ function run(argv) {
     window_counts: historyWindowCounts(found, history),
     search_counts: historySearchCounts(found, history),
     overview: historyOverview(found, history),
-    evidence: historyEvidencePreview(found, history)
+    evidence: historyEvidencePreview(found, history),
+    notes_and_mistakes: historyNotesAndMistakes(found, history),
+    format_table: historyFormatTable(found, history),
+    sharing_level: historySharingLevel(found, history),
+    review_lists: historyReviewLists(found, history)
   });
 }
 """
@@ -165,6 +169,13 @@ FOUND: dict[str, Any] = {
         },
     ],
     "steps_left_out": 0,
+    # The notes and mistakes recorded with goodall on the made-up Mac: their kinds and days, never their words.
+    "notes_and_mistakes": [
+        {"kind": "note", "day": "2026-12-02"},
+        {"kind": "note", "day": "2026-12-03"},
+        {"kind": "note", "day": "2026-12-03"},
+        {"kind": "mistake", "day": "2026-12-03"},
+    ],
 }
 
 
@@ -606,3 +617,106 @@ def test_the_made_export_is_headed_done(driver_script: Path) -> None:
     made = reading_of(driver_script, {"stage": "made", "done": 0, "total": 0})
 
     assert made["export_done"] is True
+
+
+# The export tiers (goodall-kmq9)
+
+
+FIRST_FORMAT = "Metadata and what you wrote in this export summary"
+SECOND_FORMAT = (
+    "Metadata, what you wrote in this export summary, and contemporaneous annotations you recorded during "
+    "goodall work blocks"
+)
+
+
+def test_the_format_with_annotations_is_a_column_only_when_the_days_chosen_hold_some(driver_script: Path) -> None:
+    one_day = state_after(driver_script, FILLED_IN)
+    day_before = state_after(driver_script, [*FILLED_IN, ["since", "2026-12-02"], ["until", "2026-12-02"]])
+    none = state_after(driver_script, [*FILLED_IN, ["since", "2026-12-08"]])
+    without_a_record = json.loads(
+        ask(driver_script, FILLED_IN, history={key: FOUND[key] for key in FOUND if key != "notes_and_mistakes"})
+    )
+
+    assert one_day["notes_and_mistakes"] == {"notes": 2, "mistakes": 1}
+    columns = one_day["format_table"]["columns"]
+    assert [column["level"] for column in columns] == [
+        "metadata",
+        "notes_and_mistakes",
+        "redacted_highlights",
+        "redacted",
+    ]
+    assert [column["name"] for column in columns][:2] == [FIRST_FORMAT, SECOND_FORMAT]
+    assert [column["built"] for column in columns] == [True, True, False, False]
+    assert [column["chosen"] for column in columns] == [True, False, False, False]
+    assert day_before["notes_and_mistakes"] == {"notes": 1, "mistakes": 0}
+    assert len(day_before["format_table"]["columns"]) == 4
+    for table in (none["format_table"], without_a_record["format_table"]):
+        assert [column["level"] for column in table["columns"]] == ["metadata", "redacted_highlights", "redacted"]
+        assert "annotation" not in json.dumps(table)
+
+
+def test_the_format_table_marks_what_each_format_includes_and_says_nothing_twice(driver_script: Path) -> None:
+    table = state_after(driver_script, FILLED_IN)["format_table"]
+    none = state_after(driver_script, [*FILLED_IN, ["since", "2026-12-08"]])["format_table"]
+
+    assert [row["marks"] for row in table["rows"]] == [
+        [True, True, True, True],
+        [True, True, True, True],
+        [False, True, True, True],
+        [False, False, True, True],
+        [False, False, False, True],
+    ]
+    assert table["rows"][2]["words"].startswith("The 3 annotations (2 notes and 1 mistake marked) you recorded")
+    assert [row["marks"] for row in none["rows"]] == [
+        [True, True, True],
+        [True, True, True],
+        [False, True, True],
+        [False, False, True],
+    ]
+    said = json.dumps(table).lower()
+    assert "your mistake" not in said and "first choice" not in said
+
+
+def test_a_format_chosen_whose_annotations_the_days_no_longer_hold_falls_back_to_the_first(
+    driver_script: Path,
+) -> None:
+    changes = [*FILLED_IN, ["sharing_level", "notes_and_mistakes"], ["since", "2026-12-08"]]
+    none = state_after(driver_script, changes)
+    answers = ask(driver_script, changes, "answers")
+
+    assert none["sharing_level"] == "metadata"
+    assert "history.sharing_level" not in none["problems"]
+    assert [column["chosen"] for column in none["format_table"]["columns"]] == [True, False, False]
+    assert 'sharing_level = "metadata"' in answers
+
+
+def test_choosing_the_format_with_annotations_is_saved_and_read_and_a_format_not_built_is_a_problem(
+    driver_script: Path, tmp_path: Path
+) -> None:
+    chosen = [*FILLED_IN, ["sharing_level", "notes_and_mistakes"]]
+    answers_file = tmp_path / "goodall-answers.toml"
+    answers_file.write_text(ask(driver_script, chosen, "answers"))
+
+    reading = history_share.read_history_file(answers_file, CODE)
+    not_built = state_after(driver_script, [*FILLED_IN, ["sharing_level", "redacted_highlights"]])["problems"]
+
+    assert isinstance(reading, HistoryAnswers), reading
+    assert reading.sharing_level == "notes_and_mistakes"
+    assert state_after(driver_script, chosen)["problems"] == {}
+    assert state_after(driver_script, chosen)["format_table"]["columns"][1]["chosen"] is True
+    assert "not built yet" in not_built["history.sharing_level"]
+    assert "first two" not in not_built["history.sharing_level"]
+
+
+def test_review_says_whether_the_annotations_go_or_stay(driver_script: Path) -> None:
+    lowest = state_after(driver_script, FILLED_IN)["review_lists"]
+    with_them = state_after(driver_script, [*FILLED_IN, ["sharing_level", "notes_and_mistakes"]])["review_lists"]
+
+    line = "The 3 annotations (2 notes and 1 mistake marked) you recorded during goodall work blocks in these days"
+    assert lowest["goes"][0] == "What you wrote in this export summary, first in the export"
+    assert [words for words in lowest["stays"] if words.startswith(line)] == [line]
+    assert [words for words in lowest["goes"] if words.startswith(line)] == []
+    assert [words for words in with_them["goes"] if words.startswith(line)] == [
+        line + ", with keys and addresses replaced"
+    ]
+    assert [words for words in with_them["stays"] if words.startswith(line)] == []

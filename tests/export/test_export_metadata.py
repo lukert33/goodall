@@ -22,7 +22,7 @@ import os
 import re
 import subprocess
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path, PurePosixPath
 
@@ -43,12 +43,14 @@ from goodall.core import exit_codes
 from goodall.core.fake_runner import FakeRunner, PretendProgram
 from goodall.core.runner import RealRunner
 from goodall.core.terminal import Terminal
+from goodall.export import notes_and_mistakes
 from goodall.export.metadata_export import (
     METADATA_EXPORT_RULES_VERSION,
     MetadataExportRequest,
     run_export_metadata,
     session_transcript_of,
 )
+from goodall.export.redaction import Redactor
 
 NOW = datetime(2026, 12, 8, 12, 0, tzinfo=UTC)
 SINCE = "2026-11-28"
@@ -932,3 +934,142 @@ def test_an_export_asked_for_steps_only_leaves_out_bookkeeping_entries_the_setup
     assert any(entry["kind"] == "entry" for entry in all_entries), "the synthetic history needs a bookkeeping entry"
     assert not any(entry["kind"] in ("entry", "unfamiliar_entry") for entry in kept)
     assert 0 < len(kept) < len(all_entries)
+
+
+# The export tiers (goodall-kmq9): notes and marked mistakes leave only when asked for, and redacted.
+
+NOTE_PROSE = "SYNTHETIC-NOTE-PROSE asked the agent to stop. Told ops@example.com."
+MISTAKE_PROSE = "SYNTHETIC-MISTAKE-PROSE the agent pushed to main without asking."
+SUMMARY_PROSE = "SYNTHETIC-POSTMORTEM written a week later."
+
+
+def write_a_note_and_a_mistake(eval_account: EvalAccount, at: datetime) -> list[str]:
+    """Write a note and a marked mistake with a postmortem summary into the record repo; return their ids."""
+    note = records.build_note("ada-lovelace", at, at, NOTE_PROSE)
+    marked = records.build_mistake("ada-lovelace", at + timedelta(minutes=3), MISTAKE_PROSE)
+    mistake = replace(marked, postmortem_summary=SUMMARY_PROSE, impact="costly_fix")
+    for record in (note, mistake):
+        record_file = eval_account.record_repo / records.relative_path_for(record)
+        record_file.parent.mkdir(parents=True, exist_ok=True)
+        record_file.write_text(records.render_record(record))
+    return [note.id, mistake.id]
+
+
+def eval_with_a_note_and_a_mistake(eval_account: EvalAccount) -> list[str]:
+    start = run_goodall(["start"], fake_runner(), BLOCK_START)
+    assert start.exit_code == 0, start.standard_error
+    write_claude_session(eval_account, BLOCK_START + timedelta(minutes=5))
+    assert run_goodall(["stop"], fake_runner(), BLOCK_END).exit_code == 0
+    ids = write_a_note_and_a_mistake(eval_account, BLOCK_START + timedelta(minutes=20, seconds=30))
+    (eval_account.log_directory / "timeline" / "timeline.sqlite3").unlink()
+    return ids
+
+
+def test_an_eval_export_holds_no_word_of_a_note_or_a_mistake_unless_they_are_asked_for(
+    eval_account: EvalAccount,
+) -> None:
+    eval_with_a_note_and_a_mistake(eval_account)
+
+    run = run_goodall(["export", "metadata", "--json"], fake_runner(), BLOCK_END + timedelta(minutes=1))
+
+    assert run.exit_code == exit_codes.SUCCESS, run.standard_error
+    export_folder = eval_account.log_directory / "exports" / "metadata"
+    written = everything_written_in(export_folder) + run.standard_output
+    for private_value in ("SYNTHETIC-NOTE-PROSE", "SYNTHETIC-MISTAKE-PROSE", "SYNTHETIC-POSTMORTEM"):
+        assert private_value not in written
+    assert "notes_and_mistakes" not in exported_timeline(export_folder)
+    counts = json.loads(run.standard_output)["counts"]
+    assert (counts["notes"], counts["mistakes"]) == (0, 0)
+    # With nothing entered for the export and nothing asked for, it is still metadata only, and says so.
+    assert "Sharing level: metadata only." in " ".join((export_folder / "README.md").read_text().split())
+
+
+def test_an_eval_export_asked_for_notes_and_mistakes_holds_their_words_redacted_and_nothing_else_of_them(
+    eval_account: EvalAccount,
+) -> None:
+    ids = eval_with_a_note_and_a_mistake(eval_account)
+
+    run = run_goodall(
+        ["export", "metadata", "--notes-and-mistakes", "--json"], fake_runner(), BLOCK_END + timedelta(minutes=1)
+    )
+
+    assert run.exit_code == exit_codes.SUCCESS, run.standard_error
+    export_folder = eval_account.log_directory / "exports" / "metadata"
+    document = exported_timeline(export_folder)
+    assert document["notes_and_mistakes"] == [
+        {
+            "kind": "note",
+            "occurred_at": "2026-11-16T09:50Z",
+            "written_at": "2026-11-16T09:50Z",
+            "actor": "human",
+            "work_block": "work-block-1",
+            "text": "SYNTHETIC-NOTE-PROSE asked the agent to stop. Told [EMAIL_1].",
+        },
+        {
+            "kind": "mistake",
+            "occurred_at": "2026-11-16T09:53Z",
+            "written_at": "2026-11-16T09:53Z",
+            "actor": "human",
+            "work_block": "work-block-1",
+            "text": MISTAKE_PROSE,
+        },
+    ]
+    written = everything_written_in(export_folder) + run.standard_output
+    # What was added looking back, the contributor and the records' ids stay out.
+    for private_value in ("SYNTHETIC-POSTMORTEM", "costly_fix", "ops@example.com", "ada-lovelace", *ids):
+        assert private_value not in written
+    readme = " ".join((export_folder / "README.md").read_text().split())
+    assert "Sharing level: metadata, with the annotations the person recorded at the time." in readme
+    assert (
+        "After this header come 2 annotations (1 note and 1 mistake marked) the person recorded with goodall at the"
+        in readme
+    )
+    assert "**Note**, written at the time by the person, 2026-11-16 09:50 UTC: “SYNTHETIC-NOTE-PROSE" in readme
+    assert (
+        "**Mistake marked**, recorded at the time by the person, 2026-11-16 09:53 UTC: “SYNTHETIC-MISTAKE-PROSE"
+        in readme
+    )
+    assert "They may still name a person, a file or a project" in readme
+    counts = json.loads(run.standard_output)["counts"]
+    assert (counts["notes"], counts["mistakes"]) == (1, 1)
+
+
+def test_a_backdated_note_says_when_it_was_written_and_the_moment_it_is_about(tmp_path: Path) -> None:
+    about = datetime(2026, 12, 2, 15, 0, tzinfo=UTC)
+    written_at = about + timedelta(hours=3)
+    note = records.build_note("ada-lovelace", about, written_at, "It began to go wrong here.")
+    record_file = tmp_path / records.relative_path_for(note)
+    record_file.parent.mkdir(parents=True)
+    record_file.write_text(records.render_record(note))
+    (tmp_path / records.MISTAKES_FOLDER).mkdir()
+    (tmp_path / records.MISTAKES_FOLDER / "not-a-mistake.md").write_text("no header here\n")
+
+    gathered = notes_and_mistakes.gather(tmp_path)
+    documents = notes_and_mistakes.released(gathered, Redactor([]), {})
+    section = notes_and_mistakes.as_markdown(gathered, documents, lambda moment: moment.strftime("%H:%M"), "0")
+
+    assert "**Note** about 15:00, written by the person at 18:00: “It began to go wrong here.”" in section
+    assert "written at the time by the person" not in section
+    # A file that is not a record is counted, never named, and stops nothing.
+    assert gathered.unreadable == 1
+    assert notes_and_mistakes.gather(None).recorded == []
+
+
+def test_notes_and_mistakes_are_chosen_by_the_day_of_the_moment_each_is_about(tmp_path: Path) -> None:
+    for day in (1, 2, 3):
+        noon = datetime(2026, 12, day, 12, 0).astimezone()
+        note = records.build_note("ada-lovelace", noon, noon, f"Note of day {day}.")
+        record_file = tmp_path / records.relative_path_for(note)
+        record_file.parent.mkdir(parents=True, exist_ok=True)
+        record_file.write_text(records.render_record(note))
+
+    one_day = notes_and_mistakes.gather(tmp_path, date(2026, 12, 2), date(2026, 12, 2))
+    from_the_second = notes_and_mistakes.gather(tmp_path, date(2026, 12, 2), None)
+
+    assert [words.text for words in one_day.recorded] == ["Note of day 2."]
+    assert [words.text for words in from_the_second.recorded] == ["Note of day 2.", "Note of day 3."]
+    assert notes_and_mistakes.days_recorded(tmp_path) == [
+        {"kind": "note", "day": "2026-12-01"},
+        {"kind": "note", "day": "2026-12-02"},
+        {"kind": "note", "day": "2026-12-03"},
+    ]

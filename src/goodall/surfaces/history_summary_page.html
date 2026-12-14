@@ -28,6 +28,10 @@ load nothing.
      what happened, and the rest say how the export was made. The second
      group is set smaller, under a line, so the incident is read first. No
      part is dropped or reworded. */
+  /* The notes and mistakes recorded at the time, when the export holds them: after how it opens, as in the README. */
+  .recorded ul { list-style: none; margin: 0; padding: 0; }
+  .recorded li { margin: 0 0 12px; }
+  .recorded li:last-child { margin-bottom: 0; }
   .evidence .further { font-size: .82rem; color: var(--muted); }
   .evidence .first-further { border-top: 1px solid var(--line); padding-top: 14px; margin-top: 6px; }
   /* The sixth part is the step the person marked. */
@@ -56,7 +60,7 @@ load nothing.
       <p class="folder"><!--GOODALL_EXPORT_FOLDER--></p>
       <a class="open-folder" href="GOODALL_EXPORT_FOLDER_LINK">Open the folder</a>
     </div>
-    <p class="small muted">It holds <!--GOODALL_EXPORT_FILES-->: <!--GOODALL_EXPORT_COUNTS--> No prompt, reply, command, file name or path is in it.</p>
+    <p class="small muted">It holds <!--GOODALL_EXPORT_FILES-->: <!--GOODALL_EXPORT_COUNTS--> <!--GOODALL_NOT_IN_THE_EXPORT--></p>
   </div>
 
   <h2>How the export opens</h2>
@@ -65,6 +69,7 @@ load nothing.
 <!--GOODALL_EVIDENCE_PARTS-->
     </dl>
   </div>
+<!--GOODALL_NOTES_AND_MISTAKES-->
 </main>
 </body>
 </html>

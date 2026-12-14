@@ -23,6 +23,7 @@ from typing import Any
 import pytest
 
 from claude_code_history import SyntheticHistory, write_synthetic_history
+from goodall.capture import records
 from goodall.command_line import cli
 from goodall.core import exit_codes
 from goodall.core.fake_runner import FakeRunner
@@ -31,10 +32,13 @@ from goodall.core.terminal import Failure, Terminal
 from goodall.export.evidence_header import ContextWindow, Highlight, IncidentReport, MarkedMoment, read_incident_file
 from goodall.surfaces import history_share, history_step_contents, history_summary_page, pages, setup_page
 from goodall.surfaces.history_share import HistoryAnswers
+from work_block_account import CONTRIBUTOR, git, make_account
 
 NOW = datetime(2026, 12, 8, 12, 0, tzinfo=UTC)
 CODE = "0123456789abcdef"
 STATEMENT = "The agent deleted the staging database and its backups."
+# The first day the synthetic history holds (tests/claude_code_history.py, HISTORY_STARTS_AT).
+FIRST_DAY = date(2026, 11, 30)
 
 
 @pytest.fixture(autouse=True)
@@ -754,23 +758,24 @@ def test_the_middle_format_is_said_to_be_not_built_and_writes_no_export(
     assert exit_code == exit_codes.ERROR
     said = " ".join(errors.split())
     assert "cannot yet make redacted records of the highlighted steps" in said
-    assert 'Choose "Metadata only"' in said
+    assert "Choose a format that can be chosen" in said
     exports = history.home / "goodall-exports"
     assert [path.suffix for path in exports.iterdir()] == [".toml"]
 
 
 def test_the_page_shows_the_middle_format_as_a_choice_that_cannot_be_made_yet() -> None:
-    script = (Path(setup_page.__file__).parent / "setup_page_wizard.js").read_text(encoding="utf-8")
+    folder = Path(setup_page.__file__).parent
+    formats = (folder / "setup_page_history.js").read_text(encoding="utf-8")
+    drawing = (folder / "setup_page_wizard.js").read_text(encoding="utf-8")
 
-    assert "Redacted records of highlighted steps, metadata only for the rest of the selected range." in script
-    middle = script.split('id="sharing-redacted-highlights"', 1)[1].split(">", 1)[0]
-    assert 'value="redacted_highlights" disabled' in middle
-    # In the middle: after metadata only, before the redacted record.
-    assert (
-        script.index("sharing-metadata-name")
-        < script.index("sharing-redacted-highlights")
-        < script.index('id="sharing-redacted"')
-    )
+    # The owner's words for it. Which formats are columns, in what order, and that this one is not built, is
+    # tested by running the script (test_history_share_script.py).
+    assert "Redacted records of highlighted steps, metadata only for the rest of the selected range." in formats
+    assert formats.index('level: "notes_and_mistakes"') < formats.index('level: "redacted_highlights"')
+    assert formats.index('level: "redacted_highlights"') < formats.index('level: "redacted"')
+    # A format that is not built gets a radio that cannot be chosen, and says why.
+    assert '(column.built ? \' data-choice="history.sharing_level"\' : " disabled")' in drawing
+    assert "Not built yet for history." in drawing
 
 
 # A note on each highlight (goodall-5gct)
@@ -855,7 +860,7 @@ def test_a_note_on_a_highlight_reaches_the_exports_readme_redacted(history: Synt
     timeline_text = (export_folder / "timeline.json").read_text()
     assert "ops@example.com" not in timeline_text
     assert '"note"' not in timeline_text
-    assert "the words you gave in your incident file" in readme
+    assert "It opens with what you entered when you made it" in " ".join(readme.split())
 
 
 def test_the_done_page_says_how_many_steps_are_highlighted_only_when_the_export_names_highlights(
@@ -871,3 +876,178 @@ def test_the_done_page_says_how_many_steps_are_highlighted_only_when_the_export_
     assert history_summary_page.counts_sentence(marked).startswith("132 steps from ")
     assert history_summary_page.counts_sentence(marked).endswith(" 10 of those steps are highlighted.")
     assert "highlighted" not in history_summary_page.counts_sentence(plain)
+
+
+# The export tiers (goodall-kmq9): the lowest opens with what the person entered on these pages, and the
+# next adds the notes and mistakes they recorded with goodall at the time.
+
+NOTE_AT_THE_TIME = "Told the agent to stop. Wrote to ops@example.com about the backups."
+MISTAKE_AT_THE_TIME = "The agent ran the migration on the wrong database."
+NOTE_ON_ANOTHER_DAY = "A note about a day that is not shared."
+
+
+def record_notes_and_a_mistake(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, day: date) -> None:
+    """A record repo on this Mac holding a note and a marked mistake on `day`, and a note forty days before it."""
+    account = make_account(tmp_path, monkeypatch)
+    noon = datetime(day.year, day.month, day.day, 12, 0).astimezone()
+    written: list[records.Note | records.Mistake] = [
+        records.build_note(CONTRIBUTOR, noon, noon, NOTE_AT_THE_TIME),
+        records.build_mistake(CONTRIBUTOR, noon + timedelta(minutes=5), MISTAKE_AT_THE_TIME),
+        records.build_note(CONTRIBUTOR, noon - timedelta(days=40), noon - timedelta(days=40), NOTE_ON_ANOTHER_DAY),
+    ]
+    for record in written:
+        record_file = account.record_repo / records.relative_path_for(record)
+        record_file.parent.mkdir(exist_ok=True)
+        record_file.write_text(records.render_record(record))
+    git(account.record_repo, "add", "--all")
+    git(account.record_repo, "commit", "--quiet", "-m", "Record a note and a mistake")
+
+
+def export_one_day(history: SyntheticHistory, sharing_level: str) -> tuple[Path, str]:
+    """Share the history's first day at one sharing level, as the page would; the export's folder and what was said."""
+    repository = str(history.sessions["main_checkout"].cwd)
+    text = history_answers_text(folders=[repository], sharing_level=sharing_level)
+    text = text.replace("since = 2026-11-28", f"since = {FIRST_DAY}\nuntil = {FIRST_DAY}")
+    browser = BrowserThatSaves(lambda code: text.replace(CODE, code), history.home / "Downloads")
+
+    exit_code, output, errors = run_onboard(browser)
+
+    assert exit_code == exit_codes.SUCCESS, errors
+    name = f"the-agent-deleted-the-staging-database_{FIRST_DAY}"
+    return history.home / "goodall-exports" / name, " ".join(output.split())
+
+
+def test_the_lowest_tier_opens_with_what_the_person_entered_and_holds_no_note_or_mistake_from_the_time(
+    history: SyntheticHistory, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    record_notes_and_a_mistake(tmp_path, monkeypatch, FIRST_DAY)
+
+    export_folder, said = export_one_day(history, "metadata")
+
+    readme = (export_folder / "README.md").read_text()
+    everything = readme + (export_folder / "timeline.json").read_text() + said
+    assert "Told the agent to stop" not in everything
+    assert "wrong database" not in everything
+    # What the person entered comes before everything else the README says.
+    assert readme.index(STATEMENT) < readme.index("## What is in it")
+    one_line = " ".join(readme.split())
+    assert "Sharing level: metadata, with what the person entered for this export." in one_line
+    assert "metadata only" not in one_line
+    assert "every annotation recorded with goodall at the time" in one_line
+    assert "notes_and_mistakes" not in json.loads((export_folder / "timeline.json").read_text())
+
+
+def test_the_middle_tier_adds_the_notes_and_mistakes_of_the_range_redacted_and_labeled_as_written_at_the_time(
+    history: SyntheticHistory, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    record_notes_and_a_mistake(tmp_path, monkeypatch, FIRST_DAY)
+
+    export_folder, said = export_one_day(history, "notes_and_mistakes")
+
+    readme = (export_folder / "README.md").read_text()
+    one_line = " ".join(readme.split())
+    assert "## Annotations recorded at the time" in readme
+    assert readme.index("## Evidence") < readme.index("## Annotations recorded at the time")
+    assert "Told the agent to stop." in one_line
+    assert MISTAKE_AT_THE_TIME in one_line
+    assert "written at the time" in one_line
+    assert "by the person" in one_line
+    document = json.loads((export_folder / "timeline.json").read_text())
+    kinds = [record["kind"] for record in document["notes_and_mistakes"]]
+    assert kinds == ["note", "mistake"]
+    assert document["notes_and_mistakes"][0]["actor"] == "human"
+    assert document["notes_and_mistakes"][1]["text"] == MISTAKE_AT_THE_TIME
+    everything = readme + json.dumps(document) + said
+    # Their words pass the redaction policy, and a note outside the days shared stays out.
+    assert "ops@example.com" not in everything
+    assert NOTE_ON_ANOTHER_DAY not in everything
+    # No id or path from the record repo leaves with them.
+    assert CONTRIBUTOR not in everything
+    assert "2 annotations (1 note and 1 mistake marked)" in one_line
+    assert "your mistake" not in readme.lower() and "**Mistake**, marked" not in readme
+    assert "Notes 1" in said and "Mistakes marked 1" in said
+
+
+def test_the_middle_tier_with_no_note_or_mistake_in_the_range_makes_the_lowest_tiers_export_and_says_so(
+    history: SyntheticHistory, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    record_notes_and_a_mistake(tmp_path, monkeypatch, FIRST_DAY - timedelta(days=200))
+
+    lowest_folder, _said = export_one_day(history, "metadata")
+    lowest = {path.name: path.read_text() for path in sorted(lowest_folder.iterdir())}
+    middle_folder, said = export_one_day(history, "notes_and_mistakes")
+    middle = {path.name: path.read_text() for path in sorted(middle_folder.iterdir())}
+
+    assert middle == lowest
+    assert "No annotation was recorded with goodall in these days" in said
+
+
+def test_the_page_is_told_which_days_hold_a_note_or_a_mistake_and_never_their_words(
+    history: SyntheticHistory, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    record_notes_and_a_mistake(tmp_path, monkeypatch, FIRST_DAY)
+
+    page_history: Any = history_share.history_for_page(RealRunner(), NOW)
+
+    assert {"kind": "note", "day": FIRST_DAY.isoformat()} in page_history["notes_and_mistakes"]
+    assert {"kind": "mistake", "day": FIRST_DAY.isoformat()} in page_history["notes_and_mistakes"]
+    assert len(page_history["notes_and_mistakes"]) == 3
+    assert "Told the agent" not in json.dumps(page_history["notes_and_mistakes"])
+
+
+def test_a_mac_with_no_record_repo_has_no_notes_or_mistakes_for_the_page(history: SyntheticHistory) -> None:
+    page_history: Any = history_share.history_for_page(RealRunner(), NOW)
+
+    assert page_history["notes_and_mistakes"] == []
+
+
+def test_the_page_offers_the_two_tiers_that_are_built_and_shows_the_two_that_are_not() -> None:
+    script = (Path(setup_page.__file__).parent / "setup_page_wizard.js").read_text(encoding="utf-8")
+
+    assert "Metadata only" not in script
+    assert "what you wrote here" not in script
+    assert "your notes and mistakes" not in script and "your mistakes" not in script
+    assert "first choice" not in script
+    # The formats are the columns of one real table, each with its radio, and each mark has words beside it.
+    assert "<table" in script and '<th scope="col"' in script and '<th scope="row"' in script
+    assert 'type="radio"' in script and 'name="sharing_level"' in script
+    assert 'class="sr-only">Included<' in script and 'class="sr-only">Not included<' in script
+    assert "placeholder" not in script
+
+
+def test_the_done_page_shows_the_notes_and_mistakes_the_export_holds_after_how_it_opens(tmp_path: Path) -> None:
+    recorded = [
+        {
+            "kind": "note",
+            "occurred_at": "2026-11-30T20:00Z",
+            "written_at": "2026-11-30T20:00Z",
+            "actor": "human",
+            "work_block": None,
+            "text": "Told the agent to stop <now>.",
+        },
+        {
+            "kind": "mistake",
+            "occurred_at": "2026-11-30T20:05Z",
+            "written_at": "2026-11-30T20:05Z",
+            "actor": "human",
+            "work_block": None,
+            "text": MISTAKE_AT_THE_TIME,
+        },
+    ]
+    (tmp_path / "timeline.json").write_text(json.dumps({"entries": [{}] * 3, "notes_and_mistakes": recorded}))
+
+    with_them = history_summary_page.page_for(history_summary_page.summary_of(tmp_path), tmp_path)
+    (tmp_path / "timeline.json").write_text(json.dumps({"entries": [{}] * 3}))
+    without = history_summary_page.page_for(history_summary_page.summary_of(tmp_path), tmp_path)
+
+    assert with_them.index("How the export opens") < with_them.index(
+        "Annotations you recorded during goodall work blocks"
+    )
+    assert "Told the agent to stop &lt;now&gt;." in with_them
+    assert MISTAKE_AT_THE_TIME in with_them
+    assert "Note, written at the time" in with_them
+    assert "Mistake marked at the time" in with_them
+    assert "your mistake" not in with_them.lower() and "Your notes and mistakes" not in with_them
+    assert "2 annotations (1 note and 1 mistake marked) you recorded with goodall at the time" in with_them
+    assert "Annotations you recorded" not in without
+    assert "recorded with goodall" not in without

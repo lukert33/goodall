@@ -137,8 +137,10 @@ the export stops, writes nothing, and says to look in the term list.
   The raw records, the record repo and the unredacted database are read and
   never changed. An unredacted export refuses to replace a redacted
   database.
-- A note's prose stays out, as in the unredacted export (ADR 0031): version
-  0 does not decide how it may be shared.
+- A note's prose stays out of the Scout database, as in the unredacted
+  export (ADR 0031). The metadata export carries a note's and a marked
+  mistake's words through these same rules, and only when the person asks
+  for them (ADR 0047; `metadata-export.md`, "The tiers").
 - The database's `goodall-export.json` holds
   `"redaction_policy_version": "0"`, beside `rules_versions`, and every
   transcript's metadata holds `goodall_redaction_policy_version`. An

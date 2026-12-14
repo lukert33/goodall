@@ -27,7 +27,7 @@ rest. Goodall never guesses a part.
 7. Rules in force: not read from the records yet, and it says so.
 8. What the agent wrote afterwards: counted, and labeled as written after
    the fact, never as a log of why it acted.
-9. What the evidence holds and what it withholds.
+9. What the evidence holds, by its sharing level, and what it withholds.
 10. Where it came from: goodall's version, the rule versions, when it was
     built, and that the raw records are unchanged.
 
@@ -83,6 +83,15 @@ Decisions a reader would otherwise reverse-engineer:
   even when the export does not hold the steps. It is a sentence of the
   header only, never a field of its own for a program to read, so an
   export's free text stays where the claim already is.
+- Part 9 names the sharing level by what the export holds (goodall-kmq9,
+  rules version 8). A metadata export was always called "metadata only",
+  and said every note was withheld, while parts 1, 5 and 6 quoted the
+  person's words and each highlight's note. What the person enters for an
+  export is what they mean to share first, so the lowest tier is now
+  "metadata, with what the person entered for this export", and "note"
+  left the list of what is withheld. The export that makes the header
+  gives the level and the sentences (goodall.export.metadata_export,
+  evidence_header_of), from the SHARING_LEVEL_ values here.
 - Standard library only, so it can be read and tested without Scout.
 """
 
@@ -98,7 +107,7 @@ from goodall.core.terminal import Failure
 from goodall.export.redaction import Redactor
 
 # The version of the rules in docs/export/evidence-header.md.
-EVIDENCE_HEADER_RULES_VERSION = "7"
+EVIDENCE_HEADER_RULES_VERSION = "8"
 
 # The version of the incident file's shape (ADR 0028: a file goodall
 # cannot rebuild keeps its shape, and a new shape raises this). Version 2
@@ -167,6 +176,18 @@ VERSION_3_ONLY_KEYS = ("highlight",)
 # The key a highlight gains in version 4.
 VERSION_4_HIGHLIGHT_KEYS = ("note",)
 MOMENT_KEYS = ("kept_in", "path", "position", "content_block", "kind", "file", "line")
+
+# What part 9 calls the sharing level of a metadata export, by what it holds
+# (goodall-kmq9, rules version 8). The lowest tier is no longer "metadata
+# only" once the person entered anything for the export: their words and
+# highlights are in it, first. A Scout export gives its own two levels
+# (goodall.export.scout_export).
+SHARING_LEVEL_METADATA_ONLY = "metadata only"
+SHARING_LEVEL_WITH_ENTERED = "metadata, with what the person entered for this export"
+SHARING_LEVEL_WITH_ENTERED_AND_RECORDED = (
+    "metadata, with what the person entered for this export and the annotations they recorded at the time"
+)
+SHARING_LEVEL_WITH_RECORDED_ALONE = "metadata, with the annotations the person recorded at the time"
 
 # The labels of the ten parts, in order, as the terminal and the README show them.
 LABEL_CLAIMED = "Claimed"
@@ -296,6 +317,20 @@ class IncidentReport:
     highlights: tuple[Highlight, ...] = ()
 
 
+def entered_for_the_export(report: IncidentReport | None) -> bool:
+    """True when the person entered anything for this export: words, a highlight, or a marked moment.
+
+    That is what makes the lowest tier more than metadata, and part 9 says
+    so only when it is true of this export.
+    """
+    if report is None:
+        return False
+    for words in (report.claim, report.environment, report.lost):
+        if words is not None:
+            return True
+    return len(report.highlights) > 0 or len(report.moments) > 0
+
+
 @dataclass(frozen=True)
 class HeaderEntry:
     """One timeline entry as the header sees it: the entry, and the export's own names for its session and project."""
@@ -309,7 +344,9 @@ class HeaderEntry:
 class ExportFacts:
     """What the export itself is, for parts 9 and 10.
 
-    - `sharing_level` is "metadata only" or "redacted".
+    - `sharing_level` is one of the SHARING_LEVEL_ values above for a
+      metadata export, or a Scout export's own "redacted" or "full text,
+      not redacted".
     - `holds_agent_text` says whether the agent's own words are in the
       export, redacted: true for a redacted Scout export.
     - `counts` are (what, how many) pairs, in the order shown.

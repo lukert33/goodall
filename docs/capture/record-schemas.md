@@ -376,8 +376,9 @@ the file's name.
 
 Marking a mistake asks for prose alone: every judgment starts as `unknown`
 and the origin as untraced, to be filled in at a retrospective. A marked
-mistake holds the person's prose, so, like a note, it stays on this Mac and
-out of every export until redaction exists (ADR 0039).
+mistake holds the person's prose, so, like a note, it stays on this Mac
+(ADR 0039). Its words leave only in the metadata export's tier a person
+chooses for notes and mistakes, redacted (ADR 0047).
 
 <!-- example: mistake -->
 ````markdown
