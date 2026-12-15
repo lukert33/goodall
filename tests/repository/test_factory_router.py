@@ -270,6 +270,23 @@ def test_route_stops_asking_about_an_issue_it_failed_to_route_twice(workspace: F
     assert "left for the owner" in third_pass.stdout
 
 
+def test_route_does_not_count_an_expired_login_against_the_issues(workspace: FactoryWorkspace) -> None:
+    """A login that cannot sign in says nothing about the issue (goodall-3y8n)."""
+    workspace.add_issue("goodall-aaa")
+    workspace.add_issue("goodall-bbb")
+
+    workspace.extra_environment["FAKE_CLAUDE_SIGNED_OUT"] = "1"
+
+    result = workspace.factory("route")
+
+    assert result.returncode == 0, result.stderr
+    assert len(workspace.agent_calls()) == 1  # it stops at the first failure
+    assert "factory_route_failures" not in workspace.metadata("goodall-aaa")
+    assert "factory_route_failures" not in workspace.metadata("goodall-bbb")
+    assert "claude auth login" in result.stdout
+    assert "OAuth token has expired" in result.stdout
+
+
 def test_route_dry_run_asks_the_agent_and_changes_nothing(workspace: FactoryWorkspace) -> None:
     workspace.add_issue("goodall-aaa", labels=["needs-agent-triage"])
     workspace.answer("goodall-aaa", routing_answer("capture"))
@@ -325,6 +342,7 @@ def test_route_json_has_a_stable_shape(workspace: FactoryWorkspace) -> None:
             }
         ],
         "warning": "",
+        "signed_out_problem": "",
     }
 
 

@@ -95,6 +95,9 @@ class RoutingReport:
 
     decisions: list[RoutingDecision]
     not_routed: list[NotRouted]
+    # Set when the agent could not sign in. The pass stopped asking, counted nothing against any issue,
+    # and the factory starts no seat until the owner signs in (goodall-3y8n).
+    signed_out_problem: str = ""
 
 
 # --- What to route -------------------------------------------------------------
@@ -308,6 +311,10 @@ def route(dry_run: bool, limit: int) -> RoutingReport:
         problem = answer
         if answered:
             decision, problem = decision_from_answer(issue, answer)
+
+        if not answered and factory_agent.is_a_sign_in_failure(answer):
+            report.signed_out_problem = answer
+            break
 
         if decision is None:
             left_for_the_owner = False
