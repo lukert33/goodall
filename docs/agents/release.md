@@ -1,7 +1,8 @@
 # Releasing goodall
 
-Only the owner tags a release. No agent and no factory step tags, pushes a
-tag or publishes anything; an agent prepares the pull request below.
+The owner's only step is merging the pull request below. No agent and no
+factory step tags, pushes a tag or publishes anything; the `release` workflow
+(`.github/workflows/release.yml`) tags the merge.
 
 ## Scheme
 
@@ -19,15 +20,15 @@ match: `tests/repository/test_version_numbers.py` fails when they differ.
 
 1. In one pull request, change all three to the new number. It touches
    `pyproject.toml`, so it waits for the owner (AGENTS.md, "Git").
-2. After it merges, the owner pulls `main` and checks `goodall --version`
-   prints the new number.
-3. The owner writes the release notes as the tag message: the titles of the
-   pull requests merged since the last tag
-   (`git log --merges --format=%s <last tag>..main`). There is no changelog
-   file.
-4. The owner tags and pushes the tag:
+2. The owner merges it. That is the whole approval.
+3. On the push to `main`, the `release` workflow runs
+   `.github/scripts/tag_release.py`. If `v<version>` has no tag, it makes
+   the annotated tag on that commit and pushes it. The tag message is the
+   titles of the pull requests merged since the last tag. There is no
+   changelog file. An existing tag is never moved: a merge at a version that
+   is already tagged changes nothing.
+4. Check that the tag appeared (`git ls-remote --tags origin`). If the
+   workflow failed, re-run it from the Actions tab; its message says why.
 
-   ```
-   git tag -a v0.1.0 -m "goodall 0.1.0" -m "<merged pull request titles>"
-   git push origin v0.1.0
-   ```
+The workflow holds `contents: write` and nothing more, and runs only on a
+push to `main`, so a pull request's code never has a write token.

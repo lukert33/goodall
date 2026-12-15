@@ -1,0 +1,45 @@
+# Tags a release by itself when a push to main carries a version with no tag
+# (goodall-byqm). The owner approves a release by merging the pull request
+# that changes the version (docs/agents/release.md); this does the rest.
+#
+# Security choices a reader might otherwise undo:
+# - Triggered only by a push to main, never by a pull request, so code from a
+#   pull request never runs with a write token.
+# - The one permission is `contents: write`, which pushing a tag needs. The
+#   workflow runs no third-party action, only the checkout action quality-gates.yml
+#   already pins, and the script in .github/scripts/tag_release.py.
+# - The script never moves or replaces an existing tag.
+
+name: Release
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+# Two pushes in a row take turns, so they cannot race to make the same tag.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  tag:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check out the repository with its history and tags
+        # The tag message lists merges since the last tag, so it needs history.
+        # The token stays in the checkout so the script can push the tag.
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Tag the version if it has no tag
+        env:
+          GIT_AUTHOR_NAME: github-actions
+          GIT_AUTHOR_EMAIL: github-actions@users.noreply.github.com
+          GIT_COMMITTER_NAME: github-actions
+          GIT_COMMITTER_EMAIL: github-actions@users.noreply.github.com
+        run: python3 .github/scripts/tag_release.py
