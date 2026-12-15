@@ -1,0 +1,47 @@
+name: Something went wrong
+description: Goodall did not do what you expected.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for trying goodall. Please do not paste transcripts, prompts, file contents or secrets here: this page is public. Describe what happened in your own words.
+  - type: textarea
+    id: what_happened
+    attributes:
+      label: What happened?
+      description: What you did, and what goodall did. Paste terminal output if it has nothing private in it.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect instead?
+    validations:
+      required: true
+  - type: dropdown
+    id: impact
+    attributes:
+      label: How much did it get in your way?
+      options:
+        - It stopped me: I could not go on.
+        - It broke part of what I was doing, and I found a way around it.
+        - It was confusing or awkward, and nothing was lost.
+    validations:
+      required: true
+  - type: checkboxes
+    id: agent_apps
+    attributes:
+      label: Which agent apps were you using?
+      options:
+        - label: Claude Code
+        - label: Claude desktop app
+        - label: Codex
+        - label: Antigravity
+        - label: OpenCode
+        - label: Other
+  - type: textarea
+    id: versions
+    attributes:
+      label: Versions
+      description: The output of goodall --version, and your macOS version.

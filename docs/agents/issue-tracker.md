@@ -1,8 +1,13 @@
 # Issue tracker: Beads
 
 Issues, specs and tickets for this repo live in Beads, a local issue database
-driven by the `bd` command. Use `bd` for every operation; this repo does not
-use GitHub Issues. Run `bd prime` for the full command reference.
+driven by the `bd` command. Use `bd` for every operation. Run `bd prime` for
+the full command reference.
+
+GitHub Issues is where people outside the project write in, through the bug
+and feature forms in `.github/ISSUE_TEMPLATE/`; Beads is where the work is
+tracked. Agents do not work from a GitHub issue directly: it is brought into
+Beads first (goodall-xnjl).
 
 Issue ids look like `goodall-yjt` (top level) and `goodall-yjt.3` (a child).
 

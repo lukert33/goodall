@@ -1,0 +1,3 @@
+# Blank issues are off so every submission answers "how much did it get in
+# your way?" (the `impact` field in bug.yml and feature.yml).
+blank_issues_enabled: false

@@ -1,0 +1,42 @@
+name: Something goodall should do
+description: Tell us about work goodall did not help with, or could help with better.
+labels: ["feature"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for trying goodall. Please do not paste transcripts, prompts, file contents or secrets here: this page is public. Describe what happened in your own words.
+  - type: textarea
+    id: goal
+    attributes:
+      label: What are you trying to do?
+      description: The work you were in the middle of, not the feature you have in mind.
+    validations:
+      required: true
+  - type: textarea
+    id: help
+    attributes:
+      label: What would help?
+    validations:
+      required: true
+  - type: dropdown
+    id: impact
+    attributes:
+      label: What kind of change is this?
+      options:
+        - Goodall cannot do this at all, and it stops me using it.
+        - Goodall cannot do this at all, and I get by without it.
+        - "Goodall already does this, and I want it in a better form: a different command, page, menu, file format or place."
+    validations:
+      required: true
+  - type: checkboxes
+    id: agent_apps
+    attributes:
+      label: Which agent apps do you use?
+      options:
+        - label: Claude Code
+        - label: Claude desktop app
+        - label: Codex
+        - label: Antigravity
+        - label: OpenCode
+        - label: Other
