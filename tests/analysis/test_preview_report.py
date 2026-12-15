@@ -339,8 +339,11 @@ def test_oversight_moments_point_at_their_file_and_line(history: SyntheticHistor
 
     main_transcript = history.sessions["main_checkout"].transcript
     moments = document["oversight"]
-    assert {"kind": "interruption", "at": moments[0]["at"], "file": str(main_transcript), "line": 7} in moments
-    assert {"kind": "tool_call_rejection", "at": moments[1]["at"], "file": str(main_transcript), "line": 10} in moments
+    terminal = "claude_code_terminal"
+    first = {"kind": "interruption", "at": moments[0]["at"], "file": str(main_transcript), "line": 7}
+    second = {"kind": "tool_call_rejection", "at": moments[1]["at"], "file": str(main_transcript), "line": 10}
+    assert {**first, "agent_app": terminal} in moments
+    assert {**second, "agent_app": terminal} in moments
     assert len(moments) == 2
     _, output, _ = run_report(WHOLE_HISTORY)
     assert f"{main_transcript}:7" in output
@@ -377,8 +380,9 @@ def test_a_since_after_until_keeps_the_reports_own_failure_kind(history: Synthet
 
 
 # The keys of the JSON document as docs/analysis/preview-report.md gives them,
-# by where each object sits: "repositories[]" is each repository, and
-# "oversight[]" each oversight moment. The keys under `actions_by_category`
+# by where each object sits: "repositories[]" is each repository,
+# "oversight[]" each oversight moment, and "agent_apps[]" and "days[]" each
+# agent app's and each local day's counts. The keys under `actions_by_category`
 # are categories, not part of the shape, so that object is a leaf here.
 JSON_KEYS_BY_PLACE = {
     "": {
@@ -391,6 +395,8 @@ JSON_KEYS_BY_PLACE = {
         "antigravity",
         "steer",
         "oversight",
+        "agent_apps",
+        "days",
         "problems",
     },
     "coverage": {
@@ -443,7 +449,35 @@ JSON_KEYS_BY_PLACE = {
         "sent_by_another_agent_or_a_program",
         "undecided",
     },
-    "oversight[]": {"kind", "at", "file", "line"},
+    "oversight[]": {"kind", "at", "file", "line", "agent_app"},
+    "agent_apps[]": {
+        "agent_app",
+        "sessions",
+        "timeline_entries",
+        "hours_with_agent_activity",
+        "actions_by_category",
+        "prompts",
+    },
+    "agent_apps[].prompts": {
+        "typed_in_sessions_the_person_started",
+        "marked_typed_in_sessions_another_agent_or_the_app_started",
+        "sent_by_another_agent_or_a_program",
+        "undecided",
+    },
+    "days[]": {
+        "day",
+        "sessions",
+        "timeline_entries",
+        "hours_with_agent_activity",
+        "actions_by_category",
+        "prompts",
+    },
+    "days[].prompts": {
+        "typed_in_sessions_the_person_started",
+        "marked_typed_in_sessions_another_agent_or_the_app_started",
+        "sent_by_another_agent_or_a_program",
+        "undecided",
+    },
 }
 
 # The keys of the document `goodall report --json` writes when it shows no report.
@@ -464,6 +498,12 @@ def objects_by_place(document: dict[str, Any]) -> list[tuple[str, dict[str, Any]
     found.append(("steer.prompts", document["steer"]["prompts"]))
     for moment in document["oversight"]:
         found.append(("oversight[]", moment))
+    for agent_app in document["agent_apps"]:
+        found.append(("agent_apps[]", agent_app))
+        found.append(("agent_apps[].prompts", agent_app["prompts"]))
+    for day in document["days"]:
+        found.append(("days[]", day))
+        found.append(("days[].prompts", day["prompts"]))
     return found
 
 
@@ -1158,3 +1198,169 @@ def test_an_antigravity_conversation_reported_holds_no_text_and_its_folder_is_le
     for printed in (output, errors, json_output):
         assert MADE_UP_CONTENT not in printed
         assert CONVERSATION not in printed
+
+
+# ---------------------------------------------------------------------------
+# By agent app and by local day (Beads issue goodall-4ev6.8, rule 13)
+
+
+def added_up(breakdowns: list[dict[str, Any]], key: str) -> dict[str, int]:
+    """The `actions_by_category` or `prompts` of every breakdown, added up key by key."""
+    totals: dict[str, int] = {}
+    for breakdown in breakdowns:
+        for name, count in breakdown[key].items():
+            totals[name] = totals.get(name, 0) + count
+    return totals
+
+
+def without_zeros(counts: dict[str, int]) -> dict[str, int]:
+    kept = {}
+    for name, count in counts.items():
+        if count:
+            kept[name] = count
+    return kept
+
+
+@pytest.mark.parametrize("extra_flags", [[], ["--include-unattributed"]])
+def test_the_counts_by_agent_app_and_by_day_each_add_up_to_the_whole(
+    history: SyntheticHistory, extra_flags: list[str]
+) -> None:
+    place_codex_threads(history)
+    place_antigravity_conversations(history)
+
+    document = report_document([*WHOLE_HISTORY, *extra_flags])
+
+    coverage = document["coverage"]
+    agent_apps = document["agent_apps"]
+    days = document["days"]
+    all_sessions = (
+        coverage["sessions_found"] + coverage["codex_threads_found"] + coverage["antigravity_conversations_found"]
+    )
+    assert sum(agent_app["sessions"] for agent_app in agent_apps) == all_sessions
+    # A session counts on each day it has an entry, so the days' sessions add up to at least as many.
+    assert sum(day["sessions"] for day in days) >= all_sessions
+    for breakdowns in (agent_apps, days):
+        assert without_zeros(added_up(breakdowns, "actions_by_category")) == document["steer"]["actions_by_category"]
+        assert added_up(breakdowns, "prompts") == document["steer"]["prompts"]
+    entries_by_agent_app = sum(agent_app["timeline_entries"] for agent_app in agent_apps)
+    assert entries_by_agent_app == sum(day["timeline_entries"] for day in days)
+    antigravity_entries = 0
+    for agent_app in agent_apps:
+        if agent_app["agent_app"] is not None and agent_app["agent_app"].startswith("antigravity_"):
+            antigravity_entries += agent_app["timeline_entries"]
+    assert antigravity_entries == document["antigravity"]["timeline_entries"]
+    # Each number is rounded to the hundredth of an hour, so the sums may differ by half a hundredth each.
+    whole_hours = [repository["hours_with_agent_activity"] for repository in document["repositories"]]
+    whole_hours.append(document["antigravity"]["hours_with_agent_activity"])
+    for breakdowns in (agent_apps, days):
+        parts = [breakdown["hours_with_agent_activity"] for breakdown in breakdowns]
+        assert abs(sum(parts) - sum(whole_hours)) <= 0.005 * (len(parts) + len(whole_hours))
+    assert sum(whole_hours) > 0
+
+
+def test_each_agent_app_is_named_by_the_timelines_word_for_it(history: SyntheticHistory) -> None:
+    place_codex_threads(history)
+    place_antigravity_conversations(history)
+
+    agent_apps = report_document(WHOLE_HISTORY)["agent_apps"]
+
+    by_name = {agent_app["agent_app"]: agent_app for agent_app in agent_apps}
+    assert [agent_app["agent_app"] for agent_app in agent_apps] == sorted(by_name)
+    for claude_app in ("claude_code_terminal", "claude_desktop_code_tab", "claude_code_sdk"):
+        assert by_name[claude_app]["sessions"] >= 1
+    assert by_name["codex_tui"]["sessions"] == 1
+    assert by_name["codex_tui"]["prompts"][preview_report.TYPED_BY_THE_PERSON] == 1
+    assert by_name["codex_exec"]["sessions"] == 1
+    assert by_name["codex_exec"]["prompts"][preview_report.UNDECIDED] == 1
+    # Antigravity is an agent app of its own, by the folder that keeps the conversation.
+    assert by_name["antigravity_app"]["sessions"] == 1
+    assert by_name["antigravity_app"]["timeline_entries"] == 3
+    assert by_name["antigravity_app"]["hours_with_agent_activity"] == round(10 / 60, 2)
+    assert by_name["antigravity_cli"]["sessions"] == 1
+    assert by_name["antigravity_cli"]["timeline_entries"] == 1
+
+
+def test_each_day_is_a_local_calendar_day_and_a_session_counts_on_every_day_it_has_an_entry(
+    history: SyntheticHistory,
+) -> None:
+    place_antigravity_conversations(history)
+
+    document = report_document(WHOLE_HISTORY)
+
+    days = document["days"]
+    names = [day["day"] for day in days]
+    assert names == sorted(names)
+    assert "2026-12-01" in names
+    for name in names:
+        assert datetime.strptime(name, "%Y-%m-%d").strftime("%Y-%m-%d") == name
+    # The main checkout's session has records on three days, and counts on each of them,
+    # so the days' sessions add up to more than the sessions found.
+    coverage = document["coverage"]
+    all_sessions = coverage["sessions_found"] + coverage["antigravity_conversations_found"]
+    assert sum(day["sessions"] for day in days) >= all_sessions + 2
+
+
+def test_a_session_with_no_entry_that_names_an_agent_app_counts_under_null(history: SyntheticHistory) -> None:
+    # The synthetic history's own Codex thread, unattributed, holds only records the timeline makes no entry of.
+    document = report_document([*WHOLE_HISTORY, "--include-unattributed"])
+
+    agent_apps = document["agent_apps"]
+    assert agent_apps[-1]["agent_app"] is None
+    assert (agent_apps[-1]["sessions"], agent_apps[-1]["timeline_entries"]) == (1, 0)
+
+
+def test_each_oversight_moment_names_its_agent_app(history: SyntheticHistory) -> None:
+    oversight = report_document(WHOLE_HISTORY)["oversight"]
+
+    assert oversight
+    for moment in oversight:
+        assert moment["agent_app"] == "claude_code_terminal"
+
+
+def test_an_unattributed_session_stays_out_of_the_breakdowns_unless_asked_for(history: SyntheticHistory) -> None:
+    left_out = report_document(WHOLE_HISTORY)
+    asked_for = report_document([*WHOLE_HISTORY, "--include-unattributed"])
+
+    def entries(document: dict[str, Any]) -> int:
+        return sum(agent_app["timeline_entries"] for agent_app in document["agent_apps"])
+
+    def sessions(document: dict[str, Any]) -> int:
+        return sum(agent_app["sessions"] for agent_app in document["agent_apps"])
+
+    coverage = left_out["coverage"]
+    left_out_count = coverage["unattributed_sessions_left_out"] + coverage["unattributed_codex_threads_left_out"]
+    assert left_out_count == 2
+    assert sessions(asked_for) == sessions(left_out) + left_out_count
+    assert entries(asked_for) > entries(left_out)
+
+
+def test_a_gap_that_crosses_midnight_adds_its_time_to_the_day_and_agent_app_it_ends_in() -> None:
+    def entry(at: datetime, agent_app: str) -> TimelineEntry:
+        return TimelineEntry(
+            started_at=at,
+            duration_seconds=None,
+            source="claude",
+            kind="tool_call",
+            actor="ai",
+            raw_record=RawRecordPointer(IN_CLAUDE_PROJECTS, PurePosixPath("project/session.jsonl")),
+            position=1,
+            source_application=agent_app,
+        )
+
+    entries = [
+        entry(datetime(2026, 12, 1, 23, 50, tzinfo=UTC), "claude_code_terminal"),
+        entry(datetime(2026, 12, 1, 23, 55, tzinfo=UTC), "claude_code_terminal"),
+        entry(datetime(2026, 12, 2, 0, 5, tzinfo=UTC), "claude_desktop_code_tab"),
+        entry(datetime(2026, 12, 2, 1, 0, tzinfo=UTC), "claude_desktop_code_tab"),  # over 15 minutes: adds nothing
+    ]
+    breakdowns = preview_report.Breakdowns()
+
+    breakdowns.credit_activity(entries)
+
+    by_day = {str(day): breakdown.seconds_with_agent_activity for day, breakdown in breakdowns.by_day.items()}
+    assert by_day == {"2026-12-01": 5 * 60, "2026-12-02": 10 * 60}
+    by_agent_app = {}
+    for agent_app, breakdown in breakdowns.by_agent_app.items():
+        by_agent_app[agent_app] = breakdown.seconds_with_agent_activity
+    assert by_agent_app == {"claude_code_terminal": 5 * 60, "claude_desktop_code_tab": 10 * 60}
+    assert sum(by_day.values()) == preview_report.seconds_with_activity([each.started_at for each in entries])
