@@ -13,6 +13,10 @@ page (`tools/factory/factory_history.py`) shows the list at its top; and
 
 What waits on the owner:
 
+- (listed first, under a heading of its own, and announced like the rest) an issue brought in from a GitHub
+  issue an alpha tester wrote, labeled from-alpha and open, those where the person could not go on first
+  (`tools/factory/factory_alpha.py`, goodall-xnjl.3). Nothing a stranger typed is shown here: the text is
+  the fixed answer of the issue form;
 - an issue the factory parked;
 - a seat skipped until the owner looks (its last session left no handoff);
 - (listed apart, under "Defaults taken for you", and never announced: a default a seat or the coordinator
@@ -76,6 +80,7 @@ from __future__ import annotations
 import json
 from dataclasses import asdict, dataclass
 
+import factory_alpha
 import factory_defaults
 import factory_feedback
 import factory_hold
@@ -97,6 +102,9 @@ NOTIFICATION_TITLE = "goodall factory"
 BANNER_MOST_CHARACTERS = 70
 # Each kind of item in a banner: its name for one, and for more than one.
 KIND_IN_WORDS = {
+    "alpha_stopped": ("alpha report: a person could not go on", "alpha reports: people could not go on"),
+    "alpha_bug": ("alpha bug report", "alpha bug reports"),
+    "alpha_idea": ("alpha idea", "alpha ideas"),
     "parked": ("parked issue", "parked issues"),
     "skipped": ("skipped seat", "skipped seats"),
     "asks": ("issue that asks for you", "issues that ask for you"),
@@ -117,7 +125,9 @@ SECONDS_BEFORE_AN_UNQUEUED_COMMENT_IS_LISTED = 30 * 60
 @dataclass
 class WaitingItem:
     key: str  # the same while the item waits; see the module docstring
-    kind: str  # parked, skipped, asks, pull_request, stacked_on, cited_draft, waits_on_seat, owner_comment
+    # alpha_stopped, alpha_bug, alpha_idea, parked, skipped, asks, pull_request, stacked_on, cited_draft,
+    # waits_on_seat, owner_comment, default
+    kind: str
     what: str
     next_step: str
     waiting_on: str = "owner"  # "owner", or the key of the seat that has to fix the pull request
@@ -131,6 +141,42 @@ class WaitingList:
 
 
 DEFAULTS_HEADING = "Defaults taken for you:"
+# The kind of each alpha item, loudest first: the person could not go on, then a bug, then an idea.
+ALPHA_KINDS = ["alpha_stopped", "alpha_bug", "alpha_idea"]
+ALPHA_KIND_OF_ISSUE_KIND = {
+    factory_alpha.STOPPED: "alpha_stopped",
+    factory_alpha.BUG: "alpha_bug",
+    factory_alpha.IDEA: "alpha_idea",
+}
+
+
+def alpha_items(snapshot: factory_snapshot.Snapshot) -> list[WaitingItem]:
+    """One item for each open issue brought in from a GitHub issue (goodall-xnjl.3), could-not-go-on first.
+
+    The words come from the issue form's fixed answers and the issue's own address, never from what the
+    stranger typed: see `factory_alpha.py`.
+    """
+    items: list[WaitingItem] = []
+    for issue in issues_with_label(factory_alpha.LABEL, snapshot):
+        issue_id = str(issue.get("id"))
+        metadata = factory_runner.metadata_of(issue)
+        kind = ALPHA_KIND_OF_ISSUE_KIND.get(metadata.get("alpha_kind", ""), "alpha_bug")
+        answer = metadata.get("alpha_answer") or "no answer found"
+        address = str(issue.get("external_ref") or "")
+        items.append(
+            WaitingItem(
+                f"alpha {issue_id}",
+                kind,
+                f"{issue_in_words(issue)} is from a person trying goodall. They answered: {answer} GitHub: {address}",
+                f"bd show {issue_id}; read it on GitHub, reply there and close it there, then bd close {issue_id}",
+            )
+        )
+    ranked: list[WaitingItem] = []
+    for kind in ALPHA_KINDS:
+        for item in items:
+            if item.kind == kind:
+                ranked.append(item)
+    return ranked
 
 
 def default_items(snapshot: factory_snapshot.Snapshot) -> list[WaitingItem]:
@@ -459,7 +505,13 @@ def gather(snapshot: factory_snapshot.Snapshot | None = None) -> WaitingList:
     """
     if snapshot is None:
         snapshot = factory_snapshot.take()
-    items = issue_items(snapshot) + skipped_seat_items(snapshot) + usage_pause_items() + default_items(snapshot)
+    items = (
+        alpha_items(snapshot)
+        + issue_items(snapshot)
+        + skipped_seat_items(snapshot)
+        + usage_pause_items()
+        + default_items(snapshot)
+    )
     warnings: list[str] = []
     pull_requests = open_pull_requests()
     if pull_requests is None:
@@ -548,6 +600,7 @@ def owner_items(waiting: WaitingList) -> list[WaitingItem]:
 
 # Most urgent first. A kind not listed (a due calibration is not an item) sorts after every listed kind.
 KINDS_LOUDEST_FIRST = [
+    *ALPHA_KINDS,
     "asks",
     "parked",
     "skipped",
@@ -597,13 +650,22 @@ def as_text(waiting: WaitingList) -> str:
     lines: list[str] = []
     for_the_owner = []
     defaults = []
+    alpha = []
     for item in owner_items(waiting):
         if item.kind == "default":
             defaults.append(item)
+        elif item.kind in ALPHA_KINDS:
+            alpha.append(item)
         else:
             for_the_owner.append(item)
+    if alpha:
+        lines.append(factory_alpha.HEADING)
+        for item in alpha:
+            lines.append(f"- {item.what}")
+            lines.append(f"  Next: {item.next_step}")
     if not for_the_owner:
-        lines.append("Nothing waits on you.")
+        if not alpha:
+            lines.append("Nothing waits on you.")
     else:
         lines.append("Waiting on you:")
         for item in for_the_owner:

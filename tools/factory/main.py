@@ -20,6 +20,7 @@ asks through the `/factory` skill (`.claude/skills/factory/SKILL.md`):
     python3 tools/factory.py view [--port N]
     python3 tools/factory.py prune [--yes] [--json]
     python3 tools/factory.py tick
+    python3 tools/factory.py alpha-issues
     python3 tools/factory.py hold <issue> [--reason TEXT]
     python3 tools/factory.py unhold <issue> [--reason TEXT]
     python3 tools/factory.py review <pull request> [--dry-run]
@@ -89,6 +90,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import factory_adr_numbers
+import factory_alpha
 import factory_calibration
 import factory_defaults
 import factory_feedback
@@ -137,6 +139,11 @@ def parse_arguments(arguments: list[str]) -> argparse.Namespace:
         "waiting", help="List everything that waits on you, each with the next step to take."
     )
     waiting_parser.add_argument("--json", action="store_true", help="Print the list as JSON.")
+
+    subcommands.add_parser(
+        "alpha-issues",
+        help="Bring each new GitHub issue from an alpha tester into Beads, labeled from-alpha (a pass does this too).",
+    )
 
     owner_comments_parser = subcommands.add_parser(
         "owner-comments",
@@ -351,6 +358,10 @@ def run_tick() -> int:
 
 def run_tick_reading_once() -> int:
     retargeted = factory_stacked.retarget_stacked()
+    # Before the router, so an alpha issue is routed in the pass that finds it.
+    brought_in = factory_alpha.bring_in_new_issues()
+    for line in brought_in.lines:
+        print(line)
     sent_back = factory_feedback.send_back_feedback()
     sent_back_unmergeable = factory_unmergeable.send_back_unmergeable()
     for line in retargeted.lines + sent_back.lines + sent_back_unmergeable.lines:
@@ -363,6 +374,7 @@ def run_tick_reading_once() -> int:
     passed = factory_runner.PassReport() if routing.signed_out_problem else factory_runner.one_pass()
     passed.changed_beads = (
         passed.changed_beads
+        or brought_in.changed_beads
         or retargeted.changed_beads
         or sent_back.changed_beads
         or sent_back_unmergeable.changed_beads
@@ -571,6 +583,14 @@ def main(arguments: list[str]) -> int:
         elif parsed.subcommand == "waiting":
             waiting = factory_owner.gather_and_save()
             print(factory_owner.as_json(waiting) if parsed.json else factory_owner.as_text(waiting))
+        elif parsed.subcommand == "alpha-issues":
+            brought_in = factory_alpha.bring_in_new_issues()
+            for line in brought_in.lines or ["No new GitHub issues to bring in."]:
+                print(line)
+            if brought_in.changed_beads:
+                warning = factory_log.push_beads()
+                if warning:
+                    print(warning, file=sys.stderr)
         elif parsed.subcommand == "owner-comments":
             return run_owner_comments(parsed)
         elif parsed.subcommand == "looked":
