@@ -46,9 +46,9 @@ class Repository:
         self.git("merge", "--quiet", "--no-ff", "side", "-m", title)
         self.git("branch", "--quiet", "-D", "side")
 
-    def run_script(self) -> subprocess.CompletedProcess[str]:
+    def run_script(self, *flags: str) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
-            [sys.executable, str(TAG_SCRIPT)], cwd=self.directory, capture_output=True, text=True, check=False
+            [sys.executable, str(TAG_SCRIPT), *flags], cwd=self.directory, capture_output=True, text=True, check=False
         )
 
     def origin_tags(self) -> list[str]:
@@ -126,3 +126,143 @@ def test_missing_version_fails_with_what_to_do(tmp_path: Path) -> None:
     assert result.returncode == 1
     assert "pyproject.toml" in result.stderr
     assert repository.origin_tags() == []
+
+
+def tagged_at(tmp_path: Path, version: str) -> Repository:
+    """A repository whose newest tag is `v<version>`, with HEAD at that version."""
+    repository = Repository(tmp_path)
+    if version != "0.1.0":
+        repository.set_version(version, f"Raise to {version}")
+    repository.run_script()
+    return repository
+
+
+def test_patch_step_is_tagged_without_approval(tmp_path: Path) -> None:
+    repository = tagged_at(tmp_path, "0.1.0")
+    repository.set_version("0.1.1", "Patch")
+
+    result = repository.run_script()
+
+    assert result.returncode == 0, result.stderr
+    assert "v0.1.1" in repository.origin_tags()
+
+
+def test_minor_step_resets_patch_and_is_tagged_without_approval(tmp_path: Path) -> None:
+    repository = tagged_at(tmp_path, "0.1.4")
+    repository.set_version("0.2.0", "Minor")
+
+    result = repository.run_script()
+
+    assert result.returncode == 0, result.stderr
+    assert "v0.2.0" in repository.origin_tags()
+
+
+def test_lower_version_without_a_tag_is_refused(tmp_path: Path) -> None:
+    repository = tagged_at(tmp_path, "0.1.0")
+    repository.set_version("0.0.9", "Go back")
+
+    result = repository.run_script()
+
+    assert result.returncode == 1
+    assert "v0.1.0" in result.stderr
+    assert repository.origin_tags() == ["v0.1.0"]
+
+
+def test_skipped_patch_is_refused(tmp_path: Path) -> None:
+    repository = tagged_at(tmp_path, "0.1.0")
+    repository.set_version("0.1.2", "Skip")
+
+    result = repository.run_script()
+
+    assert result.returncode == 1
+    assert "0.1.1" in result.stderr
+    assert repository.origin_tags() == ["v0.1.0"]
+
+
+def test_skipped_minor_is_refused(tmp_path: Path) -> None:
+    repository = tagged_at(tmp_path, "0.1.0")
+    repository.set_version("0.3.0", "Skip")
+
+    result = repository.run_script()
+
+    assert result.returncode == 1
+    assert repository.origin_tags() == ["v0.1.0"]
+
+
+def test_minor_step_that_keeps_the_patch_is_refused(tmp_path: Path) -> None:
+    repository = tagged_at(tmp_path, "0.1.4")
+    repository.set_version("0.2.1", "Minor with a patch")
+
+    result = repository.run_script()
+
+    assert result.returncode == 1
+    assert repository.origin_tags() == ["v0.1.4"]
+
+
+def test_major_step_needs_the_owner_and_is_not_tagged(tmp_path: Path) -> None:
+    repository = tagged_at(tmp_path, "0.9.0")
+    repository.set_version("1.0.0", "Major")
+
+    result = repository.run_script()
+
+    assert result.returncode == 3
+    assert "approval" in result.stderr
+    assert "v1.0.0" not in repository.origin_tags()
+
+
+def test_major_step_is_tagged_when_the_approved_flag_is_given(tmp_path: Path) -> None:
+    repository = tagged_at(tmp_path, "0.9.0")
+    repository.set_version("1.0.0", "Major")
+
+    result = repository.run_script("--approved-major")
+
+    assert result.returncode == 0, result.stderr
+    assert "v1.0.0" in repository.origin_tags()
+
+
+def test_major_step_that_skips_a_major_is_refused_even_when_approved(tmp_path: Path) -> None:
+    repository = tagged_at(tmp_path, "0.9.0")
+    repository.set_version("2.0.0", "Skip a major")
+
+    result = repository.run_script("--approved-major")
+
+    assert result.returncode == 1
+    assert "v2.0.0" not in repository.origin_tags()
+
+
+def test_check_reports_a_good_version_and_tags_nothing(tmp_path: Path) -> None:
+    repository = tagged_at(tmp_path, "0.1.0")
+    repository.set_version("0.1.1", "Patch")
+
+    result = repository.run_script("--check")
+
+    assert result.returncode == 0, result.stderr
+    assert repository.origin_tags() == ["v0.1.0"]
+
+
+def test_check_refuses_a_bad_version(tmp_path: Path) -> None:
+    repository = tagged_at(tmp_path, "0.1.0")
+    repository.set_version("0.3.0", "Skip")
+
+    result = repository.run_script("--check")
+
+    assert result.returncode == 1
+    assert repository.origin_tags() == ["v0.1.0"]
+
+
+def test_check_reports_a_major_step_as_needing_approval(tmp_path: Path) -> None:
+    repository = tagged_at(tmp_path, "0.9.0")
+    repository.set_version("1.0.0", "Major")
+
+    result = repository.run_script("--check")
+
+    assert result.returncode == 3
+
+
+def test_check_passes_an_unchanged_tagged_version(tmp_path: Path) -> None:
+    repository = tagged_at(tmp_path, "0.1.0")
+    repository.merge_pull_request("Merge: unrelated")
+
+    result = repository.run_script("--check")
+
+    assert result.returncode == 0, result.stderr
