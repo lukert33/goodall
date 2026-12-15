@@ -103,7 +103,7 @@ from goodall.capture.record_repo import write_record
 from goodall.core import exit_codes
 from goodall.core.eval_config import (
     EvalForThisAccount,
-    activitywatch_is_kept_to_work_blocks,
+    activitywatch_is_the_persons_own,
     activitywatch_is_used,
     activitywatch_settings_missing_failure,
     missing_activitywatch_settings,
@@ -281,7 +281,7 @@ def make_sure_activitywatch_runs(terminal: Terminal, runner: Runner, eval_readin
         problem = activitywatch_settings_missing_failure(local_settings, eval_reading.eval_config, missing_settings)
         terminal.show_warnings([activitywatch_not_recording_failure(problem)])
         return False
-    if activitywatch_is_kept_to_work_blocks(local_settings):
+    if activitywatch_is_the_persons_own(local_settings):
         check = activitywatch_running.check_it_answers(runner, port, device_id, local_settings.settings_file)
     else:
         check = activitywatch_running.make_sure_it_runs(runner, port, device_id, local_settings.settings_file)
@@ -671,7 +671,7 @@ def end_active_work_block(
     # Not in mixed account mode, where the ActivityWatch is the person's
     # own and goodall copies only the work block's part of what it holds.
     activitywatch_quit = False
-    if activitywatch_is_used_by(eval_reading) and not activitywatch_is_kept_to_work_blocks(eval_reading.local_settings):
+    if activitywatch_is_used_by(eval_reading) and not activitywatch_is_the_persons_own(eval_reading.local_settings):
         quit_problem = activitywatch_launch_agent.quit_activitywatch(runner)
         if quit_problem is None:
             activitywatch_quit = True

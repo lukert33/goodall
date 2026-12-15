@@ -377,8 +377,9 @@ def activitywatch_is_used(local_settings: LocalSettings, eval_config: EvalConfig
     before the amendment. Every place that asks ActivityWatch anything, or
     notes that its data is to be copied, asks this first.
 
-    What "part of the record" means differs by mode, and
-    `activitywatch_is_kept_to_work_blocks` says which applies.
+    In both modes only each work block's own time is copied (goodall-g2g).
+    Who runs ActivityWatch differs by mode, which
+    `activitywatch_is_the_persons_own` says.
     """
     if not eval_config.activitywatch:
         return False
@@ -387,17 +388,14 @@ def activitywatch_is_used(local_settings: LocalSettings, eval_config: EvalConfig
     return local_settings.activitywatch_port is not None and local_settings.activitywatch_device_id is not None
 
 
-def activitywatch_is_kept_to_work_blocks(local_settings: LocalSettings) -> bool:
-    """True in mixed account mode, where the ActivityWatch is the person's own and goodall neither starts nor quits it.
+def activitywatch_is_the_persons_own(local_settings: LocalSettings) -> bool:
+    """True in mixed account mode, where the ActivityWatch is the person's own.
 
-    The name is older than what it now decides. Goodall asks ActivityWatch
-    only for each work block's own time in both account modes (goodall-g2g;
-    ADR 0016 amended 2026-12-15, ADR 0021 amended 2026-12-12), so what
-    differs by mode is who runs it: in a mixed account it is the person's
-    own, and goodall writes none of its settings; in dedicated account mode
-    goodall gives it its port and LaunchAgent, starts it and quits it. The
-    name stays because `goodall activitywatch remove --json` reports it as
-    `kept_to_work_blocks`, a public shape.
+    There goodall writes none of its settings and neither starts nor quits
+    it; in dedicated account mode goodall gives it its port and LaunchAgent,
+    starts it and quits it. What is copied is the same in both modes: each
+    work block's own time (goodall-g2g; ADR 0016 amended 2026-12-15, ADR
+    0021 amended 2026-12-12).
     """
     return local_settings.account_mode == MIXED_ACCOUNT_MODE
 
