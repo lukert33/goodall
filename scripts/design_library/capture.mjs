@@ -1,5 +1,6 @@
 // Takes the design library's screenshots: opens each page in headless Chrome, runs the steps a person would
-// take, and saves a picture and the page's text (what a reader sees, as plain text) for every shot.
+// take, and saves three things for every shot: a picture, the page's text (what a reader sees, as plain text), and
+// the page taken apart for the design canvas (canvas_screen.js), as JSON.
 //
 // Who calls it: scripts/design_library/build.py, which writes the pages and a manifest. Run it by hand only
 // to retake pictures from a manifest that is already written:
@@ -13,6 +14,8 @@
 //   picture shows what a person would see.
 // - The manifest's "prelude" is JavaScript run in the page after each load, before the steps: build.py keeps
 //   its small helpers there (fill a field, choose an option).
+// - Nothing moves while pictures are taken: a small arrow caught partway through turning made the same page give a
+//   different picture each time.
 
 import { spawn } from "node:child_process";
 import { readFileSync, writeFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
@@ -22,6 +25,13 @@ import { join } from "node:path";
 const CHROME = process.env.GOODALL_CHROME || "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const [manifestPath, outputFolder] = process.argv.slice(2);
 const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+const canvasScreenProgram = readFileSync(new URL("canvas_screen.js", import.meta.url), "utf8");
+const HOLD_STILL = `(() => {
+  const style = document.createElement("style");
+  style.dataset.capture = "";
+  style.textContent = "*, *::before, *::after { transition: none !important; animation: none !important; }";
+  document.head.append(style);
+})()`;
 mkdirSync(outputFolder, { recursive: true });
 
 const profile = mkdtempSync(join(tmpdir(), "goodall-design-library-"));
@@ -76,6 +86,7 @@ for (const shot of manifest.shots) {
   try {
     await send("Page.navigate", { url: "file://" + shot.file });
     await sleep(400);
+    await evaluate(HOLD_STILL);
     if (manifest.prelude) await evaluate(manifest.prelude);
     for (const step of shot.steps || []) {
       if (step.eval) await evaluate(step.eval);
@@ -92,6 +103,9 @@ for (const shot of manifest.shots) {
     writeFileSync(join(outputFolder, shot.name + ".png"), Buffer.from(picture.result.data, "base64"));
     const text = await evaluate("document.body.innerText");
     writeFileSync(join(outputFolder, shot.name + ".txt"), text.trim() + "\n");
+    await evaluate(`window.canvasScreenWidth = ${shot.canvas_width}`);
+    const screen = await evaluate(canvasScreenProgram);
+    writeFileSync(join(outputFolder, shot.name + ".json"), JSON.stringify(screen));
     console.log("took", shot.name);
   } catch (error) {
     failures += 1;

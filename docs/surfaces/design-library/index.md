@@ -1,18 +1,20 @@
 # Design library: how goodall looks today
 
-Taken 2026-12-14, by `scripts/design_library/build.py` (goodall-d4kp). Every picture is of the real page,
+Taken 2026-12-15, by `scripts/design_library/build.py` (goodall-d4kp). Every picture is of the real page,
 written by goodall's own code from made-up data (the demo's made-up history and made-up account), so
 nothing here is a real person's. The menu bar icon is drawn from the real menu model, not photographed:
-macOS draws the real menu. Each picture has the page's words as text in [copy.md](copy.md).
+macOS draws the real menu. Each picture has the page's words as text in [copy.md](copy.md), and a file in
+`canvas/` that the owner edits on the design canvas. [README.md](README.md) says how a round of edits goes.
 
-A change to a page that changes what a person sees is judged against these, and retakes them:
+A change to a page that changes what a person sees is judged against these, and rebuilds them:
 
 ```
 uv run python scripts/design_library/build.py
 ```
 
 It needs Node 22 or later and Chrome (at /Applications/Google Chrome.app, or named in `GOODALL_CHROME`).
-`--only <name prefix>` retakes some pictures and leaves the index as it was.
+A screen that did not change keeps its picture and its date. `--only <name prefix>` rebuilds some screens for a
+quick look and leaves the rest as it was; run it without `--only` before you commit.
 
 ## The setup page (goodall onboard, goodall settings)
 
@@ -36,7 +38,7 @@ It needs Node 22 or later and Chrome (at /Applications/Google Chrome.app, or nam
 | [Review: the export could not be made](images/setup-wizard-7-not-made.png) | Goodall has said the export failed | `goodall onboard`, then Share history already on this Mac | 2026-12-15 |
 | [New record, opened from a standard account](images/setup-new-1-standard-account.png) | Nothing answered yet | `goodall onboard` on a Mac whose history is not offered | 2026-12-14 |
 | [New record, opened from an administrator account](images/setup-new-2-administrator-account.png) | The account choice leans toward a separate account | `goodall onboard` on a Mac whose history is not offered | 2026-12-14 |
-| [New record, answers entered](images/setup-new-3-filled.png) | The name, description, goal and name filled in | `goodall onboard` on a Mac whose history is not offered | 2026-12-14 |
+| [New record, answers entered](images/setup-new-3-filled.png) | The name, description, goal and name filled in | `goodall onboard` on a Mac whose history is not offered | 2026-12-15 |
 | [New record, Finish pressed with answers missing](images/setup-new-4-problems.png) | The page lists what needs attention | `goodall onboard` on a Mac whose history is not offered | 2026-12-14 |
 | [New record, joining an eval already set up](images/setup-new-5-existing-eval.png) | An existing eval's answers shown | `goodall onboard` on a Mac whose history is not offered | 2026-12-14 |
 | [Settings](images/setup-settings-1.png) | `goodall settings`: the page for changing answers later | `goodall settings`, or Settings… in the menu bar icon's menu | 2026-12-14 |
@@ -64,7 +66,7 @@ It needs Node 22 or later and Chrome (at /Applications/Google Chrome.app, or nam
 
 | Screen | State | How to reach it | Taken |
 |---|---|---|---|
-| [Work blocks](images/work-blocks-page.png) | The latest ended work block first, with its rows | `goodall summary`, or Work blocks… in the menu bar icon's menu | 2026-12-14 |
+| [Work blocks](images/work-blocks-page.png) | The latest ended work block first, with its rows | `goodall summary`, or Work blocks… in the menu bar icon's menu | 2026-12-15 |
 
 ## The activity page
 

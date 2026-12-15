@@ -1,17 +1,19 @@
 # ruff: noqa: E501, TID251
 # E501: the pictures are drawn from long strings of markup. TID251: this script runs outside goodall and must stop
 # `goodall summary` once its page is written, which the runner has no way to do.
-"""Retake the design library: every browser page goodall shows, in each state a person reaches (goodall-d4kp).
+"""Rebuild the design library: every browser page goodall shows, in each state a person reaches (goodall-d4kp).
 
     uv run python scripts/design_library/build.py [--output docs/surfaces/design-library] [--only <name prefix>]
 
 What it is for. The owner asked for a library of how goodall looks and how its copy reads, so a later change
 is judged against it (2026-12-14). This script writes goodall's own pages with made-up data, opens each in
-headless Chrome, takes the steps a person would take to reach each state, and saves a picture and the page's
-text. It then writes the index (index.md) and the copy as text (copy.md).
+headless Chrome, takes the steps a person would take to reach each state, and saves a picture, the page's text and
+a canvas file, the form in which the owner edits it. It then writes the index (index.md), the copy as text
+(copy.md), the canvas's layout (canvas/canvas.json) and the fingerprints of what it was built from (sources.json).
 
 Who calls it: the person keeping the library current, after changing a page. tests/surfaces/test_design_library.py
-checks that the index and the pictures agree; it does not run Chrome.
+checks that the library's files agree and that no page changed since; it does not run Chrome. canvas_files.py
+compares the canvas the owner edits with what this wrote, and prepares the next version of it.
 
 Decisions a reader would otherwise reverse-engineer:
 
@@ -27,11 +29,17 @@ Decisions a reader would otherwise reverse-engineer:
 - The menu bar icon is drawn from the real model (menu-bar-icon/MenuModel.swift, compiled with the tests'
   driver): the rows and the icon's look are exactly its, drawn in HTML because macOS draws the real menu and
   a headless run cannot photograph it.
+- A picture is replaced only when its canvas file or its words changed. Chrome draws a rounded corner a shade
+  differently from one run to the next, so replacing them all would bury the pictures that really changed.
+- sources.json has one line for each file, not one fingerprint for all of them, so two branches that each change a
+  different page merge without a conflict.
 """
 
 import argparse
+import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -42,9 +50,35 @@ from pathlib import Path
 REPOSITORY = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPOSITORY / "docs" / "outreach"))
 sys.path.insert(0, str(REPOSITORY / "src"))
+sys.path.insert(0, str(Path(__file__).parent))
+
+import canvas_files  # noqa: E402 (it is beside this script, which the line above makes importable)
 
 DEFAULT_OUTPUT = REPOSITORY / "docs" / "surfaces" / "design-library"
 CAPTURE_PROGRAM = Path(__file__).parent / "capture.mjs"
+
+# What the library is built from. A change to any of these may change a screen, so the library is rebuilt after it.
+SURFACES = REPOSITORY / "src" / "goodall" / "surfaces"
+SOURCE_PATTERNS = ["*.html", "*.css", "*.js"]
+OTHER_SOURCES = [
+    "docs/outreach/demo_activity.py",
+    "docs/outreach/demo_history.py",
+    "menu-bar-icon/MenuModel.swift",
+    "scripts/design_library/build.py",
+    "scripts/design_library/canvas_screen.js",
+    "scripts/design_library/capture.mjs",
+    "src/goodall/setup/teardown.py",
+    "src/goodall/surfaces/activity_export.py",
+    "src/goodall/surfaces/activity_page.py",
+    "src/goodall/surfaces/backfill_choice_page.py",
+    "src/goodall/surfaces/history_summary_page.py",
+    "src/goodall/surfaces/mistake_form.py",
+    "src/goodall/surfaces/note_form.py",
+    "src/goodall/surfaces/pages.py",
+    "src/goodall/surfaces/setup_page.py",
+    "src/goodall/surfaces/teardown_steps_page.py",
+    "src/goodall/surfaces/work_block_page.py",
+]
 ONE_TIME_CODE = "0123456789abcdef"
 NOW = datetime(2026, 12, 14, 9, 0, tzinfo=UTC)
 
@@ -824,7 +858,7 @@ def menu_page(rendering: dict[str, object], caption: str) -> str:
         f'<div class="bar"><span class="icon">{binoculars(str(rendering["look"]))}{mark}</span><span>Mon 14 Dec  09:41</span></div>'
         f'<div class="menu">{"".join(rows)}</div>'
         f'<div class="tip">Tool tip: {html.escape(str(rendering["tool_tip"]))}</div>'
-        f'<div class="note">{html.escape(caption)}</div>'
+        f'<div class="note" data-canvas-leave-out>{html.escape(caption)}</div>'
     )
 
 
@@ -927,26 +961,28 @@ SURFACE_NAMES = {
 }
 
 
-def write_index_and_copy(output: Path, shots: list[Shot]) -> None:
+def write_index_and_copy(output: Path, shots: list[Shot], words: dict[str, str], taken_on: dict[str, str]) -> None:
     """Write index.md (every screen, its state, how to reach it, when it was taken) and copy.md (the words each
     screen shows, as text, so the copy can be reviewed without opening a picture)."""
-    taken = datetime.now(UTC).date().isoformat()
+    taken = max(taken_on.values())
     index = [
         "# Design library: how goodall looks today",
         "",
         f"Taken {taken}, by `scripts/design_library/build.py` (goodall-d4kp). Every picture is of the real page,",
         "written by goodall's own code from made-up data (the demo's made-up history and made-up account), so",
         "nothing here is a real person's. The menu bar icon is drawn from the real menu model, not photographed:",
-        "macOS draws the real menu. Each picture has the page's words as text in [copy.md](copy.md).",
+        "macOS draws the real menu. Each picture has the page's words as text in [copy.md](copy.md), and a file in",
+        "`canvas/` that the owner edits on the design canvas. [README.md](README.md) says how a round of edits goes.",
         "",
-        "A change to a page that changes what a person sees is judged against these, and retakes them:",
+        "A change to a page that changes what a person sees is judged against these, and rebuilds them:",
         "",
         "```",
         "uv run python scripts/design_library/build.py",
         "```",
         "",
         "It needs Node 22 or later and Chrome (at /Applications/Google Chrome.app, or named in `GOODALL_CHROME`).",
-        "`--only <name prefix>` retakes some pictures and leaves the index as it was.",
+        "A screen that did not change keeps its picture and its date. `--only <name prefix>` rebuilds some screens for a",
+        "quick look and leaves the rest as it was; run it without `--only` before you commit.",
         "",
     ]
     copy = [
@@ -964,30 +1000,95 @@ def write_index_and_copy(output: Path, shots: list[Shot]) -> None:
         index += [f"## {surface_name}", "", "| Screen | State | How to reach it | Taken |", "|---|---|---|---|"]
         copy += [f"## {surface_name}", ""]
         for shot in mine:
-            index.append(f"| [{shot.title}](images/{shot.name}.png) | {shot.state} | {shot.reach} | {taken} |")
-            text = (output / "images" / f"{shot.name}.txt").read_text().rstrip()
+            index.append(
+                f"| [{shot.title}](images/{shot.name}.png) | {shot.state} | {shot.reach} | {taken_on[shot.name]} |"
+            )
             copy += [
                 f"### {shot.title}",
                 "",
                 f"[Picture](images/{shot.name}.png). {shot.state}.",
                 "",
                 "```text",
-                text,
+                words[shot.name],
                 "```",
                 "",
             ]
         index.append("")
     (output / "index.md").write_text("\n".join(index) + "\n")
     (output / "copy.md").write_text("\n".join(copy) + "\n")
-    # The text files are in copy.md; the pictures are what stay beside it.
-    for text_file in (output / "images").glob("*.txt"):
-        text_file.unlink()
+
+
+def words_before(output: Path) -> dict[str, str]:
+    """Each screen's words as the last build left them in copy.md."""
+    copy = output / "copy.md"
+    if not copy.exists():
+        return {}
+    found = re.findall(r"\[Picture\]\(images/([^)]+)\.png\).*?\n```text\n(.*?)\n```\n", copy.read_text(), re.DOTALL)
+    return dict(found)
+
+
+def taken_before(output: Path) -> dict[str, str]:
+    """The day each screen's picture was taken, from the last build's index.md."""
+    index = output / "index.md"
+    if not index.exists():
+        return {}
+    return dict(re.findall(r"\(images/([^)]+)\.png\) \|.*\| (\d{4}-\d{2}-\d{2}) \|", index.read_text()))
+
+
+def keep_what_changed(output: Path, captured: Path, shots: list[Shot]) -> tuple[dict[str, str], dict[str, str]]:
+    """Put each captured screen into the library, replacing a picture only when its screen changed. Returns every
+    captured screen's words, and the day its picture was taken."""
+    (output / "images").mkdir(parents=True, exist_ok=True)
+    (output / "canvas").mkdir(exist_ok=True)
+    old_words, old_days = words_before(output), taken_before(output)
+    words, taken_on = {}, {}
+    for shot in shots:
+        screen = json.loads((captured / f"{shot.name}.json").read_text())
+        text = canvas_files.screen_file_text(
+            shot.title, canvas_files.screen_width(shot.name), screen["height"] + 24, screen["style"], screen["markup"]
+        )
+        words[shot.name] = (captured / f"{shot.name}.txt").read_text().rstrip()
+        canvas_file = output / "canvas" / canvas_files.canvas_file_name(shot.name)
+        picture = output / "images" / f"{shot.name}.png"
+        same_screen = canvas_file.exists() and canvas_file.read_text() == text
+        if same_screen and picture.exists() and shot.name in old_days and old_words.get(shot.name) == words[shot.name]:
+            taken_on[shot.name] = old_days[shot.name]
+            continue
+        print("changed", shot.name)
+        canvas_file.write_text(text)
+        shutil.copyfile(captured / f"{shot.name}.png", picture)
+        taken_on[shot.name] = datetime.now(UTC).date().isoformat()
+    return words, taken_on
+
+
+def remove_screens_goodall_no_longer_has(output: Path, shots: list[Shot]) -> None:
+    pictures = {f"{shot.name}.png" for shot in shots}
+    screens = {canvas_files.canvas_file_name(shot.name) for shot in shots}
+    for picture in (output / "images").iterdir():
+        if picture.name not in pictures:
+            picture.unlink()
+    for screen in (output / "canvas").glob("*.dc.html"):
+        if screen.name not in screens:
+            screen.unlink()
+
+
+def write_layout_and_sources(output: Path, shots: list[Shot]) -> None:
+    layout = canvas_files.layout([shot.name for shot in shots], output / "canvas", output / "proposals")
+    (output / "canvas" / canvas_files.LAYOUT_FILE).write_text(json.dumps(layout, indent=1) + "\n")
+    sources = [REPOSITORY / name for name in OTHER_SOURCES]
+    for pattern in SOURCE_PATTERNS:
+        sources += SURFACES.glob(pattern)
+    fingerprints = {}
+    for source in sorted(sources):
+        name = source.relative_to(REPOSITORY).as_posix()
+        fingerprints[name] = hashlib.sha256(source.read_bytes()).hexdigest()
+    (output / "sources.json").write_text(json.dumps(fingerprints, indent=1) + "\n")
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
-    parser.add_argument("--only", default="", help="take only the pictures whose name starts with this")
+    parser.add_argument("--only", default="", help="rebuild only the screens whose name starts with this")
     arguments = parser.parse_args()
 
     # A fixed place, so the made-up Mac's paths in the pictures and the copy read the same every time and name
@@ -1017,15 +1118,23 @@ def main() -> int:
         manifest = {"prelude": PRELUDE, "width": 1000, "height": 1000, "shots": []}
         for shot in selected:
             manifest["shots"].append(  # type: ignore[attr-defined]
-                {"name": shot.name, "file": str(shot.file), "steps": shot.steps, "max_height": shot.max_height}
+                {
+                    "name": shot.name,
+                    "file": str(shot.file),
+                    "steps": shot.steps,
+                    "max_height": shot.max_height,
+                    "canvas_width": canvas_files.screen_width(shot.name),
+                }
             )
         manifest_file = workspace / "manifest.json"
         manifest_file.write_text(json.dumps(manifest))
-        out = arguments.output / "images"
-        out.mkdir(parents=True, exist_ok=True)
-        print(run(["node", str(CAPTURE_PROGRAM), str(manifest_file), str(out)]))
+        captured = workspace / "captured"
+        run(["node", str(CAPTURE_PROGRAM), str(manifest_file), str(captured)])
+        words, taken_on = keep_what_changed(arguments.output, captured, selected)
         if arguments.only == "":
-            write_index_and_copy(arguments.output, shots)
+            remove_screens_goodall_no_longer_has(arguments.output, shots)
+            write_index_and_copy(arguments.output, shots, words, taken_on)
+            write_layout_and_sources(arguments.output, shots)
         return 0
     finally:
         shutil.rmtree(workspace, ignore_errors=True)

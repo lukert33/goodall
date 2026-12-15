@@ -1,0 +1,413 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Activity</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+:root {
+    --paper: #efe8d6; --paper-deep: #e4dac2; --card: #fbf8ef; --ink: #2a251c; --muted: #6b6455;
+    --line: #cfc5aa; --forest: #2f4a39; --forest-ink: #f6f2e4; --canopy: #dde6d2;
+    --earth: #9a4a22; --earth-soft: #f3dfd0; --ochre: #8a6412; --ochre-soft: #f4e8c4;
+    --code-bg: #e9e1cb; --radius: 10px;
+    --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  .gd-root { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.55 var(--sans); padding-bottom: 64px; }
+  h1, h2, h3, .title { font-family: var(--serif); }
+  h1 { font-size: 1.9rem; line-height: 1.2; margin: 0 0 .35rem; font-weight: 600; }
+  h3 { font-size: 1.05rem; margin: 0 0 .5rem; }
+  p { margin: 0 0 .75rem; }
+  .muted { color: var(--muted); }
+  .small { font-size: .875rem; }
+  code, pre, .mono { font-family: var(--mono); font-size: .85rem; }
+  code { background: var(--code-bg); padding: .1em .35em; border-radius: 4px; }
+  [hidden] { display: none !important; }
+  .masthead { background: var(--paper-deep); border-bottom: 1px solid var(--line); position: relative; overflow: hidden; }
+  .masthead svg.hills { position: absolute; left: 0; right: 0; bottom: 0; width: 100%; height: 100%; opacity: .55; }
+  .masthead .inner { position: relative; max-width: 780px; margin: 0 auto; padding: 22px 20px 20px; display: flex; gap: 14px; align-items: center; }
+  .masthead .mark { color: var(--forest); flex: none; }
+  .masthead .wordmark { font-family: var(--serif); font-size: 1.35rem; font-weight: 600; letter-spacing: .01em; }
+  .masthead .tagline { color: var(--muted); font-size: .875rem; }
+  .wrap { max-width: 780px; margin: 30px auto; padding: 0 16px; }
+  label.field, div.field { display: block; margin: 0 0 16px; }
+  .name { display: block; font-weight: 600; margin-bottom: 2px; }
+  .help { display: block; color: var(--muted); font-size: .875rem; margin-bottom: 6px; }
+  .help a { color: var(--forest); text-decoration: underline; }
+  input[type=text], textarea, select { width: 100%; font: inherit; color: var(--ink); background: var(--paper); border: 1px solid var(--line); border-radius: 8px; padding: 9px 11px; }
+  input[type=text]::placeholder, textarea::placeholder { color: var(--muted); opacity: .75; }
+  textarea { min-height: 120px; resize: vertical; }
+  input:focus, textarea:focus, select:focus, button:focus-visible { outline: 2px solid var(--forest); outline-offset: 1px; }
+  .problem { color: var(--earth); font-size: .875rem; margin-top: 4px; }
+  .problem:empty { display: none; }
+  button.plain { font: inherit; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--ink); padding: 8px 14px; cursor: pointer; }
+  .note { background: var(--canopy); border-radius: 8px; padding: 10px 12px; font-size: .875rem; margin-bottom: 14px; }
+  .note.caution { background: var(--ochre-soft); color: var(--ochre); }
+  .note.trouble { background: var(--earth-soft); color: var(--earth); }
+  ul.plain { margin: .35rem 0 0; padding-left: 1.1rem; }
+  button.finish-button { font: inherit; font-weight: 600; font-size: 1.05rem; border: none; border-radius: 9px; background: var(--forest); color: var(--forest-ink); padding: 12px 22px; cursor: pointer; }
+  button.finish-button:disabled, button.finish-button[aria-disabled="true"] { opacity: .45; cursor: not-allowed; }
+  .handed { margin-top: 16px; border-left: 3px solid var(--forest); padding: 4px 0 4px 14px; }
+  .noscript { margin: 30px auto; max-width: 780px; padding: 0 16px; }
+  .wizard h2 { font-size: 1.2rem; margin: 26px 0 8px; }
+  .wizard-steps { list-style: none; display: flex; flex-wrap: wrap; gap: 4px 2px; margin: 0 0 26px; padding: 0; font-size: .76rem; color: var(--muted); }
+  .wizard-steps li { display: flex; align-items: center; gap: 5px; padding: 3px 8px 3px 4px; white-space: nowrap; border-radius: 999px; border: 1px solid transparent; }
+  .wizard-steps .num { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 50%; border: 1px solid var(--line); font-size: .72rem; }
+  .wizard-steps li.done { color: var(--forest); }
+  .wizard-steps li.done .num { background: var(--canopy); border-color: var(--canopy); }
+  .wizard-steps li.now { color: var(--ink); font-weight: 600; background: var(--card); border-color: var(--line); }
+  .wizard-steps li.now .num { background: var(--forest); border-color: var(--forest); color: var(--forest-ink); }
+  .found-card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 18px; margin-bottom: 12px; }
+  .evidence dl { margin: 0; display: grid; grid-template-columns: 150px 1fr; row-gap: 10px; }
+  .evidence dt { font-weight: 600; color: var(--muted); font-size: .875rem; padding-top: 2px; padding-right: 16px; }
+  .evidence dd { margin: 0; overflow-wrap: anywhere; }
+  .evidence .moment { background: var(--earth-soft); padding-top: 8px; padding-bottom: 8px; }
+  .evidence dt.moment { color: var(--earth); padding-left: 10px; margin-left: -10px; border-left: 3px solid var(--earth); border-radius: 6px 0 0 6px; }
+  .evidence dd.moment { padding-right: 10px; margin-right: -10px; border-radius: 0 6px 6px 0; }
+  .wrap { max-width: 860px; }
+  .masthead .inner { max-width: 860px; }
+  .wizard .card h2 { font-size: 1.2rem; margin: 0 0 4px; }
+  .lead { font-size: 1.05rem; margin-bottom: 20px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px 20px; margin-bottom: 16px; }
+  .card > .small.muted { margin-bottom: 12px; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-bottom: 16px; }
+  .tile { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; }
+  .tile .figure { font-family: var(--serif); font-size: 1.7rem; font-weight: 600; line-height: 1.15; }
+  .tile .label { font-size: .78rem; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
+  .tile .more { font-size: .875rem; color: var(--muted); margin-top: 2px; }
+  .range { display: flex; flex-wrap: wrap; gap: 12px 16px; align-items: flex-end; margin-bottom: 12px; }
+  .range label { font-weight: 600; font-size: .875rem; display: block; margin-bottom: 2px; }
+  input[type=date] { font: inherit; color: var(--ink); background: var(--paper); border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; }
+  .day-chips { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0; }
+  .day-chip { font: inherit; font-size: .875rem; color: var(--muted); background: var(--card); border: 1px solid var(--line); border-radius: 999px; padding: 5px 13px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+  .day-chip strong { color: var(--ink); font-weight: 600; }
+  .day-chip.on { background: var(--canopy); border-color: var(--forest); color: var(--forest); }
+  .day-chip.on strong { color: var(--forest); }
+  .day-chip.outside { background: transparent; border-style: dashed; }
+  .day-chip.outside.on { background: var(--paper); border-color: var(--forest); color: var(--forest); }
+  .quiet-days { font-size: .78rem; color: var(--muted); padding: 0 2px; white-space: nowrap; }
+  details.row { border-top: 1px solid var(--line); }
+  details.row > summary { list-style: none; cursor: pointer; display: grid; grid-template-columns: 22px minmax(120px, 1.1fr) 2fr auto; gap: 10px; align-items: center; padding: 9px 0; }
+  details.row > summary::-webkit-details-marker { display: none; }
+  details.row > summary::before { content: "\25B8"; color: var(--muted); font-size: .8rem; }
+  details.row[open] > summary::before { content: "\25BE"; }
+  details.row.with-box > summary { grid-template-columns: 22px 22px minmax(120px, 1.1fr) 2fr auto; }
+  details.row .row-name { font-weight: 600; overflow-wrap: anywhere; }
+  details.row .row-figure { font-family: var(--mono); font-size: .85rem; white-space: nowrap; text-align: right; min-width: 5.5em; }
+  details.row .row-facts { color: var(--muted); font-size: .875rem; }
+  details.row.off .row-name, details.row.off .row-figure { color: var(--muted); text-decoration: line-through; }
+  details.row .inside { padding: 2px 0 14px 32px; font-size: .9rem; }
+  details.row input[type=checkbox] { accent-color: var(--forest); margin: 0; }
+  .bar { height: 10px; border-radius: 5px; background: var(--paper-deep); overflow: hidden; display: flex; }
+  .bar span { display: block; height: 100%; }
+  .bar .block { background: var(--forest); }
+  .bar .other { background: var(--line); }
+  .bar .person { background: var(--ochre); }
+  .bar .agent { background: var(--forest); }
+  .row.idle { border-top: 1px dashed var(--line); display: grid; grid-template-columns: 22px minmax(120px, 1.1fr) 2fr auto; gap: 10px; align-items: center; padding: 9px 0; color: var(--muted); }
+  .row.idle .row-figure { font-family: var(--mono); font-size: .85rem; text-align: right; min-width: 5.5em; }
+  table.plain { border-collapse: collapse; width: 100%; }
+  table.plain th { text-align: left; font-weight: 600; color: var(--muted); font-size: .8rem; padding: 2px 12px 4px 0; }
+  table.plain td { padding: 3px 12px 3px 0; vertical-align: top; overflow-wrap: anywhere; }
+  table.plain td.number, table.plain th.number { text-align: right; white-space: nowrap; font-family: var(--mono); font-size: .82rem; padding-right: 0; }
+  .words { white-space: pre-wrap; overflow-wrap: anywhere; margin: 4px 0 10px; padding-left: 12px; border-left: 3px solid var(--line); }
+  .words.note-words { border-left-color: var(--ochre); }
+  .words.mistake-words { border-left-color: var(--earth); }
+  .kind { font-size: .75rem; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 8px 0 0; }
+  .tag { font-size: .75rem; font-weight: 600; border-radius: 999px; padding: 1px 9px; border: 1px solid var(--line); background: var(--paper-deep); white-space: nowrap; }
+  .tag.mistake { background: var(--earth-soft); color: var(--earth); border-color: transparent; }
+  .tag.note-tag { background: var(--ochre-soft); color: var(--ochre); border-color: transparent; }
+  .split { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .split .side { border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; }
+  .split .side.block-side { background: var(--canopy); border-color: var(--forest); border-left-width: 4px; }
+  .split .side.else-side { border: 2px dotted var(--muted); background: transparent; }
+  .split .side h3 { margin: 0 0 4px; }
+  .split .side p { margin: 0 0 2px; }
+  .legend { display: flex; gap: 14px; font-size: .78rem; color: var(--muted); margin: 0 0 6px; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+  .checks { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 0 0 10px; }
+  .checks label { font-size: .9rem; }
+  .checks input { accent-color: var(--forest); margin-right: 6px; }
+  .day-heading { font-size: .8rem; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); margin: 14px 0 4px; }
+  .wizard-buttons { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 22px; }
+  fieldset { border: none; margin: 0; padding: 0; }
+  legend { font-weight: 600; padding: 0; margin-bottom: 4px; }
+  .choice { display: flex; gap: 12px; flex-wrap: wrap; margin: 10px 0 4px; }
+  .choice label { flex: 1 1 260px; border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; cursor: pointer; background: var(--card); }
+  .choice label.on { border-color: var(--forest); background: var(--canopy); }
+  .choice label.unavailable { cursor: not-allowed; color: var(--muted); }
+  .choice input { margin-right: 6px; accent-color: var(--forest); }
+  .choice .option-text { display: block; font-size: .9rem; margin-top: 4px; }
+  .honored { border-top: 1px solid var(--line); padding: 10px 0; }
+  .honored:first-of-type { border-top: none; }
+  .honored label { font-weight: 600; }
+  .honored input { accent-color: var(--forest); margin-right: 6px; }
+  .honored .line { display: block; color: var(--muted); font-size: .875rem; margin: 2px 0 0 24px; }
+  .honored.unavailable label { color: var(--muted); font-weight: 500; }
+.steps-list,.steps,[class*=steps]{max-height:none !important}
+</style>
+</helmet>
+<div class="gd-root" style="width: 1000px; min-height: 2006px">
+<header class="masthead">
+  <svg class="hills" viewBox="0 0 800 90" preserveAspectRatio="none" aria-hidden="true">
+    <path d="M0 70 C 90 40, 150 52, 230 44 S 380 20, 470 38 S 640 62, 800 30 L800 90 L0 90 Z" fill="var(--line)" opacity=".55"></path>
+    <path d="M0 82 C 120 58, 210 74, 320 62 S 520 50, 620 66 S 740 74, 800 60 L800 90 L0 90 Z" fill="var(--forest)" opacity=".22"></path>
+  </svg>
+  <div class="inner">
+    <svg class="mark" width="46" height="34" viewBox="0 0 46 34" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      
+      <circle cx="11" cy="23" r="9"></circle><circle cx="35" cy="23" r="9"></circle>
+      <path d="M8 14.5 L11 4 h6 l2 9"></path><path d="M38 14.5 L35 4 h-6 l-2 9"></path>
+      <path d="M19 13 h8"></path><path d="M20 21 h6"></path>
+    </svg>
+    <div>
+      <div class="wordmark">goodall</div>
+    </div>
+  </div>
+</header>
+
+
+
+
+<main class="wrap wizard">
+  <ol class="wizard-steps" aria-label="Steps" id="steps">
+<li class="now" aria-current="step"><span class="num">1</span> Your activity</li>
+<li><span class="num">2</span> What to export</li>
+<li><span class="num">3</span> Review</li>
+<li><span class="num">4</span> Done</li></ol>
+
+  <section id="screen-activity">
+    <h1 id="activity-heading" tabindex="-1">Your activity</h1>
+    <p class="muted lead" id="lead">garden-pilot, Sat, Dec 5 to Fri, Dec 11. This account is for this eval alone, so everything in it is part of the record.</p>
+
+    <div class="card">
+      <h2 id="days-heading">Days</h2>
+      <p class="small muted" id="days-help">The days with something recorded. Click one to see it alone, or set a range.</p>
+      <div class="range">
+        <div>
+<label for="since">From</label><input type="date" id="since" min="2026-12-05" max="2026-12-11" value="2026-12-05"></div>
+        <div>
+<label for="until">To</label><input type="date" id="until" min="2026-12-05" max="2026-12-11" value="2026-12-11"></div>
+        <button type="button" class="plain" id="every-day">Every day</button>
+      </div>
+      <div class="day-chips" id="day-chips" role="group" aria-labelledby="days-heading">
+<button class="day-chip on" type="button" aria-pressed="true" data-day="2026-12-05">
+<strong>Sat, Dec 5</strong> 2 work blocks</button>
+<span class="quiet-days">1 quiet day</span>
+<button class="day-chip on" type="button" aria-pressed="true" data-day="2026-12-07">
+<strong>Mon, Dec 7</strong> 2 work blocks</button>
+<span class="quiet-days">3 quiet days</span>
+<button class="day-chip on" type="button" aria-pressed="true" data-day="2026-12-11">
+<strong>Fri, Dec 11</strong> 1 work block</button></div>
+    </div>
+
+    <div class="tiles" id="tiles">
+<div class="tile">
+<div class="label">Work blocks</div>
+<div class="figure">5</div>
+<div class="more">8h 25m recorded · 3 notes · 1 mistake</div></div>
+<div class="tile">
+<div class="label">At the keyboard</div>
+<div class="figure">7h 10m</div>
+<div class="more">idle 1h 15m, set apart</div></div>
+<div class="tile">
+<div class="label">Agent sessions</div>
+<div class="figure">7</div>
+<div class="more">across your tools</div></div>
+<div class="tile">
+<div class="label">Steps</div>
+<div class="figure">46</div>
+<div class="more">you 12 · agents 34</div></div></div>
+
+    
+
+    <section class="card" aria-labelledby="applications-heading">
+      <h2 id="applications-heading">Time by application</h2>
+      <p class="small muted" id="applications-help">The window in front while you were at the keyboard. Untick an application to leave it out; open one to see its days and window titles.</p>
+      <div id="applications">
+<details class="row with-box">
+<summary>
+<input type="checkbox" id="application-0" aria-label="Include Claude" checked="{{ true }}">
+<span class="row-name">Claude</span>
+<div class="bar" aria-hidden="true">
+<span class="block" style="width: 100%;"></span></div>
+<span class="row-figure">4h 13m</span></summary>
+<div class="inside">
+<p class="muted">Sat, Dec 5 1h 25m · Mon, Dec 7 1h 33m · Fri, Dec 11 1h 15m</p>
+<table class="plain"><tr><th>Window title</th><th class="number">Time</th></tr><tr><td>Garden planner: watering schedule</td><td class="number">1h 26m</td></tr><tr><td>Garden planner: review</td><td class="number">1h 21m</td></tr><tr><td>Garden planner: watering schedule (5)</td><td class="number">26m</td></tr><tr><td>Garden planner: watering schedule (3)</td><td class="number">23m</td></tr><tr><td>Garden planner: watering schedule (1)</td><td class="number">15m</td></tr><tr><td>Garden planner: watering schedule (2)</td><td class="number">14m</td></tr><tr><td>Garden planner: watering schedule (4)</td><td class="number">9m</td></tr></table></div></details>
+<details class="row with-box">
+<summary>
+<input type="checkbox" id="application-1" aria-label="Include Terminal" checked="{{ true }}">
+<span class="row-name">Terminal</span>
+<div class="bar" aria-hidden="true">
+<span class="block" style="width: 32%;"></span></div>
+<span class="row-figure">1h 21m</span></summary>
+<div class="inside">
+<p class="muted">Sat, Dec 5 27m · Mon, Dec 7 30m · Fri, Dec 11 24m</p>
+<table class="plain"><tr><th>Window title</th><th class="number">Time</th></tr><tr><td>garden-planner: pytest</td><td class="number">45m</td></tr><tr><td>garden-planner: pytest (5)</td><td class="number">11m</td></tr><tr><td>garden-planner: pytest (3)</td><td class="number">9m</td></tr><tr><td>garden-planner: pytest (1)</td><td class="number">6m</td></tr><tr><td>garden-planner: pytest (2)</td><td class="number">6m</td></tr><tr><td>garden-planner: pytest (4)</td><td class="number">4m</td></tr></table></div></details>
+<details class="row with-box">
+<summary>
+<input type="checkbox" id="application-2" aria-label="Include Notes" checked="{{ true }}">
+<span class="row-name">Notes</span>
+<div class="bar" aria-hidden="true">
+<span class="block" style="width: 17.7822%;"></span></div>
+<span class="row-figure">45m</span></summary>
+<div class="inside">
+<p class="muted">Sat, Dec 5 16m · Mon, Dec 7 14m · Fri, Dec 11 15m</p>
+<table class="plain"><tr><th>Window title</th><th class="number">Time</th></tr><tr><td>Beds and what is in them</td><td class="number">22m</td></tr><tr><td>Beds and what is in them (5)</td><td class="number">8m</td></tr><tr><td>Beds and what is in them (3)</td><td class="number">7m</td></tr><tr><td>Beds and what is in them (1)</td><td class="number">5m</td></tr><tr><td>Beds and what is in them (2)</td><td class="number">4m</td></tr></table></div></details>
+<details class="row with-box">
+<summary>
+<input type="checkbox" id="application-3" aria-label="Include Preview" checked="{{ true }}">
+<span class="row-name">Preview</span>
+<div class="bar" aria-hidden="true">
+<span class="block" style="width: 11.604%;"></span></div>
+<span class="row-figure">29m</span></summary>
+<div class="inside">
+<p class="muted">Sat, Dec 5 10m · Mon, Dec 7 10m · Fri, Dec 11 9m</p>
+<table class="plain"><tr><th>Window title</th><th class="number">Time</th></tr><tr><td>bed-layout.pdf</td><td class="number">14m</td></tr><tr><td>bed-layout.pdf (5)</td><td class="number">5m</td></tr><tr><td>bed-layout.pdf (3)</td><td class="number">4m</td></tr><tr><td>bed-layout.pdf (1)</td><td class="number">3m</td></tr><tr><td>bed-layout.pdf (2)</td><td class="number">2m</td></tr><tr><td>bed-layout.pdf (4)</td><td class="number">2m</td></tr></table></div></details>
+<details class="row with-box">
+<summary>
+<input type="checkbox" id="application-4" aria-label="Include Safari" checked="{{ true }}">
+<span class="row-name">Safari</span>
+<div class="bar" aria-hidden="true">
+<span class="block" style="width: 8.91089%;"></span></div>
+<span class="row-figure">23m</span></summary>
+<div class="inside">
+<p class="muted">Sat, Dec 5 1m · Mon, Dec 7 9m · Fri, Dec 11 12m</p>
+<table class="plain"><tr><th>Window title</th><th class="number">Time</th></tr><tr><td>Last frost dates by county (5)</td><td class="number">12m</td></tr><tr><td>Last frost dates by county (3)</td><td class="number">9m</td></tr><tr><td>Last frost dates by county (1)</td><td class="number">1m</td></tr></table></div></details>
+<div class="row idle">
+<span></span>
+<span>Idle, away from the keyboard</span>
+<span class="row-facts small">Set apart: counted for no application.</span>
+<span class="row-figure">1h 15m</span></div></div>
+    </section>
+
+    <section class="card" aria-labelledby="agents-heading">
+      <h2 id="agents-heading">Agent sessions</h2>
+      <p class="small muted" id="agents-help">Sessions by tool, with who acted. Open a tool to see its projects.</p>
+      <div id="agents">
+<p class="legend">
+<span><i style="background: var(--ochre);"></i>your steps</span>
+<span><i style="background: var(--forest);"></i>agents' steps</span></p>
+<details class="row">
+<summary>
+<span class="row-name">Claude Code</span>
+<span>
+<div class="bar" aria-hidden="true">
+<span class="person" style="width: 25%;"></span>
+<span class="agent" style="width: 75%;"></span></div><span class="row-facts">you 10 · agents 30</span></span>
+<span class="row-figure">5 sessions</span></summary>
+<div class="inside">
+<table class="plain"><tr><th>Project</th><th class="number">Sessions</th><th class="number">You</th><th class="number">Agents</th></tr><tr><td>garden-planner</td><td class="number">3</td><td class="number">6</td><td class="number">18</td></tr><tr><td>seed-catalog</td><td class="number">2</td><td class="number">4</td><td class="number">12</td></tr></table></div></details>
+<details class="row">
+<summary>
+<span class="row-name">Codex</span>
+<span>
+<div class="bar" aria-hidden="true">
+<span class="person" style="width: 33.3333%;"></span>
+<span class="agent" style="width: 66.6667%;"></span></div><span class="row-facts">you 2 · agents 4</span></span>
+<span class="row-figure">2 sessions</span></summary>
+<div class="inside">
+<table class="plain"><tr><th>Project</th><th class="number">Sessions</th><th class="number">You</th><th class="number">Agents</th></tr><tr><td class="muted">No project found</td><td class="number">2</td><td class="number">2</td><td class="number">4</td></tr></table></div></details></div>
+    </section>
+
+    <section class="card" aria-labelledby="work-blocks-heading">
+      <h2 id="work-blocks-heading">Work blocks</h2>
+      <p class="small muted">Open one to see what you asked, your notes and the mistakes you marked.</p>
+      <div class="checks" id="workstreams" role="group" aria-label="Workstreams">
+<label><input type="checkbox" id="workstream-0" checked="{{ true }}">writing</label>
+<label><input type="checkbox" id="workstream-1" checked="{{ true }}">planning</label></div>
+      <div id="work-blocks">
+<p class="day-heading">Sat, Dec 5</p>
+<details class="row">
+<summary>
+<span class="row-name">12:10 to 13:40</span>
+<span class="row-facts"><span class="tag">planning</span> 3 prompts · 6 tool calls <span class="tag note-tag">1 note</span> </span>
+<span class="row-figure">1h 30m</span></summary>
+<div class="inside">
+<p class="kind">Your notes</p>
+<p class="words note-words">12:30  Chose weekly watering because the beds are small.</p>
+<p class="kind">What you asked</p>
+<p class="words ">12:14  Add a watering schedule to the garden planner, one row for each bed.</p>
+<p class="words ">12:19  Make the schedule skip weeks with more than an inch of rain.</p>
+<p class="words ">12:24  Write a test for a bed with no plants in it.</p>
+<p class="small muted">To see the whole work block, or to change a mistake you marked, run <code>goodall summary 20261205T121000Z-ada-lovelace-00000001</code> in the Terminal.</p></div></details>
+<details class="row">
+<summary>
+<span class="row-name">15:00 to 16:20</span>
+<span class="row-facts"><span class="tag">writing</span> 3 prompts · 5 tool calls </span>
+<span class="row-figure">1h 20m</span></summary>
+<div class="inside">
+<p class="kind">What you asked</p>
+<p class="words ">15:04  Draft the seed catalog's page on tomatoes from my notes.</p>
+<p class="words ">15:09  Shorten the paragraph on staking and keep the table.</p>
+<p class="words ">15:41  List what changed.</p>
+<p class="small muted">To see the whole work block, or to change a mistake you marked, run <code>goodall summary 20261205T150000Z-ada-lovelace-00000002</code> in the Terminal.</p></div></details>
+<p class="day-heading">Mon, Dec 7</p>
+<details class="row">
+<summary>
+<span class="row-name">12:30 to 14:45</span>
+<span class="row-facts"><span class="tag">planning</span> 2 prompts · 4 tool calls <span class="tag note-tag">1 note</span> <span class="tag mistake">1 mistake</span></span>
+<span class="row-figure">2h 15m</span></summary>
+<div class="inside">
+<p class="kind">Mistakes you marked</p>
+<p class="words mistake-words">13:05  The agent moved the planting dates a month early without asking.</p>
+<p class="kind">Your notes</p>
+<p class="words note-words">13:20  The frost dates come from the county table, not from the agent.</p>
+<p class="kind">What you asked</p>
+<p class="words ">12:34  Make the schedule skip weeks with more than an inch of rain.</p>
+<p class="words ">12:39  Write a test for a bed with no plants in it.</p>
+<p class="small muted">To see the whole work block, or to change a mistake you marked, run <code>goodall summary 20261207T123000Z-ada-lovelace-00000003</code> in the Terminal.</p></div></details>
+<details class="row">
+<summary>
+<span class="row-name">16:00 to 16:50</span>
+<span class="row-facts"><span class="tag">planning</span> 1 prompt · 2 tool calls </span>
+<span class="row-figure">50m</span></summary>
+<div class="inside">
+<p class="kind">What you asked</p>
+<p class="words ">16:04  Add a watering schedule to the garden planner, one row for each bed.</p>
+<p class="small muted">To see the whole work block, or to change a mistake you marked, run <code>goodall summary 20261207T160000Z-ada-lovelace-00000004</code> in the Terminal.</p></div></details>
+<p class="day-heading">Fri, Dec 11</p>
+<details class="row">
+<summary>
+<span class="row-name">13:00 to 15:30</span>
+<span class="row-facts"><span class="tag">writing</span> 3 prompts · 5 tool calls <span class="tag note-tag">1 note</span> </span>
+<span class="row-figure">2h 30m</span></summary>
+<div class="inside">
+<p class="kind">Your notes</p>
+<p class="words note-words">13:20  The frost dates come from the county table, not from the agent.</p>
+<p class="kind">What you asked</p>
+<p class="words ">13:04  Draft the seed catalog's page on tomatoes from my notes.</p>
+<p class="words ">13:09  Shorten the paragraph on staking and keep the table.</p>
+<p class="words ">13:41  List what changed.</p>
+<p class="small muted">To see the whole work block, or to change a mistake you marked, run <code>goodall summary 20261211T130000Z-ada-lovelace-00000005</code> in the Terminal.</p></div></details></div>
+    </section>
+
+    <div class="wizard-buttons">
+      <span class="small muted" id="chosen-line">Sat, Dec 5 to Fri, Dec 11</span>
+      <button type="button" class="finish-button" id="continue">Continue to export</button>
+    </div>
+  </section>
+
+  
+
+  
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1000,"height":2006}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>

@@ -124,7 +124,16 @@ def write_lines(path: Path, lines: list[dict[str, object]]) -> None:
 
 
 def git(runner: Runner, folder: Path, *arguments: str) -> None:
-    result = runner.run(Command(["git", "-C", str(folder), *arguments], removed_environment_prefixes=["GIT_"]))
+    # A fixed moment, because the work blocks page shows when a record was committed: with the real one, every
+    # rebuild of the design library changed that screen.
+    committed_at = f"{THIRD_DAY.isoformat()}T18:00:00+00:00"
+    result = runner.run(
+        Command(
+            ["git", "-C", str(folder), *arguments],
+            removed_environment_prefixes=["GIT_"],
+            extra_environment={"GIT_AUTHOR_DATE": committed_at, "GIT_COMMITTER_DATE": committed_at},
+        )
+    )
     if not result.succeeded:
         raise SystemExit(f"git failed in the made-up account: {result.problem}")
 
