@@ -74,8 +74,10 @@ Decisions a reader would otherwise reverse-engineer:
   way to add the sessions goodall could not place to a list of folders, so
   the page refuses that combination, and with every folder ticked and the
   unplaced group too, no `--repo` is given at all. Antigravity keeps no
-  folder for a conversation, so its conversations go whatever is ticked,
-  and the page says so.
+  folder for a conversation, so one box takes all of it or none
+  (`include_antigravity`, the owner's request of 2026-12-15). A file saved
+  by a page from before that box has no such key, and Antigravity goes, as
+  that page said it would.
 - The file is checked here by the rules the page's own script checks by
   (setup_page_history.js, historyProblemsIn); goodall's reading is the one
   that counts. Every text value is searched for a key in a format goodall
@@ -185,7 +187,8 @@ class HistoryAnswers:
 
     `repositories` are the folders ticked. `include_unplaced` is True when
     the sessions goodall could not place are ticked too, which the page
-    allows only with every folder ticked. `until` is the last day shared,
+    allows only with every folder ticked. `include_antigravity` is False
+    when the person left Antigravity out of the export. `until` is the last day shared,
     or None for every day to now. `highlights` are the steps or ranges the
     person highlighted, in the order they made them, each with its own
     context window (docs/export/evidence-header.md).
@@ -197,6 +200,7 @@ class HistoryAnswers:
     sharing_level: str
     repositories: list[str]
     include_unplaced: bool
+    include_antigravity: bool
     statement: str
     discovered_on: date | None
     environment: str
@@ -533,6 +537,8 @@ def problem_places_in(table: dict[str, object]) -> list[str]:
                 break
         if not folders["include"] and folders.get("include_unplaced") is not True:
             places.append("[folders] include must name at least one folder")
+        if not isinstance(folders.get("include_antigravity", True), bool):
+            places.append("[folders] include_antigravity must be true or false")
     incident = table.get("incident")
     if not isinstance(incident, dict):
         places.append("[incident] is missing")
@@ -699,6 +705,7 @@ def answers_from(table: dict[str, object]) -> HistoryAnswers:
         sharing_level=str(table["sharing_level"]),
         repositories=repositories,
         include_unplaced=folders.get("include_unplaced") is True,
+        include_antigravity=folders.get("include_antigravity", True) is True,
         statement=str(incident["statement"]).strip(),
         discovered_on=discovered if isinstance(discovered, date) else None,
         environment=str(incident.get("environment", "")).strip(),
@@ -837,6 +844,7 @@ def run_history_answers(
         incident=incident_file,
         steps_only=True,
         notes_and_mistakes=answers.sharing_level == SHARING_LEVEL_NOTES_AND_MISTAKES,
+        include_antigravity=answers.include_antigravity,
     )
     exit_code = run_export_metadata(terminal, runner, clock, request)
     if exit_code != exit_codes.SUCCESS:

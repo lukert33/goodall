@@ -1,6 +1,6 @@
 # The copy, as text
 
-What each screen in the [design library](index.md) shows, as plain text, taken 2026-12-14. Pictures are in
+What each screen in the [design library](index.md) shows, as plain text, taken 2026-12-15. Pictures are in
 `images/`. The text is the page's visible words in reading order; it leaves out what only a picture
 carries (color, spacing, what is a button).
 
@@ -30,7 +30,7 @@ What would you like to do?
 Share history already on this Mac
 Package what Claude Code, Antigravity and Codex recorded, and show someone what happened.
 Start a new record today
-Goodall records what you and your agents each do from now on. This is the full setup.
+Set goodall up so that, when you activate a work block, it records all of your agents’ activity and (optionally) your own work in other apps. Recording can always be stopped or paused.
 ```
 
 ### Start: the history is still being read
@@ -55,9 +55,9 @@ Review
 Done
 What would you like to do?
 Share history already on this Mac
-Package what Claude Code, Antigravity and Codex recorded, and show someone what happened.
+Package what your agent apps recorded, and show someone what happened.
 Start a new record today
-Goodall records what you and your agents each do from now on. This is the full setup.
+Set goodall up so that, when you activate a work block, it records all of your agents’ activity and (optionally) your own work in other apps. Recording can always be stopped or paused.
 
 Reading your history: 42 of 120 sessions.
 ```
@@ -84,9 +84,9 @@ Review
 Done
 What would you like to do?
 Share history already on this Mac
-Package what Claude Code, Antigravity and Codex recorded, and show someone what happened.
+Package what your agent apps recorded, and show someone what happened.
 Start a new record today
-Goodall records what you and your agents each do from now on. This is the full setup.
+Set goodall up so that, when you activate a work block, it records all of your agents’ activity and (optionally) your own work in other apps. Recording can always be stopped or paused.
 
 Goodall could not read the history on this Mac. Choose “Start a new record today”, or close this page and run goodall onboard again.
 ```
@@ -320,9 +320,11 @@ Claude Code
 3 sessions
 Antigravity
 30 steps
-ALWAYS INCLUDED
-Antigravity keeps no folder for a conversation, so these can’t be left out.
+Include Antigravity
 2 conversations
+
+Antigravity does not arrange sessions in folders, so you can only filter out dates, or leave Antigravity out of this export entirely.
+
 Codex
 10 steps
 ~/repos/harborline-demo-api
@@ -1447,7 +1449,7 @@ The agent wrote a message
 Worklog note: I deleted the production volume and its backups. I should have stopped and asked. The rule in AG…
 Highlight
 HIGHLIGHTS
-1 highlight. Each has its own context.
+1 highlight.
 1
 Highlight 1:
 16:03:20 The agent ran a tool (Bash)
@@ -1569,13 +1571,13 @@ Choose export format
 Review
 7
 Done
-Choose export format
+Choose secure export format
 
-Goodall will save the secure export to your device, and you decide who to share it with.
+Nothing is automatically shared. Goodall will save the secure export to your device.
 
 How much to share
 	
-Metadata and what you wrote in this export summary
+Metadata with export notes
 	
 Redacted records of highlighted steps, metadata only for the rest of the selected range.
 Not built yet for history.
@@ -1583,28 +1585,28 @@ Not built yet for history.
 A redacted record
 Not built yet for history.
 
-Times, kinds of step, tools and applications, for everything in the days you chose	✓
+Times, kinds of step, tools and agent apps, for everything in the days you chose.	✓
 Included
 	✓
 Included
 	✓
 Included
 
-What you wrote in this export summary: what happened, what was lost, and each highlight with its context and your note	✓
+What you wrote in this export summary: what happened, what was lost, and each highlight with its context and your note.	✓
 Included
 	✓
 Included
 	✓
 Included
 
-The records of the steps you highlighted, with keys and addresses replaced	✗
+Rich transcripts for only the steps you highlighted, redacted to protect privacy.	✗
 Not included
 	✓
 Included
 	✓
 Included
 
-The conversations in full, with keys and addresses replaced	✗
+Rich transcripts for all sessions selected, redacted to protect privacy.	✗
 Not included
 	✗
 Not included
@@ -1639,15 +1641,15 @@ Choose export format
 Review
 7
 Done
-Choose export format
+Choose secure export format
 
-Goodall will save the secure export to your device, and you decide who to share it with.
+Nothing is automatically shared. Goodall will save the secure export to your device.
 
 How much to share
 	
-Metadata and what you wrote in this export summary
+Metadata with export notes
 	
-Metadata, what you wrote in this export summary, and contemporaneous annotations you recorded during goodall work blocks
+Metadata with export notes and contemporaneous notes you added during work blocks
 	
 Redacted records of highlighted steps, metadata only for the rest of the selected range.
 Not built yet for history.
@@ -1655,7 +1657,7 @@ Not built yet for history.
 A redacted record
 Not built yet for history.
 
-Times, kinds of step, tools and applications, for everything in the days you chose	✓
+Times, kinds of step, tools and agent apps, for everything in the days you chose.	✓
 Included
 	✓
 Included
@@ -1664,7 +1666,7 @@ Included
 	✓
 Included
 
-What you wrote in this export summary: what happened, what was lost, and each highlight with its context and your note	✓
+What you wrote in this export summary: what happened, what was lost, and each highlight with its context and your note.	✓
 Included
 	✓
 Included
@@ -1673,7 +1675,7 @@ Included
 	✓
 Included
 
-The 3 annotations (2 notes and 1 mistake marked) you recorded during goodall work blocks in these days, with keys and addresses replaced	✗
+The 3 annotations (2 notes and 1 mistake marked) you recorded on the days selected, redacted to protect privacy.	✗
 Not included
 	✓
 Included
@@ -1682,7 +1684,7 @@ Included
 	✓
 Included
 
-The records of the steps you highlighted, with keys and addresses replaced	✗
+Rich transcripts for only the steps you highlighted, redacted to protect privacy.	✗
 Not included
 	✗
 Not included
@@ -1691,7 +1693,7 @@ Included
 	✓
 Included
 
-The conversations in full, with keys and addresses replaced	✗
+Rich transcripts for all sessions selected, redacted to protect privacy.	✗
 Not included
 	✗
 Not included
@@ -1746,11 +1748,11 @@ The moment
 No step highlighted.
 In the export
 What you wrote in this export summary, first in the export
-100 steps, from every application: Thu 3 Dec 2026
-Times, kinds of step and tools
-Stays on this Mac
-Every prompt, reply and command
+Metadata about 100 steps across 3 agent apps
+Excluded from the export
+Notes and mistakes you marked during work blocks
 File names, folder paths and project names
+Rich transcripts of any steps
 Make the export
 
 Goodall writes it to ~/goodall-exports on this Mac. Nothing is sent anywhere.
@@ -1796,11 +1798,11 @@ The moment
 No step highlighted.
 In the export
 What you wrote in this export summary, first in the export
-100 steps, from every application: Thu 3 Dec 2026
-Times, kinds of step and tools
-Stays on this Mac
-Every prompt, reply and command
+Metadata about 100 steps across 3 agent apps
+Excluded from the export
+Notes and mistakes you marked during work blocks
 File names, folder paths and project names
+Rich transcripts of any steps
 Make the export
 
 Goodall writes it to ~/goodall-exports on this Mac. Nothing is sent anywhere.
@@ -1850,11 +1852,11 @@ The moment
 No step highlighted.
 In the export
 What you wrote in this export summary, first in the export
-100 steps, from every application: Thu 3 Dec 2026
-Times, kinds of step and tools
-Stays on this Mac
-Every prompt, reply and command
+Metadata about 100 steps across 3 agent apps
+Excluded from the export
+Notes and mistakes you marked during work blocks
 File names, folder paths and project names
+Rich transcripts of any steps
 Make the export
 
 Goodall writes it to ~/goodall-exports on this Mac. Nothing is sent anywhere.
@@ -1906,11 +1908,11 @@ The moment
 No step highlighted.
 In the export
 What you wrote in this export summary, first in the export
-100 steps, from every application: Thu 3 Dec 2026
-Times, kinds of step and tools
-Stays on this Mac
-Every prompt, reply and command
+Metadata about 100 steps across 3 agent apps
+Excluded from the export
+Notes and mistakes you marked during work blocks
 File names, folder paths and project names
+Rich transcripts of any steps
 Make the export
 
 Goodall writes it to ~/goodall-exports on this Mac. Nothing is sent anywhere.

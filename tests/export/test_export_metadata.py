@@ -913,6 +913,27 @@ def test_a_preview_export_holds_every_antigravity_conversation_since_the_day_eac
     assert "Antigravity keeps no folder for a conversation" in readme
 
 
+def test_antigravity_left_out_is_nowhere_in_the_export_and_the_readme_says_so(
+    history: SyntheticHistory, tmp_path: Path
+) -> None:
+    write_antigravity_conversation(history.home, [datetime(2026, 12, 1, 15, 0, tzinfo=UTC)])
+    output = tmp_path / "export"
+    request = MetadataExportRequest(
+        since=date.fromisoformat(SINCE), repositories=[], output=output, as_json=False, include_antigravity=False
+    )
+    terminal = Terminal(standard_output=io.StringIO(), standard_error=io.StringIO())
+
+    exit_code = run_export_metadata(terminal, RealRunner(), lambda: NOW, request)
+
+    assert exit_code == exit_codes.SUCCESS
+    entries = entries_of(exported_timeline(output))
+    assert entries
+    assert not any(entry["source"] == "antigravity" for entry in entries)
+    readme = " ".join((output / "README.md").read_text().split())
+    assert "Antigravity was left out of this export" in readme
+    assert "holds every Antigravity conversation" not in readme
+
+
 def test_an_export_asked_for_steps_only_leaves_out_bookkeeping_entries_the_setup_page_does_not_list(
     history: SyntheticHistory, tmp_path: Path
 ) -> None:

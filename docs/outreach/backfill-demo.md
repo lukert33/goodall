@@ -170,8 +170,8 @@ Click **Next**.
 Screen 3, "What's on this Mac", lists what Claude Code, Antigravity and
 Codex recorded on that day, with a tick box for each folder.
 `harborline-demo-api` is ticked; untick `harborline-demo-private-notes` if it
-is listed. Antigravity keeps no folder for a conversation, so the page
-shows it as "Always included". Do not say the list is of one project.
+is listed. Antigravity does not arrange sessions in folders, so it has one
+box, ticked, for all of it. Do not say the list is of one project.
 
 Voice-over:
 
@@ -481,8 +481,8 @@ Screen 3, "What's on this Mac", lists what Claude Code, Antigravity and
 Codex recorded on those days, a card for each, with a tick box for each
 folder and the number of steps that go in the export.
 `harborline-demo-api` is ticked; untick `harborline-demo-private-notes` if it
-is listed. Antigravity keeps no folder for a conversation, so its card shows
-"Always included". Do not say the list is of one project.
+is listed. Antigravity does not arrange sessions in folders, so its card has
+one box, ticked, for all of it. Do not say the list is of one project.
 
 Voice-over:
 
@@ -529,15 +529,15 @@ not say goodall found the mistake.
 
 ### 4. Choose export format (2:10 to 2:25)
 
-Screen 5, "Choose export format": "Goodall will save the secure export to
-your device, and you decide who to share it with." Two lists say what is in
+Screen 5, "Choose secure export format": "Nothing is automatically shared.
+Goodall will save the secure export to your device." Two lists say what is in
 the export (times, kinds of step, tools, the highlights and their context,
 the person's words) and what stays on this Mac (every prompt, reply and
 command, file names and paths). The formats are one table, a column for each,
 with a check or a cross for each thing a format can include. The first,
-**Metadata and what you wrote in this export summary**, is chosen. The second,
-"Metadata, what you wrote in this export summary, and contemporaneous
-annotations you recorded during goodall work blocks", appears only when the
+**Metadata with export notes**, is chosen. The second,
+"Metadata with export notes and contemporaneous notes you added during work
+blocks", appears only when the
 days chosen hold a note or a marked mistake recorded with goodall; the made-up
 history holds none, so the demo shows one choosable format. "Redacted records
 of highlighted steps, metadata only for the rest of the selected range." and
@@ -595,7 +595,7 @@ Made by           goodall 0.0.1, at Sat 12 Dec 2026, 12:00 UTC. Rules:
                   activitywatch_rules_version 1, actor_label_rules_version 4,
                   codex_actor_label_rules_version 6,
                   evidence_header_rules_version 8, human_action_rules_version 6,
-                  metadata_export_rules_version 11, redaction_policy_version 0,
+                  metadata_export_rules_version 12, redaction_policy_version 0,
                   schema_version 7, timeline_rules_version 18. The raw records
                   it was made from were read, not changed, and stay on this Mac
                   as they were.
@@ -937,7 +937,7 @@ Made by           goodall 0.0.1, at Sat 12 Dec 2026, 12:00 UTC. Rules:
                   activitywatch_rules_version 1, actor_label_rules_version 4,
                   codex_actor_label_rules_version 6,
                   evidence_header_rules_version 8, human_action_rules_version 6,
-                  metadata_export_rules_version 11, redaction_policy_version 0,
+                  metadata_export_rules_version 12, redaction_policy_version 0,
                   schema_version 7, timeline_rules_version 18. The raw records
                   it was made from were read, not changed, and stay on this Mac
                   as they were.

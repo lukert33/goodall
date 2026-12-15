@@ -18,22 +18,22 @@ It needs Node 22 or later and Chrome (at /Applications/Google Chrome.app, or nam
 
 | Screen | State | How to reach it | Taken |
 |---|---|---|---|
-| [Start: the two choices](images/setup-wizard-1-start.png) | History read; nothing chosen yet | `goodall onboard`, then Share history already on this Mac | 2026-12-14 |
-| [Start: the history is still being read](images/setup-wizard-1-start-reading.png) | A bar with a count of sessions; Share history is not yet available | `goodall onboard`, then Share history already on this Mac (the page opens before the reading ends) | 2026-12-14 |
-| [Start: the history could not be read](images/setup-wizard-1-start-failed.png) | The reading failed; only Start a new record today works | `goodall onboard`, then Share history already on this Mac (when the reading fails) | 2026-12-14 |
+| [Start: the two choices](images/setup-wizard-1-start.png) | History read; nothing chosen yet | `goodall onboard`, then Share history already on this Mac | 2026-12-15 |
+| [Start: the history is still being read](images/setup-wizard-1-start-reading.png) | A bar with a count of sessions; Share history is not yet available | `goodall onboard`, then Share history already on this Mac (the page opens before the reading ends) | 2026-12-15 |
+| [Start: the history could not be read](images/setup-wizard-1-start-failed.png) | The reading failed; only Start a new record today works | `goodall onboard`, then Share history already on this Mac (when the reading fails) | 2026-12-15 |
 | [What happened, empty](images/setup-wizard-2-what-happened.png) | The first screen of the share path, before anything is typed | `goodall onboard`, then Share history already on this Mac | 2026-12-14 |
 | [What happened, filled in](images/setup-wizard-2-what-happened-filled.png) | Every question answered with made-up words | `goodall onboard`, then Share history already on this Mac | 2026-12-14 |
 | [What happened, with a problem](images/setup-wizard-2-what-happened-error.png) | Next pressed with the first question empty | `goodall onboard`, then Share history already on this Mac | 2026-12-14 |
-| [On this Mac](images/setup-wizard-3-on-this-mac.png) | The folders found, all ticked | `goodall onboard`, then Share history already on this Mac | 2026-12-14 |
+| [On this Mac](images/setup-wizard-3-on-this-mac.png) | The folders found, all ticked | `goodall onboard`, then Share history already on this Mac | 2026-12-15 |
 | [Mark areas of special concern, nothing marked](images/setup-wizard-4-mark-areas.png) | The steps of the days chosen, with the overview strip | `goodall onboard`, then Share history already on this Mac | 2026-12-14 |
-| [Mark areas of special concern, one step highlighted with a note](images/setup-wizard-4-mark-areas-highlighted.png) | A highlight in the tray, its context shaded in the list | `goodall onboard`, then Share history already on this Mac | 2026-12-14 |
+| [Mark areas of special concern, one step highlighted with a note](images/setup-wizard-4-mark-areas-highlighted.png) | A highlight in the tray, its context shaded in the list | `goodall onboard`, then Share history already on this Mac | 2026-12-15 |
 | [Mark areas of special concern, searching](images/setup-wizard-4-mark-areas-search.png) | The search box holds a word; matching steps are opened and the rest folded | `goodall onboard`, then Share history already on this Mac | 2026-12-14 |
-| [Choose export format, no notes or mistakes in range](images/setup-wizard-5-format-no-annotations.png) | Only the lowest format is offered | `goodall onboard`, then Share history already on this Mac | 2026-12-14 |
-| [Choose export format, with notes and mistakes in range](images/setup-wizard-5-format-with-annotations.png) | The annotations format is offered beside the lowest | `goodall onboard`, then Share history already on this Mac | 2026-12-14 |
-| [Review, before the export is made](images/setup-wizard-6-review.png) | What opens the export, what goes in it and what stays | `goodall onboard`, then Share history already on this Mac | 2026-12-14 |
-| [Review, after Make the export is pressed](images/setup-wizard-7-making.png) | A bar with no length while goodall makes the export | `goodall onboard`, then Share history already on this Mac | 2026-12-14 |
-| [Done](images/setup-wizard-7-done.png) | Goodall has said the export is made | `goodall onboard`, then Share history already on this Mac | 2026-12-14 |
-| [Review: the export could not be made](images/setup-wizard-7-not-made.png) | Goodall has said the export failed | `goodall onboard`, then Share history already on this Mac | 2026-12-14 |
+| [Choose export format, no notes or mistakes in range](images/setup-wizard-5-format-no-annotations.png) | Only the lowest format is offered | `goodall onboard`, then Share history already on this Mac | 2026-12-15 |
+| [Choose export format, with notes and mistakes in range](images/setup-wizard-5-format-with-annotations.png) | The annotations format is offered beside the lowest | `goodall onboard`, then Share history already on this Mac | 2026-12-15 |
+| [Review, before the export is made](images/setup-wizard-6-review.png) | What opens the export, what goes in it and what stays | `goodall onboard`, then Share history already on this Mac | 2026-12-15 |
+| [Review, after Make the export is pressed](images/setup-wizard-7-making.png) | A bar with no length while goodall makes the export | `goodall onboard`, then Share history already on this Mac | 2026-12-15 |
+| [Done](images/setup-wizard-7-done.png) | Goodall has said the export is made | `goodall onboard`, then Share history already on this Mac | 2026-12-15 |
+| [Review: the export could not be made](images/setup-wizard-7-not-made.png) | Goodall has said the export failed | `goodall onboard`, then Share history already on this Mac | 2026-12-15 |
 | [New record, opened from a standard account](images/setup-new-1-standard-account.png) | Nothing answered yet | `goodall onboard` on a Mac whose history is not offered | 2026-12-14 |
 | [New record, opened from an administrator account](images/setup-new-2-administrator-account.png) | The account choice leans toward a separate account | `goodall onboard` on a Mac whose history is not offered | 2026-12-14 |
 | [New record, answers entered](images/setup-new-3-filled.png) | The name, description, goal and name filled in | `goodall onboard` on a Mac whose history is not offered | 2026-12-14 |

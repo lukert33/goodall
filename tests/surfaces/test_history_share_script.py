@@ -87,7 +87,8 @@ function run(argv) {
     notes_and_mistakes: historyNotesAndMistakes(found, history),
     format_table: historyFormatTable(found, history),
     sharing_level: historySharingLevel(found, history),
-    review_lists: historyReviewLists(found, history)
+    review_lists: historyReviewLists(found, history),
+    agent_apps: historyAgentAppsForPeople(found)
   });
 }
 """
@@ -260,7 +261,8 @@ def test_the_steps_listed_are_the_ones_that_go_in_time_order(driver_script: Path
     days = state_after(driver_script, [])["days"]
 
     assert [day["day"] for day in days] == ["2026-12-03"]
-    # Antigravity's step goes whatever is ticked; the step goodall could not place does not, until that group is ticked.
+    # Antigravity's step goes whatever folders are ticked; the step goodall could not place does not, until that
+    # group is ticked.
     assert [step["time"] for step in days[0]["steps"]] == ["10:00:00", "10:05:00", "11:00:00", "18:12:00", "18:20:37"]
 
     without_tides = state_after(driver_script, [["untick", TIDES]])["days"]
@@ -622,11 +624,8 @@ def test_the_made_export_is_headed_done(driver_script: Path) -> None:
 # The export tiers (goodall-kmq9)
 
 
-FIRST_FORMAT = "Metadata and what you wrote in this export summary"
-SECOND_FORMAT = (
-    "Metadata, what you wrote in this export summary, and contemporaneous annotations you recorded during "
-    "goodall work blocks"
-)
+FIRST_FORMAT = "Metadata with export notes"
+SECOND_FORMAT = "Metadata with export notes and contemporaneous notes you added during work blocks"
 
 
 def test_the_format_with_annotations_is_a_column_only_when_the_days_chosen_hold_some(driver_script: Path) -> None:
@@ -712,11 +711,55 @@ def test_review_says_whether_the_annotations_go_or_stay(driver_script: Path) -> 
     lowest = state_after(driver_script, FILLED_IN)["review_lists"]
     with_them = state_after(driver_script, [*FILLED_IN, ["sharing_level", "notes_and_mistakes"]])["review_lists"]
 
-    line = "The 3 annotations (2 notes and 1 mistake marked) you recorded during goodall work blocks in these days"
+    line = "The 3 annotations (2 notes and 1 mistake marked) you recorded on the days selected"
+    left_out = "Notes and mistakes you marked during work blocks"
     assert lowest["goes"][0] == "What you wrote in this export summary, first in the export"
-    assert [words for words in lowest["stays"] if words.startswith(line)] == [line]
+    assert left_out in lowest["stays"]
     assert [words for words in lowest["goes"] if words.startswith(line)] == []
-    assert [words for words in with_them["goes"] if words.startswith(line)] == [
-        line + ", with keys and addresses replaced"
+    assert [words for words in with_them["goes"] if words.startswith(line)] == [line + ", redacted to protect privacy"]
+    assert left_out not in with_them["stays"]
+
+
+def test_review_counts_the_steps_and_the_agent_apps_that_go(driver_script: Path) -> None:
+    """The owner's words for Review (goodall-4748): one line for the metadata, and what is excluded."""
+    everything = state_after(driver_script, FILLED_IN)["review_lists"]
+    without_antigravity = state_after(driver_script, [*FILLED_IN, ["include_antigravity", False]])["review_lists"]
+    one_step = state_after(driver_script, [*FILLED_IN, ["since", "2026-12-02"], ["until", "2026-12-02"]])
+
+    assert everything["goes"][1] == "Metadata about 5 steps across 3 agent apps"
+    assert without_antigravity["goes"][1] == "Metadata about 4 steps across 2 agent apps"
+    assert one_step["review_lists"]["goes"][1] == "Metadata about 1 step across 1 agent app"
+    assert everything["stays"] == [
+        "Notes and mistakes you marked during work blocks",
+        "File names, folder paths and project names",
+        "Rich transcripts of any steps",
     ]
-    assert [words for words in with_them["stays"] if words.startswith(line)] == []
+
+
+def test_antigravity_can_be_left_out_of_the_export_entirely(driver_script: Path, tmp_path: Path) -> None:
+    changes = [*FILLED_IN, ["include_antigravity", False]]
+    state = state_after(driver_script, changes)
+    answers_file = tmp_path / "goodall-answers.toml"
+    answers_file.write_text(ask(driver_script, changes, "answers"))
+
+    reading = history_share.read_history_file(answers_file, CODE)
+
+    assert [step["time"] for step in state["days"][0]["steps"]] == ["10:00:00", "10:05:00", "18:12:00", "18:20:37"]
+    assert state["problems"] == {}
+    assert isinstance(reading, HistoryAnswers), reading
+    assert reading.include_antigravity is False
+    answers_file.write_text(ask(driver_script, FILLED_IN, "answers"))
+    with_it = history_share.read_history_file(answers_file, CODE)
+    assert isinstance(with_it, HistoryAnswers), with_it
+    assert with_it.include_antigravity is True
+
+
+def test_the_first_screen_names_the_agent_apps_with_history_on_this_mac(driver_script: Path) -> None:
+    only_two = {**FOUND, "sessions": [row for row in FOUND["sessions"] if row["application"] != "Antigravity"]}
+    only_one = {**FOUND, "sessions": [row for row in FOUND["sessions"] if row["application"] == "Codex"]}
+
+    assert state_after(driver_script, [])["agent_apps"] == "Claude Code, Antigravity and Codex"
+    assert json.loads(ask(driver_script, [], history=only_two))["agent_apps"] == "Claude Code and Codex"
+    assert json.loads(ask(driver_script, [], history=only_one))["agent_apps"] == "Codex"
+    # Nothing is known while the history is still being read.
+    assert json.loads(ask(driver_script, [], history={**FOUND, "sessions": []}))["agent_apps"] == "your agent apps"

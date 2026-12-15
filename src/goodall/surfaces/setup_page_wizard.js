@@ -166,8 +166,10 @@ function foundScreen() {
         "Work goodall could not place in a folder", countOf(application.unplaced, unit[0], unit[1]));
     }
     if (application.sessions > 0 && !application.chosen_by_folder) {
-      html += '<div class="found-row found-note"><span class="always">Always included</span><span class="muted">' + application.name + " keeps no folder for a conversation, so these can&rsquo;t be left out.</span>" +
-        '<span class="count">' + countOf(application.sessions, unit[0], unit[1]) + "</span></div>";
+      html += folderTick("found-" + index + "-all", "data-history-antigravity", state.history.include_antigravity,
+        "Include " + application.name, countOf(application.sessions, unit[0], unit[1])) +
+        '<p class="muted found-note">' + application.name + " does not arrange sessions in folders, so you can only filter out dates, or leave " +
+        application.name + " out of this export entirely.</p>";
     }
     html += "</div>";
   }
@@ -436,7 +438,7 @@ function trayBlock() {
   if (highlights.length === 0) {
     html += '<span class="muted">Nothing yet. Open a step to read it, and highlight each step or range of steps that was part of what went wrong. Steps right next to a highlight join it.</span></div>';
   } else {
-    html += '<span class="small muted">' + countOf(highlights.length, "highlight", "highlights") + ". Each has its own context.</span></div>" +
+    html += '<span class="small muted">' + countOf(highlights.length, "highlight", "highlights") + ".</span></div>" +
       '<ol class="highlight-list" aria-labelledby="history-highlights-name">';
     var all = historyStepCounts(found(), state.history);
     for (var index = 0; index < highlights.length; index++) {
@@ -811,8 +813,8 @@ function formatTable() {
 }
 
 function leavesScreen() {
-  return "<h1>Choose export format</h1>" +
-    '<p class="muted lead">Goodall will save the secure export to your device, and you decide who to share it with.</p>' +
+  return "<h1>Choose secure export format</h1>" +
+    '<p class="muted lead">Nothing is automatically shared. Goodall will save the secure export to your device.</p>' +
     '<h3 id="history-sharing-question" class="name">How much to share</h3>' +
     formatTable() + problemLine("history.sharing_level") +
     '<div class="found-card stays"><h3>Stays on this Mac in every format you can choose</h3><ul class="marks">' +
@@ -856,7 +858,6 @@ function reviewScreen() {
     html += "</ol></div>";
   }
   var inventory = historyInventory(found(), state.history);
-  var counts = historyStepCounts(found(), state.history);
   var leftOut = [];
   for (var folderIndex = 0; folderIndex < inventory.folders.length; folderIndex++) {
     if (state.history.unticked[inventory.folders[folderIndex]]) {
@@ -866,17 +867,16 @@ function reviewScreen() {
   if (inventory.unplaced > 0 && !state.history.include_unplaced) {
     leftOut.push("work goodall could not place in a folder");
   }
+  if (!state.history.include_antigravity && historyHasAntigravity(inventory)) {
+    leftOut.push("Antigravity");
+  }
   // What the person wrote comes first in the export, so it comes first in this list (goodall-kmq9).
   var reviewLists = historyReviewLists(found(), state.history);
   html += '<div class="two-lists"><div class="found-card goes"><h3>In the export</h3><ul class="marks">' +
-    reviewLines(reviewLists.goes.slice(0, 1)) +
-    "<li>" + countOf(counts.total, "step", "steps") + ", from every application: " + escapeHtml(rangeForPeople(state.history)) + "</li>" +
+    reviewLines(reviewLists.goes.slice(0, 2)) +
     (highlights.length === 0 ? "" : "<li>" + highlightedStepsWords(highlights) + ", with the context chosen around each</li>") +
-    "<li>Times, kinds of step and tools</li>" +
-    reviewLines(reviewLists.goes.slice(1)) +
-    '</ul></div><div class="found-card stays"><h3>Stays on this Mac</h3><ul class="marks">' +
-    "<li>Every prompt, reply and command</li>" +
-    "<li>File names, folder paths and project names</li>" +
+    reviewLines(reviewLists.goes.slice(2)) +
+    '</ul></div><div class="found-card stays"><h3>Excluded from the export</h3><ul class="marks">' +
     reviewLines(reviewLists.stays) +
     (leftOut.length ? "<li>Left out: " + leftOut.join(", ") + "</li>" : "") +
     "</ul></div></div>" +
@@ -978,6 +978,8 @@ function historyChange(target) {
     }
   } else if (target.hasAttribute("data-history-unplaced")) {
     state.history.include_unplaced = target.checked;
+  } else if (target.hasAttribute("data-history-antigravity")) {
+    state.history.include_antigravity = target.checked;
   } else {
     return false;
   }
