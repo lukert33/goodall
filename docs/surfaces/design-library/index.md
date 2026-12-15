@@ -90,7 +90,7 @@ quick look and leaves the rest as it was; run it without `--only` before you com
 
 | Screen | State | How to reach it | Taken |
 |---|---|---|---|
-| [Leave projects out of a backfill (a stub)](images/backfill-choice-page.png) | The sample copy kept for the demo; nothing opens it yet | `open docs/surfaces/backfill-choice-page-sample.html` | 2026-12-14 |
+| [Leave projects out of a backfill (a stub)](images/backfill-choice-page.png) | The sample copy kept for the demo; nothing opens it yet | `open docs/surfaces/backfill-choice-page-sample.html` | 2026-12-15 |
 
 ## The menu bar icon
 
