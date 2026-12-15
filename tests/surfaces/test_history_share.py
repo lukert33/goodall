@@ -65,6 +65,7 @@ def history_answers_text(
     sharing_level: str = "metadata",
     statement: str = STATEMENT,
     include_unplaced: bool = False,
+    folders_extra: str = "",
 ) -> str:
     """What the page's script saves for the history path (setup_page_answers.js, historyAnswersFileText)."""
     quoted = ", ".join(json.dumps(folder) for folder in (folders or []))
@@ -78,6 +79,7 @@ sharing_level = "{sharing_level}"
 [folders]
 include = [{quoted}]
 include_unplaced = {"true" if include_unplaced else "false"}
+{folders_extra}
 
 [incident]
 statement = {json.dumps(statement)}
@@ -630,6 +632,20 @@ def test_history_older_than_thirty_days_is_still_on_the_page(history: SyntheticH
     assert page_history["first_day"] < (ninety_days_later - timedelta(days=30)).date().isoformat()
 
 
+def test_antigravity_goes_unless_the_page_says_to_leave_it_out(tmp_path: Path) -> None:
+    folders = ["/Users/example/code/a"]
+    saved_before_the_choice = read(tmp_path, history_answers_text(folders=folders))
+    left_out = read(tmp_path, history_answers_text(folders=folders, folders_extra="include_antigravity = false"))
+    not_an_answer = read(tmp_path, history_answers_text(folders=folders, folders_extra='include_antigravity = "no"'))
+
+    assert isinstance(saved_before_the_choice, HistoryAnswers)
+    assert saved_before_the_choice.include_antigravity is True
+    assert isinstance(left_out, HistoryAnswers)
+    assert left_out.include_antigravity is False
+    # Read as "leave it in", a mistyped no would share what the person meant to keep.
+    assert isinstance(not_an_answer, list)
+
+
 def test_a_range_of_any_length_is_accepted(tmp_path: Path) -> None:
     text = history_answers_text(folders=["/Users/example/code/a"])
     long_range = read(tmp_path, text.replace("sharing_level", "until = 2027-12-12\nsharing_level", 1))
@@ -644,8 +660,14 @@ def test_the_owners_copy_changes_are_on_the_page() -> None:
 
     assert "An agent did something it should not have." not in combined
     assert "Click one to choose it." not in script
-    assert "<h1>Choose export format</h1>" in script
-    assert "Goodall will save the secure export to your device, and you decide who to share it with." in script
+    assert "<h1>Choose secure export format</h1>" in script
+    assert "Nothing is automatically shared. Goodall will save the secure export to your device." in script
+    # The owner's edits of 2026-12-15, made in place on the pages (goodall-4748).
+    assert "it records all of your agents&rsquo; activity and (optionally) your own work in other apps" in combined
+    assert "Recording can always be stopped or paused." in combined
+    assert "does not arrange sessions in folders, so you can only filter out dates, or leave" in script
+    assert "Each has its own context." not in script
+    assert "<h3>Excluded from the export</h3>" in script
     assert "Nothing, until you send it." not in script
 
 

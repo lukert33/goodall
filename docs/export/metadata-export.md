@@ -6,7 +6,7 @@ applies ADR 0017's release steps to the timeline
 (docs/attribution/timeline.md). The code is
 `src/goodall/export/metadata_export.py`.
 
-Rules version: **11** (`METADATA_EXPORT_RULES_VERSION`). Change this file
+Rules version: **12** (`METADATA_EXPORT_RULES_VERSION`). Change this file
 and the version in the same edit as the rules.
 
 ## The tiers
@@ -17,8 +17,8 @@ first, by whose words it carries and when they were written:
 
 | Tier | Asked for by | It holds |
 | --- | --- | --- |
-| Metadata, with what the person entered for the export | `--incident <file>`; on the setup page, "Metadata and what you wrote in this export summary" | The metadata (the rules below), and first, in the evidence header (`evidence-header.md`), everything the person entered to make the export: what is claimed, the environment, what was harmed, and each highlight with its range, its context and its note. Redacted. No note (`goodall annotate`) and no marked mistake (`goodall mistake mark`) recorded at the time. |
-| The same, with the annotations recorded at the time | `--notes-and-mistakes`; on the setup page, "Metadata, what you wrote in this export summary, and contemporaneous annotations you recorded during goodall work blocks", offered only when the days chosen hold one | The tier above, and after the evidence header the words of each note and each marked mistake recorded with goodall in the range, redacted and labeled as written at the time (below). |
+| Metadata, with what the person entered for the export | `--incident <file>`; on the setup page, "Metadata with export notes" | The metadata (the rules below), and first, in the evidence header (`evidence-header.md`), everything the person entered to make the export: what is claimed, the environment, what was harmed, and each highlight with its range, its context and its note. Redacted. No note (`goodall annotate`) and no marked mistake (`goodall mistake mark`) recorded at the time. |
+| The same, with the annotations recorded at the time | `--notes-and-mistakes`; on the setup page, "Metadata with export notes and contemporaneous notes you added during work blocks", offered only when the days chosen hold one | The tier above, and after the evidence header the words of each note and each marked mistake recorded with goodall in the range, redacted and labeled as written at the time (below). |
 
 Without `--incident` and without `--notes-and-mistakes` the export holds
 no text anyone wrote, and its evidence header calls it "metadata only". The
@@ -119,6 +119,11 @@ range." and "A redacted record".
   actor and an agent app from the folder that keeps it
   (`docs/attribution/timeline.md`, Antigravity rules). Nothing a step holds
   is read beyond its time and type.
+  New in rules version 12 (Beads `goodall-4748`, the owner's request of
+  2026-12-15): the setup page can leave Antigravity out of an export
+  whole. No Antigravity conversation is then read, the README says the
+  person left it out, and `timeline.json` carries
+  `"antigravity_left_out": true`, a key that is absent otherwise.
   New in rules version 7 (Beads `goodall-ssh5`): `--until <YYYY-MM-DD>`
   ends the preview at the end of that day, in this Mac's time zone, as
   `goodall report --until` does, so `--since` and `--until` the same day

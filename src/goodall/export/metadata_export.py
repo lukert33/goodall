@@ -164,7 +164,7 @@ from goodall.export.redaction import REDACTION_POLICY_VERSION, TERM_LIST_FILE_NA
 
 # The version of the rules in docs/export/metadata-export.md: what an entry
 # keeps, how ids are given and how times are cut.
-METADATA_EXPORT_RULES_VERSION = "11"
+METADATA_EXPORT_RULES_VERSION = "12"
 
 # The files an export folder holds.
 TIMELINE_FILE_NAME = "timeline.json"
@@ -210,7 +210,9 @@ class MetadataExportRequest:
     run by hand keeps every entry. `notes_and_mistakes` asks for the tier
     above the lowest (`--notes-and-mistakes`): the notes and marked
     mistakes recorded with goodall in the range, redacted
-    (goodall.export.notes_and_mistakes).
+    (goodall.export.notes_and_mistakes). `include_antigravity` False leaves
+    Antigravity out of a preview whole, which the setup page offers because
+    no folder can choose one of its conversations.
     """
 
     since: date | None
@@ -221,6 +223,7 @@ class MetadataExportRequest:
     until: date | None = None
     steps_only: bool = False
     notes_and_mistakes: bool = False
+    include_antigravity: bool = True
 
     @property
     def is_preview(self) -> bool:
@@ -240,6 +243,7 @@ class MetadataExportResult:
     # True when the person asked for the notes and mistakes recorded at the
     # time; `counts` says how many the export holds, which may be none.
     asked_for_notes_and_mistakes: bool = False
+    antigravity_left_out: bool = False
     warnings: list[Failure] = field(default_factory=list)
     failures: list[Failure] = field(default_factory=list)
     exit_code: int = exit_codes.SUCCESS
@@ -367,6 +371,10 @@ def export_metadata(runner: Runner, clock: Clock, request: MetadataExportRequest
         if not reading.entries:
             return failed(result, nothing_to_export_failure(request))
     released = released_timeline(reading, clock())
+    if request.is_preview and not request.include_antigravity:
+        # Said only when it is so, and for anyone who would read the export as all the agents' work.
+        released.about["antigravity_left_out"] = True
+        result.antigravity_left_out = True
     if report is not None and report.highlights:
         highlights = []
         for highlight in report.highlights:
@@ -547,9 +555,12 @@ def read_preview(
         for place, codex_folder in enumerate(codex_folders):
             # The Claude sessions and every Antigravity conversation are read
             # with the first folder. Every Antigravity conversation is read,
-            # whatever --repo says: it keeps no folder to choose it by.
+            # whatever --repo says: it keeps no folder to choose it by. The
+            # person may leave all of Antigravity out instead.
             claude_files = chosen if place == 0 else []
-            gemini_folder = antigravity_family.gemini_folder() if place == 0 else None
+            gemini_folder = None
+            if place == 0 and request.include_antigravity:
+                gemini_folder = antigravity_family.gemini_folder()
             codex_threads = threads_by_folder[codex_folder] if codex_folder is not None else None
             output_folder = Path(temporary) / str(place)
             output_folder.mkdir()
@@ -1163,6 +1174,12 @@ def readme_text(
             "session, in no project.\nWho sent each Antigravity step is not recorded here: those entries have no "
             "actor.\n"
         )
+        if about.get("antigravity_left_out") is True:
+            made_from = "a preview of the Claude Code and Codex history on one Mac"
+            antigravity_note = (
+                "\nAntigravity was left out of this export by the person who made it, so any work done with it in "
+                "these\ndays is not here.\n"
+            )
     version_lines = []
     for name, version in rule_versions.items():
         version_lines.append(f"- {name}: {version}")
@@ -1533,6 +1550,8 @@ def show_result(terminal: Terminal, result: MetadataExportResult, as_json: bool)
     made_from = "this eval"
     if result.made_from == MADE_FROM_PREVIEW:
         made_from = "a preview of the Claude Code, Codex and Antigravity history"
+        if result.antigravity_left_out:
+            made_from = "a preview of the Claude Code and Codex history, with Antigravity left out"
     # History has no eval, so its work blocks are always 0, and saying so tells
     # the person nothing; and its entries are the setup page's "steps". --json
     # keeps both counts by their names (goodall-yjv5).

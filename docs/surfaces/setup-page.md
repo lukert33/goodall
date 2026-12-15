@@ -37,7 +37,8 @@ The wizard's screens, in order:
 3. **On this Mac**: Claude Code, Antigravity and Codex, each with its folders
    and how many sessions it has in those days. Every folder is ticked and the
    work goodall could not place is not. Antigravity keeps no folder for a
-   conversation, so its conversations go whatever is ticked.
+   conversation, so it has one box, ticked, that takes all of it or leaves
+   it out of the export entirely.
 4. **Mark areas of special concern**: the steps of those days at two levels
    at once (goodall-fxs6; see "The timeline at two levels" below). The person
    reads and searches them and highlights what was part of what went wrong,
@@ -63,13 +64,12 @@ The wizard's screens, in order:
    include is a row, marked ✓ or ✗ under each format (the marks read
    "Included" and "Not included" to a screen reader), so nothing a later
    format shares with an earlier one is said twice.
-   "Metadata and what you wrote in this export summary" is chosen to start
-   with. "Metadata, what you wrote in this export summary, and
-   contemporaneous annotations you recorded during goodall work blocks" is
+   "Metadata with export notes" is chosen to start with. "Metadata with
+   export notes and contemporaneous notes you added during work blocks" is
    a column only when the days chosen hold a note or a marked mistake
    recorded with goodall, and its row says how many ("The 3 annotations (2
-   notes and 1 mistake marked) you recorded during goodall work blocks in
-   these days, with keys and addresses replaced"). With none, as for
+   notes and 1 mistake marked) you recorded on the days selected, redacted
+   to protect privacy.": the days choose them, not the folders ticked). With none, as for
    history from before goodall was installed, neither the column nor the
    row is shown, and a person who had chosen it is back on the first
    format. The page is given each annotation's kind and day
@@ -82,10 +82,11 @@ The wizard's screens, in order:
    no format built today shares.
 6. **Review**: the evidence header as far as the answers say it, what goes
    and what stays, and the Make the export button. "In the export" starts
-   with "What you wrote in this export summary, first in the export". The
-   annotations of the days chosen are listed under "In the export" when
-   their format is chosen and under "Stays on this Mac" when it is not;
-   with none, neither list names them.
+   with "What you wrote in this export summary, first in the export", then
+   the metadata in one line, counted from the answers ("Metadata about 100
+   steps across 3 agent apps"). The annotations of the days chosen are
+   listed there when their format is chosen. Otherwise "Excluded from the
+   export" names notes and mistakes, whether or not these days hold any.
 7. **Done**: a page goodall writes once the export is made, at
    `~/goodall-exports/<folder name>.summary.html`: where the export is, a link that
    opens its folder, what it holds, and the evidence header as the export has it.
@@ -159,6 +160,7 @@ sharing_level = "metadata"        # or "notes_and_mistakes"; "redacted_highlight
 [folders]
 include = ["/Users/example/code/garden-planner"]
 include_unplaced = false
+include_antigravity = true        # optional: false leaves Antigravity out; left out, it goes
 
 [incident]
 statement = "The agent deleted the staging database and its backups."

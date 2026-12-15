@@ -123,6 +123,8 @@ function startingHistory(found) {
     // The folders the person unticked, by path. A folder not named here is ticked.
     unticked: {},
     include_unplaced: false,
+    // Antigravity keeps no folder for a conversation, so it goes whole or not at all.
+    include_antigravity: true,
     // Which applications the step list hides. It changes what is listed, never what is exported.
     hidden_applications: {},
     // The highlights, in the order the person made them (their number is their place in this list). Each is a
@@ -214,11 +216,11 @@ function folderForPeople(folder, homeFolder) {
 
 // True when what `row` (a session or a step) belongs to goes in the export
 // as the answers stand. Antigravity keeps no folder for a conversation, so
-// no folder chooses it and it always goes. A row goodall could not place
-// goes only when that group is ticked.
+// no folder chooses it: one box takes all of it or none. A row goodall could
+// not place goes only when that group is ticked.
 function historyRowGoes(history, row) {
   if (!row.chosen_by_folder) {
-    return true;
+    return history.include_antigravity;
   }
   if (row.folder === null) {
     return history.include_unplaced;
@@ -230,6 +232,38 @@ function sessionIsInRange(history, session) {
   for (var index = 0; index < session.days.length; index++) {
     if (dayIsInRange(history, session.days[index])) {
       return true;
+    }
+  }
+  return false;
+}
+
+// The agent apps with any history on this Mac, as a person reads them: "Claude Code, Antigravity and Codex".
+// Before the history has been read, or when it holds none, nothing is known to name.
+function historyAgentAppsForPeople(found) {
+  var sessions = (found && found.sessions) || [];
+  var names = [];
+  for (var nameIndex = 0; nameIndex < HISTORY_APPLICATIONS.length; nameIndex++) {
+    for (var index = 0; index < sessions.length; index++) {
+      if (sessions[index].application === HISTORY_APPLICATIONS[nameIndex]) {
+        names.push(HISTORY_APPLICATIONS[nameIndex]);
+        break;
+      }
+    }
+  }
+  if (names.length === 0) {
+    return "your agent apps";
+  }
+  if (names.length === 1) {
+    return names[0];
+  }
+  return names.slice(0, -1).join(", ") + " and " + names[names.length - 1];
+}
+
+// True when the days chosen hold an Antigravity conversation, so leaving Antigravity out changes the export.
+function historyHasAntigravity(inventory) {
+  for (var index = 0; index < inventory.applications.length; index++) {
+    if (inventory.applications[index].name === "Antigravity") {
+      return inventory.applications[index].sessions > 0;
     }
   }
   return false;
@@ -366,20 +400,21 @@ function historyFormatTable(found, history) {
   var counted = annotationsCounted(historyNotesAndMistakes(found, history));
   var chosen = historySharingLevel(found, history);
   var formats = [
-    { level: "metadata", name: "Metadata and what you wrote in this export summary", built: true, includes: 2 }
+    { level: "metadata", name: "Metadata with export notes", built: true, includes: 2 }
   ];
   var rows = [
-    { words: "Times, kinds of step, tools and applications, for everything in the days you chose", from: 1 },
-    { words: "What you wrote in this export summary: what happened, what was lost, and each highlight with its context and your note", from: 1 }
+    { words: "Times, kinds of step, tools and agent apps, for everything in the days you chose.", from: 1 },
+    { words: "What you wrote in this export summary: what happened, what was lost, and each highlight with its context and your note.", from: 1 }
   ];
   if (counted !== "") {
     formats.push({
       level: "notes_and_mistakes",
-      name: "Metadata, what you wrote in this export summary, and contemporaneous annotations you recorded during goodall work blocks",
+      name: "Metadata with export notes and contemporaneous notes you added during work blocks",
       built: true
     });
     rows.push({
-      words: "The " + counted + " you recorded during goodall work blocks in these days, with keys and addresses replaced",
+      // "On the days selected", because the day chooses an annotation: unticking a folder leaves none of them out.
+      words: "The " + counted + " you recorded on the days selected, redacted to protect privacy.",
       from: formats.length
     });
   }
@@ -388,9 +423,9 @@ function historyFormatTable(found, history) {
     name: "Redacted records of highlighted steps, metadata only for the rest of the selected range.",
     built: false
   });
-  rows.push({ words: "The records of the steps you highlighted, with keys and addresses replaced", from: formats.length });
+  rows.push({ words: "Rich transcripts for only the steps you highlighted, redacted to protect privacy.", from: formats.length });
   formats.push({ level: "redacted", name: "A redacted record", built: false });
-  rows.push({ words: "The conversations in full, with keys and addresses replaced", from: formats.length });
+  rows.push({ words: "Rich transcripts for all sessions selected, redacted to protect privacy.", from: formats.length });
 
   var table = { columns: [], rows: [] };
   for (var index = 0; index < formats.length; index++) {
@@ -412,19 +447,26 @@ function historyFormatTable(found, history) {
   return table;
 }
 
-// The lines of Review's two lists that depend on the format chosen: what goes first, and whether the
-// annotations recorded in these days go or stay.
+// The lines of Review's two lists. What the person wrote comes first, then the metadata in one line; the
+// annotations go only when the format chosen holds them, and are named as excluded otherwise.
 function historyReviewLists(found, history) {
-  var lists = { goes: ["What you wrote in this export summary, first in the export"], stays: [] };
+  var counts = historyStepCounts(found, history);
+  var agentApps = Object.keys(counts.by_application).length;
+  var lists = {
+    goes: [
+      "What you wrote in this export summary, first in the export",
+      "Metadata about " + counts.total + (counts.total === 1 ? " step" : " steps") + " across " +
+        agentApps + (agentApps === 1 ? " agent app" : " agent apps")
+    ],
+    stays: []
+  };
   var counted = annotationsCounted(historyNotesAndMistakes(found, history));
-  if (counted !== "") {
-    var line = "The " + counted + " you recorded during goodall work blocks in these days";
-    if (historySharingLevel(found, history) === "notes_and_mistakes") {
-      lists.goes.push(line + ", with keys and addresses replaced");
-    } else {
-      lists.stays.push(line);
-    }
+  if (historySharingLevel(found, history) === "notes_and_mistakes") {
+    lists.goes.push("The " + counted + " you recorded on the days selected, redacted to protect privacy");
+  } else {
+    lists.stays.push("Notes and mistakes you marked during work blocks");
   }
+  lists.stays.push("File names, folder paths and project names", "Rich transcripts of any steps");
   return lists;
 }
 
@@ -1078,6 +1120,7 @@ function historyAnswersFileText(found, history, oneTimeCode) {
   lines.push("[folders]");
   lines.push("include = [" + included.join(", ") + "]");
   lines.push("include_unplaced = " + (history.include_unplaced ? "true" : "false"));
+  lines.push("include_antigravity = " + (history.include_antigravity ? "true" : "false"));
   lines.push("");
   lines.push("[incident]");
   lines.push("statement = " + tomlString(history.statement.trim()));
