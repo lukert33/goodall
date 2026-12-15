@@ -92,7 +92,14 @@ from goodall.capture.backfill_inventory import ConversationHistory, RepositoryHi
 from goodall.core.runner import Runner
 
 # The version of the rules in this module and in docs/analysis/preview-report.md.
+# It moves when a counting rule changes, and says nothing about the JSON shape.
 REPORT_RULES_VERSION = "7"
+
+# The version of the shape of `goodall report --json`, written as `schema_version`
+# in every document it writes, the failure document too. It moves only when a key
+# goes away or changes meaning; adding a key does not move it. A reader such as
+# an agent's skill checks this one, so a new counting rule does not break it.
+REPORT_SCHEMA_VERSION = 1
 
 # Records further apart than this are not joined into one stretch of agent activity.
 ACTIVITY_GAP = timedelta(minutes=15)
@@ -736,6 +743,7 @@ def report_as_json(report: PreviewReport, since: str | None, until: str | None) 
         )
     return {
         "preview": True,
+        "schema_version": REPORT_SCHEMA_VERSION,
         "report_rules_version": REPORT_RULES_VERSION,
         "timeline_rules_version": report.timeline_rules_version,
         "coverage": {

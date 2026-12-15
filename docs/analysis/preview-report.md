@@ -227,13 +227,29 @@ mistake.
 
 ## The JSON document
 
-Its keys are a contract: add keys, never rename or remove one without a
-new version. The keys of the steer prompts keep the words of the owner's
+Its keys are a contract: add keys, never rename or remove one without
+raising `schema_version`. The keys of the steer prompts keep the words of the owner's
 request (goodall-1wj.5); the text says only what the records mark.
+
+Two versions say what changed, and each moves for its own reason:
+
+- `schema_version`, a whole number (`REPORT_SCHEMA_VERSION`), is the
+  version of the shape. It goes up when a key goes away or changes
+  meaning. Adding a key does not raise it. A program that reads the
+  document, such as an agent's skill, checks this one. Every document
+  carries it, the failure document too.
+- `report_rules_version` is the version of the rules above. It goes up
+  when a counting rule changes, even when no key does, so the same key
+  may count a little differently from one version to the next.
+
+`test_the_json_document_keeps_every_key_it_has_promised` in
+`tests/analysis/test_preview_report.py` lists every key below and fails
+when one is renamed or removed.
 
 ```json
 {
   "preview": true,
+  "schema_version": 1,
   "report_rules_version": "7",
   "timeline_rules_version": "17",
   "coverage": {
@@ -295,8 +311,11 @@ goodall's own (rule 4); version 4 added them. Version 7 added
 `antigravity_conversations_found` and the `antigravity` object (rule 12),
 which is there with zeros and nulls when none was found, and took
 `antigravity` out of `sources_not_read`. When the
-preview could not be built, the document is `{"preview": true, "failures":
-[...], "problems": [...]}` and the exit code is 1.
+preview could not be built, the document is `{"preview": true,
+"schema_version": 1, "failures": [...], "problems": [...]}` and the exit
+code is 1; a usage error writes the same shape, with exit code 2.
+`schema_version` was added with no change to the rules, so
+`report_rules_version` stayed at 7.
 
 ## What it cannot know
 
