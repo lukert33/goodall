@@ -729,6 +729,58 @@ def test_a_notes_prose_appears_nowhere_in_the_export(pretend_eval: PretendEval) 
 
 
 @needs_scout
+def test_a_session_goodall_started_leaves_no_trace_in_the_export_or_the_timeline(pretend_eval: PretendEval) -> None:
+    # goodall-2zn, ADRs 0031 and 0038: a session goodall starts is sent the
+    # person's notes, so its prompt holds a note's prose. Its copy is kept in
+    # goodall-started-session-copies/, apart from transcripts/, and no
+    # export and no timeline reads that folder.
+    prose = "Asked grace.hopper@example.com about the unusual zebra pricing."
+    goodall_started_session = "44444444-5555-4666-8777-888888888888"
+    copy = (
+        pretend_eval.log_directory
+        / "goodall-started-session-copies"
+        / "transcripts"
+        / PROJECT_FOLDER
+        / f"{goodall_started_session}.jsonl"
+    )
+    write_jsonl(
+        copy,
+        [
+            entry(
+                goodall_started_session,
+                type="user",
+                uuid="g-1",
+                parentUuid=None,
+                timestamp="2026-11-16T10:05:00.000Z",
+                message={"role": "user", "content": f"Summarize this work block. A note says: {prose}"},
+            ),
+            entry(
+                goodall_started_session,
+                type="assistant",
+                uuid="g-2",
+                parentUuid="g-1",
+                timestamp="2026-11-16T10:05:30.000Z",
+                message=assistant_message("msg-g", [{"type": "text", "text": f"The note: {prose}"}], "end_turn"),
+            ),
+        ],
+    )
+
+    export_run = run_goodall(["export", "scout"])
+    timeline_run = run_goodall(["timeline", pretend_eval.research_block, "--all", "--pointers", "--rebuild", "--json"])
+
+    assert export_run.exit_code == exit_codes.SUCCESS, export_run.standard_error
+    assert timeline_run.exit_code == exit_codes.SUCCESS, timeline_run.standard_error
+    everything = everything_in(pretend_eval.default_database)
+    for transcript in read_transcripts(pretend_eval.default_database).values():
+        everything += transcript.model_dump_json()
+    everything += everything_in(pretend_eval.log_directory / "timeline")
+    everything += timeline_run.standard_output + export_run.standard_output
+    for piece in ["grace.hopper", "example.com", "zebra", goodall_started_session, "goodall-started-session-copies"]:
+        assert piece not in everything
+    assert WORKING_SESSION in timeline_run.standard_output
+
+
+@needs_scout
 def test_telemetrys_account_details_appear_nowhere_in_the_export(pretend_eval: PretendEval) -> None:
     # goodall-wa0b: Claude Code's telemetry carries the person's email
     # address and account and organization ids on every record. The raw
