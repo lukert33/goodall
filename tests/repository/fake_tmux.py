@@ -16,6 +16,10 @@ Mac this was written on, so the checks were not made by hand):
     tmux has-session -t <name>       exit 0 when the session exists, 1 when not
     tmux kill-session -t <name>
 
+Like the real one, `-t` takes the start of a name when no session has the
+whole of it (tried by hand on 2026-12-15), so a session whose name begins
+with another's is found, and ended, in its place.
+
 A test ends a session, the way an agent finishing its work does, by taking
 its name out of the file.
 """
@@ -32,6 +36,16 @@ def value_after(arguments: list[str], option: str) -> str:
     return arguments[arguments.index(option) + 1]
 
 
+def session_called(target: str, sessions: dict[str, dict[str, str]]) -> str | None:
+    """The session `-t <target>` means: the one with that name, else the only one whose name begins with it."""
+    if target in sessions:
+        return target
+    matches = [name for name in sessions if name.startswith(target)]
+    if len(matches) == 1:
+        return matches[0]
+    return None
+
+
 def main(arguments: list[str]) -> int:
     state_path = Path(os.environ["FAKE_TMUX_STATE"])
     state: dict[str, dict[str, dict[str, str]]] = {"sessions": {}}
@@ -42,7 +56,7 @@ def main(arguments: list[str]) -> int:
 
     if command == "has-session":
         name = value_after(arguments, "-t")
-        if name in sessions:
+        if session_called(name, sessions) is not None:
             return 0
         print(f"can't find session: {name}", file=sys.stderr)
         return 1
@@ -56,10 +70,11 @@ def main(arguments: list[str]) -> int:
 
     elif command == "kill-session":
         name = value_after(arguments, "-t")
-        if name not in sessions:
+        session = session_called(name, sessions)
+        if session is None:
             print(f"can't find session: {name}", file=sys.stderr)
             return 1
-        del sessions[name]
+        del sessions[session]
 
     else:
         print(f"fake tmux: no such command {command}", file=sys.stderr)

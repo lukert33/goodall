@@ -13,7 +13,7 @@ Who calls it. `tools/factory.py`: for the owner, `start`, `stop`, `status`,
 `next` and `take`.
 
 How a run goes. `start` begins a loop in a tmux session of its own,
-`goodall-factory`. Once a minute the loop makes one pass (`one_pass`): for
+`factory-loop`. Once a minute the loop makes one pass (`one_pass`): for
 each seat it first settles a session that has ended, then starts a new one
 if the seat is free and has work. `stop` asks the loop to end and asks each
 running session to hand off. The sessions are separate tmux sessions, so
@@ -161,7 +161,10 @@ TAKEN_FOR_KEY = "factory_taken_for"
 TRIAGE = "triage"
 BUILD = "build"
 
-LOOP_TMUX_SESSION = "goodall-factory"
+# Never a name that begins `goodall-`: those are the seats' sessions, and the factory has a seat of its own, so
+# `goodall-factory` is taken (goodall-6hme). `goodall-factory-loop` would not do either, because tmux's `-t`
+# takes the start of a name: looking for the factory seat's session, or ending it, would reach the loop.
+LOOP_TMUX_SESSION = "factory-loop"
 COMMAND = "python3 tools/factory.py"
 COMMAND_TIMEOUT_SECONDS = 120
 MARKER_TIME = re.compile(r"at=(\S+)")
