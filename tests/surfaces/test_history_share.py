@@ -563,7 +563,7 @@ def test_marking_a_step_makes_the_export_with_the_moment_and_shows_where_it_is_a
     shown = " ".join(output.split())
     assert f"Your export is ready in ~/goodall-exports/{name}" in shown
     done_page = browser.opened_pages[-1]
-    assert "Claimed" in done_page and STATEMENT in done_page
+    assert "Open the folder" in done_page and STATEMENT not in done_page
     assert f"{len(exported['entries'])} steps from " in done_page
     assert "1 of those steps is highlighted." in done_page
     assert f"~/goodall-exports/{name}" in done_page
@@ -1037,7 +1037,20 @@ def test_the_page_offers_the_two_tiers_that_are_built_and_shows_the_two_that_are
     assert "placeholder" not in script
 
 
-def test_the_done_page_shows_the_notes_and_mistakes_the_export_holds_after_how_it_opens(tmp_path: Path) -> None:
+def test_the_done_page_says_where_the_export_is_and_not_how_it_opens(tmp_path: Path) -> None:
+    """The owner's comments on the design canvas: the evidence is in the export, and repeating it here was too much."""
+    evidence = [{"label": "Claimed", "text": "The agent deleted the staging database."}]
+    (tmp_path / "timeline.json").write_text(json.dumps({"entries": [{}] * 3, "evidence": evidence}))
+
+    page = history_summary_page.page_for(history_summary_page.summary_of(tmp_path), tmp_path)
+
+    assert "Open the folder" in page
+    assert "3 steps from" in page
+    assert "How the export opens" not in page
+    assert "The agent deleted the staging database." not in page
+
+
+def test_the_done_page_shows_the_notes_and_mistakes_the_export_holds(tmp_path: Path) -> None:
     recorded = [
         {
             "kind": "note",
@@ -1062,8 +1075,9 @@ def test_the_done_page_shows_the_notes_and_mistakes_the_export_holds_after_how_i
     (tmp_path / "timeline.json").write_text(json.dumps({"entries": [{}] * 3}))
     without = history_summary_page.page_for(history_summary_page.summary_of(tmp_path), tmp_path)
 
-    assert with_them.index("How the export opens") < with_them.index(
-        "Annotations you recorded during goodall work blocks"
+    assert "Annotations you recorded during goodall work blocks" in with_them
+    assert "It also holds" in history_summary_page.counts_sentence(
+        history_summary_page.ExportSummary(recorded=[("note", "2026-11-30T20:00Z", "Stopped it.")])
     )
     assert "Told the agent to stop &lt;now&gt;." in with_them
     assert MISTAKE_AT_THE_TIME in with_them

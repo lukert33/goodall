@@ -101,7 +101,17 @@ for (const shot of manifest.shots) {
       clip: { x: 0, y: 0, width: manifest.width || 1000, height, scale: 1 },
     });
     writeFileSync(join(outputFolder, shot.name + ".png"), Buffer.from(picture.result.data, "base64"));
-    const text = await evaluate("document.body.innerText");
+    // Words goodall fills in from a list are named in copy.md, {agent apps: ...}, and put back for the canvas.
+    const text = await evaluate(`(() => {
+      const filledIn = Array.from(document.querySelectorAll("[data-filled-in]"));
+      const before = filledIn.map((element) => element.textContent);
+      filledIn.forEach((element) => {
+        element.textContent = "{" + element.dataset.filledIn + ": " + element.textContent + "}";
+      });
+      const words = document.body.innerText;
+      filledIn.forEach((element, index) => { element.textContent = before[index]; });
+      return words;
+    })()`);
     writeFileSync(join(outputFolder, shot.name + ".txt"), text.trim() + "\n");
     await evaluate(`window.canvasScreenWidth = ${shot.canvas_width}`);
     const screen = await evaluate(canvasScreenProgram);

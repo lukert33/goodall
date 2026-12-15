@@ -2,22 +2,23 @@
 
 Who calls it: goodall.surfaces.history_share, after `goodall export metadata`
 has written its folder. `summary_of` reads the export's own `timeline.json`
-for the evidence header and the counts, so the page shows exactly what the
+for the counts and the annotations, so the page shows exactly what the
 export holds and never a second reading of the records.
 
 Decisions a reader would otherwise reverse-engineer:
 
 - The page has no script and no form, and its Content-Security-Policy lets
   it load nothing: it only shows words, so nothing on it can send anything.
-  Every text is escaped, because the evidence header quotes the person's
-  own words.
+  Every text is escaped, because an annotation is the person's own words.
+- It does not repeat how the export opens: that is the first thing in the
+  export's README, and the owner asked for this page to stay small until
+  there is a page in the export itself to open from here (2026-12-15).
 - Its one link opens the export's folder. It is a `file:` address of a
   folder on this Mac, which the browser opens itself (Safari hands it to
   Finder), so goodall needs nothing listening behind the page (ADR 0030).
 - The notes and mistakes recorded at the time are shown only when the
   export holds them (`notes_and_mistakes` in its `timeline.json`,
-  goodall.export.notes_and_mistakes), after how the export opens, as its
-  README has them: already redacted, each said to be from the time. The
+  goodall.export.notes_and_mistakes): already redacted, each said to be from the time. The
   person sees here every word that leaves that they did not write on
   the wizard's own pages.
 - It is written beside the export, in the share folder, and not inside the
@@ -36,23 +37,20 @@ from goodall.export import notes_and_mistakes
 from goodall.export.evidence_header import TimeShown
 from goodall.surfaces import pages
 
-PARTS_PLACE = "<!--GOODALL_EVIDENCE_PARTS-->"
 FOLDER_PLACE = "<!--GOODALL_EXPORT_FOLDER-->"
 FOLDER_LINK_PLACE = "GOODALL_EXPORT_FOLDER_LINK"
 COUNTS_PLACE = "<!--GOODALL_EXPORT_COUNTS-->"
 RECORDED_PLACE = "<!--GOODALL_NOTES_AND_MISTAKES-->"
 NOT_IN_IT_PLACE = "<!--GOODALL_NOT_IN_THE_EXPORT-->"
 FILES_PLACE = "<!--GOODALL_EXPORT_FILES-->"
-# The evidence header's parts that say what happened (docs/export/evidence-header.md). The page shows these at
-# full size and the parts after them (how the export was made) smaller, and marks the moment when one was marked.
-MOMENT_LABEL = "The moment"
-PARTS_ABOUT_WHAT_HAPPENED = ("Claimed", "When", "Where", "Who acted", "What was harmed", MOMENT_LABEL)
 WIZARD_STYLE_PLACE = "/*GOODALL_WIZARD_STYLE*/"
 
 
 @dataclass
 class ExportSummary:
     """What an export holds, as its own `timeline.json` says: the evidence header's parts, in order, and the counts.
+
+    This page does not show `evidence`; the activity page's own last screen does (goodall.surfaces.activity_export).
 
     `highlighted` is how many of the entries the person's highlights cover,
     or None when the export names no highlights. `recorded` holds each note
@@ -171,7 +169,7 @@ def counts_sentence(summary: ExportSummary) -> str:
     if summary.recorded:
         notes, mistakes = recorded_counts(summary)
         sentence += (
-            f" After how it opens come the {notes_and_mistakes.counted_words(notes, mistakes)} you recorded with "
+            f" It also holds the {notes_and_mistakes.counted_words(notes, mistakes)} you recorded with "
             "goodall at the time, with keys and addresses replaced."
         )
     return sentence
@@ -193,17 +191,7 @@ def not_in_it_sentence(summary: ExportSummary) -> str:
 
 
 def page_for(summary: ExportSummary, export_folder: Path) -> str:
-    """The whole page: where the export is and what to do with it, what it holds, then the evidence header."""
-    rows = []
-    further_parts_seen = 0
-    for label, text in summary.evidence:
-        kind = ""
-        if label == MOMENT_LABEL and not text.startswith("not recorded"):
-            kind = ' class="moment"'
-        elif label not in PARTS_ABOUT_WHAT_HAPPENED:
-            further_parts_seen += 1
-            kind = ' class="further first-further"' if further_parts_seen == 1 else ' class="further"'
-        rows.append(f"      <dt{kind}>{html.escape(label)}</dt><dd{kind}>{html.escape(text)}</dd>")
+    """The whole page: where the export is and what to do with it, and what it holds."""
     files = []
     try:
         for file in sorted(export_folder.iterdir()):
@@ -213,7 +201,6 @@ def page_for(summary: ExportSummary, export_folder: Path) -> str:
     return pages.filled_page(
         "history_summary_page.html",
         {
-            PARTS_PLACE: "\n".join(rows),
             FOLDER_PLACE: html.escape(pages.as_written_for_people(export_folder)),
             FOLDER_LINK_PLACE: html.escape(export_folder.as_uri(), quote=True),
             COUNTS_PLACE: html.escape(counts_sentence(summary)),

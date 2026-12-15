@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Messages</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+:root {
+    --paper: #efe8d6; --paper-deep: #e4dac2; --card: #fbf8ef; --ink: #2a251c; --muted: #6b6455;
+    --line: #cfc5aa; --forest: #2f4a39; --forest-ink: #f6f2e4; --canopy: #dde6d2;
+    --earth: #9a4a22; --earth-soft: #f3dfd0; --ochre: #8a6412; --ochre-soft: #f4e8c4;
+    --code-bg: #e9e1cb; --radius: 10px;
+    --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  .gd-root { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.55 var(--sans); padding-bottom: 64px; }
+  h1, h2, h3, .title { font-family: var(--serif); }
+  h1 { font-size: 1.9rem; line-height: 1.2; margin: 0 0 .35rem; font-weight: 600; }
+  h3 { font-size: 1.05rem; margin: 0 0 .5rem; }
+  p { margin: 0 0 .75rem; }
+  .muted { color: var(--muted); }
+  .small { font-size: .875rem; }
+  code, pre, .mono { font-family: var(--mono); font-size: .85rem; }
+  code { background: var(--code-bg); padding: .1em .35em; border-radius: 4px; }
+  [hidden] { display: none !important; }
+  .masthead { background: var(--paper-deep); border-bottom: 1px solid var(--line); position: relative; overflow: hidden; }
+  .masthead svg.hills { position: absolute; left: 0; right: 0; bottom: 0; width: 100%; height: 100%; opacity: .55; }
+  .masthead .inner { position: relative; max-width: 780px; margin: 0 auto; padding: 22px 20px 20px; display: flex; gap: 14px; align-items: center; }
+  .masthead .mark { color: var(--forest); flex: none; }
+  .masthead .wordmark { font-family: var(--serif); font-size: 1.35rem; font-weight: 600; letter-spacing: .01em; }
+  .masthead .tagline { color: var(--muted); font-size: .875rem; }
+  .wrap { max-width: 780px; margin: 30px auto; padding: 0 16px; }
+  label.field, div.field { display: block; margin: 0 0 16px; }
+  .name { display: block; font-weight: 600; margin-bottom: 2px; }
+  .help { display: block; color: var(--muted); font-size: .875rem; margin-bottom: 6px; }
+  .help a { color: var(--forest); text-decoration: underline; }
+  input[type=text], textarea, select { width: 100%; font: inherit; color: var(--ink); background: var(--paper); border: 1px solid var(--line); border-radius: 8px; padding: 9px 11px; }
+  input[type=text]::placeholder, textarea::placeholder { color: var(--muted); opacity: .75; }
+  textarea { min-height: 120px; resize: vertical; }
+  input:focus, textarea:focus, select:focus, button:focus-visible { outline: 2px solid var(--forest); outline-offset: 1px; }
+  .problem { color: var(--earth); font-size: .875rem; margin-top: 4px; }
+  .problem:empty { display: none; }
+  .error-line { display: flex; align-items: flex-start; gap: 10px; max-width: 620px; margin: 16px 0 0; padding: 10px 14px; border-radius: 8px; border: 1px solid var(--earth); background: var(--earth-soft); color: var(--ink); }
+  .error-line::before { content: "!"; content: "!" / ""; flex: none; width: 1.5em; height: 1.5em; border-radius: 50%; background: var(--earth); color: var(--card); font-weight: 700; line-height: 1.5em; text-align: center; }
+  button.plain { font: inherit; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--ink); padding: 8px 14px; cursor: pointer; }
+  .note { background: var(--canopy); border-radius: 8px; padding: 10px 12px; font-size: .875rem; margin-bottom: 14px; }
+  .note.caution { background: var(--ochre-soft); color: var(--ochre); }
+  .note.trouble { background: var(--earth-soft); color: var(--earth); }
+  ul.plain { margin: .35rem 0 0; padding-left: 1.1rem; }
+  button.finish-button { font: inherit; font-weight: 600; font-size: 1.05rem; border: none; border-radius: 9px; background: var(--forest); color: var(--forest-ink); padding: 12px 22px; cursor: pointer; }
+  button.finish-button:disabled, button.finish-button[aria-disabled="true"] { opacity: .45; cursor: not-allowed; }
+  .handed { margin-top: 16px; border-left: 3px solid var(--forest); padding: 4px 0 4px 14px; }
+  .noscript { margin: 30px auto; max-width: 780px; padding: 0 16px; }
+  .part { display: grid; grid-template-columns: 300px 1fr; gap: 24px; align-items: start; padding: 20px 0; border-top: 1px solid var(--line); }
+  .part h2 { font-size: 1.1rem; margin: 0 0 4px; }
+  .part p.when { margin: 0 0 6px; font-size: .9rem; }
+  .part .error-line, .part .note, .part .problem { margin: 0; }
+.steps-list,.steps,[class*=steps]{max-height:none !important}
+</style>
+</helmet>
+<div class="gd-root" style="width: 1000px; min-height: 953px">
+<main class="wrap">
+  <h1>Messages</h1>
+  <p class="muted">Which message to use when something needs a person's attention. One message says one thing, and what to do next.</p>
+
+  <div class="part">
+    <div>
+<h2>Error line</h2>
+<p class="when">Something goodall tried did not work. It is the only message with the red mark.</p><code>.error-line</code></div>
+    <p class="error-line">Goodall could not make the export. Terminal says why and what to do next.</p>
+  </div>
+  <div class="part">
+    <div>
+<h2>Answers to put right</h2>
+<p class="when">The person pressed the last button and several answers still need a change.</p><code>.note.trouble</code></div>
+    <div class="note trouble"><strong>2 answers need attention first.</strong><ul class="plain">
+<li>Say in a sentence or two what happened.</li>
+<li>Choose the first day.</li></ul></div>
+  </div>
+  <div class="part">
+    <div>
+<h2>Problem with one answer</h2>
+<p class="when">Directly under the field it is about, once the person has left the field.</p><code>.problem</code></div>
+    <div class="problem">Choose the first day.</div>
+  </div>
+  <div class="part">
+    <div>
+<h2>Caution</h2>
+<p class="when">Nothing is wrong, and the person should know something before they go on.</p><code>.note.caution</code></div>
+    <div class="note caution">Goodall is in an administrator account. A separate account keeps the record apart from your own files.</div>
+  </div>
+  <div class="part">
+    <div>
+<h2>Note</h2>
+<p class="when">A fact that helps, with nothing to do about it.</p><code>.note</code></div>
+    <div class="note">Goodall keeps the record on this Mac.</div>
+  </div>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1000,"height":953}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>

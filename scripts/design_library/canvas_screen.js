@@ -7,7 +7,8 @@
 //   is written into the markup, and a page whose words hold `{{` is refused.
 // - Hidden parts are left out: the owner edits what a person sees. Only those. The first version of this also left
 //   out everything with the class "note", and with it words a person does see.
-// - A long list of steps keeps its first three and the first three inside the highlighted window. Hundreds of made-up
+// - A long list of steps keeps its first three, every highlighted step, where each highlight's context starts and
+//   ends, and the first three steps of that context. Hundreds of made-up
 //   steps made a screen too tall to edit beside the others.
 // - Line breaks are added between blocks, where a browser ignores them, so git shows a changed sentence as a changed
 //   line and not as a changed page.
@@ -26,8 +27,9 @@
 
   all("ol.steps-list").forEach((list) => {
     const steps = Array.from(list.children);
-    const highlighted = steps.filter((step) => step.classList.contains("in-window"));
-    const kept = new Set([...steps.slice(0, 3), ...highlighted.slice(0, 3)]);
+    const around = steps.filter((step) => step.classList.contains("in-window") && !step.classList.contains("marked"));
+    const always = steps.filter((step) => step.matches(".marked, .window-edge"));
+    const kept = new Set([...steps.slice(0, 3), ...around.slice(0, 3), ...always]);
     steps.forEach((step) => { if (!kept.has(step)) step.remove(); });
   });
 
@@ -55,7 +57,10 @@
   const style = all("style:not([data-capture])").map((element) => withoutDarkLook(element.textContent)
     .replace(/position:\s*sticky/g, "position: static")
     .replace(/\/\*[\s\S]*?\*\//g, "")
-    + "\n.steps-list,.steps,[class*=steps]{max-height:none !important}").join("\n");
+    + "\n.steps-list,.steps,[class*=steps]{max-height:none !important}").join("\n")
+    // Words goodall fills in from a list (page_agent_apps.js), so whoever edits the copy knows to leave them.
+    + (document.querySelector("[data-filled-in]") === null ? ""
+      : "\n[data-filled-in]{text-decoration:underline dotted var(--ochre);text-underline-offset:3px}");
   all("style").forEach((element) => element.remove());
   const styleElement = document.createElement("style");
   styleElement.textContent = style;

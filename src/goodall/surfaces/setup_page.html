@@ -68,6 +68,13 @@ mode (ADR 0021) and a record repo that stays on this Mac (ADR 0023).
   .reading p { margin: 0 0 6px; }
   progress { display: block; width: 100%; height: 10px; accent-color: var(--forest); }
   .path-choice:disabled { opacity: .55; cursor: default; }
+  /* Share history while the history is being read: it can be chosen at once, and then shows that it is chosen and
+     loading. It is never grayed out for waiting, because gray says it cannot be had. */
+  .path-choice .reading { display: block; margin: 14px 0 0; }
+  .path-choice .reading-words { display: block; font-size: .875rem; margin-bottom: 6px; }
+  .wizard .path-choice.waiting { background: var(--canopy); border-color: var(--forest); box-shadow: inset 0 0 0 1px var(--forest); }
+  .wizard .path-choice.waiting::after { content: "\2713"; }
+  .path-choice.waiting .reading-words strong { display: inline; font-family: inherit; font-size: inherit; margin: 0; color: var(--forest); }
   .handed ol { margin: .5rem 0 .6rem; padding-left: 1.3rem; }
   .handed li { margin-bottom: .4rem; }
 
@@ -140,8 +147,8 @@ mode (ADR 0021) and a record repo that stays on this Mac (ADR 0023).
   /* A match stands on the strip as a dot with a line down through its step, so one match in a long day is still seen. */
   .overview-track .hit-pin { position: absolute; top: -4px; bottom: 0; width: 2px; margin-left: -1px; background: var(--ochre); pointer-events: none; }
   .overview-track .hit-pin::before { content: ""; position: absolute; top: -4px; left: -4px; width: 10px; height: 10px; border-radius: 50%; background: var(--ochre); box-shadow: 0 0 0 2px var(--paper); }
-  .overview-track .band { position: absolute; top: 0; bottom: 0; background: var(--earth-soft); border-left: 2px solid var(--earth); border-right: 2px solid var(--earth); box-sizing: border-box; min-width: 4px; }
-  .overview-track .pin { position: absolute; top: -5px; width: 0; height: 0; margin-left: -5px; border-left: 6px solid transparent; border-right: 6px solid transparent; border-top: 9px solid var(--earth); pointer-events: none; }
+  .overview-track .band { position: absolute; top: 0; bottom: 0; background: color-mix(in srgb, var(--mark-soft) 75%, transparent); border-left: 2px solid var(--mark); border-right: 2px solid var(--mark); box-sizing: border-box; min-width: 4px; }
+  .overview-track .pin { position: absolute; z-index: 1; top: -8px; width: 16px; height: 16px; margin-left: -8px; border-radius: 50%; background: var(--mark); color: var(--card); font-size: .65rem; font-weight: 700; line-height: 16px; text-align: center; pointer-events: none; }
   .overview-track .here { position: absolute; top: -3px; bottom: -3px; min-width: 10px; margin-left: -4px; border: 1.5px solid var(--ink); border-radius: 5px; box-sizing: content-box; background: color-mix(in srgb, var(--ink) 7%, transparent); pointer-events: none; }
   .overview-hours { position: relative; flex: 1; height: 15px; font-family: var(--mono); font-size: .68rem; color: var(--muted); }
   .overview-hours span { position: absolute; top: 0; transform: translateX(-50%); }
@@ -157,9 +164,9 @@ mode (ADR 0021) and a record repo that stays on this Mac (ADR 0023).
   .steps-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-left: 4px solid var(--app); border-radius: var(--radius); background: var(--card); overflow: hidden; }
   .steps-list li + li { border-top: 1px solid var(--line); }
   .steps-list li.folded { padding: 3px 14px 3px 42px; font-size: .78rem; color: var(--muted); background: var(--paper); }
-  .steps-list li.window-edge { padding: 2px 14px; font-size: .72rem; letter-spacing: .05em; text-transform: uppercase; color: var(--earth); background: var(--earth-soft); }
-  .step-row.in-window { background: color-mix(in srgb, var(--earth-soft) 45%, var(--card)); box-shadow: inset 3px 0 0 var(--earth); }
-  .step-row.marked { background: var(--earth-soft); box-shadow: inset 0 0 0 2px var(--earth); }
+  .steps-list li.window-edge { padding: 2px 14px; font-size: .72rem; letter-spacing: .05em; text-transform: uppercase; color: var(--mark); background: var(--mark-soft); }
+  .step-row.in-window { background: color-mix(in srgb, var(--mark-soft) 40%, var(--card)); box-shadow: inset 3px 0 0 var(--mark); }
+  .step-row.marked { background: var(--mark-soft); box-shadow: inset 0 0 0 2px var(--mark); }
   .step-line { display: flex; align-items: stretch; }
   .step { flex: 1; min-width: 0; display: grid; grid-template-columns: 14px 70px auto 1fr; gap: 10px; align-items: center; min-height: 40px; text-align: left; font: inherit; color: var(--ink); background: none; border: none; padding: 7px 8px 7px 12px; cursor: pointer; }
   .step:hover { background: color-mix(in srgb, var(--canopy) 60%, transparent); }
@@ -169,11 +176,11 @@ mode (ADR 0021) and a record repo that stays on this Mac (ADR 0023).
   .step .time { font-family: var(--mono); font-size: .85rem; color: var(--muted); }
   .step .words { white-space: nowrap; }
   .step .preview { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: .78rem; color: var(--muted); }
-  .step-row.marked .time { color: var(--earth); font-weight: 700; }
+  .step-row.marked .time { color: var(--mark); font-weight: 700; }
   .step-row.marked .words, .step-row.open .words { font-weight: 600; }
   .mark-button { flex: none; align-self: center; margin: 0 10px 0 6px; font: inherit; font-size: .8rem; color: var(--forest); background: var(--card); border: 1px solid var(--line); border-radius: 999px; padding: 3px 13px; cursor: pointer; white-space: nowrap; }
   .mark-button:hover { border-color: var(--earth); color: var(--earth); }
-  .mark-button.on { background: var(--earth); border-color: var(--earth); color: var(--card); font-weight: 600; }
+  .mark-button.on, .mark-button.on:hover { background: var(--mark); border-color: var(--mark); color: var(--card); font-weight: 600; }
   .step-contents { padding: 0 14px 12px 46px; }
   .step-contents pre { margin: 0; padding: 10px 12px; max-height: 320px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--mono); font-size: .8rem; line-height: 1.45; color: var(--ink); background: var(--paper); border: 1px solid var(--line); border-radius: 8px; }
   .step-contents p { margin: 6px 0 0; }
@@ -185,11 +192,23 @@ mode (ADR 0021) and a record repo that stays on this Mac (ADR 0023).
   .tray-marked, .tray-window { display: flex; align-items: baseline; gap: 6px 12px; flex-wrap: wrap; }
   .tray-window { margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--line); align-items: center; }
   .tray-name { flex: 0 0 auto; font-size: .78rem; letter-spacing: .06em; text-transform: uppercase; color: var(--earth); }
-  .highlight-list { list-style: none; display: flex; flex-direction: column; gap: 8px; margin: 8px 0 0; padding: 0; max-height: 34vh; overflow-y: auto; }
-  .highlight-item { background: var(--earth-soft); border: 1px solid var(--earth); border-radius: 10px; padding: 6px 10px; font-size: .85rem; }
+  .highlight-list { list-style: none; display: flex; flex-direction: column; gap: 8px; margin: 8px 0 0; padding: 0; max-height: 42vh; overflow-y: auto; }
+  /* A highlight's look: its color, and a soft one behind it. The same look is on its steps in the list, its context,
+     its pin on the overview and its line in the tray. No look is a color an agent app has (.app-0 and on). The
+     number is always beside the color, so nobody has to tell them apart by color alone. */
+  .highlight-look-1 { --mark: #a32a5b; --mark-soft: #f4dbe5; } .highlight-look-2 { --mark: #2f5d8a; --mark-soft: #d9e5f0; }
+  .highlight-look-3 { --mark: #1c6b70; --mark-soft: #d3e8e8; } .highlight-look-4 { --mark: #74407f; --mark-soft: #ecdcef; }
+  @media (prefers-color-scheme: dark) {
+    .highlight-look-1 { --mark: #f09dbc; --mark-soft: #3d1f2c; } .highlight-look-2 { --mark: #93bde6; --mark-soft: #1c2c3c; }
+    .highlight-look-3 { --mark: #7fcbd0; --mark-soft: #17333a; } .highlight-look-4 { --mark: #d3a3de; --mark-soft: #35223a; }
+  }
+  .highlight-item { background: var(--card); border: 1px solid var(--line); border-left: 4px solid var(--mark); border-radius: 10px; padding: 6px 10px; font-size: .85rem; }
+  .highlight-item.open { background: var(--mark-soft); border-color: var(--mark); }
+  .highlight-head .highlight-edit { color: var(--forest); text-decoration: underline; }
+  .highlight-head .marked-jump { margin-right: auto; text-align: left; }
   .highlight-head { display: flex; align-items: center; gap: 8px; }
   .highlight-head button { font: inherit; color: var(--ink); background: none; border: none; cursor: pointer; }
-  .highlight-number { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 50%; background: var(--earth); color: var(--card); font-weight: 700; font-size: .78rem; }
+  .highlight-number { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 50%; background: var(--mark); color: var(--card); font-weight: 700; font-size: .78rem; }
   .highlight-item .window-controls { margin-top: 6px; }
   .highlight-says { margin: 4px 0 0; }
   .highlight-note { margin-top: 6px; display: flex; flex-direction: column; gap: 4px; }
@@ -678,19 +697,56 @@ function promisesBlock() {
 // The first screen of goodall onboard: two ways in. Each is a button, so a
 // keyboard reaches it and a screen reader announces its title and its text.
 function choosePath() {
-  var reading = historyIsBeingRead();
   var html = '<div class="wrap wizard">' + wizardSteps(0) + "<h1>What would you like to do?</h1>" +
-    '<div class="choice">';
-  // While goodall reads the history the choice waits, and says why just below (goodall-kei4).
-  html += '<button class="plain path-choice first" data-action="pick-path" data-path="history"' +
-    (reading ? ' disabled aria-describedby="path-history-help history-reading-words"' : ' aria-describedby="path-history-help"') +
-    '><strong>Share history already on this Mac</strong>' +
-    '<span class="muted option-text" id="path-history-help">Package what ' + historyAgentAppsForPeople(found()) + ' recorded, and show someone what happened.</span></button>';
+    '<div class="choice">' + shareHistoryChoice();
   html += '<button class="plain path-choice" data-action="pick-path" data-path="new" aria-describedby="path-new-help"><strong>Start a new record today</strong>' +
     '<span class="muted option-text" id="path-new-help">Set goodall up so that, when you activate a work block, it records all of your agents&rsquo; activity and (optionally) your own work in other apps. Recording can always be stopped or paused.</span></button>';
   html += "</div>";
-  if (reading) html += '<div class="reading" data-live="history-reading">' + readingBlock() + "</div>";
+  if (historyIsBeingRead() && historyReadingFailed(historyProgress)) {
+    html += '<p class="error-line" role="alert" id="history-reading-failed">' + escapeHtml(historyReadingWords(historyProgress)) + "</p>";
+  }
   return html + "</div>";
+}
+
+// Share history. It can be chosen while goodall still reads the history (goodall-kei4): the choice is kept, the card
+// shows it is chosen and loading, and its first screen opens by itself when the history arrives (historyArrived).
+// It cannot be chosen only when the reading failed, and the error line below the choices says so.
+function shareHistoryChoice() {
+  var reading = historyIsBeingRead();
+  var failed = reading && historyReadingFailed(historyProgress);
+  var waiting = reading && !failed && historyChosenEarly;
+  return '<button class="plain path-choice first' + (waiting ? " waiting" : "") + '" data-action="pick-path" data-path="history"' +
+    (failed ? " disabled" : "") + (waiting ? ' aria-busy="true"' : "") +
+    ' aria-describedby="path-history-help' + (failed ? " history-reading-failed" : reading ? " history-reading-words" : "") + '">' +
+    "<strong>Share history already on this Mac</strong>" +
+    '<span class="muted option-text" id="path-history-help">Package what ' + filledInWords("agent apps", historyAgentAppsForPeople(found())) + " recorded, and show someone what happened.</span>" +
+    (reading && !failed ? '<span class="reading" data-live="history-reading">' + readingBlock() + "</span>" : "") + "</button>";
+}
+
+// True once the person chose to share history before goodall had finished reading it.
+var historyChosenEarly = false;
+
+function pickStartingPath(path) {
+  historyChosenEarly = path === "history" && historyIsBeingRead();
+  if (!historyChosenEarly) {
+    state.path = path;
+  }
+  finishPresses = 0;
+  finishWasPressedWithProblems = false;
+}
+
+// The history goodall read, arrived: the choice made early opens now.
+function historyArrived(history) {
+  starting.history = history;
+  state.history = startingHistory(history);
+  if (historyChosenEarly && state.path === "choose") {
+    pickStartingPath("history");
+    render();
+    window.scrollTo(0, 0);
+  } else if (state.path === "choose") {
+    // Only the first screen draws the reading, and it is the one place the history changes what is drawn.
+    render();
+  }
 }
 
 // True while the history goodall reads for the first screen has not arrived: the starting answers hold only
@@ -699,22 +755,23 @@ function historyIsBeingRead() {
   return !!starting.history && starting.history.reading === true;
 }
 
-// The progress bar and the words beside it. With no length to show, the bar has no value and moves on its own.
+// The words and the progress bar inside the choice. With no length to show, the bar has no value and moves on its own.
 function readingBlock() {
-  var words = '<p class="small muted" id="history-reading-words">' + escapeHtml(historyReadingWords(historyProgress)) + "</p>";
-  if (historyReadingFailed(historyProgress)) return words;
   var fraction = historyReadingFraction(historyProgress);
-  var bar = fraction === null ? '<progress aria-labelledby="history-reading-words"></progress>' :
-    '<progress aria-labelledby="history-reading-words" max="1" value="' + fraction + '"></progress>';
-  return words + bar;
+  return '<span class="reading-words" id="history-reading-words">' +
+    (historyChosenEarly ? "<strong>Opens as soon as your history is read.</strong> " : "") + escapeHtml(historyReadingWords(historyProgress)) + "</span>" +
+    '<progress aria-labelledby="history-reading-words"' + (fraction === null ? "" : ' max="1" value="' + fraction + '"') + "></progress>";
 }
 
 // After Make the export: the saved file is only the request, so the page says the export is being made until goodall says it is.
 function exportBlock() {
+  var words = escapeHtml(historyExportWords(historyProgress));
+  if (historyExportFailed(historyProgress)) {
+    return '<p class="error-line" role="alert" id="history-export-words">' + words + "</p>";
+  }
   var heading = historyExportDone(historyProgress) ? '<h2 id="history-export-done">Done</h2>' : "";
-  var words = heading + '<p id="history-export-words"><strong>' + escapeHtml(historyExportWords(historyProgress)) + "</strong></p>";
   var bar = historyExportPending(historyProgress) ? '<progress aria-labelledby="history-export-words"></progress>' : "";
-  return words + bar;
+  return heading + '<p id="history-export-words"><strong>' + words + "</strong></p>" + bar;
 }
 
 /*GOODALL_HISTORY_WIZARD*/
@@ -919,11 +976,9 @@ document.addEventListener("click", function (event) {
     openItem = openItem === target.getAttribute("data-item") ? "" : target.getAttribute("data-item");
     render();
   } else if (action === "pick-path") {
-    state.path = target.getAttribute("data-path");
-    finishPresses = 0;
-    finishWasPressedWithProblems = false;
+    pickStartingPath(target.getAttribute("data-path"));
     render();
-    window.scrollTo(0, 0);
+    if (!historyChosenEarly) window.scrollTo(0, 0);
   } else if (action === "finish") {
     if (Object.keys(currentProblems()).length) {
       finishPressedWithProblems();
@@ -996,10 +1051,7 @@ function heardFromGoodall(progress) {
     historyProgress = progress;
     if (progress.stage === "ready") {
       loadBesideThePage("goodall-history.js", function () {
-        starting.history = window.goodallHistory;
-        state.history = startingHistory(starting.history);
-        // Only the first screen draws the reading, and it is the one place the history changes what is drawn.
-        if (state.path === "choose") render();
+        historyArrived(window.goodallHistory);
         // A request for the export can only come after this, and then the page looks again.
         watching = false;
       }, function () {
@@ -1007,15 +1059,25 @@ function heardFromGoodall(progress) {
       });
       return;
     }
+    if (progress.stage === "failed") {
+      historyChosenEarly = false;
+      watching = false;
+      if (state.path === "choose") render();
+      return;
+    }
     var block = document.querySelector('[data-live="history-reading"]');
     if (block) block.innerHTML = readingBlock();
-    if (progress.stage === "failed") { watching = false; return; }
   } else {
     // Before goodall has begun to make the export the file still says "ready": the page keeps its own "making".
     if (progress.stage === "making" || progress.stage === "made" || progress.stage === "not_made" || progress.stage === "gone") historyProgress = progress;
     var exportPlace = document.querySelector('[data-live="history-export"]');
     if (exportPlace) exportPlace.innerHTML = exportBlock();
-    if (!historyExportPending(historyProgress)) { watching = false; return; }
+    if (!historyExportPending(historyProgress)) {
+      watching = false;
+      // Make the export can be pressed again.
+      refreshLive();
+      return;
+    }
   }
   setTimeout(lookAtProgress, 700);
 }

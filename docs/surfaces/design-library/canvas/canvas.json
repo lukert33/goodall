@@ -29,6 +29,14 @@
   {
    "id": "menu",
    "name": "5. Menu bar"
+  },
+  {
+   "id": "parts",
+   "name": "6. Parts to reuse"
+  },
+  {
+   "id": "proposals",
+   "name": "7. Proposals"
   }
  ],
  "boards": {
@@ -44,15 +52,23 @@
    "x": 0,
    "y": 690,
    "w": 1000,
-   "h": 629,
+   "h": 570,
    "title": "Start: the history is still being read",
+   "page": "wizard"
+  },
+  "setup-wizard-1-start-reading-chosen.dc.html": {
+   "x": 0,
+   "y": 1380,
+   "w": 1000,
+   "h": 576,
+   "title": "Start: Share history chosen while the history is still being read",
    "page": "wizard"
   },
   "setup-wizard-1-start-failed.dc.html": {
    "x": 0,
-   "y": 1439,
+   "y": 2076,
    "w": 1000,
-   "h": 638,
+   "h": 658,
    "title": "Start: the history could not be read",
    "page": "wizard"
   },
@@ -100,13 +116,21 @@
    "x": 3240,
    "y": 1859,
    "w": 1000,
-   "h": 2076,
+   "h": 2146,
    "title": "Mark areas of special concern, one step highlighted with a note",
+   "page": "wizard"
+  },
+  "setup-wizard-4-mark-areas-several.dc.html": {
+   "x": 3240,
+   "y": 4125,
+   "w": 1000,
+   "h": 2552,
+   "title": "Mark areas of special concern, several highlights",
    "page": "wizard"
   },
   "setup-wizard-4-mark-areas-search.dc.html": {
    "x": 3240,
-   "y": 4055,
+   "y": 6797,
    "w": 1000,
    "h": 1500,
    "title": "Mark areas of special concern, searching",
@@ -116,15 +140,15 @@
    "x": 4320,
    "y": 0,
    "w": 1000,
-   "h": 1396,
+   "h": 1206,
    "title": "Choose export format, no notes or mistakes in range",
    "page": "wizard"
   },
   "setup-wizard-5-format-with-annotations.dc.html": {
    "x": 4320,
-   "y": 1516,
+   "y": 1326,
    "w": 1000,
-   "h": 1619,
+   "h": 1430,
    "title": "Choose export format, with notes and mistakes in range",
    "page": "wizard"
   },
@@ -156,7 +180,7 @@
    "x": 6480,
    "y": 2735,
    "w": 1000,
-   "h": 1204,
+   "h": 1226,
    "title": "Review: the export could not be made",
    "page": "wizard"
   },
@@ -164,7 +188,7 @@
    "x": 7560,
    "y": 0,
    "w": 1000,
-   "h": 834,
+   "h": 498,
    "title": "Export summary",
    "page": "wizard"
   },
@@ -391,11 +415,52 @@
    "h": 342,
    "title": "Menu bar icon: Needs attention",
    "page": "menu"
+  },
+  "parts-1-messages.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1000,
+   "h": 953,
+   "title": "Messages",
+   "page": "parts"
+  },
+  "activitywatch-1-on-this-mac.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1000,
+   "h": 1267,
+   "title": "ActivityWatch on this Mac",
+   "page": "proposals"
+  },
+  "activitywatch-2-mark-areas.dc.html": {
+   "x": 1080,
+   "y": 0,
+   "w": 1000,
+   "h": 2576,
+   "title": "ActivityWatch while marking areas",
+   "page": "proposals"
+  },
+  "activitywatch-3-format.dc.html": {
+   "x": 2160,
+   "y": 0,
+   "w": 1000,
+   "h": 1316,
+   "title": "ActivityWatch in the export formats",
+   "page": "proposals"
+  },
+  "activitywatch-4-review.dc.html": {
+   "x": 3240,
+   "y": 0,
+   "w": 1000,
+   "h": 1138,
+   "title": "ActivityWatch in Review",
+   "page": "proposals"
   }
  },
  "order": [
   "Main.dc.html",
   "setup-wizard-1-start-reading.dc.html",
+  "setup-wizard-1-start-reading-chosen.dc.html",
   "setup-wizard-1-start-failed.dc.html",
   "setup-wizard-2-what-happened.dc.html",
   "setup-wizard-2-what-happened-filled.dc.html",
@@ -403,6 +468,7 @@
   "setup-wizard-3-on-this-mac.dc.html",
   "setup-wizard-4-mark-areas.dc.html",
   "setup-wizard-4-mark-areas-highlighted.dc.html",
+  "setup-wizard-4-mark-areas-several.dc.html",
   "setup-wizard-4-mark-areas-search.dc.html",
   "setup-wizard-5-format-no-annotations.dc.html",
   "setup-wizard-5-format-with-annotations.dc.html",
@@ -438,7 +504,12 @@
   "menu-bar-4-recording-near-limit.dc.html",
   "menu-bar-5-paused.dc.html",
   "menu-bar-6-stopping.dc.html",
-  "menu-bar-7-needs-attention.dc.html"
+  "menu-bar-7-needs-attention.dc.html",
+  "parts-1-messages.dc.html",
+  "activitywatch-1-on-this-mac.dc.html",
+  "activitywatch-2-mark-areas.dc.html",
+  "activitywatch-3-format.dc.html",
+  "activitywatch-4-review.dc.html"
  ],
  "notes": {},
  "designSystems": []

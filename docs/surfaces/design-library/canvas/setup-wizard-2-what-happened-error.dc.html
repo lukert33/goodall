@@ -47,6 +47,8 @@ body{margin:0}
   input:focus, textarea:focus, select:focus, button:focus-visible { outline: 2px solid var(--forest); outline-offset: 1px; }
   .problem { color: var(--earth); font-size: .875rem; margin-top: 4px; }
   .problem:empty { display: none; }
+  .error-line { display: flex; align-items: flex-start; gap: 10px; max-width: 620px; margin: 16px 0 0; padding: 10px 14px; border-radius: 8px; border: 1px solid var(--earth); background: var(--earth-soft); color: var(--ink); }
+  .error-line::before { content: "!"; content: "!" / ""; flex: none; width: 1.5em; height: 1.5em; border-radius: 50%; background: var(--earth); color: var(--card); font-weight: 700; line-height: 1.5em; text-align: center; }
   button.plain { font: inherit; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--ink); padding: 8px 14px; cursor: pointer; }
   .note { background: var(--canopy); border-radius: 8px; padding: 10px 12px; font-size: .875rem; margin-bottom: 14px; }
   .note.caution { background: var(--ochre-soft); color: var(--ochre); }
@@ -111,6 +113,11 @@ body{margin:0}
   .reading p { margin: 0 0 6px; }
   progress { display: block; width: 100%; height: 10px; accent-color: var(--forest); }
   .path-choice:disabled { opacity: .55; cursor: default; }
+  .path-choice .reading { display: block; margin: 14px 0 0; }
+  .path-choice .reading-words { display: block; font-size: .875rem; margin-bottom: 6px; }
+  .wizard .path-choice.waiting { background: var(--canopy); border-color: var(--forest); box-shadow: inset 0 0 0 1px var(--forest); }
+  .wizard .path-choice.waiting::after { content: "\2713"; }
+  .path-choice.waiting .reading-words strong { display: inline; font-family: inherit; font-size: inherit; margin: 0; color: var(--forest); }
   .handed ol { margin: .5rem 0 .6rem; padding-left: 1.3rem; }
   .handed li { margin-bottom: .4rem; }
   .wizard-buttons { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 26px; }
@@ -174,8 +181,8 @@ body{margin:0}
   .overview.searching .overview-track rect.hit { opacity: 1; }
   .overview-track .hit-pin { position: absolute; top: -4px; bottom: 0; width: 2px; margin-left: -1px; background: var(--ochre); pointer-events: none; }
   .overview-track .hit-pin::before { content: ""; position: absolute; top: -4px; left: -4px; width: 10px; height: 10px; border-radius: 50%; background: var(--ochre); box-shadow: 0 0 0 2px var(--paper); }
-  .overview-track .band { position: absolute; top: 0; bottom: 0; background: var(--earth-soft); border-left: 2px solid var(--earth); border-right: 2px solid var(--earth); box-sizing: border-box; min-width: 4px; }
-  .overview-track .pin { position: absolute; top: -5px; width: 0; height: 0; margin-left: -5px; border-left: 6px solid transparent; border-right: 6px solid transparent; border-top: 9px solid var(--earth); pointer-events: none; }
+  .overview-track .band { position: absolute; top: 0; bottom: 0; background: color-mix(in srgb, var(--mark-soft) 75%, transparent); border-left: 2px solid var(--mark); border-right: 2px solid var(--mark); box-sizing: border-box; min-width: 4px; }
+  .overview-track .pin { position: absolute; z-index: 1; top: -8px; width: 16px; height: 16px; margin-left: -8px; border-radius: 50%; background: var(--mark); color: var(--card); font-size: .65rem; font-weight: 700; line-height: 16px; text-align: center; pointer-events: none; }
   .overview-track .here { position: absolute; top: -3px; bottom: -3px; min-width: 10px; margin-left: -4px; border: 1.5px solid var(--ink); border-radius: 5px; box-sizing: content-box; background: color-mix(in srgb, var(--ink) 7%, transparent); pointer-events: none; }
   .overview-hours { position: relative; flex: 1; height: 15px; font-family: var(--mono); font-size: .68rem; color: var(--muted); }
   .overview-hours span { position: absolute; top: 0; transform: translateX(-50%); }
@@ -188,9 +195,9 @@ body{margin:0}
   .steps-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-left: 4px solid var(--app); border-radius: var(--radius); background: var(--card); overflow: hidden; }
   .steps-list li + li { border-top: 1px solid var(--line); }
   .steps-list li.folded { padding: 3px 14px 3px 42px; font-size: .78rem; color: var(--muted); background: var(--paper); }
-  .steps-list li.window-edge { padding: 2px 14px; font-size: .72rem; letter-spacing: .05em; text-transform: uppercase; color: var(--earth); background: var(--earth-soft); }
-  .step-row.in-window { background: color-mix(in srgb, var(--earth-soft) 45%, var(--card)); box-shadow: inset 3px 0 0 var(--earth); }
-  .step-row.marked { background: var(--earth-soft); box-shadow: inset 0 0 0 2px var(--earth); }
+  .steps-list li.window-edge { padding: 2px 14px; font-size: .72rem; letter-spacing: .05em; text-transform: uppercase; color: var(--mark); background: var(--mark-soft); }
+  .step-row.in-window { background: color-mix(in srgb, var(--mark-soft) 40%, var(--card)); box-shadow: inset 3px 0 0 var(--mark); }
+  .step-row.marked { background: var(--mark-soft); box-shadow: inset 0 0 0 2px var(--mark); }
   .step-line { display: flex; align-items: stretch; }
   .step { flex: 1; min-width: 0; display: grid; grid-template-columns: 14px 70px auto 1fr; gap: 10px; align-items: center; min-height: 40px; text-align: left; font: inherit; color: var(--ink); background: none; border: none; padding: 7px 8px 7px 12px; cursor: pointer; }
   .step:hover { background: color-mix(in srgb, var(--canopy) 60%, transparent); }
@@ -200,11 +207,11 @@ body{margin:0}
   .step .time { font-family: var(--mono); font-size: .85rem; color: var(--muted); }
   .step .words { white-space: nowrap; }
   .step .preview { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--mono); font-size: .78rem; color: var(--muted); }
-  .step-row.marked .time { color: var(--earth); font-weight: 700; }
+  .step-row.marked .time { color: var(--mark); font-weight: 700; }
   .step-row.marked .words, .step-row.open .words { font-weight: 600; }
   .mark-button { flex: none; align-self: center; margin: 0 10px 0 6px; font: inherit; font-size: .8rem; color: var(--forest); background: var(--card); border: 1px solid var(--line); border-radius: 999px; padding: 3px 13px; cursor: pointer; white-space: nowrap; }
   .mark-button:hover { border-color: var(--earth); color: var(--earth); }
-  .mark-button.on { background: var(--earth); border-color: var(--earth); color: var(--card); font-weight: 600; }
+  .mark-button.on, .mark-button.on:hover { background: var(--mark); border-color: var(--mark); color: var(--card); font-weight: 600; }
   .step-contents { padding: 0 14px 12px 46px; }
   .step-contents pre { margin: 0; padding: 10px 12px; max-height: 320px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--mono); font-size: .8rem; line-height: 1.45; color: var(--ink); background: var(--paper); border: 1px solid var(--line); border-radius: 8px; }
   .step-contents p { margin: 6px 0 0; }
@@ -215,11 +222,16 @@ body{margin:0}
   .tray-marked, .tray-window { display: flex; align-items: baseline; gap: 6px 12px; flex-wrap: wrap; }
   .tray-window { margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--line); align-items: center; }
   .tray-name { flex: 0 0 auto; font-size: .78rem; letter-spacing: .06em; text-transform: uppercase; color: var(--earth); }
-  .highlight-list { list-style: none; display: flex; flex-direction: column; gap: 8px; margin: 8px 0 0; padding: 0; max-height: 34vh; overflow-y: auto; }
-  .highlight-item { background: var(--earth-soft); border: 1px solid var(--earth); border-radius: 10px; padding: 6px 10px; font-size: .85rem; }
+  .highlight-list { list-style: none; display: flex; flex-direction: column; gap: 8px; margin: 8px 0 0; padding: 0; max-height: 42vh; overflow-y: auto; }
+  .highlight-look-1 { --mark: #a32a5b; --mark-soft: #f4dbe5; } .highlight-look-2 { --mark: #2f5d8a; --mark-soft: #d9e5f0; }
+  .highlight-look-3 { --mark: #1c6b70; --mark-soft: #d3e8e8; } .highlight-look-4 { --mark: #74407f; --mark-soft: #ecdcef; }
+  .highlight-item { background: var(--card); border: 1px solid var(--line); border-left: 4px solid var(--mark); border-radius: 10px; padding: 6px 10px; font-size: .85rem; }
+  .highlight-item.open { background: var(--mark-soft); border-color: var(--mark); }
+  .highlight-head .highlight-edit { color: var(--forest); text-decoration: underline; }
+  .highlight-head .marked-jump { margin-right: auto; text-align: left; }
   .highlight-head { display: flex; align-items: center; gap: 8px; }
   .highlight-head button { font: inherit; color: var(--ink); background: none; border: none; cursor: pointer; }
-  .highlight-number { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 50%; background: var(--earth); color: var(--card); font-weight: 700; font-size: .78rem; }
+  .highlight-number { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 50%; background: var(--mark); color: var(--card); font-weight: 700; font-size: .78rem; }
   .highlight-item .window-controls { margin-top: 6px; }
   .highlight-says { margin: 4px 0 0; }
   .highlight-note { margin-top: 6px; display: flex; flex-direction: column; gap: 4px; }
@@ -272,6 +284,7 @@ body{margin:0}
   .make-row p { flex: 1 1 260px; margin: 0; }
   .handed p { margin: 6px 0 0; }
 .steps-list,.steps,[class*=steps]{max-height:none !important}
+[data-filled-in]{text-decoration:underline dotted var(--ochre);text-underline-offset:3px}
 </style>
 </helmet>
 <div class="gd-root" style="width: 1000px; min-height: 1322px">
@@ -347,7 +360,7 @@ body{margin:0}
 <strong>Thu 3 Dec</strong> 100 steps</button>
 <button class="day-chip" data-action="history-day" data-day="2026-12-04" aria-pressed="false">
 <strong>Fri 4 Dec</strong> 12 steps</button></div>
-<p class="range-total"><strong>Thu 3 Dec 2026:</strong> 100 steps in 6 sessions, from Claude Code, Antigravity and Codex.</p></div>
+<p class="range-total"><strong>Thu 3 Dec 2026:</strong> 100 steps in 6 sessions, from <span data-filled-in="agent apps">Claude Code, Antigravity and Codex</span>.</p></div>
 <div class="wizard-buttons">
 <button class="plain" data-action="history-back">Back</button>
 <button class="finish-button" data-action="history-next">Next</button></div></div></div>
