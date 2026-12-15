@@ -12,28 +12,33 @@ config includes ActivityWatch; `goodall activitywatch add`
 work blocks; and the timeline of a work block still running
 (goodall.attribution.timeline_active). Never a hook.
 
-There are two kinds of copy, in the same layout, and the account mode
-decides which is taken (goodall.core.eval_config.activitywatch_is_kept_to_work_blocks):
-
-- In dedicated account mode, where the account is used for the eval and
-  nothing else, a copy holds everything ActivityWatch recorded since the
-  last copy (`copy_if_wanted`). "How it works" below describes it.
-- In mixed account mode, where the account is also used for other things,
-  a copy is of one work block, and holds only what ActivityWatch recorded
-  between that work block's start and its end (`copy_work_blocks`; ADR
-  0021, amended 2026-12-12). "Copies of one work block" below describes
-  what differs.
+Every copy is of one work block, and holds only what ActivityWatch
+recorded between that work block's start and its end, in either account
+mode (`copy_work_blocks`). Mixed account mode has worked this way since
+ADR 0021 was amended on 2026-12-12; dedicated account mode since the
+owner's decision of 2026-12-15 (goodall-g2g, ADR 0016 as amended that
+day). Before that, a dedicated account's copy held everything
+ActivityWatch had recorded since the last copy, which took in the evening
+after one work block and the minutes before the next. Those older copies
+are raw records and stay as they are (invariant 2); "Copies an older
+goodall took" below says how they are told apart.
 
 How it works:
 
 1. When a work block ends, by `goodall stop` or because goodall closed one
    nobody stopped, the caller leaves a note that a copy is wanted
    (note_copy_wanted): `activitywatch-sync/copy-wanted.json`.
-2. `goodall stop`, and `goodall start` and `goodall status` after it, take
-   the copy while that note is there (copy_if_wanted). With no note,
-   nothing is asked of ActivityWatch, so a `goodall status` in the middle
-   of a work block costs one look for a file.
-3. A copy is built in `activitywatch-sync/copy-in-progress/` and moved, in
+2. `goodall stop`, and `goodall start` and `goodall status` after it, call
+   `copy_work_blocks` while that note is there, with every ended work
+   block. With no note, nothing is asked of ActivityWatch, so a `goodall
+   status` in the middle of a work block costs one look for a file.
+3. Every bucket is asked for the work block's own range, `start` its start
+   and `end` its end, with no overlap: nothing from outside a work block
+   may enter the eval's records. ActivityWatch's server cuts an event that
+   crosses either edge to fit, keeping its id (hand test of 2026-11-26), so
+   an event that began before the work block is copied only from the work
+   block's start on.
+4. A copy is built in `activitywatch-sync/copy-in-progress/` and moved, in
    one step and only when all of it arrived, to
    `activitywatch/<moment of the copy>/`:
 
@@ -44,36 +49,32 @@ How it works:
    The bucket id in a file name is quoted as in a web address
    (`urllib.parse.quote`), because it holds the Mac's hostname and so may
    hold any character.
-4. Then goodall writes what it asked for, as its own bookkeeping, to
-   `activitywatch-sync/copies/<moment of the copy>.json`, and removes the
-   note from step 1. If anything went wrong the note stays, nothing is
-   left in `activitywatch/`, and the next goodall start, stop or status
-   tries again. ActivityWatch keeps its own history, so a copy taken late
-   holds the same events.
+5. Then goodall writes what it asked for, as its own bookkeeping, to
+   `activitywatch-sync/work-block-copies/<work block id>.json`. That file
+   is how goodall knows a work block has its copy: `copy_work_blocks`
+   copies only the work blocks without one, which makes it safe to run
+   again, and it is the same function whether a work block has just ended
+   or `goodall activitywatch add` is filling in a mixed account's work
+   blocks from before ActivityWatch was included. When every work block
+   has its copy, the note from step 1 is removed. If anything went wrong
+   the note stays, nothing is left in `activitywatch/`, and the next
+   goodall start, stop or status tries again.
+6. ActivityWatch keeps its own history, so a copy taken late, or for a
+   work block from weeks ago, holds what its server still has for that
+   time. A work block from a time when ActivityWatch was not running gets
+   a copy with no events in it, which is what was recorded.
 
-Copies of one work block (mixed account mode):
+Copies an older goodall took (dedicated account mode, before 2026-12-15):
 
-- Every bucket is asked for the work block's own range, `start` its start
-  and `end` its end, with no overlap: nothing from outside a work block
-  may enter the eval's records. ActivityWatch's server cuts an event that
-  crosses either edge to fit, keeping its id (hand test of 2026-11-26), so
-  an event that began before the work block is copied only from the work
-  block's start on.
-- Each work block gets a copy of its own, in a folder named after the
-  moment the copy was taken, like any other copy. Its note goes to
-  `activitywatch-sync/work-block-copies/<work block id>.json`, and that
-  file is how goodall knows a work block has its copy: `copy_work_blocks`
-  is given every ended work block and copies those without one. That is
-  what makes it safe to run again, and it is the same function whether a
-  work block has just ended or `goodall activitywatch add` is filling in
-  the work blocks from before ActivityWatch was included.
-- The same note of a wanted copy (step 1) decides when `goodall stop`,
-  `start` and `status` call it, so nothing is asked of ActivityWatch while
-  a work block runs.
-- ActivityWatch keeps its own history, so a work block from weeks ago is
-  filled in with what its server still holds for that time. A work block
-  from a time when ActivityWatch was not running gets a copy with no
-  events in it, which is what was recorded.
+- Each has a note in `activitywatch-sync/copies/<moment of the copy>.json`
+  (version 2, or version 1, which `upgrade_note` reads as version 2), and
+  no work block note. Such a copy held everything up to the moment it was
+  taken, so a work block that had ended by then is in it already:
+  `copy_work_blocks` counts that work block as copied and asks nothing
+  for it. Otherwise the first goodall to copy by work block would copy
+  every earlier work block a second time.
+- `goodall delete` still finds them by their being in `activitywatch/`
+  with no work block note naming them (goodall.capture.work_block_deletion).
 
 Decisions a reader would otherwise reverse-engineer:
 
@@ -92,20 +93,11 @@ Decisions a reader would otherwise reverse-engineer:
 - Each file is created by goodall, readable only by this account, before
   curl writes into it: curl keeps the permissions of a file that exists,
   and would otherwise make one that other accounts could read.
-- A bucket's first copy asks for everything it holds, with no range. A
-  later copy asks from where the bucket's last copy ended, less OVERLAP,
-  to the moment of this copy. The overlap is there because ActivityWatch
-  lengthens its newest event while the same window stays in front, and
-  because a watcher that could not reach the server sends its events
-  late. So the same event can be in two copies, and the one that crosses
-  the start of a range is cut to fit while keeping its id: a reader
-  dropping the overlap must prefer the longer of two events with one id,
-  not the first it meets.
-- "Where the last copy ended" is worked out from the notes in
-  `activitywatch-sync/copies/`, and only from those written for the
-  identifier in local settings. A new identifier (a reinstalled
-  ActivityWatch) therefore starts from the beginning, and losing the notes
-  only means the next copy holds everything again.
+- No overlap, unlike the older copies, which began ten minutes before the
+  last one ended. That overlap caught a watcher's late events and the
+  newest event lengthening while a window stayed in front. A work block's
+  copy is asked for its own range, and anything a watcher sends for that
+  range after the copy is taken is not in it.
 - Nothing of goodall's own goes inside `activitywatch/`, and no file name
   here ends in `.jsonl`, which Scout's importer would take for a Claude
   session (ADR 0015).
@@ -157,14 +149,15 @@ COPIES_FOLDER_NAME = "activitywatch"
 SYNC_FOLDER_NAME = "activitywatch-sync"
 
 # In `activitywatch-sync/`: the note that a work block has ended since the
-# last copy; the folder a copy is built in; and the folder of notes, one
-# for each copy, saying what goodall asked for.
+# last copy; the folder a copy is built in; and the folder of notes an
+# older goodall left, one for each copy of everything since the one before
+# (see the module docstring). Goodall writes no new note there.
 WANTED_FILE_NAME = "copy-wanted.json"
 IN_PROGRESS_FOLDER_NAME = "copy-in-progress"
 NOTES_FOLDER_NAME = "copies"
 
 # In `activitywatch-sync/`: the folder of notes for copies of one work
-# block (mixed account mode), one for each work block, named after its id.
+# block, one for each work block, named after its id.
 WORK_BLOCK_NOTES_FOLDER_NAME = "work-block-copies"
 
 # The version of a work block copy's note, written into it as `schema_version`.
@@ -175,21 +168,17 @@ INFO_FILE_NAME = "info.json"
 BUCKETS_FILE_NAME = "buckets.json"
 EVENTS_FOLDER_NAME = "events"
 
-# The version of a copy's note, written into it as `schema_version`. A note
-# is kept for good and never rewritten (ADR 0028): version 2 renamed each
-# bucket's asked range from `start` and `end` to `start_at` and `end_at`,
-# and `upgrade_note` reads a version 1 note as version 2.
+# The last version of an older goodall's note for a copy of everything
+# since the one before. A note is kept for good and never rewritten (ADR
+# 0028): version 2 renamed each bucket's asked range from `start` and
+# `end` to `start_at` and `end_at`, and `upgrade_note` reads a version 1
+# note as version 2.
 NOTE_SCHEMA_VERSION = 2
 # The bucket keys version 2 renamed, by their version 1 name.
 VERSION_1_BUCKET_KEYS = {"start": "start_at", "end": "end_at"}
 
-# How far before the end of a bucket's last copy the next one starts (see
-# the module docstring). Ten minutes costs a few repeated events and
-# covers a watcher that was briefly unable to reach the server.
-OVERLAP = timedelta(minutes=10)
-
-# How long `curl` may take to fetch one bucket's events. A first copy
-# holds everything the bucket has, which can be months of events.
+# How long `curl` may take to fetch one bucket's events. A work block can
+# be long, and a forgotten one can run for days.
 EVENTS_MAX_SECONDS = 120
 
 # The lock held while copying, so two goodall commands run at the same
@@ -274,46 +263,13 @@ def copy_is_wanted(log_directory: Path) -> bool:
     return wanted_file(log_directory).exists()
 
 
-def copy_if_wanted(
-    runner: Runner, log_directory: Path, port: int, recorded_device_id: str, settings_file: Path, now: datetime
-) -> CopyResult:
-    """Copy ActivityWatch's data into the log directory if a work block has ended since the last copy.
-
-    `port` and `recorded_device_id` are the ones in local settings, and
-    `settings_file` is named in a next step that tells the person to look
-    there. Never raises for anything about the server or the disk: what
-    went wrong becomes the result's `problem`, and the copy stays wanted.
-    """
-    if not copy_is_wanted(log_directory):
-        return CopyResult()
-    try:
-        with held_lock(log_directory, COPYING_LOCK_NAME, "another goodall command copying ActivityWatch's data"):
-            if not copy_is_wanted(log_directory):
-                # Another goodall took the copy while this one waited.
-                return CopyResult()
-            try:
-                bucket_count = take_copy(runner, log_directory, port, recorded_device_id, settings_file, now)
-            finally:
-                # Whatever a copy that stopped part-way had fetched goes;
-                # after a copy that worked, this folder is already gone.
-                remove_copy_in_progress(log_directory)
-            wanted_file(log_directory).unlink(missing_ok=True)
-            return CopyResult(copied=True, bucket_count=bucket_count)
-    except CopyStopped as stopped:
-        return CopyResult(problem=stopped.failure)
-    except TimeoutError:
-        return CopyResult(problem=another_copy_running_failure())
-    except OSError as error:
-        return CopyResult(problem=log_directory_failure(describe_error(error)))
-
-
 def work_block_note_file(log_directory: Path, work_block_id: str) -> Path:
     """Where the note for one work block's copy is kept. A work block's id is safe in a file name."""
     return log_directory / SYNC_FOLDER_NAME / WORK_BLOCK_NOTES_FOLDER_NAME / f"{work_block_id}.json"
 
 
 def work_block_is_copied(log_directory: Path, work_block_id: str) -> bool:
-    """True when ActivityWatch's data for this work block's time has been copied (mixed account mode)."""
+    """True when ActivityWatch's data for this work block's time has a copy of its own."""
     return work_block_note_file(log_directory, work_block_id).exists()
 
 
@@ -384,10 +340,11 @@ def copy_work_blocks(
 ) -> WorkBlockCopies:
     """Copy, for each of `ended_work_blocks` that has no copy yet, what ActivityWatch recorded during it.
 
-    For mixed account mode (see the module docstring). Give it every ended
-    work block: one that has its copy is passed over, so calling it again
-    copies nothing twice. Each copy holds only the events between that
-    work block's start and end. Never raises for anything about the server
+    Give it every ended work block: one that has its copy is passed over,
+    and so is one that had ended by the time an older goodall last copied
+    everything (see the module docstring), so calling it again copies
+    nothing twice. Each copy holds only the events between that work
+    block's start and end. Never raises for anything about the server
     or the disk: what went wrong becomes the result's `problem`, and the
     note that a copy is wanted stays. When every work block has its copy,
     that note is removed.
@@ -396,9 +353,12 @@ def copy_work_blocks(
     bucket_count = 0
     try:
         with held_lock(log_directory, COPYING_LOCK_NAME, "another goodall command copying ActivityWatch's data"):
+            whole_account_copies_end = last_whole_account_copy(log_directory)
             for work_block in ended_work_blocks:
                 # Looked at inside the lock, so a copy another goodall took while this one waited is not taken twice.
                 if work_block_is_copied(log_directory, work_block.id):
+                    continue
+                if whole_account_copies_end is not None and work_block.ended_at <= whole_account_copies_end:
                     continue
                 # A copy's folder is named after the moment it was taken, and
                 # every copy here is taken in one command at one `now`, so
@@ -428,14 +388,14 @@ def take_copy(
     recorded_device_id: str,
     settings_file: Path,
     now: datetime,
-    work_block: WorkBlockTime | None = None,
+    work_block: WorkBlockTime,
 ) -> int:
-    """Fetch one whole copy, move it into `activitywatch/`, write its note, and return how many buckets it holds.
+    """Fetch one work block's copy, move it into `activitywatch/`, write its note, and return how many buckets it holds.
 
-    With `work_block`, the copy is of that work block alone: every bucket
-    is asked for the events between its start and its end, and the note is
-    the work block's (mixed account mode). Without it, each bucket is asked
-    from where its last copy ended.
+    Every bucket is asked for the events between the work block's start
+    and its end. The timeline of a work block still running calls this
+    too, with the work block's start and `now`, and a scratch folder as
+    `log_directory`.
 
     Raises CopyStopped, with the failure to report, when the server does
     not answer, is not this account's, or answers something unfamiliar;
@@ -463,28 +423,22 @@ def take_copy(
     if not isinstance(buckets, dict):
         raise CopyStopped(answer_unfamiliar_failure())
 
-    # 3. Each bucket's events: those inside the work block, or, with no
-    # work block, those from where the bucket's last copy ended.
-    last_copied_at: dict[str, datetime] = {}
-    if work_block is None:
-        last_copied_at = read_last_copies(log_directory, recorded_device_id)
+    # 3. Each bucket's events inside the work block.
     bucket_notes: list[dict[str, object]] = []
     for bucket_id in buckets:
-        start = None
-        end = None
-        if work_block is not None:
-            start = work_block.started_at
-            end = work_block.ended_at
-        elif bucket_id in last_copied_at:
-            start = last_copied_at[bucket_id] - OVERLAP
-            end = copied_at
         relative_file = f"{EVENTS_FOLDER_NAME}/{quote(bucket_id, safe='')}.json"
         events_file = in_progress / relative_file
-        fetch(runner, port, events_path(bucket_id, start, end), events_file, settings_file, EVENTS_MAX_SECONDS)
+        events_request = events_path(bucket_id, work_block.started_at, work_block.ended_at)
+        fetch(runner, port, events_request, events_file, settings_file, EVENTS_MAX_SECONDS)
         if not looks_like_a_json_list(events_file):
             raise CopyStopped(answer_unfamiliar_failure())
         bucket_notes.append(
-            {"id": bucket_id, "file": relative_file, "start_at": time_or_none(start), "end_at": time_or_none(end)}
+            {
+                "id": bucket_id,
+                "file": relative_file,
+                "start_at": work_blocks.format_timestamp(work_block.started_at),
+                "end_at": work_blocks.format_timestamp(work_block.ended_at),
+            }
         )
 
     # 4. All of it arrived: it becomes a copy, in one step.
@@ -496,39 +450,21 @@ def take_copy(
         raise CopyStopped(copy_already_there_failure())
     os.rename(in_progress, copy_folder)
 
-    # 5. What was asked, for the next copy and for whoever reads this one.
-    # Written last: a goodall killed just before it copies the same range
-    # again next time, which repeats events and loses none.
-    if work_block is not None:
-        work_block_note = {
-            "schema_version": WORK_BLOCK_NOTE_SCHEMA_VERSION,
-            "work_block_id": work_block.id,
-            "started_at": work_blocks.format_timestamp(work_block.started_at),
-            "ended_at": work_blocks.format_timestamp(work_block.ended_at),
-            "copied_at": work_blocks.format_timestamp(copied_at),
-            "device_id": recorded_device_id,
-            "folder": f"{COPIES_FOLDER_NAME}/{copy_name}",
-            "buckets": bucket_notes,
-        }
-        write_note(log_directory, WORK_BLOCK_NOTES_FOLDER_NAME, work_block.id, work_block_note)
-        return len(bucket_notes)
-    note = {
-        "schema_version": NOTE_SCHEMA_VERSION,
+    # 5. What was asked, and that this work block has its copy. Written
+    # last: a goodall killed just before it copies the work block again
+    # next time, which repeats events and loses none.
+    work_block_note = {
+        "schema_version": WORK_BLOCK_NOTE_SCHEMA_VERSION,
+        "work_block_id": work_block.id,
+        "started_at": work_blocks.format_timestamp(work_block.started_at),
+        "ended_at": work_blocks.format_timestamp(work_block.ended_at),
         "copied_at": work_blocks.format_timestamp(copied_at),
         "device_id": recorded_device_id,
         "folder": f"{COPIES_FOLDER_NAME}/{copy_name}",
-        "overlap_seconds": int(OVERLAP.total_seconds()),
         "buckets": bucket_notes,
     }
-    write_note(log_directory, NOTES_FOLDER_NAME, copy_name, note)
+    write_note(log_directory, WORK_BLOCK_NOTES_FOLDER_NAME, work_block.id, work_block_note)
     return len(bucket_notes)
-
-
-def time_or_none(moment: datetime | None) -> str | None:
-    """A moment as a note writes it, or None when no moment was asked for."""
-    if moment is None:
-        return None
-    return work_blocks.format_timestamp(moment)
 
 
 def fetch(
@@ -607,47 +543,43 @@ def write_note(log_directory: Path, notes_folder_name: str, note_name: str, note
         temporary_file.unlink(missing_ok=True)
 
 
-def read_last_copies(log_directory: Path, device_id: str) -> dict[str, datetime]:
-    """For each bucket id, when its last copy from the ActivityWatch with this identifier was taken.
+def last_whole_account_copy(log_directory: Path) -> datetime | None:
+    """When an older goodall last copied everything ActivityWatch held, or None if it never did.
 
-    Read from the notes in `activitywatch-sync/copies/`. A note for another
-    identifier is passed over: bucket ids are the same in every account's
-    ActivityWatch, so only the identifier says whose a copy was. A note
-    goodall cannot read is passed over too, which at worst makes the next
-    copy of a bucket hold everything again.
+    Read from the notes in `activitywatch-sync/copies/` (see the module
+    docstring). Every identifier counts: a copy held everything the
+    ActivityWatch of its day had recorded up to that moment, and a
+    reinstalled one holds nothing from before it was installed. A note
+    goodall cannot read is passed over, which at worst copies a work block
+    that is already in an older copy a second time.
     """
-    last_copied_at: dict[str, datetime] = {}
+    latest: datetime | None = None
     notes_folder = log_directory / SYNC_FOLDER_NAME / NOTES_FOLDER_NAME
     if not notes_folder.is_dir():
-        return last_copied_at
+        return latest
     for note_file in sorted(notes_folder.iterdir()):
         if not note_file.name.endswith(".json"):
             continue
         try:
             note = upgrade_note(json.loads(note_file.read_text(encoding="utf-8")))
-            if note is None or note["device_id"] != device_id:
+            if note is None:
                 continue
             copied_at = datetime.fromisoformat(note["copied_at"])
-            bucket_ids = []
-            for bucket_note in note["buckets"]:
-                bucket_ids.append(str(bucket_note["id"]))
         except (OSError, ValueError, KeyError, TypeError):
             continue
         if copied_at.tzinfo is None:
             continue
-        for bucket_id in bucket_ids:
-            if bucket_id not in last_copied_at or copied_at > last_copied_at[bucket_id]:
-                last_copied_at[bucket_id] = copied_at
-    return last_copied_at
+        if latest is None or copied_at > latest:
+            latest = copied_at
+    return latest
 
 
 def upgrade_note(note: object) -> dict[str, Any] | None:
-    """A copy's note as read from its file, in the current shape; None for one this goodall cannot read.
+    """An older goodall's note for a whole-account copy, in its last shape; None for one goodall cannot read.
 
     The file itself is never rewritten (ADR 0028): each older version is
-    turned into the next by one step function, in memory. A note from a
-    newer goodall is passed over like an unreadable one, which at worst
-    makes the next copy of its buckets hold everything again.
+    turned into the next by one step function, in memory. A note of an
+    unknown version is passed over like an unreadable one.
     """
     if not isinstance(note, dict):
         return None

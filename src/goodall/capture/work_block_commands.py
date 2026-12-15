@@ -1298,10 +1298,10 @@ def copy_activitywatch(
     For an account whose record ActivityWatch is not part of, nothing is
     asked or written (ADR 0016). Local settings that lack its port or
     identifier are a problem like any other: the copy stays wanted until
-    they are recorded. In mixed account mode the copy is one for each ended
-    work block that has none yet, each holding only that work block's time
-    (ADR 0021, amended 2026-12-12); the result then counts the buckets of
-    the last one.
+    they are recorded. The copy is one for each ended work block that has
+    none yet, each holding only that work block's time, in either account
+    mode (goodall-g2g; ADR 0016 amended 2026-12-15, ADR 0021 amended
+    2026-12-12); the result counts the buckets of the last one.
     """
     if not activitywatch_is_used_by(eval_reading):
         return activitywatch_copies.CopyResult()
@@ -1316,30 +1316,26 @@ def copy_activitywatch(
         return activitywatch_copies.CopyResult(
             problem=activitywatch_settings_missing_failure(local_settings, eval_reading.eval_config, missing_settings)
         )
-    if activitywatch_is_kept_to_work_blocks(local_settings):
-        work_block_copies = activitywatch_copies.copy_work_blocks(
-            runner,
-            log_directory,
-            port,
-            device_id,
-            local_settings.settings_file,
-            now,
-            ended_work_block_times(eval_reading),
-        )
-        return activitywatch_copies.CopyResult(
-            copied=work_block_copies.copied_count > 0,
-            bucket_count=work_block_copies.bucket_count,
-            problem=work_block_copies.problem,
-        )
-    return activitywatch_copies.copy_if_wanted(
-        runner, log_directory, port, device_id, local_settings.settings_file, now
+    work_block_copies = activitywatch_copies.copy_work_blocks(
+        runner,
+        log_directory,
+        port,
+        device_id,
+        local_settings.settings_file,
+        now,
+        ended_work_block_times(eval_reading),
+    )
+    return activitywatch_copies.CopyResult(
+        copied=work_block_copies.copied_count > 0,
+        bucket_count=work_block_copies.bucket_count,
+        problem=work_block_copies.problem,
     )
 
 
 def ended_work_block_times(eval_reading: EvalForThisAccount) -> list[activitywatch_copies.WorkBlockTime]:
     """The start and end of every ended work block of this account's contributor, oldest first.
 
-    What a mixed account's copies of ActivityWatch's data are kept to.
+    What the copies of ActivityWatch's data are kept to.
     Another contributor's work block, should the record repo hold one, is
     left out: this account's ActivityWatch says nothing about their work.
     """

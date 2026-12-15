@@ -388,15 +388,16 @@ def activitywatch_is_used(local_settings: LocalSettings, eval_config: EvalConfig
 
 
 def activitywatch_is_kept_to_work_blocks(local_settings: LocalSettings) -> bool:
-    """True in mixed account mode, where goodall keeps only what ActivityWatch recorded inside work blocks.
+    """True in mixed account mode, where the ActivityWatch is the person's own and goodall neither starts nor quits it.
 
-    ActivityWatch records the whole account all the time, and a mixed
-    account is also used for things that are not the eval. So there goodall
-    asks ActivityWatch only for a work block's own time, start to end, and
-    neither starts nor quits it: it is the person's own (ADR 0021, amended
-    2026-12-12). In dedicated account mode the account itself is the
-    consent boundary, goodall runs ActivityWatch, and a copy holds
-    everything since the last one (ADR 0016).
+    The name is older than what it now decides. Goodall asks ActivityWatch
+    only for each work block's own time in both account modes (goodall-g2g;
+    ADR 0016 amended 2026-12-15, ADR 0021 amended 2026-12-12), so what
+    differs by mode is who runs it: in a mixed account it is the person's
+    own, and goodall writes none of its settings; in dedicated account mode
+    goodall gives it its port and LaunchAgent, starts it and quits it. The
+    name stays because `goodall activitywatch remove --json` reports it as
+    `kept_to_work_blocks`, a public shape.
     """
     return local_settings.account_mode == MIXED_ACCOUNT_MODE
 
