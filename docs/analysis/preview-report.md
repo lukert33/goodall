@@ -33,9 +33,13 @@ goodall report --since 2026-11-24 --json
   title.
 - Git, through the runner, to say which repository each session's or
   thread's folder belongs to (`goodall.capture.session_repositories`).
-- Goodall's local settings, for the log directory alone, and the records
-  in its `goodall-started-sessions/` folder, which name the agent sessions
-  goodall started itself (rule 4).
+- Goodall's local settings, for the log directory and the record repo,
+  and the records in the log directory's `goodall-started-sessions/`
+  folder, which name the agent sessions goodall started itself (rule 4).
+- For `--json` only, the eval's copies of ActivityWatch's data in the log
+  directory (`activitywatch/`), its window and away-from-keyboard buckets
+  alone, and the record repo's work block records, for when each work
+  block ran (rule 15). A running ActivityWatch is never asked anything.
 
 Nothing in any of these is written or changed. No transcript is copied. It
 needs no eval.
@@ -65,7 +69,7 @@ error (exit 2). A range with no
 session, thread or conversation is not an error: the report says so and exits 0. Exit 1 means the
 preview timeline could not be built.
 
-## The rules, version 9
+## The rules, version 10
 
 `REPORT_RULES_VERSION` in `goodall.analysis.preview_report`. Change this
 page in the same edit as a rule, and raise the version.
@@ -307,6 +311,43 @@ page in the same edit as a rule, and raise the version.
    `hours_with_agent_activity` add up to the same totals as the agent
    apps' (rule 13). Their `sessions` do not.
 
+15. **Time by application, inside work blocks.** Added in version 10, in
+   `--json` only (`activity`); the text is unchanged
+   (`goodall.analysis.report_activity`). When goodall is set up on this
+   account, the report reads what the eval copied from ActivityWatch
+   into the log directory, and counts only the time inside the eval's
+   ended work blocks: a copy can hold window events from outside every
+   work block (goodall-g2g), and they are left out. The adding up is the
+   activity page's (`goodall.attribution.activity_summary`), so the two
+   give the same numbers.
+   - *A day* is a local day, as in rule 13, and there is one for each
+     day in the range asked that a work block ran on. A work block that
+     runs past midnight counts toward each day.
+   - *Work block seconds* is how long work blocks ran that day.
+   - *Applications*: the seconds each application was in front while the
+     person was at the keyboard, longest first. An application is named
+     only when goodall lists it (the timeline's `listed_application`), and
+     every other one is `other_application`, since an application's own
+     name can say something private. No window title, page address or
+     file path is in the document.
+   - *Away from keyboard seconds*: the time a window was in front and
+     ActivityWatch's away-from-keyboard watcher said the person was away.
+   - *Not watched seconds*: the rest of the work blocks' time, when
+     ActivityWatch recorded no window in front (it was not running, for
+     example, or the screen was locked).
+   - Each part is rounded to the second first, and `not_watched_seconds`
+     is worked out from the rounded parts, so the applications' seconds,
+     `away_from_keyboard_seconds` and `not_watched_seconds` add up to
+     `work_block_seconds` exactly. `not_watched_seconds` is never below
+     zero.
+   - When there is nothing to read, `days` is empty and `why_none` says
+     why, as one word: `no_local_settings` (goodall is not set up on this
+     account), `local_settings_unreadable` (the problems say what is
+     wrong), `log_directory_not_found`, or `no_activitywatch_copies`
+     (ActivityWatch is not part of the eval, or no work block has ended
+     since it was added). `why_none` is null when the copies were read,
+     even when no day in the range has a work block.
+
 There is no single share of the work for the person or the agents, and the
 report never says how many hours anyone worked or calls anything a
 mistake.
@@ -336,7 +377,7 @@ when one is renamed or removed.
 {
   "preview": true,
   "schema_version": 1,
-  "report_rules_version": "9",
+  "report_rules_version": "10",
   "timeline_rules_version": "17",
   "coverage": {
     "range_asked": {"since": "2026-11-29", "until": "2026-12-07",
@@ -418,6 +459,17 @@ when one is renamed or removed.
                  "marked_typed_in_sessions_another_agent_or_the_app_started": 0,
                  "sent_by_another_agent_or_a_program": 1, "undecided": 0}}
   ],
+  "activity": {
+    "why_none": null,
+    "covers": "work_blocks_only",
+    "days": [
+      {"day": "2026-12-01", "work_block_seconds": 3600,
+       "applications": [{"application": "Terminal", "seconds": 1500},
+                        {"application": "other_application", "seconds": 900},
+                        {"application": "Safari", "seconds": 600}],
+       "away_from_keyboard_seconds": 300, "not_watched_seconds": 300}
+    ]
+  },
   "problems": []
 }
 ```
@@ -451,9 +503,21 @@ app found, in order of its name, with `null` (no record named one) last;
 Both are empty lists when nothing was found. An oversight moment's
 `agent_app` is null when neither its record nor its session names one.
 Version 9 added `models` (rule 14), in the same shape and order as
-`agent_apps`, under `model`; `schema_version` stayed at 1.
+`agent_apps`, under `model`; `schema_version` stayed at 1. Version 10
+added `activity` (rule 15), always there; `covers` is always
+`work_blocks_only`, so no reader takes it for the whole day, and
+`schema_version` stayed at 1.
 
 ## What it cannot know
+
+- What the person did outside every work block, from ActivityWatch: the
+  activity counts work blocks only (rule 15), and a day with no work
+  block has no row. Nor anything another macOS account's ActivityWatch
+  recorded: only this account's eval's copies are read.
+- Whether the person was working while an application was in front: the
+  away-from-keyboard watcher goes by keyboard and mouse alone, so reading
+  or a call can count as away, and a window left in front as at the
+  keyboard until the watcher's idle time runs out.
 
 - Sessions Claude Code has already removed, unless the desktop app still
   lists them, and then only that they existed. A session the desktop app
