@@ -12,6 +12,9 @@ what shape. `parse_activitywatch_export` reads an ActivityWatch export, and
 does not yet read those copies (Beads issue `goodall-fs9.32`). The timeline
 does: `src/goodall/attribution/timeline_activitywatch.py` applies rules 2 to 6 below to
 each copied event, and keeps none of the private text (`docs/attribution/timeline.md`).
+`src/goodall/attribution/activitywatch_buckets.py` hands the window and AFK
+buckets of every copy, as they are, to `goodall activity` and `goodall report`,
+which add up time by application from them.
 
 ## Private text: read this first
 
