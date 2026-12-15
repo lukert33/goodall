@@ -1,6 +1,6 @@
 [project]
 name = "goodall"
-version = "0.0.1"
+version = "0.1.0"
 description = "For observing interactions between apes and their tools, notably in open-world evals."
 readme = "README.md"
 requires-python = ">=3.12"
