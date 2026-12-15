@@ -1,7 +1,7 @@
 """The baseline: when a work block ends, copy every agent session that has a record inside it.
 
 This is the one way agent sessions reach the log directory, for every
-source application (ADR 0019). It needs nothing from the application but
+agent app (ADR 0019). It needs nothing from the application but
 the files it already writes, which is why it carries to the next one.
 
 How it works:

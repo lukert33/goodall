@@ -1,7 +1,7 @@
 """Timeline entries from Antigravity's conversations, read in place from `~/.gemini`: a coarse stand-in.
 
 Reads a folder laid out like `~/.gemini`: an application folder for each of
-Antigravity's source applications (`antigravity/`, `antigravity-cli/`,
+Antigravity's agent apps (`antigravity/`, `antigravity-cli/`,
 `antigravity-ide/`), each holding `brain/<conversation id>/`. Today only a
 preview timeline (goodall.attribution.timeline_preview) reads it, from the
 person's own `~/.gemini`, never written, for `goodall report` and the
@@ -31,7 +31,7 @@ How a conversation's steps become entries:
    guessed from its `source`.
 4. Its line type is the step's `type` when that is one Antigravity is known
    to write (ANTIGRAVITY_STEP_TYPES), and empty otherwise.
-5. Its source application is the application folder's
+5. Its agent app is the application folder's
    (SOURCE_APPLICATIONS_BY_ANTIGRAVITY_FOLDER), since a step does not name
    the application that wrote it.
 

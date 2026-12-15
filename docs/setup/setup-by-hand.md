@@ -155,7 +155,7 @@ by hand. Then goodall installs itself for every account, creates the eval
 account, and installs ActivityWatch if the eval includes it.
 
 - [ ] Install, for every account on the Mac: `git` and `uv` (0.13.4 or
-      newer). Install the source applications the eval will use: the Claude
+      newer). Install the agent apps the eval will use: the Claude
       desktop app, Antigravity, the Codex desktop app (it installs as
       `ChatGPT.app`). Install 1Password and its `op` command only if the
       eval will use secrets. *By hand, on purpose:* installing for every
@@ -255,7 +255,7 @@ sets the account up by itself (administrator-install.md, section 3).
       curl -fsSL https://claude.ai/install.sh | bash
       ```
 
-- [ ] Sign in to each source application: Claude (the desktop app and Claude
+- [ ] Sign in to each agent app: Claude (the desktop app and Claude
       Code), and Antigravity or Codex if the eval uses them. If the eval
       uses secrets, sign in to 1Password. *By hand, on purpose:* goodall
       never holds a password or a sign-in; secrets stay in the secrets
@@ -831,7 +831,7 @@ mistake (ADR 0018), and later analysis is checked against it.
 | Step | Why by hand | Until |
 |---|---|---|
 | Removing an earlier install: the old records, ActivityWatch and the old eval account | On purpose: `goodall teardown` removes only what goodall installed or added, never records or another application's data. Deleting the eval account and revoking its keys are to become guided steps | goodall-ayy.4 |
-| Installing git, uv, the source applications and 1Password | On purpose: it needs an administrator, and they are the person's to choose | |
+| Installing git, uv, the agent apps and 1Password | On purpose: it needs an administrator, and they are the person's to choose | |
 | Installing ActivityWatch on a Mac without Homebrew | goodall installs it only through Homebrew, and does not install Homebrew (ADR 0011) | |
 | Cloning goodall and running `uv tool install ./goodall` | On purpose: goodall cannot install itself before it is there. Installing it for every account is then the administrator install's first change | |
 | Installing Claude Code in the eval account | On purpose: goodall makes no network calls of its own (ADR 0011), and its installer is not a package manager's | |

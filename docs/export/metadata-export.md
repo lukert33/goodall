@@ -116,7 +116,7 @@ range." and "A redacted record".
   `--repo` says. Antigravity keeps no folder for a conversation, so no
   repository can choose one; the README says so. Its steps since the
   `--since` day are entries with source `antigravity`, kind `entry`, no
-  actor and a source application from the folder that keeps it
+  actor and an agent app from the folder that keeps it
   (`docs/attribution/timeline.md`, Antigravity rules). Nothing a step holds
   is read beyond its time and type.
   New in rules version 7 (Beads `goodall-ssh5`): `--until <YYYY-MM-DD>`

@@ -732,7 +732,7 @@ a range of time and a folder to write in.
   was recorded and whether it is intact, and for printing a raw record
   (`goodall logs --raw`); `goodall timeline` is for what happened, in order.
 - Telemetry. It is copied, and is in no entry.
-- Any source application but the Claude family and the Codex family (`docs/capture/source-applications.md`); Antigravity's agent sessions are copied but not read into an eval's timeline yet, and a preview timeline reads them only coarsely, one entry per step with no actor. `goodall timeline` says so when Antigravity was used in the work block it shows ("What the timeline leaves out").
+- Any agent app but the Claude family and the Codex family (`docs/capture/source-applications.md`); Antigravity's agent sessions are copied but not read into an eval's timeline yet, and a preview timeline reads them only coarsely, one entry per step with no actor. `goodall timeline` says so when Antigravity was used in the work block it shows ("What the timeline leaves out").
 - Codex human actions beyond a prompt (an interruption is a `turn_aborted` `event_msg`, and approvals are not seen in any record read).
 - Which thread started a Codex subagent, or forked a thread (Codex rule 11).
 - Searching text, redaction, a release, and `goodall export scout` built from

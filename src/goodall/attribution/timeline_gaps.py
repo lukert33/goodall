@@ -11,7 +11,7 @@ or in one whose sessions goodall copies but does not yet turn into entries
 (Antigravity), the timeline alone suggests that work never happened. Each
 warning here names one such application, from two kinds of evidence:
 
-1. ActivityWatch saw a source application in front (an `application_focus`
+1. ActivityWatch saw an agent app in front (an `application_focus`
    entry), and no entry in the work block came from that application's
    agent sessions. Which entries count is fixed per application, in
    CAPTURED_FROM below.
@@ -46,7 +46,7 @@ ANTIGRAVITY = "Antigravity"
 
 @dataclass(frozen=True)
 class CapturedFrom:
-    """A source application as ActivityWatch names it, and which entries come from its agent sessions.
+    """An agent app as ActivityWatch names it, and which entries come from its agent sessions.
 
     An entry comes from it when its `source` is `source` and its
     `source_application` is one of `source_applications`. `described` names

@@ -46,7 +46,7 @@ What it does to each entry (the release steps):
 3. Every time is cut to the minute, in UTC; a duration is rounded to the
    second.
 4. What is kept: time, duration, actor, kind, category, tool,
-   application, outcome, in_subagent, source and source application, each
+   application, outcome, in_subagent, source and agent app, each
    a value from a fixed list (goodall.attribution.timeline_entries). Each
    is checked against its list again before anything is written
    (exported_entry_problems), so a mistake in a rule refuses the export

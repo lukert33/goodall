@@ -1,6 +1,6 @@
 """The Codex family: where Codex's threads are kept, which belong to a work block, and how they are copied.
 
-The Codex family is OpenAI's agent in two source applications that keep
+The Codex family is OpenAI's agent in two agent apps that keep
 agent sessions the same way: the ChatGPT desktop app, which carries Codex,
 and the command-line tool `codex`. Codex calls an agent session a thread.
 It is the third app family behind the baseline

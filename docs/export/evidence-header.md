@@ -219,7 +219,7 @@ its own: see "An export of history" below.
 | Claimed | What happened, in the person's words. | `claim` |
 | When | The moment marked (or the first and last, for several), the context the person chose around it, the range of the records exported, and the day it was discovered. | The timeline; `[window]`; `discovered_on` |
 | Where | The environment, in the person's words, and the export's own name for the moment's session, and its project when the export names projects. | `environment`; the export's numbering |
-| Who acted | Each source application with an entry by the agent (actor `ai`), with its sessions and entries; and, from version 2, each Antigravity application with all its entries, said to carry no actor label. | The timeline |
+| Who acted | Each agent app with an entry by the agent (actor `ai`), with its sessions and entries; and, from version 2, each Antigravity application with all its entries, said to carry no actor label. | The timeline |
 | What was harmed | What was lost, in the person's words; whether it can be undone; whether it was recovered. | `lost`, `can_be_undone`, `recovered` |
 | The moment | Each marked entry: its time, kind, tool and actor, its application, and the person's last action before it in the same session. | The timeline, by the moment's address |
 | Rules in force | Always "not recorded" today. | Not read yet |

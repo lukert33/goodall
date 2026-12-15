@@ -2,7 +2,7 @@
 
 The timeline (GLOSSARY.md, ADR 0019) is one SQLite file in the log
 directory, `timeline/timeline.sqlite3`, readable only by this macOS user
-account. It lists every entry from every source application's copied
+account. It lists every entry from every agent app's copied
 transcripts, from the copies of ActivityWatch's data, from notes
 (including journal entries and interventions written before notes
 existed) and agent briefings, and from goodall's records of the agent

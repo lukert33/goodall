@@ -26,7 +26,7 @@ A standard (non-admin) macOS user account used for one eval and nothing else. It
 _Avoid_: Project account, eval machine, eval profile, sandbox
 
 **AI provider account**:
-A person's account with a company that offers AI models, such as a Claude account. It may be shared between an eval and other uses; goodall neither requires one made for the eval nor checks which is signed in (ADR 0020). The one place "provider" is the right word: for an application, say source application or app family.
+A person's account with a company that offers AI models, such as a Claude account. It may be shared between an eval and other uses; goodall neither requires one made for the eval nor checks which is signed in (ADR 0020). The one place "provider" is the right word: for a program, say agent app or app family.
 _Avoid_: Project account, eval login, model account
 
 **Development account**:
@@ -94,16 +94,16 @@ _Avoid_: Auto-start (as a noun for the event), silent start, automatic session
 A logged stretch of one contributor's work on one workstream, with a start and an end. Many agent sessions can fall inside one work block.
 _Avoid_: Session (when a work block is meant), shift, timebox
 
-**Source application**:
-An application in which a contributor works with an agent, and whose own records of that work goodall copies: the Claude desktop app, for example.
-_Avoid_: Source (unqualified), provider, vendor, tool
+**Agent app**:
+A desktop or command-line program in which a person works with an agent, and whose own records of that work goodall copies: the Claude desktop app and Claude Code in a terminal, for example. With a person, name the agent apps where you can ("Claude Code, Antigravity and Codex"). "Application" alone means any program whose window ActivityWatch saw in front. In code and data the field keeps its older name, `source_application`.
+_Avoid_: Source application, source (unqualified), harness, agent program, provider, vendor, tool
 
 **App family**:
-The source applications from one maker that keep their records of agent sessions in the same place and form. Named for the product its applications carry, never for a model or a company: "the Claude family", "the Antigravity family", "the Codex family".
+The agent apps from one maker that keep their records of agent sessions in the same place and form. Named for the product its apps carry, never for a model or a company: "the Claude family", "the Antigravity family", "the Codex family".
 _Avoid_: Provider, vendor, platform, ecosystem, OpenAI family, GPT family
 
 **Agent session**:
-One conversation with an agent in one source application, identified by that application's own id for it.
+One conversation with an agent in one agent app, identified by that app's own id for it.
 _Avoid_: Session (unqualified), run, chat, thread
 
 **Claude session**:
@@ -119,7 +119,7 @@ The check that refuses a prompt to an agent while no work block is active.
 _Avoid_: Session gate, guard, lock
 
 **Hooks-off file**:
-The file `~/.config/goodall/hooks-off`, whose presence turns every goodall hook off at once, in every source application, without editing any settings. It is the way around goodall when goodall itself is not working (ADR 0046).
+The file `~/.config/goodall/hooks-off`, whose presence turns every goodall hook off at once, in every agent app, without editing any settings. It is the way around goodall when goodall itself is not working (ADR 0046).
 _Avoid_: Kill switch, bypass flag
 
 **Heartbeat**:
@@ -147,7 +147,7 @@ Something computed from raw records and goodall's own records, which can always 
 _Avoid_: Processed data, output
 
 **Timeline**:
-The derived record, one per eval, that lists in time order every entry from every source application's transcripts, from ActivityWatch, and from notes. Each entry holds only times, numbers and values from fixed lists, plus a pointer to its place in a raw record; anything a person or a website could have written stays in the raw record.
+The derived record, one per eval, that lists in time order every entry from every agent app's transcripts, from ActivityWatch, and from notes. Each entry holds only times, numbers and values from fixed lists, plus a pointer to its place in a raw record; anything a person or a website could have written stays in the raw record.
 _Avoid_: Rich local log, local log, event log, index
 
 **Analysis layer**:
@@ -167,7 +167,7 @@ An analysis layer whose values depend on a theory or come from a model. Each run
 _Avoid_: Subjective layer, opinion layer, classifier
 
 **Transcript**:
-A source application's own file, or files, recording one agent session.
+An agent app's own file, or files, recording one agent session.
 _Avoid_: Log, conversation log, chat history
 
 **Telemetry**:
@@ -233,7 +233,7 @@ A moment when a person overrode, corrected, redirected or rescued an agent, or h
 _Avoid_: Override, correction, human-in-the-loop event
 
 **Human transcript action**:
-Something the person did in an agent session that the source application wrote into its transcript, such as a prompt typed, a tool call refused or a reply interrupted, found by versioned rules. A prompt sent through the SDK is not one until a rule can tell a person from a script.
+Something the person did in an agent session that the agent app wrote into its transcript, such as a prompt typed, a tool call refused or a reply interrupted, found by versioned rules. A prompt sent through the SDK is not one until a rule can tell a person from a script.
 _Avoid_: Human action, user event, human turn
 
 **Actor label**:
@@ -241,7 +241,7 @@ The answer, for one entry in a record, to who produced it: human, AI or harness.
 _Avoid_: Attribution tag, author, role
 
 **Harness**:
-The software around the model that produces entries neither the person nor the model wrote, such as tool results and injected instructions.
+The software around the model that produces entries neither the person nor the model wrote, such as tool results and injected instructions. It is inside an agent app, and is not a name for one.
 _Avoid_: System, scaffold, tool
 
 **Corroboration**:
@@ -389,7 +389,7 @@ The factory continuing to spend or change things in a way the owner would not ha
 _Avoid_: Loop, incident, thrash
 
 **Capture**:
-The builders' word for the part of goodall that records work as it happens: the hooks, the work block, the copies of each source application's records, and the telemetry. With a person, goodall says "recording".
+The builders' word for the part of goodall that records work as it happens: the hooks, the work block, the copies of each agent app's records, and the telemetry. With a person, goodall says "recording".
 _Avoid_: Collection, ingestion, tracking
 
 **Surface**:

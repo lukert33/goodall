@@ -1,7 +1,7 @@
 """The Antigravity family: where Gemini's conversations are kept, which belong to a work block, and how they are copied.
 
-The Antigravity family is Google's agent for Gemini models in three source
-applications that keep conversations the same way: the Antigravity desktop
+The Antigravity family is Google's agent for Gemini models in three agent
+apps that keep conversations the same way: the Antigravity desktop
 app, its command-line tool `agy` (which replaced Gemini CLI in 2026), and
 the Antigravity IDE. Each keeps its own folder inside `~/.gemini`. It is
 the second app family behind the baseline (goodall.capture.agent_session_copies,
@@ -88,7 +88,7 @@ from goodall.capture.verbatim_copies import (
     status_or_none,
 )
 
-# The folders inside `~/.gemini` that Antigravity's source applications
+# The folders inside `~/.gemini` that Antigravity's agent apps
 # keep conversations in: the desktop app, `agy`, and the IDE.
 APPLICATION_FOLDER_NAMES = ("antigravity", "antigravity-cli", "antigravity-ide")
 

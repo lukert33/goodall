@@ -27,7 +27,7 @@ unless local settings say otherwise. In **mixed account mode**
 off; see [When the prompt gate refuses a prompt](#when-the-prompt-gate-refuses-a-prompt).
 
 Hooks copy nothing. Agent sessions are copied when a work block ends, the
-same way for every source application (ADR 0019): `goodall stop`, or the
+same way for every agent app (ADR 0019): `goodall stop`, or the
 next `goodall start` or `goodall status` after a work block nobody stopped,
 copies every Claude session that has a record inside the work block, byte
 for byte, into `transcripts/` in the log directory, in the same folder

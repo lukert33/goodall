@@ -1,6 +1,6 @@
 """The Claude family: where its agent sessions are kept, which belong to a work block, and how they are copied.
 
-The Claude family is two source applications that write the same files:
+The Claude family is two agent apps that write the same files:
 the Claude desktop app's Code tab and Claude Code in a terminal. Each
 record's `entrypoint` field says which one wrote it; goodall copies both
 alike. It reads that field only to tell a session goodall started itself,

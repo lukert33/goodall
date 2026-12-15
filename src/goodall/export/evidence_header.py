@@ -120,7 +120,7 @@ EVIDENCE_HEADER_RULES_VERSION = "8"
 # file is read as it is, since it gives no note.
 INCIDENT_FILE_SCHEMA_VERSION = 4
 
-# The name a person knows each family of source applications by, from
+# The name a person knows each family of agent apps by, from
 # the start of goodall's word for the application. The header shows it
 # before goodall's own word, `Codex (codex_tui)`, because an investigator
 # knows the application and not goodall's list.

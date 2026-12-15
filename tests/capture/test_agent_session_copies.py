@@ -2,7 +2,7 @@
 
 Each test runs goodall commands the way a person would, in this process,
 with a captured terminal, the fake runner and a clock the test sets. Between
-the commands the test writes what a source application would have written:
+the commands the test writes what an agent app would have written:
 synthetic session files in a synthetic Claude config folder inside tmp_path.
 The tests then check what a researcher would find in the log directory.
 
@@ -37,7 +37,7 @@ CODE_TAB_SESSION = "0f6c1d2e-3a4b-4c5d-8e9f-a0b1c2d3e4f5"
 TERMINAL_SESSION = "5b8e2a71-9c04-4d3f-b6a2-17e0c9d4f8a3"
 EARLIER_SESSION = "c3d4e5f6-0718-4a2b-9c3d-4e5f60718293"
 
-# What each source application writes in a record's `entrypoint` field.
+# What each agent app writes in a record's `entrypoint` field.
 CODE_TAB_ENTRYPOINT = "claude-desktop"
 TERMINAL_ENTRYPOINT = "cli"
 
@@ -129,7 +129,7 @@ def record_line(claude_session: str, moment: datetime, entrypoint: str, text: st
 
 
 def write_session_file(path: Path, contents: bytes, last_written_at: datetime) -> None:
-    """Write a file a source application would have written, last changed at `last_written_at`.
+    """Write a file an agent app would have written, last changed at `last_written_at`.
 
     The modification time is set by hand because goodall reads it: a file
     last changed before a work block began cannot hold a record from inside

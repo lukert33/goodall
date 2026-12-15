@@ -22,7 +22,7 @@ RELATIVE_PATH = Path("-Users-ada-work") / f"{AGENT_SESSION}.jsonl"
 
 @dataclass(frozen=True)
 class Folders:
-    """A synthetic folder of a source application's and a log directory, both inside tmp_path."""
+    """A synthetic folder of an agent app's and a log directory, both inside tmp_path."""
 
     source_folder: Path
     log_directory: Path
