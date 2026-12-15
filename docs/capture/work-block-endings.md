@@ -173,11 +173,13 @@ nothing.
 `goodall pause` is for a break you mean to come back from. It ends the work
 block exactly as `goodall stop` does: the end state is `clean`, the agent
 sessions are copied, and the record is written. There is no paused state
-inside a work block. While paused, goodall is simply not recording, so
-Claude Code refuses prompts, and the refusal says that recording is paused.
-That is dedicated account mode. In mixed account mode the prompt gate is
-off, so a prompt sent while paused goes through and is not recorded, as at
-any time outside a work block.
+inside a work block. While paused, goodall is simply not recording, and a
+prompt you send goes through and is not recorded, in either account mode,
+because you chose to pause (goodall-t2b1). The same holds after
+`goodall stop`. Only when recording ended without your choosing it (the
+time limit, the idle limit, signing out) does Claude Code refuse prompts in
+dedicated account mode, so that you learn goodall has stopped
+([claude-code-hooks.md](claude-code-hooks.md)).
 
 What `goodall pause` adds is a small note in the log directory
 (`work-blocks/pause.json`) saying which work block was paused. Then:

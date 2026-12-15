@@ -11,7 +11,7 @@ same prompt gate, are in [antigravity-hooks.md](antigravity-hooks.md).
 
 | Event | What goodall does | Can it stop Claude Code? |
 | --- | --- | --- |
-| `UserPromptSubmit` | The prompt gate. With a work block active, it records a heartbeat linking the Claude session and the prompt goes through, even when it cannot read what Claude Code sent (see below). Otherwise it refuses the prompt and says what to do, usually to choose Record work block from goodall's menu bar icon or run `goodall start`. While recording is paused (`goodall pause`) no work block is active, so it refuses in the same way, and the message says that goodall is paused. | Yes: it refuses the prompt. |
+| `UserPromptSubmit` | The prompt gate. With a work block active, it records a heartbeat linking the Claude session and the prompt goes through, even when it cannot read what Claude Code sent (see below). Otherwise it refuses the prompt and says what to do, usually to choose Record work block from goodall's menu bar icon or run `goodall start`. After you chose to pause or stop (`goodall pause`, `goodall stop`), and until you record again, it lets the prompt through and records nothing. | Yes: it refuses the prompt. |
 | `PostToolUse` | Records a heartbeat after each tool call, so a long reply still shows the work block was active. | Never. |
 | `Stop` | Records a heartbeat when Claude finishes a reply. | Never. |
 | `SessionEnd` | Records a heartbeat when the Claude session ends. | Never. |
@@ -154,8 +154,8 @@ Which account mode applies is read from local settings on every prompt
 | goodall is missing or cannot run, or the hooks-off file exists | Goes through, nothing recorded | The same |
 | Local settings are missing or cannot be read | Goes through, with a notice saying what to fix | The same |
 | The log directory cannot be reached | Goes through, with a notice saying what to fix | Goes through, nothing recorded |
-| No work block is active | Refused | Goes through, nothing recorded |
-| Recording is paused (`goodall pause`), so no work block is active | Refused, with a message saying that goodall is paused | Goes through, nothing recorded |
+| No work block is active, because one has never been started, or recording ended by the time limit, the idle limit or signing out | Refused | Goes through, nothing recorded |
+| No work block is active, because you chose `goodall pause` or `goodall stop` (from the menu bar icon or in Terminal), and you have not recorded since | Goes through, nothing recorded | Goes through, nothing recorded |
 | An unexpected error inside goodall | Goes through, with a notice saying what to fix | Goes through, nothing printed |
 | A work block is active | Goes through, with a heartbeat | The same |
 | A work block is active but what Claude Code sent cannot be read | Goes through, with a notice (next section) | The same |
@@ -167,6 +167,22 @@ and outside a work block the hooks write nothing at all: no heartbeat, no
 note of a hook problem, not even where Claude Code keeps its files. While a
 work block is active the hooks behave exactly as in dedicated account mode.
 Work done outside a work block is simply not recorded.
+
+In dedicated account mode the gate refuses only when recording stopped
+without your choosing it (goodall-t2b1, ADR 0021 as amended 2026-12-15).
+Once you have chosen to pause or stop, you know goodall is not recording,
+and refusing your prompts then would only get in your way. When recording
+ends by the time limit, the idle limit or signing out, you may not know,
+so the refusal tells you. A stop made by a script or schedule
+(`goodall stop --background script`) counts as your choice, since it was
+set up to stop recording. Goodall knows you chose because `goodall pause`
+leaves `work-blocks/pause.json` and `goodall stop` leaves
+`work-blocks/stopped.json` in the log directory; starting a work block
+removes both. The gate only checks that one of them is there, so a file
+goodall cannot read still lets the prompt through. A work block whose
+marker is still in place, having reached its time limit or the idle limit
+without anything closing it yet, keeps the gate closed whatever was chosen
+before it.
 
 ## When goodall cannot read what Claude Code sends
 

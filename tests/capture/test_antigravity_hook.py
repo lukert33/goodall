@@ -166,7 +166,8 @@ def test_a_prompt_with_no_work_block_is_refused_before_the_model_is_called(tmp_p
     assert "new conversation" in message
 
 
-def test_a_prompt_while_recording_is_paused_is_refused_with_the_pause_message(tmp_path: Path) -> None:
+def test_a_prompt_while_recording_is_paused_goes_through(tmp_path: Path) -> None:
+    # goodall-t2b1: the person chose to pause, so the prompt is theirs to send.
     eval_account = make_eval_account(tmp_path)
     work_blocks.write_pause(
         eval_account.log_directory,
@@ -177,7 +178,16 @@ def test_a_prompt_while_recording_is_paused_is_refused_with_the_pause_message(tm
 
     completed = run_hook(eval_account.config_directory, ["PreInvocation"], prompt_input())
 
-    assert "paused" in refusal_message(answer(completed))
+    assert answer(completed) == {}
+
+
+def test_a_prompt_after_the_person_chose_to_stop_goes_through(tmp_path: Path) -> None:
+    eval_account = make_eval_account(tmp_path)
+    work_blocks.write_stopped(eval_account.log_directory, datetime.now(UTC) - timedelta(hours=1))
+
+    completed = run_hook(eval_account.config_directory, ["PreInvocation"], prompt_input())
+
+    assert answer(completed) == {}
 
 
 def test_a_prompt_goes_through_with_a_notice_when_goodall_is_not_set_up(tmp_path: Path) -> None:

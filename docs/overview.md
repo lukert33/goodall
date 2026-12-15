@@ -34,7 +34,8 @@ in the account, not only during a work block; in an account you also use
 for other things, goodall copies only what ActivityWatch recorded during a
 work block ([setup/setup-by-hand.md](setup/setup-by-hand.md), "Mixed
 account mode"). In the recommended setup, Claude Code refuses prompts
-until a work block is running.
+until a work block is running, and again when recording ends without your
+choosing it; after you pause or stop, your prompts go through unrecorded.
 
 What is built for each application, and what each record is known to
 lack, is in [capture/source-applications.md](capture/source-applications.md).

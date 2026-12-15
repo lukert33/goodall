@@ -245,7 +245,7 @@
   },
   "goodall pause --help": {
     "exit_code": 0,
-    "output": "usage:goodallpause[-h][--background<reason>]Endthecurrentworkblockandrememberthatrecordingispaused.Whilepausedgoodallisnotrecording,andthepromptgateisclosed(inmixedaccountmodeitstaysoff).goodallstartthenbeginsanewworkblockwhoserecordnamesthepausedone,onthesameworkstreamunless--workstreamnamesanother.goodallstopclearsthepauseinstead.options:-h,--helpshowthishelpmessageandexit--background<reason>Saythatthisworkblockisbeingpausedbysomethingotherthanyou,oneofscript,sogoodallshowsanotificationsayingso.Leaveitoutwhenyourunthecommandyourself."
+    "output": "usage:goodallpause[-h][--background<reason>]Endthecurrentworkblockandrememberthatrecordingispaused.Whilepausedgoodallisnotrecording,andthepromptgateletsyourpromptsthroughwithoutrecordingthem.goodallstartthenbeginsanewworkblockwhoserecordnamesthepausedone,onthesameworkstreamunless--workstreamnamesanother.goodallstopclearsthepauseinstead.options:-h,--helpshowthishelpmessageandexit--background<reason>Saythatthisworkblockisbeingpausedbysomethingotherthanyou,oneofscript,sogoodallshowsanotificationsayingso.Leaveitoutwhenyourunthecommandyourself."
   },
   "goodall pause --no-such-flag": {
     "exit_code": 2,

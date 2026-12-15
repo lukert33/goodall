@@ -115,7 +115,7 @@ The notes an agent keeps for itself, across its agent sessions in one project, a
 _Avoid_: Memory (by itself), context, CLAUDE.md (instructions a person writes for the agent), agent briefing, handoff note
 
 **Prompt gate**:
-The check that refuses a prompt to an agent while no work block is active.
+The check that refuses a prompt to an agent while no work block is active, in dedicated account mode, unless the person chose to pause or stop recording and has not recorded since.
 _Avoid_: Session gate, guard, lock
 
 **Hooks-off file**:

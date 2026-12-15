@@ -17,6 +17,7 @@ is active while nothing can be written.
     <log directory>/work-blocks/
         active-work-block.json      the marker: present exactly while a work block runs
         pause.json                  the pause: present while recording is paused, naming the paused work block
+        stopped.json                the stop: present after the person chose goodall stop, until recording starts
         heartbeats/<id>.jsonl       one line per heartbeat of that work block
         time-limit-extensions/<id>.jsonl   one line each time the person kept recording past the time limit
         unrecorded/<id>.json        an ended work block's record, until it is in the record repo
@@ -77,6 +78,16 @@ Decisions a reader would otherwise reverse-engineer (all PROVISIONAL):
   temporary file and renamed into place, and is seen whole or not at all.
   A pause file goodall cannot read counts as no pause: the only thing lost
   is the link from the next work block to the paused one.
+- The stop (goodall-t2b1) is the pause's twin for `goodall stop`: it says
+  only that the person chose to stop, and when. It exists so the prompt
+  gate can tell a recording the person ended from one that ended without
+  their choosing it (the time limit, the idle limit, signing out), and let
+  prompts through after the first in dedicated account mode. Both are
+  removed when recording starts again, with the pause and in the same
+  places. The gate asks only whether either file is there, never what it
+  says: one goodall cannot read still means the person chose, because
+  where goodall cannot tell how recording ended it lets the prompt through
+  (ADR 0046's spirit).
 """
 
 import errno
@@ -104,6 +115,9 @@ PAUSE_FILE_NAME = "pause.json"
 # Version 2 renamed `work_block` to `work_block_id`; `read_pause` still reads
 # a version 1 pause, which an older goodall may have left (ADR 0028).
 PAUSE_SCHEMA_VERSION = 2
+STOPPED_FILE_NAME = "stopped.json"
+# The version of the stop file's shape, written into it as `schema_version`.
+STOPPED_SCHEMA_VERSION = 1
 HEARTBEATS_FOLDER_NAME = "heartbeats"
 TIME_LIMIT_EXTENSIONS_FOLDER_NAME = "time-limit-extensions"
 TIME_LIMIT_WARNING_FILE_NAME = "time-limit-warning.json"
@@ -140,6 +154,10 @@ class WorkBlockFiles:
     @property
     def pause(self) -> Path:
         return self.folder / PAUSE_FILE_NAME
+
+    @property
+    def stopped(self) -> Path:
+        return self.folder / STOPPED_FILE_NAME
 
     @property
     def heartbeats_folder(self) -> Path:
@@ -706,10 +724,10 @@ def write_pause(log_directory: Path, work_block_id: str, workstream: str, paused
 def read_pause(log_directory: Path) -> Pause | None:
     """The pause in force, or None when recording is not paused.
 
-    The prompt gate calls this, only when it is about to refuse a prompt, to
-    say that recording is paused; it reads one small file. None too for a
-    pause file that cannot be read as one. Never raises for anything on the
-    disk.
+    `goodall start`, `stop`, `pause` and `status` and the menu bar icon read
+    it; the prompt gate asks only whether the file is there
+    (`recording_was_ended_by_choice`). None too for a pause file that cannot
+    be read as one. Never raises for anything on the disk.
     """
     try:
         values = json.loads(WorkBlockFiles(log_directory).pause.read_text(encoding="utf-8"))
@@ -737,6 +755,48 @@ def clear_pause(log_directory: Path) -> None:
         WorkBlockFiles(log_directory).pause.unlink(missing_ok=True)
     except OSError:
         pass
+
+
+def write_stopped(log_directory: Path, stopped_at: datetime) -> None:
+    """Remember that the person chose to stop recording, replacing any earlier stop.
+
+    Written to a temporary file and renamed into place, as the pause is, so
+    the prompt gate sees it whole or not at all.
+    """
+    files = WorkBlockFiles(log_directory)
+    make_folders(files)
+    values = {"schema_version": STOPPED_SCHEMA_VERSION, "stopped_at": format_timestamp(stopped_at)}
+    temporary_file = files.folder / f".{STOPPED_FILE_NAME}.{secrets.token_hex(4)}.tmp"
+    write_new_file(temporary_file, json.dumps(values, indent=2) + "\n")
+    os.replace(temporary_file, files.stopped)
+
+
+def clear_stopped(log_directory: Path) -> None:
+    """Forget the stop: remove `stopped.json`. Fine when there is none, or the log directory cannot be reached."""
+    try:
+        WorkBlockFiles(log_directory).stopped.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def recording_was_ended_by_choice(log_directory: Path) -> bool:
+    """True when the person chose to pause or stop and has not recorded since; the prompt gate asks it.
+
+    Called by the prompt gate only once it has found no active work block,
+    so a prompt that goes through during one reads nothing more. A marker
+    still in place means a work block ended by itself (the time limit or
+    the idle limit) and nobody has settled it yet: whatever the person
+    chose before it began, recording has since ended without their choice.
+    At most three files are looked at, none read, so a pause or stop file
+    goodall cannot read still counts as the person's choice. Never raises.
+    """
+    files = WorkBlockFiles(log_directory)
+    try:
+        if files.marker.exists():
+            return False
+        return files.pause.exists() or files.stopped.exists()
+    except OSError:
+        return False
 
 
 def unrecorded_files(log_directory: Path) -> list[Path]:

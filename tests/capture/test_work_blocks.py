@@ -623,10 +623,9 @@ def test_pause_ends_the_work_block_and_the_next_start_begins_one_that_names_it(e
     assert "Mon 16 Nov 2026, 10:10 GMT" in status.everything_printed
     assert "goodall start" in status.everything_printed
 
+    # The person chose to pause, so a prompt goes through unrecorded (goodall-t2b1).
     prompt = send_prompt(eval_account)
-    assert prompt.exit_code == exit_codes.CLAUDE_CODE_REFUSES_PROMPT
-    assert "paused" in prompt.standard_error
-    assert "goodall start" in prompt.standard_error
+    assert prompt.exit_code == exit_codes.SUCCESS, prompt.standard_error
 
     eval_account.clock.advance(timedelta(minutes=15))
     start = run_goodall(eval_account, ["start"])
@@ -761,18 +760,23 @@ def test_in_mixed_account_mode_a_prompt_while_paused_goes_through_and_pause_says
     assert pause_file(eval_account).exists()
 
 
-def test_in_dedicated_account_mode_pause_says_prompts_are_refused_and_the_gate_refuses_them(
+def test_in_dedicated_account_mode_pause_says_prompts_go_through_unrecorded_and_the_gate_lets_them(
     eval_account: EvalAccount,
 ) -> None:
+    # goodall-t2b1: the person chose to pause, so the gate lets prompts
+    # through, as in mixed account mode.
     run_goodall(eval_account, ["start"])
     eval_account.clock.advance(timedelta(minutes=40))
 
     pause = run_goodall(eval_account, ["pause"])
 
-    assert "Claude Code refuses prompts until you record again" in pause.everything_printed
+    assert "Recording is paused: goodall is not recording, and Claude Code still takes prompts" in (
+        pause.everything_printed
+    )
+    assert "refuses prompts" not in pause.everything_printed
     prompt = send_prompt(eval_account)
-    assert prompt.exit_code == exit_codes.CLAUDE_CODE_REFUSES_PROMPT
-    assert prompt.standard_error.startswith("Goodall is paused, so it is not recording")
+    assert prompt.exit_code == exit_codes.SUCCESS
+    assert prompt.standard_output == prompt.standard_error == ""
 
 
 @pytest.mark.parametrize("account_mode", ["dedicated", "mixed"])
@@ -873,7 +877,8 @@ def test_stop_while_paused_clears_the_pause_and_exits_0(eval_account: EvalAccoun
     status = run_goodall(eval_account, ["status"])
     assert "No work block is active" in status.everything_printed
     assert "paused" not in status.everything_printed
-    assert "Goodall is not recording, so this prompt was not sent." in send_prompt(eval_account).standard_error
+    # Stopping is the person's choice too, so a prompt still goes through (goodall-t2b1).
+    assert send_prompt(eval_account).exit_code == exit_codes.SUCCESS
 
     # The next work block continues nothing: the pause was given up.
     run_goodall(eval_account, ["start"])
@@ -2677,3 +2682,178 @@ def test_status_json_says_hooks_off_even_when_goodall_finds_no_eval(eval_account
 
     assert document["failures"] != []
     assert document["hooks_off"] is True
+
+
+# ---------------------------------------------------------------------------
+# The prompt gate after recording ends (goodall-t2b1, ADR 0021 as amended)
+# ---------------------------------------------------------------------------
+#
+# In dedicated account mode a prompt sent while no work block is active goes
+# through when the person chose to pause or stop, and is refused when
+# recording ended without their choosing it (the time limit, the idle limit)
+# or was never started. In mixed account mode nothing is ever refused.
+
+
+def send_antigravity_prompt(eval_account: EvalAccount) -> dict[str, object]:
+    """Run Antigravity's prompt gate as it does before the first model call of a turn; return its JSON answer."""
+    standard_output = io.StringIO()
+    hook_input = json.dumps(
+        {
+            "conversationId": ANTIGRAVITY_CONVERSATION,
+            "hookEventName": "PreInvocation",
+            "invocationNum": 0,
+            "initialNumSteps": 0,
+            "lastUserInput": "Go on.",
+        }
+    )
+    terminal = Terminal(
+        standard_output=standard_output, standard_error=io.StringIO(), standard_input=io.StringIO(hook_input)
+    )
+    exit_code = cli.main(
+        ["hook", "antigravity", "PreInvocation"], terminal=terminal, runner=FakeRunner(), clock=eval_account.clock
+    )
+    assert exit_code == exit_codes.SUCCESS
+    answer = json.loads(standard_output.getvalue())
+    assert isinstance(answer, dict)
+    return answer
+
+
+def end_recording(eval_account: EvalAccount, ending: str) -> None:
+    """Start a work block at MONDAY_MORNING and leave recording ended in the way `ending` names.
+
+    `never_started` starts nothing at all. The time limit and the idle limit
+    leave the work block's marker in place, as they do until a goodall
+    command next settles it; `status` after either settles it.
+    """
+    if ending == "never_started":
+        return
+    if ending in ("idle", "idle_settled"):
+        # No time limit, so only the idle limit ends it.
+        set_time_limit(eval_account, 0)
+    else:
+        set_time_limit(eval_account, 60)
+    run_goodall(eval_account, ["start"])
+    if ending == "pause":
+        eval_account.clock.advance(timedelta(minutes=40))
+        assert run_goodall(eval_account, ["pause"]).exit_code == exit_codes.SUCCESS
+    elif ending == "stop":
+        eval_account.clock.advance(timedelta(minutes=40))
+        assert run_goodall(eval_account, ["stop"]).exit_code == exit_codes.SUCCESS
+    elif ending == "stop_by_script":
+        eval_account.clock.advance(timedelta(minutes=40))
+        assert run_goodall(eval_account, ["stop", "--background", "script"]).exit_code == exit_codes.SUCCESS
+    elif ending == "pause_then_stop":
+        eval_account.clock.advance(timedelta(minutes=40))
+        assert run_goodall(eval_account, ["pause"]).exit_code == exit_codes.SUCCESS
+        assert run_goodall(eval_account, ["stop"]).exit_code == exit_codes.SUCCESS
+    elif ending in ("time_limit", "time_limit_settled"):
+        eval_account.clock.now = MONDAY_MORNING + timedelta(minutes=70)
+        if ending == "time_limit_settled":
+            run_goodall(eval_account, ["status"])
+    elif ending in ("idle", "idle_settled"):
+        eval_account.clock.advance(timedelta(minutes=5))
+        assert send_prompt(eval_account).exit_code == exit_codes.SUCCESS
+        eval_account.clock.advance(work_blocks.IDLE_LIMIT + timedelta(minutes=1))
+        if ending == "idle_settled":
+            run_goodall(eval_account, ["status"])
+    else:
+        raise AssertionError(f"unknown ending {ending}")
+
+
+CHOSEN_ENDINGS = ["pause", "stop", "stop_by_script", "pause_then_stop"]
+UNCHOSEN_ENDINGS = ["time_limit", "time_limit_settled", "idle", "idle_settled", "never_started"]
+
+
+@pytest.mark.parametrize("ending", CHOSEN_ENDINGS)
+def test_in_dedicated_account_mode_a_prompt_after_the_person_chose_to_end_recording_goes_through_unrecorded(
+    eval_account: EvalAccount, ending: str
+) -> None:
+    end_recording(eval_account, ending)
+    eval_account.clock.advance(timedelta(minutes=10))
+    files_before = eval_account.files_in_log_directory()
+
+    prompt = send_prompt(eval_account)
+
+    assert prompt.exit_code == exit_codes.SUCCESS, prompt.standard_error
+    assert prompt.standard_output == prompt.standard_error == ""
+    # Nothing is recorded: no heartbeat, no note, nothing at all.
+    assert eval_account.files_in_log_directory() == files_before
+    assert "terminationBehavior" not in send_antigravity_prompt(eval_account)
+
+
+@pytest.mark.parametrize("ending", UNCHOSEN_ENDINGS)
+def test_in_dedicated_account_mode_a_prompt_after_recording_ended_without_the_persons_choice_is_refused(
+    eval_account: EvalAccount, ending: str
+) -> None:
+    end_recording(eval_account, ending)
+
+    prompt = send_prompt(eval_account)
+
+    assert prompt.exit_code == exit_codes.CLAUDE_CODE_REFUSES_PROMPT
+    assert prompt.standard_error.startswith("Goodall is not recording, so this prompt was not sent.")
+    assert send_antigravity_prompt(eval_account).get("terminationBehavior") is not None
+
+
+@pytest.mark.parametrize("ending", CHOSEN_ENDINGS + UNCHOSEN_ENDINGS)
+def test_in_mixed_account_mode_a_prompt_after_recording_ends_goes_through_however_it_ended(
+    eval_account: EvalAccount, ending: str
+) -> None:
+    use_mixed_account_mode(eval_account)
+    end_recording(eval_account, ending)
+
+    prompt = send_prompt(eval_account)
+
+    assert prompt.exit_code == exit_codes.SUCCESS, prompt.standard_error
+    assert prompt.standard_output == prompt.standard_error == ""
+    assert "terminationBehavior" not in send_antigravity_prompt(eval_account)
+
+
+def test_recording_again_after_a_stop_closes_the_gate_once_that_work_block_reaches_its_time_limit(
+    eval_account: EvalAccount,
+) -> None:
+    # The choice to stop holds only until recording starts again.
+    end_recording(eval_account, "stop")
+    eval_account.clock.now = MONDAY_MORNING + timedelta(hours=2)
+    run_goodall(eval_account, ["start"])
+    eval_account.clock.advance(timedelta(minutes=70))
+
+    prompt = send_prompt(eval_account)
+
+    assert prompt.exit_code == exit_codes.CLAUDE_CODE_REFUSES_PROMPT
+
+
+def test_stopping_after_the_time_limit_ended_the_work_block_lets_prompts_through(eval_account: EvalAccount) -> None:
+    # The time limit ended it, then the person chose to stop: their choice
+    # is the last word.
+    end_recording(eval_account, "time_limit")
+    assert run_goodall(eval_account, ["stop"]).exit_code == exit_codes.SUCCESS
+
+    prompt = send_prompt(eval_account)
+
+    assert prompt.exit_code == exit_codes.SUCCESS, prompt.standard_error
+
+
+def test_a_stop_at_sign_out_does_not_let_prompts_through(eval_account: EvalAccount) -> None:
+    # Signing out is not a choice to stop recording: signing in again
+    # starts recording (ADR 0021).
+    set_time_limit(eval_account, 60)
+    run_goodall(eval_account, ["start"])
+    eval_account.clock.advance(timedelta(minutes=40))
+    assert run_goodall(eval_account, ["stop", "--background", "sign-out"]).exit_code == exit_codes.SUCCESS
+
+    prompt = send_prompt(eval_account)
+
+    assert prompt.exit_code == exit_codes.CLAUDE_CODE_REFUSES_PROMPT
+
+
+def test_a_stop_file_goodall_cannot_read_still_lets_prompts_through(eval_account: EvalAccount) -> None:
+    # Where goodall cannot tell how recording ended, the prompt goes
+    # through, in the spirit of ADR 0046.
+    end_recording(eval_account, "stop")
+    stopped_file = eval_account.log_directory / "work-blocks" / "stopped.json"
+    assert stopped_file.exists()
+    stopped_file.write_text("{cut short")
+
+    prompt = send_prompt(eval_account)
+
+    assert prompt.exit_code == exit_codes.SUCCESS, prompt.standard_error

@@ -12,7 +12,7 @@ setting up an eval account by hand. The Claude Code counterpart is
 
 | Event | What goodall does | Can it stop Antigravity? |
 | --- | --- | --- |
-| `PreInvocation` | Runs before each model call. On the first call after a prompt (`invocationNum` 0) it is the prompt gate: with a work block active it records a heartbeat naming the conversation and the prompt goes through; otherwise it refuses the prompt before the model is called and says what to do, usually to choose Record work block from goodall's menu bar icon or run `goodall start`. On later calls in the same turn it only records a heartbeat, so a turn already let through can finish. | Yes: it refuses the prompt. |
+| `PreInvocation` | Runs before each model call. On the first call after a prompt (`invocationNum` 0) it is the prompt gate: with a work block active it records a heartbeat naming the conversation and the prompt goes through; otherwise it refuses the prompt before the model is called and says what to do, usually to choose Record work block from goodall's menu bar icon or run `goodall start`. After you chose to pause or stop, and until you record again, it lets the prompt through and records nothing, as Claude Code's gate does ([claude-code-hooks.md](claude-code-hooks.md)). On later calls in the same turn it only records a heartbeat, so a turn already let through can finish. | Yes: it refuses the prompt. |
 | `SessionStart` | Records a heartbeat when a conversation starts. | Never. |
 | `PostToolUse` | Records a heartbeat after each tool call. | Never. |
 | `Stop` | Records a heartbeat when the agent finishes a turn. | Never. |
