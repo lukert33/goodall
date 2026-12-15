@@ -100,8 +100,16 @@
    "x": 2160,
    "y": 0,
    "w": 1000,
-   "h": 967,
+   "h": 1054,
    "title": "On this Mac",
+   "page": "wizard"
+  },
+  "setup-wizard-3-on-this-mac-one-left-out.dc.html": {
+   "x": 2160,
+   "y": 1174,
+   "w": 1000,
+   "h": 1009,
+   "title": "On this Mac, one agent app left out",
    "page": "wizard"
   },
   "setup-wizard-4-mark-areas.dc.html": {
@@ -428,7 +436,7 @@
    "x": 0,
    "y": 0,
    "w": 1000,
-   "h": 1267,
+   "h": 1354,
    "title": "ActivityWatch on this Mac",
    "page": "proposals"
   },
@@ -466,6 +474,7 @@
   "setup-wizard-2-what-happened-filled.dc.html",
   "setup-wizard-2-what-happened-error.dc.html",
   "setup-wizard-3-on-this-mac.dc.html",
+  "setup-wizard-3-on-this-mac-one-left-out.dc.html",
   "setup-wizard-4-mark-areas.dc.html",
   "setup-wizard-4-mark-areas-highlighted.dc.html",
   "setup-wizard-4-mark-areas-several.dc.html",

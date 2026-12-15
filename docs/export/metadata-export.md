@@ -124,6 +124,13 @@ range." and "A redacted record".
   whole. No Antigravity conversation is then read, the README says the
   person left it out, and `timeline.json` carries
   `"antigravity_left_out": true`, a key that is absent otherwise.
+  New in rules version 13 (Beads `goodall-4748`, the owner's comment of
+  2026-12-15): the setup page can leave any agent app out whole, not only
+  Antigravity. Nothing of an app left out is read. The README names each
+  one, and `timeline.json` carries `"agent_apps_left_out"`, a list of
+  `claude`, `antigravity` and `codex`, absent when none was left out.
+  `"antigravity_left_out": true` is still written beside it when
+  Antigravity is one of them.
   New in rules version 7 (Beads `goodall-ssh5`): `--until <YYYY-MM-DD>`
   ends the preview at the end of that day, in this Mac's time zone, as
   `goodall report --until` does, so `--since` and `--until` the same day

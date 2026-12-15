@@ -28,6 +28,7 @@ quick look and leaves the rest as it was; run it without `--only` before you com
 | [What happened, filled in](images/setup-wizard-2-what-happened-filled.png) | Every question answered with made-up words | `goodall onboard`, then Share history already on this Mac | 2026-12-15 |
 | [What happened, with a problem](images/setup-wizard-2-what-happened-error.png) | Next pressed with the first question empty | `goodall onboard`, then Share history already on this Mac | 2026-12-15 |
 | [On this Mac](images/setup-wizard-3-on-this-mac.png) | The folders found, all ticked | `goodall onboard`, then Share history already on this Mac | 2026-12-15 |
+| [On this Mac, one agent app left out](images/setup-wizard-3-on-this-mac-one-left-out.png) | Include Codex unticked: its folders go from the list, and the count of steps goes down | `goodall onboard`, then Share history already on this Mac | 2026-12-15 |
 | [Mark areas of special concern, nothing marked](images/setup-wizard-4-mark-areas.png) | The steps of the days chosen, with the overview strip | `goodall onboard`, then Share history already on this Mac | 2026-12-15 |
 | [Mark areas of special concern, one step highlighted with a note](images/setup-wizard-4-mark-areas-highlighted.png) | A highlight in the tray, its context shaded in the list | `goodall onboard`, then Share history already on this Mac | 2026-12-15 |
 | [Mark areas of special concern, several highlights](images/setup-wizard-4-mark-areas-several.png) | Three highlights, each with its own number and color; the last one is open and the others are one line each | `goodall onboard`, then Share history already on this Mac | 2026-12-15 |
@@ -89,7 +90,7 @@ quick look and leaves the rest as it was; run it without `--only` before you com
 
 | Screen | State | How to reach it | Taken |
 |---|---|---|---|
-| [Leave projects out of a backfill (a stub)](images/backfill-choice-page.png) | The sample copy kept for the demo; nothing opens it yet | `open docs/surfaces/backfill-choice-page-sample.html` | 2026-12-14 |
+| [Leave projects out of a backfill (a stub)](images/backfill-choice-page.png) | The sample copy kept for the demo; nothing opens it yet | `open docs/surfaces/backfill-choice-page-sample.html` | 2026-12-15 |
 
 ## The menu bar icon
 

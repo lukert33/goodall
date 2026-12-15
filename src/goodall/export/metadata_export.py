@@ -112,6 +112,7 @@ from pathlib import Path, PurePosixPath
 
 import goodall
 from goodall.attribution import timeline, timeline_command, timeline_preview
+from goodall.attribution.activity_summary import TOOL_NAMES
 from goodall.attribution.timeline_claude import SUBAGENTS_FOLDER_NAME
 from goodall.attribution.timeline_entries import (
     ACTORS,
@@ -164,7 +165,7 @@ from goodall.export.redaction import REDACTION_POLICY_VERSION, TERM_LIST_FILE_NA
 
 # The version of the rules in docs/export/metadata-export.md: what an entry
 # keeps, how ids are given and how times are cut.
-METADATA_EXPORT_RULES_VERSION = "12"
+METADATA_EXPORT_RULES_VERSION = "13"
 
 # The files an export folder holds.
 TIMELINE_FILE_NAME = "timeline.json"
@@ -210,9 +211,12 @@ class MetadataExportRequest:
     run by hand keeps every entry. `notes_and_mistakes` asks for the tier
     above the lowest (`--notes-and-mistakes`): the notes and marked
     mistakes recorded with goodall in the range, redacted
-    (goodall.export.notes_and_mistakes). `include_antigravity` False leaves
-    Antigravity out of a preview whole, which the setup page offers because
-    no folder can choose one of its conversations.
+    (goodall.export.notes_and_mistakes). `agent_apps_left_out` are the agent
+    apps a preview leaves out whole, by their source in the timeline
+    (activity_summary.TOOL_NAMES). The setup page offers it, because two
+    agent apps can have worked in one folder, so leaving the folder out
+    would leave out both, and because no folder can choose an Antigravity
+    conversation.
     """
 
     since: date | None
@@ -223,7 +227,7 @@ class MetadataExportRequest:
     until: date | None = None
     steps_only: bool = False
     notes_and_mistakes: bool = False
-    include_antigravity: bool = True
+    agent_apps_left_out: tuple[str, ...] = ()
 
     @property
     def is_preview(self) -> bool:
@@ -243,7 +247,7 @@ class MetadataExportResult:
     # True when the person asked for the notes and mistakes recorded at the
     # time; `counts` says how many the export holds, which may be none.
     asked_for_notes_and_mistakes: bool = False
-    antigravity_left_out: bool = False
+    agent_apps_left_out: tuple[str, ...] = ()
     warnings: list[Failure] = field(default_factory=list)
     failures: list[Failure] = field(default_factory=list)
     exit_code: int = exit_codes.SUCCESS
@@ -371,10 +375,13 @@ def export_metadata(runner: Runner, clock: Clock, request: MetadataExportRequest
         if not reading.entries:
             return failed(result, nothing_to_export_failure(request))
     released = released_timeline(reading, clock())
-    if request.is_preview and not request.include_antigravity:
+    if request.is_preview and request.agent_apps_left_out:
         # Said only when it is so, and for anyone who would read the export as all the agents' work.
-        released.about["antigravity_left_out"] = True
-        result.antigravity_left_out = True
+        result.agent_apps_left_out = request.agent_apps_left_out
+        released.about["agent_apps_left_out"] = list(request.agent_apps_left_out)
+        if SOURCE_ANTIGRAVITY in request.agent_apps_left_out:
+            # The key of rules version 12, when only Antigravity could be left out.
+            released.about["antigravity_left_out"] = True
     if report is not None and report.highlights:
         highlights = []
         for highlight in report.highlights:
@@ -539,9 +546,11 @@ def read_preview(
         ended_before = datetime(day_after.year, day_after.month, day_after.day).astimezone()
         ended_at = min(now, ended_before - timedelta(seconds=1))
     problems: list[str] = []
-    threads_by_folder = codex_threads_chosen(
-        finder, given_folders, request.since is not None, started_at, problems, ended_before
-    )
+    threads_by_folder: dict[Path, list[str]] = {}
+    if SOURCE_CODEX not in request.agent_apps_left_out:
+        threads_by_folder = codex_threads_chosen(
+            finder, given_folders, request.since is not None, started_at, problems, ended_before
+        )
 
     # build_preview_timeline reads one Codex folder, so each Codex folder
     # that holds a chosen thread is built on its own, and the Claude
@@ -556,10 +565,10 @@ def read_preview(
             # The Claude sessions and every Antigravity conversation are read
             # with the first folder. Every Antigravity conversation is read,
             # whatever --repo says: it keeps no folder to choose it by. The
-            # person may leave all of Antigravity out instead.
-            claude_files = chosen if place == 0 else []
+            # person may leave all of an agent app out instead.
+            claude_files = chosen if place == 0 and SOURCE_CLAUDE not in request.agent_apps_left_out else []
             gemini_folder = None
-            if place == 0 and request.include_antigravity:
+            if place == 0 and SOURCE_ANTIGRAVITY not in request.agent_apps_left_out:
                 gemini_folder = antigravity_family.gemini_folder()
             codex_threads = threads_by_folder[codex_folder] if codex_folder is not None else None
             output_folder = Path(temporary) / str(place)
@@ -1150,6 +1159,19 @@ def write_export_folder(destination: Path, released: ReleasedTimeline) -> None:
     shutil.rmtree(set_aside, ignore_errors=True)
 
 
+def agent_apps_in_words(sources: Sequence[str]) -> str:
+    """These agent apps as a person says them, `Claude Code and Codex`, always in one order."""
+    names = [name for source, name in TOOL_NAMES.items() if source in sources]
+    if len(names) < 2:
+        return "".join(names)
+    return f"{', '.join(names[:-1])} and {names[-1]}"
+
+
+def agent_apps_read_in_words(left_out: Sequence[str]) -> str:
+    """The agent apps a preview read, which is every one but those left out."""
+    return agent_apps_in_words([source for source in TOOL_NAMES if source not in left_out])
+
+
 def readme_text(
     about: dict[str, object], evidence: EvidenceHeader | None = None, notes_and_mistakes_markdown: str = ""
 ) -> str:
@@ -1165,20 +1187,23 @@ def readme_text(
     rule_versions = about["rule_versions"]
     assert isinstance(rule_versions, dict)
     made_from = "an eval's timeline"
-    antigravity_note = ""
+    agent_apps_note = ""
     if about["made_from"] == MADE_FROM_PREVIEW:
-        made_from = "a preview of the Claude Code, Codex and Antigravity history on one Mac"
-        antigravity_note = (
-            "\nAntigravity keeps no folder for a conversation, so `--repo` does not choose its conversations: "
-            "this preview\nholds every Antigravity conversation with a step since the day asked for, each one "
-            "session, in no project.\nWho sent each Antigravity step is not recorded here: those entries have no "
-            "actor.\n"
-        )
-        if about.get("antigravity_left_out") is True:
-            made_from = "a preview of the Claude Code and Codex history on one Mac"
-            antigravity_note = (
-                "\nAntigravity was left out of this export by the person who made it, so any work done with it in "
-                "these\ndays is not here.\n"
+        left_out = about.get("agent_apps_left_out", [])
+        assert isinstance(left_out, list)
+        made_from = f"a preview of the {agent_apps_read_in_words(left_out)} history on one Mac"
+        if SOURCE_ANTIGRAVITY not in left_out:
+            agent_apps_note += (
+                "\nAntigravity keeps no folder for a conversation, so `--repo` does not choose its conversations: "
+                "this preview\nholds every Antigravity conversation with a step since the day asked for, each one "
+                "session, in no project.\nWho sent each Antigravity step is not recorded here: those entries have no "
+                "actor.\n"
+            )
+        if left_out:
+            was, it = ("was", "it") if len(left_out) == 1 else ("were", "them")
+            agent_apps_note += (
+                f"\n{agent_apps_in_words(left_out)} {was} left out of this export by the person who made it, so any "
+                f"work done\nwith {it} in these days is not here.\n"
             )
     version_lines = []
     for name, version in rule_versions.items():
@@ -1268,7 +1293,7 @@ something only inside this export. A project is one git repository. A session in
 is in no repository, one goodall could not place, and every Codex session are in no project.
 A session whose folder has since been removed is placed by its path alone, so if that folder
 was a repository of its own inside another, its session is counted in the outer one.
-{antigravity_note}{recorded_in_it}
+{agent_apps_note}{recorded_in_it}
 ## What is not in it
 
 No prompt, reply, reasoning, tool input or tool output; {not_in_it_note}no window title or page
@@ -1550,8 +1575,11 @@ def show_result(terminal: Terminal, result: MetadataExportResult, as_json: bool)
     made_from = "this eval"
     if result.made_from == MADE_FROM_PREVIEW:
         made_from = "a preview of the Claude Code, Codex and Antigravity history"
-        if result.antigravity_left_out:
-            made_from = "a preview of the Claude Code and Codex history, with Antigravity left out"
+        if result.agent_apps_left_out:
+            made_from = (
+                f"a preview of the {agent_apps_read_in_words(result.agent_apps_left_out)} history, with "
+                f"{agent_apps_in_words(result.agent_apps_left_out)} left out"
+            )
     # History has no eval, so its work blocks are always 0, and saying so tells
     # the person nothing; and its entries are the setup page's "steps". --json
     # keeps both counts by their names (goodall-yjv5).

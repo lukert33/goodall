@@ -913,25 +913,53 @@ def test_a_preview_export_holds_every_antigravity_conversation_since_the_day_eac
     assert "Antigravity keeps no folder for a conversation" in readme
 
 
-def test_antigravity_left_out_is_nowhere_in_the_export_and_the_readme_says_so(
-    history: SyntheticHistory, tmp_path: Path
+@pytest.mark.parametrize(
+    ("source", "name"), [("claude", "Claude Code"), ("antigravity", "Antigravity"), ("codex", "Codex")]
+)
+def test_an_agent_app_left_out_is_nowhere_in_the_export_and_the_readme_says_so(
+    history: SyntheticHistory, tmp_path: Path, source: str, name: str
 ) -> None:
     write_antigravity_conversation(history.home, [datetime(2026, 12, 1, 15, 0, tzinfo=UTC)])
+    place_codex_thread(history)
     output = tmp_path / "export"
     request = MetadataExportRequest(
-        since=date.fromisoformat(SINCE), repositories=[], output=output, as_json=False, include_antigravity=False
+        since=date(2026, 11, 15), repositories=[], output=output, as_json=False, agent_apps_left_out=(source,)
     )
     terminal = Terminal(standard_output=io.StringIO(), standard_error=io.StringIO())
 
     exit_code = run_export_metadata(terminal, RealRunner(), lambda: NOW, request)
 
     assert exit_code == exit_codes.SUCCESS
-    entries = entries_of(exported_timeline(output))
-    assert entries
-    assert not any(entry["source"] == "antigravity" for entry in entries)
+    timeline = exported_timeline(output)
+    sources = {str(entry["source"]) for entry in entries_of(timeline)}
+    assert sources == {"claude", "antigravity", "codex"} - {source}
+    assert timeline["agent_apps_left_out"] == [source]
+    # The key a reader of rules version 12 looks for stays.
+    assert timeline.get("antigravity_left_out") is (True if source == "antigravity" else None)
     readme = " ".join((output / "README.md").read_text().split())
-    assert "Antigravity was left out of this export" in readme
-    assert "holds every Antigravity conversation" not in readme
+    assert f"{name} was left out of this export" in readme
+    assert ("holds every Antigravity conversation" in readme) is (source != "antigravity")
+
+
+def test_two_agent_apps_left_out_are_both_named(history: SyntheticHistory, tmp_path: Path) -> None:
+    write_antigravity_conversation(history.home, [datetime(2026, 12, 1, 15, 0, tzinfo=UTC)])
+    output = tmp_path / "export"
+    request = MetadataExportRequest(
+        since=date.fromisoformat(SINCE),
+        repositories=[],
+        output=output,
+        as_json=False,
+        agent_apps_left_out=("codex", "claude"),
+    )
+    terminal = Terminal(standard_output=io.StringIO(), standard_error=io.StringIO())
+
+    exit_code = run_export_metadata(terminal, RealRunner(), lambda: NOW, request)
+
+    assert exit_code == exit_codes.SUCCESS
+    assert {str(entry["source"]) for entry in entries_of(exported_timeline(output))} == {"antigravity"}
+    readme = " ".join((output / "README.md").read_text().split())
+    assert "Claude Code and Codex were left out of this export" in readme
+    assert "a preview of the Antigravity history on one Mac" in readme
 
 
 def test_an_export_asked_for_steps_only_leaves_out_bookkeeping_entries_the_setup_page_does_not_list(

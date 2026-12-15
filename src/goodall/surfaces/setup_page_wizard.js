@@ -140,27 +140,30 @@ function foundScreen() {
   var inventory = historyInventory(found(), state.history);
   var counts = historyStepCounts(found(), state.history);
   var html = "<h1>What&rsquo;s on this Mac</h1>" +
-    '<p class="muted lead">What your agents recorded on ' + escapeHtml(rangeForPeople(state.history)) + ". Untick a folder to leave it out.</p>";
+    '<p class="muted lead">What your agents recorded on ' + escapeHtml(rangeForPeople(state.history)) + ". Untick an agent app or a folder to leave it out.</p>";
   for (var index = 0; index < inventory.applications.length; index++) {
     var application = inventory.applications[index];
     var unit = AGENT_APPS[index].unit;
     // The head counts steps and the rows count sessions, so one card never says the same number twice.
     var steps = counts.by_application[application.name] || 0;
     html += '<div class="found-card' + (application.sessions ? "" : " nothing") + '"><div class="found-head"><span class="app-name app-' + index + '">' + application.name + '</span><span class="count">' +
-      (application.sessions ? "<strong>" + steps + "</strong> " + (steps === 1 ? "step" : "steps") : "Nothing in these days") + "</span></div>";
-    for (var projectIndex = 0; projectIndex < application.projects.length; projectIndex++) {
+      (!application.sessions ? "Nothing in these days" : application.left_out ? "Left out" : "<strong>" + steps + "</strong> " + (steps === 1 ? "step" : "steps")) + "</span></div>";
+    if (application.sessions > 0) {
+      html += folderTick("found-" + index + "-all", 'data-history-agent-app="' + application.name + '"', !application.left_out,
+        "Include " + application.name, countOf(application.sessions, unit[0], unit[1]));
+    }
+    // The folders of an app left out are not shown: nothing in them goes from this app, ticked or not.
+    for (var projectIndex = 0; !application.left_out && projectIndex < application.projects.length; projectIndex++) {
       var project = application.projects[projectIndex];
       html += folderTick("found-" + index + "-" + projectIndex, 'data-history-folder="' + escapeHtml(project.folder) + '"', !state.history.unticked[project.folder],
         '<span class="mono">' + escapeHtml(folderForPeople(project.folder, found().home_folder)) + "</span>", countOf(project.sessions, unit[0], unit[1]));
     }
-    if (application.unplaced > 0) {
+    if (!application.left_out && application.unplaced > 0) {
       html += folderTick("found-" + index + "-unplaced", "data-history-unplaced", state.history.include_unplaced,
         "Work goodall could not place in a folder", countOf(application.unplaced, unit[0], unit[1]));
     }
     if (application.sessions > 0 && !application.chosen_by_folder) {
-      html += folderTick("found-" + index + "-all", "data-history-antigravity", state.history.include_antigravity,
-        "Include " + application.name, countOf(application.sessions, unit[0], unit[1])) +
-        '<p class="muted found-note">' + application.name + " does not arrange sessions in folders, so you can only filter out dates, or leave " +
+      html += '<p class="muted found-note">' + application.name + " does not arrange sessions in folders, so you can only filter out dates, or leave " +
         application.name + " out of this export entirely.</p>";
     }
     html += "</div>";
@@ -896,8 +899,10 @@ function reviewScreen() {
   if (inventory.unplaced > 0 && !state.history.include_unplaced) {
     leftOut.push("work goodall could not place in a folder");
   }
-  if (!state.history.include_antigravity && historyHasAntigravity(inventory)) {
-    leftOut.push("Antigravity");
+  for (var appIndex = 0; appIndex < inventory.applications.length; appIndex++) {
+    if (inventory.applications[appIndex].left_out && inventory.applications[appIndex].sessions > 0) {
+      leftOut.push(inventory.applications[appIndex].name);
+    }
   }
   // What the person wrote comes first in the export, so it comes first in this list (goodall-kmq9).
   var reviewLists = historyReviewLists(found(), state.history);
@@ -1010,8 +1015,8 @@ function historyChange(target) {
     }
   } else if (target.hasAttribute("data-history-unplaced")) {
     state.history.include_unplaced = target.checked;
-  } else if (target.hasAttribute("data-history-antigravity")) {
-    state.history.include_antigravity = target.checked;
+  } else if (target.hasAttribute("data-history-agent-app")) {
+    state.history.agent_apps_left_out[target.getAttribute("data-history-agent-app")] = !target.checked;
   } else {
     return false;
   }
