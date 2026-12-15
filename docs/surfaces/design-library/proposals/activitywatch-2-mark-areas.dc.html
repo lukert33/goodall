@@ -159,6 +159,7 @@ body{margin:0}
   .app-0 { --app: #2f6f4f; } .app-1 { --app: #b07a14; } .app-2 { --app: #a8481f; }
   .count { color: var(--muted); font-size: .875rem; white-space: nowrap; }
   .found-row { display: flex; align-items: center; gap: 10px; padding: 9px 0 0; margin-top: 9px; border-top: 1px solid var(--line); }
+  .found-row + .found-row { margin-left: 26px; }
   .found-row input { accent-color: var(--forest); width: 16px; height: 16px; flex: none; }
   .found-row label { flex: 1; overflow-wrap: anywhere; cursor: pointer; }
   .found-note { font-size: .875rem; margin: 4px 0 0 33px; }
@@ -294,8 +295,8 @@ body{margin:0}
 .overview-track { height: 50px; }
 </style>
 </helmet>
-<div class="gd-root" style="width: 1000px; min-height: 2576px">
-<div class="proposal"><strong>Proposal.</strong> Goodall does not do this yet: no export of history holds anything from ActivityWatch today.</div>
+<div class="gd-root" style="width: 1000px; min-height: 2620px">
+<div class="proposal"><strong>Proposal.</strong> Goodall does not do this yet: no export of history holds anything from ActivityWatch today. Everything about ActivityWatch here is shown only when goodall holds ActivityWatch data from inside a recorded work block on the days chosen.</div>
 <header class="masthead">
   <svg class="hills" viewBox="0 0 800 90" preserveAspectRatio="none" aria-hidden="true">
     <path d="M0 70 C 90 40, 150 52, 230 44 S 380 20, 470 38 S 640 62, 800 30 L800 90 L0 90 Z" fill="var(--line)" opacity=".55"></path>
@@ -346,7 +347,7 @@ body{margin:0}
 <span class="dot app-2"></span>
 <strong>Codex</strong> 10 steps</button>
 <button class="day-chip on" aria-pressed="true">
-<span class="dot app-3"></span><strong>Your own activity</strong> 5 h 10 min</button></div></div>
+<span class="dot app-3"></span><strong>Your own activity during your work blocks</strong> 5 h 10 min</button></div></div>
 <div role="img" aria-label="The whole of Thu 3 Dec 2026 at a glance: 100 steps by time of day. Click a time to move the list to it." data-live="history-overview">
 <div class="overview">
 <div class="overview-row">
@@ -624,7 +625,7 @@ body{margin:0}
 <button class="finish-button" data-action="history-next">Next</button></div></div></div></div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1000,"height":2576}}'>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1000,"height":2620}}'>
 class Component extends DCLogic {
 renderVals() {
 return {};

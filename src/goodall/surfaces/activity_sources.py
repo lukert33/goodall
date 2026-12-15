@@ -13,8 +13,9 @@ Where each part comes from, all of it this macOS user account's own:
 - **Agent steps**: the eval's timeline. Each Claude session's project is the
   repository its copied transcript worked in, asked of git through the runner.
 - **Time by application**: the copies of ActivityWatch's data in the log
-  directory (ADR 0016), read the way the timeline reads them, whatever the
-  account mode, and only for an eval whose config includes ActivityWatch
+  directory (ADR 0016), read by goodall.attribution.activitywatch_buckets
+  (as `goodall report` reads them), whatever the account mode, and only
+  for an eval whose config includes ActivityWatch
   (`activitywatch = true`). An eval that leaves it out shows one line
   saying so and how to add it, and the rest of the page works. The page
   never asks a running ActivityWatch anything: what it shows is what was
@@ -46,24 +47,21 @@ Decisions a reader would otherwise reverse-engineer:
 """
 
 import importlib.util
-import json
 import sqlite3
 from dataclasses import dataclass, field
 from datetime import datetime, tzinfo
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote
 
 from goodall.attribution import activity_summary, timeline, work_block_summary
 from goodall.attribution.activity_summary import AgentSessionDay, WatchedTime, WorkBlockSpan
+from goodall.attribution.activitywatch_buckets import buckets_from_copies
 from goodall.attribution.timeline_entries import IN_LOG_DIRECTORY, SOURCE_CLAUDE, TimelineEntry
 from goodall.attribution.work_block_summary import ROW_MISTAKE, ROW_NOTE, ROW_PROMPT, WorkBlockSummary
 from goodall.capture import backfill_inventory
-from goodall.capture.activitywatch_copies import BUCKETS_FILE_NAME, COPIES_FOLDER_NAME, EVENTS_FOLDER_NAME
 from goodall.capture.backfill_command import goodall_started_from_settings, selection_from_flags
 from goodall.capture.claude_family import claude_projects_folder
 from goodall.capture.session_repositories import RepositoryFinder, repositories_of_sessions
-from goodall.capture.verbatim_copies import list_folders
 from goodall.core.eval_config import EvalForThisAccount
 from goodall.core.runner import Runner
 from goodall.core.terminal import Failure
@@ -75,9 +73,6 @@ LATEST = datetime(9000, 1, 1).astimezone()
 # How many work blocks the page holds, the latest ones, and how many of a work block's prompts it shows.
 MAXIMUM_WORK_BLOCKS = 200
 MAXIMUM_PROMPTS_SHOWN = 5
-
-# The bucket types the page reads: the window in front, and whether the person was at the keyboard.
-BUCKET_TYPES_READ = ("currentwindow", "afkstatus")
 
 # Why there is no time by application to show, one plain line each.
 NOTHING_COPIED_YET = (
@@ -96,38 +91,6 @@ class ApplicationTimeRead:
 
     buckets: list[dict[str, Any]] = field(default_factory=list)
     why_not: str | None = None
-
-
-def buckets_from_copies(log_directory: Path) -> list[dict[str, Any]]:
-    """Every bucket in every copy of ActivityWatch's data in the log directory, as ActivityWatch exports a bucket.
-
-    A copy or a file that cannot be read is passed over: the page shows
-    what could be read.
-    """
-    buckets: list[dict[str, Any]] = []
-    copies_folder = log_directory / COPIES_FOLDER_NAME
-    try:
-        copy_names = list_folders(copies_folder)
-    except OSError:
-        return buckets
-    for copy_name in copy_names:
-        copy_folder = copies_folder / copy_name
-        try:
-            listed = json.loads((copy_folder / BUCKETS_FILE_NAME).read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            continue
-        if not isinstance(listed, dict):
-            continue
-        for bucket_id, bucket in listed.items():
-            if not isinstance(bucket, dict) or bucket.get("type") not in BUCKET_TYPES_READ:
-                continue
-            events_file = copy_folder / EVENTS_FOLDER_NAME / f"{quote(bucket_id, safe='')}.json"
-            try:
-                events = json.loads(events_file.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                continue
-            buckets.append({"id": bucket_id, "type": bucket.get("type"), "events": events})
-    return buckets
 
 
 def application_time_read(eval_reading: EvalForThisAccount) -> ApplicationTimeRead:

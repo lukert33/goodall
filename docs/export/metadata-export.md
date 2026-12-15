@@ -6,7 +6,7 @@ applies ADR 0017's release steps to the timeline
 (docs/attribution/timeline.md). The code is
 `src/goodall/export/metadata_export.py`.
 
-Rules version: **12** (`METADATA_EXPORT_RULES_VERSION`). Change this file
+Rules version: **14** (`METADATA_EXPORT_RULES_VERSION`). Change this file
 and the version in the same edit as the rules.
 
 ## The tiers
@@ -124,6 +124,13 @@ range." and "A redacted record".
   whole. No Antigravity conversation is then read, the README says the
   person left it out, and `timeline.json` carries
   `"antigravity_left_out": true`, a key that is absent otherwise.
+  New in rules version 13 (Beads `goodall-4748`, the owner's comment of
+  2026-12-15): the setup page can leave any agent app out whole, not only
+  Antigravity. Nothing of an app left out is read. The README names each
+  one, and `timeline.json` carries `"agent_apps_left_out"`, a list of
+  `claude`, `antigravity` and `codex`, absent when none was left out.
+  `"antigravity_left_out": true` is still written beside it when
+  Antigravity is one of them.
   New in rules version 7 (Beads `goodall-ssh5`): `--until <YYYY-MM-DD>`
   ends the preview at the end of that day, in this Mac's time zone, as
   `goodall report --until` does, so `--since` and `--until` the same day
@@ -180,6 +187,64 @@ the command says how many problems it met, never which files: their names
 hold project folder names and session ids. `goodall timeline --rebuild`
 shows them, for an eval.
 
+## The person's own activity
+
+New in rules version 14 (Beads `goodall-cw4m.1`). A preview asked for
+`--activity` (on the export wizard, when it asks; `MetadataExportRequest.activity`)
+also holds the person's own activity from ActivityWatch. It is off unless
+asked for. An eval's export already holds ActivityWatch's entries in
+`entries` (`docs/attribution/timeline.md`), so the flag changes nothing
+there. The code is `src/goodall/attribution/work_block_activity.py`, which
+the setup page calls too (`activity_recorded_on_this_mac`), so the page
+and the export add up the same time.
+
+1. **Only inside work blocks, only in the days chosen.** It is read from
+   the copies of ActivityWatch's data in the log directory local settings
+   name, and counts only time inside an ended, recorded work block, from
+   the start of the `--since` day to the end of the `--until` day in this
+   Mac's time zone. Each event is cut to the work block and to the days.
+   Copies made before `goodall-g2g` can hold window events from outside
+   every work block; those stay out.
+2. **Only which application, and when away.** It keeps which application
+   was in front while the person was at the keyboard, and when they were
+   away from it: a window was in front while ActivityWatch's AFK watcher
+   said they were away, as `goodall report --json` counts it. Never a
+   window title, a page address, a file path or a browser tab: only the
+   window and AFK buckets are read, and a title is dropped as it is read.
+   An application goodall does not list is `other_application`.
+3. **`--repo` does not choose it.** An application in front belongs to no
+   repository.
+4. **It is never a step.** It is under `activity` in `timeline.json`, not
+   in `entries`, so the count of steps and `highlighted_entries` stay the
+   wizard's.
+5. **None to hold changes nothing.** When goodall was never set up here,
+   there are no copies, or no work block in the days holds a window in
+   front, the export is the same, file for file, as one that did not
+   ask, and the summary in Terminal says so.
+6. **Its work blocks are listed.** The ended work blocks with time in the
+   days, cut to the days, are the export's `work_blocks`, numbered as
+   rule 2 says, and each entry names the one it started in. Without them
+   a gap between work blocks would read as time away (the coordinator's
+   default on `goodall-cw4m.1`, which the owner can reverse).
+
+`timeline.json`'s `activity` is
+`{"covers": "work_blocks_only", "days": [...], "spans": [...]}`. Each day
+is `{"day", "work_block_seconds", "applications", "away_from_keyboard_seconds",
+"not_watched_seconds"}`, `applications` a list of
+`{"application", "seconds"}`, longest first; each part is rounded to the
+second and `not_watched_seconds` is what is left, never below zero, as in
+`goodall report --json`. Each span is `{"started_at", "duration_seconds",
+"kind", "application", "work_block"}`: `kind` is `application_focus` or
+`away_from_keyboard`, `application` is null for time away, and each span
+is also cut at local midnight. `--json` gives `counts.activity_days`, 0
+when the export holds none. The README says what the activity is, that
+it covers only the work blocks while the agents' steps cover the whole of
+the days chosen, and that time between work blocks was not recorded and
+is not time away.
+
+What it cannot know: whether the person was at this Mac outside a work
+block, and what they did in an application it does not list.
+
 ## What it writes
 
 - `timeline.json`: facts about the export (`format`, `made_by`, `made_at`,
@@ -187,7 +252,8 @@ shows them, for an eval.
   `highlights` and `highlighted_entries`, when the incident file marks
   the context the person chose),
   then `evidence` (the evidence header's parts), `notes_and_mistakes`
-  when the export holds any ("The tiers"),
+  when the export holds any ("The tiers"), `activity` when a preview
+  holds the person's own activity ("The person's own activity"),
   `work_blocks`, `projects`, `sessions` and `entries`.
 - `README.md`: the evidence header first (`evidence-header.md`), which
   holds what the person entered for the export; then the notes and
@@ -308,3 +374,6 @@ are.
 - A session placed in the wrong repository is possible only for a folder
   that no longer exists and was a repository of its own inside another
   (see the traps in `session_repositories.py`).
+- The days of the person's own activity are in this Mac's time zone, so
+  beside the times in UTC they show how far that zone is from UTC. The
+  README says so.

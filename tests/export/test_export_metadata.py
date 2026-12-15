@@ -35,7 +35,7 @@ from antigravity_history import (
     OTHER_CONVERSATION,
     write_antigravity_conversation,
 )
-from claude_code_history import SyntheticHistory, encoded_project_folder_name, write_synthetic_history
+from claude_code_history import SyntheticHistory, encoded_project_folder_name, set_up_goodall, write_synthetic_history
 from goodall.attribution.timeline import VERSIONS
 from goodall.capture import records
 from goodall.command_line import cli
@@ -913,25 +913,53 @@ def test_a_preview_export_holds_every_antigravity_conversation_since_the_day_eac
     assert "Antigravity keeps no folder for a conversation" in readme
 
 
-def test_antigravity_left_out_is_nowhere_in_the_export_and_the_readme_says_so(
-    history: SyntheticHistory, tmp_path: Path
+@pytest.mark.parametrize(
+    ("source", "name"), [("claude", "Claude Code"), ("antigravity", "Antigravity"), ("codex", "Codex")]
+)
+def test_an_agent_app_left_out_is_nowhere_in_the_export_and_the_readme_says_so(
+    history: SyntheticHistory, tmp_path: Path, source: str, name: str
 ) -> None:
     write_antigravity_conversation(history.home, [datetime(2026, 12, 1, 15, 0, tzinfo=UTC)])
+    place_codex_thread(history)
     output = tmp_path / "export"
     request = MetadataExportRequest(
-        since=date.fromisoformat(SINCE), repositories=[], output=output, as_json=False, include_antigravity=False
+        since=date(2026, 11, 15), repositories=[], output=output, as_json=False, agent_apps_left_out=(source,)
     )
     terminal = Terminal(standard_output=io.StringIO(), standard_error=io.StringIO())
 
     exit_code = run_export_metadata(terminal, RealRunner(), lambda: NOW, request)
 
     assert exit_code == exit_codes.SUCCESS
-    entries = entries_of(exported_timeline(output))
-    assert entries
-    assert not any(entry["source"] == "antigravity" for entry in entries)
+    timeline = exported_timeline(output)
+    sources = {str(entry["source"]) for entry in entries_of(timeline)}
+    assert sources == {"claude", "antigravity", "codex"} - {source}
+    assert timeline["agent_apps_left_out"] == [source]
+    # The key a reader of rules version 12 looks for stays.
+    assert timeline.get("antigravity_left_out") is (True if source == "antigravity" else None)
     readme = " ".join((output / "README.md").read_text().split())
-    assert "Antigravity was left out of this export" in readme
-    assert "holds every Antigravity conversation" not in readme
+    assert f"{name} was left out of this export" in readme
+    assert ("holds every Antigravity conversation" in readme) is (source != "antigravity")
+
+
+def test_two_agent_apps_left_out_are_both_named(history: SyntheticHistory, tmp_path: Path) -> None:
+    write_antigravity_conversation(history.home, [datetime(2026, 12, 1, 15, 0, tzinfo=UTC)])
+    output = tmp_path / "export"
+    request = MetadataExportRequest(
+        since=date.fromisoformat(SINCE),
+        repositories=[],
+        output=output,
+        as_json=False,
+        agent_apps_left_out=("codex", "claude"),
+    )
+    terminal = Terminal(standard_output=io.StringIO(), standard_error=io.StringIO())
+
+    exit_code = run_export_metadata(terminal, RealRunner(), lambda: NOW, request)
+
+    assert exit_code == exit_codes.SUCCESS
+    assert {str(entry["source"]) for entry in entries_of(exported_timeline(output))} == {"antigravity"}
+    readme = " ".join((output / "README.md").read_text().split())
+    assert "Claude Code and Codex were left out of this export" in readme
+    assert "a preview of the Antigravity history on one Mac" in readme
 
 
 def test_an_export_asked_for_steps_only_leaves_out_bookkeeping_entries_the_setup_page_does_not_list(
@@ -1094,3 +1122,261 @@ def test_notes_and_mistakes_are_chosen_by_the_day_of_the_moment_each_is_about(tm
         {"kind": "note", "day": "2026-12-02"},
         {"kind": "note", "day": "2026-12-03"},
     ]
+
+
+# ---------------------------------------------------------------------------
+# The person's own activity from ActivityWatch, in a preview (goodall-cw4m.1)
+
+AW_HOSTNAME = "synthetic-mac"
+AW_WINDOW_BUCKET = f"aw-watcher-window_{AW_HOSTNAME}"
+AW_AFK_BUCKET = f"aw-watcher-afk_{AW_HOSTNAME}"
+PRIVATE_TITLE = "SYNTHETIC private window title"
+PRIVATE_ADDRESS = "https://example.invalid/synthetic-private-page"
+PRIVATE_FILE_PATH = "/Users/synthetic/Documents/synthetic-private-file.txt"
+PRIVATE_APPLICATION = "Synthetic Unlisted App"
+ACTIVITY_DAY = "2026-12-01"
+
+
+def aw_event(event_id: int, at: str, seconds: float, data: dict[str, object]) -> dict[str, object]:
+    return {"id": event_id, "timestamp": at, "duration": seconds, "data": data}
+
+
+def write_activitywatch_copy(log_directory: Path, copy_name: str, buckets: dict[str, tuple[str, list[object]]]) -> None:
+    """One copy of ActivityWatch's data, in the layout goodall.capture.activitywatch_copies leaves."""
+    copy_folder = log_directory / "activitywatch" / copy_name
+    (copy_folder / "events").mkdir(parents=True)
+    listed: dict[str, object] = {}
+    for bucket_id, (bucket_type, events) in buckets.items():
+        listed[bucket_id] = {"id": bucket_id, "type": bucket_type, "hostname": AW_HOSTNAME}
+        (copy_folder / "events" / f"{bucket_id}.json").write_text(json.dumps(events), encoding="utf-8")
+    (copy_folder / "buckets.json").write_text(json.dumps(listed), encoding="utf-8")
+
+
+def write_ended_work_block(record_repo: Path, started_at: datetime, ended_at: datetime, suffix: str) -> None:
+    machine = records.MachineFacts("synthetic-mac", "26.1", "0.0.1", None)
+    record = records.build_work_block_record(
+        "ada-lovelace", "synthetic-workstream", started_at, machine, ended_at=ended_at, end_state="clean", suffix=suffix
+    )
+    record_file = record_repo / records.relative_path_for(record)
+    record_file.parent.mkdir(parents=True, exist_ok=True)
+    record_file.write_text(records.render_record(record), encoding="utf-8")
+
+
+def set_up_goodall_with_activity(
+    history: SyntheticHistory, monkeypatch: pytest.MonkeyPatch, copies: bool = True
+) -> Path:
+    """Goodall set up on this account, one work block on 1 December from 09:00 to 10:00 UTC, and what ActivityWatch saw.
+
+    Inside the work block: Terminal for 25 minutes, nothing in front for 5,
+    an unlisted application for 20 minutes of which 5 were away, and a
+    browser on a private page from 09:50, cut at 10:00. On 2 December,
+    outside every work block, an editor with a private file open.
+    """
+    log_directory = set_up_goodall(history.home)
+    monkeypatch.setenv("GOODALL_CONFIG_DIR", str(history.home / "goodall-config"))
+    write_ended_work_block(
+        history.home / "records",
+        datetime(2026, 12, 1, 9, 0, tzinfo=UTC),
+        datetime(2026, 12, 1, 10, 0, tzinfo=UTC),
+        "0a1b2c3d",
+    )
+    if not copies:
+        return log_directory
+    window_events: list[object] = [
+        aw_event(1, "2026-12-01T09:00:00+00:00", 1500, {"app": "Terminal", "title": PRIVATE_TITLE}),
+        aw_event(2, "2026-12-01T09:30:00+00:00", 1200, {"app": PRIVATE_APPLICATION, "title": PRIVATE_TITLE}),
+        aw_event(
+            3, "2026-12-01T09:50:00+00:00", 1200, {"app": "Safari", "title": PRIVATE_TITLE, "url": PRIVATE_ADDRESS}
+        ),
+        aw_event(4, "2026-12-02T09:00:00+00:00", 600, {"app": "Code", "title": PRIVATE_FILE_PATH}),
+    ]
+    afk_events: list[object] = [
+        aw_event(1, "2026-12-01T09:00:00+00:00", 2400, {"status": "not-afk"}),
+        aw_event(2, "2026-12-01T09:40:00+00:00", 300, {"status": "afk"}),
+    ]
+    web_events: list[object] = [
+        aw_event(1, "2026-12-01T09:50:00+00:00", 600, {"url": PRIVATE_ADDRESS, "title": PRIVATE_TITLE}),
+    ]
+    write_activitywatch_copy(
+        log_directory,
+        "20261201T100500.000000Z",
+        {
+            AW_WINDOW_BUCKET: ("currentwindow", window_events),
+            AW_AFK_BUCKET: ("afkstatus", afk_events),
+            f"aw-watcher-web-safari_{AW_HOSTNAME}": ("web.tab.current", web_events),
+        },
+    )
+    return log_directory
+
+
+def preview_arguments(output: Path, *more: str) -> list[str]:
+    return ["export", "metadata", "--since", SINCE, "--output", str(output), "--json", *more]
+
+
+def test_an_activity_export_holds_the_time_by_application_and_away_inside_the_work_block(
+    history: SyntheticHistory, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    set_up_goodall_with_activity(history, monkeypatch)
+    output = tmp_path / "export"
+
+    run = run_goodall(preview_arguments(output, "--activity"), RealRunner())
+
+    assert run.exit_code == exit_codes.SUCCESS, run.standard_error
+    document = exported_timeline(output)
+    activity = document["activity"]
+    assert isinstance(activity, dict)
+    assert activity["covers"] == "work_blocks_only"
+    assert activity["days"] == [
+        {
+            "day": ACTIVITY_DAY,
+            "work_block_seconds": 3600,
+            "applications": [
+                {"application": "Terminal", "seconds": 1500},
+                {"application": "other_application", "seconds": 900},
+                {"application": "Safari", "seconds": 600},
+            ],
+            "away_from_keyboard_seconds": 300,
+            "not_watched_seconds": 300,
+        }
+    ]
+    assert activity["spans"][:3] == [
+        {
+            "started_at": "2026-12-01T09:00Z",
+            "duration_seconds": 1500,
+            "kind": "application_focus",
+            "application": "Terminal",
+            "work_block": "work-block-1",
+        },
+        {
+            "started_at": "2026-12-01T09:30Z",
+            "duration_seconds": 600,
+            "kind": "application_focus",
+            "application": "other_application",
+            "work_block": "work-block-1",
+        },
+        {
+            "started_at": "2026-12-01T09:40Z",
+            "duration_seconds": 300,
+            "kind": "away_from_keyboard",
+            "application": None,
+            "work_block": "work-block-1",
+        },
+    ]
+    # The work block whose activity it holds is listed, so a gap between work blocks is not read as time away.
+    assert document["work_blocks"] == [
+        {"id": "work-block-1", "started_at": "2026-12-01T09:00Z", "ended_at": "2026-12-01T10:00Z", "end_state": "clean"}
+    ]
+    assert json.loads(run.standard_output)["counts"]["activity_days"] == 1
+
+
+def test_no_window_title_address_file_path_or_unlisted_application_reaches_an_activity_export(
+    history: SyntheticHistory, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    set_up_goodall_with_activity(history, monkeypatch)
+    output = tmp_path / "export"
+
+    run = run_goodall(preview_arguments(output, "--activity"), RealRunner())
+
+    assert run.exit_code == exit_codes.SUCCESS, run.standard_error
+    written = everything_written_in(output) + run.standard_output
+    assert "work_blocks_only" in written
+    for private_value in (
+        PRIVATE_TITLE,
+        PRIVATE_ADDRESS,
+        "example.invalid",
+        PRIVATE_FILE_PATH,
+        "synthetic-private-file",
+        PRIVATE_APPLICATION,
+        AW_HOSTNAME,
+        "0a1b2c3d",
+        "ada-lovelace",
+    ):
+        assert private_value not in written
+
+
+def test_activity_is_never_counted_as_a_step(
+    history: SyntheticHistory, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    without = run_goodall(preview_arguments(tmp_path / "without"), RealRunner())
+    set_up_goodall_with_activity(history, monkeypatch)
+
+    with_activity = run_goodall(preview_arguments(tmp_path / "with", "--activity"), RealRunner())
+
+    assert with_activity.exit_code == exit_codes.SUCCESS, with_activity.standard_error
+    counts_without = json.loads(without.standard_output)["counts"]
+    counts_with = json.loads(with_activity.standard_output)["counts"]
+    assert counts_with["entries"] == counts_without["entries"]
+    assert counts_with["highlighted_entries"] == counts_without["highlighted_entries"]
+    sources = {entry["source"] for entry in entries_of(exported_timeline(tmp_path / "with"))}
+    assert "activitywatch" not in sources
+
+
+def test_an_activity_export_is_not_chosen_by_repo(
+    history: SyntheticHistory, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    set_up_goodall_with_activity(history, monkeypatch)
+    output = tmp_path / "export"
+    repository = history.home / "work" / "example-app"
+
+    run = run_goodall(preview_arguments(output, "--activity", "--repo", str(repository)), RealRunner())
+
+    assert run.exit_code == exit_codes.SUCCESS, run.standard_error
+    activity = exported_timeline(output)["activity"]
+    assert isinstance(activity, dict)
+    assert [day["day"] for day in activity["days"]] == [ACTIVITY_DAY]
+
+
+def test_without_activity_asked_for_the_export_holds_none(
+    history: SyntheticHistory, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    set_up_goodall_with_activity(history, monkeypatch)
+
+    run = run_goodall(preview_arguments(tmp_path / "export"), RealRunner())
+
+    assert run.exit_code == exit_codes.SUCCESS, run.standard_error
+    document = exported_timeline(tmp_path / "export")
+    assert "activity" not in document
+    assert document["work_blocks"] == []
+    assert json.loads(run.standard_output)["counts"]["activity_days"] == 0
+
+
+@pytest.mark.parametrize(
+    "situation",
+    ["no copies", "days with no work block", "goodall never set up"],
+)
+def test_activity_asked_for_with_none_to_hold_makes_the_same_export_file_for_file(
+    situation: str, history: SyntheticHistory, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    since = SINCE
+    if situation == "no copies":
+        set_up_goodall_with_activity(history, monkeypatch, copies=False)
+    elif situation == "days with no work block":
+        set_up_goodall_with_activity(history, monkeypatch)
+        since = "2026-12-02"
+    without = run_goodall(["export", "metadata", "--since", since, "--output", str(tmp_path / "without")], RealRunner())
+    assert without.exit_code == exit_codes.SUCCESS, without.standard_error
+
+    asked = run_goodall(
+        ["export", "metadata", "--since", since, "--output", str(tmp_path / "asked"), "--activity"], RealRunner()
+    )
+
+    assert asked.exit_code == exit_codes.SUCCESS, asked.standard_error
+    assert everything_written_in(tmp_path / "asked") == everything_written_in(tmp_path / "without")
+    assert "so this export is the same as one made without asking for it" in " ".join(asked.standard_output.split())
+
+
+def test_the_readme_says_the_activity_covers_only_the_work_blocks_and_the_steps_the_whole_days(
+    history: SyntheticHistory, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    set_up_goodall_with_activity(history, monkeypatch)
+    output = tmp_path / "export"
+
+    run = run_goodall(preview_arguments(output, "--activity"), RealRunner())
+
+    assert run.exit_code == exit_codes.SUCCESS, run.standard_error
+    readme = " ".join((output / "README.md").read_text().split())
+    assert "only inside the work blocks listed under `work_blocks`" in readme
+    assert "The agents' steps cover the whole of the days chosen" in readme
+    assert "Time between work blocks was not recorded, and is not time away." in readme
+    assert f"- metadata_export_rules_version: {METADATA_EXPORT_RULES_VERSION}" in (output / "README.md").read_text()
+    assert METADATA_EXPORT_RULES_VERSION == "14"

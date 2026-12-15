@@ -159,6 +159,7 @@ body{margin:0}
   .app-0 { --app: #2f6f4f; } .app-1 { --app: #b07a14; } .app-2 { --app: #a8481f; }
   .count { color: var(--muted); font-size: .875rem; white-space: nowrap; }
   .found-row { display: flex; align-items: center; gap: 10px; padding: 9px 0 0; margin-top: 9px; border-top: 1px solid var(--line); }
+  .found-row + .found-row { margin-left: 26px; }
   .found-row input { accent-color: var(--forest); width: 16px; height: 16px; flex: none; }
   .found-row label { flex: 1; overflow-wrap: anywhere; cursor: pointer; }
   .found-note { font-size: .875rem; margin: 4px 0 0 33px; }
@@ -293,8 +294,8 @@ body{margin:0}
 .overview-track rect.away { fill: none; }
 </style>
 </helmet>
-<div class="gd-root" style="width: 1000px; min-height: 1316px">
-<div class="proposal"><strong>Proposal.</strong> Goodall does not do this yet: no export of history holds anything from ActivityWatch today.</div>
+<div class="gd-root" style="width: 1000px; min-height: 1360px">
+<div class="proposal"><strong>Proposal.</strong> Goodall does not do this yet: no export of history holds anything from ActivityWatch today. Everything about ActivityWatch here is shown only when goodall holds ActivityWatch data from inside a recorded work block on the days chosen.</div>
 <header class="masthead">
   <svg class="hills" viewBox="0 0 800 90" preserveAspectRatio="none" aria-hidden="true">
     <path d="M0 70 C 90 40, 150 52, 230 44 S 380 20, 470 38 S 640 62, 800 30 L800 90 L0 90 Z" fill="var(--line)" opacity=".55"></path>
@@ -337,14 +338,14 @@ body{margin:0}
 <span class="small muted not-built">Not built yet for history.</span></label></th><th scope="col" class=" unavailable"><label for="sharing-redacted">
 <input type="radio" id="sharing-redacted" name="sharing_level" value="redacted" disabled="{{ true }}">
 <span class="format-name">A redacted record</span>
-<span class="small muted not-built">Not built yet for history.</span></label></th></tr></thead><tbody><tr><th scope="row">Times, kinds of step, tools and agent apps, for everything in the days you chose.</th><td class="yes on"><span aria-hidden="true">✓</span><span class="sr-only">Included</span></td><td class="yes  unavailable"><span aria-hidden="true">✓</span><span class="sr-only">Included</span></td><td class="yes  unavailable"><span aria-hidden="true">✓</span><span class="sr-only">Included</span></td></tr><tr><th scope="row">Your own activity from ActivityWatch: which application was in front, and when you were away. Never a window title or web address.</th><td class="yes on"><span aria-hidden="true">✓</span><span class="sr-only">Included</span></td><td class="yes unavailable"><span aria-hidden="true">✓</span><span class="sr-only">Included</span></td><td class="yes unavailable"><span aria-hidden="true">✓</span><span class="sr-only">Included</span></td></tr><tr><th scope="row">What you wrote in this export summary: what happened, what was lost, and each highlight with its context and your note.</th><td class="yes on"><span aria-hidden="true">✓</span><span class="sr-only">Included</span></td><td class="yes  unavailable"><span aria-hidden="true">✓</span><span class="sr-only">Included</span></td><td class="yes  unavailable"><span aria-hidden="true">✓</span><span class="sr-only">Included</span></td></tr><tr><th scope="row">Rich transcripts for only the steps you highlighted, redacted to protect privacy.</th><td class="no on"><span aria-hidden="true">✗</span><span class="sr-only">Not included</span></td><td class="yes  unavailable"><span aria-hidden="true">✓</span><span class="sr-only">Included</span></td><td class="yes  unavailable"><span aria-hidden="true">✓</span><span class="sr-only">Included</span></td></tr><tr><th scope="row">Rich transcripts for all sessions selected, redacted to protect privacy.</th><td class="no on"><span aria-hidden="true">✗</span><span class="sr-only">Not included</span></td><td class="no  unavailable"><span aria-hidden="true">✗</span><span class="sr-only">Not included</span></td><td class="yes  unavailable"><span aria-hidden="true">✓</span><span class="sr-only">Included</span></td></tr></tbody></table>
+<span class="small muted not-built">Not built yet for history.</span></label></th></tr></thead><tbody><tr><th scope="row">Times, kinds of step, tools and agent apps, for everything in the days you chose.</th><td class="yes on"><span aria-hidden="true">✓</span><span class="sr-only">Included</span></td><td class="yes  unavailable"><span aria-hidden="true">✓</span><span class="sr-only">Included</span></td><td class="yes  unavailable"><span aria-hidden="true">✓</span><span class="sr-only">Included</span></td></tr><tr><th scope="row">Your own activity from ActivityWatch during your work blocks: which application was in front, and when you were away.</th><td class="yes on"><span aria-hidden="true">✓</span><span class="sr-only">Included</span></td><td class="yes unavailable"><span aria-hidden="true">✓</span><span class="sr-only">Included</span></td><td class="yes unavailable"><span aria-hidden="true">✓</span><span class="sr-only">Included</span></td></tr><tr><th scope="row">What you wrote in this export summary: what happened, what was lost, and each highlight with its context and your note.</th><td class="yes on"><span aria-hidden="true">✓</span><span class="sr-only">Included</span></td><td class="yes  unavailable"><span aria-hidden="true">✓</span><span class="sr-only">Included</span></td><td class="yes  unavailable"><span aria-hidden="true">✓</span><span class="sr-only">Included</span></td></tr><tr><th scope="row">Rich transcripts for only the steps you highlighted, redacted to protect privacy.</th><td class="no on"><span aria-hidden="true">✗</span><span class="sr-only">Not included</span></td><td class="yes  unavailable"><span aria-hidden="true">✓</span><span class="sr-only">Included</span></td><td class="yes  unavailable"><span aria-hidden="true">✓</span><span class="sr-only">Included</span></td></tr><tr><th scope="row">Rich transcripts for all sessions selected, redacted to protect privacy.</th><td class="no on"><span aria-hidden="true">✗</span><span class="sr-only">Not included</span></td><td class="no  unavailable"><span aria-hidden="true">✗</span><span class="sr-only">Not included</span></td><td class="yes  unavailable"><span aria-hidden="true">✓</span><span class="sr-only">Included</span></td></tr></tbody></table>
 <div class="problem" data-problem="history.sharing_level"></div>
 <div class="wizard-buttons">
 <button class="plain" data-action="history-back">Back</button>
 <button class="finish-button" data-action="history-next">Next</button></div></div></div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1000,"height":1316}}'>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1000,"height":1360}}'>
 class Component extends DCLogic {
 renderVals() {
 return {};

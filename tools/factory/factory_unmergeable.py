@@ -58,7 +58,9 @@ import seat
 
 SENT_FOR_KEY = "factory_unmergeable_sent_for"
 CONFLICTING = "CONFLICTING"
-FAILED_CONCLUSIONS = ["FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED", "STARTUP_FAILURE"]
+# CANCELLED is left out on purpose (goodall-lrg4): GitHub cancelled a macOS job at 15 minutes in the queue with
+# no step run, and a cancel never shows the code failed. A head whose gates were only cancelled waits for a rerun.
+FAILED_CONCLUSIONS = ["FAILURE", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE"]
 FAILED_STATES = ["FAILURE", "ERROR"]
 MOST_SECONDS_BEFORE_NO_GATE_IS_ABSENT = 600
 # The reason sentence of the merged-into send-back (goodall-81b). `send_back_unmergeable` writes it, and
@@ -89,7 +91,7 @@ def latest_run_of_each_check(rollup: list[dict[str, object]]) -> list[dict[str, 
 
 
 def gate_state(rollup: list[dict[str, object]], head_committed_at: str) -> str:
-    """What the gates on the head say: "failed", "absent", "running" or "passing"."""
+    """What the gates on the head say: "failed", "absent", "running", "cancelled" or "passing"."""
     if not rollup:
         if (
             head_committed_at
@@ -98,6 +100,7 @@ def gate_state(rollup: list[dict[str, object]], head_committed_at: str) -> str:
             return "running"
         return "absent"
     running = False
+    cancelled = False
     for check in latest_run_of_each_check(rollup):
         if check.get("__typename") == "StatusContext":
             if check.get("state") in FAILED_STATES:
@@ -108,7 +111,11 @@ def gate_state(rollup: list[dict[str, object]], head_committed_at: str) -> str:
             running = True
         elif check.get("conclusion") in FAILED_CONCLUSIONS:
             return "failed"
-    return "running" if running else "passing"
+        elif check.get("conclusion") == "CANCELLED":
+            cancelled = True
+    if running:
+        return "running"
+    return "cancelled" if cancelled else "passing"
 
 
 def head_committed_at(pull_request: dict[str, object]) -> str:

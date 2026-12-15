@@ -42,9 +42,10 @@ from claude_code_history import (
     write_goodall_started_record,
     write_synthetic_history,
 )
-from goodall.analysis import preview_report
+from goodall.analysis import preview_report, report_activity
 from goodall.attribution.timeline_entries import IN_CLAUDE_PROJECTS, RawRecordPointer, TimelineEntry
-from goodall.capture import codex_family
+from goodall.capture import codex_family, records
+from goodall.capture.backfill_inventory import Selection
 from goodall.command_line.cli import main
 from goodall.core import exit_codes
 from goodall.core.fake_runner import FakeRunner
@@ -382,8 +383,9 @@ def test_a_since_after_until_keeps_the_reports_own_failure_kind(history: Synthet
 
 # The keys of the JSON document as docs/analysis/preview-report.md gives them,
 # by where each object sits: "repositories[]" is each repository,
-# "oversight[]" each oversight moment, and "agent_apps[]", "days[]" and
-# "models[]" each agent app's, local day's and model's counts. The keys under `actions_by_category`
+# "oversight[]" each oversight moment, "agent_apps[]", "days[]" and
+# "models[]" each agent app's, local day's and model's counts, and
+# "activity.days[]" each local day's time from ActivityWatch's copies. The keys under `actions_by_category`
 # are categories, not part of the shape, so that object is a leaf here.
 JSON_KEYS_BY_PLACE = {
     "": {
@@ -399,8 +401,18 @@ JSON_KEYS_BY_PLACE = {
         "agent_apps",
         "days",
         "models",
+        "activity",
         "problems",
     },
+    "activity": {"why_none", "covers", "days"},
+    "activity.days[]": {
+        "day",
+        "work_block_seconds",
+        "applications",
+        "away_from_keyboard_seconds",
+        "not_watched_seconds",
+    },
+    "activity.days[].applications[]": {"application", "seconds"},
     "coverage": {
         "range_asked",
         "range_found",
@@ -523,10 +535,18 @@ def objects_by_place(document: dict[str, Any]) -> list[tuple[str, dict[str, Any]
     for model in document["models"]:
         found.append(("models[]", model))
         found.append(("models[].prompts", model["prompts"]))
+    found.append(("activity", document["activity"]))
+    for activity_day in document["activity"]["days"]:
+        found.append(("activity.days[]", activity_day))
+        for application in activity_day["applications"]:
+            found.append(("activity.days[].applications[]", application))
     return found
 
 
-def test_the_json_document_keeps_every_key_it_has_promised(history: SyntheticHistory) -> None:
+def test_the_json_document_keeps_every_key_it_has_promised(
+    history: SyntheticHistory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    use_activitywatch_copies(history, monkeypatch)
     document = report_document(WHOLE_HISTORY)
 
     places_seen = set()
@@ -1491,3 +1511,210 @@ def test_prompts_and_the_persons_actions_count_under_no_model(history: Synthetic
         else:
             assert sum(model["prompts"].values()) == 0
             assert model["actions_by_category"] == {}
+
+
+# ActivityWatch's time by application, from the eval's copies in the log directory (rule 15).
+# Every application name, title and address here is made up.
+AW_HOSTNAME = "SYNTHETIC-hostname"
+AW_WINDOW_BUCKET = f"aw-watcher-window_{AW_HOSTNAME}"
+AW_AFK_BUCKET = f"aw-watcher-afk_{AW_HOSTNAME}"
+PRIVATE_TITLE = "SYNTHETIC private window title"
+PRIVATE_ADDRESS = "https://example.invalid/synthetic-private-page"
+PRIVATE_APPLICATION = "Synthetic Unlisted App"
+
+
+def aw_event(event_id: int, at: str, seconds: float, data: dict[str, object]) -> dict[str, object]:
+    return {"id": event_id, "timestamp": at, "duration": seconds, "data": data}
+
+
+def write_activitywatch_copy(log_directory: Path, copy_name: str, buckets: dict[str, tuple[str, list[object]]]) -> None:
+    """One copy of ActivityWatch's data, in the layout goodall.capture.activitywatch_copies leaves."""
+    copy_folder = log_directory / "activitywatch" / copy_name
+    (copy_folder / "events").mkdir(parents=True)
+    listed: dict[str, object] = {}
+    for bucket_id, (bucket_type, events) in buckets.items():
+        listed[bucket_id] = {"id": bucket_id, "type": bucket_type, "hostname": AW_HOSTNAME}
+        (copy_folder / "events" / f"{bucket_id}.json").write_text(json.dumps(events), encoding="utf-8")
+    (copy_folder / "buckets.json").write_text(json.dumps(listed), encoding="utf-8")
+
+
+def write_ended_work_block(record_repo: Path, started_at: datetime, ended_at: datetime, suffix: str) -> None:
+    """A work block's record in the record repo, ended."""
+    machine = records.MachineFacts("synthetic-mac", "26.1", "0.0.1", None)
+    record = records.build_work_block_record(
+        "ada-lovelace", "synthetic-workstream", started_at, machine, ended_at=ended_at, end_state="clean", suffix=suffix
+    )
+    record_file = record_repo / records.relative_path_for(record)
+    record_file.parent.mkdir(parents=True, exist_ok=True)
+    record_file.write_text(records.render_record(record), encoding="utf-8")
+
+
+def use_activitywatch_copies(history: SyntheticHistory, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Goodall set up, one work block on 1 December from 09:00 to 10:00, and a copy of what ActivityWatch saw.
+
+    Inside the work block: Terminal for 25 minutes, then nothing in front
+    for 5, an unlisted application for 20 minutes of which 5 were away
+    from the keyboard, and Safari, on a private page, from 09:50 to 10:10,
+    so 10 minutes of it fall inside. On 2 December, outside every work
+    block, Terminal again.
+    """
+    log_directory = use_goodall_settings(history, monkeypatch)
+    write_ended_work_block(
+        history.home / "records",
+        datetime(2026, 12, 1, 9, 0, tzinfo=UTC),
+        datetime(2026, 12, 1, 10, 0, tzinfo=UTC),
+        "0a1b2c3d",
+    )
+    window_events: list[object] = [
+        aw_event(1, "2026-12-01T09:00:00+00:00", 1500, {"app": "Terminal", "title": PRIVATE_TITLE}),
+        aw_event(2, "2026-12-01T09:30:00+00:00", 1200, {"app": PRIVATE_APPLICATION, "title": PRIVATE_TITLE}),
+        aw_event(
+            3, "2026-12-01T09:50:00+00:00", 1200, {"app": "Safari", "title": PRIVATE_TITLE, "url": PRIVATE_ADDRESS}
+        ),
+        aw_event(4, "2026-12-02T09:00:00+00:00", 600, {"app": "Terminal", "title": PRIVATE_TITLE}),
+    ]
+    afk_events: list[object] = [
+        aw_event(1, "2026-12-01T09:00:00+00:00", 2400, {"status": "not-afk"}),
+        aw_event(2, "2026-12-01T09:40:00+00:00", 300, {"status": "afk"}),
+    ]
+    write_activitywatch_copy(
+        log_directory,
+        "20261201T100500.000000Z",
+        {AW_WINDOW_BUCKET: ("currentwindow", window_events), AW_AFK_BUCKET: ("afkstatus", afk_events)},
+    )
+    return log_directory
+
+
+def test_the_json_gives_time_by_application_and_away_for_each_day_inside_work_blocks(
+    history: SyntheticHistory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    use_activitywatch_copies(history, monkeypatch)
+
+    document = report_document(WHOLE_HISTORY)
+
+    activity = document["activity"]
+    assert activity["why_none"] is None
+    assert activity["covers"] == "work_blocks_only"
+    assert activity["days"] == [
+        {
+            "day": "2026-12-01",
+            "work_block_seconds": 3600,
+            "applications": [
+                {"application": "Terminal", "seconds": 1500},
+                {"application": "other_application", "seconds": 900},
+                {"application": "Safari", "seconds": 600},
+            ],
+            "away_from_keyboard_seconds": 300,
+            "not_watched_seconds": 300,
+        }
+    ]
+
+
+def test_each_days_parts_add_up_to_its_time_inside_work_blocks(
+    history: SyntheticHistory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    use_activitywatch_copies(history, monkeypatch)
+
+    document = report_document(WHOLE_HISTORY)
+
+    for day in document["activity"]["days"]:
+        parts = day["away_from_keyboard_seconds"] + day["not_watched_seconds"]
+        for application in day["applications"]:
+            parts += application["seconds"]
+        assert parts == day["work_block_seconds"]
+
+
+def test_no_window_title_address_or_unlisted_application_reaches_the_json(
+    history: SyntheticHistory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    use_activitywatch_copies(history, monkeypatch)
+
+    exit_code, output, errors = run_report([*WHOLE_HISTORY, "--json"])
+
+    assert exit_code == exit_codes.SUCCESS, errors
+    for private in (PRIVATE_TITLE, PRIVATE_ADDRESS, PRIVATE_APPLICATION, "example.invalid"):
+        assert private not in output
+
+
+def test_the_activity_follows_the_days_asked(history: SyntheticHistory, monkeypatch: pytest.MonkeyPatch) -> None:
+    use_activitywatch_copies(history, monkeypatch)
+
+    document = report_document(["--since", "2026-12-02", "--until", "2026-12-07"])
+
+    assert document["activity"]["why_none"] is None
+    assert document["activity"]["days"] == []
+
+
+def test_the_text_output_is_unchanged_by_activitywatch_copies(
+    history: SyntheticHistory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, without_copies, _ = run_report(WHOLE_HISTORY)
+    use_activitywatch_copies(history, monkeypatch)
+
+    _, with_copies, _ = run_report(WHOLE_HISTORY)
+
+    assert with_copies == without_copies
+
+
+def test_with_no_local_settings_the_activity_says_why_there_is_none(history: SyntheticHistory) -> None:
+    document = report_document(WHOLE_HISTORY)
+
+    assert document["activity"] == {"why_none": "no_local_settings", "covers": "work_blocks_only", "days": []}
+
+
+def test_with_no_activitywatch_copies_the_activity_says_why_there_is_none(
+    history: SyntheticHistory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    use_goodall_settings(history, monkeypatch)
+
+    document = report_document(WHOLE_HISTORY)
+
+    assert document["activity"]["why_none"] == "no_activitywatch_copies"
+    assert document["activity"]["days"] == []
+
+
+def test_a_log_directory_that_is_not_there_is_why_there_is_no_activity(
+    history: SyntheticHistory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    log_directory = use_goodall_settings(history, monkeypatch)
+    log_directory.rmdir()
+
+    document = report_document(WHOLE_HISTORY)
+
+    assert document["activity"]["why_none"] == "log_directory_not_found"
+    assert document["activity"]["days"] == []
+
+
+def test_a_work_block_across_midnight_counts_toward_each_day_and_each_day_adds_up(tmp_path: Path) -> None:
+    log_directory = tmp_path / "logs"
+    record_repo = tmp_path / "records"
+    write_ended_work_block(
+        record_repo, datetime(2026, 12, 1, 23, 30, tzinfo=UTC), datetime(2026, 12, 2, 0, 30, tzinfo=UTC), "1a2b3c4d"
+    )
+    window_events: list[object] = [
+        aw_event(1, "2026-12-01T23:40:00+00:00", 1800, {"app": "Terminal", "title": PRIVATE_TITLE}),
+    ]
+    write_activitywatch_copy(
+        log_directory, "20261202T003500.000000Z", {AW_WINDOW_BUCKET: ("currentwindow", window_events)}
+    )
+    problems: list[str] = []
+
+    activity = report_activity.activity_in(log_directory, record_repo, Selection(), problems, UTC)
+
+    assert problems == []
+    assert report_activity.activity_as_json(activity)["days"] == [
+        {
+            "day": "2026-12-01",
+            "work_block_seconds": 1800,
+            "applications": [{"application": "Terminal", "seconds": 1200}],
+            "away_from_keyboard_seconds": 0,
+            "not_watched_seconds": 600,
+        },
+        {
+            "day": "2026-12-02",
+            "work_block_seconds": 1800,
+            "applications": [{"application": "Terminal", "seconds": 600}],
+            "away_from_keyboard_seconds": 0,
+            "not_watched_seconds": 1200,
+        },
+    ]

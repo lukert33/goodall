@@ -36,9 +36,11 @@ The wizard's screens, in order:
    undone and whether it was recovered.
 3. **On this Mac**: Claude Code, Antigravity and Codex, each with its folders
    and how many sessions it has in those days. Every folder is ticked and the
-   work goodall could not place is not. Antigravity keeps no folder for a
-   conversation, so it has one box, ticked, that takes all of it or leaves
-   it out of the export entirely.
+   work goodall could not place is not. Each also has an "Include" box,
+   ticked, that takes all of it or leaves it out of the export entirely:
+   its folders then go from the list, and a folder another agent app worked
+   in still goes for that one. Antigravity keeps no folder for a
+   conversation, so that box is its only one.
 4. **Mark areas of special concern**: the steps of those days at two levels
    at once (goodall-fxs6; see "The timeline at two levels" below). The person
    reads and searches them and highlights what was part of what went wrong,
@@ -145,7 +147,8 @@ and days replaces that export.
 
 The metadata export can include folders but not leave them out, so unticked
 folders are simply not passed; ticking the work goodall could not place needs
-every folder ticked. A file that asks for the redacted record, or the
+every folder ticked. Both are about the agent apps that go: the folders of
+one left out are not asked about. A file that asks for the redacted record, or the
 redacted records of the highlighted steps, writes the incident file,
 shares nothing, exits 1 and says to choose a format that can be chosen.
 `goodall onboard --answers` does not take a history file.
@@ -163,7 +166,7 @@ sharing_level = "metadata"        # or "notes_and_mistakes"; "redacted_highlight
 [folders]
 include = ["/Users/example/code/garden-planner"]
 include_unplaced = false
-include_antigravity = true        # optional: false leaves Antigravity out; left out, it goes
+agent_apps_left_out = []          # optional: any of "claude", "antigravity" and "codex", but not all three
 
 [incident]
 statement = "The agent deleted the staging database and its backups."

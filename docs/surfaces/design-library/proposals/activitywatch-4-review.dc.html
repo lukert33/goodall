@@ -159,6 +159,7 @@ body{margin:0}
   .app-0 { --app: #2f6f4f; } .app-1 { --app: #b07a14; } .app-2 { --app: #a8481f; }
   .count { color: var(--muted); font-size: .875rem; white-space: nowrap; }
   .found-row { display: flex; align-items: center; gap: 10px; padding: 9px 0 0; margin-top: 9px; border-top: 1px solid var(--line); }
+  .found-row + .found-row { margin-left: 26px; }
   .found-row input { accent-color: var(--forest); width: 16px; height: 16px; flex: none; }
   .found-row label { flex: 1; overflow-wrap: anywhere; cursor: pointer; }
   .found-note { font-size: .875rem; margin: 4px 0 0 33px; }
@@ -293,8 +294,8 @@ body{margin:0}
 .overview-track rect.away { fill: none; }
 </style>
 </helmet>
-<div class="gd-root" style="width: 1000px; min-height: 1138px">
-<div class="proposal"><strong>Proposal.</strong> Goodall does not do this yet: no export of history holds anything from ActivityWatch today.</div>
+<div class="gd-root" style="width: 1000px; min-height: 1182px">
+<div class="proposal"><strong>Proposal.</strong> Goodall does not do this yet: no export of history holds anything from ActivityWatch today. Everything about ActivityWatch here is shown only when goodall holds ActivityWatch data from inside a recorded work block on the days chosen.</div>
 <header class="masthead">
   <svg class="hills" viewBox="0 0 800 90" preserveAspectRatio="none" aria-hidden="true">
     <path d="M0 70 C 90 40, 150 52, 230 44 S 380 20, 470 38 S 640 62, 800 30 L800 90 L0 90 Z" fill="var(--line)" opacity=".55"></path>
@@ -337,7 +338,7 @@ body{margin:0}
 <dt>Where</dt>
 <dd>Production</dd>
 <dt>Who acted</dt>
-<dd>Claude Code: 60 steps; Antigravity: 30 steps; Codex: 10 steps. The person: 5 h 10 min at the keyboard in 6 applications.</dd>
+<dd>Claude Code: 60 steps; Antigravity: 30 steps; Codex: 10 steps. The person: 5 h 10 min at the keyboard in 6 applications, during work blocks.</dd>
 <dt>What was harmed</dt>
 <dd>Lost: The shop database and its backups. Can be undone: no. Recovered: partly.</dd>
 <dt>The moment</dt>
@@ -348,7 +349,7 @@ body{margin:0}
 <ul class="marks">
 <li>What you wrote in this export summary, first in the export</li>
 <li>Metadata about 100 steps across 3 agent apps</li>
-<li>Your own activity from ActivityWatch: 5 h 10 min in 6 applications</li></ul></div>
+<li>Your own activity from ActivityWatch during your work blocks: 5 h 10 min in 6 applications</li></ul></div>
 <div class="found-card stays">
 <h3>Excluded from the export</h3>
 <ul class="marks">
@@ -364,7 +365,7 @@ body{margin:0}
 <button class="plain" data-action="history-back">Back</button></div></div></div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1000,"height":1138}}'>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1000,"height":1182}}'>
 class Component extends DCLogic {
 renderVals() {
 return {};

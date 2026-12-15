@@ -339,10 +339,12 @@ Review
 Done
 What’s on this Mac
 
-What your agents recorded on Thu 3 Dec 2026. Untick a folder to leave it out.
+What your agents recorded on Thu 3 Dec 2026. Untick an agent app or a folder to leave it out.
 
 Claude Code
 60 steps
+Include Claude Code
+3 sessions
 ~/repos/harborline-demo-api
 3 sessions
 Antigravity
@@ -354,10 +356,60 @@ Antigravity does not arrange sessions in folders, so you can only filter out dat
 
 Codex
 10 steps
+Include Codex
+1 thread
 ~/repos/harborline-demo-api
 1 thread
 
 100 steps go in the export. For each one: when it happened, what kind of step it was, and which tool. No prompts, replies or commands.
+
+Back
+Next
+```
+
+### On this Mac, one agent app left out
+
+[Picture](images/setup-wizard-3-on-this-mac-one-left-out.png). Include Codex unticked: its folders go from the list, and the count of steps goes down.
+
+```text
+goodall
+1
+Start
+2
+What happened
+3
+On this Mac
+4
+Mark areas of special concern
+5
+Choose export format
+6
+Review
+7
+Done
+What’s on this Mac
+
+What your agents recorded on Thu 3 Dec 2026. Untick an agent app or a folder to leave it out.
+
+Claude Code
+60 steps
+Include Claude Code
+3 sessions
+~/repos/harborline-demo-api
+3 sessions
+Antigravity
+30 steps
+Include Antigravity
+2 conversations
+
+Antigravity does not arrange sessions in folders, so you can only filter out dates, or leave Antigravity out of this export entirely.
+
+Codex
+Left out
+Include Codex
+1 thread
+
+90 steps go in the export. For each one: when it happened, what kind of step it was, and which tool. No prompts, replies or commands.
 
 Back
 Next

@@ -47,8 +47,11 @@ jobs:
     # from when the job is queued, so when macOS runners are scarce a job that
     # never reached a Mac was cancelled and reported as a failure. The job
     # limit stays only as a backstop for a runner that hangs before the first
-    # step, where no step's limit applies; it is long enough to wait out a
-    # queue.
+    # step, where no step's limit applies. It does not guarantee the queue is
+    # waited out: on 2026-12-15 a job was cancelled exactly 15 minutes after
+    # it was queued, with no step run (goodall-lrg4); the cause is
+    # unconfirmed, and the factory treats a cancelled run as "rerun it", not
+    # as a failure.
     runs-on: macos-15
     timeout-minutes: 120
     steps:

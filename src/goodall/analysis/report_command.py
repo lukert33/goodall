@@ -28,18 +28,22 @@ Decisions a reader would otherwise reverse-engineer:
   docs/strategy-briefs/human-maintained/storytelling-context.md).
 - Each kind of oversight moment lists at most OVERSIGHT_SHOWN_PER_KIND as
   text, and says how many more there are; `--json` lists every one.
-- It reads local settings only to find the log directory, whose records
-  name the agent sessions goodall started itself (ADR 0038, Beads issue
-  goodall-oqwk), through the backfill's own goodall_started_from_settings,
-  so both commands leave out the same ones. What keeps goodall from
-  reading them is a problem line, never a stop.
+- It reads local settings only to find the log directory and the record
+  repo. The log directory's records name the agent sessions goodall
+  started itself (ADR 0038, Beads issue goodall-oqwk), through the
+  backfill's own goodall_started_from_settings, so both commands leave out
+  the same ones. What keeps goodall from reading them is a problem line,
+  never a stop. Its ActivityWatch copies and the record repo's work blocks
+  give `--json` its `activity` (goodall.analysis.report_activity); the
+  text says nothing of them yet, since those words are the owner's to
+  choose (goodall-4ev6.3.2).
 """
 
 import dataclasses
 from dataclasses import dataclass
 from datetime import datetime
 
-from goodall.analysis import preview_report
+from goodall.analysis import preview_report, report_activity
 from goodall.analysis.preview_report import PreviewReport
 from goodall.capture import backfill_inventory, claude_family, codex_family
 from goodall.capture.backfill_command import (
@@ -108,6 +112,7 @@ def run_report(terminal: Terminal, runner: Runner, clock: Clock, request: Report
         goodall_started,
     )
     report.problems[:0] = settings_problems
+    report.activity = report_activity.activity_from_settings(selection, report.problems)
     if not report.built:
         failure = preview_not_built_failure(report)
         if request.as_json:

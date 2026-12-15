@@ -337,6 +337,15 @@ def history_wizard_shots(folder: Path, history: dict[str, object], history_with_
             to_found,
         ),
         Shot(
+            "setup-wizard-3-on-this-mac-one-left-out",
+            surface,
+            "On this Mac, one agent app left out",
+            "Include Codex unticked: its folders go from the list, and the count of steps goes down",
+            reach,
+            plain,
+            [*to_found, eval_step("document.querySelector('[data-history-agent-app=\"Codex\"]').click()", 300)],
+        ),
+        Shot(
             "setup-wizard-4-mark-areas",
             surface,
             "Mark areas of special concern, nothing marked",

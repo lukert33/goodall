@@ -146,6 +146,16 @@ def add_arguments(commands: argparse._SubParsersAction) -> None:  # type: ignore
         ),
     )
     export_metadata.add_argument(
+        "--activity",
+        action="store_true",
+        help=(
+            "In a preview, also export your own activity from ActivityWatch inside the work blocks in the days "
+            "chosen: which application was in front and when you were away, never a window title, address or "
+            "path. --repo does not choose it. When there is none, the export is the same as without this, and "
+            "goodall says so."
+        ),
+    )
+    export_metadata.add_argument(
         "--json",
         action="store_true",
         help="Print the result as one JSON document on standard output, for agents and scripts.",
@@ -171,6 +181,7 @@ def run(command_name: str, arguments: argparse.Namespace, context: CommandContex
         incident=arguments.incident,
         until=arguments.until,
         notes_and_mistakes=arguments.notes_and_mistakes,
+        activity=arguments.activity,
     )
     return run_export_metadata(context.terminal, context.runner, context.clock, metadata_request)
 

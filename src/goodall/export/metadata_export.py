@@ -95,6 +95,17 @@ Decisions a reader would otherwise reverse-engineer:
   then `highlighted_entries`: how many of its entries the highlights cover
   (goodall.export.evidence_header.highlighted_entries_of), so the count of
   highlighted steps is never read as the count of the export.
+- A preview asked for `--activity` also holds the person's own activity
+  from ActivityWatch (goodall.attribution.work_block_activity, which the
+  setup page's wizard reads too, so both add up the same time): only
+  inside ended work blocks in the days chosen, whatever `--repo` says,
+  as day totals and spans under `activity`, never as entries, so the
+  count of steps and `highlighted_entries` stay the wizard's. Those work
+  blocks, cut to the days, become the export's `work_blocks`, and each
+  entry says which one it started in, so a gap between work blocks is not
+  read as time away (the coordinator's default on goodall-cw4m.1). With
+  no activity to hold, the export is the same, file for file, as one not
+  asking (rules version 14).
 - The README never calls the export "anonymous". What it holds can still
   show when and how long a person worked, and it says so
   (docs/strategy-briefs/human-maintained/storytelling-context.md: every
@@ -112,6 +123,7 @@ from pathlib import Path, PurePosixPath
 
 import goodall
 from goodall.attribution import timeline, timeline_command, timeline_preview
+from goodall.attribution.activity_summary import TOOL_NAMES
 from goodall.attribution.timeline_claude import SUBAGENTS_FOLDER_NAME
 from goodall.attribution.timeline_entries import (
     ACTORS,
@@ -131,6 +143,13 @@ from goodall.attribution.timeline_entries import (
     TOOLS,
     TimelineEntry,
     TimelineWorkBlock,
+)
+from goodall.attribution.work_block_activity import (
+    ACTIVITY_KINDS,
+    COVERS,
+    WorkBlockActivity,
+    activity_inside_work_blocks,
+    work_block_id_of,
 )
 from goodall.capture import antigravity_family, backfill_inventory, claude_family, goodall_started_sessions
 from goodall.capture.records import END_STATES
@@ -164,7 +183,7 @@ from goodall.export.redaction import REDACTION_POLICY_VERSION, TERM_LIST_FILE_NA
 
 # The version of the rules in docs/export/metadata-export.md: what an entry
 # keeps, how ids are given and how times are cut.
-METADATA_EXPORT_RULES_VERSION = "12"
+METADATA_EXPORT_RULES_VERSION = "14"
 
 # The files an export folder holds.
 TIMELINE_FILE_NAME = "timeline.json"
@@ -210,9 +229,16 @@ class MetadataExportRequest:
     run by hand keeps every entry. `notes_and_mistakes` asks for the tier
     above the lowest (`--notes-and-mistakes`): the notes and marked
     mistakes recorded with goodall in the range, redacted
-    (goodall.export.notes_and_mistakes). `include_antigravity` False leaves
-    Antigravity out of a preview whole, which the setup page offers because
-    no folder can choose one of its conversations.
+    (goodall.export.notes_and_mistakes). `agent_apps_left_out` are the agent
+    apps a preview leaves out whole, by their source in the timeline
+    (activity_summary.TOOL_NAMES). The setup page offers it, because two
+    agent apps can have worked in one folder, so leaving the folder out
+    would leave out both, and because no folder can choose an Antigravity
+    conversation. `activity` asks a preview for the person's own activity
+    from ActivityWatch inside the work blocks of the days chosen
+    (`--activity`, goodall.attribution.work_block_activity). An eval's
+    export already holds ActivityWatch's entries, so it changes nothing
+    there.
     """
 
     since: date | None
@@ -223,7 +249,8 @@ class MetadataExportRequest:
     until: date | None = None
     steps_only: bool = False
     notes_and_mistakes: bool = False
-    include_antigravity: bool = True
+    agent_apps_left_out: tuple[str, ...] = ()
+    activity: bool = False
 
     @property
     def is_preview(self) -> bool:
@@ -243,7 +270,10 @@ class MetadataExportResult:
     # True when the person asked for the notes and mistakes recorded at the
     # time; `counts` says how many the export holds, which may be none.
     asked_for_notes_and_mistakes: bool = False
-    antigravity_left_out: bool = False
+    # True when a preview was asked for the person's own activity; `counts`
+    # says on how many days the export holds it, which may be none.
+    asked_for_activity: bool = False
+    agent_apps_left_out: tuple[str, ...] = ()
     warnings: list[Failure] = field(default_factory=list)
     failures: list[Failure] = field(default_factory=list)
     exit_code: int = exit_codes.SUCCESS
@@ -277,7 +307,8 @@ class ReleasedTimeline:
 
     `notes_and_mistakes` is empty in the lowest tier, and in the tier above
     it when the range holds none: the key is then left out, so the two
-    exports are the same file for file.
+    exports are the same file for file. `activity` is None unless a preview
+    was asked for it and holds some, for the same reason.
     """
 
     about: dict[str, object]
@@ -288,6 +319,7 @@ class ReleasedTimeline:
     evidence: EvidenceHeader | None = None
     notes_and_mistakes: list[dict[str, object]] = field(default_factory=list)
     notes_and_mistakes_markdown: str = ""
+    activity: dict[str, object] | None = None
 
     def as_json(self) -> dict[str, object]:
         """timeline.json's whole document."""
@@ -296,6 +328,8 @@ class ReleasedTimeline:
             document["evidence"] = self.evidence.as_json()
         if self.notes_and_mistakes:
             document["notes_and_mistakes"] = self.notes_and_mistakes
+        if self.activity is not None:
+            document["activity"] = self.activity
         document["work_blocks"] = self.work_blocks
         document["projects"] = self.projects
         document["sessions"] = self.sessions
@@ -362,6 +396,15 @@ def export_metadata(runner: Runner, clock: Clock, request: MetadataExportRequest
         reading = read_eval(runner, clock, record_repo, log_directory)
     if isinstance(reading, Failure):
         return failed(result, reading)
+    # The person's own activity, asked for in a preview. Its work blocks
+    # become the export's, so a gap between them is not read as time away;
+    # with none to hold, nothing below differs from an export not asking.
+    held_activity: WorkBlockActivity | None = None
+    if request.activity and request.is_preview:
+        result.asked_for_activity = True
+        held_activity = activity_for_preview(request, reading.problems)
+        if held_activity is not None:
+            reading.work_blocks = held_activity.work_blocks
     if reading.problems:
         result.warnings.append(records_left_out_warning(len(reading.problems), reading.made_from))
     if not reading.entries:
@@ -371,10 +414,15 @@ def export_metadata(runner: Runner, clock: Clock, request: MetadataExportRequest
         if not reading.entries:
             return failed(result, nothing_to_export_failure(request))
     released = released_timeline(reading, clock())
-    if request.is_preview and not request.include_antigravity:
+    if held_activity is not None:
+        released.activity = released_activity(held_activity, reading.work_blocks, released.work_blocks)
+    if request.is_preview and request.agent_apps_left_out:
         # Said only when it is so, and for anyone who would read the export as all the agents' work.
-        released.about["antigravity_left_out"] = True
-        result.antigravity_left_out = True
+        result.agent_apps_left_out = request.agent_apps_left_out
+        released.about["agent_apps_left_out"] = list(request.agent_apps_left_out)
+        if SOURCE_ANTIGRAVITY in request.agent_apps_left_out:
+            # The key of rules version 12, when only Antigravity could be left out.
+            released.about["antigravity_left_out"] = True
     if report is not None and report.highlights:
         highlights = []
         for highlight in report.highlights:
@@ -443,8 +491,36 @@ def export_metadata(runner: Runner, clock: Clock, request: MetadataExportRequest
         "highlighted_entries": released.evidence.highlighted_entries,
         "notes": recorded_counts[0],
         "mistakes": recorded_counts[1],
+        "activity_days": activity_days_of(released.activity),
     }
     return result
+
+
+def activity_for_preview(request: MetadataExportRequest, problems: list[str]) -> WorkBlockActivity | None:
+    """The person's own activity inside the work blocks of the preview's days; None when there is none to hold.
+
+    It is read from the log directory and record repo local settings name,
+    whatever --repo says: an application in front belongs to no
+    repository. A work block's record that cannot be read goes in
+    `problems`, which are counted and never shown.
+    """
+    log_directory = log_directory_of_this_account()
+    record_repo = record_repo_of_this_account()
+    if log_directory is None or record_repo is None or not log_directory.is_dir():
+        return None
+    activity = activity_inside_work_blocks(log_directory, record_repo, request.since, request.until, problems)
+    if not activity.spans:
+        return None
+    return activity
+
+
+def activity_days_of(activity: dict[str, object] | None) -> int:
+    """How many days of the person's own activity a released timeline holds."""
+    if activity is None:
+        return 0
+    days = activity["days"]
+    assert isinstance(days, list)
+    return len(days)
 
 
 def record_repo_of_this_account() -> Path | None:
@@ -539,9 +615,11 @@ def read_preview(
         ended_before = datetime(day_after.year, day_after.month, day_after.day).astimezone()
         ended_at = min(now, ended_before - timedelta(seconds=1))
     problems: list[str] = []
-    threads_by_folder = codex_threads_chosen(
-        finder, given_folders, request.since is not None, started_at, problems, ended_before
-    )
+    threads_by_folder: dict[Path, list[str]] = {}
+    if SOURCE_CODEX not in request.agent_apps_left_out:
+        threads_by_folder = codex_threads_chosen(
+            finder, given_folders, request.since is not None, started_at, problems, ended_before
+        )
 
     # build_preview_timeline reads one Codex folder, so each Codex folder
     # that holds a chosen thread is built on its own, and the Claude
@@ -556,10 +634,10 @@ def read_preview(
             # The Claude sessions and every Antigravity conversation are read
             # with the first folder. Every Antigravity conversation is read,
             # whatever --repo says: it keeps no folder to choose it by. The
-            # person may leave all of Antigravity out instead.
-            claude_files = chosen if place == 0 else []
+            # person may leave all of an agent app out instead.
+            claude_files = chosen if place == 0 and SOURCE_CLAUDE not in request.agent_apps_left_out else []
             gemini_folder = None
-            if place == 0 and request.include_antigravity:
+            if place == 0 and SOURCE_ANTIGRAVITY not in request.agent_apps_left_out:
                 gemini_folder = antigravity_family.gemini_folder()
             codex_threads = threads_by_folder[codex_folder] if codex_folder is not None else None
             output_folder = Path(temporary) / str(place)
@@ -863,6 +941,51 @@ def released_timeline(reading: TimelineRead, now: datetime) -> ReleasedTimeline:
     return ReleasedTimeline(about, work_blocks, projects, sessions, entries)
 
 
+def released_activity(
+    activity: WorkBlockActivity, work_blocks: Sequence[TimelineWorkBlock], released_work_blocks: list[dict[str, object]]
+) -> dict[str, object]:
+    """What timeline.json holds under `activity`: each day's totals and each span, with the export's work block ids.
+
+    A day's parts are rounded to the second each, and `not_watched_seconds`
+    is what is left of its time inside work blocks, never below zero, as
+    `goodall report --json` adds them up, so the two agree.
+    """
+    export_id_of: dict[str, object] = {}
+    for work_block, released_work_block in zip(work_blocks, released_work_blocks, strict=True):
+        export_id_of[work_block_id_of(work_block)] = released_work_block["id"]
+    days: list[dict[str, object]] = []
+    for totals in activity.days:
+        applications: list[dict[str, object]] = []
+        in_front_seconds = 0
+        longest_first = sorted(totals.seconds_by_application.items(), key=lambda item: (-item[1], item[0]))
+        for application, seconds in longest_first:
+            applications.append({"application": application, "seconds": round(seconds)})
+            in_front_seconds += round(seconds)
+        work_block_seconds = round(totals.work_block_seconds)
+        away_seconds = round(totals.away_from_keyboard_seconds)
+        days.append(
+            {
+                "day": totals.day.isoformat(),
+                "work_block_seconds": work_block_seconds,
+                "applications": applications,
+                "away_from_keyboard_seconds": away_seconds,
+                "not_watched_seconds": max(0, work_block_seconds - in_front_seconds - away_seconds),
+            }
+        )
+    spans: list[dict[str, object]] = []
+    for span in activity.spans:
+        spans.append(
+            {
+                "started_at": minute_of(span.started_at),
+                "duration_seconds": round((span.ended_at - span.started_at).total_seconds()),
+                "kind": span.kind,
+                "application": span.application,
+                "work_block": export_id_of.get(span.work_block_id),
+            }
+        )
+    return {"covers": COVERS, "days": days, "spans": spans}
+
+
 def window_document(window: ContextWindow) -> dict[str, str | None]:
     """A context window for timeline.json: each side to the minute in UTC, or None for a side left open."""
     return {
@@ -1040,7 +1163,34 @@ def released_problems(released: ReleasedTimeline) -> list[str]:
             problems.add("a note or mistake's actor is not on its list")
         if recorded["work_block"] is not None and not is_export_id(recorded["work_block"]):
             problems.add("a note or mistake's work_block is not an id this export gave")
+    problems.update(released_activity_problems(released.activity))
     return sorted(problems)
+
+
+def released_activity_problems(activity: dict[str, object] | None) -> set[str]:
+    """Everything in the released activity off its list, as sentences that name columns, never values.
+
+    The applications were named by listed_application already; this checks
+    again because a window's title or a page's address must never leave.
+    """
+    problems: set[str] = set()
+    if activity is None:
+        return problems
+    days = activity["days"]
+    spans = activity["spans"]
+    assert isinstance(days, list) and isinstance(spans, list)
+    for day in days:
+        for application in day["applications"]:
+            if application["application"] not in APPLICATIONS:
+                problems.add("an activity day's application is not on its list")
+    for span in spans:
+        if span["kind"] not in ACTIVITY_KINDS:
+            problems.add("an activity span's kind is not on its list")
+        if span["application"] is not None and span["application"] not in APPLICATIONS:
+            problems.add("an activity span's application is not on its list")
+        if not is_export_id(span["work_block"]):
+            problems.add("an activity span's work_block is not an id this export gave")
+    return problems
 
 
 # ---------------------------------------------------------------------------
@@ -1126,7 +1276,9 @@ def write_export_folder(destination: Path, released: ReleasedTimeline) -> None:
                 shutil.rmtree(leftover)
         building.mkdir()
         (building / TIMELINE_FILE_NAME).write_text(json.dumps(released.as_json(), indent=2) + "\n", encoding="utf-8")
-        readme = readme_text(released.about, released.evidence, released.notes_and_mistakes_markdown)
+        readme = readme_text(
+            released.about, released.evidence, released.notes_and_mistakes_markdown, released.activity is not None
+        )
         (building / README_FILE_NAME).write_text(readme, encoding="utf-8")
         marker = {
             "built_by": MADE_BY,
@@ -1150,8 +1302,24 @@ def write_export_folder(destination: Path, released: ReleasedTimeline) -> None:
     shutil.rmtree(set_aside, ignore_errors=True)
 
 
+def agent_apps_in_words(sources: Sequence[str]) -> str:
+    """These agent apps as a person says them, `Claude Code and Codex`, always in one order."""
+    names = [name for source, name in TOOL_NAMES.items() if source in sources]
+    if len(names) < 2:
+        return "".join(names)
+    return f"{', '.join(names[:-1])} and {names[-1]}"
+
+
+def agent_apps_read_in_words(left_out: Sequence[str]) -> str:
+    """The agent apps a preview read, which is every one but those left out."""
+    return agent_apps_in_words([source for source in TOOL_NAMES if source not in left_out])
+
+
 def readme_text(
-    about: dict[str, object], evidence: EvidenceHeader | None = None, notes_and_mistakes_markdown: str = ""
+    about: dict[str, object],
+    evidence: EvidenceHeader | None = None,
+    notes_and_mistakes_markdown: str = "",
+    holds_activity: bool = False,
 ) -> str:
     """The README.md that travels with the export: the evidence header, what is in it, and what it can still reveal.
 
@@ -1165,20 +1333,23 @@ def readme_text(
     rule_versions = about["rule_versions"]
     assert isinstance(rule_versions, dict)
     made_from = "an eval's timeline"
-    antigravity_note = ""
+    agent_apps_note = ""
     if about["made_from"] == MADE_FROM_PREVIEW:
-        made_from = "a preview of the Claude Code, Codex and Antigravity history on one Mac"
-        antigravity_note = (
-            "\nAntigravity keeps no folder for a conversation, so `--repo` does not choose its conversations: "
-            "this preview\nholds every Antigravity conversation with a step since the day asked for, each one "
-            "session, in no project.\nWho sent each Antigravity step is not recorded here: those entries have no "
-            "actor.\n"
-        )
-        if about.get("antigravity_left_out") is True:
-            made_from = "a preview of the Claude Code and Codex history on one Mac"
-            antigravity_note = (
-                "\nAntigravity was left out of this export by the person who made it, so any work done with it in "
-                "these\ndays is not here.\n"
+        left_out = about.get("agent_apps_left_out", [])
+        assert isinstance(left_out, list)
+        made_from = f"a preview of the {agent_apps_read_in_words(left_out)} history on one Mac"
+        if SOURCE_ANTIGRAVITY not in left_out:
+            agent_apps_note += (
+                "\nAntigravity keeps no folder for a conversation, so `--repo` does not choose its conversations: "
+                "this preview\nholds every Antigravity conversation with a step since the day asked for, each one "
+                "session, in no project.\nWho sent each Antigravity step is not recorded here: those entries have no "
+                "actor.\n"
+            )
+        if left_out:
+            was, it = ("was", "it") if len(left_out) == 1 else ("were", "them")
+            agent_apps_note += (
+                f"\n{agent_apps_in_words(left_out)} {was} left out of this export by the person who made it, so any "
+                f"work done\nwith {it} in these days is not here.\n"
             )
     version_lines = []
     for name, version in rule_versions.items():
@@ -1236,6 +1407,24 @@ def readme_text(
             "with its kind, the minute it is about (`occurred_at`) and was written (`written_at`), who wrote it "
             "(`actor`), its work block if any, and its words after redaction.\n"
         )
+    activity_in_it = ""
+    activity_reveals = ""
+    if holds_activity:
+        # Said so that a gap between work blocks is never read as time away,
+        # and the activity never read as all of the person's day.
+        activity_in_it = (
+            "\n`timeline.json` also holds `activity`: your own activity as ActivityWatch recorded it on this Mac, "
+            "only inside the work blocks listed under `work_blocks`, each cut to the days chosen. For each day it "
+            "gives the time inside work blocks, the part at the keyboard by the application in front, the part "
+            "away from the keyboard, and the part when ActivityWatch saw no window in front; `spans` gives each "
+            "stretch, its start cut to the minute and its length to the second. An application goodall does not "
+            "list is `other_application`. The agents' steps cover the whole of the days chosen, and the activity "
+            "only the work blocks. Time between work blocks was not recorded, and is not time away.\n"
+        )
+        activity_reveals = (
+            " The activity's days are in this Mac's time zone, so beside the times in UTC they show how far that "
+            "zone is from UTC."
+        )
     return f"""# A goodall metadata export
 
 Made by `goodall export metadata`, goodall {about["goodall_version"]}, at {about["made_at"]} (UTC),
@@ -1268,7 +1457,7 @@ something only inside this export. A project is one git repository. A session in
 is in no repository, one goodall could not place, and every Codex session are in no project.
 A session whose folder has since been removed is placed by its path alone, so if that folder
 was a repository of its own inside another, its session is counted in the outer one.
-{antigravity_note}{recorded_in_it}
+{agent_apps_note}{recorded_in_it}{activity_in_it}
 ## What is not in it
 
 No prompt, reply, reasoning, tool input or tool output; {not_in_it_note}no window title or page
@@ -1280,7 +1469,7 @@ person or a Mac; and no session id or work block id from the original records.
 The times and lengths of activity remain. They show when and how long someone was at work, how
 often they used which tools and applications, and how work was shared with agents. Someone who
 already knows other facts about a person may be able to recognize them, or their working
-habits, from those patterns. Read `timeline.json` before you share it.
+habits, from those patterns.{activity_reveals} Read `timeline.json` before you share it.
 
 ## Versions
 
@@ -1550,8 +1739,11 @@ def show_result(terminal: Terminal, result: MetadataExportResult, as_json: bool)
     made_from = "this eval"
     if result.made_from == MADE_FROM_PREVIEW:
         made_from = "a preview of the Claude Code, Codex and Antigravity history"
-        if result.antigravity_left_out:
-            made_from = "a preview of the Claude Code and Codex history, with Antigravity left out"
+        if result.agent_apps_left_out:
+            made_from = (
+                f"a preview of the {agent_apps_read_in_words(result.agent_apps_left_out)} history, with "
+                f"{agent_apps_in_words(result.agent_apps_left_out)} left out"
+            )
     # History has no eval, so its work blocks are always 0, and saying so tells
     # the person nothing; and its entries are the setup page's "steps". --json
     # keeps both counts by their names (goodall-yjv5).
@@ -1570,12 +1762,19 @@ def show_result(terminal: Terminal, result: MetadataExportResult, as_json: bool)
     if recorded > 0:
         facts.append(("Notes", str(result.counts["notes"])))
         facts.append(("Mistakes marked", str(result.counts["mistakes"])))
+    if result.counts["activity_days"] > 0:
+        facts.append(("Days of your activity", f"{result.counts['activity_days']}, inside work blocks only"))
     terminal.show_facts(facts)
     if result.asked_for_notes_and_mistakes and recorded == 0:
         days = "in these days" if result.made_from == MADE_FROM_PREVIEW else "in this eval"
         terminal.show_paragraph(
             f"No annotation was recorded with goodall {days}, so this export is the same as one made without "
             "asking for them."
+        )
+    if result.asked_for_activity and result.counts["activity_days"] == 0:
+        terminal.show_paragraph(
+            "Goodall recorded none of your activity inside a work block in these days, so this export is the same "
+            "as one made without asking for it."
         )
     rest = "Everything else in it is times, durations and words from goodall's fixed lists."
     if recorded == 0 and not holds_persons_words:

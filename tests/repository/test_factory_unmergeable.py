@@ -202,6 +202,28 @@ def test_a_cancelled_run_that_a_newer_run_still_in_progress_replaced_waits(works
     assert send_backs(workspace) == []
 
 
+def test_a_run_cancelled_with_nothing_replacing_it_waits_instead_of_being_sent_back(
+    workspace: FactoryWorkspace,
+) -> None:
+    """goodall-lrg4: GitHub cancelled a queued macOS job; a cancel never shows the code failed."""
+    only_cancelled = run("2026-12-15T15:47:56Z", "COMPLETED", "CANCELLED")
+    add_pull_request(workspace, statusCheckRollup=[only_cancelled])
+
+    workspace.factory("tick")
+
+    assert send_backs(workspace) == []
+
+
+def test_a_cancelled_run_beside_a_failing_check_still_sends_it_back(workspace: FactoryWorkspace) -> None:
+    cancelled = run("2026-12-15T15:47:56Z", "COMPLETED", "CANCELLED")
+    failing = dict(run("2026-12-15T15:47:56Z", "COMPLETED", "FAILURE"), name="other")
+    add_pull_request(workspace, statusCheckRollup=[cancelled, failing])
+
+    workspace.factory("tick")
+
+    assert len(send_backs(workspace)) == 1
+
+
 def test_a_newer_failing_run_still_sends_it_back_even_after_an_older_pass(workspace: FactoryWorkspace) -> None:
     older_passing = run("2026-12-10T06:32:00Z", "COMPLETED", "SUCCESS")
     newer_failing = run("2026-12-10T06:33:00Z", "COMPLETED", "FAILURE")

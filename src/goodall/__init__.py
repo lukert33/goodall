@@ -6,4 +6,4 @@ entry point is `goodall.command_line.cli.main`; see AGENTS.md for the invariants
 module follows.
 """
 
-__version__ = "0.0.1"
+__version__ = "0.1.0"
