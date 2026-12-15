@@ -93,7 +93,7 @@ def run_report(terminal: Terminal, runner: Runner, clock: Clock, request: Report
     if isinstance(selection, Failure):
         failure = report_failure_for(selection)
         if request.as_json:
-            terminal.write_json({"preview": True, "failures": [failure.as_json()], "problems": []})
+            terminal.write_json(failure_document(failure, []))
         else:
             terminal.show_failure(failure)
         return exit_codes.USAGE_ERROR
@@ -111,7 +111,7 @@ def run_report(terminal: Terminal, runner: Runner, clock: Clock, request: Report
     if not report.built:
         failure = preview_not_built_failure(report)
         if request.as_json:
-            terminal.write_json({"preview": True, "failures": [failure.as_json()], "problems": report.problems})
+            terminal.write_json(failure_document(failure, report.problems))
         else:
             terminal.show_failure(failure)
         return exit_codes.ERROR
@@ -121,6 +121,16 @@ def run_report(terminal: Terminal, runner: Runner, clock: Clock, request: Report
         return exit_codes.SUCCESS
     show_report(terminal, report, request.since, request.until)
     return exit_codes.SUCCESS
+
+
+def failure_document(failure: Failure, problems: list[str]) -> dict[str, object]:
+    """The JSON document written in place of a report, in the shape docs/analysis/preview-report.md gives."""
+    return {
+        "preview": True,
+        "schema_version": preview_report.REPORT_SCHEMA_VERSION,
+        "failures": [failure.as_json()],
+        "problems": problems,
+    }
 
 
 def local_time(moment: datetime | None) -> str:

@@ -376,6 +376,136 @@ def test_a_since_after_until_keeps_the_reports_own_failure_kind(history: Synthet
     assert json.loads(output)["failures"][0]["kind"] == "report_range_backwards"
 
 
+# The keys of the JSON document as docs/analysis/preview-report.md gives them,
+# by where each object sits: "repositories[]" is each repository, and
+# "oversight[]" each oversight moment. The keys under `actions_by_category`
+# are categories, not part of the shape, so that object is a leaf here.
+JSON_KEYS_BY_PLACE = {
+    "": {
+        "preview",
+        "schema_version",
+        "report_rules_version",
+        "timeline_rules_version",
+        "coverage",
+        "repositories",
+        "antigravity",
+        "steer",
+        "oversight",
+        "problems",
+    },
+    "coverage": {
+        "range_asked",
+        "range_found",
+        "sessions_found",
+        "sessions_known_to_be_gone",
+        "unattributed_sessions_left_out",
+        "codex_threads_found",
+        "codex_threads_unreadable",
+        "unattributed_codex_threads_left_out",
+        "goodall_started_sessions_left_out",
+        "goodall_started_codex_threads_left_out",
+        "antigravity_conversations_found",
+        "unmatched_folders",
+        "sources_not_read",
+    },
+    "coverage.range_asked": {"since", "until", "started_at", "ended_at"},
+    "coverage.range_found": {"first_record_at", "last_record_at"},
+    "repositories[]": {
+        "repository",
+        "sessions",
+        "interactive_sessions",
+        "headless_sessions",
+        "other_sessions",
+        "codex_threads",
+        "active_days",
+        "hours_with_agent_activity",
+        "first_record_at",
+        "last_record_at",
+        "sessions_known_to_be_gone",
+    },
+    "antigravity": {
+        "conversations",
+        "active_days",
+        "hours_with_agent_activity",
+        "timeline_entries",
+        "first_record_at",
+        "last_record_at",
+    },
+    "steer": {
+        "actions_by_category",
+        "prompts",
+        "sessions_with_desktop_metadata",
+        "prompts_marked_human_with_unusual_delivery",
+    },
+    "steer.prompts": {
+        "typed_in_sessions_the_person_started",
+        "marked_typed_in_sessions_another_agent_or_the_app_started",
+        "sent_by_another_agent_or_a_program",
+        "undecided",
+    },
+    "oversight[]": {"kind", "at", "file", "line"},
+}
+
+# The keys of the document `goodall report --json` writes when it shows no report.
+FAILURE_JSON_KEYS = {"preview", "schema_version", "failures", "problems"}
+
+
+def objects_by_place(document: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
+    """Each object of the document that JSON_KEYS_BY_PLACE pins, with its place."""
+    found = [("", document)]
+    coverage = document["coverage"]
+    found.append(("coverage", coverage))
+    found.append(("coverage.range_asked", coverage["range_asked"]))
+    found.append(("coverage.range_found", coverage["range_found"]))
+    for repository in document["repositories"]:
+        found.append(("repositories[]", repository))
+    found.append(("antigravity", document["antigravity"]))
+    found.append(("steer", document["steer"]))
+    found.append(("steer.prompts", document["steer"]["prompts"]))
+    for moment in document["oversight"]:
+        found.append(("oversight[]", moment))
+    return found
+
+
+def test_the_json_document_keeps_every_key_it_has_promised(history: SyntheticHistory) -> None:
+    document = report_document(WHOLE_HISTORY)
+
+    places_seen = set()
+    for place, json_object in objects_by_place(document):
+        places_seen.add(place)
+        missing = JSON_KEYS_BY_PLACE[place] - json_object.keys()
+        assert not missing, f"{place or 'the top level'} lost {sorted(missing)}: raise schema_version first"
+    assert places_seen == set(JSON_KEYS_BY_PLACE)
+
+
+def test_the_json_document_carries_a_shape_version_apart_from_the_rules_version(history: SyntheticHistory) -> None:
+    document = report_document(WHOLE_HISTORY)
+
+    assert document["schema_version"] == preview_report.REPORT_SCHEMA_VERSION == 1
+    assert document["report_rules_version"] == preview_report.REPORT_RULES_VERSION
+
+
+def test_a_usage_error_as_json_carries_the_shape_version(history: SyntheticHistory) -> None:
+    _, output, _ = run_report(["--since", "last week", "--json"])
+
+    document = json.loads(output)
+    assert document.keys() == FAILURE_JSON_KEYS
+    assert document["schema_version"] == preview_report.REPORT_SCHEMA_VERSION
+
+
+def test_a_preview_not_built_as_json_carries_the_shape_version(
+    history: SyntheticHistory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(preview_report, "preview_entries", lambda *arguments, **keywords: None)
+
+    exit_code, output, _ = run_report([*WHOLE_HISTORY, "--json"])
+
+    document = json.loads(output)
+    assert exit_code == exit_codes.ERROR
+    assert document.keys() == FAILURE_JSON_KEYS
+    assert document["schema_version"] == preview_report.REPORT_SCHEMA_VERSION
+
+
 # Unit tests of the pieces.
 
 
