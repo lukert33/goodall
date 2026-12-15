@@ -574,3 +574,84 @@ def test_reading_transcripts_reports_how_many_of_how_many_it_has_read(tmp_path: 
     )
 
     assert reported == [(0, 2), (1, 2), (2, 2)]
+
+
+def assistant_line_naming(line_number: int, message_fields: dict[str, object]) -> dict[str, object]:
+    """An assistant line at 09:35 plus `line_number` seconds whose message holds `message_fields`."""
+    return {
+        "type": "assistant",
+        "uuid": f"a-{line_number}",
+        "sessionId": CLAUDE_SESSION,
+        "timestamp": f"2026-11-16T09:35:{line_number:02d}.000Z",
+        "message": {"role": "assistant", **message_fields},
+    }
+
+
+def test_every_entry_of_an_assistant_line_takes_its_model_and_a_line_written_without_one_has_none(
+    log_directory: Path,
+) -> None:
+    write_transcript(
+        log_directory,
+        [
+            assistant_line_naming(
+                1,
+                {
+                    "model": "claude-opus-5-5",
+                    "content": [
+                        {"type": "thinking", "thinking": "SYNTHETIC", "signature": "synthetic"},
+                        {"type": "text", "text": "SYNTHETIC"},
+                        {"type": "tool_use", "id": "toolu_1", "name": "Bash", "input": {}},
+                    ],
+                },
+            ),
+            # No content blocks: the line is one entry, still written by the model.
+            assistant_line_naming(2, {"model": "claude-fable-5-2", "content": []}),
+            # Claude Code wrote these without calling a model, or the line does not say.
+            assistant_line_naming(3, {"model": "<synthetic>", "content": [{"type": "text", "text": "SYNTHETIC"}]}),
+            assistant_line_naming(4, {"model": "", "content": [{"type": "text", "text": "SYNTHETIC"}]}),
+            assistant_line_naming(5, {"content": [{"type": "text", "text": "SYNTHETIC"}]}),
+            assistant_line_naming(6, {"model": 7, "content": [{"type": "text", "text": "SYNTHETIC"}]}),
+            assistant_line_naming(7, {"model": "SYNTHETIC-model", "content": [{"type": "text", "text": "SYNTHETIC"}]}),
+            {
+                "type": "user",
+                "uuid": "u-8",
+                "sessionId": CLAUDE_SESSION,
+                "timestamp": "2026-11-16T09:35:08.000Z",
+                # A model named on a user line is not who wrote it.
+                "message": {
+                    "role": "user",
+                    "model": "claude-opus-5-5",
+                    "content": [{"type": "tool_result", "tool_use_id": "toolu_1", "content": "SYNTHETIC"}],
+                },
+            },
+        ],
+    )
+
+    gathered = timeline_claude.entries_from_transcripts(log_directory)
+
+    models = []
+    for entry in sorted(gathered.entries, key=lambda entry: (entry.position or 0, entry.content_block or 0)):
+        models.append((entry.position, entry.kind, entry.model))
+    assert models == [
+        (1, "thinking", "claude-opus-5-5"),
+        (1, "message_text", "claude-opus-5-5"),
+        (1, "tool_call", "claude-opus-5-5"),
+        (2, "entry", "claude-fable-5-2"),
+        (3, "message_text", None),
+        (4, "message_text", None),
+        (5, "message_text", None),
+        (6, "message_text", None),
+        (7, "message_text", "other_model"),
+        (8, "tool_result", None),
+    ]
+    assert "SYNTHETIC" not in repr(gathered.entries)
+
+
+def test_a_persons_prompt_has_no_model(log_directory: Path) -> None:
+    copy_fixture(log_directory, "typed_prompts.jsonl")
+
+    gathered = timeline_claude.entries_from_transcripts(log_directory)
+
+    prompts = [entry for entry in gathered.entries if entry.kind == "typed_prompt"]
+    assert prompts != []
+    assert {entry.model for entry in prompts} == {None}

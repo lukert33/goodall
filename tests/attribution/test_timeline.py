@@ -520,6 +520,7 @@ ALLOWED_VALUES: dict[tuple[str, str], str | tuple[str, ...]] = {
     ("entries", "outcome"): timeline_entries.OUTCOMES,
     ("entries", "memory_access"): timeline_entries.MEMORY_ACCESSES,
     ("entries", "purpose"): timeline_entries.PURPOSES,
+    ("entries", "model"): timeline_entries.MODELS,
     ("entries", "work_block_id"): NUMBERS,
     ("entries", "in_subagent"): NUMBERS,
     ("entries", "raw_record_id"): NUMBERS,
@@ -726,7 +727,7 @@ def test_goodall_timeline_json_has_a_stable_shape_with_the_rule_versions_used(ev
     assert sorted(document) == ["entries", "entries_not_shown", "failures", "rule_versions", "warnings", "work_block"]
     assert document["entries_not_shown"] == 1
     assert document["rule_versions"] == {
-        "schema_version": "7",
+        "schema_version": "8",
         "timeline_rules_version": timeline_entries.TIMELINE_RULES_VERSION,
         "actor_label_rules_version": "4",
         "codex_actor_label_rules_version": "6",
@@ -756,6 +757,7 @@ def test_goodall_timeline_json_has_a_stable_shape_with_the_rule_versions_used(ev
         "memory_access": None,
         "in_subagent": False,
         "purpose": None,
+        "model": None,
         "work_block_id": None,
         "briefed_work_block_ids": [],
         "quoted_mistakes": [],
@@ -827,6 +829,7 @@ def test_goodall_timeline_says_goodall_started_a_session_with_its_purpose_and_th
         "memory_access": None,
         "in_subagent": False,
         "purpose": "work_block_summary",
+        "model": None,
         "work_block_id": work_block["id"],
         "briefed_work_block_ids": [],
         "quoted_mistakes": [],
@@ -905,6 +908,7 @@ def test_goodall_timeline_shows_an_agent_briefing_with_its_work_blocks_and_quote
         "memory_access": None,
         "in_subagent": False,
         "purpose": None,
+        "model": None,
         "work_block_id": None,
         "briefed_work_block_ids": [work_block["id"]],
         "quoted_mistakes": [{"mistake_id": BRIEFED_MISTAKE_ID, "version": BRIEFED_VERSION}],
@@ -2176,3 +2180,144 @@ def test_a_work_block_left_idle_before_its_deadline_is_not_said_to_have_reached_
 
     assert "was left running" in idle.what_happened
     assert "reached its time limit" in timed_out.what_happened
+
+
+# ---------------------------------------------------------------------------
+# The model that wrote each entry (goodall-4ev6.9)
+
+
+def model_line(entry_id: str, model: str | None, content: list[dict[str, object]]) -> dict[str, object]:
+    """An assistant line whose message names `model`, or names none when it is None."""
+    message: dict[str, object] = {"role": "assistant", "content": content}
+    if model is not None:
+        message["model"] = model
+    return {"type": "assistant", "uuid": entry_id, "message": message}
+
+
+def claude_lines_with_two_models() -> list[dict[str, object]]:
+    """A Claude session in which two models answer, Claude Code writes one line itself, and an unlisted model answers.
+
+    Lines: 1 the person's prompt, 2 thinking and a tool call by
+    claude-opus-5-5, 3 the tool's result, 4 a reply by claude-sonnet-5-5,
+    5 a line Claude Code wrote without calling a model (`<synthetic>`),
+    6 a reply by a model goodall does not list.
+    """
+    return [
+        {
+            "type": "user",
+            "uuid": "u-1",
+            "origin": {"kind": "human"},
+            "message": {"role": "user", "content": PROMPT_TEXT},
+        },
+        model_line(
+            "a-2",
+            "claude-opus-5-5",
+            [
+                {"type": "thinking", "thinking": THINKING_TEXT, "signature": "synthetic"},
+                {"type": "tool_use", "id": "toolu_1", "name": "Bash", "input": {"command": FILE_PATH}},
+            ],
+        ),
+        tool_result_line("u-3", {"type": "tool_result", "tool_use_id": "toolu_1", "content": FILE_PATH}),
+        model_line("a-4", "claude-sonnet-5-5", [{"type": "text", "text": REPLY_TEXT}]),
+        model_line("a-5", "<synthetic>", [{"type": "text", "text": REPLY_TEXT}]),
+        model_line("a-6", "SYNTHETIC-unreleased-model", [{"type": "text", "text": REPLY_TEXT}]),
+    ]
+
+
+def codex_records_whose_model_changes(first_at: datetime) -> list[dict[str, object]]:
+    """A Codex thread of two turns: the first by a model goodall does not list, the second by gpt-6-luna.
+
+    Lines: 1 session_meta, 2 turn_context (unlisted model), 3 the person's
+    prompt, 4 reasoning, 5 a tool call, 6 its output, 7 turn_context
+    (gpt-6-luna), 8 the person's prompt, 9 the reply.
+    """
+    thread = "019ae5b2-7c41-7d83-9f0a-3b1c2d4e5f60"
+    payloads: list[tuple[str, dict[str, object]]] = [
+        (
+            "session_meta",
+            {"id": thread, "session_id": thread, "cwd": "/Users/ada/work", "originator": "codex-tui", "source": "cli"},
+        ),
+        ("turn_context", {"turn_id": "turn-1", "cwd": "/Users/ada/work", "model": "SYNTHETIC-codex-model"}),
+        (
+            "response_item",
+            {"type": "message", "role": "user", "content": [{"type": "input_text", "text": PROMPT_TEXT}]},
+        ),
+        ("response_item", {"type": "reasoning", "summary": [], "encrypted_content": "Zml4dHVyZQ=="}),
+        ("response_item", {"type": "custom_tool_call", "call_id": "call_1", "name": "exec", "input": FILE_PATH}),
+        ("response_item", {"type": "custom_tool_call_output", "call_id": "call_1", "output": FILE_PATH}),
+        ("turn_context", {"turn_id": "turn-2", "cwd": "/Users/ada/work", "model": "gpt-6-luna"}),
+        (
+            "response_item",
+            {"type": "message", "role": "user", "content": [{"type": "input_text", "text": PROMPT_TEXT}]},
+        ),
+        (
+            "response_item",
+            {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": REPLY_TEXT}]},
+        ),
+    ]
+    records_written = []
+    for ordinal, (record_type, payload) in enumerate(payloads):
+        moment = first_at + timedelta(seconds=ordinal)
+        records_written.append(
+            {"timestamp": claude_timestamp(moment), "type": record_type, "ordinal": ordinal, "payload": payload}
+        )
+    return records_written
+
+
+def test_goodall_timeline_names_the_model_that_wrote_each_entry_and_none_for_prompts_and_tool_results(
+    eval_account: EvalAccount, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = tmp_path / "home"
+    rollout = (
+        home
+        / ".codex"
+        / "sessions"
+        / "2026"
+        / "11"
+        / "16"
+        / "rollout-2026-11-16T09-40-00-019ae5b2-7c41-7d83-9f0a-3b1c2d4e5f60.jsonl"
+    )
+    rollout.parent.mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.delenv("CODEX_HOME", raising=False)
+    assert run_goodall(["start"], BLOCK_START).exit_code == 0
+    asked_at = BLOCK_START + timedelta(minutes=5)
+    shared = {"sessionId": CLAUDE_SESSION, "entrypoint": "cli", "version": "2.1.274"}
+    timed_lines = []
+    for number, line in enumerate(claude_lines_with_two_models()):
+        timed_lines.append({**shared, **line, "timestamp": claude_timestamp(asked_at + timedelta(seconds=10 * number))})
+    write_transcript(eval_account, timed_lines, asked_at + timedelta(minutes=1))
+    rollout.write_text(
+        "".join(
+            json.dumps(record) + "\n" for record in codex_records_whose_model_changes(asked_at + timedelta(minutes=5))
+        )
+    )
+    last_written = (asked_at + timedelta(minutes=6)).timestamp()
+    os.utime(rollout, (last_written, last_written))
+    stop = run_goodall(["stop"], BLOCK_END)
+    assert stop.exit_code == 0, stop.everything_printed
+
+    run = run_goodall(["timeline", "--all", "--json"], BLOCK_END + timedelta(minutes=1))
+
+    assert run.exit_code == 0, run.everything_printed
+    entries = json.loads(run.standard_output)["entries"]
+    models = []
+    for entry in entries:
+        models.append((entry["source"], entry["raw_record"]["position"], entry["kind"], entry["model"]))
+    assert models == [
+        ("claude", 1, "typed_prompt", None),
+        ("claude", 2, "thinking", "claude-opus-5-5"),
+        ("claude", 2, "tool_call", "claude-opus-5-5"),
+        ("claude", 3, "tool_result", None),
+        ("claude", 4, "message_text", "claude-sonnet-5-5"),
+        ("claude", 5, "message_text", None),
+        ("claude", 6, "message_text", "other_model"),
+        ("codex", 3, "typed_prompt", None),
+        ("codex", 4, "thinking", "other_model"),
+        ("codex", 5, "tool_call", "other_model"),
+        ("codex", 6, "tool_result", None),
+        ("codex", 8, "typed_prompt", None),
+        ("codex", 9, "message_text", "gpt-6-luna"),
+    ]
+    assert_nothing_private_in(run.everything_printed)
+    assert_every_column_holds_only_what_it_may(eval_account.timeline_file)

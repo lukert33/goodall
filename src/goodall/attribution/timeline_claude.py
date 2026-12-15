@@ -57,11 +57,21 @@ How a transcript line becomes entries:
    config folder a session used. The mark is a new column and not a new
    kind, because the kind is part of the event address (ADR 0026): an
    entry marked here keeps the address it had before rule 7.
+8. Every entry rule 3 makes from an assistant line (its words, reasoning
+   and tool calls, or its one `entry` when it has none of these) holds the
+   line's `message.model`, kept only when goodall lists it
+   (timeline_entries.KNOWN_MODELS) and `other_model` otherwise. A model id
+   of `<synthetic>`, an empty one, or none gives no model: Claude Code
+   wrote that line without calling a model (the actor-label rule for
+   `<synthetic>`, docs/attribution/actor-label-rules.md). Every other
+   entry, from a user line (a prompt, a tool result) or a human action,
+   has no model: no model wrote it.
 
 What is read from a line and what is kept: the time, the type, the
 `entrypoint`, the types of its content blocks, a tool's name (kept only
-when goodall lists it), whether a result was an error, and whether a tool
-call's file is a memory file. The file's path is read to decide that and
+when goodall lists it), whether a result was an error, whether a tool
+call's file is a memory file, and an assistant line's model (kept only
+when goodall lists it). The file's path is read to decide that and
 is never kept. No text of a prompt, a reply, a tool's input or its output
 is kept, or shown in a problem.
 """
@@ -99,6 +109,7 @@ from goodall.attribution.timeline_entries import (
     RawRecordPointer,
     SourceEntries,
     TimelineEntry,
+    listed_model,
     listed_source_application,
     listed_tool,
 )
@@ -108,6 +119,9 @@ from goodall.capture.verbatim_copies import describe_error, list_files_at, list_
 
 # The human action whose actor is left empty (rule 2).
 UNDECIDED_ACTION_KIND = "sdk_prompt"
+
+# The model id Claude Code writes on an assistant line it wrote itself, without calling a model (rule 8).
+SYNTHETIC_MODEL = "<synthetic>"
 
 # The folder, inside a Claude session's own folder, that holds its subagents' transcripts.
 SUBAGENTS_FOLDER_NAME = "subagents"
@@ -430,6 +444,19 @@ def is_memory_path(path: str) -> bool:
     return False
 
 
+def model_of_line(record: dict[str, Any]) -> str | None:
+    """The model that wrote a transcript line, by rule 8: an assistant line's listed `message.model`, or None."""
+    if record.get("type") != "assistant":
+        return None
+    message = record.get("message")
+    if not isinstance(message, dict):
+        return None
+    model_id = message.get("model")
+    if model_id == SYNTHETIC_MODEL:
+        return None
+    return listed_model(model_id)
+
+
 def entries_from_line(
     record: dict[str, Any],
     content_blocks: list[tuple[int, dict[str, Any]]],
@@ -441,7 +468,7 @@ def entries_from_line(
     line_number: int,
     in_subagent: bool,
 ) -> list[TimelineEntry]:
-    """The entries one timed transcript line gives, by rules 2 to 5 and 7 in the module docstring."""
+    """The entries one timed transcript line gives, by rules 2 to 5, 7 and 8 in the module docstring."""
     record_type = record.get("type")
     line_type = record_type if record_type in LINE_TYPES else None
     actor = None
@@ -458,6 +485,7 @@ def entries_from_line(
         category: str | None = None,
         outcome: str | None = None,
         memory_access: str | None = None,
+        model: str | None = None,
     ) -> TimelineEntry:
         """One entry for this line: everything but its kind and what the kind adds is the same for each."""
         return TimelineEntry(
@@ -477,6 +505,7 @@ def entries_from_line(
             outcome=outcome,
             memory_access=memory_access,
             in_subagent=in_subagent,
+            model=model,
         )
 
     entries = []
@@ -503,6 +532,8 @@ def entries_from_line(
     if actions and (label is None or label.actor_label == "human"):
         return entries
 
+    # Rule 8: what the model wrote holds the model; a tool's result does not.
+    model = model_of_line(record)
     line_entries = []
     for place, block in content_blocks:
         block_type = block.get("type")
@@ -511,7 +542,7 @@ def entries_from_line(
             listed = listed_tool(tool_name if isinstance(tool_name, str) else "")
             memory_access = memory_access_of(tool_name, block.get("input"))
             line_entries.append(
-                entry(KIND_TOOL_CALL, actor, content_block=place, tool=listed, memory_access=memory_access)
+                entry(KIND_TOOL_CALL, actor, content_block=place, tool=listed, memory_access=memory_access, model=model)
             )
         elif block_type == "tool_result":
             tool_call_id = block.get("tool_use_id")
@@ -533,9 +564,9 @@ def entries_from_line(
                 )
             )
         elif block_type == "text" and record_type == "assistant":
-            line_entries.append(entry(KIND_MESSAGE_TEXT, actor, content_block=place))
+            line_entries.append(entry(KIND_MESSAGE_TEXT, actor, content_block=place, model=model))
         elif block_type in ("thinking", "redacted_thinking"):
-            line_entries.append(entry(KIND_THINKING, actor, content_block=place))
+            line_entries.append(entry(KIND_THINKING, actor, content_block=place, model=model))
     if not line_entries:
-        line_entries.append(entry(KIND_ENTRY if line_type is not None else KIND_UNFAMILIAR_ENTRY, actor))
+        line_entries.append(entry(KIND_ENTRY if line_type is not None else KIND_UNFAMILIAR_ENTRY, actor, model=model))
     return entries + line_entries
