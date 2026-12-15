@@ -1,14 +1,14 @@
-# Source applications: what goodall copies, and what each record is known to lack
+# Agent apps: what goodall copies, and what each record is known to lack
 
-A source application is an application whose agent sessions goodall
-captures. Applications that write the same files form an app family
+An agent app is a desktop or command-line program whose agent
+sessions goodall captures. Applications that write the same files form an app family
 (`GLOSSARY.md`). For every app family the baseline is the same (ADR 0019):
 when a work block ends, goodall copies, byte for byte, each agent session
 that has a record inside the work block, in the application's own layout.
 Goodall reconstructs nothing, so what a record lacks stays lacking. This
 page says what that is, one family at a time.
 
-| App family | Source applications | Copied to, in the log directory | Code |
+| App family | Agent apps | Copied to, in the log directory | Code |
 | --- | --- | --- | --- |
 | Claude | The Claude desktop app's Code tab; Claude Code in a terminal | `transcripts/`, `claude-config/` | `src/goodall/capture/claude_family.py` |
 | Antigravity | The Antigravity desktop app; `agy`, its command-line tool; the Antigravity IDE | `gemini/` | `src/goodall/capture/antigravity_family.py` |
@@ -53,7 +53,7 @@ log directory itself may be a link.
 
 ## The Claude family
 
-Both source applications write the same files in Claude Code's config
+Both agent apps write the same files in Claude Code's config
 folder, `~/.claude` unless `CLAUDE_CONFIG_DIR` names another:
 `projects/<project folder>/<session id>.jsonl`, one JSON record on each
 line, with a folder `<session id>/` beside it for subagent transcripts
@@ -125,7 +125,7 @@ prompt gate and heartbeats (`docs/capture/claude-code-hooks.md`), and telemetry
 
 ## The Antigravity family
 
-Google's agent for Gemini models, in three source applications: the
+Google's agent for Gemini models, in three agent apps: the
 Antigravity desktop app, `agy` (which replaced Gemini CLI in 2026), and
 the Antigravity IDE. Each keeps its own folder in `~/.gemini`
 (`antigravity/`, `antigravity-cli/`, `antigravity-ide/`), laid out the same
@@ -179,7 +179,7 @@ content. Two conversations held 175 steps.
 
 ## The Codex family
 
-OpenAI's agent, in two source applications: the ChatGPT desktop app, which
+OpenAI's agent, in two agent apps: the ChatGPT desktop app, which
 carries Codex, and `codex`, its command-line tool. Codex calls an agent
 session a thread. Both keep a thread as rollout files in Codex's folder,
 `~/.codex` unless `CODEX_HOME` names another, and goodall copies a

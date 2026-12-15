@@ -469,7 +469,7 @@ def run_stop(
     has something to do, which is to clear the pause, so it says so and
     exits 0. The rule is in "Command-line conventions" in AGENTS.md. The same holds for its
     agent sessions: one that could not be copied yet is a warning, because
-    its source application still holds it and goodall tries again. And for
+    its agent app still holds it and goodall tries again. And for
     ActivityWatch's data, which ActivityWatch itself keeps: a copy that
     fails is a warning saying it is taken at the next goodall start, stop
     or status.
@@ -484,7 +484,7 @@ def run_stop(
 
     `Claude sessions` counts those the work block's heartbeats named, which
     only Claude Code's hooks leave; `Agent sessions copied` counts those,
-    of every source application, with a record inside the work block.
+    of every agent app, with a record inside the work block.
     """
     eval_reading = find_eval_for_work_blocks()
     if isinstance(eval_reading, list):
@@ -1573,7 +1573,7 @@ def agent_sessions_not_copied_failure(copies: agent_session_copies.CopyResult) -
             "directory. " + " ".join(copies.problems)
         ),
         why=(
-            "The agent sessions are the record of what the agents did. Their source application still holds them, "
+            "The agent sessions are the record of what the agents did. Their agent app still holds them, "
             "so nothing is lost yet, and goodall tries again each time you run goodall start, stop or status."
         ),
         what_to_do_next=(

@@ -36,7 +36,7 @@ Two jobs, by event:
   Claude config folder this Claude Code uses (goodall.capture.claude_family), so
   goodall finds its session files when a work block ends. Hooks copy
   nothing: agent sessions are copied when a work block ends, the same way
-  for every source application (goodall.capture.agent_session_copies, ADR 0019).
+  for every agent app (goodall.capture.agent_session_copies, ADR 0019).
 
 Decisions a reader would otherwise reverse-engineer (PROVISIONAL unless the
 owner says otherwise):

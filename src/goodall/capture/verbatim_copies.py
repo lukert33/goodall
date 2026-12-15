@@ -1,6 +1,6 @@
-"""Copying files into the log directory, verbatim: the machinery every source application's copies go through.
+"""Copying files into the log directory, verbatim: the machinery every agent app's copies go through.
 
-A source application's own records are raw records (ADR 0003): goodall
+An agent app's own records are raw records (ADR 0003): goodall
 copies them byte for byte and never rewrites, redacts or re-encodes them.
 This module knows how to copy a file that way and nothing about any one
 application. What to copy, and where the copies go, is described by a
@@ -30,7 +30,7 @@ Decisions a reader would otherwise reverse-engineer:
   nanosecond, as the source. The copy takes the source's modification
   time so that this comparison works. It is a cheap stand-in for comparing
   bytes; a tool that rewrote a file and then set its modification time
-  back would fool it, and no source application is known to do that.
+  back would fool it, and no agent app is known to do that.
 - A changed file is copied again in full, not appended to, because only a
   whole new file can be renamed into place atomically. The earlier copy is
   then read once more to check that the new one starts with it.
@@ -207,7 +207,7 @@ class Copying:
 
 @dataclass(frozen=True)
 class Mirror:
-    """A folder of a source application's and the folder in the log directory that copies it, path for path.
+    """A folder of an agent app's and the folder in the log directory that copies it, path for path.
 
     `copies_folder_names` is where the copies go, inside the log directory;
     an earlier copy that is replaced goes to `<superseded_folder_name>/

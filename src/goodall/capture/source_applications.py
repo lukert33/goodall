@@ -1,7 +1,7 @@
-"""What goodall needs to know about a source application: the seam between the baseline and each app family.
+"""What goodall needs to know about an agent app: the seam between the baseline and each app family.
 
-A source application is an application whose agent sessions goodall
-captures (GLOSSARY.md). Applications that write the same files form an app
+An agent app is a desktop or command-line program whose agent
+sessions goodall captures (GLOSSARY.md). Applications that write the same files form an app
 family, and goodall handles a family once. For every family the baseline is
 the same (ADR 0019): when a work block ends, goodall copies, byte for byte,
 each agent session that has a record inside the work block.
@@ -59,7 +59,7 @@ from goodall.capture.verbatim_copies import Copying, status_or_none
 
 @dataclass(frozen=True)
 class AgentSession:
-    """One agent session as its source application keeps it.
+    """One agent session as its agent app keeps it.
 
     `id` is the application's own id for it. `folder` is the folder the
     application keeps it in; what that folder is, and which files in it

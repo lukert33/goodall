@@ -1,13 +1,13 @@
 # The capture seat
 
 This seat covers how goodall records work as it happens: the hooks, the work
-block, the copies of each source application's own records, the telemetry,
+block, the copies of each agent app's own records, the telemetry,
 and goodall's own records in the record repo.
 
 ## Area
 
 Hooks and the prompt gate; the work block, from start to stop, and its
-fixes and deletion; each source application and the verbatim copies of its
+fixes and deletion; each agent app and the verbatim copies of its
 agent sessions; ActivityWatch while goodall is recording; the telemetry
 receiver and its receipts; goodall's own records and the record repo.
 
@@ -22,7 +22,7 @@ receiver and its receipts; goodall's own records and the record repo.
   for the commands it owns, and follow `storytelling-context.md` in the
   strategy briefs. When this seat changes a message it checks the words
   against that brief and `GLOSSARY.md`.
-- When a source application's real behavior matters, test it by hand
+- When an agent app's real behavior matters, test it by hand
   against the real application and save what held and what did not, dated,
   in Beads memory.
 - Keep the hook and record docs true in the same change as the behavior.

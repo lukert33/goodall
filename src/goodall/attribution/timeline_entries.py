@@ -51,8 +51,8 @@ from goodall.attribution.human_activity import PROVISIONAL_CATEGORIES, UNCATEGOR
 # The version of the rules that decide what a timeline entry holds.
 TIMELINE_RULES_VERSION = "18"
 
-# Where a raw record is kept: the log directory (copies of each source
-# application's files, and of ActivityWatch's data), the record repo (what
+# Where a raw record is kept: the log directory (copies of each agent
+# app's files, and of ActivityWatch's data), the record repo (what
 # a person wrote on purpose), or, for a preview
 # (goodall.attribution.timeline_preview), where nothing has been copied,
 # Claude Code's own projects folder, Codex's own folder (CODEX_HOME, or
@@ -76,7 +76,7 @@ SOURCE_GOODALL = "goodall"
 SOURCE_ANTIGRAVITY = "antigravity"
 SOURCES = (SOURCE_CLAUDE, SOURCE_CODEX, SOURCE_ACTIVITYWATCH, SOURCE_RECORD_REPO, SOURCE_GOODALL, SOURCE_ANTIGRAVITY)
 
-# Which source application wrote a Claude family record, by the value of
+# Which agent app wrote a Claude family record, by the value of
 # its `entrypoint` field (docs/capture/source-applications.md).
 SOURCE_APPLICATIONS_BY_ENTRYPOINT = {
     "claude-desktop": "claude_desktop_code_tab",
@@ -242,7 +242,7 @@ MCP_TOOL_NAME_PREFIX = "mcp__"
 
 # The applications goodall names when one was in front, by the name
 # ActivityWatch's window watcher gives it on macOS. Browsers, terminals,
-# editors, the source applications, and what macOS itself shows. An
+# editors, the agent apps, and what macOS itself shows. An
 # application that is not here is `other_application`; add its name when
 # knowing it matters to an eval.
 KNOWN_APPLICATIONS = (
@@ -346,7 +346,7 @@ class TimelineEntry:
       and the kind it
       makes the entry's event address (event_address).
     - The rest say more where the kind has more to say, and are None
-      otherwise: the source application, the type of transcript line, the
+      otherwise: the agent app, the type of transcript line, the
       rule that gave the actor label, the tool, the application in front,
       the human action's category, the outcome, how a tool call and
       its result touched the agent's memory (`memory_access`), and, for a
@@ -409,14 +409,14 @@ def listed_purpose(purpose: str) -> str:
 
 
 def listed_originator(originator: object) -> str | None:
-    """The source application a Codex `originator` value stands for; None when the record carries none."""
+    """The agent app a Codex `originator` value stands for; None when the record carries none."""
     if not isinstance(originator, str) or originator == "":
         return None
     return SOURCE_APPLICATIONS_BY_ORIGINATOR.get(originator, OTHER_SOURCE_APPLICATION)
 
 
 def listed_source_application(entrypoint: object) -> str | None:
-    """The source application an `entrypoint` value stands for; None when the record carries none."""
+    """The agent app an `entrypoint` value stands for; None when the record carries none."""
     if not isinstance(entrypoint, str) or entrypoint == "":
         return None
     return SOURCE_APPLICATIONS_BY_ENTRYPOINT.get(entrypoint, OTHER_SOURCE_APPLICATION)

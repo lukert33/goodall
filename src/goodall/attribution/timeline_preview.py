@@ -1,4 +1,4 @@
-"""A preview timeline: one built straight from the source applications' own folders, read in place, nothing copied.
+"""A preview timeline: one built straight from the agent apps' own folders, read in place, nothing copied.
 
 The backfill's preview (Beads epic goodall-1wj) shows a person what their
 Claude Code, Codex and Antigravity history on this Mac would give, before
@@ -70,7 +70,7 @@ def build_preview_timeline(
     antigravity_conversations: Collection[tuple[str, str]] | None = None,
     on_progress: Callable[[int, int], None] | None = None,
 ) -> BuildResult:
-    """Build a preview timeline from the source applications' folders, read in place, and write it in `output_folder`.
+    """Build a preview timeline from the agent apps' folders, read in place, and write it in `output_folder`.
 
     - `projects_folder` is Claude Code's projects folder
       (`$CLAUDE_CONFIG_DIR/projects`, or `~/.claude/projects`). Nothing in it
