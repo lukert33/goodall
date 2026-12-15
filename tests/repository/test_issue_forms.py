@@ -86,11 +86,16 @@ def test_impact_is_a_required_dropdown_with_four_answers() -> None:
     assert "required: true" in block
     options = option_lines(text)
     assert len(options) == 4
-    assert any("Nothing went wrong: I have an idea." in option for option in options)
+    assert options == [
+        '"I could not go on with what I was doing."',
+        '"Part of what I was doing broke, but I found a way around it."',
+        '"It was confusing or awkward, but nothing was lost."',
+        '"Nothing went wrong. I have an idea to share."',
+    ]
 
 
 def test_every_option_that_holds_a_colon_is_quoted() -> None:
-    # Unquoted, "It stopped me: I could not go on." is read as a mapping
+    # Unquoted, an answer such as "It stopped me: I could not go on." is read as a mapping
     # (key "It stopped me"), and GitHub refuses the form.
     for option in option_lines(FORM.read_text()):
         if ": " in option:
@@ -129,5 +134,10 @@ def test_every_text_value_with_a_colon_is_quoted() -> None:
 
 def test_the_form_opens_with_the_privacy_note_and_lists_agent_apps() -> None:
     text = FORM.read_text()
-    assert text.index("do not paste transcripts") < text.index("id: impact")
+    assert (
+        "This page is public, so please describe what happened in your own words "
+        "and leave out transcripts, prompts, file contents and secrets."
+    ) in text
+    assert text.index("leave out transcripts") < text.index("id: impact")
+    assert ("If something went wrong, please give the output of goodall --version and your macOS version.") in text
     assert "id: agent_apps" in text and "type: checkboxes" in text
