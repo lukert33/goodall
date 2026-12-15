@@ -255,3 +255,67 @@ def test_update_without_uv_says_how_to_install_it(setup: Setup) -> None:
 def test_the_every_account_folder_is_recognized_by_where_goodall_runs() -> None:
     assert update_command.is_under_every_account_install(system_places.GOODALL_INSTALL_FOLDER / "bin" / "python")
     assert not update_command.is_under_every_account_install(Path("/Users/someone/.local/share/uv/tools/goodall"))
+
+
+def test_update_does_not_move_a_clone_on_main_that_is_ahead_of_the_newest_tag(setup: Setup) -> None:
+    git(setup.clone, "checkout", "main")
+    git(setup.clone, "pull", "--ff-only")
+    git(setup.upstream, "commit", "--allow-empty", "-m", "Work after the newest tag")
+    git(setup.clone, "pull", "--ff-only")
+    head_before = git(setup.clone, "rev-parse", "HEAD")
+
+    run = run_update(setup, "--json")
+
+    assert run.exit_code == exit_codes.SUCCESS, run.everything_printed
+    assert run.document["outcome"] == "already_newest"
+    assert git(setup.clone, "rev-parse", "HEAD") == head_before
+    assert git(setup.clone, "branch", "--show-current").strip() == "main"
+    assert all(call.arguments[0] != UV for call in setup.runner.calls)
+
+
+def test_update_says_in_words_that_a_clone_ahead_of_the_newest_tag_is_past_it(setup: Setup) -> None:
+    git(setup.clone, "checkout", "main")
+    git(setup.clone, "pull", "--ff-only")
+
+    run = run_update(setup)
+
+    assert run.exit_code == exit_codes.SUCCESS
+    assert "at or past the newest version" in run.everything_printed
+
+
+def test_update_retries_the_reinstall_when_the_clone_is_at_the_newest_tag_but_the_installed_version_is_older(
+    setup: Setup, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    git(setup.clone, "fetch", "--tags")
+    git(setup.clone, "checkout", "v0.10.0")
+    monkeypatch.setattr(update_command, "installed_version", lambda: "0.2.0")
+
+    run = run_update(setup, "--json")
+
+    assert run.exit_code == exit_codes.SUCCESS, run.everything_printed
+    assert run.document["outcome"] == "updated"
+    assert [UV, "tool", "install", "--reinstall", str(setup.clone)] in [call.arguments for call in setup.runner.calls]
+
+
+def test_update_refuses_a_detached_head_with_commits_that_are_on_no_branch_or_release(setup: Setup) -> None:
+    (setup.clone / "mine.txt").write_text("mine\n")
+    git(setup.clone, "add", "-A")
+    git(setup.clone, "commit", "-m", "My own change on a detached head")
+    head_before = git(setup.clone, "rev-parse", "HEAD")
+
+    run = run_update(setup)
+
+    assert run.exit_code == exit_codes.ERROR
+    assert "commits of your own" in run.everything_printed
+    assert git(setup.clone, "rev-parse", "HEAD") == head_before
+    assert all(call.arguments[0] != UV for call in setup.runner.calls)
+
+
+def test_update_moves_a_detached_head_that_is_inside_a_release(setup: Setup) -> None:
+    git(setup.clone, "fetch", "--tags")
+    git(setup.clone, "checkout", "v0.2.0")
+
+    run = run_update(setup)
+
+    assert run.exit_code == exit_codes.SUCCESS, run.everything_printed
+    assert head_tag(setup.clone) == "v0.10.0"

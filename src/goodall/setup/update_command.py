@@ -18,7 +18,11 @@ Decisions a reader would otherwise reverse-engineer:
   `v0.10.0` is newer than `v0.9.0`.
 - **A clone left on `main` is fine** when everything on it is already on `origin/main`: the README's own install
   leaves the clone there, and checking out a tag loses nothing. Any other branch, or commits not upstream, is the
-  person's own work and stops the update. A detached HEAD (where a previous update leaves the clone) is fine.
+  person's own work and stops the update. A detached HEAD (where a previous update leaves the clone) is fine only
+  when it is reachable from `origin/main` or a release tag; commits made there would be left on no branch.
+- **Never backward.** `main` is normally ahead of the newest tag. When the newest tag is already an ancestor of
+  HEAD, nothing changes and the report says goodall is at or past the newest version. The one exception is HEAD
+  exactly at the tag with an older installed version, which retries a failed reinstall.
 - **No migration.** Files goodall cannot rebuild are upgraded when read and never rewritten (ADR 0028).
 - **The menu bar icon is not rebuilt or restarted.** It is installed only in `/Applications`, built and owned by
   root (ADR 0022, ADR 0024); it only runs goodall commands, so it works against the new goodall. When one is
@@ -104,7 +108,13 @@ def run_update(terminal: Terminal, runner: Runner, clock: Clock, as_json: bool) 
     if isinstance(newest, Failure):
         return show_report(terminal, UpdateReport("failed", old_version, None, newest), as_json)
     tag, new_version = newest
-    if new_version == old_version and describe_head(runner, clone) == tag:
+    if describe_head(runner, clone) == tag:
+        if new_version == old_version:
+            return show_report(terminal, UpdateReport("already_newest", old_version, new_version, None), as_json)
+        # The clone is at the tag but the installed goodall is older: an earlier reinstall failed. Retry it.
+    elif git(runner, clone, "merge-base", "--is-ancestor", tag, "HEAD").succeeded:
+        # The clone is past the newest tag (the README's install leaves it on main). Checking out the tag would
+        # move the person backward.
         return show_report(terminal, UpdateReport("already_newest", old_version, new_version, None), as_json)
     problem = move_and_reinstall(runner, clone, tag)
     outcome = "updated" if problem is None else "failed"
@@ -143,7 +153,7 @@ def show_report(terminal: Terminal, report: UpdateReport, as_json: bool) -> int:
         terminal.show_paragraph(report.failure.what_happened + " " + report.failure.what_to_do_next)
         terminal.show_commands(report.failure.commands_to_try)
     elif report.outcome == "already_newest":
-        terminal.show_paragraph(f"goodall {report.old_version} is already the newest version. Nothing was changed.")
+        terminal.show_paragraph(f"goodall {report.old_version} is at or past the newest version. Nothing was changed.")
     else:
         terminal.show_paragraph(f"Updated goodall from {report.old_version} to {report.new_version}.")
     if icon_note:
@@ -181,9 +191,7 @@ def check_clone_is_the_persons_to_move(runner: Runner, clone: Path) -> Failure |
             what_to_do_next="Commit or stash your changes, or undo them, then run goodall update again.",
         )
     branch = git(runner, clone, "branch", "--show-current").standard_output.strip()
-    if branch == "":
-        return None
-    if branch != "main":
+    if branch not in ("", "main"):
         return Failure(
             kind="clone_on_own_branch",
             what_happened=f"The clone at {clone} is on your own branch, {branch}. Nothing was changed.",
@@ -194,23 +202,30 @@ def check_clone_is_the_persons_to_move(runner: Runner, clone: Path) -> Failure |
     if not fetched.succeeded:
         return git_failed("fetch the newest versions", fetched)
     upstream = git(runner, clone, "merge-base", "--is-ancestor", "HEAD", "origin/main")
-    if not upstream.succeeded:
-        return Failure(
-            kind="clone_has_own_commits",
-            what_happened=f"The clone at {clone} has commits of your own on main. Nothing was changed.",
-            why="Moving to a release would leave them behind.",
-            what_to_do_next=(
-                "Move your commits to a branch of their own (git branch my-work), then run goodall update again."
-            ),
-        )
-    return None
+    if upstream.succeeded or head_is_inside_a_release(runner, clone):
+        return None
+    where = "on main" if branch == "main" else "on a detached HEAD"
+    return Failure(
+        kind="clone_has_own_commits",
+        what_happened=f"The clone at {clone} has commits of your own {where}. Nothing was changed.",
+        why="Moving to a release would leave them behind.",
+        what_to_do_next=(
+            "Move your commits to a branch of their own (git branch my-work), then run goodall update again."
+        ),
+    )
+
+
+def head_is_inside_a_release(runner: Runner, clone: Path) -> bool:
+    """True when some release tag contains HEAD, so HEAD is a released commit (where an update leaves the clone)."""
+    containing = git(runner, clone, "tag", "--contains", "HEAD")
+    for tag in containing.standard_output.split():
+        if RELEASE_TAG_PATTERN.match(tag):
+            return True
+    return False
 
 
 def newest_tag(runner: Runner, clone: Path) -> tuple[str, str] | Failure:
-    """The newest release tag in the clone and its version, after fetching, or the failure."""
-    fetched = git(runner, clone, "fetch", "--tags", "origin")
-    if not fetched.succeeded:
-        return git_failed("fetch the newest versions", fetched)
+    """The newest release tag in the clone and its version, or the failure. The clone was fetched just before."""
     listed = git(runner, clone, "tag", "--list")
     best: tuple[tuple[int, int, int], str] | None = None
     for tag in listed.standard_output.split():
