@@ -514,11 +514,15 @@ def run_stop(
         remember_stop_if_chosen(log_directory, now, background)
         return exit_codes.SUCCESS
     pause = work_blocks.read_pause(log_directory)
+    # Remembered before anything slow, and before the pause is cleared, so
+    # the prompt gate never finds neither file while the copies are made.
+    # While the marker stands the gate ignores it. Even with nothing to
+    # stop, the person has said they want recording stopped, so it holds.
+    remember_stop_if_chosen(log_directory, now, background)
     # Stopping always ends a pause as well: after goodall stop, the next
     # work block continues nothing.
     work_blocks.clear_pause(log_directory)
     if active is None and pause is not None:
-        remember_stop_if_chosen(log_directory, now, background)
         terminal.show_paragraph(
             "Recording was paused, so there was no work block to end. The pause is cleared: goodall is not "
             f"recording, and your next work block will not continue the one you paused on {pause.workstream}. "
@@ -529,7 +533,6 @@ def run_stop(
         terminal.show_failure(nothing_to_stop_failure())
         return exit_codes.ERROR
     end_active_work_block(terminal, runner, eval_reading, active, now, "Stopped", timeline_builder)
-    remember_stop_if_chosen(log_directory, now, background)
     if background is not None:
         show_notification(terminal, runner, notifications.background_stop(active.record.workstream, background))
     return exit_codes.SUCCESS
@@ -540,13 +543,17 @@ def remember_stop_if_chosen(log_directory: Path, now: datetime, background: str 
 
     Every stop counts as the person's choice except one made because they
     signed out: signing in again starts recording (ADR 0021), so the
-    account was never meant to go unrecorded. A stop by a script or
+    account was never meant to go unrecorded, and that stop forgets any
+    earlier choice, so prompts are refused until recording starts. A stop
+    that finds nothing to stop still counts: the person has said they want
+    recording stopped. A stop by a script or
     schedule counts, because the person or their researcher set it up to
     stop recording. A stop file that cannot be written loses only that:
     the work block has ended and its record is safe, so it is not a
     failure, and the gate then refuses as it did before.
     """
     if background == notifications.SIGN_OUT:
+        work_blocks.clear_stopped(log_directory)
         return
     try:
         work_blocks.write_stopped(log_directory, now)
@@ -598,8 +605,11 @@ def run_pause(
     show_settling(terminal, settling)
     active = work_blocks.active_work_block(log_directory, now)
     if active is not None:
-        end_active_work_block(terminal, runner, eval_reading, active, now, "Paused", timeline_builder)
+        # Written first, so the prompt gate lets prompts through as soon as
+        # the marker is gone, not only after the copies; it ignores the
+        # pause while the marker stands.
         work_blocks.write_pause(log_directory, active.id, active.record.workstream, now)
+        end_active_work_block(terminal, runner, eval_reading, active, now, "Paused", timeline_builder)
         terminal.show_paragraph(RECORDING_IS_PAUSED + HOW_TO_RECORD_AGAIN)
         if background is not None:
             show_notification(terminal, runner, notifications.background_pause(active.record.workstream, background))
@@ -620,6 +630,9 @@ def run_pause(
             f"{describe_moment(pause.paused_at)}, so nothing was changed. " + HOW_TO_RECORD_AGAIN
         )
         return exit_codes.SUCCESS
+    # Nothing to pause, but the person has said they want recording to
+    # stop, so the prompt gate lets their prompts through (goodall-t2b1).
+    remember_stop_if_chosen(log_directory, now, background)
     terminal.show_failure(nothing_to_pause_failure())
     return exit_codes.ERROR
 

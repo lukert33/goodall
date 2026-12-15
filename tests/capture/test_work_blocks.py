@@ -2857,3 +2857,46 @@ def test_a_stop_file_goodall_cannot_read_still_lets_prompts_through(eval_account
     prompt = send_prompt(eval_account)
 
     assert prompt.exit_code == exit_codes.SUCCESS, prompt.standard_error
+
+
+def test_stopping_after_goodall_already_closed_the_work_block_at_its_time_limit_lets_prompts_through(
+    eval_account: EvalAccount,
+) -> None:
+    # Whether goodall or the person's own stop settled the work block, the
+    # person chose to stop, so the outcome is the same.
+    end_recording(eval_account, "time_limit_settled")
+    stop = run_goodall(eval_account, ["stop"])
+    assert stop.exit_code == exit_codes.ERROR
+
+    prompt = send_prompt(eval_account)
+
+    assert prompt.exit_code == exit_codes.SUCCESS, prompt.standard_error
+
+
+def test_pausing_after_goodall_already_closed_the_work_block_lets_prompts_through(eval_account: EvalAccount) -> None:
+    end_recording(eval_account, "time_limit_settled")
+    assert run_goodall(eval_account, ["pause"]).exit_code == exit_codes.ERROR
+
+    prompt = send_prompt(eval_account)
+
+    assert prompt.exit_code == exit_codes.SUCCESS, prompt.standard_error
+
+
+def test_a_stop_at_sign_out_forgets_an_earlier_choice_to_stop(eval_account: EvalAccount) -> None:
+    end_recording(eval_account, "stop")
+    run_goodall(eval_account, ["stop", "--background", "sign-out"])
+
+    prompt = send_prompt(eval_account)
+
+    assert prompt.exit_code == exit_codes.CLAUDE_CODE_REFUSES_PROMPT
+
+
+def test_stopping_with_a_pause_goodall_cannot_read_keeps_prompts_going_through(eval_account: EvalAccount) -> None:
+    end_recording(eval_account, "pause")
+    pause_file(eval_account).write_text("{cut short")
+    assert send_prompt(eval_account).exit_code == exit_codes.SUCCESS
+
+    run_goodall(eval_account, ["stop"])
+
+    prompt = send_prompt(eval_account)
+    assert prompt.exit_code == exit_codes.SUCCESS, prompt.standard_error

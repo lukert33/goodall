@@ -51,7 +51,9 @@ def add_arguments(commands: argparse._SubParsersAction) -> None:  # type: ignore
     add_background_argument(start, notifications.BACKGROUND_STARTS, "started")
     start.set_defaults(command_name="start")
 
-    stop = commands.add_parser("stop", help="End the current work block, which closes the prompt gate.")
+    stop = commands.add_parser(
+        "stop", help="End the current work block; your prompts then go through unrecorded until goodall start."
+    )
     add_background_argument(stop, notifications.BACKGROUND_STOPS, "stopped")
     stop.set_defaults(command_name="stop")
 

@@ -16,8 +16,9 @@ ERROR = 1
 # or no command at all. Nothing was attempted.
 USAGE_ERROR = 2
 
-# The prompt gate is closed: no work block is active, so the prompt must not
-# go through to the agent. For goodall's own commands that report on the
+# The prompt gate is closed: no work block is active, and the person did not
+# choose to pause or stop (goodall-t2b1), so the prompt must not go through
+# to the agent. For goodall's own commands that report on the
 # gate. Trap: `goodall hook` does not return it; see the next code.
 PROMPT_GATE_CLOSED = 3
 

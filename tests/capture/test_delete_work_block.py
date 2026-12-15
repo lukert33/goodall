@@ -282,7 +282,8 @@ def test_deleting_a_work_block_removes_what_it_captured_and_leaves_a_record_sayi
     # The Claude session's file-edit backups were all goodall copied from the rest of the config folder.
     assert files_under(eval_account.log_directory / "claude-config") == []
     assert files_under(eval_account.log_directory / "telemetry") == []
-    assert files_under(eval_account.log_directory / "work-blocks") == []
+    # Only the person's choice to stop recording is left, which names no work block (goodall-t2b1).
+    assert files_under(eval_account.log_directory / "work-blocks") == ["stopped.json"]
     record_file = eval_account.record_repo / "work-blocks" / f"{work_block_id}.json"
     assert json.loads(record_file.read_text()) == {
         "schema_version": 3,
@@ -902,7 +903,11 @@ def test_deleting_the_paused_work_block_removes_the_pause_so_the_next_work_block
     # The pause named the deleted work block, and when it was paused: it is
     # part of what goodall kept about that work block, so it goes too.
     assert not pause_file(eval_account).exists()
-    assert files_under(eval_account.log_directory / "work-blocks") == []
+    # The person's choice to stop recording stays, so the prompt gate still
+    # lets prompts through (goodall-t2b1); it names no work block.
+    assert files_under(eval_account.log_directory / "work-blocks") == ["stopped.json"]
+    stopped_text = (eval_account.log_directory / "work-blocks" / "stopped.json").read_text()
+    assert work_block_id not in stopped_text
     status = run_goodall(eval_account, monkeypatch, ["status", "--json"], AFTERNOON_START + timedelta(minutes=1))
     document = json.loads(status.standard_output)
     assert document["paused"] is False
@@ -1052,7 +1057,8 @@ def test_what_a_work_block_captured_is_found_the_same_way_in_both_account_modes(
     assert previews["mixed"] == previews["dedicated"]
     assert {"kind": "agent_session_copies", "files": 3, "rebuild_command": None} in previews["mixed"][0]
     assert previews["mixed"][1] == [{"app_family": "Claude", "id": DELETED_SESSION}]
-    assert files_left["mixed"] == files_left["dedicated"] == ([], [], [])
+    # The stop the morning's goodall stop left names no work block, so it stays (goodall-t2b1).
+    assert files_left["mixed"] == files_left["dedicated"] == ([], [], ["stopped.json"])
 
 
 # ---------------------------------------------------------------------------
