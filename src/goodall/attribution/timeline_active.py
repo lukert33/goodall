@@ -19,12 +19,10 @@ How it works, all inside one scratch folder,
    session a person deleted (`goodall delete`) is never copied. A
    session goodall started itself is passed over, and its record is
    copied instead (see below).
-2. For an eval that includes ActivityWatch, its events since its last copy
-   taken before the work block started are copied into the scratch folder
-   too (goodall.capture.activitywatch_copies.take_copy). In mixed account
-   mode, where goodall keeps only what ActivityWatch recorded inside work
-   blocks (ADR 0021, amended 2026-12-12), the copy is of this work block
-   alone, from its start to the moment asked.
+2. For an eval that includes ActivityWatch, its events from the work
+   block's start to the moment asked are copied into the scratch folder
+   too (goodall.capture.activitywatch_copies.take_copy), as the copy made
+   when the work block ends will hold only that work block's time.
 3. A timeline is built from the scratch folder and the record repo, into
    the scratch folder (goodall.attribution.timeline), and the entries that
    overlap the work block up to now are read from it. One that began after
@@ -85,7 +83,6 @@ Decisions a reader would otherwise reverse-engineer:
   and the rest is still shown, as when a work block ends.
 """
 
-import json
 import shutil
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -107,7 +104,7 @@ from goodall.capture.verbatim_copies import (
     make_folders,
 )
 from goodall.core.derived_folders import TIMELINE_FOLDER_NAME
-from goodall.core.eval_config import EvalForThisAccount, activitywatch_is_kept_to_work_blocks, activitywatch_is_used
+from goodall.core.eval_config import EvalForThisAccount, activitywatch_is_used
 from goodall.core.runner import Runner
 from goodall.core.terminal import Failure
 
@@ -328,13 +325,13 @@ def copy_activitywatch(
     started_at: datetime,
     now: datetime,
 ) -> Failure | None:
-    """Copy ActivityWatch's events since before the work block began into the scratch folder (step 2).
+    """Copy ActivityWatch's events from the work block's start to `now` into the scratch folder (step 2).
 
     Nothing is asked for an account whose record ActivityWatch is not part
-    of (eval_config.activitywatch_is_used). In mixed account mode only the
-    events from the work block's start to `now` are asked for, as for the
-    copy made when it ends. Returns the warning when the copy could not be
-    taken; the rest of the timeline is shown without window activity.
+    of (eval_config.activitywatch_is_used). Only the work block's own time
+    is asked for, as for the copy made when it ends. Returns the warning
+    when the copy could not be taken; the rest of the timeline is shown
+    without window activity.
     """
     local_settings = eval_reading.local_settings
     if not activitywatch_is_used(local_settings, eval_reading.eval_config):
@@ -346,50 +343,16 @@ def copy_activitywatch(
             "Local settings do not record ActivityWatch's port and identifier, so goodall cannot tell its own "
             "ActivityWatch from another account's."
         )
-    log_directory = local_settings.log_directory.path
+    so_far = activitywatch_copies.WorkBlockTime(work_block_id, started_at, now)
     try:
-        if activitywatch_is_kept_to_work_blocks(local_settings):
-            so_far = activitywatch_copies.WorkBlockTime(work_block_id, started_at, now)
-            activitywatch_copies.take_copy(
-                runner, scratch_folder, port, device_id, local_settings.settings_file, now, so_far
-            )
-            return None
-        copy_notes_from_before(log_directory, scratch_folder, started_at)
-        activitywatch_copies.take_copy(runner, scratch_folder, port, device_id, local_settings.settings_file, now)
+        activitywatch_copies.take_copy(
+            runner, scratch_folder, port, device_id, local_settings.settings_file, now, so_far
+        )
     except activitywatch_copies.CopyStopped as stopped:
         return activitywatch_left_out_failure(stopped.failure.what_happened)
     except OSError as error:
         return activitywatch_left_out_failure(f"The copy could not be written: {describe_error(error)}.")
     return None
-
-
-def copy_notes_from_before(log_directory: Path, scratch_folder: Path, started_at: datetime) -> None:
-    """Put the notes of the ActivityWatch copies taken before the work block began into the scratch folder.
-
-    take_copy reads them to know where each bucket's last copy ended, so
-    the copy it takes starts there rather than holding everything. A note
-    that cannot be read is left out, which at worst makes the copy longer.
-    Raises OSError when the scratch folder cannot be written.
-    """
-    notes_folder = log_directory / activitywatch_copies.SYNC_FOLDER_NAME / activitywatch_copies.NOTES_FOLDER_NAME
-    if not notes_folder.is_dir():
-        return
-    scratch_notes_folder = make_folders(
-        scratch_folder, [activitywatch_copies.SYNC_FOLDER_NAME, activitywatch_copies.NOTES_FOLDER_NAME]
-    )
-    for note_file in sorted(notes_folder.iterdir()):
-        if not note_file.name.endswith(".json"):
-            continue
-        try:
-            note = activitywatch_copies.upgrade_note(json.loads(note_file.read_text(encoding="utf-8")))
-            if note is None:
-                continue
-            copied_at = datetime.fromisoformat(note["copied_at"])
-        except (OSError, ValueError, KeyError, TypeError):
-            continue
-        if copied_at.tzinfo is None or copied_at > started_at:
-            continue
-        shutil.copyfile(note_file, scratch_notes_folder / note_file.name)
 
 
 def agent_sessions_left_out_failure(problems: list[str]) -> Failure:

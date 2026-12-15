@@ -266,7 +266,10 @@ eval account's ActivityWatch server answers into the log directory
 (`src/goodall/capture/activitywatch_copies.py`, ADR 0016). A copy is taken by
 `goodall stop`, and by the next `goodall start` or `goodall status` for a work
 block that ended without one or whose copy failed. Nothing is asked of
-ActivityWatch while a work block simply runs, and never from a hook.
+ActivityWatch while a work block simply runs, and never from a hook. Each
+copy is of one work block and holds only what ActivityWatch recorded
+inside it, in either account mode (goodall-g2g, ADR 0016 amended
+2026-12-15); "Copies of one work block" below says how.
 
 ```
 <log directory>/
@@ -275,10 +278,11 @@ ActivityWatch while a work block simply runs, and never from a hook.
       info.json                           GET /api/0/info
       buckets.json                        GET /api/0/buckets/
       events/
-        aw-watcher-window_<hostname>.json GET /api/0/buckets/<bucket id>/events
+        aw-watcher-window_<hostname>.json GET /api/0/buckets/<bucket id>/events?start=…&end=…
         aw-watcher-afk_<hostname>.json
   activitywatch-sync/                     goodall's own bookkeeping, never raw
-    copies/20261126T150405.123456Z.json   what goodall asked for that copy
+    work-block-copies/<work block id>.json  what goodall asked for that work block's copy
+    copies/20261126T150405.123456Z.json   an older goodall's note for a whole-account copy (see below)
     copy-wanted.json                      present while a work block has ended and no copy was taken since
     copy-in-progress/                     a copy being fetched; moved to activitywatch/ only when whole
 ```
@@ -296,43 +300,49 @@ What a reader of the copies needs to know:
 - **The file name is the bucket id, quoted** as in a web address
   (`urllib.parse.quote(bucket_id, safe="")`, undone by `unquote`), because a
   bucket id holds the Mac's hostname.
-- **A bucket's first copy holds everything the bucket has**, including events
-  from before the eval's first work block. A later copy holds the events from
-  ten minutes before the bucket's last copy to the moment of this one. The
-  note in `activitywatch-sync/copies/` gives, for each bucket, the `start_at`
+- **Copies taken before 2026-12-15 in dedicated account mode are not of
+  one work block.** An older goodall copied everything since the last copy:
+  a bucket's first copy held everything the bucket had, including events
+  from before the eval's first work block, and a later copy held the events
+  from ten minutes before the bucket's last copy to the moment of this one.
+  So such a copy can hold time outside any work block. Its note is in
+  `activitywatch-sync/copies/` and gives, for each bucket, the `start_at`
   and `end_at` goodall asked for (both null for a first copy), the events
-  `file`, and the `device_id` the copy came from. A note is kept as written:
-  one with `schema_version` 1 names the range `start` and `end`, and goodall
-  reads it as version 2 without rewriting it (ADR 0028).
-- **Copies overlap, so the same event can be in two of them.** ActivityWatch
-  lengthens its newest event while the same window stays in front, and the
-  server cuts an event that crosses the start of a range to fit, keeping its
-  `id`. So an event in a later copy can be a shortened piece of one in an
-  earlier copy, or a longer version of it. Take events with one `id` in one
-  bucket as one event, running from the earliest start to the latest end seen.
+  `file`, and the `device_id` the copy came from. A note is kept as
+  written: one with `schema_version` 1 names the range `start` and `end`,
+  and goodall reads it as version 2 without rewriting it (ADR 0028). These
+  copies stay as they are (invariant 2).
+- **Those older copies overlap, so the same event can be in two of them.**
+  ActivityWatch lengthens its newest event while the same window stays in
+  front, and the server cuts an event that crosses the start of a range to
+  fit, keeping its `id`. So an event in a later copy can be a shortened
+  piece of one in an earlier copy, or a longer version of it. Take events
+  with one `id` in one bucket as one event, running from the earliest
+  start to the latest end seen.
 - **An `id` means something only within one `device_id`.** Bucket ids are the
   same in every macOS account's ActivityWatch, so two copies belong together
   only when their `info.json` files report the same `device_id`.
-- **A copy can hold time outside any work block**, in dedicated account
-  mode. Goodall copies everything since the last copy; which events fall
-  inside which work block is worked out later, from the copies. In mixed
-  account mode it cannot: see "Copies of one work block" below.
 - **Whether a work block's events were copied is read from the notes**, not
   from the work block's record, which is written before a late copy can be
-  taken. They were copied when a note in `activitywatch-sync/copies/` has a
-  `copied_at` at or after the work block's `ended_at`, and that note's
-  `device_id` is the one in local settings: each copy runs on from the last,
-  so that copy, with the ones before it, holds the whole work block. While
+  taken. They were copied when `activitywatch-sync/work-block-copies/` has
+  a note named after the work block, or when an older goodall's note in
+  `activitywatch-sync/copies/` has a `copied_at` at or after the work
+  block's `ended_at`: each of those copies ran on from the last, so that
+  copy, with the ones before it, holds the whole work block. Goodall itself
+  counts such a work block as copied and never copies it again. While
   `activitywatch-sync/copy-wanted.json` is there, a copy is still owed, and
-  the next `goodall start`, `stop` or `status` takes it. An eval whose config
-  leaves ActivityWatch out has no copy to look for. A work block recorded in
-  mixed account mode has its own copy and its own note, described next.
+  the next `goodall start`, `stop` or `status` takes it. An eval whose
+  config leaves ActivityWatch out has no copy to look for.
 
-### Copies of one work block (mixed account mode)
+### Copies of one work block
 
-A mixed account is also used for things that are not the eval, and
-ActivityWatch records all of it. So there goodall keeps only what
-ActivityWatch recorded inside work blocks (ADR 0021, amended 2026-12-12):
+ActivityWatch records the whole account all the time, and goodall keeps
+only what it recorded inside work blocks: in mixed account mode since ADR
+0021 was amended on 2026-12-12, because the account is also used for
+things that are not the eval; in dedicated account mode since the owner's
+decision of 2026-12-15 (goodall-g2g, ADR 0016 as amended that day),
+because a copy of everything since the last one took in the evening after
+one work block and the minutes before the next:
 
 - **Each copy is of one work block.** Every bucket is asked for
   `start=<the work block's start>&end=<its end>`, with no overlap. The
@@ -349,7 +359,11 @@ ActivityWatch recorded inside work blocks (ADR 0021, amended 2026-12-12):
   next `goodall start`, `stop` or `status` after one that failed. A copy
   taken late holds the same events, because ActivityWatch keeps its own
   history. Deleted work blocks, and another contributor's, are left out.
-- **`goodall activitywatch add` fills in the earlier work blocks** the same
+- **A work block an older goodall's whole-account copy already holds is
+  passed over** (see "Whether a work block's events were copied" above),
+  so the first copy by work block in a dedicated account does not copy the
+  earlier work blocks a second time.
+- **`goodall activitywatch add` fills in a mixed account's earlier work blocks** the same
   way: it offers every ended work block of the eval, so those recorded
   before ActivityWatch was included get what its server still holds for
   their time. It says how many it filled in, and running it again copies
@@ -359,9 +373,12 @@ ActivityWatch recorded inside work blocks (ADR 0021, amended 2026-12-12):
   one in each copy, with the same `id`. The timeline keeps them as two
   entries unless they touch, so the time between is never claimed
   (`docs/attribution/timeline.md`, ActivityWatch copies, rule 2).
-- **Goodall neither starts nor quits ActivityWatch**, and writes none of its
-  settings: it is the person's own, on its own port, which may be 5600.
-  The `device_id` check below is what keeps another account's out.
+- **In mixed account mode goodall neither starts nor quits ActivityWatch**,
+  and writes none of its settings: it is the person's own, on its own port,
+  which may be 5600. The `device_id` check below is what keeps another
+  account's out. In dedicated account mode goodall starts it and quits it
+  as "Making sure it runs when a work block starts" and "Quitting it
+  when a work block ends" above say.
 - **`goodall delete` removes a work block's copy and note** with the rest
   of what it captured.
 - **The timeline of a work block still running** asks for the range from
