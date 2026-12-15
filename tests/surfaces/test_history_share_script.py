@@ -49,6 +49,9 @@ function run(argv) {
     if (place === "untick") {
       history.unticked[value] = true;
       dropHighlightsLeftOut(found, history);
+    } else if (place === "leave_out") {
+      history.agent_apps_left_out[value] = true;
+      dropHighlightsLeftOut(found, history);
     } else if (place === "since") {
       setHistorySince(history, value);
       dropHighlightsLeftOut(found, history);
@@ -723,7 +726,7 @@ def test_review_says_whether_the_annotations_go_or_stay(driver_script: Path) -> 
 def test_review_counts_the_steps_and_the_agent_apps_that_go(driver_script: Path) -> None:
     """The owner's words for Review (goodall-4748): one line for the metadata, and what is excluded."""
     everything = state_after(driver_script, FILLED_IN)["review_lists"]
-    without_antigravity = state_after(driver_script, [*FILLED_IN, ["include_antigravity", False]])["review_lists"]
+    without_antigravity = state_after(driver_script, [*FILLED_IN, ["leave_out", "Antigravity"]])["review_lists"]
     one_step = state_after(driver_script, [*FILLED_IN, ["since", "2026-12-02"], ["until", "2026-12-02"]])
 
     assert everything["goes"][1] == "Metadata about 5 steps across 3 agent apps"
@@ -736,22 +739,79 @@ def test_review_counts_the_steps_and_the_agent_apps_that_go(driver_script: Path)
     ]
 
 
-def test_antigravity_can_be_left_out_of_the_export_entirely(driver_script: Path, tmp_path: Path) -> None:
-    changes = [*FILLED_IN, ["include_antigravity", False]]
-    state = state_after(driver_script, changes)
+def saved_answers(driver_script: Path, tmp_path: Path, changes: list[list[Any]], **kwargs: Any) -> HistoryAnswers:
+    """What goodall reads back from the file the page saves after `changes`."""
     answers_file = tmp_path / "goodall-answers.toml"
-    answers_file.write_text(ask(driver_script, changes, "answers"))
-
+    answers_file.write_text(ask(driver_script, changes, "answers", **kwargs))
     reading = history_share.read_history_file(answers_file, CODE)
-
-    assert [step["time"] for step in state["days"][0]["steps"]] == ["10:00:00", "10:05:00", "18:12:00", "18:20:37"]
-    assert state["problems"] == {}
     assert isinstance(reading, HistoryAnswers), reading
-    assert reading.include_antigravity is False
-    answers_file.write_text(ask(driver_script, FILLED_IN, "answers"))
-    with_it = history_share.read_history_file(answers_file, CODE)
-    assert isinstance(with_it, HistoryAnswers), with_it
-    assert with_it.include_antigravity is True
+    return reading
+
+
+@pytest.mark.parametrize(
+    ("name", "source", "times_that_stay"),
+    [
+        ("Claude Code", "claude", ["11:00:00", "18:12:00", "18:20:37"]),
+        ("Antigravity", "antigravity", ["10:00:00", "10:05:00", "18:12:00", "18:20:37"]),
+        ("Codex", "codex", ["10:00:00", "10:05:00", "11:00:00"]),
+    ],
+)
+def test_any_agent_app_can_be_left_out_of_the_export_entirely(
+    driver_script: Path, tmp_path: Path, name: str, source: str, times_that_stay: list[str]
+) -> None:
+    """Leaving an app out leaves its folders in for another app that worked in them."""
+    changes = [*FILLED_IN, ["leave_out", name]]
+    state = state_after(driver_script, changes)
+
+    reading = saved_answers(driver_script, tmp_path, changes)
+
+    assert [step["time"] for step in state["days"][0]["steps"]] == times_that_stay
+    assert state["problems"] == {}
+    assert reading.agent_apps_left_out == (source,)
+    assert reading.repositories == ([GARDEN] if name == "Claude Code" else [GARDEN, TIDES])
+    assert saved_answers(driver_script, tmp_path, FILLED_IN).agent_apps_left_out == ()
+
+
+def test_a_folder_only_an_app_left_out_worked_in_is_no_longer_asked_about(driver_script: Path, tmp_path: Path) -> None:
+    """Otherwise an unticked folder nobody can see would stop the person (or be left in the file)."""
+    changes = [*FILLED_IN, ["untick", TIDES], ["include_unplaced", True], ["leave_out", "Claude Code"]]
+
+    reading = saved_answers(driver_script, tmp_path, changes)
+
+    assert state_after(driver_script, changes)["problems"] == {}
+    assert reading.repositories == [GARDEN]
+    # Every session goodall could not place was Claude Code's. Saying yes here would export every folder.
+    assert reading.include_unplaced is False
+
+
+def test_the_apps_with_folders_can_all_be_left_out_and_antigravity_shared_alone(
+    driver_script: Path, tmp_path: Path
+) -> None:
+    changes = [*FILLED_IN, ["leave_out", "Claude Code"], ["leave_out", "Codex"]]
+
+    reading = saved_answers(driver_script, tmp_path, changes)
+
+    assert state_after(driver_script, changes)["problems"] == {}
+    assert reading.agent_apps_left_out == ("claude", "codex")
+    assert reading.repositories == []
+
+
+def test_days_with_only_antigravity_can_be_shared(driver_script: Path, tmp_path: Path) -> None:
+    only_antigravity = {**FOUND, "sessions": [row for row in FOUND["sessions"] if row["application"] == "Antigravity"]}
+
+    state = json.loads(ask(driver_script, FILLED_IN, history=only_antigravity))
+    reading = saved_answers(driver_script, tmp_path, FILLED_IN, history=only_antigravity)
+
+    assert state["problems"] == {}
+    assert reading.agent_apps_left_out == ("claude", "codex")
+
+
+def test_leaving_every_agent_app_out_is_a_problem_the_page_names(driver_script: Path) -> None:
+    changes = [*FILLED_IN, ["leave_out", "Claude Code"], ["leave_out", "Antigravity"], ["leave_out", "Codex"]]
+
+    problems = state_after(driver_script, changes)["problems"]
+
+    assert "Include at least one agent app" in problems["history.folders"]
 
 
 def test_the_first_screen_names_the_agent_apps_with_history_on_this_mac(driver_script: Path) -> None:

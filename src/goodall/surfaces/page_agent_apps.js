@@ -6,11 +6,12 @@
 // tests/surfaces/test_history_wizard_drawing.py when this list and goodall's own (TOOL_NAMES) differ.
 //
 // `unit` is what the app calls one piece of work, for one and for several. `arranged_in_folders` is false for an
-// app that keeps no folder for its work, so no folder can choose it.
+// app that keeps no folder for its work, so no folder can choose it. `source` is its name in goodall's records
+// (goodall.attribution.timeline_entries), which the saved answers use.
 var AGENT_APPS = [
-  { name: "Claude Code", unit: ["session", "sessions"], arranged_in_folders: true },
-  { name: "Antigravity", unit: ["conversation", "conversations"], arranged_in_folders: false },
-  { name: "Codex", unit: ["thread", "threads"], arranged_in_folders: true }
+  { name: "Claude Code", source: "claude", unit: ["session", "sessions"], arranged_in_folders: true },
+  { name: "Antigravity", source: "antigravity", unit: ["conversation", "conversations"], arranged_in_folders: false },
+  { name: "Codex", source: "codex", unit: ["thread", "threads"], arranged_in_folders: true }
 ];
 
 function agentAppNames() {

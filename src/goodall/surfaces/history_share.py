@@ -73,11 +73,14 @@ Decisions a reader would otherwise reverse-engineer:
   (the same sessions `goodall backfill --exclude` would leave). It has no
   way to add the sessions goodall could not place to a list of folders, so
   the page refuses that combination, and with every folder ticked and the
-  unplaced group too, no `--repo` is given at all. Antigravity keeps no
-  folder for a conversation, so one box takes all of it or none
-  (`include_antigravity`, the owner's request of 2026-12-15). A file saved
-  by a page from before that box has no such key, and Antigravity goes, as
-  that page said it would.
+  unplaced group too, no `--repo` is given at all.
+- Each agent app has a box that takes all of it or leaves it out
+  (`agent_apps_left_out`, the owner's requests of 2026-12-15). A folder
+  cannot stand in for it: two apps may have worked in one folder, and
+  Antigravity keeps no folder for a conversation. With Claude Code and
+  Codex both left out there is no folder to name, and the file names none.
+  A file from before that list may say `include_antigravity = false`
+  instead. One with neither leaves no app out, as its page said.
 - The file is checked here by the rules the page's own script checks by
   (setup_page_history.js, historyProblemsIn); goodall's reading is the one
   that counts. Every text value is searched for a key in a format goodall
@@ -162,6 +165,8 @@ APPLICATION_NAMES = {
     timeline_entries.SOURCE_CODEX: CODEX,
     timeline_entries.SOURCE_ANTIGRAVITY: ANTIGRAVITY,
 }
+# The agent apps whose work is chosen by folder. Antigravity keeps no folder for a conversation.
+SOURCES_WITH_FOLDERS = {timeline_entries.SOURCE_CLAUDE, timeline_entries.SOURCE_CODEX}
 
 
 @dataclass
@@ -187,9 +192,9 @@ class HistoryAnswers:
 
     `repositories` are the folders ticked. `include_unplaced` is True when
     the sessions goodall could not place are ticked too, which the page
-    allows only with every folder ticked. `include_antigravity` is False
-    when the person left Antigravity out of the export. `until` is the last day shared,
-    or None for every day to now. `highlights` are the steps or ranges the
+    allows only with every folder ticked. `agent_apps_left_out` are the
+    agent apps the person left out whole, by their source in the timeline.
+    `until` is the last day shared, or None for every day to now. `highlights` are the steps or ranges the
     person highlighted, in the order they made them, each with its own
     context window (docs/export/evidence-header.md).
     """
@@ -200,7 +205,7 @@ class HistoryAnswers:
     sharing_level: str
     repositories: list[str]
     include_unplaced: bool
-    include_antigravity: bool
+    agent_apps_left_out: tuple[str, ...]
     statement: str
     discovered_on: date | None
     environment: str
@@ -535,7 +540,16 @@ def problem_places_in(table: dict[str, object]) -> list[str]:
             if not isinstance(folder, str) or not folder.startswith("/"):
                 places.append("[folders] include must hold full folder paths")
                 break
-        if not folders["include"] and folders.get("include_unplaced") is not True:
+        left_out = agent_apps_left_out_in(folders)
+        if left_out is None:
+            places.append("[folders] agent_apps_left_out must be a list of agent apps goodall knows")
+        elif set(left_out) == set(APPLICATION_NAMES):
+            places.append("[folders] agent_apps_left_out must leave at least one agent app in")
+        elif (
+            not folders["include"]
+            and folders.get("include_unplaced") is not True
+            and not SOURCES_WITH_FOLDERS.issubset(left_out)
+        ):
             places.append("[folders] include must name at least one folder")
         if not isinstance(folders.get("include_antigravity", True), bool):
             places.append("[folders] include_antigravity must be true or false")
@@ -559,6 +573,29 @@ def problem_places_in(table: dict[str, object]) -> list[str]:
         elif isinstance(value, str) and quoting.key_format_in(value) is not None:
             places.append(f"[incident] {key} looks like a key")
     return places
+
+
+def agent_apps_left_out_in(folders: dict[str, object]) -> tuple[str, ...] | None:
+    """The agent apps the file leaves out, in goodall's own order; None when the file's list cannot be read.
+
+    Never a guess: an unfamiliar name read as "leave nothing out" would
+    share what the person meant to keep.
+    """
+    named = folders.get("agent_apps_left_out", [])
+    if not isinstance(named, list):
+        return None
+    for source in named:
+        if not isinstance(source, str) or source not in APPLICATION_NAMES:
+            return None
+    left_out = []
+    for source in APPLICATION_NAMES:
+        # The key an older page saved, when Antigravity was the one app that could be left out.
+        older_page_left_it_out = (
+            source == timeline_entries.SOURCE_ANTIGRAVITY and folders.get("include_antigravity", True) is False
+        )
+        if source in named or older_page_left_it_out:
+            left_out.append(source)
+    return tuple(left_out)
 
 
 def moment_problem_places(moments: object) -> list[str]:
@@ -705,7 +742,7 @@ def answers_from(table: dict[str, object]) -> HistoryAnswers:
         sharing_level=str(table["sharing_level"]),
         repositories=repositories,
         include_unplaced=folders.get("include_unplaced") is True,
-        include_antigravity=folders.get("include_antigravity", True) is True,
+        agent_apps_left_out=agent_apps_left_out_in(folders) or (),
         statement=str(incident["statement"]).strip(),
         discovered_on=discovered if isinstance(discovered, date) else None,
         environment=str(incident.get("environment", "")).strip(),
@@ -844,7 +881,7 @@ def run_history_answers(
         incident=incident_file,
         steps_only=True,
         notes_and_mistakes=answers.sharing_level == SHARING_LEVEL_NOTES_AND_MISTAKES,
-        include_antigravity=answers.include_antigravity,
+        agent_apps_left_out=answers.agent_apps_left_out,
     )
     exit_code = run_export_metadata(terminal, runner, clock, request)
     if exit_code != exit_codes.SUCCESS:

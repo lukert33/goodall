@@ -632,16 +632,33 @@ def test_history_older_than_thirty_days_is_still_on_the_page(history: SyntheticH
     assert page_history["first_day"] < (ninety_days_later - timedelta(days=30)).date().isoformat()
 
 
-def test_antigravity_goes_unless_the_page_says_to_leave_it_out(tmp_path: Path) -> None:
+def test_every_agent_app_goes_unless_the_page_says_to_leave_it_out(tmp_path: Path) -> None:
     folders = ["/Users/example/code/a"]
     saved_before_the_choice = read(tmp_path, history_answers_text(folders=folders))
-    left_out = read(tmp_path, history_answers_text(folders=folders, folders_extra="include_antigravity = false"))
+    left_out = read(tmp_path, history_answers_text(folders=folders, folders_extra='agent_apps_left_out = ["codex"]'))
+    older_page = read(tmp_path, history_answers_text(folders=folders, folders_extra="include_antigravity = false"))
+    only_antigravity = read(
+        tmp_path, history_answers_text(folders=[], folders_extra='agent_apps_left_out = ["claude", "codex"]')
+    )
+    no_folder = read(tmp_path, history_answers_text(folders=[], folders_extra='agent_apps_left_out = ["claude"]'))
+    everything = read(
+        tmp_path,
+        history_answers_text(folders=folders, folders_extra='agent_apps_left_out = ["claude", "codex", "antigravity"]'),
+    )
+    unknown = read(tmp_path, history_answers_text(folders=folders, folders_extra='agent_apps_left_out = ["codexx"]'))
     not_an_answer = read(tmp_path, history_answers_text(folders=folders, folders_extra='include_antigravity = "no"'))
 
     assert isinstance(saved_before_the_choice, HistoryAnswers)
-    assert saved_before_the_choice.include_antigravity is True
+    assert saved_before_the_choice.agent_apps_left_out == ()
     assert isinstance(left_out, HistoryAnswers)
-    assert left_out.include_antigravity is False
+    assert left_out.agent_apps_left_out == ("codex",)
+    assert isinstance(older_page, HistoryAnswers)
+    assert older_page.agent_apps_left_out == ("antigravity",)
+    # Neither app that has folders goes, so there is no folder to name.
+    assert isinstance(only_antigravity, HistoryAnswers)
+    assert isinstance(no_folder, list)
+    assert isinstance(everything, list)
+    assert isinstance(unknown, list)
     # Read as "leave it in", a mistyped no would share what the person meant to keep.
     assert isinstance(not_an_answer, list)
 

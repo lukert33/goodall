@@ -168,10 +168,10 @@ Click **Next**.
 ### 2. What is on this Mac (1:00 to 1:30)
 
 Screen 3, "What's on this Mac", lists what Claude Code, Antigravity and
-Codex recorded on that day, with a tick box for each folder.
+Codex recorded on that day, with a tick box for each and for each folder.
 `harborline-demo-api` is ticked; untick `harborline-demo-private-notes` if it
-is listed. Antigravity does not arrange sessions in folders, so it has one
-box, ticked, for all of it. Do not say the list is of one project.
+is listed. Antigravity does not arrange sessions in folders, so it has only
+the one box. Do not say the list is of one project.
 
 Voice-over:
 
@@ -477,11 +477,11 @@ Click **Next**.
 ### 2. What's on this Mac (1:00 to 1:30)
 
 Screen 3, "What's on this Mac", lists what Claude Code, Antigravity and
-Codex recorded on those days, a card for each, with a tick box for each
-folder and the number of steps that go in the export.
+Codex recorded on those days, a card for each, with a tick box for the
+whole app, one for each folder, and the number of steps that go in the export.
 `harborline-demo-api` is ticked; untick `harborline-demo-private-notes` if it
 is listed. Antigravity does not arrange sessions in folders, so its card has
-one box, ticked, for all of it. Do not say the list is of one project.
+only the one box. Do not say the list is of one project.
 
 Voice-over:
 

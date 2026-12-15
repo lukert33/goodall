@@ -128,8 +128,8 @@ function startingHistory(found) {
     // The folders the person unticked, by path. A folder not named here is ticked.
     unticked: {},
     include_unplaced: false,
-    // Antigravity keeps no folder for a conversation, so it goes whole or not at all.
-    include_antigravity: true,
+    // The agent apps the person left out whole, by name. An app not named here goes.
+    agent_apps_left_out: {},
     // Which applications the step list hides. It changes what is listed, never what is exported.
     hidden_applications: {},
     // The highlights, in the order the person made them (their number is their place in this list). Each is a
@@ -223,12 +223,16 @@ function folderForPeople(folder, homeFolder) {
 }
 
 // True when what `row` (a session or a step) belongs to goes in the export
-// as the answers stand. Antigravity keeps no folder for a conversation, so
-// no folder chooses it: one box takes all of it or none. A row goodall could
-// not place goes only when that group is ticked.
+// as the answers stand. An agent app left out goes nowhere, whatever its
+// folders. Antigravity keeps no folder for a conversation, so nothing else
+// chooses it. A row goodall could not place goes only when that group is
+// ticked.
 function historyRowGoes(history, row) {
+  if (history.agent_apps_left_out[row.application]) {
+    return false;
+  }
   if (!row.chosen_by_folder) {
-    return history.include_antigravity;
+    return true;
   }
   if (row.folder === null) {
     return history.include_unplaced;
@@ -264,25 +268,17 @@ function historyAgentAppsForPeople(found) {
   return namesInWords(names, "and");
 }
 
-// True when the days chosen hold an Antigravity conversation, so leaving Antigravity out changes the export.
-function historyHasAntigravity(inventory) {
-  for (var index = 0; index < inventory.applications.length; index++) {
-    if (inventory.applications[index].name === "Antigravity") {
-      return inventory.applications[index].sessions > 0;
-    }
-  }
-  return false;
-}
-
 // What is on this Mac in the range: each application with its sessions
-// counted by folder. `folders` are the folders a person can tick, in the
-// order first met, and `unplaced` counts the sessions goodall could not
-// place, which are one group to tick.
+// counted by folder, and whether the person left it out. `folders` are the
+// folders a person can tick, in the order first met, and `unplaced` counts
+// the sessions goodall could not place, which are one group to tick. Both
+// are of the applications that go: a folder of one left out is not shown, so
+// it is not asked about.
 function historyInventory(found, history) {
   var applications = [];
   var byName = {};
   for (var nameIndex = 0; nameIndex < HISTORY_APPLICATIONS.length; nameIndex++) {
-    var application = { name: HISTORY_APPLICATIONS[nameIndex], sessions: 0, projects: [], unplaced: 0, chosen_by_folder: true };
+    var application = { name: HISTORY_APPLICATIONS[nameIndex], sessions: 0, projects: [], unplaced: 0, chosen_by_folder: true, left_out: !!history.agent_apps_left_out[HISTORY_APPLICATIONS[nameIndex]] };
     applications.push(application);
     byName[application.name] = application;
   }
@@ -302,7 +298,7 @@ function historyInventory(found, history) {
     }
     if (session.folder === null) {
       holder.unplaced += 1;
-      unplaced += 1;
+      unplaced += holder.left_out ? 0 : 1;
       continue;
     }
     var project = null;
@@ -316,7 +312,7 @@ function historyInventory(found, history) {
       holder.projects.push(project);
     }
     project.sessions += 1;
-    if (folders.indexOf(session.folder) === -1) {
+    if (!holder.left_out && folders.indexOf(session.folder) === -1) {
       folders.push(session.folder);
     }
   }
@@ -695,6 +691,7 @@ function dropHighlightsLeftOut(found, history) {
     }
   }
   history.highlights = kept;
+  history.open_highlight = Math.max(1, Math.min(history.open_highlight, kept.length));
 }
 
 // Reach further (direction 1) or less far (direction -1) on one side of one highlight's context: "before" its
@@ -976,17 +973,31 @@ function historyProblemsIn(found, history) {
       tickedCount += 1;
     }
   }
-  var folderNames = [];
-  for (var appIndex = 0; appIndex < AGENT_APPS.length; appIndex++) {
+  var withWork = 0;
+  var going = 0;
+  var folderAppsGoing = [];
+  for (var appIndex = 0; appIndex < inventory.applications.length; appIndex++) {
+    var application = inventory.applications[appIndex];
+    if (application.sessions === 0) {
+      continue;
+    }
+    withWork += 1;
+    if (application.left_out) {
+      continue;
+    }
+    going += 1;
     if (AGENT_APPS[appIndex].arranged_in_folders) {
-      folderNames.push(AGENT_APPS[appIndex].name);
+      folderAppsGoing.push(application.name);
     }
   }
-  if (inventory.folders.length === 0) {
-    problems["history.folders"] = "Goodall found no " + namesInWords(folderNames, "or") + " work in these days. Go back and choose other days.";
-  } else if (tickedCount === 0) {
-    problems["history.folders"] = "Tick at least one folder, or there is nothing to share.";
-  } else if (history.include_unplaced && tickedCount < inventory.folders.length) {
+  var unplacedGoes = history.include_unplaced && inventory.unplaced > 0;
+  if (withWork === 0) {
+    problems["history.folders"] = "Goodall found no " + namesInWords(agentAppNames(), "or") + " work in these days. Go back and choose other days.";
+  } else if (going === 0) {
+    problems["history.folders"] = "Include at least one agent app, or there is nothing to share.";
+  } else if (folderAppsGoing.length > 0 && tickedCount === 0 && !unplacedGoes) {
+    problems["history.folders"] = "Tick at least one folder, or leave out " + namesInWords(folderAppsGoing, "and") + ".";
+  } else if (unplacedGoes && tickedCount < inventory.folders.length) {
     problems["history.folders"] = "Goodall cannot yet leave a folder out and keep the sessions it could not place. Tick every folder, or untick that group.";
   }
   if (SHARING_LEVELS_BUILT.indexOf(historySharingLevel(found, history)) === -1) {
@@ -1129,6 +1140,24 @@ function addressInlineTable(address) {
 }
 
 // The answers file the history path saves, in the format docs/surfaces/setup-page.md describes.
+// The sources of the agent apps the export is to leave out. They are the ones the person left out. When no app with
+// folders goes, those are named too, so that the file, which then names no folder, can never be read as "every folder".
+function historyAgentAppsLeftOut(inventory) {
+  var folderAppsGo = false;
+  for (var index = 0; index < inventory.applications.length; index++) {
+    if (AGENT_APPS[index].arranged_in_folders && !inventory.applications[index].left_out && inventory.applications[index].sessions > 0) {
+      folderAppsGo = true;
+    }
+  }
+  var sources = [];
+  for (var appIndex = 0; appIndex < AGENT_APPS.length; appIndex++) {
+    if (inventory.applications[appIndex].left_out || (AGENT_APPS[appIndex].arranged_in_folders && !folderAppsGo)) {
+      sources.push(AGENT_APPS[appIndex].source);
+    }
+  }
+  return sources;
+}
+
 function historyAnswersFileText(found, history, oneTimeCode) {
   var lines = [];
   lines.push("# A goodall answers file for sharing history, saved by the setup page.");
@@ -1149,8 +1178,12 @@ function historyAnswersFileText(found, history, oneTimeCode) {
   lines.push("");
   lines.push("[folders]");
   lines.push("include = [" + included.join(", ") + "]");
-  lines.push("include_unplaced = " + (history.include_unplaced ? "true" : "false"));
-  lines.push("include_antigravity = " + (history.include_antigravity ? "true" : "false"));
+  lines.push("include_unplaced = " + (history.include_unplaced && inventory.unplaced > 0 ? "true" : "false"));
+  var leftOut = historyAgentAppsLeftOut(inventory);
+  for (var leftIndex = 0; leftIndex < leftOut.length; leftIndex++) {
+    leftOut[leftIndex] = tomlString(leftOut[leftIndex]);
+  }
+  lines.push("agent_apps_left_out = [" + leftOut.join(", ") + "]");
   lines.push("");
   lines.push("[incident]");
   lines.push("statement = " + tomlString(history.statement.trim()));

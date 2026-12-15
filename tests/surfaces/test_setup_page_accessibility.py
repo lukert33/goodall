@@ -251,7 +251,7 @@ def test_the_drawings_hold_every_kind_of_field(tmp_path: Path) -> None:
         'type="date"',
         "data-history-folder",
         "data-history-unplaced",
-        "data-history-antigravity",
+        "data-history-agent-app",
         'data-action="history-highlight"',
         'data-action="history-open"',
         'data-action="history-unhighlight"',

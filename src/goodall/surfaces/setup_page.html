@@ -122,6 +122,8 @@ mode (ADR 0021) and a record repo that stays on this Mac (ADR 0023).
   .app-0 { --app: #2f6f4f; } .app-1 { --app: #b07a14; } .app-2 { --app: #a8481f; }
   .count { color: var(--muted); font-size: .875rem; white-space: nowrap; }
   .found-row { display: flex; align-items: center; gap: 10px; padding: 9px 0 0; margin-top: 9px; border-top: 1px solid var(--line); }
+  /* The folders stand under the box that takes or leaves their whole agent app. */
+  .found-row + .found-row { margin-left: 26px; }
   .found-row input { accent-color: var(--forest); width: 16px; height: 16px; flex: none; }
   .found-row label { flex: 1; overflow-wrap: anywhere; cursor: pointer; }
   .found-note { font-size: .875rem; margin: 4px 0 0 33px; }

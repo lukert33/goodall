@@ -147,6 +147,25 @@ def test_a_closed_highlight_says_when_its_note_needs_attention(tmp_path: Path) -
     assert "A note can hold at most" in html
 
 
+# On this Mac
+
+
+def test_every_agent_app_with_work_has_a_box_and_one_left_out_hides_its_folders(tmp_path: Path) -> None:
+    on_this_mac = "state.path = 'history'; state.history.screen = 'found'; "
+
+    all_in = drawn_after(tmp_path, FOUND, on_this_mac)
+    without_claude = drawn_after(
+        tmp_path, FOUND, on_this_mac + "state.history.agent_apps_left_out['Claude Code'] = true;"
+    )
+
+    for name in activity_summary.TOOL_NAMES.values():
+        assert f"Include {name}" in all_in
+    assert all_in.count("data-history-folder=") == 3
+    assert without_claude.count("data-history-folder=") == 1
+    assert "Include Claude Code" in without_claude
+    assert "Left out" in without_claude
+
+
 # Export format, Review
 
 
@@ -185,3 +204,11 @@ def test_the_pages_list_the_agent_apps_goodall_reads_once(tmp_path: Path) -> Non
     html = drawn_after(tmp_path, FOUND, "appElement.innerHTML = agentAppNames().join('|'); render = function () {};")
 
     assert sorted(html.strip().split("|")) == sorted(activity_summary.TOOL_NAMES.values())
+
+
+def test_each_agent_app_is_saved_by_the_name_goodalls_records_have_for_it(tmp_path: Path) -> None:
+    presses = "appElement.innerHTML = JSON.stringify(AGENT_APPS); render = function () {};"
+
+    on_the_pages = {app["source"]: app["name"] for app in json.loads(drawn_after(tmp_path, FOUND, presses))}
+
+    assert on_the_pages == activity_summary.TOOL_NAMES
