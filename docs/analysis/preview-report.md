@@ -65,7 +65,7 @@ error (exit 2). A range with no
 session, thread or conversation is not an error: the report says so and exits 0. Exit 1 means the
 preview timeline could not be built.
 
-## The rules, version 7
+## The rules, version 8
 
 `REPORT_RULES_VERSION` in `goodall.analysis.preview_report`. Change this
 page in the same edit as a rule, and raise the version.
@@ -221,6 +221,60 @@ page in the same edit as a rule, and raise the version.
    (Beads `goodall-fs9.36`). The text says "Antigravity's steps are
    counted, not yet read for who sent them".
 
+13. **By agent app and by local day.** Added in version 8, in `--json`
+   only (`agent_apps` and `days`); the text is unchanged. Each breaks down
+   the counts above, so a person's agent can compare apps and weeks
+   without reading a transcript.
+   - *Agent app* is the timeline's word for the program that wrote a
+     record (`source_application`: `claude_code_terminal`,
+     `claude_desktop_code_tab`, `claude_code_sdk`, `codex_tui`,
+     `codex_exec`, `codex_desktop`, `antigravity_app`, `antigravity_cli`,
+     `antigravity_ide`, or `other_source_application`;
+     [source applications](../capture/source-applications.md)). Antigravity
+     is its own agent app, one for each folder in `~/.gemini` that keeps a
+     conversation; it is not folded into another.
+   - *A day* is a local calendar day, as `--since` and `--until` read one,
+     written `YYYY-MM-DD`.
+   - *Sessions* counts Claude sessions, Codex threads and Antigravity
+     conversations alike, as one word. Under an agent app, each counts
+     once, under one agent app: a Claude session under the one its first
+     `entrypoint` gives (rule 4's reading), an Antigravity conversation
+     under its folder's, and a Codex thread under the one its earliest
+     counted entry names, since the inventory reads no `originator`. One
+     none of whose counted entries names an agent app counts under
+     `null`, listed last. Under a day, a session counts on every day it
+     has an entry in the range, so the days' `sessions` add up to more
+     than the sessions found whenever a session runs over more than one
+     day, and they are not meant to add up.
+   - *Timeline entries*, *actions by category* and *prompts* go to the
+     agent app and day of the entry they were counted from. An entry
+     whose record names no agent app (a Claude line with no
+     `entrypoint`, for example) goes to its session's. An interruption
+     goes to its oversight moment's: the agent app and day of the first
+     record of the act (rule 10).
+   - *Hours with agent activity* are rule 7's, worked out in the same
+     groups (each repository's entries, and Antigravity's), and each gap
+     of 15 minutes or less goes to the agent app and day of the entry that
+     ends it. So a gap that crosses midnight adds its time to the day it
+     ends in.
+   - Only what the counts above count is broken down: lines copied from a
+     parent (rule 2), entries before the range, goodall's own sessions
+     (rule 4) and unattributed sessions without `--include-unattributed`
+     stay out here too.
+
+   The parts add up to the whole. The agent apps' `sessions` add up to
+   `sessions_found` plus `codex_threads_found` plus
+   `antigravity_conversations_found`. For both the agent apps and the
+   days: `actions_by_category` adds up to `steer.actions_by_category`,
+   each of the four `prompts` to the same line of `steer.prompts`, and
+   `hours_with_agent_activity`, before rounding, to the repositories'
+   hours plus `antigravity.hours_with_agent_activity`. The document has
+   no total of timeline entries for Claude and Codex, so the agent apps'
+   `timeline_entries` and the days' add up to the same number, and the
+   Antigravity agent apps' to `antigravity.timeline_entries`. Each hours
+   figure is rounded to the hundredth on its own, so the rounded sums can
+   differ by a few hundredths.
+
 There is no single share of the work for the person or the agents, and the
 report never says how many hours anyone worked or calls anything a
 mistake.
@@ -250,7 +304,7 @@ when one is renamed or removed.
 {
   "preview": true,
   "schema_version": 1,
-  "report_rules_version": "7",
+  "report_rules_version": "8",
   "timeline_rules_version": "17",
   "coverage": {
     "range_asked": {"since": "2026-11-29", "until": "2026-12-07",
@@ -288,7 +342,32 @@ when one is renamed or removed.
   },
   "oversight": [
     {"kind": "interruption", "at": "2026-12-01T09:01:30Z",
-     "file": "/Users/example/.claude/projects/-Users-example-work-example-app/<session id>.jsonl", "line": 7}
+     "file": "/Users/example/.claude/projects/-Users-example-work-example-app/<session id>.jsonl", "line": 7,
+     "agent_app": "claude_code_terminal"}
+  ],
+  "agent_apps": [
+    {"agent_app": "antigravity_app", "sessions": 2, "timeline_entries": 4, "hours_with_agent_activity": 0.17,
+     "actions_by_category": {},
+     "prompts": {"typed_in_sessions_the_person_started": 0,
+                 "marked_typed_in_sessions_another_agent_or_the_app_started": 0,
+                 "sent_by_another_agent_or_a_program": 0, "undecided": 0}},
+    {"agent_app": "claude_code_terminal", "sessions": 5, "timeline_entries": 30, "hours_with_agent_activity": 0.06,
+     "actions_by_category": {"directed_the_agent": 6, "stopped_the_agent": 1},
+     "prompts": {"typed_in_sessions_the_person_started": 6,
+                 "marked_typed_in_sessions_another_agent_or_the_app_started": 0,
+                 "sent_by_another_agent_or_a_program": 1, "undecided": 0}},
+    {"agent_app": "codex_tui", "sessions": 2, "timeline_entries": 11, "hours_with_agent_activity": 0.01,
+     "actions_by_category": {"directed_the_agent": 1},
+     "prompts": {"typed_in_sessions_the_person_started": 1,
+                 "marked_typed_in_sessions_another_agent_or_the_app_started": 0,
+                 "sent_by_another_agent_or_a_program": 0, "undecided": 0}}
+  ],
+  "days": [
+    {"day": "2026-12-01", "sessions": 3, "timeline_entries": 25, "hours_with_agent_activity": 0.2,
+     "actions_by_category": {"directed_the_agent": 4, "stopped_the_agent": 1},
+     "prompts": {"typed_in_sessions_the_person_started": 4,
+                 "marked_typed_in_sessions_another_agent_or_the_app_started": 0,
+                 "sent_by_another_agent_or_a_program": 0, "undecided": 0}}
   ],
   "problems": []
 }
@@ -315,7 +394,13 @@ preview could not be built, the document is `{"preview": true,
 "schema_version": 1, "failures": [...], "problems": [...]}` and the exit
 code is 1; a usage error writes the same shape, with exit code 2.
 `schema_version` was added with no change to the rules, so
-`report_rules_version` stayed at 7.
+`report_rules_version` stayed at 7. Version 8 added `agent_apps`, `days`
+and each oversight moment's `agent_app` (rule 13); they only add keys, so
+`schema_version` stayed at 1. `agent_apps` has one object for each agent
+app found, in order of its name, with `null` (no record named one) last;
+`days` has one for each local day with a counted entry, in date order.
+Both are empty lists when nothing was found. An oversight moment's
+`agent_app` is null when neither its record nor its session names one.
 
 ## What it cannot know
 

@@ -20,6 +20,10 @@ sections, in the order the report shows them:
    question, plan approval and permission-mode change, with the file and
    line it came from.
 
+In --json only, the same counts are also broken down by agent app and by
+local day (Breakdowns, rule 13). Each part is counted at the same place
+as the whole it belongs to, so the parts add up to the whole.
+
 Who calls it: goodall.analysis.report_command. The rules are written out in
 docs/analysis/preview-report.md; change both together and raise
 REPORT_RULES_VERSION.
@@ -80,20 +84,29 @@ import json
 import tempfile
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 from goodall.analysis.desktop_session_markers import read_sessions_started_by_another
 from goodall.attribution import timeline, timeline_preview
 from goodall.attribution.human_activity import INTERRUPTION_MERGE_WINDOW_SECONDS, category_of
-from goodall.attribution.timeline_entries import IN_CLAUDE_PROJECTS, IN_CODEX_HOME, SOURCE_ANTIGRAVITY, TimelineEntry
+from goodall.attribution.timeline_entries import (
+    IN_CLAUDE_PROJECTS,
+    IN_CODEX_HOME,
+    IN_GEMINI_FOLDER,
+    OTHER_SOURCE_APPLICATION,
+    SOURCE_ANTIGRAVITY,
+    SOURCE_APPLICATIONS_BY_ANTIGRAVITY_FOLDER,
+    TimelineEntry,
+    listed_source_application,
+)
 from goodall.capture import backfill_inventory, codex_family
 from goodall.capture.backfill_inventory import ConversationHistory, RepositoryHistory, Selection, ThreadHistory
 from goodall.core.runner import Runner
 
 # The version of the rules in this module and in docs/analysis/preview-report.md.
 # It moves when a counting rule changes, and says nothing about the JSON shape.
-REPORT_RULES_VERSION = "7"
+REPORT_RULES_VERSION = "8"
 
 # The version of the shape of `goodall report --json`, written as `schema_version`
 # in every document it writes, the failure document too. It moves only when a key
@@ -143,6 +156,7 @@ TYPED_BY_THE_PERSON = "typed_in_sessions_the_person_started"
 TYPED_IN_A_SESSION_ANOTHER_STARTED = "marked_typed_in_sessions_another_agent_or_the_app_started"
 SENT_BY_ANOTHER = "sent_by_another_agent_or_a_program"
 UNDECIDED = "undecided"
+PROMPT_LINES = (TYPED_BY_THE_PERSON, TYPED_IN_A_SESSION_ANOTHER_STARTED, SENT_BY_ANOTHER, UNDECIDED)
 
 
 @dataclass(frozen=True)
@@ -162,6 +176,18 @@ class ThreadKey:
     """A Codex thread, by its id, as its rollout files' names give it."""
 
     thread_id: str
+
+
+@dataclass(frozen=True)
+class ConversationKey:
+    """An Antigravity conversation, by the folder in `~/.gemini` that keeps it and its id."""
+
+    application_folder_name: str
+    conversation_id: str
+
+
+# A session, thread or conversation: what rule 13 calls a session.
+AnySessionKey = SessionKey | ThreadKey | ConversationKey
 
 
 @dataclass
@@ -205,6 +231,7 @@ class OversightMoment:
     at: datetime
     file: Path
     line: int | None
+    agent_app: str | None = None
 
 
 @dataclass
@@ -215,6 +242,92 @@ class Steer:
     prompts: dict[str, int] = field(default_factory=dict)
     sessions_with_desktop_metadata: int = 0
     prompts_marked_human_with_unusual_delivery: int = 0
+
+
+def no_prompts() -> dict[str, int]:
+    """The four prompt lines, each at zero, so every one is in --json even when nothing was counted on it."""
+    prompts = {}
+    for line in PROMPT_LINES:
+        prompts[line] = 0
+    return prompts
+
+
+@dataclass
+class Breakdown:
+    """The counts of one agent app, or of one local day (rule 13).
+
+    `sessions` counts Claude sessions, Codex threads and Antigravity
+    conversations alike.
+    """
+
+    sessions: int = 0
+    timeline_entries: int = 0
+    seconds_with_agent_activity: float = 0.0
+    actions_by_category: dict[str, int] = field(default_factory=dict)
+    prompts: dict[str, int] = field(default_factory=no_prompts)
+
+
+@dataclass
+class Breakdowns:
+    """The report's counts by agent app and by local day, filled in as the rest of the report is counted.
+
+    Each count is added at the same place as the whole it breaks down, so
+    the parts add up to the whole by construction (rule 13): an entry, a
+    prompt or an action goes to the agent app and the day of the entry it
+    was counted from. `agent_app_of_session` gives the agent app of an
+    entry whose own record names none.
+    """
+
+    by_agent_app: dict[str | None, Breakdown] = field(default_factory=dict)
+    by_day: dict[date, Breakdown] = field(default_factory=dict)
+    agent_app_of_session: dict[AnySessionKey, str | None] = field(default_factory=dict)
+
+    def of_agent_app(self, agent_app: str | None) -> Breakdown:
+        if agent_app not in self.by_agent_app:
+            self.by_agent_app[agent_app] = Breakdown()
+        return self.by_agent_app[agent_app]
+
+    def of_day(self, day: date) -> Breakdown:
+        if day not in self.by_day:
+            self.by_day[day] = Breakdown()
+        return self.by_day[day]
+
+    def agent_app_of(self, entry: TimelineEntry) -> str | None:
+        """The agent app the entry's own record names, or else its session's; None when neither says."""
+        if entry.source_application is not None:
+            return entry.source_application
+        session_key = key_of_entry(entry)
+        if session_key is None:
+            return None
+        return self.agent_app_of_session.get(session_key)
+
+    def of(self, agent_app: str | None, at: datetime) -> tuple[Breakdown, Breakdown]:
+        """The agent app's breakdown and the local day's, for something counted at `at`."""
+        return self.of_agent_app(agent_app), self.of_day(local_day(at))
+
+    def of_entry(self, entry: TimelineEntry) -> tuple[Breakdown, Breakdown]:
+        return self.of(self.agent_app_of(entry), entry.started_at)
+
+    def credit_activity(self, group_entries: Sequence[TimelineEntry]) -> None:
+        """Add one group's agent-active time (rule 7) to the agent apps and days it falls in.
+
+        A group is what rule 7 joins: one repository's entries, or
+        Antigravity's. Each gap of ACTIVITY_GAP or less goes to the agent
+        app and the local day of the entry that ends it, so a gap that
+        crosses midnight counts on the day it ends in, and the parts add up
+        to seconds_with_activity of the same entries.
+        """
+        ordered = sorted(group_entries, key=lambda entry: entry.started_at)
+        for earlier, later in zip(ordered, ordered[1:], strict=False):
+            gap = later.started_at - earlier.started_at
+            if gap <= ACTIVITY_GAP:
+                for breakdown in self.of_entry(later):
+                    breakdown.seconds_with_agent_activity += gap.total_seconds()
+
+
+def local_day(moment: datetime) -> date:
+    """The calendar day a moment falls on in this Mac's local time, as --since and --until read a day."""
+    return moment.astimezone().date()
 
 
 @dataclass
@@ -239,6 +352,7 @@ class PreviewReport:
     antigravity: AntigravitySummary = field(default_factory=AntigravitySummary)
     steer: Steer = field(default_factory=Steer)
     oversight: list[OversightMoment] = field(default_factory=list)
+    breakdowns: Breakdowns = field(default_factory=Breakdowns)
     timeline_rules_version: str | None = None
     built: bool = True
     problems: list[str] = field(default_factory=list)
@@ -294,9 +408,13 @@ def build_report(
     histories = inventory.listed_histories(include_unattributed)
     thread_histories = inventory.listed_thread_histories(include_unattributed)
     repository_of_key: dict[SessionKey | ThreadKey, Path | None] = {}
+    breakdowns = report.breakdowns
     chosen_files = []
     for history in histories:
         for found_session in history.sessions:
+            # A Claude session's agent app is the one its first entrypoint gives, as rule 4 reads it.
+            session_key = key_of_transcript(projects_folder, found_session.transcript)
+            breakdowns.agent_app_of_session[session_key] = listed_source_application(found_session.entrypoint)
             # A session Claude Code keeps in more than one project folder has
             # a transcript in each; the timeline counts an entry kept in both once.
             for transcript in found_session.transcripts:
@@ -315,6 +433,12 @@ def build_report(
     for conversation in inventory.antigravity.conversations:
         gemini_folder = conversation.application_folder.parent
         conversations_chosen.append((conversation.application_folder_name, conversation.id))
+        # An Antigravity conversation's agent app is the folder that keeps it, as the timeline names it.
+        breakdowns.agent_app_of_session[ConversationKey(conversation.application_folder_name, conversation.id)] = (
+            SOURCE_APPLICATIONS_BY_ANTIGRAVITY_FOLDER.get(
+                conversation.application_folder_name, OTHER_SOURCE_APPLICATION
+            )
+        )
 
     entries: list[TimelineEntry] = []
     if chosen_files or threads_by_folder or conversations_chosen:
@@ -357,6 +481,7 @@ def build_report(
         entry_key = key_of_entry(entry)
         if entry_key is not None and entry_key in entries_by_key:
             entries_by_key[entry_key].append(entry)
+    count_sessions_and_entries(breakdowns, entries_by_key, antigravity_entries)
 
     claude_history_of: dict[Path | None, RepositoryHistory] = {}
     for history in histories:
@@ -372,6 +497,7 @@ def build_report(
         summary = summary_of(
             repository, claude_history_of.get(repository), codex_history_of.get(repository), repository_entries
         )
+        breakdowns.credit_activity(repository_entries)
         report.repositories.append(summary)
         report.sessions_found += summary.sessions
         report.codex_threads_found += summary.codex_threads
@@ -384,6 +510,7 @@ def build_report(
             if report.last_record_at is None or record_at > report.last_record_at:
                 report.last_record_at = record_at
     report.antigravity = antigravity_summary_of(inventory.antigravity, antigravity_entries)
+    breakdowns.credit_activity(antigravity_entries)
     for record_at in (report.antigravity.first_record_at, report.antigravity.last_record_at):
         if record_at is None:
             continue
@@ -393,18 +520,72 @@ def build_report(
             report.last_record_at = record_at
 
     started_by_another = read_sessions_started_by_another(desktop_folder, report.problems)
-    report.steer = count_steer(projects_folder, entries_by_key, started_by_another)
+    report.steer = count_steer(projects_folder, entries_by_key, started_by_another, breakdowns)
     in_own_sessions = []
     for key_entries in entries_by_key.values():
         in_own_sessions.extend(key_entries)
-    report.oversight = oversight_moments(projects_folder, in_own_sessions)
+    report.oversight = oversight_moments(projects_folder, in_own_sessions, breakdowns)
     interruptions = 0
+    interruption_category = category_of("interruption")
     for moment in report.oversight:
         if moment.kind == "interruption":
             interruptions += 1
+            for breakdown in breakdowns.of(moment.agent_app, moment.at):
+                add_one(breakdown.actions_by_category, interruption_category)
     if interruptions:
-        report.steer.actions_by_category[category_of("interruption")] = interruptions
+        report.steer.actions_by_category[interruption_category] = interruptions
     return report
+
+
+def add_one(counts: dict[str, int], name: str) -> None:
+    """Count one more under `name`."""
+    counts[name] = counts.get(name, 0) + 1
+
+
+def count_sessions_and_entries(
+    breakdowns: Breakdowns,
+    entries_by_key: dict[SessionKey | ThreadKey, list[TimelineEntry]],
+    antigravity_entries: list[TimelineEntry],
+) -> None:
+    """Count each session, thread and conversation, and each entry counted, by agent app and by local day (rule 13).
+
+    `entries_by_key` holds every Claude session and Codex thread the
+    report lists, each with the entries it counts: left-out lines and
+    entries before the range are not there, so they are not counted here
+    either. A Codex thread's agent app is the one its first entry names,
+    since the inventory reads no `originator`. A session counts under one
+    agent app, and on every local day it has an entry.
+    """
+    entries_of_session: dict[AnySessionKey, list[TimelineEntry]] = {}
+    for listed_key, key_entries in entries_by_key.items():
+        entries_of_session[listed_key] = list(key_entries)
+    for known_key in breakdowns.agent_app_of_session:
+        if isinstance(known_key, ConversationKey):
+            entries_of_session[known_key] = []
+    for entry in antigravity_entries:
+        conversation_key = key_of_entry(entry)
+        if conversation_key in entries_of_session:
+            entries_of_session[conversation_key].append(entry)
+
+    for session_key, session_entries in entries_of_session.items():
+        if isinstance(session_key, ThreadKey):
+            breakdowns.agent_app_of_session[session_key] = first_agent_app_named(session_entries)
+        breakdowns.of_agent_app(breakdowns.agent_app_of_session.get(session_key)).sessions += 1
+        days = set()
+        for entry in session_entries:
+            days.add(local_day(entry.started_at))
+            for breakdown in breakdowns.of_entry(entry):
+                breakdown.timeline_entries += 1
+        for day in days:
+            breakdowns.of_day(day).sessions += 1
+
+
+def first_agent_app_named(entries: Sequence[TimelineEntry]) -> str | None:
+    """The agent app the earliest of the entries that name one names; None when none does."""
+    for entry in sorted(entries, key=lambda each: each.started_at):
+        if entry.source_application is not None:
+            return entry.source_application
+    return None
 
 
 def preview_entries(
@@ -486,17 +667,24 @@ def key_of_transcript(projects_folder: Path, transcript: Path) -> SessionKey:
     return SessionKey(relative.parts[1].removesuffix(".jsonl"))
 
 
-def key_of_entry(entry: TimelineEntry) -> SessionKey | ThreadKey | None:
-    """The session or thread an entry belongs to; None for a rollout file whose name names no thread.
+def key_of_entry(entry: TimelineEntry) -> AnySessionKey | None:
+    """The session, thread or conversation an entry belongs to; None for a rollout file whose name names no thread.
 
     A Claude subagent's transcript is under `<project>/<session id>/subagents/`.
-    A Codex thread is named at the end of its rollout file's name.
+    A Codex thread is named at the end of its rollout file's name. An
+    Antigravity step's file is under `<application folder>/brain/<conversation id>/`
+    inside `~/.gemini`.
     """
     if entry.raw_record.kept_in == IN_CODEX_HOME:
         thread_id = codex_family.thread_of_rollout(Path(entry.raw_record.path.name))
         if thread_id is None:
             return None
         return ThreadKey(thread_id)
+    if entry.raw_record.kept_in == IN_GEMINI_FOLDER:
+        gemini_parts = entry.raw_record.path.parts
+        if len(gemini_parts) < 3:
+            return None
+        return ConversationKey(gemini_parts[0], gemini_parts[2])
     parts = entry.raw_record.path.parts
     return SessionKey(parts[1].removesuffix(".jsonl"))
 
@@ -572,6 +760,7 @@ def count_steer(
     projects_folder: Path,
     entries_by_key: dict[SessionKey | ThreadKey, list[TimelineEntry]],
     started_by_another: dict[str, bool],
+    breakdowns: Breakdowns | None = None,
 ) -> Steer:
     """The steer section: the person's actions by category, and each prompt on one of four lines.
 
@@ -586,10 +775,19 @@ def count_steer(
        Codex prompt with no actor outside a thread an agent started.
     Messages between the agents of one Codex run (`codex_agent_message`)
     are not counted, as a Claude subagent's instructions are not.
+
+    Each action and prompt is also counted in `breakdowns`, under the
+    agent app and local day of the entry it was counted from (rule 13).
     """
-    steer = Steer(
-        prompts={TYPED_BY_THE_PERSON: 0, TYPED_IN_A_SESSION_ANOTHER_STARTED: 0, SENT_BY_ANOTHER: 0, UNDECIDED: 0}
-    )
+    if breakdowns is None:
+        breakdowns = Breakdowns()
+    steer = Steer(prompts=no_prompts())
+
+    def count_prompt(entry: TimelineEntry, prompt_line: str) -> None:
+        steer.prompts[prompt_line] += 1
+        for breakdown in breakdowns.of_entry(entry):
+            breakdown.prompts[prompt_line] += 1
+
     person_prompt_lines: dict[Path, list[int]] = {}
     for key, session_entries in entries_by_key.items():
         session_started_by_another = False
@@ -602,13 +800,15 @@ def count_steer(
             # Interruptions are counted from the oversight moments, where
             # the records of one act are merged (build_report).
             if entry.actor == "human" and entry.category is not None and entry.kind != "interruption":
-                steer.actions_by_category[entry.category] = steer.actions_by_category.get(entry.category, 0) + 1
+                add_one(steer.actions_by_category, entry.category)
+                for breakdown in breakdowns.of_entry(entry):
+                    add_one(breakdown.actions_by_category, entry.category)
             line = (entry.raw_record.path, entry.position)
             if entry.kind in PERSON_PROMPT_KINDS:
                 if session_started_by_another:
-                    steer.prompts[TYPED_IN_A_SESSION_ANOTHER_STARTED] += 1
+                    count_prompt(entry, TYPED_IN_A_SESSION_ANOTHER_STARTED)
                 else:
-                    steer.prompts[TYPED_BY_THE_PERSON] += 1
+                    count_prompt(entry, TYPED_BY_THE_PERSON)
                 # The unusual delivery keys are Claude Code's; a rollout has none.
                 if isinstance(key, SessionKey) and entry.position is not None:
                     person_prompt_lines.setdefault(Path(entry.raw_record.path), []).append(entry.position)
@@ -620,12 +820,12 @@ def count_steer(
                 # prompt too, and an originator goodall has not met may be
                 # a person's), so its sender is undecided.
                 if not entry.in_subagent:
-                    steer.prompts[UNDECIDED] += 1
+                    count_prompt(entry, UNDECIDED)
             elif entry.kind in PROGRAM_PROMPT_KINDS:
-                steer.prompts[SENT_BY_ANOTHER] += 1
+                count_prompt(entry, SENT_BY_ANOTHER)
             elif entry.label_rule in AGENT_MESSAGE_RULES and line not in counted_lines:
                 counted_lines.add(line)
-                steer.prompts[SENT_BY_ANOTHER] += 1
+                count_prompt(entry, SENT_BY_ANOTHER)
             elif (
                 entry.kind in WHOLE_LINE_KINDS
                 and entry.line_type == "user"
@@ -633,7 +833,7 @@ def count_steer(
                 and line not in counted_lines
             ):
                 counted_lines.add(line)
-                steer.prompts[UNDECIDED] += 1
+                count_prompt(entry, UNDECIDED)
     steer.prompts_marked_human_with_unusual_delivery = count_unusual_deliveries(projects_folder, person_prompt_lines)
     return steer
 
@@ -668,17 +868,22 @@ def count_unusual_deliveries(projects_folder: Path, lines_by_file: dict[Path, li
     return count
 
 
-def oversight_moments(projects_folder: Path, entries: Sequence[TimelineEntry]) -> list[OversightMoment]:
-    """Every oversight moment, oldest first, each pointing at its transcript file and line.
+def oversight_moments(
+    projects_folder: Path, entries: Sequence[TimelineEntry], breakdowns: Breakdowns | None = None
+) -> list[OversightMoment]:
+    """Every oversight moment, oldest first, each pointing at its transcript file and line, with its agent app.
 
     Interruption records of one session no more than
     INTERRUPTION_MERGE_WINDOW apart are one moment, pointing at the first.
     Only Claude Code's transcripts give one: no human action rules read
-    Codex's rollout files yet.
+    Codex's rollout files yet. `breakdowns` says the agent app of an entry
+    whose own record names none.
     """
+    if breakdowns is None:
+        breakdowns = Breakdowns()
     ordered = sorted(entries, key=lambda entry: entry.started_at)
     moments: list[OversightMoment] = []
-    last_interruption_of_session: dict[SessionKey | ThreadKey | None, datetime] = {}
+    last_interruption_of_session: dict[AnySessionKey | None, datetime] = {}
     for entry in ordered:
         if entry.kind not in OVERSIGHT_KINDS or entry.raw_record.kept_in != IN_CLAUDE_PROJECTS:
             continue
@@ -691,7 +896,13 @@ def oversight_moments(projects_folder: Path, entries: Sequence[TimelineEntry]) -
             if earlier is not None and entry.started_at - earlier <= INTERRUPTION_MERGE_WINDOW:
                 continue
         moments.append(
-            OversightMoment(entry.kind, entry.started_at, projects_folder / entry.raw_record.path, entry.position)
+            OversightMoment(
+                entry.kind,
+                entry.started_at,
+                projects_folder / entry.raw_record.path,
+                entry.position,
+                breakdowns.agent_app_of(entry),
+            )
         )
     moments.sort(key=lambda moment: (moment.at, OVERSIGHT_KINDS.index(moment.kind)))
     return moments
@@ -731,6 +942,40 @@ def antigravity_as_json(summary: AntigravitySummary) -> dict[str, object]:
     }
 
 
+def breakdown_as_json(breakdown: Breakdown) -> dict[str, object]:
+    """The counting keys every agent app's and every day's object carries, after its own name."""
+    return {
+        "sessions": breakdown.sessions,
+        "timeline_entries": breakdown.timeline_entries,
+        "hours_with_agent_activity": round(breakdown.seconds_with_agent_activity / 3600, 2),
+        "actions_by_category": breakdown.actions_by_category,
+        "prompts": breakdown.prompts,
+    }
+
+
+def agent_apps_as_json(breakdowns: Breakdowns) -> list[dict[str, object]]:
+    """One object for each agent app, in order of its name, with the one no record names (null) last."""
+    named = []
+    for agent_app in breakdowns.by_agent_app:
+        if agent_app is not None:
+            named.append(agent_app)
+    ordered: list[str | None] = [*sorted(named)]
+    if None in breakdowns.by_agent_app:
+        ordered.append(None)
+    agent_apps = []
+    for agent_app in ordered:
+        agent_apps.append({"agent_app": agent_app, **breakdown_as_json(breakdowns.by_agent_app[agent_app])})
+    return agent_apps
+
+
+def days_as_json(breakdowns: Breakdowns) -> list[dict[str, object]]:
+    """One object for each local day with a counted entry or session, in date order, the day as YYYY-MM-DD."""
+    days = []
+    for day in sorted(breakdowns.by_day):
+        days.append({"day": day.isoformat(), **breakdown_as_json(breakdowns.by_day[day])})
+    return days
+
+
 def report_as_json(report: PreviewReport, since: str | None, until: str | None) -> dict[str, object]:
     """The report as one JSON document, in the stable shape docs/analysis/preview-report.md gives."""
     repositories = []
@@ -739,7 +984,13 @@ def report_as_json(report: PreviewReport, since: str | None, until: str | None) 
     oversight = []
     for moment in report.oversight:
         oversight.append(
-            {"kind": moment.kind, "at": format_moment(moment.at), "file": str(moment.file), "line": moment.line}
+            {
+                "kind": moment.kind,
+                "at": format_moment(moment.at),
+                "file": str(moment.file),
+                "line": moment.line,
+                "agent_app": moment.agent_app,
+            }
         )
     return {
         "preview": True,
@@ -778,5 +1029,7 @@ def report_as_json(report: PreviewReport, since: str | None, until: str | None) 
             "prompts_marked_human_with_unusual_delivery": report.steer.prompts_marked_human_with_unusual_delivery,
         },
         "oversight": oversight,
+        "agent_apps": agent_apps_as_json(report.breakdowns),
+        "days": days_as_json(report.breakdowns),
         "problems": report.problems,
     }
