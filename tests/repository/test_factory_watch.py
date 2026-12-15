@@ -309,7 +309,13 @@ def test_watch_says_when_github_could_not_be_read(workspace: FactoryWorkspace) -
 
 
 def start_watching(workspace: FactoryWorkspace) -> subprocess.Popen[str]:
-    """Start `watch` as the owner does, in a process of its own that goes on until it is stopped."""
+    """Start `watch` as the owner does, in a process of its own that goes on until it is stopped.
+
+    The child gets the default SIGINT action back first. A pytest run started in the background (a script, a
+    CI step, another agent's shell) has SIGINT ignored, the child inherits that, and Python then installs no
+    Ctrl-C handler at all: watch never sees the signal and the test hangs (goodall-cgm2). The owner's terminal
+    never ignores it.
+    """
     return subprocess.Popen(
         [sys.executable, str(FACTORY_COMMAND), "watch"],
         stdout=subprocess.PIPE,
@@ -317,6 +323,7 @@ def start_watching(workspace: FactoryWorkspace) -> subprocess.Popen[str]:
         text=True,
         cwd=workspace.working_directory,
         env=workspace.environment(),
+        preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL),
     )
 
 
@@ -334,6 +341,15 @@ def test_watch_draws_its_first_frame_at_once_while_beads_is_slow(workspace: Fact
 
     assert "The factory is not running" in first_line
     assert waited < 0.5 + PYTHON_STARTUP_ALLOWANCE_SECONDS
+
+
+def test_ctrl_c_stops_watch_when_the_test_run_itself_ignores_ctrl_c(workspace: FactoryWorkspace) -> None:
+    """A pytest run in the background has SIGINT ignored; watch's process must still answer Ctrl-C."""
+    before = signal.signal(signal.SIGINT, signal.SIG_IGN)
+    try:
+        test_ctrl_c_stops_watch_without_waiting_for_a_slow_read(workspace)
+    finally:
+        signal.signal(signal.SIGINT, before)
 
 
 def test_ctrl_c_stops_watch_without_waiting_for_a_slow_read(workspace: FactoryWorkspace) -> None:
