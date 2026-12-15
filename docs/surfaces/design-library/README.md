@@ -34,7 +34,9 @@ session can read and publish the canvas, so these steps are an agent's.
    python3 scripts/design_library/canvas_files.py compare --live <that folder>
    ```
 
-   Read the owner's comments on the canvas as well: `compare` cannot see them.
+   Read every comment on the canvas as well: `compare` cannot see them. Use the tool that reads all of them
+   (`read_all_comments`, which asks the owner first). `read_comments` returns only those sent to Claude, and an empty
+   answer from it once hid twelve comments of the owner's.
 3. Change goodall's real pages to match, run the build, and put both in one pull request. A changed word can come
    from a value goodall fills in, such as a count or the name of an app: change the sentence, not the value.
 4. Once it is merged, save the canvas again, since the owner may have edited it meanwhile, and prepare the next version:
