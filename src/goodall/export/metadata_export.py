@@ -1411,7 +1411,10 @@ def readme_text(
     activity_reveals = ""
     if holds_activity:
         # Said so that a gap between work blocks is never read as time away,
-        # and the activity never read as all of the person's day.
+        # and the activity never read as all of the person's day. It says the
+        # gap is not in this export, not that it was not recorded: an
+        # ActivityWatch copy can hold window events from outside every work
+        # block (goodall-g2g), and this export leaves those out.
         activity_in_it = (
             "\n`timeline.json` also holds `activity`: your own activity as ActivityWatch recorded it on this Mac, "
             "only inside the work blocks listed under `work_blocks`, each cut to the days chosen. For each day it "
@@ -1419,7 +1422,7 @@ def readme_text(
             "away from the keyboard, and the part when ActivityWatch saw no window in front; `spans` gives each "
             "stretch, its start cut to the minute and its length to the second. An application goodall does not "
             "list is `other_application`. The agents' steps cover the whole of the days chosen, and the activity "
-            "only the work blocks. Time between work blocks was not recorded, and is not time away.\n"
+            "only the work blocks. Time between work blocks is not in this export, and is not time away.\n"
         )
         activity_reveals = (
             " The activity's days are in this Mac's time zone, so beside the times in UTC they show how far that "
