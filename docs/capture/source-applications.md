@@ -286,6 +286,114 @@ was read in Codex's source instead, is in Beads memory
 - **Anything written after the copy**, and **tasks run in Codex's cloud**,
   as for the Claude family.
 
+## The OpenCode family, read from source and not yet observed
+
+OpenCode runs open-weight models and closed ones alike, in two agent
+apps: `opencode`, its command-line tool with a terminal interface, and
+its desktop app. Goodall does not read or copy it yet (epic
+`goodall-bt79`), so it has no column in the table above. Everything in
+this section was read in OpenCode's source at tag `v2.5.1` (2026-12-09,
+repository `anomalyco/opencode`) on 2026-12-15, and none of it has been
+seen on a real install. Key names, table names and counts only, never
+content. The file of each finding, and what only a real install can
+confirm (`goodall-bt79.7`), are in Beads memory
+(`bd memories opencode`).
+
+Unlike every other family, OpenCode keeps its agent sessions as rows in
+one live SQLite database, not as files of JSON lines. How goodall keeps a
+verbatim copy of rows is a decision still to make (`goodall-bt79.2`).
+
+- **Where.** `opencode.db` in `$XDG_DATA_HOME/opencode`, else
+  `~/.local/share/opencode`, on macOS too
+  (`packages/cli/src/database-path.ts`,
+  `packages/util/src/global-roots.ts`). `OPENCODE_DB` names another file.
+  A build from a release channel other than the usual ones writes
+  `opencode-<channel>.db`, and one built from source `opencode-local.db`.
+  `opencode debug paths db` prints the path; 2.x has no `opencode db`.
+- **One database for both apps.** The desktop app is an Electron app
+  that runs the bundled command-line tool's background service, which
+  writes the same `opencode.db` (inferred from
+  `packages/desktop/src/main/service/`). Its own `drafts.sqlite` holds
+  only the window's state.
+- **How it is written.** WAL journal mode, `busy_timeout` 5000 ms, the
+  database and its `-wal` and `-shm` files readable by their owner alone
+  (`packages/core/src/database/database.ts`). Only the server process
+  writes. A reader must open it read-only and expect the newest rows to
+  be in the `-wal` file.
+- **The tables of an agent session** (`packages/core/src/session/sql.ts`):
+  `session_v2` (one row per agent session, with `directory`,
+  `project_id`, `parent_id` for a subagent's session, `model`, running
+  token and cost totals, and `time_*` columns), `session_message` (`type`,
+  `seq` and a JSON `data` column), and `session_part` (`type`, `call_id`,
+  `ordinal` and a JSON `data` column). Beside them: `session_inbox`
+  (prompts waiting to be delivered), `event` and `event_sequence` (a
+  lasting event log per session), `permission` (approvals given for
+  always), `project`, `blob` and the `instruction_*` tables. A new
+  database has 31 tables, and 75 migrations bring an older one up to date,
+  recorded in a `migration` table.
+- **A message's `type`** is one of `user`, `assistant`, `system`,
+  `synthetic`, `skill`, `shell`, `compaction`, `idle`, `agent-switched`,
+  `model-switched` and `location-switched`. A part's `type` is `text`,
+  `reasoning` or `tool`. An assistant message's parts are in
+  `session_part`, or, in a row converted from 1.x and not yet moved,
+  inline in the message's `data.content`: a reader handles both.
+- **When.** Every time is an integer of milliseconds since 1970 (UTC):
+  `time_created` and `time_updated` columns on every row, and inside the
+  JSON `time.created`, plus `firstToken`, `streamed` and `completed` on an
+  assistant message and `created`, `ran` and `completed` on a tool call.
+- **Which model.** `data.model`, with keys `id`, `providerID` and
+  sometimes `variant`, on each assistant message, and the same shape in
+  `session_v2.model`. A model changed partway is a `model-switched`
+  message.
+- **Which folder.** `session_v2.directory`, an absolute path, with
+  `path` relative to the project and `project_id` leading to
+  `project.worktree`. A move partway is a `location-switched` message.
+- **A tool call** is a `tool` part whose `state` is `streaming`,
+  `running`, `completed` (with `content`) or `error` (with `error.type`
+  and `error.message`).
+- **A refused tool call.** A deny rule, or a refusal with feedback, ends
+  the tool call with `error.type` `permission.rejected`. A plain decline
+  ends it with `error.type` `aborted` and interrupts the reply. The
+  request for permission and the person's answer are never stored.
+- **An interrupted reply.** The assistant message gets `finish` `error`
+  and `error.type` `aborted`, unfinished tool calls end in `aborted` too,
+  an `idle` message with `outcome` `interrupted` follows, and
+  `session_v2.idle_outcome` says the same. `opencode run` on Ctrl-C
+  interrupts the session this way, with its subagents' sessions.
+- **1.x data.** An upgraded database keeps the 1.x tables (`session`,
+  `message`, `part`, `todo`), never dropped, and a conversion copies them
+  into the 2.x tables (`packages/core/src/database/v1-migration.bun.ts`).
+  No code at the tag reads the older JSON files under
+  `~/.local/share/opencode/storage/`, or deletes them.
+- **Export.** `opencode session export` prints one session as
+  `{info, messages}` in the shape OpenCode's server gives, not its rows,
+  and leaves out unfinished messages. It is not a verbatim copy.
+
+### What the OpenCode record is known to lack
+
+From the source alone, to be checked on a real install:
+
+- **A plain decline told apart from Ctrl-C.** Both are `error.type`
+  `aborted`, and only the message's words differ.
+- **Permission requests and answers.** They are events OpenCode never
+  stores; a refusal shows only in the tool call's error.
+- **A prompt cancelled before it was delivered.** It stays a
+  `session_inbox` row and never becomes a message.
+- **A 1.x message or part that failed to convert.** It is left out of
+  the 2.x tables with a warning in OpenCode's log alone. The 1.x row is
+  still in the 1.x tables.
+- **History from early 2.x pre-releases.** Four migrations emptied
+  `session_message` and `event` outright.
+- **A deleted session's event log**, deleted with it.
+- **A prompt gate.** A plugin's `session` `prompt` hook runs before a
+  prompt is accepted (`packages/core/src/session/prompt.ts`), and one that
+  throws stops the prompt from being stored or sent. So it could refuse a
+  prompt, but as an error, not a refusal OpenCode names; what the person
+  then sees is unknown. A plugin written for 1.x hooks (`chat.message`,
+  `event`) is ignored without a word (`packages/plugin/src/promise/adapter.ts`).
+- **Asking, in `opencode run`.** A permission set to `ask` is refused at
+  once with feedback to the model, and the run goes on.
+
 ## Deleting what one work block captured
 
 `goodall delete <work block id>` shows what deleting that work block's
