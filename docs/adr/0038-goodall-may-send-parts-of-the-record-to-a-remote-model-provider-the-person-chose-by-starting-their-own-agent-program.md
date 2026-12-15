@@ -12,3 +12,4 @@ When a person asks for it, goodall may have a remotely hosted model read parts o
 - A work block summary works with use of a remote model provider off: it shows the factual part alone.
 - What goodall says about privacy changes in the same pull request that builds this: the setup page and the docs say what is sent and to whom, and the README's sentence that other programs use the network "only during setup" gains this case. Every claim stays exactly true today.
 - Nothing here is an export: nothing is prepared for another person, and the record repo is still never pushed (ADR 0023).
+- ADR 0048 (draft) lets one command, the insights command, be run by an agent the person already started, and hand it transcript text after a notice: the alternative rejected above, for that command alone.
