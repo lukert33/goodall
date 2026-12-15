@@ -66,6 +66,15 @@ only once the step that copies the memory index is built.
 | The memory index is copied when a conversation starts or continues in a work block | No (goodall-fs9.48). It waits for a test by hand of what Claude Code loads, and of where it keeps a project's memory |
 | The timeline marks each time memory was accessed | Partly, since timeline rules version 9: each `Read`, `Write` and `Edit` of a memory file is marked on its tool call and result (`docs/attribution/timeline.md`, Claude family rule 7, which lists what it cannot see). Showing what the memory held is goodall-7cs.2 ("Decide where the text an agent's memory held may be shown") |
 
+ActivityWatch, for an eval that includes it, is copied by work block too:
+each copy holds only what it recorded between one work block's start and
+its end, in either account mode (goodall-g2g, decided by the owner on
+2026-12-15; ADR 0016 as amended that day). Before that, a dedicated
+account's copy held everything since the last one, which took in the
+evening after a work block and the minutes from sign-in to the next.
+Those copies stay as they are. How the copies are laid out is in
+[activitywatch-rules.md](../attribution/activitywatch-rules.md).
+
 The Antigravity and Codex families copy only files that belong to one
 conversation already, and goodall has no hook in either that could copy
 what they load by themselves.
