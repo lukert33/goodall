@@ -1,0 +1,48 @@
+<!doctype html>
+<!--
+The parts goodall's pages share, each with when to use it: one screen of the
+design library, so that whoever draws or builds a new screen reuses what is
+there (the owner's comment on the design canvas, 2026-12-15). build.py fills
+in the look the real pages have, page_style.css, so a part can never look
+different here from how it looks on a page.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Parts to reuse: messages</title>
+<style>
+/*GOODALL_PAGE_STYLE*/
+  .part { display: grid; grid-template-columns: 300px 1fr; gap: 24px; align-items: start; padding: 20px 0; border-top: 1px solid var(--line); }
+  .part h2 { font-size: 1.1rem; margin: 0 0 4px; }
+  .part p.when { margin: 0 0 6px; font-size: .9rem; }
+  .part .error-line, .part .note, .part .problem { margin: 0; }
+</style>
+</head>
+<body>
+<main class="wrap">
+  <h1>Messages</h1>
+  <p class="muted">Which message to use when something needs a person's attention. One message says one thing, and what to do next.</p>
+
+  <div class="part">
+    <div><h2>Error line</h2><p class="when">Something goodall tried did not work. It is the only message with the red mark.</p><code>.error-line</code></div>
+    <p class="error-line">Goodall could not make the export. Terminal says why and what to do next.</p>
+  </div>
+  <div class="part">
+    <div><h2>Answers to put right</h2><p class="when">The person pressed the last button and several answers still need a change.</p><code>.note.trouble</code></div>
+    <div class="note trouble"><strong>2 answers need attention first.</strong><ul class="plain"><li>Say in a sentence or two what happened.</li><li>Choose the first day.</li></ul></div>
+  </div>
+  <div class="part">
+    <div><h2>Problem with one answer</h2><p class="when">Directly under the field it is about, once the person has left the field.</p><code>.problem</code></div>
+    <div class="problem">Choose the first day.</div>
+  </div>
+  <div class="part">
+    <div><h2>Caution</h2><p class="when">Nothing is wrong, and the person should know something before they go on.</p><code>.note.caution</code></div>
+    <div class="note caution">Goodall is in an administrator account. A separate account keeps the record apart from your own files.</div>
+  </div>
+  <div class="part">
+    <div><h2>Note</h2><p class="when">A fact that helps, with nothing to do about it.</p><code>.note</code></div>
+    <div class="note">Goodall keeps the record on this Mac.</div>
+  </div>
+</main>
+</body>
+</html>

@@ -20,7 +20,7 @@ from typing import Any
 import pytest
 
 from activity_account import ONE_TIME_CODE, make_account, page_document, run_activity
-from goodall.surfaces import activity_export, pages
+from goodall.surfaces import activity_export, activity_page
 
 pytestmark = pytest.mark.skipif(
     sys.platform != "darwin" or shutil.which("osascript") is None,
@@ -56,7 +56,7 @@ function run(argv) {
 
 
 def ask(document: dict[str, Any], question: str, state: dict[str, Any] | None = None, **more: Any) -> Any:
-    script = pages.packaged_text("page_toml.js") + "\n" + pages.packaged_text("activity_page.js") + "\n" + DRIVER
+    script = activity_page.portable_script_text() + "\n" + DRIVER
     argument = json.dumps({"document": document, "ask": question, "state": state or {}, **more})
     completed = subprocess.run(
         ["osascript", "-l", "JavaScript", "-e", script, argument], capture_output=True, text=True, check=True

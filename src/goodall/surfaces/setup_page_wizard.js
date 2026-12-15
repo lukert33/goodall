@@ -64,19 +64,11 @@ function textAreaField(place, name, help) {
     problemLine(place) + "</div>";
 }
 
-// A list of names as a person would say it: "Claude Code, Antigravity and Codex".
-function namesInWords(names) {
-  if (names.length < 2) {
-    return names.join("");
-  }
-  return names.slice(0, names.length - 1).join(", ") + " and " + names[names.length - 1];
-}
-
 // What the range holds, redrawn as the dates change: the days with work on this Mac, and the count in the range.
 function rangeSummary() {
   var days = found().days;
   if (days.length === 0) {
-    return '<p class="small muted">Goodall found no Claude Code, Antigravity or Codex history on this Mac.</p>';
+    return '<p class="small muted">Goodall found no ' + filledInWords("agent apps", namesInWords(agentAppNames(), "or")) + ' history on this Mac.</p>';
   }
   var html = '<p class="small muted" id="history-days-name">Days your agents worked on this Mac.</p><div class="day-chips" role="group" aria-labelledby="history-days-name">';
   for (var index = 0; index < days.length; index++) {
@@ -99,7 +91,7 @@ function rangeSummary() {
     return html + '<p class="range-total">Nothing was recorded in this range.</p>';
   }
   return html + '<p class="range-total"><strong>' + escapeHtml(rangeForPeople(state.history)) + ":</strong> " + countOf(counts.total, "step", "steps") + " in " +
-    countOf(sessions, "session", "sessions") + ", from " + escapeHtml(namesInWords(names)) + ".</p>";
+    countOf(sessions, "session", "sessions") + ", from " + filledInWords("agent apps", namesInWords(names, "and")) + ".</p>";
 }
 
 // The person's words come first, as the screen's title does, and the short
@@ -151,7 +143,7 @@ function foundScreen() {
     '<p class="muted lead">What your agents recorded on ' + escapeHtml(rangeForPeople(state.history)) + ". Untick a folder to leave it out.</p>";
   for (var index = 0; index < inventory.applications.length; index++) {
     var application = inventory.applications[index];
-    var unit = application.name === "Antigravity" ? ["conversation", "conversations"] : application.name === "Codex" ? ["thread", "threads"] : ["session", "sessions"];
+    var unit = AGENT_APPS[index].unit;
     // The head counts steps and the rows count sessions, so one card never says the same number twice.
     var steps = counts.by_application[application.name] || 0;
     html += '<div class="found-card' + (application.sessions ? "" : " nothing") + '"><div class="found-head"><span class="app-name app-' + index + '">' + application.name + '</span><span class="count">' +
@@ -267,10 +259,13 @@ function stepRow(step, dayIndex, stepIndex, terms, highlights, numbers) {
   var marked = number > 0;
   var hit = stepMatches(step, terms);
   var open = hit || !!state.history.expanded[stepKey(step)];
-  var inWindow = highlights.length > 0 && stepIsInWindow(highlights, step);
+  var around = highlightsAround(highlights, step);
+  var inWindow = around.length > 0;
+  // A step in a highlight has that highlight's look, and one in the context around some has the first one's.
+  var look = marked ? " " + highlightLook(number) : inWindow ? " " + highlightLook(around[0].number) : "";
   var where = 'data-day="' + dayIndex + '" data-step="' + stepIndex + '"';
   var named = step.time + ", " + step.application + ", " + stepForPeople(step);
-  return '<li class="step-row' + (marked ? " marked" : "") + (inWindow ? " in-window" : "") + (open ? " open" : "") + (hit ? " hit" : "") + '" ' + where + ' data-seconds="' + secondsOfDay(step.time) + '">' +
+  return '<li class="step-row' + (marked ? " marked" : "") + (inWindow ? " in-window" : "") + (open ? " open" : "") + (hit ? " hit" : "") + look + '" ' + where + ' data-seconds="' + secondsOfDay(step.time) + '">' +
     '<div class="step-line">' +
     '<button class="step" data-action="history-open" ' + where + ' aria-expanded="' + (open ? "true" : "false") + '">' +
     '<span class="chevron" aria-hidden="true">&#9656;</span>' +
@@ -287,8 +282,8 @@ function stepRow(step, dayIndex, stepIndex, terms, highlights, numbers) {
 // Codex"). A hidden application's steps are skipped. While a search is on,
 // only the steps that match and the highlighted ones are rows; each run of the
 // others is one quiet line saying how many it folds away. `edge` is carried
-// from day to day: it remembers whether the last step was inside the
-// highlights' context, so a line can say where the context starts and ends.
+// from day to day: it remembers which highlights' context the last step was
+// in, so a line can say where each one's context starts and ends.
 function stretchesOf(day, dayIndex, terms, highlights, numbers, edge) {
   var stretches = [];
   var current = null;
@@ -310,11 +305,14 @@ function stretchesOf(day, dayIndex, terms, highlights, numbers, edge) {
       stretches.push(current);
     }
     current.steps += 1;
-    var inside = highlights.length > 0 && stepIsInWindow(highlights, step);
-    if (inside !== edge.inside) {
-      closeFold();
-      current.rows.push('<li class="window-edge">' + (inside ? "The context you chose starts here" : "The context you chose ends here") + "</li>");
-      edge.inside = inside;
+    for (var highlightIndex = 0; highlightIndex < highlights.length; highlightIndex++) {
+      var highlight = highlights[highlightIndex];
+      var inside = stepIsInWindow([highlight], step);
+      if (inside !== !!edge.inside[highlight.number]) {
+        closeFold();
+        current.rows.push('<li class="window-edge ' + highlightLook(highlight.number) + '">Context for highlight ' + highlight.number + (inside ? " starts here" : " ends here") + "</li>");
+        edge.inside[highlight.number] = inside;
+      }
     }
     if (terms.length > 0 && !stepMatches(step, terms) && !numbers[addressKey(step.address)]) {
       folded += 1;
@@ -334,7 +332,7 @@ function stepsList() {
   var highlights = historyHighlights(found(), state.history);
   var numbers = highlightNumbers(found(), state.history);
   var html = "";
-  var edge = { inside: false };
+  var edge = { inside: {} };
   for (var dayIndex = 0; dayIndex < days.length; dayIndex++) {
     var stretches = stretchesOf(days[dayIndex], dayIndex, terms, highlights, numbers, edge);
     html += '<section class="day"><h2 class="day-heading">' + escapeHtml(dayForPeople(days[dayIndex].day)) + "</h2>";
@@ -399,6 +397,7 @@ function overviewStrip() {
     var row = overview.rows[rowIndex];
     var ticks = "";
     var pins = "";
+    var pinned = {};
     for (var tickIndex = 0; tickIndex < row.ticks.length; tickIndex++) {
       var tick = row.ticks[tickIndex];
       var lane = lanes ? HISTORY_APPLICATIONS.indexOf(tick.application) : 0;
@@ -408,13 +407,18 @@ function overviewStrip() {
         pins += '<span class="hit-pin" style="left:' + (100 * tick.x).toFixed(3) + '%"></span>';
       }
       if (tick.marked) {
-        pins += '<span class="pin" style="left:' + (100 * tick.x).toFixed(3) + '%" title="Highlight ' + tick.marked + '"></span>';
+        // A range has one numbered pin, at its first step in the row.
+        if (pinned[tick.marked]) {
+          continue;
+        }
+        pinned[tick.marked] = true;
+        pins += '<span class="pin ' + highlightLook(tick.marked) + '" style="left:' + (100 * tick.x).toFixed(3) + '%" title="Highlight ' + tick.marked + '">' + tick.marked + "</span>";
       }
     }
     var band = "";
     for (var bandIndex = 0; bandIndex < row.windows.length; bandIndex++) {
       var one = row.windows[bandIndex];
-      band += '<span class="band" style="left:' + (100 * one.from).toFixed(3) + "%;width:" + (100 * (one.to - one.from)).toFixed(3) + '%"></span>';
+      band += '<span class="band ' + highlightLook(one.number) + '" style="left:' + (100 * one.from).toFixed(3) + "%;width:" + (100 * (one.to - one.from)).toFixed(3) + '%"></span>';
     }
     html += '<div class="overview-row"><span class="overview-day">' + escapeHtml(dayForPeople(row.day).replace(/ [0-9]{4}$/, "")) + "</span>" +
       '<div class="overview-track" data-overview-day="' + rowIndex + '">' + band +
@@ -451,23 +455,39 @@ function trayBlock() {
   return html + wizardButtons("moment", highlights.length === 0 ? "Go on without highlights" : "Next");
 }
 
-// One highlight in the tray: its number and steps, a way to find it in the list or remove it, and how far
-// its context reaches before and after.
+// One highlight in the tray. Every highlight has its number and steps, a way to find it in the list and a way to
+// remove it. The one being worked on is open, with how far its context reaches and its note. The others are one line
+// each, so several can be seen at once and told apart; pressing Edit opens one in place of the one that was open.
 function highlightItem(highlight) {
   var first = highlight.first.step;
   var last = highlight.last.step;
+  var number = highlight.number;
   var words = highlight.step_count === 1 ? first.time + " " + stepForPeople(first) : highlight.step_count + " steps, " + first.time + " to " + last.time;
-  var id = "highlight-" + highlight.number;
-  return '<li class="highlight-item ' + applicationClass(first.application) + '"><div class="highlight-head">' +
-    '<span class="highlight-number" aria-hidden="true">' + highlight.number + "</span>" +
-    '<button class="marked-jump" data-action="history-show" data-key="' + escapeHtml(stepKey(first)) + '" title="Show this highlight in the list"><span class="sr-only">Highlight ' + highlight.number + ": </span>" +
+  var isOpen = state.history.open_highlight === number;
+  var id = "highlight-" + number;
+  var html = '<li class="highlight-item ' + (isOpen ? "open " : "") + highlightLook(number) + '"><div class="highlight-head">' +
+    '<span class="highlight-number" aria-hidden="true">' + number + "</span>" +
+    '<button class="marked-jump" data-action="history-show" data-key="' + escapeHtml(stepKey(first)) + '" title="Show this highlight in the list"><span class="sr-only">Highlight ' + number + ": </span>" +
     escapeHtml(words) + "</button>" +
-    '<button class="marked-remove" data-action="history-unhighlight" data-number="' + highlight.number + '" aria-label="Remove highlight ' + highlight.number + '">&times;</button></div>' +
-    '<div class="window-controls" role="group" aria-label="Context for highlight ' + highlight.number + '">' +
-    windowStepper(highlight.number, "before", highlight.before_minutes, highlight.step_count === 1 ? "before it" : "before the first") +
-    windowStepper(highlight.number, "after", highlight.after_minutes, highlight.step_count === 1 ? "after it" : "after the last") + "</div>" +
+    (isOpen ? "" : '<button class="highlight-edit" data-action="history-edit-highlight" data-number="' + number + '" aria-label="Edit highlight ' + number + '">Edit</button>') +
+    '<button class="marked-remove" data-action="history-unhighlight" data-number="' + number + '" aria-label="Remove highlight ' + number + '">&times;</button></div>';
+  if (!isOpen) {
+    // A closed highlight still says what is wrong with its note, or Next would stop with no reason in sight.
+    var problem = currentProblems()[highlightNotePlace(number)] || "";
+    return html + '<p class="small muted highlight-says">' + escapeHtml(windowForPeople(highlight, state.history)) +
+      (highlight.note === "" ? "" : ". Your note: " + escapeHtml(highlight.note)) + "</p>" +
+      (problem === "" ? "" : '<div class="problem">' + escapeHtml(problem) + "</div>") + "</li>";
+  }
+  return html + '<div class="window-controls" role="group" aria-label="Context for highlight ' + number + '">' +
+    windowStepper(number, "before", highlight.before_minutes, highlight.step_count === 1 ? "before it" : "before the first") +
+    windowStepper(number, "after", highlight.after_minutes, highlight.step_count === 1 ? "after it" : "after the last") + "</div>" +
     '<p class="small muted highlight-says" id="' + id + '-says">' + escapeHtml(windowForPeople(highlight, state.history)) + "</p>" +
     highlightNoteBox(highlight) + "</li>";
+}
+
+// Open in the tray the highlight that holds the step at `address`; the last one when none does.
+function openHighlightOf(address) {
+  state.history.open_highlight = highlightNumbers(found(), state.history)[addressKey(address)] || state.history.highlights.length;
 }
 
 // How far one side of the window reaches, in words: "15 min", "3 hours", "everything".
@@ -552,6 +572,12 @@ function refreshMoment() {
 // After the moment screen is drawn or redrawn: note its rows, and show on the overview which of them are on screen.
 function momentDrawn() {
   stepRows = document.querySelectorAll(".step-row");
+  // The tray scrolls when it holds many highlights; the open one, with its note, is the one to see whole.
+  var tray = document.querySelector(".highlight-list");
+  var open = document.querySelector(".highlight-item.open");
+  if (tray && open) {
+    tray.scrollTop = open.offsetTop + open.offsetHeight - tray.offsetTop - tray.clientHeight;
+  }
   measureTheBar();
   showWhereTheListIs();
 }
@@ -663,7 +689,7 @@ function showWhereTheListIs() {
 // What a click on one of the moment screen's own controls does; true when the action was one of them.
 function momentClick(action, target) {
   var history = state.history;
-  if (action !== "history-highlight" && action !== "history-open" && action !== "history-unhighlight" && action !== "history-show" && action !== "history-window") {
+  if (action !== "history-highlight" && action !== "history-open" && action !== "history-unhighlight" && action !== "history-show" && action !== "history-window" && action !== "history-edit-highlight") {
     return false;
   }
   if (action === "history-show") {
@@ -680,7 +706,15 @@ function momentClick(action, target) {
   }
   var again = null;
   if (action === "history-unhighlight") {
-    history.highlights.splice(Number(target.getAttribute("data-number")) - 1, 1);
+    var removed = Number(target.getAttribute("data-number"));
+    history.highlights.splice(removed - 1, 1);
+    // The ones after it are numbered again, and the one that was open stays open.
+    if (removed < history.open_highlight || history.open_highlight > history.highlights.length) {
+      history.open_highlight = Math.max(1, history.open_highlight - 1);
+    }
+  } else if (action === "history-edit-highlight") {
+    history.open_highlight = Number(target.getAttribute("data-number"));
+    again = '[data-highlight-note="' + history.open_highlight + '"]';
   } else if (action === "history-window") {
     widenHistoryWindow(history, Number(target.getAttribute("data-number")) - 1, target.getAttribute("data-side"), Number(target.getAttribute("data-direction")));
     again = '[data-action="history-window"][data-number="' + target.getAttribute("data-number") + '"][data-side="' + target.getAttribute("data-side") + '"][data-direction="' + target.getAttribute("data-direction") + '"]';
@@ -689,6 +723,7 @@ function momentClick(action, target) {
     var step = days[Number(target.getAttribute("data-day"))].steps[Number(target.getAttribute("data-step"))];
     if (action === "history-highlight") {
       toggleHistoryHighlight(found(), history, step.address);
+      openHighlightOf(step.address);
     } else {
       history.expanded[stepKey(step)] = !history.expanded[stepKey(step)];
     }
@@ -817,12 +852,6 @@ function leavesScreen() {
     '<p class="muted lead">Nothing is automatically shared. Goodall will save the secure export to your device.</p>' +
     '<h3 id="history-sharing-question" class="name">How much to share</h3>' +
     formatTable() + problemLine("history.sharing_level") +
-    '<div class="found-card stays"><h3>Stays on this Mac in every format you can choose</h3><ul class="marks">' +
-    "<li>Every prompt you typed, and every reply, which you could read on the last screen</li>" +
-    "<li>Every command, and what any tool read or returned</li>" +
-    "<li>File names, folder paths and project names</li>" +
-    "<li>The records themselves, which goodall reads and never changes</li>" +
-    "</ul></div>" +
     wizardButtons("leaves");
 }
 
@@ -900,7 +929,10 @@ function historyFinishBlock() {
     }
     html += "</ul></div>";
   }
-  html += '<div class="make-row"><button class="finish-button" data-action="finish"' + (messages.length ? ' aria-disabled="true"' : "") + ">Make the export</button>" +
+  // While goodall makes the export a second press would ask for the same one again. When it could not be made, or
+  // goodall has gone, the person can press again.
+  var making = finishPresses > 0 && !messages.length && historyExportPending(historyProgress);
+  html += '<div class="make-row"><button class="finish-button" data-action="finish"' + (messages.length ? ' aria-disabled="true"' : "") + (making ? " disabled" : "") + ">Make the export</button>" +
     '<p>Goodall writes it to <span class="mono">' + escapeHtml(found().export_folder) + "</span> on this Mac. Nothing is sent anywhere.</p></div>";
   if (finishPresses > 0 && !messages.length) {
     html += '<div class="handed" data-history-saved><div data-live="history-export">' + exportBlock() + "</div>" +

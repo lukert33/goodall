@@ -45,6 +45,7 @@ def test_an_entry_whose_every_value_is_on_its_list_has_no_problems() -> None:
         "category",
         "outcome",
         "memory_access",
+        "model",
     ],
 )
 def test_text_that_is_not_on_a_columns_list_is_a_problem_that_names_the_column_and_never_the_text(column: str) -> None:
@@ -107,6 +108,20 @@ def test_a_tool_goodall_lists_keeps_its_name_an_mcp_tool_and_any_other_do_not() 
     assert timeline_entries.listed_tool("SyntheticToolSomeoneNamed") == "other_tool"
     assert timeline_entries.listed_tool("") == "other_tool"
     assert timeline_entries.listed_tool(None) is None
+
+
+def test_a_model_goodall_lists_keeps_its_id_and_any_other_is_other_model() -> None:
+    assert timeline_entries.listed_model("claude-opus-5-5") == "claude-opus-5-5"
+    assert timeline_entries.listed_model("gpt-6-luna") == "gpt-6-luna"
+    assert timeline_entries.listed_model("SYNTHETIC-fine-tuned-for-client-name") == "other_model"
+    assert timeline_entries.listed_model("") is None
+    assert timeline_entries.listed_model(None) is None
+    assert timeline_entries.listed_model(7) is None
+
+
+def test_every_listed_model_and_other_model_may_be_written_in_the_model_column() -> None:
+    for model in (*timeline_entries.KNOWN_MODELS, timeline_entries.OTHER_MODEL):
+        assert entry_problems(dataclasses.replace(A_GOOD_ENTRY, model=model)) == []
 
 
 def test_an_application_goodall_lists_keeps_its_name_and_any_other_does_not() -> None:

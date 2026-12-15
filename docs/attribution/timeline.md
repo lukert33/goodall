@@ -1,4 +1,4 @@
-# The timeline: rules version 18, schema version 7
+# The timeline: rules version 19, schema version 8
 
 The timeline is a derived record, one for each eval, that lists in time order
 what happened: what the person did in each application, what they asked an
@@ -25,9 +25,12 @@ list is left out and the build says so. Three things follow from it:
 
 - **A name that is not on a list is not kept.** A tool goodall does not list is
   `other_tool`, and every tool reached through MCP is `mcp_tool`. An
-  application goodall does not list is `other_application`. The pointer leads
-  to the real name. To have a name kept, add it to `KNOWN_TOOLS` or
-  `KNOWN_APPLICATIONS` and raise `TIMELINE_RULES_VERSION`.
+  application goodall does not list is `other_application`. A model goodall
+  does not list is `other_model` (from version 19): it hides which model it
+  was, though anyone can name a model (a fine-tuned model's id can hold a
+  client's name), and the raw record still names it. The pointer leads to
+  the real name. To have a name kept, add it to `KNOWN_TOOLS`,
+  `KNOWN_APPLICATIONS` or `KNOWN_MODELS` and raise `TIMELINE_RULES_VERSION`.
 - **The pointer is the one exception.** It is the raw record's path, which is
   not from a list. For a Claude session it holds the project folder's name,
   which Claude Code makes from the folder the agent ran in. For ActivityWatch
@@ -310,6 +313,7 @@ one object, `address`, with all five keys: it pastes into
 | `outcome` | `ok` or `error` for a tool result |
 | `memory_access` | New in schema version 5. `read`, `write` or `edit` for a `tool_call` that read or changed the agent's memory, and for its `tool_result` (Claude family rule 7); empty for everything else. Never which file |
 | `purpose` | New in schema version 6. For a `goodall_started_session`, what goodall started it for: `work_block_summary`, or `other_purpose` for a purpose goodall does not list; empty for everything else |
+| `model` | New in schema version 8. For an entry a model wrote (its words, reasoning or tool calls; Claude family rule 8, Codex family rule 12), the model's id as the agent app wrote it when goodall lists it (`claude-fable-5`, `claude-fable-5-1`, `claude-fable-5-2`, `claude-haiku-5-5`, `claude-opus-4-8`, `claude-opus-5`, `claude-opus-5-5`, `claude-sonnet-5`, `claude-sonnet-5-5`, `gpt-6-luna`), or `other_model`. Empty for everything else: a person's prompt, a tool's result, anything the agent app wrote itself, an Antigravity step, and an entry whose record names no model. `goodall timeline --json` gives it as each entry's `model` |
 | `work_block_id` | New in schema version 6. For a `goodall_started_session`, the `work_blocks` row of the work block it is about, when that work block is in the timeline; empty for everything else. `goodall timeline --json` gives it as the work block's id |
 | `in_subagent` | 1 for a line of a Claude subagent's transcript, or of a Codex rollout whose own `session_meta` says an agent started it (Codex rule 8); otherwise 0 |
 | `raw_record_id`, `position` | The pointer: the raw record, and the place in it. A transcript line's number, counting from 1 as `goodall.attribution.transcript_lines` counts them; an event's place in its file's list, counting from 0; empty for a record that is one file |
@@ -410,6 +414,16 @@ by the same rules.
    checked against the names of the memory folders in the development
    account on 2026-12-09 (names only): both `projects/<folder>/memory/` and,
    in one older project, `projects/<folder>/MEMORY.md` were there.
+8. New in version 19. Every entry rule 3 makes from an assistant line (its
+   `message_text`, `thinking` and `tool_call` entries, or its one `entry`
+   when it has none of these) holds the line's `message.model` in `model`,
+   when goodall lists it, and `other_model` otherwise. A model of
+   `<synthetic>`, an empty one, or none leaves `model` empty: Claude Code
+   wrote that line without calling a model (actor-label rule
+   `harness_wrote_assistant_entry`). Every other entry has no model: a
+   person's prompt and any other human action, a tool's result, and every
+   other line. A human action is never by a model, so counting entries by
+   model counts a person's under empty.
 
    What rule 7 cannot see:
 
@@ -444,7 +458,7 @@ Who each entry is by is decided by the rules in `actor-label-rules.md`,
    would count it twice. Every other record type is bookkeeping and is in
    no entry (and not counted), `inter_agent_communication_metadata`
    included: it says only whether the `agent_message` after it starts a
-   turn.
+   turn. From version 19 a `turn_context` is read for its model (rule 12).
 3. A user message is one entry: `typed_prompt` by `human`, `sdk_prompt` with no
    actor, or `entry` by `harness` for injected context. An assistant message
    is one `message_text` for each `output_text` item. `reasoning` is one
@@ -540,6 +554,22 @@ Who each entry is by is decided by the rules in `actor-label-rules.md`,
       which goodall does not read), its ordinals went on from the parent's
       last, and every record after it was its own. A fork that did replay
       its parent's history would have that history counted again.
+12. New in version 19. A `turn_context` record names the model of the turn
+    it starts, in `payload.model`. It stays in no entry, but every entry
+    the model wrote after it in the same file holds that model in `model`
+    (when goodall lists it, and `other_model` otherwise), until the next
+    `turn_context`: an assistant message's `message_text` entries, or its
+    one `entry` when it has no `output_text`; `thinking`; `tool_call`; and
+    a compaction's `entry`. Before any `turn_context`, or after one that
+    names no model, `model` is empty. Every other entry has none: a user or
+    developer message, `additional_tools`, a `tool_result`, an
+    `unfamiliar_entry`, and an `agent_message`, which another agent wrote to
+    this thread, not this thread's model. In a subagent's rollout a
+    `turn_context` before the hand-over (rule 11) is the parent's and is
+    passed over, and every replayed entry has no model: the subagent's
+    model comes only from its own `turn_context` records. Checked on
+    2026-12-15: real `turn_context` records carry `payload.model`
+    (`gpt-6-luna`).
 
 What these rules cannot know about a compaction and an agent message:
 
@@ -735,6 +765,9 @@ a range of time and a folder to write in.
 - Any agent app but the Claude family and the Codex family (`docs/capture/source-applications.md`); Antigravity's agent sessions are copied but not read into an eval's timeline yet, and a preview timeline reads them only coarsely, one entry per step with no actor. `goodall timeline` says so when Antigravity was used in the work block it shows ("What the timeline leaves out").
 - Codex human actions beyond a prompt (an interruption is a `turn_aborted` `event_msg`, and approvals are not seen in any record read).
 - Which thread started a Codex subagent, or forked a thread (Codex rule 11).
+- An entry's `model` in the metadata and history exports
+  (`goodall export metadata`): the timeline holds it from version 19, and
+  what an export carries off the Mac is a separate decision.
 - Searching text, redaction, a release, and `goodall export scout` built from
   the timeline.
 

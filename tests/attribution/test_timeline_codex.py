@@ -590,3 +590,139 @@ def test_a_log_directory_with_no_codex_copies_gives_nothing(log_directory: Path)
     gathered = timeline_codex.entries_from_rollouts(log_directory)
 
     assert (gathered.entries, gathered.problems, gathered.without_a_time) == ([], [], 0)
+
+
+def rollout_records(records: list[tuple[str, dict[str, object]]], session_meta: dict[str, object]) -> str:
+    """A rollout file's text: its own session_meta, then each (type, payload) a second apart, numbered by ordinal."""
+    lines = [{"timestamp": "2026-11-16T09:35:00.000Z", "type": "session_meta", "ordinal": 0, "payload": session_meta}]
+    for ordinal, (record_type, payload) in enumerate(records, start=1):
+        lines.append(
+            {
+                "timestamp": f"2026-11-16T09:35:{ordinal:02d}.000Z",
+                "type": record_type,
+                "ordinal": ordinal,
+                "payload": payload,
+            }
+        )
+    return "".join(json.dumps(line) + "\n" for line in lines)
+
+
+INTERACTIVE_THREAD: dict[str, object] = {
+    "id": THREAD,
+    "originator": "codex-tui",
+    "source": "cli",
+    "thread_source": "user",
+}
+
+
+def assistant_says(text: str) -> tuple[str, dict[str, object]]:
+    return (
+        "response_item",
+        {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": text}]},
+    )
+
+
+def turn_context_naming(model: str) -> tuple[str, dict[str, object]]:
+    return ("turn_context", {"turn_id": "turn", "model": model})
+
+
+def models_by_line(entries: list[TimelineEntry]) -> list[tuple[int | None, str, str | None]]:
+    """Each entry as (line, kind, model), in line order."""
+    found = []
+    for entry in sorted(entries, key=lambda entry: (entry.position or 0, entry.content_block or 0)):
+        found.append((entry.position, entry.kind, entry.model))
+    return found
+
+
+def test_each_entry_the_model_wrote_takes_the_model_of_the_last_turn_context_before_it(log_directory: Path) -> None:
+    rollout = place(log_directory, "tui_thread.jsonl")
+    rollout.write_text(
+        rollout_records(
+            [
+                # Line 2: before any turn_context, no model is known.
+                assistant_says("SYNTHETIC"),
+                turn_context_naming("gpt-6-luna"),
+                (
+                    "response_item",
+                    {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "Hi"}]},
+                ),
+                ("response_item", {"type": "reasoning", "summary": [], "encrypted_content": "Zml4dHVyZQ=="}),
+                ("response_item", {"type": "custom_tool_call", "call_id": "call_1", "name": "exec", "input": "ls"}),
+                ("response_item", {"type": "custom_tool_call_output", "call_id": "call_1", "output": "SYNTHETIC"}),
+                # Line 8: an assistant message with no output_text is one entry.
+                ("response_item", {"type": "message", "role": "assistant", "content": []}),
+                ("response_item", {"type": "message", "role": "developer", "content": []}),
+                turn_context_naming("SYNTHETIC-model-for-a-client"),
+                assistant_says("SYNTHETIC"),
+                # A turn_context that names no model leaves none known.
+                ("turn_context", {"turn_id": "turn"}),
+                assistant_says("SYNTHETIC"),
+            ],
+            INTERACTIVE_THREAD,
+        )
+    )
+
+    gathered = timeline_codex.entries_from_rollouts(log_directory)
+
+    assert models_by_line(gathered.entries) == [
+        (2, "message_text", None),
+        (4, "typed_prompt", None),
+        (5, "thinking", "gpt-6-luna"),
+        (6, "tool_call", "gpt-6-luna"),
+        (7, "tool_result", None),
+        (8, "entry", "gpt-6-luna"),
+        (9, "entry", None),
+        (11, "message_text", "other_model"),
+        (13, "message_text", None),
+    ]
+    assert "SYNTHETIC" not in repr(gathered.entries)
+
+
+def test_a_compaction_takes_the_model_and_a_message_from_another_agent_does_not(log_directory: Path) -> None:
+    place(log_directory, "compacted_thread.jsonl")
+    place(log_directory, "agent_message_thread.jsonl", name=ROLLOUT_NAME.replace("5f60", "5f61"))
+
+    gathered = timeline_codex.entries_from_rollouts(log_directory)
+
+    by_rule = {}
+    for entry in gathered.entries:
+        by_rule[entry.label_rule] = entry.model
+    assert by_rule["codex_compaction"] == "gpt-6-luna"
+    assert by_rule["codex_agent_message"] is None
+
+
+def test_a_subagent_takes_its_model_only_from_its_own_turn_contexts_and_replayed_entries_have_none(
+    log_directory: Path,
+) -> None:
+    rollout = place(log_directory, "subagent_thread_with_replayed_history.jsonl")
+    subagent_thread = {
+        "id": THREAD,
+        "originator": "Codex Desktop",
+        "source": {"subagent": {"thread_spawn": {"depth": 1}}},
+        "thread_source": "subagent",
+        # Ordinals 1 to 3 are the parent's history, replayed.
+        "subagent_history_start_ordinal": 4,
+    }
+    rollout.write_text(
+        rollout_records(
+            [
+                turn_context_naming("SYNTHETIC-parent-model"),
+                assistant_says("SYNTHETIC"),
+                ("compacted", {"message": ""}),
+                # The subagent's own records: none of its turn_contexts has come yet.
+                assistant_says("SYNTHETIC"),
+                turn_context_naming("gpt-6-luna"),
+                assistant_says("SYNTHETIC"),
+            ],
+            subagent_thread,
+        )
+    )
+
+    gathered = timeline_codex.entries_from_rollouts(log_directory)
+
+    assert models_by_line(gathered.entries) == [
+        (3, "message_text", None),
+        (4, "entry", None),
+        (5, "message_text", None),
+        (7, "message_text", "gpt-6-luna"),
+    ]

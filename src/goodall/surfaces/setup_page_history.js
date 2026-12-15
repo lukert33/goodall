@@ -24,8 +24,8 @@ var CAN_BE_UNDONE_CHOICES = ["yes", "no", "unknown"];
 var RECOVERED_CHOICES = ["yes", "no", "partly", "unknown"];
 var DAY_PATTERN = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/;
 
-// The applications goodall reads, in the order the page lists them.
-var HISTORY_APPLICATIONS = ["Claude Code", "Antigravity", "Codex"];
+// The agent apps goodall reads, in the order the page lists them (page_agent_apps.js).
+var HISTORY_APPLICATIONS = agentAppNames();
 
 // The wizard's screens after the first (the two choices), in order, each
 // with the answers it asks for. A person cannot go past a screen while one
@@ -104,6 +104,11 @@ function historyExportWords(progress) {
   return "Goodall is making your export.";
 }
 
+// True when goodall has said it could not make the export: the page then shows its error line.
+function historyExportFailed(progress) {
+  return !!progress && progress.stage === "not_made";
+}
+
 // How much of the reading is done, from 0 to 1, or null when goodall cannot
 // say yet: the bar then shows that it is working without a length.
 function historyReadingFraction(progress) {
@@ -132,6 +137,9 @@ function startingHistory(found) {
     // many minutes to share before it and after it (one of WINDOW_MINUTES; null is the whole of the days
     // chosen on that side).
     highlights: [],
+    // The number of the highlight whose context and note are open in the tray; the others are one line each.
+    // It changes nothing that is exported.
+    open_highlight: 1,
     // What the person typed in the search box, and the steps they opened to read, by addressKey.
     // Neither changes what is exported.
     search: "",
@@ -253,10 +261,7 @@ function historyAgentAppsForPeople(found) {
   if (names.length === 0) {
     return "your agent apps";
   }
-  if (names.length === 1) {
-    return names[0];
-  }
-  return names.slice(0, -1).join(", ") + " and " + names[names.length - 1];
+  return namesInWords(names, "and");
 }
 
 // True when the days chosen hold an Antigravity conversation, so leaving Antigravity out changes the export.
@@ -640,6 +645,14 @@ function highlightNumbers(found, history) {
   return numbers;
 }
 
+// How many looks the page has for telling highlights apart (highlight-look-1 and on, setup_page.html). After the
+// last one they start again, so the number, which is always shown beside the look, is what tells them apart.
+var HIGHLIGHT_LOOKS = 4;
+
+function highlightLook(number) {
+  return "highlight-look-" + ((number - 1) % HIGHLIGHT_LOOKS + 1);
+}
+
 // The highlights that still hold, each with its number (the order made), its first and last steps (each with
 // its day), how many steps its range holds, and the stretch of time it shares: `started_at` and `ended_at`
 // are seconds since 1970, or null for a side that reaches to the edge of the days chosen. A highlight with an
@@ -710,6 +723,17 @@ function stepIsInWindow(highlights, step) {
     }
   }
   return false;
+}
+
+// The highlights whose context holds a step, in the order made; none when there is no highlight.
+function highlightsAround(highlights, step) {
+  var around = [];
+  for (var index = 0; index < highlights.length; index++) {
+    if (stepIsInWindow([highlights[index]], step)) {
+      around.push(highlights[index]);
+    }
+  }
+  return around;
 }
 
 // How many steps each application has inside the highlights' context, among the steps that go: what the
@@ -952,8 +976,14 @@ function historyProblemsIn(found, history) {
       tickedCount += 1;
     }
   }
+  var folderNames = [];
+  for (var appIndex = 0; appIndex < AGENT_APPS.length; appIndex++) {
+    if (AGENT_APPS[appIndex].arranged_in_folders) {
+      folderNames.push(AGENT_APPS[appIndex].name);
+    }
+  }
   if (inventory.folders.length === 0) {
-    problems["history.folders"] = "Goodall found no Claude Code or Codex work in these days. Go back and choose other days.";
+    problems["history.folders"] = "Goodall found no " + namesInWords(folderNames, "or") + " work in these days. Go back and choose other days.";
   } else if (tickedCount === 0) {
     problems["history.folders"] = "Tick at least one folder, or there is nothing to share.";
   } else if (history.include_unplaced && tickedCount < inventory.folders.length) {

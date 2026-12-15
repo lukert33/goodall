@@ -3,7 +3,7 @@
 The wizard's last screen, Done: the page shown when the history export is
 made (goodall-j0lg). goodall.surfaces.history_summary_page fills in its
 marked places: the look goodall's pages share, where the export is, what it
-holds, and the evidence header's parts. It has no script and no form, its
+holds, and the annotations in it. It has no script and no form, its
 one link opens the export's folder, and its Content-Security-Policy lets it
 load nothing.
 -->
@@ -24,20 +24,10 @@ load nothing.
   .where .top { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 10px; }
   .where .top p, .where .top a { margin: 0; }
   .where p:last-child { margin-bottom: 0; }
-  /* The evidence parts arrive in the export's own order: the first six say
-     what happened, and the rest say how the export was made. The second
-     group is set smaller, under a line, so the incident is read first. No
-     part is dropped or reworded. */
-  /* The notes and mistakes recorded at the time, when the export holds them: after how it opens, as in the README. */
+  /* The notes and mistakes recorded at the time, when the export holds them. */
   .recorded ul { list-style: none; margin: 0; padding: 0; }
   .recorded li { margin: 0 0 12px; }
   .recorded li:last-child { margin-bottom: 0; }
-  .evidence .further { font-size: .82rem; color: var(--muted); }
-  .evidence .first-further { border-top: 1px solid var(--line); padding-top: 14px; margin-top: 6px; }
-  /* The sixth part is the step the person marked. */
-  .evidence .moment { background: var(--earth-soft); padding-top: 8px; padding-bottom: 8px; }
-  .evidence dt.moment { color: var(--earth); padding-left: 10px; margin-left: -10px; border-left: 3px solid var(--earth); border-radius: 6px 0 0 6px; }
-  .evidence dd.moment { padding-right: 10px; margin-right: -10px; border-radius: 0 6px 6px 0; }
 </style>
 </head>
 <body>
@@ -63,12 +53,6 @@ load nothing.
     <p class="small muted">It holds <!--GOODALL_EXPORT_FILES-->: <!--GOODALL_EXPORT_COUNTS--> <!--GOODALL_NOT_IN_THE_EXPORT--></p>
   </div>
 
-  <h2>How the export opens</h2>
-  <div class="found-card evidence">
-    <dl>
-<!--GOODALL_EVIDENCE_PARTS-->
-    </dl>
-  </div>
 <!--GOODALL_NOTES_AND_MISTAKES-->
 </main>
 </body>

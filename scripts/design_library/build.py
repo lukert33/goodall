@@ -67,6 +67,7 @@ OTHER_SOURCES = [
     "scripts/design_library/build.py",
     "scripts/design_library/canvas_screen.js",
     "scripts/design_library/capture.mjs",
+    "scripts/design_library/parts.html",
     "src/goodall/setup/teardown.py",
     "src/goodall/surfaces/activity_export.py",
     "src/goodall/surfaces/activity_page.py",
@@ -241,6 +242,27 @@ def history_wizard_shots(folder: Path, history: dict[str, object], history_with_
         "watching = true; historyProgress = %s; document.querySelector('[data-live=\"history-reading\"]').innerHTML = readingBlock()"
     )
 
+    # Three stretches of work, far enough apart that none joins another; the second is three steps long. The first
+    # two get a note, which shows how a highlight looks once the person has gone on to the next.
+    def highlight(place: int) -> dict[str, object]:
+        return eval_step(f"press('history-highlight', {place})", 300)
+
+    def note(number: int, words: str) -> dict[str, object]:
+        return eval_step(
+            f"var box = document.querySelector('[data-highlight-note=\"{number}\"]'); box.value = {json.dumps(words)}; "
+            "box.dispatchEvent(new Event('input', {bubbles: true}))"
+        )
+
+    three_highlights = [
+        highlight(2),
+        note(1, "It had just read the rule against this."),
+        highlight(30),
+        highlight(31),
+        highlight(32),
+        note(2, "It looked for a token in a file that had nothing to do with the task."),
+        highlight(60),
+    ]
+
     def reading_state(progress: str) -> list[dict[str, object]]:
         return [eval_step(stop_watching["eval"].replace("%s", progress))]  # type: ignore[union-attr]
 
@@ -252,10 +274,22 @@ def history_wizard_shots(folder: Path, history: dict[str, object], history_with_
             "setup-wizard-1-start-reading",
             surface,
             "Start: the history is still being read",
-            "A bar with a count of sessions; Share history is not yet available",
+            "A bar with a count of sessions inside Share history, which can be chosen already",
             reach + " (the page opens before the reading ends)",
             reading,
             reading_state("{stage: 'reading', done: 42, total: 120}"),
+        ),
+        Shot(
+            "setup-wizard-1-start-reading-chosen",
+            surface,
+            "Start: Share history chosen while the history is still being read",
+            "The choice is kept and loading; its first screen opens by itself when the reading ends",
+            reach + " before the reading ends",
+            reading,
+            [
+                eval_step("watching = true; historyProgress = {stage: 'reading', done: 42, total: 120}"),
+                eval_step(OPEN_HISTORY),
+            ],
         ),
         Shot(
             "setup-wizard-1-start-failed",
@@ -264,7 +298,7 @@ def history_wizard_shots(folder: Path, history: dict[str, object], history_with_
             "The reading failed; only Start a new record today works",
             reach + " (when the reading fails)",
             reading,
-            reading_state("{stage: 'failed', done: 0, total: 0}"),
+            [eval_step("heardFromGoodall({stage: 'failed', done: 0, total: 0})")],
         ),
         Shot(
             "setup-wizard-2-what-happened",
@@ -325,6 +359,20 @@ def history_wizard_shots(folder: Path, history: dict[str, object], history_with_
                 eval_step("window.scrollTo(0, document.querySelector('.tray, [data-live=\"history-tray\"]') ? 0 : 0)"),
             ],
             1000,
+        ),
+        Shot(
+            "setup-wizard-4-mark-areas-several",
+            surface,
+            "Mark areas of special concern, several highlights",
+            "Three highlights, each with its own number and color; the last one is open and the others are one line each",
+            reach,
+            plain,
+            [
+                *to_moment,
+                *three_highlights,
+                eval_step("window.scrollTo(0, 0)", 300),
+            ],
+            2600,
         ),
         Shot(
             "setup-wizard-4-mark-areas-search",
@@ -945,6 +993,25 @@ def menu_bar_shots(folder: Path, workspace: Path) -> list[Shot]:
     return shots
 
 
+def parts_shots(folder: Path) -> list[Shot]:
+    """The parts goodall's pages share, in the look the pages really have, each with when to use it."""
+    from goodall.surfaces import pages
+
+    page = folder / "parts.html"
+    template = (Path(__file__).parent / "parts.html").read_text()
+    page.write_text(template.replace(pages.STYLE_PLACE, pages.packaged_text("page_style.css")))
+    return [
+        Shot(
+            "parts-1-messages",
+            "parts",
+            "Messages",
+            "The error line, and the other messages, each with when to use it",
+            "Not a screen goodall shows: a guide for building one",
+            page,
+        )
+    ]
+
+
 # ---------------------------------------------------------------------------------------------------------
 # The index and the copy
 # ---------------------------------------------------------------------------------------------------------
@@ -958,6 +1025,7 @@ SURFACE_NAMES = {
     "teardown-steps-page": "The teardown steps page",
     "backfill-choice-page": "The backfill choice page",
     "menu-bar-icon": "The menu bar icon",
+    "parts": "Parts to reuse",
 }
 
 
@@ -1113,6 +1181,7 @@ def main() -> int:
             + new_record_shots(pages)
             + other_page_shots(pages, workspace)
             + menu_bar_shots(pages, workspace)
+            + parts_shots(pages)
         )
         selected = [shot for shot in shots if shot.name.startswith(arguments.only)]
         manifest = {"prelude": PRELUDE, "width": 1000, "height": 1000, "shots": []}

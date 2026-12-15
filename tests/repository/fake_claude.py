@@ -41,6 +41,13 @@ def main(arguments: list[str]) -> int:
         with open(calls_file, "a") as calls:
             calls.write(json.dumps(call) + "\n")
 
+    if os.environ.get("FAKE_CLAUDE_SIGNED_OUT"):
+        # What `claude -p --output-format json` does when its login has expired (checked 2026-12-15):
+        # exit 1, nothing on standard error, the reason in the JSON on standard output.
+        reply = {"type": "result", "is_error": True, "result": "Failed to authenticate: OAuth token has expired"}
+        print(json.dumps(reply))
+        return 1
+
     answers: dict[str, str] = json.loads(Path(os.environ["FAKE_CLAUDE_ANSWERS"]).read_text())
     for piece_of_text, answer in answers.items():
         if piece_of_text in question:

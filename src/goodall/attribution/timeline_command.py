@@ -549,6 +549,7 @@ def entry_as_json(entry: TimelineEntry) -> dict[str, object]:
         "memory_access": entry.memory_access,
         "in_subagent": entry.in_subagent,
         "purpose": entry.purpose,
+        "model": entry.model,
         "work_block_id": about_work_block_id,
         "briefed_work_block_ids": briefed_work_block_ids,
         "quoted_mistakes": quoted_mistakes,

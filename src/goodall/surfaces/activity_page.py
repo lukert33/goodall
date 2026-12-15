@@ -170,13 +170,21 @@ def page_document(document: dict[str, object], one_time_code: str, log_directory
     return whole
 
 
+def portable_script_text() -> str:
+    """The page's portable part as shipped inside goodall: the files it shares, then its own."""
+    texts = []
+    for name in ["page_toml.js", "page_agent_apps.js", "activity_page.js"]:
+        texts.append(pages.packaged_text(name))
+    return "\n".join(texts)
+
+
 def page_text_for(document: dict[str, object], one_time_code: str, log_directory: Path) -> str:
     """The whole page for this document."""
     return pages.filled_page(
         "activity_page.html",
         {
             DOCUMENT_PLACE: pages.json_for_a_script_element(page_document(document, one_time_code, log_directory)),
-            PORTABLE_PART_PLACE: pages.packaged_text("page_toml.js") + "\n" + pages.packaged_text("activity_page.js"),
+            PORTABLE_PART_PLACE: portable_script_text(),
             WIZARD_STYLE_PLACE: pages.packaged_text("history_wizard_style.css"),
         },
         masthead_tagline=False,

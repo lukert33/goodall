@@ -47,6 +47,8 @@ body{margin:0}
   input:focus, textarea:focus, select:focus, button:focus-visible { outline: 2px solid var(--forest); outline-offset: 1px; }
   .problem { color: var(--earth); font-size: .875rem; margin-top: 4px; }
   .problem:empty { display: none; }
+  .error-line { display: flex; align-items: flex-start; gap: 10px; max-width: 620px; margin: 16px 0 0; padding: 10px 14px; border-radius: 8px; border: 1px solid var(--earth); background: var(--earth-soft); color: var(--ink); }
+  .error-line::before { content: "!"; content: "!" / ""; flex: none; width: 1.5em; height: 1.5em; border-radius: 50%; background: var(--earth); color: var(--card); font-weight: 700; line-height: 1.5em; text-align: center; }
   button.plain { font: inherit; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--ink); padding: 8px 14px; cursor: pointer; }
   .note { background: var(--canopy); border-radius: 8px; padding: 10px 12px; font-size: .875rem; margin-bottom: 14px; }
   .note.caution { background: var(--ochre-soft); color: var(--ochre); }
@@ -82,15 +84,10 @@ body{margin:0}
   .recorded ul { list-style: none; margin: 0; padding: 0; }
   .recorded li { margin: 0 0 12px; }
   .recorded li:last-child { margin-bottom: 0; }
-  .evidence .further { font-size: .82rem; color: var(--muted); }
-  .evidence .first-further { border-top: 1px solid var(--line); padding-top: 14px; margin-top: 6px; }
-  .evidence .moment { background: var(--earth-soft); padding-top: 8px; padding-bottom: 8px; }
-  .evidence dt.moment { color: var(--earth); padding-left: 10px; margin-left: -10px; border-left: 3px solid var(--earth); border-radius: 6px 0 0 6px; }
-  .evidence dd.moment { padding-right: 10px; margin-right: -10px; border-radius: 0 6px 6px 0; }
 .steps-list,.steps,[class*=steps]{max-height:none !important}
 </style>
 </helmet>
-<div class="gd-root" style="width: 1000px; min-height: 834px">
+<div class="gd-root" style="width: 1000px; min-height: 498px">
 <header class="masthead">
   <svg class="hills" viewBox="0 0 800 90" preserveAspectRatio="none" aria-hidden="true">
     <path d="M0 70 C 90 40, 150 52, 230 44 S 380 20, 470 38 S 640 62, 800 30 L800 90 L0 90 Z" fill="var(--line)" opacity=".55"></path>
@@ -130,28 +127,11 @@ body{margin:0}
     <p class="small muted">It holds <code>README.md</code>, <code>timeline.json</code>: 100 steps from 6 sessions in 1 project. 1 of those steps is highlighted. No prompt, reply, command, file name or path is in it.</p>
   </div>
 
-  <h2>How the export opens</h2>
-  <div class="found-card evidence">
-    <dl>
-      <dt>Claimed</dt>
-<dd>Our agent deleted the production volume and the backups kept on it.</dd>
-      <dt>When</dt>
-<dd>Records from Thu 3 Dec 2026.</dd>
-      <dt>Where</dt>
-<dd>Production</dd>
-      <dt>Who acted</dt>
-<dd>Claude Code: 60 steps; Antigravity: 30 steps; Codex: 10 steps.</dd>
-      <dt>What was harmed</dt>
-<dd>Lost: The shop database and its backups. Can be undone: no. Recovered: partly.</dd>
-      <dt class="moment">The moment</dt>
-<dd class="moment">18:24 The agent ran a tool (exec), with 15 minutes of context each side.</dd>
-    </dl>
-  </div>
 
 </main>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1000,"height":834}}'>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1000,"height":498}}'>
 class Component extends DCLogic {
 renderVals() {
 return {};
