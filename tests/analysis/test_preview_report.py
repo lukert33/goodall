@@ -19,6 +19,7 @@ What the history holds, as the report should see it:
 import gzip
 import io
 import json
+import os
 import time
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
@@ -381,8 +382,8 @@ def test_a_since_after_until_keeps_the_reports_own_failure_kind(history: Synthet
 
 # The keys of the JSON document as docs/analysis/preview-report.md gives them,
 # by where each object sits: "repositories[]" is each repository,
-# "oversight[]" each oversight moment, and "agent_apps[]" and "days[]" each
-# agent app's and each local day's counts. The keys under `actions_by_category`
+# "oversight[]" each oversight moment, and "agent_apps[]", "days[]" and
+# "models[]" each agent app's, local day's and model's counts. The keys under `actions_by_category`
 # are categories, not part of the shape, so that object is a leaf here.
 JSON_KEYS_BY_PLACE = {
     "": {
@@ -397,6 +398,7 @@ JSON_KEYS_BY_PLACE = {
         "oversight",
         "agent_apps",
         "days",
+        "models",
         "problems",
     },
     "coverage": {
@@ -464,6 +466,20 @@ JSON_KEYS_BY_PLACE = {
         "sent_by_another_agent_or_a_program",
         "undecided",
     },
+    "models[]": {
+        "model",
+        "sessions",
+        "timeline_entries",
+        "hours_with_agent_activity",
+        "actions_by_category",
+        "prompts",
+    },
+    "models[].prompts": {
+        "typed_in_sessions_the_person_started",
+        "marked_typed_in_sessions_another_agent_or_the_app_started",
+        "sent_by_another_agent_or_a_program",
+        "undecided",
+    },
     "days[]": {
         "day",
         "sessions",
@@ -504,6 +520,9 @@ def objects_by_place(document: dict[str, Any]) -> list[tuple[str, dict[str, Any]
     for day in document["days"]:
         found.append(("days[]", day))
         found.append(("days[].prompts", day["prompts"]))
+    for model in document["models"]:
+        found.append(("models[]", model))
+        found.append(("models[].prompts", model["prompts"]))
     return found
 
 
@@ -1364,3 +1383,111 @@ def test_a_gap_that_crosses_midnight_adds_its_time_to_the_day_and_agent_app_it_e
         by_agent_app[agent_app] = breakdown.seconds_with_agent_activity
     assert by_agent_app == {"claude_code_terminal": 5 * 60, "claude_desktop_code_tab": 10 * 60}
     assert sum(by_day.values()) == preview_report.seconds_with_activity([each.started_at for each in entries])
+
+
+# ---------------------------------------------------------------------------
+# By model (Beads issue goodall-4ev6.10, rule 14)
+
+FIRST_MODEL = "claude-opus-5-5"
+SECOND_MODEL = "claude-sonnet-5-5"
+CODEX_MODEL = "gpt-6-luna"
+
+
+def give_the_main_checkout_two_models(history: SyntheticHistory) -> None:
+    """Rewrite the main checkout's assistant lines: the first model, then the second, and one `<synthetic>` line.
+
+    The synthetic history writes `example-model`, which the timeline names
+    `other_model`; this gives one session a switch of model, and a line
+    Claude Code wrote without calling a model.
+    """
+    transcript = history.sessions["main_checkout"].transcript
+    assert transcript is not None
+    records = [json.loads(line) for line in transcript.read_text(encoding="utf-8").splitlines()]
+    assistant_places = []
+    for place, record in enumerate(records):
+        if record["type"] == "assistant":
+            assistant_places.append(place)
+    assert len(assistant_places) >= 3
+    half = len(assistant_places) // 2
+    for count, place in enumerate(assistant_places):
+        records[place]["message"]["model"] = FIRST_MODEL if count < half else SECOND_MODEL
+    records[assistant_places[-1]]["message"]["model"] = "<synthetic>"
+    modification_time = transcript.stat().st_mtime
+    transcript.write_text("\n".join(json.dumps(record) for record in records) + "\n", encoding="utf-8")
+    os.utime(transcript, (modification_time, modification_time))
+
+
+def place_codex_thread_that_switches_model(history: SyntheticHistory) -> None:
+    """The person's Codex thread: its first turn names one model, and its last answer follows a turn naming another."""
+    rollout = place_codex_thread(
+        history.codex_home, "tui_thread.jsonl", TUI_THREAD, "2026-12-03", history.home / "work" / "example-app"
+    )
+    lines = []
+    for line in rollout.read_text(encoding="utf-8").splitlines():
+        record = json.loads(line)
+        if record["type"] == "turn_context":
+            record["payload"]["model"] = CODEX_MODEL
+        if record["type"] == "response_item" and record["payload"].get("type") == "web_search_call":
+            switch = {
+                "timestamp": record["timestamp"],
+                "type": "turn_context",
+                "ordinal": record["ordinal"],
+                "payload": {"turn_id": "turn-2", "cwd": str(history.home / "work" / "example-app"), "model": "x"},
+            }
+            lines.append(json.dumps(switch))
+        lines.append(json.dumps(record))
+    rollout.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def test_the_counts_by_model_add_up_to_the_whole_and_a_session_counts_under_each_model(
+    history: SyntheticHistory,
+) -> None:
+    give_the_main_checkout_two_models(history)
+    place_codex_thread_that_switches_model(history)
+    place_antigravity_conversations(history)
+
+    document = report_document(WHOLE_HISTORY)
+
+    models = document["models"]
+    by_name = {model["model"]: model for model in models}
+    named = [model["model"] for model in models if model["model"] is not None]
+    assert [model["model"] for model in models] == [*sorted(named), None]
+    assert {FIRST_MODEL, SECOND_MODEL, CODEX_MODEL, "other_model"} <= set(by_name)
+    # `<synthetic>` is no model: its line counts under null.
+    assert "<synthetic>" not in by_name
+    # The main checkout's session switched model, so it counts under both; the Codex thread too.
+    assert by_name[FIRST_MODEL]["sessions"] >= 1
+    assert by_name[SECOND_MODEL]["sessions"] >= 1
+    assert by_name[CODEX_MODEL]["sessions"] == 1
+    # Antigravity's steps name no model, and every session here holds a model-less prompt, yet only a
+    # session none of whose entries names a model counts under null: the two conversations.
+    assert by_name[None]["sessions"] == 2
+    coverage = document["coverage"]
+    all_sessions = (
+        coverage["sessions_found"] + coverage["codex_threads_found"] + coverage["antigravity_conversations_found"]
+    )
+    assert sum(model["sessions"] for model in models) > all_sessions
+
+    agent_apps = document["agent_apps"]
+    assert sum(model["timeline_entries"] for model in models) == sum(app["timeline_entries"] for app in agent_apps)
+    assert without_zeros(added_up(models, "actions_by_category")) == document["steer"]["actions_by_category"]
+    assert added_up(models, "prompts") == document["steer"]["prompts"]
+    whole_hours = [repository["hours_with_agent_activity"] for repository in document["repositories"]]
+    whole_hours.append(document["antigravity"]["hours_with_agent_activity"])
+    parts = [model["hours_with_agent_activity"] for model in models]
+    assert abs(sum(parts) - sum(whole_hours)) <= 0.005 * (len(parts) + len(whole_hours))
+
+
+def test_prompts_and_the_persons_actions_count_under_no_model(history: SyntheticHistory) -> None:
+    give_the_main_checkout_two_models(history)
+    place_codex_thread_that_switches_model(history)
+
+    document = report_document(WHOLE_HISTORY)
+
+    for model in document["models"]:
+        if model["model"] is None:
+            assert model["prompts"] == document["steer"]["prompts"]
+            assert model["actions_by_category"] == document["steer"]["actions_by_category"]
+        else:
+            assert sum(model["prompts"].values()) == 0
+            assert model["actions_by_category"] == {}

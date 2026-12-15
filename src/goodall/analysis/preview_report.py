@@ -20,8 +20,8 @@ sections, in the order the report shows them:
    question, plan approval and permission-mode change, with the file and
    line it came from.
 
-In --json only, the same counts are also broken down by agent app and by
-local day (Breakdowns, rule 13). Each part is counted at the same place
+In --json only, the same counts are also broken down by agent app, by
+local day (Breakdowns, rule 13) and by model (rule 14). Each part is counted at the same place
 as the whole it belongs to, so the parts add up to the whole.
 
 Who calls it: goodall.analysis.report_command. The rules are written out in
@@ -106,7 +106,7 @@ from goodall.core.runner import Runner
 
 # The version of the rules in this module and in docs/analysis/preview-report.md.
 # It moves when a counting rule changes, and says nothing about the JSON shape.
-REPORT_RULES_VERSION = "8"
+REPORT_RULES_VERSION = "9"
 
 # The version of the shape of `goodall report --json`, written as `schema_version`
 # in every document it writes, the failure document too. It moves only when a key
@@ -232,6 +232,9 @@ class OversightMoment:
     file: Path
     line: int | None
     agent_app: str | None = None
+    # The model its record names, for the counts by model (rule 14). It is
+    # not written in --json: a person's action names no model, so it is None.
+    model: str | None = None
 
 
 @dataclass
@@ -254,7 +257,7 @@ def no_prompts() -> dict[str, int]:
 
 @dataclass
 class Breakdown:
-    """The counts of one agent app, or of one local day (rule 13).
+    """The counts of one agent app, one local day (rule 13), or one model (rule 14).
 
     `sessions` counts Claude sessions, Codex threads and Antigravity
     conversations alike.
@@ -269,23 +272,31 @@ class Breakdown:
 
 @dataclass
 class Breakdowns:
-    """The report's counts by agent app and by local day, filled in as the rest of the report is counted.
+    """The report's counts by agent app, by local day and by model, filled in as the rest of the report is counted.
 
     Each count is added at the same place as the whole it breaks down, so
-    the parts add up to the whole by construction (rule 13): an entry, a
-    prompt or an action goes to the agent app and the day of the entry it
-    was counted from. `agent_app_of_session` gives the agent app of an
-    entry whose own record names none.
+    the parts add up to the whole by construction (rules 13 and 14): an
+    entry, a prompt or an action goes to the agent app, the day and the
+    model of the entry it was counted from. `agent_app_of_session` gives
+    the agent app of an entry whose own record names none; an entry whose
+    record names no model counts under no model (None), never under its
+    session's.
     """
 
     by_agent_app: dict[str | None, Breakdown] = field(default_factory=dict)
     by_day: dict[date, Breakdown] = field(default_factory=dict)
+    by_model: dict[str | None, Breakdown] = field(default_factory=dict)
     agent_app_of_session: dict[AnySessionKey, str | None] = field(default_factory=dict)
 
     def of_agent_app(self, agent_app: str | None) -> Breakdown:
         if agent_app not in self.by_agent_app:
             self.by_agent_app[agent_app] = Breakdown()
         return self.by_agent_app[agent_app]
+
+    def of_model(self, model: str | None) -> Breakdown:
+        if model not in self.by_model:
+            self.by_model[model] = Breakdown()
+        return self.by_model[model]
 
     def of_day(self, day: date) -> Breakdown:
         if day not in self.by_day:
@@ -301,21 +312,21 @@ class Breakdowns:
             return None
         return self.agent_app_of_session.get(session_key)
 
-    def of(self, agent_app: str | None, at: datetime) -> tuple[Breakdown, Breakdown]:
-        """The agent app's breakdown and the local day's, for something counted at `at`."""
-        return self.of_agent_app(agent_app), self.of_day(local_day(at))
+    def of(self, agent_app: str | None, model: str | None, at: datetime) -> tuple[Breakdown, Breakdown, Breakdown]:
+        """The agent app's breakdown, the local day's and the model's, for something counted at `at`."""
+        return self.of_agent_app(agent_app), self.of_day(local_day(at)), self.of_model(model)
 
-    def of_entry(self, entry: TimelineEntry) -> tuple[Breakdown, Breakdown]:
-        return self.of(self.agent_app_of(entry), entry.started_at)
+    def of_entry(self, entry: TimelineEntry) -> tuple[Breakdown, Breakdown, Breakdown]:
+        return self.of(self.agent_app_of(entry), entry.model, entry.started_at)
 
     def credit_activity(self, group_entries: Sequence[TimelineEntry]) -> None:
         """Add one group's agent-active time (rule 7) to the agent apps and days it falls in.
 
         A group is what rule 7 joins: one repository's entries, or
         Antigravity's. Each gap of ACTIVITY_GAP or less goes to the agent
-        app and the local day of the entry that ends it, so a gap that
-        crosses midnight counts on the day it ends in, and the parts add up
-        to seconds_with_activity of the same entries.
+        app, the local day and the model of the entry that ends it, so a
+        gap that crosses midnight counts on the day it ends in, and the
+        parts add up to seconds_with_activity of the same entries.
         """
         ordered = sorted(group_entries, key=lambda entry: entry.started_at)
         for earlier, later in zip(ordered, ordered[1:], strict=False):
@@ -530,7 +541,7 @@ def build_report(
     for moment in report.oversight:
         if moment.kind == "interruption":
             interruptions += 1
-            for breakdown in breakdowns.of(moment.agent_app, moment.at):
+            for breakdown in breakdowns.of(moment.agent_app, moment.model, moment.at):
                 add_one(breakdown.actions_by_category, interruption_category)
     if interruptions:
         report.steer.actions_by_category[interruption_category] = interruptions
@@ -554,7 +565,9 @@ def count_sessions_and_entries(
     entries before the range are not there, so they are not counted here
     either. A Codex thread's agent app is the one its first entry names,
     since the inventory reads no `originator`. A session counts under one
-    agent app, and on every local day it has an entry.
+    agent app, on every local day it has an entry, and under every model
+    one of its entries names; a session none of whose entries names a
+    model counts under no model (None) instead.
     """
     entries_of_session: dict[AnySessionKey, list[TimelineEntry]] = {}
     for listed_key, key_entries in entries_by_key.items():
@@ -572,12 +585,19 @@ def count_sessions_and_entries(
             breakdowns.agent_app_of_session[session_key] = first_agent_app_named(session_entries)
         breakdowns.of_agent_app(breakdowns.agent_app_of_session.get(session_key)).sessions += 1
         days = set()
+        models: set[str | None] = set()
         for entry in session_entries:
             days.add(local_day(entry.started_at))
+            if entry.model is not None:
+                models.add(entry.model)
             for breakdown in breakdowns.of_entry(entry):
                 breakdown.timeline_entries += 1
         for day in days:
             breakdowns.of_day(day).sessions += 1
+        if not models:
+            models.add(None)
+        for model in models:
+            breakdowns.of_model(model).sessions += 1
 
 
 def first_agent_app_named(entries: Sequence[TimelineEntry]) -> str | None:
@@ -902,6 +922,7 @@ def oversight_moments(
                 projects_folder / entry.raw_record.path,
                 entry.position,
                 breakdowns.agent_app_of(entry),
+                entry.model,
             )
         )
     moments.sort(key=lambda moment: (moment.at, OVERSIGHT_KINDS.index(moment.kind)))
@@ -953,19 +974,19 @@ def breakdown_as_json(breakdown: Breakdown) -> dict[str, object]:
     }
 
 
-def agent_apps_as_json(breakdowns: Breakdowns) -> list[dict[str, object]]:
-    """One object for each agent app, in order of its name, with the one no record names (null) last."""
+def named_breakdowns_as_json(key: str, by_name: dict[str | None, Breakdown]) -> list[dict[str, object]]:
+    """One object for each name, under `key`, in order of the name, with the one no record names (null) last."""
     named = []
-    for agent_app in breakdowns.by_agent_app:
-        if agent_app is not None:
-            named.append(agent_app)
+    for name in by_name:
+        if name is not None:
+            named.append(name)
     ordered: list[str | None] = [*sorted(named)]
-    if None in breakdowns.by_agent_app:
+    if None in by_name:
         ordered.append(None)
-    agent_apps = []
-    for agent_app in ordered:
-        agent_apps.append({"agent_app": agent_app, **breakdown_as_json(breakdowns.by_agent_app[agent_app])})
-    return agent_apps
+    found = []
+    for name in ordered:
+        found.append({key: name, **breakdown_as_json(by_name[name])})
+    return found
 
 
 def days_as_json(breakdowns: Breakdowns) -> list[dict[str, object]]:
@@ -1029,7 +1050,8 @@ def report_as_json(report: PreviewReport, since: str | None, until: str | None) 
             "prompts_marked_human_with_unusual_delivery": report.steer.prompts_marked_human_with_unusual_delivery,
         },
         "oversight": oversight,
-        "agent_apps": agent_apps_as_json(report.breakdowns),
+        "agent_apps": named_breakdowns_as_json("agent_app", report.breakdowns.by_agent_app),
         "days": days_as_json(report.breakdowns),
+        "models": named_breakdowns_as_json("model", report.breakdowns.by_model),
         "problems": report.problems,
     }
