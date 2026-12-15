@@ -22,7 +22,10 @@ sections, in the order the report shows them:
 
 In --json only, the same counts are also broken down by agent app, by
 local day (Breakdowns, rule 13) and by model (rule 14). Each part is counted at the same place
-as the whole it belongs to, so the parts add up to the whole.
+as the whole it belongs to, so the parts add up to the whole. Also in
+--json only, the time by application and time away of each day inside a
+work block, from the eval's ActivityWatch copies when goodall is set up on
+this account (rule 15, goodall.analysis.report_activity).
 
 Who calls it: goodall.analysis.report_command. The rules are written out in
 docs/analysis/preview-report.md; change both together and raise
@@ -88,6 +91,7 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 from goodall.analysis.desktop_session_markers import read_sessions_started_by_another
+from goodall.analysis.report_activity import ReportActivity, activity_as_json
 from goodall.attribution import timeline, timeline_preview
 from goodall.attribution.human_activity import INTERRUPTION_MERGE_WINDOW_SECONDS, category_of
 from goodall.attribution.timeline_entries import (
@@ -106,7 +110,7 @@ from goodall.core.runner import Runner
 
 # The version of the rules in this module and in docs/analysis/preview-report.md.
 # It moves when a counting rule changes, and says nothing about the JSON shape.
-REPORT_RULES_VERSION = "9"
+REPORT_RULES_VERSION = "10"
 
 # The version of the shape of `goodall report --json`, written as `schema_version`
 # in every document it writes, the failure document too. It moves only when a key
@@ -365,6 +369,7 @@ class PreviewReport:
     oversight: list[OversightMoment] = field(default_factory=list)
     breakdowns: Breakdowns = field(default_factory=Breakdowns)
     timeline_rules_version: str | None = None
+    activity: ReportActivity = field(default_factory=ReportActivity)
     built: bool = True
     problems: list[str] = field(default_factory=list)
 
@@ -1053,5 +1058,6 @@ def report_as_json(report: PreviewReport, since: str | None, until: str | None) 
         "agent_apps": named_breakdowns_as_json("agent_app", report.breakdowns.by_agent_app),
         "days": days_as_json(report.breakdowns),
         "models": named_breakdowns_as_json("model", report.breakdowns.by_model),
+        "activity": activity_as_json(report.activity),
         "problems": report.problems,
     }
