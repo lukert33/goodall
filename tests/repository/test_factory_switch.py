@@ -139,7 +139,7 @@ def test_start_from_the_page_begins_a_run_and_shows_what_start_prints(
     status, page = post(server, {"action": "start"})
 
     assert status == 200
-    loop = workspace.tmux_sessions()["goodall-factory"]
+    loop = workspace.tmux_sessions()["factory-loop"]
     assert loop["shell_command"].endswith(" run")
     assert "factory.py" in loop["shell_command"]
     assert "The factory is on. This run started at" in page

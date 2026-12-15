@@ -1014,13 +1014,46 @@ def test_start_begins_a_run_in_a_tmux_session_of_its_own(workspace: FactoryWorks
     result = workspace.factory("start")
 
     assert result.returncode == 0, result.stderr
-    loop = workspace.tmux_sessions()["goodall-factory"]
+    loop = workspace.tmux_sessions()["factory-loop"]
     assert loop["folder"] == str(workspace.working_directory)
     assert "factory.py" in loop["shell_command"]
     assert loop["shell_command"].endswith(" run")
     run = json.loads((factory_folder(workspace) / "run.json").read_text())
     assert run["started_at"].endswith("Z")
     assert "python3 tools/factory.py stop" in result.stdout
+
+
+def test_the_factory_seats_session_starts_beside_the_loop(workspace: FactoryWorkspace) -> None:
+    """The loop once ran in `goodall-factory`, the name the factory seat's own session needs (goodall-6hme)."""
+    add_queued_issue(workspace, "goodall-aaa", "factory")
+    workspace.factory("start")
+
+    result = workspace.factory("tick")
+
+    assert result.returncode == 0, result.stderr
+    assert "not started" not in result.stdout
+    assert session_in_flight(workspace, "factory")
+    assert sorted(workspace.tmux_sessions()) == ["factory-loop", "goodall-factory"]
+
+
+def test_stop_does_not_take_the_loop_for_the_factory_seats_session(workspace: FactoryWorkspace) -> None:
+    workspace.factory("start")
+
+    result = workspace.factory("stop")
+
+    assert result.returncode == 0, result.stderr
+    assert "still running" not in result.stdout
+
+
+def test_a_seats_session_still_running_is_not_taken_for_the_loop(workspace: FactoryWorkspace) -> None:
+    add_queued_issue(workspace, "goodall-aaa", "factory")
+    workspace.factory("start")
+    workspace.factory("tick")
+    workspace.end_tmux_session("factory-loop")
+
+    result = workspace.factory("status", "--json")
+
+    assert json.loads(result.stdout)["running"] is False
 
 
 def test_start_refuses_when_a_run_is_already_going(workspace: FactoryWorkspace) -> None:
@@ -1062,7 +1095,7 @@ def test_the_loop_ends_at_once_when_a_stop_was_asked_for(workspace: FactoryWorks
 def test_start_after_a_stop_begins_a_new_run(workspace: FactoryWorkspace) -> None:
     workspace.factory("start")
     workspace.factory("stop")
-    workspace.end_tmux_session("goodall-factory")
+    workspace.end_tmux_session("factory-loop")
 
     result = workspace.factory("start")
 
