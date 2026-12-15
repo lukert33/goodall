@@ -162,7 +162,7 @@ def alpha_items(snapshot: factory_snapshot.Snapshot) -> list[WaitingItem]:
         metadata = factory_runner.metadata_of(issue)
         kind = ALPHA_KIND_OF_ISSUE_KIND.get(metadata.get("alpha_kind", ""), "alpha_bug")
         answer = metadata.get("alpha_answer") or "no answer found"
-        address = str(issue.get("external_ref") or "")
+        address = metadata.get(factory_alpha.ADDRESS_KEY, "")
         items.append(
             WaitingItem(
                 f"alpha {issue_id}",
@@ -226,8 +226,12 @@ def issue_items(snapshot: factory_snapshot.Snapshot) -> list[WaitingItem]:
     """Parked issues, then issues that ask for the owner. An issue is listed once."""
     items: list[WaitingItem] = []
     listed: set[str] = set()
+    for issue in issues_with_label(factory_alpha.LABEL, snapshot):
+        listed.add(str(issue.get("id")))  # listed under the alpha heading only
     for issue in issues_with_label(factory_runner.PARKED, snapshot):
         issue_id = str(issue.get("id"))
+        if issue_id in listed:
+            continue
         listed.add(issue_id)
         items.append(
             WaitingItem(
