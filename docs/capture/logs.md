@@ -121,8 +121,10 @@ log, as for telemetry an OpenTelemetry Collector wrote.
 
 ## Not in this version
 
-- ActivityWatch's copies, which each cover a stretch between two copies
-  whatever work blocks fell in it, so belong to no one work block.
+- ActivityWatch's copies. Each copy taken since 2026-12-15 is of one work
+  block (goodall-g2g), so it could be listed; one an older goodall took in
+  dedicated account mode covers a stretch between two copies whatever work
+  blocks fell in it, so belongs to no one work block.
 - Goodall's own bookkeeping in the log directory (heartbeats, receiver
   records), which is not a raw record. `--raw` prints any file in the log
   directory, these included.
