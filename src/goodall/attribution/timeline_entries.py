@@ -23,10 +23,11 @@ here, and goodall.attribution.timeline checks and stores them. Standard library 
 Decisions a reader would otherwise reverse-engineer:
 
 - A name that is not on a list becomes that column's word for "something
-  else" (`other_tool`, `other_application`), never the name itself. A tool
-  or an application can be named by anyone who writes one, so its name is
-  only as safe as the list it was checked against. The pointer still leads
-  to the real name.
+  else" (`other_tool`, `other_application`, `other_model`), never the name
+  itself. A tool, an application or a model can be named by anyone who
+  writes one (a fine-tuned model's id can hold a client's name), so its
+  name is only as safe as the list it was checked against. The pointer
+  still leads to the real name.
 - Every tool reached through MCP is `mcp_tool`. Its real name holds the
   name someone gave a server.
 - The pointer is the one value that is not from a list: the raw record's
@@ -49,7 +50,7 @@ from goodall.attribution.human_actions import claude_code_markers
 from goodall.attribution.human_activity import PROVISIONAL_CATEGORIES, UNCATEGORIZED
 
 # The version of the rules that decide what a timeline entry holds.
-TIMELINE_RULES_VERSION = "18"
+TIMELINE_RULES_VERSION = "19"
 
 # Where a raw record is kept: the log directory (copies of each agent
 # app's files, and of ActivityWatch's data), the record repo (what
@@ -284,6 +285,27 @@ KNOWN_APPLICATIONS = (
 OTHER_APPLICATION = "other_application"
 APPLICATIONS = (*KNOWN_APPLICATIONS, OTHER_APPLICATION)
 
+# The models goodall names, by the id the agent app writes: a Claude
+# assistant line's `message.model`, a Codex `turn_context`'s `model`. Ids
+# seen in the development account's records on 2026-12-15, and the other
+# current Claude ids. A model that is not here is `other_model`, which hides
+# which model it was; the raw record still names it. Add an id when its
+# model is in use, and raise TIMELINE_RULES_VERSION.
+KNOWN_MODELS = (
+    "claude-fable-5",
+    "claude-fable-5-1",
+    "claude-fable-5-2",
+    "claude-haiku-5-5",
+    "claude-opus-4-8",
+    "claude-opus-5",
+    "claude-opus-5-5",
+    "claude-sonnet-5",
+    "claude-sonnet-5-5",
+    "gpt-6-luna",
+)
+OTHER_MODEL = "other_model"
+MODELS = (*KNOWN_MODELS, OTHER_MODEL)
+
 # How something ended: whether a tool's result was an error.
 OUTCOME_OK = "ok"
 OUTCOME_ERROR = "error"
@@ -358,6 +380,10 @@ class TimelineEntry:
       its record gives them; both are empty for every other kind.
       `in_subagent` is true for a line of a subagent's transcript or of a
       Codex rollout an agent started.
+    - `model` is the model that wrote the entry, for an entry a model wrote
+      (its words, reasoning, tool calls), from the list or `other_model`.
+      It is None for every other entry, a person's prompt and a tool's
+      result among them, and when the record does not say.
     """
 
     started_at: datetime
@@ -381,6 +407,7 @@ class TimelineEntry:
     work_block: RawRecordPointer | None = None
     briefed_work_blocks: tuple[RawRecordPointer, ...] = ()
     quoted_mistakes: tuple[QuotedMistakePointer, ...] = ()
+    model: str | None = None
 
 
 def listed_tool(tool_name: str | None) -> str | None:
@@ -399,6 +426,19 @@ def listed_application(application_name: str) -> str:
     if application_name in KNOWN_APPLICATIONS:
         return application_name
     return OTHER_APPLICATION
+
+
+def listed_model(model_id: object) -> str | None:
+    """The word the timeline holds for a model's id: the id if goodall lists it, `other_model`, or None for no id.
+
+    A raw record can hold anything where an id belongs, so a value that is
+    not text, or is empty, is no model at all rather than `other_model`.
+    """
+    if not isinstance(model_id, str) or model_id == "":
+        return None
+    if model_id in KNOWN_MODELS:
+        return model_id
+    return OTHER_MODEL
 
 
 def listed_purpose(purpose: str) -> str:
@@ -467,6 +507,7 @@ def entry_problems(entry: TimelineEntry) -> list[str]:
         ("outcome", entry.outcome, OUTCOMES, False),
         ("memory_access", entry.memory_access, MEMORY_ACCESSES, False),
         ("purpose", entry.purpose, PURPOSES, False),
+        ("model", entry.model, MODELS, False),
     ]
     for column, value, allowed_values, required in listed_values:
         if value is None:

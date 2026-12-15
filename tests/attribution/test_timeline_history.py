@@ -171,3 +171,87 @@ def test_a_work_block_id_with_since_is_a_usage_error(demo: tuple[Path, Any]) -> 
 
     assert exit_code == exit_codes.USAGE_ERROR
     assert "--since" in standard_error
+
+
+def write_lines(file: Path, records: list[dict[str, object]]) -> None:
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_text("".join(json.dumps(record) + "\n" for record in records), encoding="utf-8")
+
+
+def test_each_listed_entry_names_the_model_that_wrote_it_and_none_for_prompts_and_tool_results(
+    demo: tuple[Path, Any],
+) -> None:
+    home_folder, _ = demo
+    # A Claude session in which two models answer and Claude Code writes one line without calling a model.
+    session_id = "00000000-0000-4000-8000-0000000000aa"
+    shared = {"sessionId": session_id, "cwd": "/Users/ada/models", "entrypoint": "cli", "isSidechain": False}
+
+    def claude_line(line_number: int, record: dict[str, object]) -> dict[str, object]:
+        return {**shared, "uuid": f"m-{line_number}", "timestamp": f"2026-12-03T10:00:{line_number:02d}.000Z", **record}
+
+    def assistant(model: str, content: list[dict[str, object]]) -> dict[str, object]:
+        return {"type": "assistant", "message": {"role": "assistant", "model": model, "content": content}}
+
+    claude_records = [
+        claude_line(1, {"type": "user", "origin": {"kind": "human"}, "message": {"role": "user", "content": "Hi."}}),
+        claude_line(
+            2,
+            assistant(
+                "claude-opus-5-5", [{"type": "tool_use", "id": "toolu_m1", "name": "Bash", "input": {"command": "ls"}}]
+            ),
+        ),
+        claude_line(
+            3,
+            {
+                "type": "user",
+                "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_m1"}]},
+            },
+        ),
+        claude_line(4, assistant("claude-sonnet-5-5", [{"type": "text", "text": "Done."}])),
+        claude_line(5, assistant("<synthetic>", [{"type": "text", "text": "No response requested."}])),
+    ]
+    claude_file = home_folder / ".claude" / "projects" / "-Users-ada-models" / f"{session_id}.jsonl"
+    write_lines(claude_file, claude_records)
+    # A Codex thread whose model changes between its two turns.
+    thread_id = "019ae5b2-7c41-7d83-9f0a-0000000000aa"
+    codex_payloads: list[tuple[str, dict[str, object]]] = [
+        ("session_meta", {"id": thread_id, "cwd": "/Users/ada/models", "originator": "codex-tui", "source": "cli"}),
+        ("turn_context", {"turn_id": "turn-1", "model": "gpt-6-luna"}),
+        ("response_item", {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "Hi."}]}),
+        ("response_item", {"type": "custom_tool_call", "call_id": "call_m1", "name": "exec", "input": "ls"}),
+        ("response_item", {"type": "custom_tool_call_output", "call_id": "call_m1", "output": "ok"}),
+        ("turn_context", {"turn_id": "turn-2", "model": "an-unlisted-model"}),
+        (
+            "response_item",
+            {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "Done."}]},
+        ),
+    ]
+    codex_records = []
+    for ordinal, (record_type, payload) in enumerate(codex_payloads):
+        timestamp = f"2026-12-03T11:00:{ordinal:02d}.000Z"
+        codex_records.append({"timestamp": timestamp, "type": record_type, "ordinal": ordinal, "payload": payload})
+    codex_file = (
+        home_folder / ".codex" / "sessions" / "2026" / "12" / "03" / f"rollout-2026-12-03T11-00-00-{thread_id}.jsonl"
+    )
+    write_lines(codex_file, codex_records)
+
+    exit_code, standard_output, standard_error = run_goodall(
+        ["timeline", "--since", FATEFUL_DAY, "--until", FATEFUL_DAY, "--json"]
+    )
+
+    assert exit_code == exit_codes.SUCCESS, standard_error
+    models = []
+    for entry in json.loads(standard_output)["entries"]:
+        if entry["address"]["path"].endswith(f"{session_id}.jsonl") or thread_id in entry["address"]["path"]:
+            models.append((entry["source"], entry["address"]["position"], entry["kind"], entry["model"]))
+    assert models == [
+        ("claude", 1, "typed_prompt", None),
+        ("claude", 2, "tool_call", "claude-opus-5-5"),
+        ("claude", 3, "tool_result", None),
+        ("claude", 4, "message_text", "claude-sonnet-5-5"),
+        ("claude", 5, "message_text", None),
+        ("codex", 3, "typed_prompt", None),
+        ("codex", 4, "tool_call", "gpt-6-luna"),
+        ("codex", 5, "tool_result", None),
+        ("codex", 7, "message_text", "other_model"),
+    ]

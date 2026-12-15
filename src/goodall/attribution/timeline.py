@@ -111,7 +111,7 @@ from goodall.core.terminal import Failure
 
 # Raise this whenever the tables or columns below change. A file with
 # another version is built again, so nothing has to be converted.
-SCHEMA_VERSION = "7"
+SCHEMA_VERSION = "8"
 
 # Where the timeline is, inside the log directory (the folder's name: goodall.core.derived_folders).
 TIMELINE_FILE_NAME = "timeline.sqlite3"
@@ -153,6 +153,7 @@ CREATE TABLE entries (
     memory_access TEXT,
     in_subagent INTEGER NOT NULL,
     purpose TEXT,
+    model TEXT,
     work_block_id INTEGER REFERENCES work_blocks (id),
     raw_record_id INTEGER NOT NULL REFERENCES raw_records (id),
     position INTEGER,
@@ -490,8 +491,8 @@ def insert_everything(
         cursor = connection.execute(
             "INSERT INTO entries (started_at, ended_at, duration_seconds, source, source_application, actor, kind, "
             "line_type, label_rule, tool, application, category, outcome, memory_access, in_subagent, purpose, "
-            "work_block_id, raw_record_id, position, content_block) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "model, work_block_id, raw_record_id, position, content_block) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 format_time(entry.started_at),
                 format_time(ended_at),
@@ -509,6 +510,7 @@ def insert_everything(
                 entry.memory_access,
                 1 if entry.in_subagent else 0,
                 entry.purpose,
+                entry.model,
                 work_block_number,
                 raw_record_number(entry.raw_record),
                 entry.position,
@@ -595,7 +597,7 @@ def read_entries_overlapping(timeline_file: Path, started_at: datetime, ended_at
             "SELECT entries.id, entries.started_at, duration_seconds, source, kind, actor, raw_records.kept_in, "
             "raw_records.path, position, source_application, "
             "line_type, label_rule, tool, application, category, outcome, in_subagent, "
-            "content_block, memory_access, purpose, about.kept_in, about.path FROM entries "
+            "content_block, memory_access, purpose, model, about.kept_in, about.path FROM entries "
             "JOIN raw_records ON raw_records.id = entries.raw_record_id "
             "LEFT JOIN work_blocks ON work_blocks.id = entries.work_block_id "
             "LEFT JOIN raw_records AS about ON about.id = work_blocks.raw_record_id "
@@ -609,8 +611,8 @@ def read_entries_overlapping(timeline_file: Path, started_at: datetime, ended_at
     entries = []
     for entry_number, *row in rows:
         about_work_block = None
-        if row[19] is not None:
-            about_work_block = RawRecordPointer(row[19], PurePosixPath(row[20]))
+        if row[20] is not None:
+            about_work_block = RawRecordPointer(row[20], PurePosixPath(row[21]))
         entries.append(
             TimelineEntry(
                 started_at=parse_time(row[0]),
@@ -631,6 +633,7 @@ def read_entries_overlapping(timeline_file: Path, started_at: datetime, ended_at
                 content_block=row[16],
                 memory_access=row[17],
                 purpose=row[18],
+                model=row[19],
                 work_block=about_work_block,
                 briefed_work_blocks=tuple(briefed_work_blocks.get(entry_number, [])),
                 quoted_mistakes=tuple(quoted_mistakes.get(entry_number, [])),

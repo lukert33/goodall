@@ -24,7 +24,8 @@ How a rollout record becomes entries:
    other record type (`session_meta`, `turn_context`, `token_usage_record`,
    `world_state`, `event_msg`, `inter_agent_communication_metadata`) is in
    no entry, and is not counted: they are bookkeeping. `session_meta` is
-   read for how the thread was started.
+   read for how the thread was started, and `turn_context` for the model
+   (rule 12).
 3. A `response_item` gives, by its `payload.type`: a user message, one entry
    (the person's `typed_prompt`, a `sdk_prompt` whose actor is undecided, or
    an `entry` for injected context); an assistant message, one
@@ -68,11 +69,24 @@ How a rollout record becomes entries:
     each is labeled `codex_replayed_from_parent` by `harness`, and a user
     message there is an `entry`, not a prompt: the original is counted in
     the parent's rollout.
+12. A `turn_context` record names the model of the turn it starts
+    (`payload.model`). Every entry the model wrote after it in the same
+    file holds that model, kept only when goodall lists it
+    (timeline_entries.KNOWN_MODELS) and `other_model` otherwise, until the
+    next `turn_context`: an assistant message's entries, `thinking`, a
+    `tool_call`, and a compaction. Before any `turn_context`, or after one
+    that names no model, there is none. Every other entry has no model: a
+    user or developer message, a tool's result, an unfamiliar item, and an
+    `agent_message`, which another agent wrote, not this thread's model. In
+    a subagent's rollout a replayed `turn_context` (rule 11) is passed over
+    and replayed entries have no model, so the subagent's model comes only
+    from its own `turn_context` records.
 
 What is read and what is kept: the time, the type of each record and
-item, the roles, a tool's name (kept only when goodall lists it), and for a
-user message whether its text begins as injected text does. No text of a
-prompt, a reply or a tool's input or output is kept, or shown in a problem.
+item, the roles, a tool's name and a turn's model (each kept only when
+goodall lists it), and for a user message whether its text begins as
+injected text does. No text of a prompt, a reply or a tool's input or
+output is kept, or shown in a problem.
 """
 
 from collections.abc import Collection, Iterable
@@ -101,6 +115,7 @@ from goodall.attribution.timeline_entries import (
     RawRecordPointer,
     SourceEntries,
     TimelineEntry,
+    listed_model,
     listed_originator,
     listed_tool,
 )
@@ -255,6 +270,8 @@ def entries_from_records(
     own_session_meta_read = False
     # The name of each tool the model called, by the id its output names.
     tool_names_by_call_id: dict[str, str] = {}
+    # The model of the turn under way, from the last of this rollout's own `turn_context` records (rule 12).
+    model: str | None = None
     for line_number, record in records:
         if isinstance(record, UnreadableLine):
             gathered.without_a_time += 1
@@ -271,10 +288,13 @@ def entries_from_records(
                 origin = thread_origin(payload)
                 source_application = listed_originator(payload.get("originator"))
                 own_session_meta_read = True
+        elif record.get("type") == "turn_context":
+            if not is_replayed_from_parent(record, origin):
+                model = listed_model(payload.get("model"))
         elif record.get("type") == "compacted":
             replayed = is_replayed_from_parent(record, origin)
             gathered.entries.append(
-                compaction_entry(started_at, origin, replayed, source_application, raw_record, line_number)
+                compaction_entry(started_at, origin, replayed, source_application, model, raw_record, line_number)
             )
         elif record.get("type") == "response_item":
             replayed = is_replayed_from_parent(record, origin)
@@ -285,6 +305,7 @@ def entries_from_records(
                     origin,
                     replayed,
                     source_application,
+                    model,
                     tool_names_by_call_id,
                     raw_record,
                     line_number,
@@ -298,10 +319,14 @@ def compaction_entry(
     origin: ThreadOrigin,
     replayed: bool,
     source_application: str | None,
+    model: str | None,
     raw_record: RawRecordPointer,
     line_number: int,
 ) -> TimelineEntry:
-    """The one entry a `compacted` record gives, by rule 10 (or 11 when replayed); nothing inside it is read."""
+    """The one entry a `compacted` record gives, by rule 10 (or 11 when replayed); nothing inside it is read.
+
+    `model` is the turn's (rule 12); a replayed compaction holds none.
+    """
     label = labeled("codex_replayed_from_parent" if replayed else "codex_compaction")
     return TimelineEntry(
         started_at=started_at,
@@ -317,6 +342,7 @@ def compaction_entry(
         tool=None,
         category=None,
         in_subagent=origin.started_by_agent,
+        model=None if replayed else model,
     )
 
 
@@ -326,6 +352,7 @@ def entries_from_item(
     origin: ThreadOrigin,
     replayed: bool,
     source_application: str | None,
+    turn_model: str | None,
     tool_names_by_call_id: dict[str, str],
     raw_record: RawRecordPointer,
     line_number: int,
@@ -334,11 +361,13 @@ def entries_from_item(
 
     A replayed item keeps the kind its type gives, except that a user
     message is an `entry` rather than a prompt, since only the label
-    decides that.
+    decides that. `turn_model` is the turn's model, held by the entries
+    the model wrote (rule 12); a replayed item's entries hold none.
     """
     own_label = label_response_item(payload, origin)
     label = labeled("codex_replayed_from_parent") if replayed else own_label
     item_type = payload.get("type")
+    written_by_model = None if replayed else turn_model
 
     def entry(
         kind: str,
@@ -346,6 +375,7 @@ def entries_from_item(
         tool: str | None = None,
         category: str | None = None,
         actor: str | None = None,
+        model: str | None = None,
     ) -> TimelineEntry:
         """One entry for this line: everything but its kind and what the kind adds is the same for each."""
         return TimelineEntry(
@@ -362,6 +392,7 @@ def entries_from_item(
             tool=tool,
             category=category,
             in_subagent=origin.started_by_agent,
+            model=model,
         )
 
     actor = label.actor_label
@@ -371,8 +402,8 @@ def entries_from_item(
         if isinstance(content, list):
             for place, item in enumerate(content):
                 if isinstance(item, dict) and item.get("type") == "output_text":
-                    entries.append(entry(KIND_MESSAGE_TEXT, content_block=place, actor=actor))
-        return entries or [entry(KIND_ENTRY, actor=actor)]
+                    entries.append(entry(KIND_MESSAGE_TEXT, content_block=place, actor=actor, model=written_by_model))
+        return entries or [entry(KIND_ENTRY, actor=actor, model=written_by_model)]
     if item_type == "message" and payload.get("role") == "user":
         if label.rule_name == "codex_typed_prompt":
             return [entry(KIND_TYPED_PROMPT, category=category_of(KIND_TYPED_PROMPT), actor=actor)]
@@ -380,13 +411,14 @@ def entries_from_item(
             return [entry(KIND_SCRIPTED_PROMPT, category=category_of(KIND_SCRIPTED_PROMPT), actor=actor)]
         return [entry(KIND_ENTRY, actor=actor)]
     if item_type == "reasoning":
-        return [entry(KIND_THINKING, actor=actor)]
+        return [entry(KIND_THINKING, actor=actor, model=written_by_model)]
     if item_type in ("custom_tool_call", "function_call"):
         tool_name = payload.get("name")
         call_id = payload.get("call_id")
         if isinstance(tool_name, str) and isinstance(call_id, str):
             tool_names_by_call_id[call_id] = tool_name
-        return [entry(KIND_TOOL_CALL, tool=listed_tool(tool_name if isinstance(tool_name, str) else ""), actor=actor)]
+        listed = listed_tool(tool_name if isinstance(tool_name, str) else "")
+        return [entry(KIND_TOOL_CALL, tool=listed, actor=actor, model=written_by_model)]
     if item_type in ("custom_tool_call_output", "function_call_output"):
         call_id = payload.get("call_id")
         tool_name = tool_names_by_call_id.get(call_id) if isinstance(call_id, str) else None
