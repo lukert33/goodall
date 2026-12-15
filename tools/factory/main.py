@@ -287,14 +287,22 @@ def routing_report_as_json(report: factory_router.RoutingReport, dry_run: bool, 
                 "left_for_the_owner": issue.left_for_the_owner,
             }
         )
-    return json.dumps({"dry_run": dry_run, "decisions": decisions, "not_routed": not_routed, "warning": warning})
+    return json.dumps(
+        {
+            "dry_run": dry_run,
+            "decisions": decisions,
+            "not_routed": not_routed,
+            "warning": warning,
+            "signed_out_problem": report.signed_out_problem,
+        }
+    )
 
 
 def routing_report_as_text(report: factory_router.RoutingReport, dry_run: bool) -> str:
     lines: list[str] = []
     if dry_run:
         lines.append("Dry run: this is what the router would do. Nothing in Beads was changed.")
-    if not report.decisions and not report.not_routed:
+    if not report.decisions and not report.not_routed and not report.signed_out_problem:
         lines.append("Nothing to route: every ready issue has an assignee.")
     for decision in report.decisions:
         lines.append(factory_router.sentence_about(decision))
@@ -307,6 +315,8 @@ def routing_report_as_text(report: factory_router.RoutingReport, dry_run: bool) 
             )
         else:
             lines.append(f"{name}: not routed ({issue.problem}). The next pass will ask again.")
+    if report.signed_out_problem:
+        lines.append(f"Routing stopped: {report.signed_out_problem}. No issue was counted as failed.")
     return "\n".join(lines)
 
 
@@ -347,9 +357,10 @@ def run_tick_reading_once() -> int:
         print(line)
 
     routing = factory_router.route(dry_run=False, limit=0)
-    if routing.decisions or routing.not_routed:
+    if routing.decisions or routing.not_routed or routing.signed_out_problem:
         print(routing_report_as_text(routing, dry_run=False))
-    passed = factory_runner.one_pass()
+    # Seats' sessions would fail to sign in the same way, so a signed-out pass starts none.
+    passed = factory_runner.PassReport() if routing.signed_out_problem else factory_runner.one_pass()
     passed.changed_beads = (
         passed.changed_beads
         or retargeted.changed_beads

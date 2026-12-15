@@ -37,6 +37,11 @@ from factory_settings import JUDGING_MODEL
 
 AGENT_TIMEOUT_SECONDS = 300
 
+# What the owner does when the agent's login has expired. Seats' sessions fail the same way, so the
+# factory stops starting work until it is done.
+SIGN_IN_COMMAND = "claude auth login"
+SIGNED_OUT_PREFIX = f"the agent could not sign in (run `{SIGN_IN_COMMAND}`)"
+
 
 def ask(question: str) -> tuple[bool, str, str]:
     """Ask the agent one question. Returns (it answered, its answer or what went wrong, the model that answered).
@@ -60,7 +65,11 @@ def ask(question: str) -> tuple[bool, str, str]:
             return False, f"the agent could not be asked ({error})", ""
 
     if completed.returncode != 0:
-        complaint = completed.stderr.strip() or "no reason given"
+        # `claude -p --output-format json` puts the reason in its JSON on standard output, not on standard error.
+        reason_in_json = reason_in(completed.stdout)
+        if looks_like_a_sign_in_failure(reason_in_json):
+            return False, f"{SIGNED_OUT_PREFIX}: {reason_in_json}", ""
+        complaint = completed.stderr.strip() or reason_in_json or "no reason given"
         return False, f"the agent did not answer ({complaint})", ""
     try:
         reply = json.loads(completed.stdout)
@@ -69,6 +78,28 @@ def ask(question: str) -> tuple[bool, str, str]:
     if not isinstance(reply, dict) or reply.get("is_error") or not isinstance(reply.get("result"), str):
         return False, "the agent's reply held no answer", ""
     return True, reply["result"], model_in(reply)
+
+
+def reason_in(standard_output: str) -> str:
+    """The `result` of an error reply `claude -p --output-format json` printed, or "" when there is none."""
+    try:
+        reply = json.loads(standard_output)
+    except json.JSONDecodeError:
+        return ""
+    if isinstance(reply, dict) and isinstance(reply.get("result"), str):
+        return str(reply["result"]).strip()
+    return ""
+
+
+def looks_like_a_sign_in_failure(reason: str) -> bool:
+    """True when the reason says the login is missing or expired, which says nothing about the question asked."""
+    lowered = reason.lower()
+    return "failed to authenticate" in lowered or "/login" in lowered or "invalid api key" in lowered
+
+
+def is_a_sign_in_failure(problem: str) -> bool:
+    """True when `ask` returned this problem because the agent could not sign in."""
+    return problem.startswith(SIGNED_OUT_PREFIX)
 
 
 def model_in(reply: dict[str, object]) -> str:

@@ -180,6 +180,19 @@ def test_a_failed_write_of_the_in_flight_record_leaves_no_session_the_factory_do
     assert ask_what_is_next(workspace, "capture").returncode == 0
 
 
+def test_tick_starts_no_seat_when_the_agent_cannot_sign_in(workspace: FactoryWorkspace) -> None:
+    """A seat's session would fail to sign in the same way (goodall-3y8n)."""
+    add_queued_issue(workspace, "goodall-aaa", "capture")
+    workspace.add_issue("goodall-bbb")  # unrouted, so the router asks the agent
+    workspace.extra_environment["FAKE_CLAUDE_SIGNED_OUT"] = "1"
+
+    result = workspace.factory("tick")
+
+    assert result.returncode == 0, result.stderr
+    assert "claude auth login" in result.stdout
+    assert workspace.tmux_sessions() == {}
+
+
 def test_tick_starts_one_session_for_each_seat_with_work(workspace: FactoryWorkspace) -> None:
     add_queued_issue(workspace, "goodall-aaa", "capture")
     add_queued_issue(workspace, "goodall-bbb", "analysis")
