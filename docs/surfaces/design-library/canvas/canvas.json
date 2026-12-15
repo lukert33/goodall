@@ -436,7 +436,7 @@
    "x": 0,
    "y": 0,
    "w": 1000,
-   "h": 1354,
+   "h": 1398,
    "title": "ActivityWatch on this Mac",
    "page": "proposals"
   },
@@ -444,7 +444,7 @@
    "x": 1080,
    "y": 0,
    "w": 1000,
-   "h": 2576,
+   "h": 2620,
    "title": "ActivityWatch while marking areas",
    "page": "proposals"
   },
@@ -452,7 +452,7 @@
    "x": 2160,
    "y": 0,
    "w": 1000,
-   "h": 1316,
+   "h": 1360,
    "title": "ActivityWatch in the export formats",
    "page": "proposals"
   },
@@ -460,7 +460,7 @@
    "x": 3240,
    "y": 0,
    "w": 1000,
-   "h": 1138,
+   "h": 1182,
    "title": "ActivityWatch in Review",
    "page": "proposals"
   }
