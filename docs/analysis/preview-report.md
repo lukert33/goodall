@@ -65,7 +65,7 @@ error (exit 2). A range with no
 session, thread or conversation is not an error: the report says so and exits 0. Exit 1 means the
 preview timeline could not be built.
 
-## The rules, version 8
+## The rules, version 9
 
 `REPORT_RULES_VERSION` in `goodall.analysis.preview_report`. Change this
 page in the same edit as a rule, and raise the version.
@@ -275,6 +275,38 @@ page in the same edit as a rule, and raise the version.
    figure is rounded to the hundredth on its own, so the rounded sums can
    differ by a few hundredths.
 
+14. **By model.** Added in version 9, in `--json` only (`models`), the
+   same way as rule 13. *Model* is the timeline's word for the model that
+   wrote an entry (`model`: an id from the timeline's fixed list, or
+   `other_model`; timeline Claude rule 8 and Codex rule 12). Only entries
+   a model wrote carry one: a Claude assistant line's entries, and a Codex
+   entry after a `turn_context` that names one. Prompts, tool results,
+   the person's actions, Claude Code's `<synthetic>` lines, history
+   replayed from a parent and every Antigravity step name none, and count
+   under `null`.
+   - *Sessions*: a session counts once under each model one of its
+     counted entries names, so a session that switched model counts under
+     each, and the models' `sessions` add up to more than the sessions
+     found whenever one did. A session none of whose counted entries
+     names a model (every Antigravity conversation, today) counts under
+     `null`; a session with a model is not also counted under `null` for
+     its prompts and tool results.
+   - *Timeline entries, actions by category and prompts* go to the model
+     of the entry they were counted from, never to its session's. So
+     nearly every prompt and every action of the person's is under
+     `null`: a prompt is not written by a model. The models do not say
+     which model a prompt was sent to.
+   - *Hours with agent activity*: each gap of rule 7 goes to the model of
+     the entry that ends it, as in rule 13. A gap that ends at a tool's
+     result or a prompt goes to `null`, so much of the time is there, and
+     a model's hours are the gaps that ended at something it wrote, not
+     how long it ran.
+   - The same things stay out as in rule 13.
+
+   The models' `timeline_entries`, `actions_by_category`, `prompts` and
+   `hours_with_agent_activity` add up to the same totals as the agent
+   apps' (rule 13). Their `sessions` do not.
+
 There is no single share of the work for the person or the agents, and the
 report never says how many hours anyone worked or calls anything a
 mistake.
@@ -304,7 +336,7 @@ when one is renamed or removed.
 {
   "preview": true,
   "schema_version": 1,
-  "report_rules_version": "8",
+  "report_rules_version": "9",
   "timeline_rules_version": "17",
   "coverage": {
     "range_asked": {"since": "2026-11-29", "until": "2026-12-07",
@@ -369,6 +401,23 @@ when one is renamed or removed.
                  "marked_typed_in_sessions_another_agent_or_the_app_started": 0,
                  "sent_by_another_agent_or_a_program": 0, "undecided": 0}}
   ],
+  "models": [
+    {"model": "claude-opus-5-5", "sessions": 5, "timeline_entries": 14, "hours_with_agent_activity": 0.03,
+     "actions_by_category": {},
+     "prompts": {"typed_in_sessions_the_person_started": 0,
+                 "marked_typed_in_sessions_another_agent_or_the_app_started": 0,
+                 "sent_by_another_agent_or_a_program": 0, "undecided": 0}},
+    {"model": "gpt-6-luna", "sessions": 2, "timeline_entries": 6, "hours_with_agent_activity": 0.0,
+     "actions_by_category": {},
+     "prompts": {"typed_in_sessions_the_person_started": 0,
+                 "marked_typed_in_sessions_another_agent_or_the_app_started": 0,
+                 "sent_by_another_agent_or_a_program": 0, "undecided": 0}},
+    {"model": null, "sessions": 2, "timeline_entries": 25, "hours_with_agent_activity": 0.21,
+     "actions_by_category": {"directed_the_agent": 7, "stopped_the_agent": 1},
+     "prompts": {"typed_in_sessions_the_person_started": 7,
+                 "marked_typed_in_sessions_another_agent_or_the_app_started": 0,
+                 "sent_by_another_agent_or_a_program": 1, "undecided": 0}}
+  ],
   "problems": []
 }
 ```
@@ -401,6 +450,8 @@ app found, in order of its name, with `null` (no record named one) last;
 `days` has one for each local day with a counted entry, in date order.
 Both are empty lists when nothing was found. An oversight moment's
 `agent_app` is null when neither its record nor its session names one.
+Version 9 added `models` (rule 14), in the same shape and order as
+`agent_apps`, under `model`; `schema_version` stayed at 1.
 
 ## What it cannot know
 
@@ -421,6 +472,9 @@ Both are empty lists when nothing was found. An oversight moment's
   lines: only its prompts' labels say anything about who sent them.
 - Which repository an Antigravity conversation worked in, or who sent
   each of its steps: nothing goodall reads in a step says either.
+- Which model a prompt was sent to, or how long a model ran: the
+  models' counts say only which entries a model wrote, and time that
+  ends at a tool's result or a prompt is under no model (rule 14).
 - Who wrote a prompt the transcript marks as the person's. The four lines
   say what the records mark, and the authorship spike of 8 December 2026
   found ways a prompt can be marked as typed and not be.
