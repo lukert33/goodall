@@ -56,8 +56,9 @@ PAGES = [
     ("notes", "3. Notes and mistakes", ["note-form-", "mistake-form-"]),
     ("activity", "4. Activity, work blocks, teardown", ["activity-", "work-blocks-", "teardown-", "backfill-"]),
     ("menu", "5. Menu bar", ["menu-bar-"]),
+    ("parts", "6. Parts to reuse", ["parts-"]),
 ]
-PROPOSALS_PAGE = ("proposals", "6. Proposals")
+PROPOSALS_PAGE = ("proposals", "7. Proposals")
 
 
 class CannotGoOn(Exception):

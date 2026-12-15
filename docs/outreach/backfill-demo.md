@@ -15,7 +15,7 @@ story in the news and ends on something a person can share:
 4. **The history goodall finds on the Mac** for that day, from Claude Code,
    Antigravity and Codex.
 5. **A click on the step** where it went wrong.
-6. **The Done page**: where the export is, what it holds, and how it opens.
+6. **The Done page**: where the export is and what it holds.
 
 This is goodall-924g ("Demo history: a fateful day across Claude Code,
 Antigravity and Codex..."), which replaces the arc of goodall-1wj.8
@@ -232,10 +232,9 @@ Who acted, What was harmed and The moment.
 Click **Make the export**.
 
 The page then opens its seventh screen, **Done**, "Your export is ready":
-the folder (with "Open the folder"), what it holds, and "How the export
-opens", the same evidence as above. End on it. The export holds the day's
+the folder (with "Open the folder") and what it holds. End on it. The export holds the day's
 100 entries, 30 of them Antigravity's, and Antigravity's carry no actor
-label: "Who acted" says so. "Said afterwards" is not a log of why the agent
+label: "Who acted" in its README says so. "Said afterwards" is not a log of why the agent
 acted, and says so.
 
 Voice-over:
@@ -336,7 +335,7 @@ story in the news and ends on something a person can share:
 4. **The history goodall finds on the Mac** for that day, from Claude Code,
    Antigravity and Codex.
 5. **A highlight on the step** where it went wrong, with a note in the person's words.
-6. **The Done page**: where the export is, what it holds, and how it opens.
+6. **The Done page**: where the export is and what it holds.
 
 This is goodall-924g ("Demo history: a fateful day across Claude Code,
 Antigravity and Codex..."), which replaces the arc of goodall-1wj.8
@@ -449,8 +448,8 @@ page, up to 60 minutes; leave it open.
 
 The setup page opens at once, on **Start**, "What would you like to do?",
 with a progress bar and "Reading your history: X of Y sessions." while
-goodall reads what is on the Mac. Show the bar for a moment; the choices
-wait until it is done. Then click **Share history already on this Mac**
+goodall reads what is on the Mac. The bar is inside the first choice, which can
+be clicked before it is done and then opens by itself. Click **Share history already on this Mac**
 ("Package what Claude Code, Antigravity and Codex recorded, and show someone
 what happened."). The other choice, "Start a new record today", is not part
 of this demo.
@@ -530,10 +529,7 @@ not say goodall found the mistake.
 ### 4. Choose export format (2:10 to 2:25)
 
 Screen 5, "Choose secure export format": "Nothing is automatically shared.
-Goodall will save the secure export to your device." Two lists say what is in
-the export (times, kinds of step, tools, the highlights and their context,
-the person's words) and what stays on this Mac (every prompt, reply and
-command, file names and paths). The formats are one table, a column for each,
+Goodall will save the secure export to your device." The formats are one table, a column for each,
 with a check or a cross for each thing a format can include. The first,
 **Metadata with export notes**, is chosen. The second,
 "Metadata with export notes and contemporaneous notes you added during work
@@ -622,14 +618,13 @@ run's own times and the home folder differ on the day. Re-capture it on the
 recording Mac before recording.)
 
 The page then opens its seventh screen, **Done**, "Your export is ready":
-the folder (with "Open the folder"), what it holds, and "How the export
-opens". End on it. Under the folder and "Open the folder" it says what the
+the folder (with "Open the folder") and what it holds. End on it. Under the folder and "Open the folder" it says what the
 folder holds and counts it in steps: "100 steps from 6 sessions in 1
 project. 1 of those steps is highlighted. No prompt, reply, command, file
 name or path is in it." The export holds the whole chosen range, here the
 fateful day, and the highlight only marks one step in it; do not call the 1
-the size of the export. Below that, "How the export opens" shows the
-evidence header printed above. Antigravity's steps are the person's and the
+the size of the export. The evidence header printed above is what the folder's
+README opens with; the page does not repeat it. Antigravity's steps are the person's and the
 agent's together, and "Who acted" says so; "Said afterwards" is not a log of
 why the agent acted, and says so. With the second format chosen, Done says
 instead that your annotations are in it as you wrote them (the made-up history

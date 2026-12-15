@@ -267,8 +267,8 @@ def program_the_hooks_run() -> str | None:
 
 
 def portable_script_text() -> str:
-    """The page's portable part as shipped inside goodall: page_toml.js, then the answers, then the history path."""
-    names = ["page_toml.js", "setup_page_answers.js", "setup_page_history.js"]
+    """The page's portable part as shipped inside goodall: the shared files, the answers, then the history path."""
+    names = ["page_toml.js", "page_agent_apps.js", "setup_page_answers.js", "setup_page_history.js"]
     texts = []
     for name in names:
         texts.append(pages.packaged_text(name))

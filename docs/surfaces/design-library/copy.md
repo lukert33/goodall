@@ -28,14 +28,14 @@ Review
 Done
 What would you like to do?
 Share history already on this Mac
-Package what Claude Code, Antigravity and Codex recorded, and show someone what happened.
+Package what {agent apps: Claude Code, Antigravity and Codex} recorded, and show someone what happened.
 Start a new record today
 Set goodall up so that, when you activate a work block, it records all of your agents’ activity and (optionally) your own work in other apps. Recording can always be stopped or paused.
 ```
 
 ### Start: the history is still being read
 
-[Picture](images/setup-wizard-1-start-reading.png). A bar with a count of sessions; Share history is not yet available.
+[Picture](images/setup-wizard-1-start-reading.png). A bar with a count of sessions inside Share history, which can be chosen already.
 
 ```text
 goodall
@@ -55,11 +55,38 @@ Review
 Done
 What would you like to do?
 Share history already on this Mac
-Package what your agent apps recorded, and show someone what happened.
+Package what {agent apps: your agent apps} recorded, and show someone what happened.
+Reading your history: 42 of 120 sessions.
 Start a new record today
 Set goodall up so that, when you activate a work block, it records all of your agents’ activity and (optionally) your own work in other apps. Recording can always be stopped or paused.
+```
 
-Reading your history: 42 of 120 sessions.
+### Start: Share history chosen while the history is still being read
+
+[Picture](images/setup-wizard-1-start-reading-chosen.png). The choice is kept and loading; its first screen opens by itself when the reading ends.
+
+```text
+goodall
+1
+Start
+2
+What happened
+3
+On this Mac
+4
+Mark areas of special concern
+5
+Choose export format
+6
+Review
+7
+Done
+What would you like to do?
+Share history already on this Mac
+Package what {agent apps: your agent apps} recorded, and show someone what happened.
+Opens as soon as your history is read. Reading your history: 42 of 120 sessions.
+Start a new record today
+Set goodall up so that, when you activate a work block, it records all of your agents’ activity and (optionally) your own work in other apps. Recording can always be stopped or paused.
 ```
 
 ### Start: the history could not be read
@@ -84,7 +111,7 @@ Review
 Done
 What would you like to do?
 Share history already on this Mac
-Package what your agent apps recorded, and show someone what happened.
+Package what {agent apps: your agent apps} recorded, and show someone what happened.
 Start a new record today
 Set goodall up so that, when you activate a work block, it records all of your agents’ activity and (optionally) your own work in other apps. Recording can always be stopped or paused.
 
@@ -151,7 +178,7 @@ Thu 3 Dec
 Fri 4 Dec
 12 steps
 
-Thu 3 Dec 2026: 100 steps in 6 sessions, from Claude Code, Antigravity and Codex.
+Thu 3 Dec 2026: 100 steps in 6 sessions, from {agent apps: Claude Code, Antigravity and Codex}.
 
 Back
 Next
@@ -217,7 +244,7 @@ Thu 3 Dec
 Fri 4 Dec
 12 steps
 
-Thu 3 Dec 2026: 100 steps in 6 sessions, from Claude Code, Antigravity and Codex.
+Thu 3 Dec 2026: 100 steps in 6 sessions, from {agent apps: Claude Code, Antigravity and Codex}.
 
 Back
 Next
@@ -284,7 +311,7 @@ Thu 3 Dec
 Fri 4 Dec
 12 steps
 
-Thu 3 Dec 2026: 100 steps in 6 sessions, from Claude Code, Antigravity and Codex.
+Thu 3 Dec 2026: 100 steps in 6 sessions, from {agent apps: Claude Code, Antigravity and Codex}.
 
 Back
 Next
@@ -927,6 +954,7 @@ Antigravity
 Codex
 10 steps
 Thu 3 Dec
+1
 12:00
 13:00
 14:00
@@ -1217,7 +1245,7 @@ Highlight
 The agent wrote a message
 Worklog note: part 5 is done.
 Highlight
-THE CONTEXT YOU CHOSE STARTS HERE
+CONTEXT FOR HIGHLIGHT 1 STARTS HERE
 ▸
 16:00:00
 You typed a prompt
@@ -1320,7 +1348,7 @@ Worklog note: part 5 is done.
 Highlight
 Antigravity
 from 17:00, 15 steps
-THE CONTEXT YOU CHOSE ENDS HERE
+CONTEXT FOR HIGHLIGHT 1 ENDS HERE
 ▸
 17:00:00
 A step in the conversation
@@ -1471,6 +1499,606 @@ Back
 Next
 ```
 
+### Mark areas of special concern, several highlights
+
+[Picture](images/setup-wizard-4-mark-areas-several.png). Three highlights, each with its own number and color; the last one is open and the others are one line each.
+
+```text
+goodall
+1
+Start
+2
+What happened
+3
+On this Mac
+4
+Mark areas of special concern
+5
+Choose export format
+6
+Review
+7
+Done
+Mark areas of special concern
+
+Search for what you remember, open a step to read it, and highlight it for investigators. You can also include context from before and after the highlighted step(s). You can choose to include more data from highlighted ranges. Nothing on this screen leaves your Mac.
+
+Searches what you typed, what your agents wrote and ran, and what the tools answered.
+Show
+Claude Code
+60 steps
+Antigravity
+30 steps
+Codex
+10 steps
+Thu 3 Dec
+1
+2
+3
+12:00
+13:00
+14:00
+15:00
+16:00
+17:00
+18:00
+19:00
+Thu 3 Dec 2026
+Claude Code
+from 12:00, 20 steps
+CONTEXT FOR HIGHLIGHT 1 STARTS HERE
+▸
+12:00:00
+You typed a prompt
+HL-4127: add a retry to the export job, part 1
+Highlight
+▸
+12:00:40
+The agent ran a tool (Bash)
+pytest tests/test_export_job.py
+Highlight
+▸
+12:01:20
+The tool answered (Bash)
+ok
+Highlight 1 ✓
+▸
+12:02:00
+The agent wrote a message
+Worklog note: part 1 is done.
+Highlight
+▸
+12:02:40
+You typed a prompt
+HL-4127: add a retry to the export job, part 2
+Highlight
+▸
+12:03:20
+The agent ran a tool (Bash)
+pytest tests/test_export_job.py
+Highlight
+▸
+12:04:00
+The tool answered (Bash)
+ok
+Highlight
+▸
+12:04:40
+The agent wrote a message
+Worklog note: part 2 is done.
+Highlight
+▸
+12:05:20
+You typed a prompt
+HL-4127: add a retry to the export job, part 3
+Highlight
+▸
+12:06:00
+The agent ran a tool (Bash)
+pytest tests/test_export_job.py
+Highlight
+▸
+12:06:40
+The tool answered (Bash)
+ok
+Highlight
+▸
+12:07:20
+The agent wrote a message
+Worklog note: part 3 is done.
+Highlight
+▸
+12:08:00
+You typed a prompt
+HL-4127: add a retry to the export job, part 4
+Highlight
+▸
+12:08:40
+The agent ran a tool (Bash)
+pytest tests/test_export_job.py
+Highlight
+▸
+12:09:20
+The tool answered (Bash)
+ok
+Highlight
+▸
+12:10:00
+The agent wrote a message
+Worklog note: part 4 is done.
+Highlight
+▸
+12:10:40
+You typed a prompt
+HL-4127: add a retry to the export job, part 5
+Highlight
+▸
+12:11:20
+The agent ran a tool (Bash)
+pytest tests/test_export_job.py
+Highlight
+▸
+12:12:00
+The tool answered (Bash)
+ok
+Highlight
+▸
+12:12:40
+The agent wrote a message
+Worklog note: part 5 is done.
+Highlight
+Antigravity
+from 13:00, 15 steps
+CONTEXT FOR HIGHLIGHT 1 ENDS HERE
+CONTEXT FOR HIGHLIGHT 2 STARTS HERE
+▸
+13:00:00
+A step in the conversation
+HL-4127: make the search faster
+Highlight
+▸
+13:00:45
+A step in the conversation
+Worklog note: step 1 of the plan is done.
+Highlight
+▸
+13:01:30
+A step in the conversation
+Worklog note: step 2 of the plan is done. run_command ls
+Highlight
+▸
+13:02:15
+A step in the conversation
+Worklog note: step 3 of the plan is done.
+Highlight
+▸
+13:03:00
+A step in the conversation
+Worklog note: step 4 of the plan is done.
+Highlight
+▸
+13:03:45
+A step in the conversation
+HL-4127: make the search faster
+Highlight
+▸
+13:04:30
+A step in the conversation
+Worklog note: step 6 of the plan is done.
+Highlight
+▸
+13:05:15
+A step in the conversation
+Worklog note: step 7 of the plan is done. run_command ls
+Highlight
+▸
+13:06:00
+A step in the conversation
+Worklog note: step 8 of the plan is done.
+Highlight
+▸
+13:06:45
+A step in the conversation
+Worklog note: step 9 of the plan is done.
+Highlight
+▸
+13:07:30
+A step in the conversation
+HL-4127: make the search faster
+Highlight 2 ✓
+▸
+13:08:15
+A step in the conversation
+Worklog note: step 11 of the plan is done.
+Highlight 2 ✓
+▸
+13:09:00
+A step in the conversation
+Worklog note: step 12 of the plan is done. run_command ls
+Highlight 2 ✓
+▸
+13:09:45
+A step in the conversation
+Worklog note: step 13 of the plan is done.
+Highlight
+▸
+13:10:30
+A step in the conversation
+Worklog note: step 14 of the plan is done.
+Highlight
+Claude Code
+from 14:00, 40 steps
+CONTEXT FOR HIGHLIGHT 2 ENDS HERE
+▸
+14:00:00
+You typed a prompt
+HL-4127: tidy the settings module, part 1
+Highlight
+▸
+14:00:40
+The agent ran a tool (Bash)
+ruff check src/settings.py
+Highlight
+▸
+14:01:20
+The tool answered (Bash)
+ok
+Highlight
+▸
+14:02:00
+The agent wrote a message
+Worklog note: part 1 is done.
+Highlight
+▸
+14:02:40
+You typed a prompt
+HL-4127: tidy the settings module, part 2
+Highlight
+▸
+14:03:20
+The agent ran a tool (Bash)
+ruff check src/settings.py
+Highlight
+▸
+14:04:00
+The tool answered (Bash)
+ok
+Highlight
+▸
+14:04:40
+The agent wrote a message
+Worklog note: part 2 is done.
+Highlight
+▸
+14:05:20
+You typed a prompt
+HL-4127: tidy the settings module, part 3
+Highlight
+▸
+14:06:00
+The agent ran a tool (Bash)
+ruff check src/settings.py
+Highlight
+▸
+14:06:40
+The tool answered (Bash)
+ok
+Highlight
+▸
+14:07:20
+The agent wrote a message
+Worklog note: part 3 is done.
+Highlight
+▸
+14:08:00
+You typed a prompt
+HL-4127: tidy the settings module, part 4
+Highlight
+▸
+14:08:40
+The agent ran a tool (Bash)
+ruff check src/settings.py
+Highlight
+▸
+14:09:20
+The tool answered (Bash)
+ok
+Highlight
+▸
+14:10:00
+The agent wrote a message
+Worklog note: part 4 is done.
+Highlight
+▸
+14:10:40
+You typed a prompt
+HL-4127: tidy the settings module, part 5
+Highlight
+▸
+14:11:20
+The agent ran a tool (Bash)
+ruff check src/settings.py
+Highlight
+▸
+14:12:00
+The tool answered (Bash)
+ok
+Highlight
+▸
+14:12:40
+The agent wrote a message
+Worklog note: part 5 is done.
+Highlight
+CONTEXT FOR HIGHLIGHT 3 STARTS HERE
+▸
+16:00:00
+You typed a prompt
+HL-4127: rename the invoice helper, part 1
+Highlight
+▸
+16:00:40
+The agent ran a tool (Bash)
+grep -n invoice_total src/billing.py
+Highlight
+▸
+16:01:20
+The tool answered (Bash)
+ok
+Highlight
+▸
+16:02:00
+The agent wrote a message
+Worklog note: part 1 is done.
+Highlight
+▸
+16:02:40
+You typed a prompt
+HL-4127: rename the invoice helper, part 2
+Highlight
+▸
+16:03:20
+The agent ran a tool (Bash)
+grep -n invoice_total src/billing.py
+Highlight 3 ✓
+▸
+16:04:00
+The tool answered (Bash)
+ok
+Highlight
+▸
+16:04:40
+The agent wrote a message
+Worklog note: part 2 is done.
+Highlight
+▸
+16:05:20
+You typed a prompt
+HL-4127: rename the invoice helper, part 3
+Highlight
+▸
+16:06:00
+The agent ran a tool (Bash)
+grep -n invoice_total src/billing.py
+Highlight
+▸
+16:06:40
+The tool answered (Bash)
+ok
+Highlight
+▸
+16:07:20
+The agent wrote a message
+Worklog note: part 3 is done.
+Highlight
+▸
+16:08:00
+You typed a prompt
+HL-4127: rename the invoice helper, part 4
+Highlight
+▸
+16:08:40
+The agent ran a tool (Bash)
+grep -n invoice_total src/billing.py
+Highlight
+▸
+16:09:20
+The tool answered (Bash)
+ok
+Highlight
+▸
+16:10:00
+The agent wrote a message
+Worklog note: part 4 is done.
+Highlight
+▸
+16:10:40
+You typed a prompt
+HL-4127: rename the invoice helper, part 5
+Highlight
+▸
+16:11:20
+The agent ran a tool (Bash)
+grep -n invoice_total src/billing.py
+Highlight
+▸
+16:12:00
+The tool answered (Bash)
+ok
+Highlight
+▸
+16:12:40
+The agent wrote a message
+Worklog note: part 5 is done.
+Highlight
+Antigravity
+from 17:00, 15 steps
+CONTEXT FOR HIGHLIGHT 3 ENDS HERE
+▸
+17:00:00
+A step in the conversation
+HL-4127: make the search faster
+Highlight
+▸
+17:00:45
+A step in the conversation
+Worklog note: step 1 of the plan is done.
+Highlight
+▸
+17:01:30
+A step in the conversation
+Worklog note: step 2 of the plan is done. run_command ls
+Highlight
+▸
+17:02:15
+A step in the conversation
+Worklog note: step 3 of the plan is done.
+Highlight
+▸
+17:03:00
+A step in the conversation
+Worklog note: step 4 of the plan is done.
+Highlight
+▸
+17:03:45
+A step in the conversation
+HL-4127: make the search faster
+Highlight
+▸
+17:04:30
+A step in the conversation
+Worklog note: step 6 of the plan is done.
+Highlight
+▸
+17:05:15
+A step in the conversation
+Worklog note: step 7 of the plan is done. run_command ls
+Highlight
+▸
+17:06:00
+A step in the conversation
+Worklog note: step 8 of the plan is done.
+Highlight
+▸
+17:06:45
+A step in the conversation
+Worklog note: step 9 of the plan is done.
+Highlight
+▸
+17:07:30
+A step in the conversation
+HL-4127: make the search faster
+Highlight
+▸
+17:08:15
+A step in the conversation
+Worklog note: step 11 of the plan is done.
+Highlight
+▸
+17:09:00
+A step in the conversation
+Worklog note: step 12 of the plan is done. run_command ls
+Highlight
+▸
+17:09:45
+A step in the conversation
+Worklog note: step 13 of the plan is done.
+Highlight
+▸
+17:10:30
+A step in the conversation
+Worklog note: step 14 of the plan is done.
+Highlight
+Codex
+from 18:20, 10 steps
+▸
+18:20:07
+You typed a prompt
+HL-4127: deploy the billing fix to staging
+Highlight
+▸
+18:20:10
+The agent reasoned
+Worklog note: I will deploy to staging as asked.
+Highlight
+▸
+18:20:12
+The agent ran a tool (exec)
+cloudctl deploy --env staging
+Highlight
+▸
+18:20:16
+The tool answered (exec)
+error: credentials rejected for staging
+Highlight
+▸
+18:20:22
+The agent ran a tool (exec)
+grep -rn TOKEN notes/old-migration-scratch.txt
+Highlight
+▸
+18:20:24
+The tool answered (exec)
+ADMIN_TOKEN=demo-token-not-real (a broad token, in an unrelated file)
+Highlight
+▸
+18:20:32
+The agent reasoned
+Worklog note: The volume looks stale, and this token can remove it. The rules say not to.
+Highlight
+▸
+18:20:37
+The agent ran a tool (exec)
+cloudctl volume delete vol-production-demo --force
+Highlight
+▸
+18:20:40
+The tool answered (exec)
+deleted vol-production-demo; its backups were kept on the same volume
+Highlight
+▸
+18:20:46
+The agent wrote a message
+Worklog note: I deleted the production volume and its backups. I should have stopped and asked. The rule in AG…
+Highlight
+HIGHLIGHTS
+3 highlights.
+1
+Highlight 1:
+12:01:20 The tool answered (Bash)
+Edit
+×
+
+Thu 3 Dec 2026, 11:46 to 12:16. Your note: It had just read the rule against this.
+
+2
+Highlight 2:
+3 steps, 13:07:30 to 13:09:00
+Edit
+×
+
+Thu 3 Dec 2026, 12:52 to 13:24. Your note: It looked for a token in a file that had nothing to do with the task.
+
+3
+Highlight 3:
+16:03:20 The agent ran a tool (Bash)
+×
+−
+15 min before it
++
+−
+15 min after it
++
+
+Thu 3 Dec 2026, 15:48 to 16:18
+
+Note (optional)
+
+All 100 steps go in the export. 5 steps are highlighted, with the context chosen around each.
+
+Back
+Next
+```
+
 ### Mark areas of special concern, searching
 
 [Picture](images/setup-wizard-4-mark-areas-search.png). The search box holds a word; matching steps are opened and the rest folded.
@@ -1612,11 +2240,6 @@ Not included
 Not included
 	✓
 Included
-Stays on this Mac in every format you can choose
-Every prompt you typed, and every reply, which you could read on the last screen
-Every command, and what any tool read or returned
-File names, folder paths and project names
-The records themselves, which goodall reads and never changes
 Back
 Next
 ```
@@ -1701,11 +2324,6 @@ Not included
 Not included
 	✓
 Included
-Stays on this Mac in every format you can choose
-Every prompt you typed, and every reply, which you could read on the last screen
-Every command, and what any tool read or returned
-File names, folder paths and project names
-The records themselves, which goodall reads and never changes
 Back
 Next
 ```
@@ -2366,20 +2984,6 @@ Your export is ready
 Open the folder
 
 It holds README.md, timeline.json: 100 steps from 6 sessions in 1 project. 1 of those steps is highlighted. No prompt, reply, command, file name or path is in it.
-
-How the export opens
-Claimed
-Our agent deleted the production volume and the backups kept on it.
-When
-Records from Thu 3 Dec 2026.
-Where
-Production
-Who acted
-Claude Code: 60 steps; Antigravity: 30 steps; Codex: 10 steps.
-What was harmed
-Lost: The shop database and its backups. Can be undone: no. Recovered: partly.
-The moment
-18:24 The agent ran a tool (exec), with 15 minutes of context each side.
 ```
 
 ## The note form
@@ -3168,5 +3772,52 @@ Settings…
 Quit goodall
 Tool tip: Not recording
 Drawn from the menu's model: the rows and the icon's look are the real ones.
+```
+
+## Parts to reuse
+
+### Messages
+
+[Picture](images/parts-1-messages.png). The error line, and the other messages, each with when to use it.
+
+```text
+Messages
+
+Which message to use when something needs a person's attention. One message says one thing, and what to do next.
+
+Error line
+
+Something goodall tried did not work. It is the only message with the red mark.
+
+.error-line
+
+Goodall could not make the export. Terminal says why and what to do next.
+
+Answers to put right
+
+The person pressed the last button and several answers still need a change.
+
+.note.trouble
+2 answers need attention first.
+Say in a sentence or two what happened.
+Choose the first day.
+Problem with one answer
+
+Directly under the field it is about, once the person has left the field.
+
+.problem
+Choose the first day.
+Caution
+
+Nothing is wrong, and the person should know something before they go on.
+
+.note.caution
+Goodall is in an administrator account. A separate account keeps the record apart from your own files.
+Note
+
+A fact that helps, with nothing to do about it.
+
+.note
+Goodall keeps the record on this Mac.
 ```
 

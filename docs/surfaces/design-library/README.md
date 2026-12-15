@@ -54,6 +54,19 @@ session can read and publish the canvas, so these steps are an agent's.
 A sticky note on the canvas says which commit it shows. `compare` needs it. The canvas can be behind `main` until
 someone publishes it, and that note is how to tell.
 
+## Words goodall fills in
+
+Some words come from a list, such as the agent apps goodall reads. The page marks them with `data-filled-in`. On the
+canvas they have a dotted underline, and in `copy.md` they read `{agent apps: Claude Code, Antigravity and Codex}`.
+Edit the sentence around them and leave the marked words. The list is `src/goodall/surfaces/page_agent_apps.js`: an
+agent app added there appears on every page that names them, and a test fails when a page types the names out itself.
+
+## Parts to reuse
+
+The canvas's page "Parts to reuse" shows the messages goodall's pages share, each with when to use it. The red error
+mark means one thing: something goodall tried did not work. The screen is `scripts/design_library/parts.html`, in the
+pages' own look. Add a part there when a second screen needs it.
+
 ## Proposals
 
 A design for a screen that does not exist yet is one `.dc.html` file in `proposals/`, in the same format as the

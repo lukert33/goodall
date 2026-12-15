@@ -58,6 +58,8 @@ The wizard's screens, in order:
    A note that looks like a key or a secret reference, or runs past 1000
    characters, is a problem the page names under its box and blocks "Next", as
    the statement is. When two highlights join, both notes stay, the earlier first.
+   Only the highlight being worked on is open in the list. The others are one
+   line each, with their note and an Edit button that opens them instead.
 5. **Choose export format**: one table, "How much to share" (goodall-kmq9;
    `docs/export/metadata-export.md`, "The tiers"). Each format is a column,
    lowest first, headed by its radio and its name; each thing a format can
@@ -77,11 +79,11 @@ The wizard's screens, in order:
    its words. "Redacted records of highlighted steps, metadata only for the
    rest of the selected range." (goodall-q55e) and "A redacted record" are
    columns whose radios cannot be chosen ("Not built yet for history."),
-   because `goodall export scout --redact` reads an eval's records. Under
-   the table, "Stays on this Mac in every format you can choose" lists what
-   no format built today shares.
+   because `goodall export scout --redact` reads an eval's records.
 6. **Review**: the evidence header as far as the answers say it, what goes
-   and what stays, and the Make the export button. "In the export" starts
+   and what stays, and the Make the export button, which cannot be pressed
+   again while the export is being made and can be when it could not be.
+   "In the export" starts
    with "What you wrote in this export summary, first in the export", then
    the metadata in one line, counted from the answers ("Metadata about 100
    steps across 3 agent apps"). The annotations of the days chosen are
@@ -89,22 +91,23 @@ The wizard's screens, in order:
    export" names notes and mistakes, whether or not these days hold any.
 7. **Done**: a page goodall writes once the export is made, at
    `~/goodall-exports/<folder name>.summary.html`: where the export is, a link that
-   opens its folder, what it holds, and the evidence header as the export has it.
-   When the export holds annotations, they follow under "Annotations you
+   opens its folder, and what it holds. How the export opens is in its README
+   and is not repeated here. When the export holds annotations, they follow under "Annotations you
    recorded during goodall work blocks", each as the export has it,
    redacted, labeled "Note, written at the time" or "Mistake marked at the
    time".
 
 Nothing is listening behind the page, and reading the history takes a minute
-or more, so the page opens first (goodall-kei4). The first screen shows the
-choice to share history as waiting, with a progress bar and words ("Reading
-your history: 412 of 1,987 sessions."), while `goodall onboard` reads on a
-thread of its own (`history_reading.py`). It keeps two script files in the
+or more, so the page opens first (goodall-kei4). The first screen shows a
+progress bar and words ("Reading your history: 412 of 1,987 sessions.") inside
+the choice to share history, which can be chosen at once: it then shows that it is
+chosen and loading, and opens by itself when the history arrives. Meanwhile `goodall onboard` reads on a
+thread of its own (`history_reading.py`), and keeps two script files in the
 page's private folder, `goodall-history-progress.js` and `goodall-history.js`,
 and the page loads them again every second or so, because a page opened from
-a file can load a file beside it and hear nothing else. When the history has
-arrived the choice opens. If the files cannot be loaded five times running,
-or the reading fails, the page says so and offers the other choice. The
+a file can load a file beside it and hear nothing else. If the files cannot be loaded five times running,
+or the reading fails, the page says so in an
+error line and offers the other choice. The
 page's Content-Security-Policy then allows script files from disk (`file:`,
 which a browser matches by scheme alone) and still loads nothing from a
 network. After Make the export the same files say when the export is being
@@ -210,8 +213,8 @@ Screen 4 shows the same steps twice, linked (goodall-fxs6):
   a strip, one row for each day on the same clock, each step a tick in its
   application's color, so a busy stretch reads as a dense one. With up to
   three days each application has a lane of its own; with more, a row is one
-  thin lane. A dot with a line marks each step the search matches, a pointer
-  each highlighted step, a shaded band each highlight's context, and a box the part of
+  thin lane. A dot with a line marks each step the search matches, a numbered pin
+  each highlight, a shaded band each highlight's context, and a box the part of
   the list now on screen. Clicking or dragging on a row moves the list to
   the nearest step at that time.
 - **The list**: the steps in stretches of one application. A step opens to
@@ -228,8 +231,11 @@ Screen 4 shows the same steps twice, linked (goodall-fxs6):
   **context to share**: how far before its first step and after its last,
   each stepped through 5, 15 and 30 minutes, 1, 3 and 6 hours, and everything
   in the days chosen. A new highlight opens at 15 minutes each side. The
-  steps inside any highlight's context are tinted in the list, with a line
-  where the context starts and ends. With no highlight there is no window,
+  steps inside a highlight's context are tinted in the list, with a line
+  where it starts and where it ends that says which highlight it belongs to.
+  Each highlight has a look of its own (`highlight-look-1` to `-4` in
+  `setup_page.html`, then again from the first): the same color on its steps,
+  its context, its pin and its line in the tray, always beside its number. With no highlight there is no window,
   and the whole of the days chosen goes. Review lists each highlight with
   its context.
 

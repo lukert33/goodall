@@ -361,7 +361,7 @@ function exportPlan(data, state) {
     plan.command = "goodall export scout --redact";
   } else if (onlyDays) {
     plan.what = "Metadata only, for the days you chose";
-    plan.holds = "Times, durations, who acted and tool names for the Claude Code, Codex and Antigravity sessions on this Mac in those days. No prompt, reply, command, file name or path. Narrowed to days, it holds agent sessions only: time by application and work blocks go in only with the whole record.";
+    plan.holds = "Times, durations, who acted and tool names for the " + namesInWords(agentAppNames(), "and") + " sessions on this Mac in those days. No prompt, reply, command, file name or path. Narrowed to days, it holds agent sessions only: time by application and work blocks go in only with the whole record.";
     if (data.account_mode === "mixed") {
       plan.holds += " In this account that includes the sessions outside your work blocks.";
     }
