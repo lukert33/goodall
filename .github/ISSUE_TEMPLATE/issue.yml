@@ -1,6 +1,5 @@
-name: Something went wrong
-description: Goodall did not do what you expected.
-labels: ["bug"]
+name: Tell us about your experience
+description: Something went wrong, or you have an idea for goodall.
 body:
   - type: markdown
     attributes:
@@ -9,14 +8,14 @@ body:
   - type: textarea
     id: what_happened
     attributes:
-      label: What happened?
-      description: What you did, and what goodall did. Paste terminal output if it has nothing private in it.
+      label: What were you trying to do, and what happened?
+      description: The work you were in the middle of, and what goodall did. Paste terminal output if it has nothing private in it.
     validations:
       required: true
   - type: textarea
-    id: expected
+    id: wanted
     attributes:
-      label: What did you expect instead?
+      label: What would you have liked instead?
     validations:
       required: true
   - type: dropdown
@@ -24,9 +23,10 @@ body:
     attributes:
       label: How much did it get in your way?
       options:
-        - It stopped me: I could not go on.
-        - It broke part of what I was doing, and I found a way around it.
-        - It was confusing or awkward, and nothing was lost.
+        - "It stopped me: I could not go on."
+        - "It broke part of what I was doing, and I found a way around it."
+        - "It was confusing or awkward, and nothing was lost."
+        - "Nothing went wrong: I have an idea."
     validations:
       required: true
   - type: checkboxes
