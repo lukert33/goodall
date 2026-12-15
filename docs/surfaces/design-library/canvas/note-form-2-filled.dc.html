@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Add note, filled in</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+:root {
+    --paper: #efe8d6; --paper-deep: #e4dac2; --card: #fbf8ef; --ink: #2a251c; --muted: #6b6455;
+    --line: #cfc5aa; --forest: #2f4a39; --forest-ink: #f6f2e4; --canopy: #dde6d2;
+    --earth: #9a4a22; --earth-soft: #f3dfd0; --ochre: #8a6412; --ochre-soft: #f4e8c4;
+    --code-bg: #e9e1cb; --radius: 10px;
+    --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  .gd-root { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.55 var(--sans); padding-bottom: 64px; }
+  h1, h2, h3, .title { font-family: var(--serif); }
+  h1 { font-size: 1.9rem; line-height: 1.2; margin: 0 0 .35rem; font-weight: 600; }
+  h3 { font-size: 1.05rem; margin: 0 0 .5rem; }
+  p { margin: 0 0 .75rem; }
+  .muted { color: var(--muted); }
+  .small { font-size: .875rem; }
+  code, pre, .mono { font-family: var(--mono); font-size: .85rem; }
+  code { background: var(--code-bg); padding: .1em .35em; border-radius: 4px; }
+  [hidden] { display: none !important; }
+  .masthead { background: var(--paper-deep); border-bottom: 1px solid var(--line); position: relative; overflow: hidden; }
+  .masthead svg.hills { position: absolute; left: 0; right: 0; bottom: 0; width: 100%; height: 100%; opacity: .55; }
+  .masthead .inner { position: relative; max-width: 780px; margin: 0 auto; padding: 22px 20px 20px; display: flex; gap: 14px; align-items: center; }
+  .masthead .mark { color: var(--forest); flex: none; }
+  .masthead .wordmark { font-family: var(--serif); font-size: 1.35rem; font-weight: 600; letter-spacing: .01em; }
+  .masthead .tagline { color: var(--muted); font-size: .875rem; }
+  .wrap { max-width: 780px; margin: 30px auto; padding: 0 16px; }
+  label.field, div.field { display: block; margin: 0 0 16px; }
+  .name { display: block; font-weight: 600; margin-bottom: 2px; }
+  .help { display: block; color: var(--muted); font-size: .875rem; margin-bottom: 6px; }
+  .help a { color: var(--forest); text-decoration: underline; }
+  input[type=text], textarea, select { width: 100%; font: inherit; color: var(--ink); background: var(--paper); border: 1px solid var(--line); border-radius: 8px; padding: 9px 11px; }
+  input[type=text]::placeholder, textarea::placeholder { color: var(--muted); opacity: .75; }
+  textarea { min-height: 120px; resize: vertical; }
+  input:focus, textarea:focus, select:focus, button:focus-visible { outline: 2px solid var(--forest); outline-offset: 1px; }
+  .problem { color: var(--earth); font-size: .875rem; margin-top: 4px; }
+  .problem:empty { display: none; }
+  button.plain { font: inherit; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--ink); padding: 8px 14px; cursor: pointer; }
+  .note { background: var(--canopy); border-radius: 8px; padding: 10px 12px; font-size: .875rem; margin-bottom: 14px; }
+  .note.caution { background: var(--ochre-soft); color: var(--ochre); }
+  .note.trouble { background: var(--earth-soft); color: var(--earth); }
+  ul.plain { margin: .35rem 0 0; padding-left: 1.1rem; }
+  button.finish-button { font: inherit; font-weight: 600; font-size: 1.05rem; border: none; border-radius: 9px; background: var(--forest); color: var(--forest-ink); padding: 12px 22px; cursor: pointer; }
+  button.finish-button:disabled, button.finish-button[aria-disabled="true"] { opacity: .45; cursor: not-allowed; }
+  .handed { margin-top: 16px; border-left: 3px solid var(--forest); padding: 4px 0 4px 14px; }
+  .noscript { margin: 30px auto; max-width: 780px; padding: 0 16px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px; margin-bottom: 16px; }
+  textarea#note-text { min-height: 180px; }
+  .moment-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .moment-row input { font: inherit; color: var(--ink); background: var(--paper); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+  .said { margin-top: 6px; }
+  .about h2 { font-size: 1.05rem; margin: 0 0 .5rem; }
+  .about li { margin-bottom: .35rem; }
+.steps-list,.steps,[class*=steps]{max-height:none !important}
+</style>
+</helmet>
+<div class="gd-root" style="width: 1000px; min-height: 1160px">
+<header class="masthead">
+  <svg class="hills" viewBox="0 0 800 90" preserveAspectRatio="none" aria-hidden="true">
+    <path d="M0 70 C 90 40, 150 52, 230 44 S 380 20, 470 38 S 640 62, 800 30 L800 90 L0 90 Z" fill="var(--line)" opacity=".55"></path>
+    <path d="M0 82 C 120 58, 210 74, 320 62 S 520 50, 620 66 S 740 74, 800 60 L800 90 L0 90 Z" fill="var(--forest)" opacity=".22"></path>
+  </svg>
+  <div class="inner">
+    <svg class="mark" width="46" height="34" viewBox="0 0 46 34" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      
+      <circle cx="11" cy="23" r="9"></circle><circle cx="35" cy="23" r="9"></circle>
+      <path d="M8 14.5 L11 4 h6 l2 9"></path><path d="M38 14.5 L35 4 h-6 l-2 9"></path>
+      <path d="M19 13 h8"></path><path d="M20 21 h6"></path>
+    </svg>
+    <div>
+      <div class="wordmark">goodall</div>
+      <div class="tagline" id="masthead-tagline">For observing interactions between apes and their tools.</div>
+    </div>
+  </div>
+</header>
+
+
+
+
+<main class="wrap">
+  <h1>Add a note</h1>
+  <p class="muted">Your own account of a moment in the work: what happened, and who proposed or decided what. Goodall keeps it in the record on this Mac.</p>
+
+  <div class="card">
+    <div class="field">
+      <label class="name" for="note-text" id="note-text-name">Your note</label>
+      <span class="help" id="note-text-help">What happened, and who proposed or decided what. Press ⌘+Return to save.</span>
+      <textarea id="note-text" aria-labelledby="note-text-name" aria-describedby="note-text-help note-text-problem" aria-required="true" aria-invalid="false">We agreed to keep the planner's data model as it is until the garden layout is settled.</textarea>
+      <div class="problem" id="note-text-problem"></div>
+    </div>
+
+    <div class="field">
+      <label class="name" for="note-moment" id="note-moment-name">The moment it is about</label>
+      <span class="help" id="note-moment-help">On this Mac's clock. It starts at when you opened this form; move it earlier if the note is about something that happened before.</span>
+      <div class="moment-row">
+        <input type="datetime-local" step="60" id="note-moment" aria-labelledby="note-moment-name" aria-describedby="note-moment-help note-moment-said note-moment-problem" max="2026-12-14T09:00" aria-invalid="false" value="2026-12-14T08:55">
+        <span role="group" aria-label="Move the moment" class="moment-row">
+          <button type="button" class="plain" data-earlier="1">1 min earlier</button>
+          <button type="button" class="plain" data-earlier="5">5 min earlier</button>
+          <button type="button" class="plain" data-earlier="15">15 min earlier</button>
+          <button type="button" class="plain" data-action="back-to-opening">When I opened this form</button>
+        </span>
+      </div>
+      <div class="small muted said" id="note-moment-said" aria-live="polite">Monday, December 14 at 8:55 AM, 5 minutes before you opened this form.</div>
+      <div class="problem" id="note-moment-problem"></div>
+    </div>
+
+    <button type="button" class="finish-button" id="save-note">Save note</button>
+    
+  </div>
+
+  <section class="about" aria-labelledby="about-heading">
+    <h2 id="about-heading">Good to know</h2>
+    <ul class="plain small">
+      <li>A note is never edited. To correct the record, add a new note.</li>
+      <li>The first time, your browser may ask whether this page may download a file. Allow it: the downloaded file is how your note reaches goodall.</li>
+      <li>When you press Save note, your browser saves the note as <code data-fill="note_file_name">goodall-note.toml</code> in <code data-fill="downloads_folder">~/Downloads</code>. Within a second or two goodall records it on this Mac and deletes that downloaded file. There is nothing more to do: you can close this tab.</li>
+      <li>If goodall cannot record the note, a notification says why. Change your note here and press Save note again.</li>
+    </ul>
+  </section>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1000,"height":1160}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>

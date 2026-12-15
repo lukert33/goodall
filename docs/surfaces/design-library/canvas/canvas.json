@@ -1,0 +1,445 @@
+{
+ "v": 3,
+ "createdOnFiles": {
+  "v": 1,
+  "at": "2026-12-15T09:03:49Z"
+ },
+ "title": "Goodall copy deck",
+ "launch": {
+  "view": "canvas",
+  "page": "wizard"
+ },
+ "pages": [
+  {
+   "id": "wizard",
+   "name": "1. Export wizard"
+  },
+  {
+   "id": "setup",
+   "name": "2. New record and settings"
+  },
+  {
+   "id": "notes",
+   "name": "3. Notes and mistakes"
+  },
+  {
+   "id": "activity",
+   "name": "4. Activity, work blocks, teardown"
+  },
+  {
+   "id": "menu",
+   "name": "5. Menu bar"
+  }
+ ],
+ "boards": {
+  "Main.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1000,
+   "h": 570,
+   "title": "Start: the two choices",
+   "page": "wizard"
+  },
+  "setup-wizard-1-start-reading.dc.html": {
+   "x": 0,
+   "y": 690,
+   "w": 1000,
+   "h": 629,
+   "title": "Start: the history is still being read",
+   "page": "wizard"
+  },
+  "setup-wizard-1-start-failed.dc.html": {
+   "x": 0,
+   "y": 1439,
+   "w": 1000,
+   "h": 638,
+   "title": "Start: the history could not be read",
+   "page": "wizard"
+  },
+  "setup-wizard-2-what-happened.dc.html": {
+   "x": 1080,
+   "y": 0,
+   "w": 1000,
+   "h": 1322,
+   "title": "What happened, empty",
+   "page": "wizard"
+  },
+  "setup-wizard-2-what-happened-filled.dc.html": {
+   "x": 1080,
+   "y": 1442,
+   "w": 1000,
+   "h": 1322,
+   "title": "What happened, filled in",
+   "page": "wizard"
+  },
+  "setup-wizard-2-what-happened-error.dc.html": {
+   "x": 1080,
+   "y": 2884,
+   "w": 1000,
+   "h": 1322,
+   "title": "What happened, with a problem",
+   "page": "wizard"
+  },
+  "setup-wizard-3-on-this-mac.dc.html": {
+   "x": 2160,
+   "y": 0,
+   "w": 1000,
+   "h": 967,
+   "title": "On this Mac",
+   "page": "wizard"
+  },
+  "setup-wizard-4-mark-areas.dc.html": {
+   "x": 3240,
+   "y": 0,
+   "w": 1000,
+   "h": 1739,
+   "title": "Mark areas of special concern, nothing marked",
+   "page": "wizard"
+  },
+  "setup-wizard-4-mark-areas-highlighted.dc.html": {
+   "x": 3240,
+   "y": 1859,
+   "w": 1000,
+   "h": 2076,
+   "title": "Mark areas of special concern, one step highlighted with a note",
+   "page": "wizard"
+  },
+  "setup-wizard-4-mark-areas-search.dc.html": {
+   "x": 3240,
+   "y": 4055,
+   "w": 1000,
+   "h": 1500,
+   "title": "Mark areas of special concern, searching",
+   "page": "wizard"
+  },
+  "setup-wizard-5-format-no-annotations.dc.html": {
+   "x": 4320,
+   "y": 0,
+   "w": 1000,
+   "h": 1396,
+   "title": "Choose export format, no notes or mistakes in range",
+   "page": "wizard"
+  },
+  "setup-wizard-5-format-with-annotations.dc.html": {
+   "x": 4320,
+   "y": 1516,
+   "w": 1000,
+   "h": 1619,
+   "title": "Choose export format, with notes and mistakes in range",
+   "page": "wizard"
+  },
+  "setup-wizard-6-review.dc.html": {
+   "x": 5400,
+   "y": 0,
+   "w": 1000,
+   "h": 1068,
+   "title": "Review, before the export is made",
+   "page": "wizard"
+  },
+  "setup-wizard-7-making.dc.html": {
+   "x": 6480,
+   "y": 0,
+   "w": 1000,
+   "h": 1214,
+   "title": "Review, after Make the export is pressed",
+   "page": "wizard"
+  },
+  "setup-wizard-7-done.dc.html": {
+   "x": 6480,
+   "y": 1334,
+   "w": 1000,
+   "h": 1281,
+   "title": "Done",
+   "page": "wizard"
+  },
+  "setup-wizard-7-not-made.dc.html": {
+   "x": 6480,
+   "y": 2735,
+   "w": 1000,
+   "h": 1204,
+   "title": "Review: the export could not be made",
+   "page": "wizard"
+  },
+  "export-summary-page.dc.html": {
+   "x": 7560,
+   "y": 0,
+   "w": 1000,
+   "h": 834,
+   "title": "Export summary",
+   "page": "wizard"
+  },
+  "setup-new-1-standard-account.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1000,
+   "h": 2893,
+   "title": "New record, opened from a standard account",
+   "page": "setup"
+  },
+  "setup-new-2-administrator-account.dc.html": {
+   "x": 1080,
+   "y": 0,
+   "w": 1000,
+   "h": 3110,
+   "title": "New record, opened from an administrator account",
+   "page": "setup"
+  },
+  "setup-new-3-filled.dc.html": {
+   "x": 2160,
+   "y": 0,
+   "w": 1000,
+   "h": 3137,
+   "title": "New record, answers entered",
+   "page": "setup"
+  },
+  "setup-new-4-problems.dc.html": {
+   "x": 3240,
+   "y": 0,
+   "w": 1000,
+   "h": 2893,
+   "title": "New record, Finish pressed with answers missing",
+   "page": "setup"
+  },
+  "setup-new-5-existing-eval.dc.html": {
+   "x": 4320,
+   "y": 0,
+   "w": 1000,
+   "h": 2217,
+   "title": "New record, joining an eval already set up",
+   "page": "setup"
+  },
+  "setup-settings-1.dc.html": {
+   "x": 5400,
+   "y": 0,
+   "w": 1000,
+   "h": 1414,
+   "title": "Settings",
+   "page": "setup"
+  },
+  "note-form-1-empty.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1000,
+   "h": 1160,
+   "title": "Add note, empty",
+   "page": "notes"
+  },
+  "note-form-2-filled.dc.html": {
+   "x": 1080,
+   "y": 0,
+   "w": 1000,
+   "h": 1160,
+   "title": "Add note, filled in",
+   "page": "notes"
+  },
+  "note-form-3-problem.dc.html": {
+   "x": 2160,
+   "y": 0,
+   "w": 1000,
+   "h": 1189,
+   "title": "Add note, saved with no words",
+   "page": "notes"
+  },
+  "note-form-4-saved.dc.html": {
+   "x": 3240,
+   "y": 0,
+   "w": 1000,
+   "h": 1258,
+   "title": "Add note, saved",
+   "page": "notes"
+  },
+  "mistake-form-1-empty.dc.html": {
+   "x": 4320,
+   "y": 0,
+   "w": 1000,
+   "h": 1046,
+   "title": "Mark mistake, empty",
+   "page": "notes"
+  },
+  "mistake-form-2-filled.dc.html": {
+   "x": 5400,
+   "y": 0,
+   "w": 1000,
+   "h": 1046,
+   "title": "Mark mistake, filled in",
+   "page": "notes"
+  },
+  "mistake-form-3-problem.dc.html": {
+   "x": 6480,
+   "y": 0,
+   "w": 1000,
+   "h": 1075,
+   "title": "Mark mistake, saved with no words",
+   "page": "notes"
+  },
+  "mistake-form-4-saved.dc.html": {
+   "x": 7560,
+   "y": 0,
+   "w": 1000,
+   "h": 1145,
+   "title": "Mark mistake, saved",
+   "page": "notes"
+  },
+  "work-blocks-page.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1000,
+   "h": 3705,
+   "title": "Work blocks",
+   "page": "activity"
+  },
+  "activity-page.dc.html": {
+   "x": 1080,
+   "y": 0,
+   "w": 1000,
+   "h": 2006,
+   "title": "Activity",
+   "page": "activity"
+  },
+  "activity-page-2-what-to-export.dc.html": {
+   "x": 2160,
+   "y": 0,
+   "w": 1000,
+   "h": 1000,
+   "title": "Activity, what to export",
+   "page": "activity"
+  },
+  "activity-page-3-review.dc.html": {
+   "x": 3240,
+   "y": 0,
+   "w": 1000,
+   "h": 706,
+   "title": "Activity, review",
+   "page": "activity"
+  },
+  "activity-done-page.dc.html": {
+   "x": 4320,
+   "y": 0,
+   "w": 1000,
+   "h": 672,
+   "title": "Activity export, Done",
+   "page": "activity"
+  },
+  "teardown-steps-page.dc.html": {
+   "x": 5400,
+   "y": 0,
+   "w": 1000,
+   "h": 1035,
+   "title": "Teardown steps",
+   "page": "activity"
+  },
+  "backfill-choice-page.dc.html": {
+   "x": 6480,
+   "y": 0,
+   "w": 1000,
+   "h": 722,
+   "title": "Leave projects out of a backfill (a stub)",
+   "page": "activity"
+  },
+  "menu-bar-1-not-set-up.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 360,
+   "h": 335,
+   "title": "Menu bar icon: Not set up",
+   "page": "menu"
+  },
+  "menu-bar-2-idle.dc.html": {
+   "x": 440,
+   "y": 0,
+   "w": 360,
+   "h": 300,
+   "title": "Menu bar icon: Idle",
+   "page": "menu"
+  },
+  "menu-bar-3-recording.dc.html": {
+   "x": 880,
+   "y": 0,
+   "w": 360,
+   "h": 300,
+   "title": "Menu bar icon: Recording",
+   "page": "menu"
+  },
+  "menu-bar-4-recording-near-limit.dc.html": {
+   "x": 1320,
+   "y": 0,
+   "w": 360,
+   "h": 350,
+   "title": "Menu bar icon: Recording, near the time limit",
+   "page": "menu"
+  },
+  "menu-bar-5-paused.dc.html": {
+   "x": 1760,
+   "y": 0,
+   "w": 360,
+   "h": 300,
+   "title": "Menu bar icon: Paused",
+   "page": "menu"
+  },
+  "menu-bar-6-stopping.dc.html": {
+   "x": 2200,
+   "y": 0,
+   "w": 360,
+   "h": 300,
+   "title": "Menu bar icon: Stopping",
+   "page": "menu"
+  },
+  "menu-bar-7-needs-attention.dc.html": {
+   "x": 2640,
+   "y": 0,
+   "w": 360,
+   "h": 342,
+   "title": "Menu bar icon: Needs attention",
+   "page": "menu"
+  }
+ },
+ "order": [
+  "Main.dc.html",
+  "setup-wizard-1-start-reading.dc.html",
+  "setup-wizard-1-start-failed.dc.html",
+  "setup-wizard-2-what-happened.dc.html",
+  "setup-wizard-2-what-happened-filled.dc.html",
+  "setup-wizard-2-what-happened-error.dc.html",
+  "setup-wizard-3-on-this-mac.dc.html",
+  "setup-wizard-4-mark-areas.dc.html",
+  "setup-wizard-4-mark-areas-highlighted.dc.html",
+  "setup-wizard-4-mark-areas-search.dc.html",
+  "setup-wizard-5-format-no-annotations.dc.html",
+  "setup-wizard-5-format-with-annotations.dc.html",
+  "setup-wizard-6-review.dc.html",
+  "setup-wizard-7-making.dc.html",
+  "setup-wizard-7-done.dc.html",
+  "setup-wizard-7-not-made.dc.html",
+  "export-summary-page.dc.html",
+  "setup-new-1-standard-account.dc.html",
+  "setup-new-2-administrator-account.dc.html",
+  "setup-new-3-filled.dc.html",
+  "setup-new-4-problems.dc.html",
+  "setup-new-5-existing-eval.dc.html",
+  "setup-settings-1.dc.html",
+  "note-form-1-empty.dc.html",
+  "note-form-2-filled.dc.html",
+  "note-form-3-problem.dc.html",
+  "note-form-4-saved.dc.html",
+  "mistake-form-1-empty.dc.html",
+  "mistake-form-2-filled.dc.html",
+  "mistake-form-3-problem.dc.html",
+  "mistake-form-4-saved.dc.html",
+  "work-blocks-page.dc.html",
+  "activity-page.dc.html",
+  "activity-page-2-what-to-export.dc.html",
+  "activity-page-3-review.dc.html",
+  "activity-done-page.dc.html",
+  "teardown-steps-page.dc.html",
+  "backfill-choice-page.dc.html",
+  "menu-bar-1-not-set-up.dc.html",
+  "menu-bar-2-idle.dc.html",
+  "menu-bar-3-recording.dc.html",
+  "menu-bar-4-recording-near-limit.dc.html",
+  "menu-bar-5-paused.dc.html",
+  "menu-bar-6-stopping.dc.html",
+  "menu-bar-7-needs-attention.dc.html"
+ ],
+ "notes": {},
+ "designSystems": []
+}

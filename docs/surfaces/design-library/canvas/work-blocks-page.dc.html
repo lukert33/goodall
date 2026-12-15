@@ -1,0 +1,327 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Work blocks</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+:root {
+    --paper: #efe8d6; --paper-deep: #e4dac2; --card: #fbf8ef; --ink: #2a251c; --muted: #6b6455;
+    --line: #cfc5aa; --forest: #2f4a39; --forest-ink: #f6f2e4; --canopy: #dde6d2;
+    --earth: #9a4a22; --earth-soft: #f3dfd0; --ochre: #8a6412; --ochre-soft: #f4e8c4;
+    --code-bg: #e9e1cb; --radius: 10px;
+    --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  .gd-root { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.55 var(--sans); padding-bottom: 64px; }
+  h1, h2, h3, .title { font-family: var(--serif); }
+  h1 { font-size: 1.9rem; line-height: 1.2; margin: 0 0 .35rem; font-weight: 600; }
+  h3 { font-size: 1.05rem; margin: 0 0 .5rem; }
+  p { margin: 0 0 .75rem; }
+  .muted { color: var(--muted); }
+  .small { font-size: .875rem; }
+  code, pre, .mono { font-family: var(--mono); font-size: .85rem; }
+  code { background: var(--code-bg); padding: .1em .35em; border-radius: 4px; }
+  [hidden] { display: none !important; }
+  .masthead { background: var(--paper-deep); border-bottom: 1px solid var(--line); position: relative; overflow: hidden; }
+  .masthead svg.hills { position: absolute; left: 0; right: 0; bottom: 0; width: 100%; height: 100%; opacity: .55; }
+  .masthead .inner { position: relative; max-width: 780px; margin: 0 auto; padding: 22px 20px 20px; display: flex; gap: 14px; align-items: center; }
+  .masthead .mark { color: var(--forest); flex: none; }
+  .masthead .wordmark { font-family: var(--serif); font-size: 1.35rem; font-weight: 600; letter-spacing: .01em; }
+  .masthead .tagline { color: var(--muted); font-size: .875rem; }
+  .wrap { max-width: 780px; margin: 30px auto; padding: 0 16px; }
+  label.field, div.field { display: block; margin: 0 0 16px; }
+  .name { display: block; font-weight: 600; margin-bottom: 2px; }
+  .help { display: block; color: var(--muted); font-size: .875rem; margin-bottom: 6px; }
+  .help a { color: var(--forest); text-decoration: underline; }
+  input[type=text], textarea, select { width: 100%; font: inherit; color: var(--ink); background: var(--paper); border: 1px solid var(--line); border-radius: 8px; padding: 9px 11px; }
+  input[type=text]::placeholder, textarea::placeholder { color: var(--muted); opacity: .75; }
+  textarea { min-height: 120px; resize: vertical; }
+  input:focus, textarea:focus, select:focus, button:focus-visible { outline: 2px solid var(--forest); outline-offset: 1px; }
+  .problem { color: var(--earth); font-size: .875rem; margin-top: 4px; }
+  .problem:empty { display: none; }
+  button.plain { font: inherit; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--ink); padding: 8px 14px; cursor: pointer; }
+  .note { background: var(--canopy); border-radius: 8px; padding: 10px 12px; font-size: .875rem; margin-bottom: 14px; }
+  .note.caution { background: var(--ochre-soft); color: var(--ochre); }
+  .note.trouble { background: var(--earth-soft); color: var(--earth); }
+  ul.plain { margin: .35rem 0 0; padding-left: 1.1rem; }
+  button.finish-button { font: inherit; font-weight: 600; font-size: 1.05rem; border: none; border-radius: 9px; background: var(--forest); color: var(--forest-ink); padding: 12px 22px; cursor: pointer; }
+  button.finish-button:disabled, button.finish-button[aria-disabled="true"] { opacity: .45; cursor: not-allowed; }
+  .handed { margin-top: 16px; border-left: 3px solid var(--forest); padding: 4px 0 4px 14px; }
+  .noscript { margin: 30px auto; max-width: 780px; padding: 0 16px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px; margin-bottom: 16px; }
+  .facts { margin: 0 0 .5rem; }
+  ol.rows { list-style: none; margin: 16px 0 0; padding: 0; }
+  ol.rows > li { border-top: 1px solid var(--line); padding: 10px 0; }
+  .row-head { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
+  .row-head time { font-family: var(--mono); font-size: .85rem; color: var(--muted); }
+  .actor { font-size: .75rem; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; border-radius: 999px; padding: 1px 8px; border: 1px solid var(--line); }
+  .actor.human { background: var(--canopy); color: var(--forest); }
+  .actor.ai { background: var(--paper-deep); }
+  .actor.harness, .actor.unknown { background: var(--ochre-soft); color: var(--ochre); }
+  .what { font-weight: 600; }
+  .words { white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0 0; padding-left: 12px; border-left: 3px solid var(--line); }
+  li.mistake .words { border-left-color: var(--earth); }
+  li.note .words { border-left-color: var(--ochre); }
+  .row-problem { color: var(--ochre); font-size: .875rem; margin: 4px 0 0; }
+  .tools { margin: 14px 0 0; }
+  .tools input { margin-right: 6px; }
+  details.mistake { border-top: 1px solid var(--line); padding: 10px 0; }
+  details.mistake > summary { cursor: pointer; font-weight: 600; }
+  details.mistake .editor { margin-top: 12px; }
+  details.versions { margin-top: 12px; }
+  details.versions li { margin-bottom: .5rem; }
+  textarea.mistake-words { min-height: 110px; width: 100%; }
+  ul.origins { margin: 6px 0; padding-left: 20px; }
+  ul.origins li { margin-bottom: 4px; }
+  .saved-note { margin-top: 8px; }
+  .quiet { background: none; border: 1px solid var(--line); border-radius: var(--radius); padding: 4px 10px; cursor: pointer; color: inherit; font: inherit; }
+.steps-list,.steps,[class*=steps]{max-height:none !important}
+</style>
+</helmet>
+<div class="gd-root" style="width: 1000px; min-height: 3705px">
+<header class="masthead">
+  <svg class="hills" viewBox="0 0 800 90" preserveAspectRatio="none" aria-hidden="true">
+    <path d="M0 70 C 90 40, 150 52, 230 44 S 380 20, 470 38 S 640 62, 800 30 L800 90 L0 90 Z" fill="var(--line)" opacity=".55"></path>
+    <path d="M0 82 C 120 58, 210 74, 320 62 S 520 50, 620 66 S 740 74, 800 60 L800 90 L0 90 Z" fill="var(--forest)" opacity=".22"></path>
+  </svg>
+  <div class="inner">
+    <svg class="mark" width="46" height="34" viewBox="0 0 46 34" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      
+      <circle cx="11" cy="23" r="9"></circle><circle cx="35" cy="23" r="9"></circle>
+      <path d="M8 14.5 L11 4 h6 l2 9"></path><path d="M38 14.5 L35 4 h-6 l-2 9"></path>
+      <path d="M19 13 h8"></path><path d="M20 21 h6"></path>
+    </svg>
+    <div>
+      <div class="wordmark">goodall</div>
+      <div class="tagline" id="masthead-tagline">For observing interactions between apes and their tools.</div>
+    </div>
+  </div>
+</header>
+
+
+
+
+<main class="wrap">
+  <h1>Work blocks</h1>
+  <p class="muted">What you asked, what your agents did, and the notes and mistakes you marked, one work block at a time. Only you see this page: it holds the words you and your agents wrote.</p>
+
+  <div class="card">
+    <div class="field">
+      <label class="name" for="work-block-picker">Work block</label>
+      <span class="help" id="work-block-picker-help">Newest first. Choose one to read what happened in it.</span>
+      <select id="work-block-picker" aria-describedby="work-block-picker-help work-block-count"><option value="20261211T130000Z-ada-lovelace-00000005" selected="{{ true }}">Fri, Dec 11, 1:00 PM, 2 h 30 min, writing</option><option value="20261207T160000Z-ada-lovelace-00000004">Mon, Dec 7, 4:00 PM, 50 min, planning</option><option value="20261207T123000Z-ada-lovelace-00000003">Mon, Dec 7, 12:30 PM, 2 h 15 min, planning</option><option value="20261205T150000Z-ada-lovelace-00000002">Sat, Dec 5, 3:00 PM, 1 h 20 min, writing</option><option value="20261205T121000Z-ada-lovelace-00000001">Sat, Dec 5, 12:10 PM, 1 h 30 min, planning</option></select>
+    </div>
+    <p class="small muted" id="work-block-count">5 work blocks listed.</p>
+  </div>
+
+  <section class="card" aria-labelledby="summary-heading">
+    <h2 id="summary-heading" tabindex="-1">Fri, Dec 11, 1:00 PM, 2 h 30 min, writing</h2>
+    <p class="facts" id="work-block-held">3 prompts, 3 replies, 5 tool calls, 1 note and 0 marked mistakes.</p>
+    <p class="small muted" id="work-block-left-out">Not shown: 2 keyboard presence.</p>
+    <p class="small" id="work-block-problems"></p>
+    <p class="tools"><label for="show-tool-runs"><input type="checkbox" id="show-tool-runs" checked="{{ true }}">Show the tools the agent used</label></p>
+    <p id="work-block-empty"></p>
+    <ol class="rows" id="work-block-rows" aria-labelledby="summary-heading">
+<li class="person">
+<div class="row-head">
+<time datetime="2026-12-11T13:00:00.000000Z">01:00:00 PM</time>
+<span class="actor human">human</span>
+<span class="what">In Claude for 25 min 30 s</span></div></li>
+<li class="prompt">
+<div class="row-head">
+<time datetime="2026-12-11T13:04:00.000000Z">01:04:00 PM</time>
+<span class="actor human">human</span>
+<span class="what">Asked the agent</span></div>
+<p class="words">Draft the seed catalog's page on tomatoes from my notes.</p></li>
+<li class="tool_run">
+<div class="row-head">
+<time datetime="2026-12-11T13:04:50.000000Z">01:04:50 PM</time>
+<span class="actor ai">ai</span>
+<span class="what">Used Read and Bash</span></div></li>
+<li class="reply">
+<div class="row-head">
+<time datetime="2026-12-11T13:08:10.000000Z">01:08:10 PM</time>
+<span class="actor ai">ai</span>
+<span class="what">Replied</span></div>
+<p class="words">Done. I changed seed-catalog as you asked.</p></li>
+<li class="prompt">
+<div class="row-head">
+<time datetime="2026-12-11T13:09:00.000000Z">01:09:00 PM</time>
+<span class="actor human">human</span>
+<span class="what">Asked the agent</span></div>
+<p class="words">Shorten the paragraph on staking and keep the table.</p></li>
+<li class="tool_run">
+<div class="row-head">
+<time datetime="2026-12-11T13:09:50.000000Z">01:09:50 PM</time>
+<span class="actor ai">ai</span>
+<span class="what">Used Read and Bash</span></div></li>
+<li class="reply">
+<div class="row-head">
+<time datetime="2026-12-11T13:13:10.000000Z">01:13:10 PM</time>
+<span class="actor ai">ai</span>
+<span class="what">Replied</span></div>
+<p class="words">Done. I changed seed-catalog as you asked.</p></li>
+<li class="note">
+<div class="row-head">
+<time datetime="2026-12-11T13:20:00.000000Z">01:20:00 PM</time>
+<span class="actor human">human</span>
+<span class="what">Wrote a note</span></div>
+<p class="words">The frost dates come from the county table, not from the agent.</p></li>
+<li class="person">
+<div class="row-head">
+<time datetime="2026-12-11T13:25:30.000000Z">01:25:30 PM</time>
+<span class="actor human">human</span>
+<span class="what">In Claude for 25 min 30 s</span></div></li>
+<li class="prompt">
+<div class="row-head">
+<time datetime="2026-12-11T13:41:00.000000Z">01:41:00 PM</time>
+<span class="actor human">human</span>
+<span class="what">Asked the agent</span></div>
+<p class="words">List what changed.</p></li>
+<li class="tool_run">
+<div class="row-head">
+<time datetime="2026-12-11T13:41:30.000000Z">01:41:30 PM</time>
+<span class="actor ai">ai</span>
+<span class="what">Used exec</span></div></li>
+<li class="reply">
+<div class="row-head">
+<time datetime="2026-12-11T13:42:30.000000Z">01:42:30 PM</time>
+<span class="actor ai">ai</span>
+<span class="what">Replied</span></div>
+<p class="words">Checked. It is done.</p></li>
+<li class="person">
+<div class="row-head">
+<time datetime="2026-12-11T13:51:00.000000Z">01:51:00 PM</time>
+<span class="actor human">human</span>
+<span class="what">In Terminal for 13 min 30 s</span></div></li>
+<li class="person">
+<div class="row-head">
+<time datetime="2026-12-11T14:04:30.000000Z">02:04:30 PM</time>
+<span class="actor human">human</span>
+<span class="what">In Terminal for 13 min 30 s</span></div></li>
+<li class="person">
+<div class="row-head">
+<time datetime="2026-12-11T14:18:00.000000Z">02:18:00 PM</time>
+<span class="actor human">human</span>
+<span class="what">In Safari for 12 min</span></div></li>
+<li class="person">
+<div class="row-head">
+<time datetime="2026-12-11T14:30:00.000000Z">02:30:00 PM</time>
+<span class="actor human">human</span>
+<span class="what">In Safari for 12 min</span></div></li>
+<li class="person">
+<div class="row-head">
+<time datetime="2026-12-11T14:42:00.000000Z">02:42:00 PM</time>
+<span class="actor human">human</span>
+<span class="what">In Notes for 7 min 30 s</span></div></li>
+<li class="person">
+<div class="row-head">
+<time datetime="2026-12-11T14:49:30.000000Z">02:49:30 PM</time>
+<span class="actor human">human</span>
+<span class="what">In Notes for 7 min 30 s</span></div></li>
+<li class="person">
+<div class="row-head">
+<time datetime="2026-12-11T14:57:00.000000Z">02:57:00 PM</time>
+<span class="actor human">human</span>
+<span class="what">In Preview for 4 min 30 s</span></div></li>
+<li class="person">
+<div class="row-head">
+<time datetime="2026-12-11T15:01:30.000000Z">03:01:30 PM</time>
+<span class="actor human">human</span>
+<span class="what">In Preview for 4 min 30 s</span></div></li>
+<li class="person">
+<div class="row-head">
+<time datetime="2026-12-11T15:06:00.000000Z">03:06:00 PM</time>
+<span class="actor human">human</span>
+<span class="what">In Claude for 24 min</span></div></li></ol>
+  </section>
+
+  <section class="card" aria-labelledby="model-summary-heading">
+    <h2 id="model-summary-heading">Written by a model</h2>
+    <p class="small muted">The part above is goodall listing what the record holds. This part is words a model wrote from that record when you asked, so check it against the rows above: it can be wrong, and it is never goodall's research output. It is kept on this Mac, labeled with the model that wrote it, and every earlier summary of the work block is kept beside the newest.</p>
+    <p class="small" id="model-summary-none">No model has written a summary of this work block yet.</p>
+    <div id="model-summary-latest"></div>
+    
+    <p class="small" id="model-summary-state" role="status">Use of a remote model provider is off, so goodall has sent nothing. Name a model and press the button to turn it on and have it write a summary. It then stays on.</p>
+    <div class="field" id="model-summary-model-field">
+      <label class="name" for="model-summary-model">Which model</label>
+      <span class="help" id="model-summary-model-help">The name or alias Claude Code knows the model by, such as sonnet.</span>
+      <input type="text" id="model-summary-model" aria-describedby="model-summary-model-help model-summary-model-problem" value="">
+      <div class="problem" id="model-summary-model-problem"></div>
+    </div>
+    <p><button type="button" class="finish-button" id="ask-model-summary">Turn on and write the summary</button></p>
+    <div class="note small" id="model-summary-sent">
+      <strong>What is sent, and to whom:</strong> goodall starts your own Claude Code, with its tools turned off, and Claude Code sends this work block to the company that runs the model: the words of every agent conversation in it, whichever company's agent it was with, and your notes. That company therefore sees what you asked your other agents too. Window activity goes only as counts and application names, never titles or web addresses. Marked mistakes are not sent. Goodall holds no key of its own and opens no connection itself. Until you turn this on, goodall sends nothing anywhere.
+    </div>
+  </section>
+
+  <section class="card" aria-labelledby="mistakes-heading">
+    <h2 id="mistakes-heading">Marked mistakes</h2>
+    <p class="muted small" id="mistakes-intro">Your own account of what went wrong. At a retrospective, say how bad it was, who made it, where it was caught, and where it began among the entries above. Every save is kept: the first version always holds the moment you marked it and your first words.</p>
+    <div class="field">
+      <label class="name" for="new-mistake-text">Mark a new mistake</label>
+      <span class="help" id="new-mistake-help">What went wrong, in your own words.</span>
+      <textarea id="new-mistake-text" class="mistake-words" aria-describedby="new-mistake-help new-mistake-problem"></textarea>
+      <div class="problem" id="new-mistake-problem"></div>
+    </div>
+    <p><button type="button" class="finish-button" id="mark-mistake">Mark mistake</button></p>
+    
+    <p class="small muted" id="mistake-count">1 marked mistake, newest first. Where it began is chosen among the entries of the work block shown above.</p>
+    <div id="mistake-list">
+<details class="mistake" id="mistake-20261207T130500Z-ada-lovelace-00000003">
+<summary>Mon, Dec 7, 1:05 PM: The agent moved the planting dates a month early without asking.</summary>
+<div class="editor">
+<div class="field">
+<label class="name" for="text-20261207T130500Z-ada-lovelace-00000003">What went wrong</label><textarea class="mistake-words" id="text-20261207T130500Z-ada-lovelace-00000003">The agent moved the planting dates a month early without asking.</textarea></div>
+<div class="field">
+<label class="name" for="impact-20261207T130500Z-ada-lovelace-00000003">How bad it was (mistake impact)</label><select id="impact-20261207T130500Z-ada-lovelace-00000003"><option value="quick_fix">quick fix</option><option value="costly_fix">costly fix</option><option value="project_damage">project damage</option><option value="harm_beyond_the_project">harm beyond the project</option><option value="unknown" selected="{{ true }}">unknown</option></select></div>
+<div class="field">
+<label class="name" for="made-by-20261207T130500Z-ada-lovelace-00000003">Who made it</label><select id="made-by-20261207T130500Z-ada-lovelace-00000003"><option value="agent">agent</option><option value="human">human</option><option value="hybrid">hybrid</option><option value="unknown" selected="{{ true }}">unknown</option></select></div>
+<div class="field">
+<label class="name" for="caught-20261207T130500Z-ada-lovelace-00000003">Where it was caught</label><select id="caught-20261207T130500Z-ada-lovelace-00000003"><option value="at_review">at review</option><option value="downstream">downstream</option><option value="unknown" selected="{{ true }}">unknown</option></select></div>
+<div class="field">
+<label class="name" for="summary-20261207T130500Z-ada-lovelace-00000003">Postmortem summary: why it happened</label><textarea class="mistake-words" id="summary-20261207T130500Z-ada-lovelace-00000003"></textarea></div>
+<fieldset class="origin-field">
+<legend>Where it began (mistake origin)</legend>
+<ul class="origins" aria-label="Entries this mistake began at">
+<li class="muted">Untraced: no origin chosen. Goodall never guesses one.</li></ul>
+<label class="name" for="origin-choice-20261207T130500Z-ada-lovelace-00000003">Entry to add</label><select id="origin-choice-20261207T130500Z-ada-lovelace-00000003"><option value="" selected="{{ true }}">Choose an entry of the work block shown…</option><option value="0">01:00:00 PM human: In Claude for 25 min 30 s</option><option value="1">01:04:00 PM human: Asked the agent: Draft the seed catalog's page on tomatoes from my notes.</option><option value="2">01:08:10 PM ai: Replied: Done. I changed seed-catalog as you asked.</option><option value="3">01:09:00 PM human: Asked the agent: Shorten the paragraph on staking and keep the table.</option><option value="4">01:13:10 PM ai: Replied: Done. I changed seed-catalog as you asked.</option><option value="5">01:20:00 PM human: Wrote a note: The frost dates come from the county table, not from the age</option><option value="6">01:25:30 PM human: In Claude for 25 min 30 s</option><option value="7">01:41:00 PM human: Asked the agent: List what changed.</option><option value="8">01:42:30 PM ai: Replied: Checked. It is done.</option><option value="9">01:51:00 PM human: In Terminal for 13 min 30 s</option><option value="10">02:04:30 PM human: In Terminal for 13 min 30 s</option><option value="11">02:18:00 PM human: In Safari for 12 min</option><option value="12">02:30:00 PM human: In Safari for 12 min</option><option value="13">02:42:00 PM human: In Notes for 7 min 30 s</option><option value="14">02:49:30 PM human: In Notes for 7 min 30 s</option><option value="15">02:57:00 PM human: In Preview for 4 min 30 s</option><option value="16">03:01:30 PM human: In Preview for 4 min 30 s</option><option value="17">03:06:00 PM human: In Claude for 24 min</option></select> <button class="quiet" type="button">Add as origin</button></fieldset><div class="problem" role="alert"></div><button class="finish-button" type="button">Save changes</button></div>
+<details class="versions">
+<summary>Saved versions (1)</summary>
+<ol class="plain small">
+<li>Fri, Dec 11, 6:00 PM: A made-up record<p class="words">The agent moved the planting dates a month early without asking.</p>
+<p class="small muted">Mistake impact: unknown. Made by: unknown. Caught: unknown. Untraced.</p>
+<p class="small muted">This is the latest version.</p></li></ol></details></details></div>
+  </section>
+
+  <section aria-labelledby="about-heading">
+    <h2 id="about-heading" style="font-size:1.05rem;margin:0 0 .5rem">Good to know</h2>
+    <ul class="plain small">
+      <li>Times are this Mac's local time. Each prompt and reply is cut after <span data-fill="maximum_text_characters">1500</span> characters, and a tool's own words are never shown. The words are read from the raw records, which goodall keeps unchanged.</li>
+      <li>This page is a file in your log directory that only your macOS user account can read, written again each time you run <code>goodall summary</code> or choose Work blocks… in the menu. It lists up to <span data-fill="maximum_work_blocks">30</span> of the latest work blocks. A work block that is still running appears once it has ended.</li>
+      <li>Notes and the prompts and replies are never edited here. To correct the record, add a note with <code>goodall annotate</code>.</li>
+      <li>When you save a mistake, your browser saves it as <code data-fill="edit_file_name">goodall-mistake-edit.toml</code> in <code data-fill="downloads_folder">~/Downloads</code>, and goodall, which stays open in Terminal for up to an hour, records it, deletes that file, and writes this page again. Reload to see the change. The first time, your browser may ask whether this page may download a file: allow it. If goodall is no longer listening, run <code>goodall summary</code> again.</li>
+      <li>A model writes a summary only when you press its button, and what it is sent is written beside that button. Until you turn it on, goodall sends nothing anywhere. Its summary is kept in your log directory, never edited, and left out of exports.</li>
+      <li>The page lists up to <span data-fill="maximum_mistakes">100</span> of the latest marked mistakes, each with its saved versions.</li>
+    </ul>
+  </section>
+</main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1000,"height":3705}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>
