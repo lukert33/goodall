@@ -120,6 +120,19 @@ the `warnings` of `--json`, for the work block it shows, ended or running
 (`src/goodall/attribution/timeline_gaps.py`). Nothing in the timeline file
 changes.
 
+The same warnings are shown, on standard error, when a work block ends and
+a person reads the command that ended it: `goodall stop` and `goodall pause`
+for the work block they end, and `goodall start`, `stop`, `pause` and
+`status` for a work block goodall has just closed itself (forgotten, idle or timed out),
+with `status --json` giving them in its `warnings`. They are worked out the
+same way as `goodall timeline`'s, from the timeline just built, and never
+change a command's exit code. None is shown when the timeline could not be
+built, nor by `goodall check-time-limit` and `keep-recording`, whose output
+nobody reads, nor by teardown or signing out. A work block that
+`goodall check-time-limit` closed in the background is not warned of later
+(Beads goodall-bb6o): a person sees its warnings only in
+`goodall timeline`.
+
 1. **An application in front with no agent session from it**
    (`application_in_front_without_agent_session`). ActivityWatch saw it in
    front during the work block, and no entry in the work block came from
@@ -132,8 +145,15 @@ changes.
    | `Codex` | Codex entries from `codex_desktop` or an originator goodall does not list (`other_source_application`) |
 
    The warning gives how long it was in front, cut to the work block, in
-   whole minutes, or "under a minute". That time includes any time the
+   whole minutes written out as words ("24 minutes", "1 hour and 5
+   minutes"), or "under a minute": the project owner (2026-12-16) asks for
+   units written out in sentences, and abbreviations such as "24 min" only
+   in labels, like a timeline row. That time includes any time the
    person was away from the keyboard with the application still in front.
+   For the Claude app, the words are the project owner's (2026-12-16): it
+   says the active sessions were likely in the Anthropic cloud, not
+   logging transcripts locally, and gives no next step. The ChatGPT and
+   Codex warnings ask for a note with `goodall annotate`.
 2. **Antigravity** (`agent_sessions_not_in_timeline`). Goodall copies its
    agent sessions when the work block ends but builds no entries from them
    yet (Beads `goodall-fs9.36`), so it is named whenever ActivityWatch saw it in front,
@@ -144,7 +164,11 @@ What these cannot know:
 
 - **What was done in the application.** Being in front is not working with
   an agent: the person may only have read a past conversation. The warning
-  says only what was recorded and asks for a note if work was done there.
+  says only what was recorded, and, but for the Claude app's, asks for a
+  note if work was done there.
+- **Why the Claude app left no agent session.** Cloud sessions (Cowork,
+  and Claude Code run in the cloud) are believed to keep no transcript on
+  the Mac; that has not been verified, so the warning says "likely".
 - **Work in an application that was never in front.** Without
   ActivityWatch, or for an application it never saw in front, rule 1 says
   nothing.

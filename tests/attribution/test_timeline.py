@@ -1579,12 +1579,168 @@ def test_goodall_timeline_says_the_claude_app_was_in_front_with_no_agent_session
     assert warning_kinds(document) == ["application_in_front_without_agent_session"]
     warnings = document["warnings"]
     assert isinstance(warnings, list)
-    assert "Claude app" in warnings[0]["what_happened"]
-    assert "24 min" in warnings[0]["what_happened"]
-    assert "goodall annotate" in warnings[0]["what_to_do_next"]
+    assert warnings[0]["what_happened"] == CLAUDE_APP_IN_FRONT_24_MINUTES
+    assert warnings[0]["why"] == CLAUDE_APP_LIKELY_IN_THE_CLOUD
+    # The owner's words are these two sentences and nothing after them (goodall-ui7k).
+    assert warnings[0]["what_to_do_next"] == ""
     assert as_text.exit_code == 0
-    assert "24 min" in as_text.standard_error
+    assert_claude_app_warning_shown(as_text)
     assert_nothing_private_in(as_text.everything_printed)
+
+
+# The owner's words for the Claude app in front with no agent session from it (goodall-ui7k, 2026-12-16).
+CLAUDE_APP_IN_FRONT_24_MINUTES = (
+    "The Claude app was in front for 24 minutes of this work block, and no agent session from it is in the timeline."
+)
+CLAUDE_APP_LIKELY_IN_THE_CLOUD = (
+    "This is likely because the active sessions were in the Anthropic cloud, and not logging transcripts locally."
+)
+
+
+def assert_claude_app_warning_shown(run: GoodallRun) -> None:
+    """The Claude app warning is on standard error, in the owner's words, with no next step after them."""
+    printed = " ".join(run.standard_error.split())
+    assert CLAUDE_APP_IN_FRONT_24_MINUTES in printed
+    assert CLAUDE_APP_LIKELY_IN_THE_CLOUD in printed
+    # What follows the warning, up to the next one, if any.
+    after_the_warning = printed.split(CLAUDE_APP_LIKELY_IN_THE_CLOUD, 1)[1].split("WARN", 1)[0]
+    assert "Next" not in after_the_warning
+    assert "goodall annotate" not in after_the_warning
+
+
+def claude_app_in_front_for_24_minutes(eval_account: EvalAccount, starting_at: datetime) -> None:
+    """ActivityWatch saw the Claude app in front for 24 minutes, and no Claude session was recorded."""
+    write_activitywatch_copy(
+        eval_account,
+        "20261116T103000.000000Z",
+        window_events=[
+            activitywatch_event(1, starting_at, 24 * 60.0, {"app": "Claude", "title": WINDOW_TITLE}),
+        ],
+        afk_events=[],
+    )
+
+
+def test_goodall_stop_says_the_claude_app_was_in_front_with_no_agent_session_from_it(
+    eval_account: EvalAccount,
+) -> None:
+    assert run_goodall(["start"], BLOCK_START).exit_code == 0
+    claude_app_in_front_for_24_minutes(eval_account, BLOCK_START)
+
+    stop = run_goodall(["stop"], BLOCK_END)
+
+    assert stop.exit_code == 0
+    assert "Timeline" in stop.standard_output
+    assert_claude_app_warning_shown(stop)
+
+
+def test_goodall_pause_says_the_claude_app_was_in_front_with_no_agent_session_from_it(
+    eval_account: EvalAccount,
+) -> None:
+    assert run_goodall(["start"], BLOCK_START).exit_code == 0
+    claude_app_in_front_for_24_minutes(eval_account, BLOCK_START)
+
+    pause = run_goodall(["pause"], BLOCK_END)
+
+    assert pause.exit_code == 0
+    assert_claude_app_warning_shown(pause)
+
+
+def test_goodall_stop_says_nothing_of_the_claude_app_when_a_session_from_it_is_in_the_work_block(
+    eval_account: EvalAccount,
+) -> None:
+    stop = run_a_work_block(eval_account)
+
+    assert stop.exit_code == 0
+    assert "in front" not in stop.standard_error
+
+
+def test_goodall_stop_says_antigravity_was_used_but_its_sessions_are_not_in_the_timeline(
+    eval_account: EvalAccount,
+) -> None:
+    assert run_goodall(["start"], BLOCK_START).exit_code == 0
+    heartbeat = work_blocks.record_heartbeat(
+        eval_account.log_directory,
+        BLOCK_START + timedelta(minutes=5),
+        antigravity_conversation="5b7c9d1e-2f3a-4b5c-8d6e-7f8091a2b3c4",
+    )
+    assert heartbeat is not None
+
+    stop = run_goodall(["stop"], BLOCK_END)
+
+    assert stop.exit_code == 0
+    printed = " ".join(stop.standard_error.split())
+    assert "1 Antigravity conversation was active during this work block" in printed
+
+
+def test_goodall_stop_gives_no_gap_warning_and_no_error_when_the_timeline_cannot_be_built(
+    eval_account: EvalAccount, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert run_goodall(["start"], BLOCK_START).exit_code == 0
+    claude_app_in_front_for_24_minutes(eval_account, BLOCK_START)
+    make_the_build_meet_an_error_nobody_expected(monkeypatch)
+
+    stop = run_goodall(["stop"], BLOCK_END)
+
+    assert stop.exit_code == 0
+    assert "in front" not in stop.standard_error
+    assert "Traceback" not in stop.everything_printed
+
+
+def test_goodall_status_warns_of_the_claude_app_for_a_work_block_goodall_closed_itself(
+    eval_account: EvalAccount,
+) -> None:
+    assert run_goodall(["start"], BLOCK_START).exit_code == 0
+    claude_app_in_front_for_24_minutes(eval_account, BLOCK_START)
+    last_heartbeat_at = BLOCK_START + timedelta(minutes=30)
+    assert work_blocks.record_heartbeat(eval_account.log_directory, last_heartbeat_at) is not None
+    # Nobody stopped it, and nothing happened in it for longer than the idle limit.
+    later = last_heartbeat_at + work_blocks.IDLE_LIMIT + timedelta(minutes=1)
+
+    status = run_goodall(["status"], later)
+
+    assert "was left running" in " ".join(status.standard_output.split())
+    assert_claude_app_warning_shown(status)
+
+
+def test_goodall_pause_warns_of_the_claude_app_for_a_forgotten_work_block_it_closes(
+    eval_account: EvalAccount,
+) -> None:
+    assert run_goodall(["start"], BLOCK_START).exit_code == 0
+    claude_app_in_front_for_24_minutes(eval_account, BLOCK_START)
+    last_heartbeat_at = BLOCK_START + timedelta(minutes=30)
+    assert work_blocks.record_heartbeat(eval_account.log_directory, last_heartbeat_at) is not None
+    later = last_heartbeat_at + work_blocks.IDLE_LIMIT + timedelta(minutes=1)
+
+    pause = run_goodall(["pause"], later)
+
+    assert pause.exit_code == 0, pause.everything_printed
+    assert_claude_app_warning_shown(pause)
+
+
+def test_signing_out_stops_the_work_block_without_warning_of_its_gaps(eval_account: EvalAccount) -> None:
+    assert run_goodall(["start"], BLOCK_START).exit_code == 0
+    claude_app_in_front_for_24_minutes(eval_account, BLOCK_START)
+
+    # What goodall runs when the person signs out; its output goes to a log nobody reads then.
+    stop = run_goodall(["stop", "--background", "sign-out"], BLOCK_END)
+
+    assert stop.exit_code == 0, stop.everything_printed
+    assert "in front" not in stop.everything_printed
+
+
+def test_goodall_check_time_limit_closes_a_work_block_without_warning_of_its_gaps(
+    eval_account: EvalAccount,
+) -> None:
+    assert run_goodall(["start"], BLOCK_START).exit_code == 0
+    claude_app_in_front_for_24_minutes(eval_account, BLOCK_START)
+    last_heartbeat_at = BLOCK_START + timedelta(minutes=30)
+    assert work_blocks.record_heartbeat(eval_account.log_directory, last_heartbeat_at) is not None
+    later = last_heartbeat_at + work_blocks.IDLE_LIMIT + timedelta(minutes=1)
+
+    # Nobody reads what the menu bar helper's background check prints.
+    check = run_goodall(["check-time-limit"], later)
+
+    assert "in front" not in check.everything_printed
 
 
 def test_goodall_timeline_says_nothing_of_the_claude_app_when_a_session_from_it_is_in_the_work_block(
@@ -1778,7 +1934,7 @@ def test_a_running_work_blocks_window_activity_is_asked_of_activitywatch_and_no_
     assert timeline_run.exit_code == 0, timeline_run.everything_printed
     assert rows_shown(timeline_run) == ["human application_focus Claude (2 min) activitywatch"]
     # No Claude session is in the running work block, so the Claude app's time in front is named.
-    assert "The Claude app was in front for 2 min of this work block" in timeline_run.standard_error
+    assert "The Claude app was in front for 2 minutes of this work block" in timeline_run.standard_error
     assert_nothing_private_in(timeline_run.everything_printed)
     assert files_and_contents(eval_account.log_directory) == log_directory_before
 

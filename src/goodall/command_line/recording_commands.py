@@ -12,7 +12,7 @@ tests/command_line/test_help_golden.py.
 import argparse
 from pathlib import Path
 
-from goodall.attribution.timeline_command import build_timeline_after_work_block
+from goodall.attribution.timeline_command import build_timeline_after_work_block, build_timeline_and_gap_warnings
 from goodall.capture.annotate_command import CORRECTING_THE_RECORD, NoteRequest, run_annotate
 from goodall.capture.keep_recording_command import run_keep_recording
 from goodall.capture.status import run_status
@@ -170,7 +170,7 @@ def run(command_name: str, arguments: argparse.Namespace, context: CommandContex
         return run_settings(terminal, runner, clock, arguments.plan)
     if command_name == "status":
         return run_status(
-            terminal, runner, clock, as_json=arguments.json, timeline_builder=build_timeline_after_work_block
+            terminal, runner, clock, as_json=arguments.json, timeline_builder=build_timeline_and_gap_warnings
         )
     if command_name == "keep-recording":
         return run_keep_recording(

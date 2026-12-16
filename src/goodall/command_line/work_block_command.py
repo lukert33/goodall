@@ -9,7 +9,7 @@ this module and are held still by tests/command_line/test_help_golden.py.
 
 import argparse
 
-from goodall.attribution.timeline_command import build_timeline_after_work_block
+from goodall.attribution.timeline_command import build_timeline_after_work_block, build_timeline_and_gap_warnings
 from goodall.capture import records
 from goodall.capture.delete_command import run_delete
 from goodall.capture.fixblock import run_fixblock
@@ -148,15 +148,18 @@ def run(command_name: str, arguments: argparse.Namespace, context: CommandContex
             workstream=arguments.workstream,
             telemetry_port=arguments.telemetry_port,
             background=arguments.background,
-            timeline_builder=build_timeline_after_work_block,
+            timeline_builder=build_timeline_and_gap_warnings,
         )
     if command_name == "stop":
-        return run_stop(
-            terminal, runner, clock, background=arguments.background, timeline_builder=build_timeline_after_work_block
-        )
+        # Signing out stops recording with output nobody reads, so it warns of
+        # no gaps, as the project owner chose (goodall-ui7k).
+        stop_builder = build_timeline_and_gap_warnings
+        if arguments.background == notifications.SIGN_OUT:
+            stop_builder = build_timeline_after_work_block
+        return run_stop(terminal, runner, clock, background=arguments.background, timeline_builder=stop_builder)
     if command_name == "pause":
         return run_pause(
-            terminal, runner, clock, background=arguments.background, timeline_builder=build_timeline_after_work_block
+            terminal, runner, clock, background=arguments.background, timeline_builder=build_timeline_and_gap_warnings
         )
     if command_name == "fixblock":
         return run_fixblock(terminal, runner, clock, arguments.work_block_id, arguments.workstream)

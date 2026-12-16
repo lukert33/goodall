@@ -67,6 +67,7 @@ way in both, by its id.
 """
 
 import sqlite3
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path, PurePosixPath
@@ -125,7 +126,7 @@ def build_timeline(eval_reading: EvalForThisAccount, now: datetime) -> timeline.
     """Build this eval's timeline again, from its log directory and record repo (goodall.attribution.timeline).
 
     Called by `goodall timeline` and `goodall analyze`, and, through
-    `build_timeline_after_work_block`, once a work block has ended and its
+    `build_timeline_and_gap_warnings`, once a work block has ended and its
     copies are made. Never raises for anything on the disk.
     """
     return timeline.build_timeline(
@@ -135,13 +136,54 @@ def build_timeline(eval_reading: EvalForThisAccount, now: datetime) -> timeline.
     )
 
 
-def build_timeline_after_work_block(eval_reading: EvalForThisAccount, now: datetime) -> TimelineOutcome:
-    """The timeline builder the command line hands to goodall start, stop and status.
+def build_timeline_and_gap_warnings(
+    eval_reading: EvalForThisAccount, now: datetime, ended_work_block_ids: Collection[str]
+) -> TimelineOutcome:
+    """The timeline builder the command line hands to goodall start, stop, pause and status.
 
     Capture may not import this directory (AGENTS.md invariant 8), so it
     calls this through `TimelineBuilder`. A problem is a warning, never a
     failure: the timeline is derived, the raw records it is built from are
     untouched, and `goodall timeline --rebuild` builds it again.
+
+    For each work block in `ended_work_block_ids`, the one the person has
+    just ended or one goodall has just closed itself, it also gives the
+    warnings goodall timeline would show of work its entries leave out
+    (goodall.attribution.timeline_gaps), so a person hears of them at the
+    end of a work block, not only when they read it later (goodall-ui7k,
+    the project owner's choice of 2026-12-16). They are worked out by
+    `gaps_in`, as goodall timeline does, so the two cannot disagree. A work
+    block is found by its id in the timeline just built, never taken to be
+    the newest: when the build failed, the timeline is the last good one,
+    and no gap warning is given.
+    """
+    outcome = build_timeline_after_work_block(eval_reading, now, ended_work_block_ids)
+    if not outcome.built:
+        return outcome
+    log_directory = eval_reading.local_settings.log_directory.path
+    timeline_file = timeline.timeline_file_in(log_directory)
+    try:
+        ended_work_blocks = timeline.read_work_blocks(timeline_file)
+        for work_block_id in ended_work_block_ids:
+            work_block = find_work_block(ended_work_blocks, work_block_id)
+            if work_block is None:
+                continue
+            entries = timeline.read_entries_overlapping(timeline_file, work_block.started_at, work_block.ended_at)
+            outcome.warnings.extend(gaps_in(ended_work_block_shown(work_block), entries, log_directory))
+    except sqlite3.Error:
+        # The timeline was just built, so this is unlikely; goodall timeline reports it when the person reads it.
+        return outcome
+    return outcome
+
+
+def build_timeline_after_work_block(
+    eval_reading: EvalForThisAccount, now: datetime, ended_work_block_ids: Collection[str]
+) -> TimelineOutcome:
+    """The timeline builder for a command that ends a work block but does not tell a person of its gaps.
+
+    Handed to goodall check-time-limit and keep-recording, whose output
+    nobody reads, and to teardown and sign-in, which the project owner chose
+    to show none (goodall-ui7k). `ended_work_block_ids` is not used.
     """
     build = build_timeline(eval_reading, now)
     warnings = []

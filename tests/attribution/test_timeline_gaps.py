@@ -55,7 +55,7 @@ def test_the_claude_app_in_front_with_only_terminal_sessions_is_named() -> None:
     assert kinds_and_words(entries) == [
         (
             "application_in_front_without_agent_session",
-            "The Claude app was in front for 24 min of this work block, "
+            "The Claude app was in front for 24 minutes of this work block, "
             "and no agent session from it is in the timeline.",
         )
     ]
@@ -93,7 +93,7 @@ def test_time_in_front_after_the_moment_shown_until_is_not_counted() -> None:
     shown_until_at = STARTED_AT + timedelta(minutes=12)
     warnings = timeline_gaps.gap_warnings([focus("Claude", 5, 30)], STARTED_AT, shown_until_at, 0)
 
-    assert "for 7 min of" in warnings[0].what_happened
+    assert "for 7 minutes of" in warnings[0].what_happened
 
 
 def test_time_in_front_is_cut_to_the_work_block() -> None:
@@ -102,12 +102,23 @@ def test_time_in_front_is_cut_to_the_work_block() -> None:
 
     words = kinds_and_words(entries)[0][1]
 
-    assert "for 10 min of" in words
+    assert "for 10 minutes of" in words
 
 
 def test_a_moment_in_front_or_one_with_no_duration_is_under_a_minute() -> None:
     assert "for under a minute of" in kinds_and_words([focus("Claude", 0, None)])[0][1]
     assert "for under a minute of" in kinds_and_words([focus("Claude", 0, 0.5)])[0][1]
+
+
+def test_a_time_in_a_warning_sentence_is_written_out_in_words() -> None:
+    # The owner, 2026-12-16: in sentences, write out "minutes" and "hours";
+    # abbreviations are for labels, such as a timeline row's "(10 min)".
+    assert timeline_gaps.describe_time(timedelta(minutes=1)) == "1 minute"
+    assert timeline_gaps.describe_time(timedelta(minutes=24, seconds=50)) == "24 minutes"
+    assert timeline_gaps.describe_time(timedelta(hours=1)) == "1 hour"
+    assert timeline_gaps.describe_time(timedelta(hours=2)) == "2 hours"
+    assert timeline_gaps.describe_time(timedelta(hours=1, minutes=1)) == "1 hour and 1 minute"
+    assert timeline_gaps.describe_time(timedelta(hours=2, minutes=5)) == "2 hours and 5 minutes"
 
 
 def test_an_application_never_in_front_is_not_named() -> None:
@@ -122,7 +133,7 @@ def test_antigravity_is_named_when_in_front_or_heard_from_whatever_else_is_there
     assert in_front == [
         (
             "agent_sessions_not_in_timeline",
-            "Antigravity was in front for 3 min of this work block, "
+            "Antigravity was in front for 3 minutes of this work block, "
             "but none of its agent sessions are in the timeline.",
         )
     ]
@@ -134,16 +145,19 @@ def test_antigravity_is_named_when_in_front_or_heard_from_whatever_else_is_there
         )
     ]
     assert both[0][1] == (
-        "Antigravity was in front for 3 min of this work block, and 1 Antigravity conversation was active during it, "
+        "Antigravity was in front for 3 minutes of this work block, "
+        "and 1 Antigravity conversation was active during it, "
         "but none of its agent sessions are in the timeline."
     )
 
 
-def test_every_warning_says_what_to_do_next() -> None:
+def test_every_warning_but_the_claude_apps_says_what_to_do_next() -> None:
     entries = [focus("Claude", 0, 1), focus("ChatGPT", 0, 1), focus("Codex", 0, 1), focus("Antigravity", 0, 1)]
 
     warnings = timeline_gaps.gap_warnings(entries, STARTED_AT, SHOWN_UNTIL_AT, 0)
 
     assert len(warnings) == 4
-    for warning in warnings:
+    # The owner's words for the Claude app end with no next step (goodall-ui7k, 2026-12-16).
+    assert warnings[0].what_to_do_next == ""
+    for warning in warnings[1:]:
         assert "goodall annotate" in warning.what_to_do_next

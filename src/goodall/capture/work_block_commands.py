@@ -134,8 +134,11 @@ class TimelineOutcome:
 # ended. Capture never imports the timeline (ADR 0033, AGENTS.md invariant 8:
 # recording works when what is computed from the records is broken), so the
 # one place that imports every subcommand supplies it. None means "build
-# nothing": the work block ends the same, with no timeline line.
-TimelineBuilder = Callable[[EvalForThisAccount, datetime], TimelineOutcome]
+# nothing": the work block ends the same, with no timeline line. The ids
+# are of the work blocks that have just ended, which a builder may warn
+# about, as goodall timeline does, in its outcome's warnings (goodall-ui7k);
+# which commands do is the command line's choice of builder.
+TimelineBuilder = Callable[[EvalForThisAccount, datetime, Collection[str]], TimelineOutcome]
 
 # A version number at the start of what `claude --version` prints, such as
 # 2.3.4 in "2.3.4 (Claude Code)".
@@ -504,7 +507,8 @@ def run_stop(
         # closed, or an earlier copy that failed, may still want its copy.
         show_activitywatch_copy(terminal, copy_activitywatch(runner, eval_reading, now))
     if active is None and settling.closings:
-        terminal.show_warnings(build_timeline(timeline_builder, eval_reading, now).warnings)
+        closed_ids = closed_work_block_ids(settling.closings)
+        terminal.show_warnings(build_timeline(timeline_builder, eval_reading, now, closed_ids).warnings)
         # The work block the person meant to stop had been forgotten or had
         # reached its time limit, and settling has just closed it and said so.
         # That is what they asked for. If its record could not be written
@@ -621,7 +625,12 @@ def run_pause(
     forgotten = marker_before_settling
     if isinstance(forgotten, work_blocks.RunningWorkBlock) and forgotten.is_over(now) and settling.closings:
         work_blocks.write_pause(log_directory, forgotten.id, forgotten.record.workstream, now)
+        # Built once its copies are made, as goodall stop does for a work
+        # block settling has just closed.
+        closed_ids = closed_work_block_ids(settling.closings)
+        timeline_warnings = build_timeline(timeline_builder, eval_reading, now, closed_ids).warnings
         terminal.show_paragraph(RECORDING_IS_PAUSED + HOW_TO_RECORD_AGAIN)
+        terminal.show_warnings(timeline_warnings)
         return exit_codes.SUCCESS
     pause = work_blocks.read_pause(log_directory)
     if pause is not None:
@@ -715,7 +724,7 @@ def end_active_work_block(
     write_of_this_block = write_one_unrecorded_record(runner, eval_reading, waiting_file)
     # Last, because the timeline is worked out from the copies just made
     # and points at the work block's record, wherever that now is.
-    timeline_build = build_timeline(timeline_builder, eval_reading, now)
+    timeline_build = build_timeline(timeline_builder, eval_reading, now, [ended_record.id])
     copy_warnings.extend(timeline_build.warnings)
     if not write_of_this_block.committed:
         # The work block is ended and its record is safe, so what the person
@@ -899,10 +908,22 @@ class Closing:
     Goodall ending a work block by itself is a background stop (ADR 0021),
     so each closing also shows a notification, even when the command that
     settled was typed (goodall.surfaces.notifications says why).
+    `work_block_id` is the id of the work block closed, or None when not
+    even that could be recovered.
     """
 
     paragraph: str
     notification: notifications.Notification
+    work_block_id: str | None = None
+
+
+def closed_work_block_ids(closings: list[Closing]) -> list[str]:
+    """The ids of the work blocks settling closed, for the timeline builder; one with no id is left out."""
+    ids = []
+    for closing in closings:
+        if closing.work_block_id is not None:
+            ids.append(closing.work_block_id)
+    return ids
 
 
 @dataclass(frozen=True)
@@ -1085,7 +1106,7 @@ def settle(
         # A work block has just ended and its copies are made, so the
         # timeline is built again. goodall stop does this itself, after
         # the ActivityWatch copy it takes.
-        built = build_timeline(timeline_builder, eval_reading, now).warnings
+        built = build_timeline(timeline_builder, eval_reading, now, closed_work_block_ids(closings)).warnings
         settling = dataclasses.replace(settling, timeline_warnings=built)
     return settling
 
@@ -1100,7 +1121,8 @@ def idle_closing(marker: work_blocks.RunningWorkBlock) -> Closing:
         f"{idle_limit}. Goodall closed it at its last heartbeat, "
         f"{last_heartbeat}, so the time after that is not counted as work."
     )
-    return Closing(paragraph, notifications.closed_when_idle(marker.record.workstream, idle_limit, last_heartbeat))
+    notification = notifications.closed_when_idle(marker.record.workstream, idle_limit, last_heartbeat)
+    return Closing(paragraph, notification, marker.id)
 
 
 def timed_out_closing(marker: work_blocks.RunningWorkBlock, deadline: datetime) -> Closing:
@@ -1114,11 +1136,15 @@ def timed_out_closing(marker: work_blocks.RunningWorkBlock, deadline: datetime) 
         f"reached its time limit of {time_limit}, so goodall stopped recording at {ended}. To keep recording, "
         "start a new work block."
     )
-    return Closing(paragraph, notifications.closed_at_time_limit(marker.record.workstream, time_limit, ended))
+    notification = notifications.closed_at_time_limit(marker.record.workstream, time_limit, ended)
+    return Closing(paragraph, notification, marker.id)
 
 
 def build_timeline(
-    timeline_builder: TimelineBuilder | None, eval_reading: EvalForThisAccount, now: datetime
+    timeline_builder: TimelineBuilder | None,
+    eval_reading: EvalForThisAccount,
+    now: datetime,
+    ended_work_block_ids: Collection[str] = (),
 ) -> TimelineOutcome:
     """Ask the command line's builder for the timeline; nothing built when it passed none.
 
@@ -1129,7 +1155,7 @@ def build_timeline(
     """
     if timeline_builder is None:
         return TimelineOutcome()
-    return timeline_builder(eval_reading, now)
+    return timeline_builder(eval_reading, now, ended_work_block_ids)
 
 
 def close_damaged_work_block(
@@ -1177,7 +1203,7 @@ def close_damaged_work_block(
             f"{describe_moment(recovered.started_at)} to {describe_ended_at(recovered)}, its last heartbeat, with the "
             "end state abnormal."
         )
-    return Closing(message, notifications.closed_when_unreadable(recovered.workstream))
+    return Closing(message, notifications.closed_when_unreadable(recovered.workstream), recovered.id)
 
 
 def recover_work_block(
