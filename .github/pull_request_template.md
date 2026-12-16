@@ -1,11 +1,36 @@
 <!--
 Write for a reader who has not seen the issue or the conversation behind this
-change. Keep every heading; write "None" under one that does not apply.
+change. Keep every heading in this order; write "None" under one that does not
+apply. The owner should be able to stop after the first section.
+-->
+
+## What the owner needs to decide
+
+<!--
+Put every request for the owner's attention here, and nowhere else. A question
+found only further down counts as not asked.
+
+If there is nothing to decide, write "Nothing", and then, if the pull request
+still waits for the owner, the one rule that makes it wait.
+
+Otherwise number the decisions, most important first. For each one, give:
+
+- the question, in words that need no knowledge of the code
+- what a person using goodall would notice with each answer
+- what you recommend and why, and what happens if the owner just merges
+
+Quote any new words a person will see. Then list, in a line each, the choices
+you already made that the owner accepts by merging, and any risk or untested
+part that could change their answer. Leave out file names, function names and
+test results: they belong below.
 -->
 
 ## What is the change?
 
-<!-- What is different after this merges, in plain language. -->
+<!--
+What is different after this merges, in plain language, in a few sentences.
+Put a longer account for reviewers of the code in a <details> block after them.
+-->
 
 ## In service of what goal?
 
@@ -24,6 +49,7 @@ change. Keep every heading; write "None" under one that does not apply.
 - The date these facts were checked
 - Anything you could not verify
 - Confirmation that the project owner approved it and that its row is in docs/DEPENDENCIES.md
+  (if they have not approved it yet, ask in the first section)
 -->
 
 ## Alternatives considered
