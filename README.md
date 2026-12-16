@@ -83,6 +83,15 @@ open a new Terminal window, and run `goodall onboard` again.
   [docs/setup/setup-by-hand.md](docs/setup/setup-by-hand.md). That checklist
   has not yet been followed from start to finish on a real Mac.
 
+## Telling us what went wrong
+
+Goodall is an early prototype, so a bug or an idea from you helps a great
+deal. [Send it through this form](https://github.com/lukert33/goodall/issues/new).
+It asks what you were trying to do, what happened, and how much it got in
+your way, which tells us what to fix first. The page is public, so describe
+what happened in your own words and leave out transcripts, prompts, file
+contents and secrets.
+
 ## Finding your way around
 
 - [docs/overview.md](docs/overview.md): what goodall records, how the record
@@ -97,6 +106,7 @@ open a new Terminal window, and run `goodall onboard` again.
 - The four quality gates, which pass before a change is handed over:
   `uv run pytest`, `uv run ruff check .`, `uv run ruff format --check .`,
   `uv run mypy`.
-- Issues live in Beads, driven by the `bd` command, not in GitHub Issues:
+- Project work is tracked in Beads, driven by the `bd` command; GitHub
+  Issues takes feedback from people outside the project:
   [docs/agents/issue-tracker.md](docs/agents/issue-tracker.md).
 - MIT licensed: [LICENSE](LICENSE).
