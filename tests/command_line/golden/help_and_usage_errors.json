@@ -139,6 +139,14 @@
     "exit_code": 2,
     "output": "FAIL1argumentwasnotrecognizedWhyThecommandlinedidnotmatchwhatgoodallexpects.NextCheckwhatyoutypedagainstthehelp.Quoteanypaththatcontainsblanks.Trygoodall--help"
   },
+  "goodall feedback --help": {
+    "exit_code": 0,
+    "output": "usage:goodallfeedback[-h][--json]Openthepagewhereyoucantellthegoodallprojectaboutaproblemoranidea,inyourbrowser.Goodallattachesnothingfromyourrecordtotheaddressitopens.options:-h,--helpshowthishelpmessageandexit--jsonPrinttheresultasoneJSONdocumentonstandardoutput,foragentsandscripts."
+  },
+  "goodall feedback --no-such-flag": {
+    "exit_code": 2,
+    "output": "FAIL1argumentwasnotrecognizedWhyThecommandlinedidnotmatchwhatgoodallexpects.NextCheckwhatyoutypedagainstthehelp.Quoteanypaththatcontainsblanks.Trygoodall--help"
+  },
   "goodall fixblock --help": {
     "exit_code": 0,
     "output": "usage:goodallfixblock[-h][--workstream<name>][<workblockid>]Recordwhichworkstreamoneworkblockwasfor,inaworkblockfixkeptbesideitsrecord.Therecorditselfisneverchanged.Useitforaworkblockrecordedwiththeworkstreamunknown(goodallstatuslistseachonewiththecommandtorun),oronerecordedonthewrongworkstream.Fixingaworkblockagainisallowed:thelatestfixcounts,andeveryfixiskept.RunityourselfintheTerminalapp:itrefusestorunfrominsideClaudeCode,becausewhichworkstreamyourworkwasforisyourownaccount.positionalarguments:<workblockid>Theidoftheworkblock,suchasgoodallstatusshowsit.options:-h,--helpshowthishelpmessageandexit--workstream<name>Theworkstreamtheworkblockwasfor:oneoftheworkstreamsineval.toml,neverunknown.example:goodallfixblock20261116T093000Z-ada-lovelace-7f3a9c2e--workstreamresearchgoodallstatusshowseachofyourworkblockswaitingforitsworkstream,withthecommandtocopy."
