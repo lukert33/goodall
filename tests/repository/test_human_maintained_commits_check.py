@@ -140,3 +140,47 @@ def test_missing_arguments_is_a_usage_error(tmp_path: Path) -> None:
 
     assert result.returncode == 2
     assert "Usage" in result.stderr
+
+
+def owner_edits_main(repository: Repository, content: str) -> None:
+    """Commit an owner edit of the brief to `main`, then return to the work branch."""
+    repository.git("switch", "--quiet", "main")
+    repository.commit_file(BRIEF, content, "Owner sharpens the brief")
+    repository.git("switch", "--quiet", "work-branch")
+
+
+def test_a_branch_that_merged_main_twice_after_an_owner_edit_passes(tmp_path: Path) -> None:
+    """The first merge brings the owner's edit in, so its copy of the folder
+    differs from its first parent but equals its second parent, main's. Once
+    main has moved on and been merged again, git lists that first merge."""
+    repository = Repository(tmp_path)
+    repository.commit_file("docs/surfaces/setup-page.md", "text\n", f"Describe the setup page\n\n{AI_TRAILER}")
+    owner_edits_main(repository, "the owner's new version\n")
+    repository.git("merge", "--quiet", "-m", f"Merge main\n\n{AI_TRAILER}", "main")
+    repository.commit_file("docs/surfaces/other.md", "more\n", f"Describe more\n\n{AI_TRAILER}")
+    repository.git("switch", "--quiet", "main")
+    repository.commit_file("README.md", "readme\n", "Owner edits the readme")
+    repository.git("switch", "--quiet", "work-branch")
+    repository.git("merge", "--quiet", "-m", f"Merge main\n\n{AI_TRAILER}", "main")
+
+    result = repository.run_check()
+
+    assert result.returncode == 0, result.stderr
+
+
+def test_a_brief_edit_made_inside_a_merge_commit_fails(tmp_path: Path) -> None:
+    repository = Repository(tmp_path)
+    repository.commit_file("docs/surfaces/setup-page.md", "text\n", f"Describe the setup page\n\n{AI_TRAILER}")
+    repository.git("switch", "--quiet", "main")
+    repository.commit_file("README.md", "readme\n", "Owner edits the readme")
+    repository.git("switch", "--quiet", "work-branch")
+    repository.git("merge", "--quiet", "--no-commit", "--no-ff", "main")
+    (repository.directory / BRIEF).write_text("smuggled in a merge\n")
+    repository.git("add", BRIEF)
+    repository.git("commit", "--quiet", "-m", f"Merge main\n\n{AI_TRAILER}")
+    merge_id = repository.git("rev-parse", "HEAD")
+
+    result = repository.run_check()
+
+    assert result.returncode == 1
+    assert merge_id[:12] in result.stderr
