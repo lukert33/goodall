@@ -289,6 +289,21 @@ no tool before the next prompt, since goodall runs it with tools off.
 Only the beginning is read, so a session goodall started that you resumed
 afterwards still counts as goodall's.
 
+A fork of goodall's session counts as goodall's too. `claude --resume <id>
+--fork-session` writes a new transcript, under a new id that no record
+names, and copies the session's records into it, so it begins with what
+goodall gave the model. In a hand test on 2026-12-16 (Claude Code 2.1.326), the
+copied records carried the new id, and the one trace of the session they
+came from was the copied reply, whose `requestSessionId` named it. A
+plain `claude --resume`, without `--fork-session`, wrote to the same file
+under the same id. So when a session with records inside a work block
+names, in its beginning, a session a record says goodall started, and
+begins as goodall's does, goodall copies it apart with goodall's
+sessions, never into `transcripts/`, and deleting that work block
+deletes that copy too. What you did in the fork after its beginning goes
+with it, as it does in a session of goodall's you resumed. If a later
+Claude Code stops writing `requestSessionId`, a fork is copied as yours.
+
 A session that a record names but that does not begin this way is copied
 as yours: into `transcripts/` with the work block it was used in, and
 nowhere if it was used in none. Goodall also leaves a note,
@@ -310,9 +325,10 @@ the timeline holds only one entry saying goodall started the session
 session's copies, like those of any session you worked in during it
 (`docs/capture/source-applications.md`). Goodall knows such a session
 only by its id and by the heartbeats your work leaves. A resume that
-Claude Code gives a new
-session id (`--fork-session`) is a session goodall has no record of
-starting, so it is copied like any other of yours.
+Claude Code gives a new session id (`--fork-session`) is known by the
+session it names in its beginning (above): it is copied into
+`goodall-started-session-copies/` too, is not in the Scout export, and
+has no entry of its own in the timeline.
 
 Goodall still needs to be set up and its log directory reachable: without
 them the prompt is refused as usual.
