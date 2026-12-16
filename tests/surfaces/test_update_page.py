@@ -16,7 +16,14 @@ from goodall.command_line import cli
 from goodall.core import exit_codes
 from goodall.core.fake_runner import FakeRunner
 from goodall.core.terminal import Terminal
+from goodall.setup import update_command
 from goodall.surfaces import update_page
+
+
+@pytest.fixture(autouse=True)
+def installed_for_every_account(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The page is for the every-account install; the one test about a home-folder install undoes this."""
+    monkeypatch.setattr(update_command, "running_from_every_account_install", lambda: True)
 
 
 @pytest.fixture
@@ -120,5 +127,33 @@ def test_the_command_says_where_the_page_is_when_the_browser_would_not_open(conf
 
     exit_code, standard_output, standard_error = run_page(runner)
 
-    assert exit_code == exit_codes.SUCCESS
+    assert exit_code == exit_codes.ERROR
     assert str(config_directory / "update-page.html") in " ".join((standard_output + standard_error).split())
+
+
+def test_the_command_reports_page_not_opened_in_json_when_the_browser_would_not_open(config_directory: Path) -> None:
+    keep_answer(config_directory)
+    runner = FakeRunner()
+    runner.answer(["open", str(config_directory / "update-page.html")], exit_code=1, standard_error="no browser")
+
+    exit_code, standard_output, _ = run_page(runner, "--json")
+
+    assert exit_code == exit_codes.ERROR
+    document = json.loads(standard_output)
+    assert document["outcome"] == "page_not_opened"
+    assert document["page"] == str(config_directory / "update-page.html")
+
+
+def test_the_command_refuses_in_a_home_folder_install_and_says_to_run_goodall_update(
+    config_directory: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(update_command, "running_from_every_account_install", lambda: False)
+    keep_answer(config_directory)
+    runner = FakeRunner()
+
+    exit_code, standard_output, standard_error = run_page(runner)
+
+    assert exit_code == exit_codes.ERROR
+    assert "goodall update" in standard_output + standard_error
+    assert runner.calls == []
+    assert not (config_directory / "update-page.html").exists()

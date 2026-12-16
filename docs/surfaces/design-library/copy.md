@@ -4825,7 +4825,7 @@ Drawn from the menu's model: the rows and the icon's look are the real ones.
 Mon 14 Dec 09:41
 Not recording
 "Stop recording" did not work.
-Details are in ~/evals/garden-pilot-logs
+Details are in ~/Library/Logs/goodall/menu-bar-icon.log
 Record work block
 ▸
 Pause
@@ -4889,7 +4889,7 @@ Drawn from the menu's model: the rows and the icon's look are the real ones.
 Mon 14 Dec 09:41
 Not recording
 "Update goodall to 0.2.0" did not work.
-Details are in ~/evals/garden-pilot-logs
+Details are in ~/Library/Logs/goodall/menu-bar-icon.log
 Record work block
 ▸
 Pause
@@ -4899,6 +4899,69 @@ Mark mistake…
 Activity…
 Settings…
 Update goodall to 0.2.0
+Quit goodall
+Tool tip: Not recording
+Drawn from the menu's model: the rows and the icon's look are the real ones.
+```
+
+### Menu bar icon: A newer version exists, while recording
+
+[Picture](images/menu-bar-11-update-gray-while-recording.png). goodall update refuses during a work block, so the item is gray.
+
+```text
+Mon 14 Dec 09:41
+Recording planning since 09:30
+Record work block
+▸
+Pause
+Stop recording
+Add note…
+Mark mistake…
+Activity…
+Settings…
+Update goodall to 0.2.0
+Quit goodall
+Tool tip: Recording planning since 09:30
+Drawn from the menu's model: the rows and the icon's look are the real ones.
+```
+
+### Menu bar icon: A newer version exists, installed for every account
+
+[Picture](images/menu-bar-12-update-available.png). Only an administrator can update; the item opens a page that says how.
+
+```text
+Mon 14 Dec 09:41
+Not recording
+Record work block
+▸
+Pause
+Stop recording
+Add note…
+Mark mistake…
+Activity…
+Settings…
+Update available…
+Quit goodall
+Tool tip: Not recording
+Drawn from the menu's model: the rows and the icon's look are the real ones.
+```
+
+### Menu bar icon: Opening the update page
+
+[Picture](images/menu-bar-13-opening-update-page.png). Update available… was chosen and the command is running.
+
+```text
+Mon 14 Dec 09:41
+Opening the update page…
+Record work block
+▸
+Pause
+Stop recording
+Add note…
+Mark mistake…
+Activity…
+Settings…
+Update available…
 Quit goodall
 Tool tip: Not recording
 Drawn from the menu's model: the rows and the icon's look are the real ones.

@@ -21,8 +21,10 @@ Decisions a reader would otherwise reverse-engineer:
   person's own work and stops the update. A detached HEAD (where a previous update leaves the clone) is fine only
   when it is reachable from `origin/main` or a release tag; commits made there would be left on no branch.
 - **Never backward.** `main` is normally ahead of the newest tag. When the newest tag is already an ancestor of
-  HEAD, nothing changes and the report says goodall is at or past the newest version. The one exception is HEAD
-  exactly at the tag with an older installed version, which retries a failed reinstall.
+  HEAD, the clone is not moved. When the installed goodall is older than the tag (someone pulled main and did not
+  reinstall), goodall is reinstalled from where the clone stands, so the menu's offer does not come back; otherwise
+  the report says goodall is at or past the newest version. HEAD exactly at the tag with an older installed version
+  retries a failed reinstall.
 - **No migration.** Files goodall cannot rebuild are upgraded when read and never rewritten (ADR 0028).
 - **The menu bar icon is not rebuilt or restarted.** It is installed only in `/Applications`, built and owned by
   root (ADR 0022, ADR 0024); it only runs goodall commands, so it works against the new goodall. When one is
@@ -126,18 +128,38 @@ def run_update(
         # The clone is at the tag but the installed goodall is older: an earlier reinstall failed. Retry it.
     elif git(runner, clone, "merge-base", "--is-ancestor", tag, "HEAD").succeeded:
         # The clone is past the newest tag (the README's install leaves it on main). Checking out the tag would
-        # move the person backward.
-        return show_report(terminal, UpdateReport("already_newest", old_version, new_version, None), as_json)
+        # move the person backward, so the clone stays where it is.
+        if not is_older(old_version, new_version):
+            return show_report(terminal, UpdateReport("already_newest", old_version, new_version, None), as_json)
+        # The installed goodall is older than the tag: someone pulled main and did not reinstall. The menu keeps
+        # offering the update until the installed version catches up, so reinstall from where the clone stands.
+        problem = reinstall(runner, clone, CLONE_NOT_MOVED)
+        outcome = "updated" if problem is None else "failed"
+        return show_report(terminal, UpdateReport(outcome, old_version, new_version, problem), as_json)
     problem = move_and_reinstall(runner, clone, tag)
     outcome = "updated" if problem is None else "failed"
     return show_report(terminal, UpdateReport(outcome, old_version, new_version, problem), as_json)
+
+
+def is_older(installed: str, newest: str) -> bool:
+    """True when the `installed` version is older than `newest`; False when either cannot be read as a version."""
+    installed_numbers = update_check.version_numbers(installed, update_check.VERSION_PATTERN)
+    newest_numbers = update_check.version_numbers(newest, update_check.VERSION_PATTERN)
+    if installed_numbers is None or newest_numbers is None:
+        return False
+    return installed_numbers < newest_numbers
 
 
 def open_administrator_page(terminal: Terminal, runner: Runner, as_json: bool) -> int:
     """Write the page naming the commands an administrator runs, and open it (`goodall update --page`).
 
     The version is the newest one the last `goodall update --check` found and kept: this command makes no request.
+    It refuses in a home-folder install, where the page's words ("installed for every account") would be untrue and
+    goodall update itself installs the newer version. When the browser cannot open, it exits 1 so the menu bar icon
+    shows the failure, and the message names the page's file so a person can open it themselves.
     """
+    if not running_from_every_account_install():
+        return show_page_failure(terminal, page_not_for_this_install(), as_json)
     last = update_check.read_last_answer()
     newest = last.get("newest_version") if last is not None else None
     if not isinstance(newest, str):
@@ -157,19 +179,38 @@ def open_administrator_page(terminal: Terminal, runner: Runner, as_json: bool) -
     except OSError as error:
         return show_page_failure(terminal, page_not_written(str(error)), as_json)
     open_problem = pages.open_in_browser(runner, page)
+    not_opened = None if open_problem is None else browser_not_opened(open_problem, page)
     if as_json:
-        document: dict[str, object] = {"outcome": "page_opened" if open_problem is None else "page_not_opened"}
+        document: dict[str, object] = {"outcome": "page_opened" if not_opened is None else "page_not_opened"}
         document["newest_version"] = newest
         document["page"] = str(page)
+        if not_opened is not None:
+            document["failures"] = [not_opened.as_json()]
         terminal.write_json(document)
-    elif open_problem is None:
+    elif not_opened is None:
         terminal.show_paragraph(f"Goodall opened a page in your browser that says how to install goodall {newest}.")
     else:
-        terminal.show_paragraph(
-            f"Goodall could not open your browser ({open_problem}). Open this file yourself: "
-            f"{pages.as_written_for_people(page)}"
-        )
-    return exit_codes.SUCCESS
+        terminal.show_failure(not_opened)
+    return exit_codes.SUCCESS if not_opened is None else exit_codes.ERROR
+
+
+def browser_not_opened(problem: str, page: Path) -> Failure:
+    return Failure(
+        kind="browser_not_opened",
+        what_happened=f"Goodall could not open your browser ({problem}).",
+        why="The update page was written, but macOS did not show it.",
+        what_to_do_next=f"Open this file yourself: {pages.as_written_for_people(page)}",
+    )
+
+
+def page_not_for_this_install() -> Failure:
+    return Failure(
+        kind="page_not_for_this_install",
+        what_happened="This goodall is installed in your own account, so it has no update page to open.",
+        why="The page is for goodall installed for every account, which only an administrator can update.",
+        what_to_do_next="Run goodall update to install the newest version yourself.",
+        commands_to_try=("goodall update",),
+    )
 
 
 def page_not_written(reason: str) -> Failure:
@@ -348,19 +389,24 @@ def find_uv(runner: Runner) -> Path | None:
 
 def move_and_reinstall(runner: Runner, clone: Path, tag: str) -> Failure | None:
     """Check out `tag` and reinstall goodall from the clone; None when both worked."""
-    uv = find_uv(runner)
-    if uv is None:
-        return Failure(
-            kind="uv_not_found",
-            what_happened="goodall could not find uv on your PATH. Nothing was changed.",
-            why="goodall reinstalls itself with uv, the program you installed it with.",
-            what_to_do_next=(
-                "Install uv (https://docs.astral.sh/uv/), open a new Terminal window, then run goodall update again."
-            ),
-        )
+    if find_uv(runner) is None:
+        return uv_not_found()
     checked_out = git(runner, clone, "checkout", "--detach", tag)
     if not checked_out.succeeded:
         return git_failed(f"check out {tag}", checked_out)
+    return reinstall(runner, clone, CLONE_MOVED)
+
+
+# Why a failed reinstall leaves goodall where it is, for each way of getting there.
+CLONE_MOVED = "The clone is now at the newest version, but the installed goodall is not."
+CLONE_NOT_MOVED = "The clone is already past the newest version, but the installed goodall is older."
+
+
+def reinstall(runner: Runner, clone: Path, why_it_matters: str) -> Failure | None:
+    """Reinstall goodall from the clone as it stands; None when it worked."""
+    uv = find_uv(runner)
+    if uv is None:
+        return uv_not_found()
     installed = runner.run(
         Command([str(uv), "tool", "install", "--reinstall", str(clone)], timeout_seconds=UV_TIMEOUT_SECONDS)
     )
@@ -371,8 +417,19 @@ def move_and_reinstall(runner: Runner, clone: Path, tag: str) -> Failure | None:
         what_happened=(
             f"uv could not reinstall goodall from {clone}: {installed.problem or installed.standard_error.strip()}"
         ),
-        why="The clone is now at the newest version, but the installed goodall is not.",
+        why=why_it_matters,
         what_to_do_next="Fix what uv reported above, then run goodall update again.",
+    )
+
+
+def uv_not_found() -> Failure:
+    return Failure(
+        kind="uv_not_found",
+        what_happened="goodall could not find uv on your PATH. Nothing was changed.",
+        why="goodall reinstalls itself with uv, the program you installed it with.",
+        what_to_do_next=(
+            "Install uv (https://docs.astral.sh/uv/), open a new Terminal window, then run goodall update again."
+        ),
     )
 
 

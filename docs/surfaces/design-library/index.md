@@ -125,10 +125,13 @@ quick look and leaves the rest as it was; run it without `--only` before you com
 | [Menu bar icon: Recording, near the time limit](images/menu-bar-4-recording-near-limit.png) | The limit is close; Keep recording is offered | The goodall icon in the menu bar; click it | 2026-12-14 |
 | [Menu bar icon: Paused](images/menu-bar-5-paused.png) | A work block is paused | The goodall icon in the menu bar; click it | 2026-12-14 |
 | [Menu bar icon: Stopping](images/menu-bar-6-stopping.png) | Stop recording was chosen and the command is running | The goodall icon in the menu bar; click it | 2026-12-14 |
-| [Menu bar icon: Needs attention](images/menu-bar-7-needs-attention.png) | A menu command failed; a red mark stays until the menu is opened | The goodall icon in the menu bar; click it | 2026-12-14 |
+| [Menu bar icon: Needs attention](images/menu-bar-7-needs-attention.png) | A menu command failed; a red mark stays until the menu is opened | The goodall icon in the menu bar; click it | 2026-12-16 |
 | [Menu bar icon: A newer version exists](images/menu-bar-8-update-offered.png) | goodall is in the home folder; the item sits above Quit goodall | The goodall icon in the menu bar; click it | 2026-12-16 |
 | [Menu bar icon: Updating](images/menu-bar-9-updating.png) | Update goodall to 0.2.0 was chosen and the command is running | The goodall icon in the menu bar; click it | 2026-12-16 |
 | [Menu bar icon: The update did not work](images/menu-bar-10-update-did-not-work.png) | The command failed; the item stays | The goodall icon in the menu bar; click it | 2026-12-16 |
+| [Menu bar icon: A newer version exists, while recording](images/menu-bar-11-update-gray-while-recording.png) | goodall update refuses during a work block, so the item is gray | The goodall icon in the menu bar; click it | 2026-12-16 |
+| [Menu bar icon: A newer version exists, installed for every account](images/menu-bar-12-update-available.png) | Only an administrator can update; the item opens a page that says how | The goodall icon in the menu bar; click it | 2026-12-16 |
+| [Menu bar icon: Opening the update page](images/menu-bar-13-opening-update-page.png) | Update available… was chosen and the command is running | The goodall icon in the menu bar; click it | 2026-12-16 |
 
 ## Parts to reuse
 

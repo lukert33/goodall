@@ -156,12 +156,15 @@ while no newer version exists. There is no badge, no notification and no "Check 
   new goodall and finds the installed version equal to the newest one (`update-check.json` itself is not
   rewritten by `goodall update`, so its `update_available` is not trusted). When it does not work the menu shows the
   usual `!` and two gray lines, the item stays, and the log says why (a work block open, a clone with changes of
-  your own).
+  your own). A clone already past the newest tag (someone pulled `main` and did not reinstall) is not moved back:
+  goodall is reinstalled from where it stands, so the item does not come back.
 - **An every-account install** shows "Update available…", which stays enabled while recording because it changes
   nothing. It runs `goodall update --page`, which opens a page, `update-page.html` in goodall's settings folder,
   headed "Goodall 0.2.0 is out", saying an administrator has to update goodall and giving, one to a line, the
   commands to run in the clone they installed from: `git fetch --tags`, `git switch --detach v0.2.0` and
-  `scripts/install-for-every-account.sh`.
+  `scripts/install-for-every-account.sh`. When the browser does not open, the command exits 1, so the menu shows
+  the `!`, and the log names the page's file. In a home-folder install `goodall update --page` refuses and says to
+  run `goodall update`, since the page's words would not be true there.
 - `goodall update` finds `uv` in its usual install places (`~/.local/bin`, `~/.cargo/bin`, Homebrew's folder,
   `/usr/local/bin`) as well as on the `PATH`, because the icon starts goodall with almost none. `git` is
   `/usr/bin/git`, which a program started with no `PATH` still finds.
