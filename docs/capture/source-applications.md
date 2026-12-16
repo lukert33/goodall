@@ -72,6 +72,44 @@ held 485,685 records, dated from July to November 2026.
   the millisecond. This is the only field goodall reads when it decides
   whether an agent session belongs to a work block.
 
+### What compaction does to the session file
+
+Tested by hand on 2026-12-16 with Claude Code 2.1.326, in an interactive
+session in a throwaway project: four prompts that each used a tool, then
+`/compact`, then one more prompt (`goodall-fs9.10`).
+
+- **The file is appended to.** It kept its inode, grew from 95 records to
+  119, and the 405,239 bytes it held before were a byte-for-byte prefix of
+  it afterwards. The prompt after compaction appended to the same file in
+  the same way. No new session file appeared, and the session id did not
+  change.
+- **Every earlier record stays on disk.** Compaction changes only what the
+  model is sent next, not what is kept.
+- **What compaction adds:** a `system` record with subtype
+  `compact_boundary`, whose `parentUuid` is null and whose
+  `logicalParentUuid` names the last record before it. Its
+  `compactMetadata` holds the `trigger` (`manual`), token counts, and the
+  ids of the earlier records kept in the model's context. Then a `user`
+  record with `isCompactSummary: true` and `isVisibleInTranscriptOnly:
+  true` that holds the summary; the `/compact` command and its output as
+  `user` records, one of them marked `repeatsCompactSummary`; and
+  `attachment` records for the context loaded again. Bookkeeping lines
+  without a `uuid` (`last-prompt`, `mode` and others) are written too, as
+  on any turn.
+- **Hooks:** `PreCompact` fired with `trigger: "manual"`, then
+  `SessionStart` with `source: "compact"`, then `PostCompact`, which
+  carries the summary's text. All named the same session id and file.
+
+What it means for goodall's copy: compaction is not a reason for a session
+file to shrink, so a copy taken before it is the start of the copy taken
+after it. The rule that keeps an earlier copy when the new one does not
+begin with it (`src/goodall/capture/verbatim_copies.py`) is still needed
+for edits and other rewrites, and compaction should never trigger it.
+Automatic compaction was not tested. A reader that follows `parentUuid`
+from the last record back to the first stops at the boundary. To read the
+whole agent session, read the file in order, or follow
+`logicalParentUuid` across the boundary.
+
 ### What the Claude record is known to lack
 
 - **A time on every record.** Most record types carry no `timestamp`:
