@@ -58,6 +58,7 @@ from goodall.command_line import (
     setup_commands,
     summary_command,
     timeline_command,
+    update_command,
     work_block_command,
 )
 from goodall.command_line.command_context import CommandContext
@@ -123,6 +124,8 @@ def build_parser() -> argparse.ArgumentParser:
     work_block_command.add_arguments(commands)
 
     activitywatch_command.add_arguments(commands)
+
+    update_command.add_arguments(commands)
 
     recording_commands.add_arguments(commands)
 
@@ -257,6 +260,8 @@ def main(
         return work_block_command.run(command_name, arguments, context)
     if command_name in activitywatch_command.COMMAND_NAMES:
         return activitywatch_command.run(command_name, arguments, context)
+    if command_name in update_command.COMMAND_NAMES:
+        return update_command.run(command_name, arguments, context)
     if command_name in recording_commands.COMMAND_NAMES:
         return recording_commands.run(command_name, arguments, context)
     if command_name in logs_command.COMMAND_NAMES:

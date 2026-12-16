@@ -92,9 +92,11 @@ trade secrets.
   goodall never pushes
   ([ADR 0023](adr/0023-the-record-repo-is-local-and-never-pushed.md)),
   and goodall itself sends nothing off the Mac. Other programs use the
-  network on its behalf in two cases. During setup, to install what you
+  network on its behalf in three cases. During setup, to install what you
   chose: uv downloads what goodall itself needs, and Homebrew downloads
-  ActivityWatch if the eval includes it. And only if you turn on
+  ActivityWatch if the eval includes it. When you run `goodall update`, git
+  gets the newest version of goodall from GitHub and uv downloads what that
+  version needs. And only if you turn on
   model-written summaries, which are off until you do, when you ask for a
   summary of a work block: goodall starts your own Claude Code, which sends
   that work block's conversations and your notes to the company that runs
