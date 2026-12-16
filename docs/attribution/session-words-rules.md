@@ -25,29 +25,39 @@ place an entry points to. Which line is the person's prompt is decided by
 those labels, not here.
 
 1. **A prompt** is an entry of kind `typed_prompt`, `queued_prompt` or
-   `wrapped_prompt` whose actor is `human`. Its words are every block of
-   words in the line's message, less the blocks the harness added, which
-   start with `<system-reminder>`, `<environment_context>` or
-   `# AGENTS.md instructions` (as the work block summary reads them). A
-   refused prompt (`blocked_prompt`) is not one, because the agent never
-   received it, and nor is a relayed, SDK or scripted prompt, which a
-   person did not write.
-2. **A reply** is an entry of kind `message_text` whose actor is `ai`. Its
+   `wrapped_prompt` whose actor is `human`. For Claude Code its words are
+   the prompt's text as the human actions read it
+   (`docs/attribution/human-action-rules.md`): less the reminders the
+   harness puts in front of it, and for a queued prompt, from the
+   attachment that holds it. For Codex they are every block of words in
+   the line's message, less a block that starts with
+   `<environment_context>` or `# AGENTS.md instructions`. A refused prompt
+   (`blocked_prompt`) is not one, because the agent never received it, and
+   nor is a relayed, SDK or scripted prompt, which a person did not write.
+2. **What the harness wrote inside a prompt is taken out**, wherever it
+   is: each span from `<tag>` to `</tag>` for the tags in
+   `HARNESS_TAG_NAMES` (reminders, a slash command's name, arguments and
+   output, shell input and output, task notifications, what an IDE adds,
+   and what Codex writes around a prompt). A span that never closes is
+   taken out to the end. A prompt with nothing left is not given.
+3. **A reply** is an entry of kind `message_text` whose actor is `ai`. Its
    words are its own content block.
-3. **A tool call** is an entry of kind `tool_call` whose actor is `ai`. It
+4. **A tool call** is an entry of kind `tool_call` whose actor is `ai`. It
    is named as the timeline names it, from goodall's list of tools;
    any other tool is `other_tool`, and an MCP tool `mcp_tool`.
-4. **Left out, and counted** in `left_out`: reasoning (`thinking`
+5. **Left out, and counted** in `left_out`: reasoning (`thinking`
    entries), records copied from another session (actor-label rules
    `entry_copied_from_another_session` and `codex_replayed_from_parent`,
-   which are given where they were first written), and a prompt or reply
+   which are given where they were first written), a subagent's lines kept
+   in the session's own transcript (`isSidechain`), and a prompt or reply
    whose words cannot be found where its entry points. Everything else is
    left out without a count: tool results, bookkeeping lines, and what the
    person did that has no words of its own.
 
 A Claude session is read from its own transcript only. Its subagents'
-transcripts are not read: their prompts were written by the main agent,
-and what they found reaches it as a tool result.
+transcripts are not read, and nor are their lines in its own: their
+prompts were written by the main agent, and what they found reaches it as
+a tool result.
 
 ## Antigravity
 
@@ -57,16 +67,21 @@ the preview timeline reads them (`docs/attribution/timeline.md`,
 Antigravity rule 1): the whole transcript first, then its chunks, each
 step once.
 
-5. **A prompt** is a step whose `source` is `USER_EXPLICIT` and whose
+6. **A prompt** is a step whose `source` is `USER_EXPLICIT` and whose
    `type` is `USER_INPUT`. Its words are its `content`.
-6. **A reply** is a step whose `source` is `MODEL` and whose `type` is
+7. **A reply** is a step whose `source` is `MODEL` and whose `type` is
    `PLANNER_RESPONSE`, when its `content` holds words.
-7. **A tool call** is each entry of such a step's `tool_calls` that has a
+8. **A tool call** is each entry of such a step's `tool_calls` that has a
    `name`, named as the step writes it, after the reply's words. Its
-   `args` are never read.
-8. **Left out, and counted**: a reply step's `thinking` (as reasoning),
+   `args` are never read. Antigravity has no list of tools in goodall
+   yet, so an MCP tool's name, which may name its server, is given as
+   written.
+9. **Left out, and counted**: a reply step's `thinking` (as reasoning),
    a prompt step with no words, and every other step (`SYSTEM_MESSAGE`,
    `GENERIC`, `ERROR_MESSAGE`, and any `source` or `type` not named above).
+10. **Order**: steps are ordered by time, and steps in the same second by
+    `step_index`, since a step read from a chunk and one from the whole
+    transcript have line numbers that cannot be compared.
 
 ## What these rules cannot know
 
@@ -79,5 +94,8 @@ step once.
   can say.
 - Anything said in a subagent, a tool's output, or reasoning, which may
   hold most of what an agent did.
-- The order of Antigravity steps written in the same second other than by
-  the line they are on, since its times are to the whole second.
+- Harness text inside a prompt in a tag not in `HARNESS_TAG_NAMES`, or in
+  none: rule 2 is a list of what goodall has seen, and the insights
+  command's redaction runs after it.
+- Whether a Codex message that the actor labels call the person's was
+  written by Codex instead, under a tag goodall has not seen.

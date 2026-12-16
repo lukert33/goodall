@@ -86,11 +86,15 @@ def test_a_line_that_cannot_be_read_is_a_problem_and_the_rest_are_still_read(tmp
         file.write(json.dumps({"version": 1, "app_family": "codex"}) + "\n")
         never_written = {"version": 0, "app_family": "codex", "session_id": "x", "given_at": "2026-12-16T10:00:00Z"}
         file.write(json.dumps(never_written) + "\n")
+        not_a_number = {"version": True, "app_family": "codex", "session_id": "x", "given_at": "2026-12-16T10:00:00Z"}
+        file.write(json.dumps(not_a_number) + "\n")
+        no_zone = {"version": 1, "app_family": "codex", "session_id": "x", "given_at": "2026-12-16T10:00:00"}
+        file.write(json.dumps(no_zone) + "\n")
 
     read = sessions_given.read_sessions_given(tmp_path)
 
     assert read.sessions == [sessions_given.SessionGiven("claude", CLAUDE_SESSION, GIVEN_AT)]
-    assert len(read.problems) == 3
+    assert len(read.problems) == 5
     for problem in read.problems:
         assert "line" in problem
 

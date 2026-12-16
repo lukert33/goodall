@@ -54,6 +54,8 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 from goodall.attribution import timeline_claude, timeline_codex, timeline_preview_antigravity
+from goodall.attribution.actor_labels import label_transcript
+from goodall.attribution.human_actions import QueuedPrompt, TypedPrompt, WrappedPrompt, parse_human_actions
 from goodall.attribution.timeline_entries import (
     IN_CLAUDE_PROJECTS,
     IN_CODEX_HOME,
@@ -69,13 +71,44 @@ from goodall.attribution.timeline_entries import (
     SourceEntries,
     TimelineEntry,
 )
-from goodall.attribution.transcript_lines import numbered_lines, numbered_lines_of_byte_lines, record_of_line
+from goodall.attribution.transcript_lines import (
+    numbered_lines,
+    numbered_lines_of_byte_lines,
+    read_numbered_records,
+    record_of_line,
+)
 from goodall.attribution.work_block_summary import COPY_LABEL_RULES, words_of_record
 from goodall.capture import codex_family
 from goodall.capture.verbatim_copies import describe_error
 
 # The version of the rules in docs/attribution/session-words-rules.md.
 SESSION_WORDS_RULES_VERSION = 1
+
+# Rule 2: the tags whose spans the harness writes into a prompt's message,
+# taken out wherever they are in it. The Claude family's are the human
+# actions' harness tags (goodall.attribution.human_actions) and what an IDE
+# adds; the Codex family's are what Codex writes around a person's prompt.
+HARNESS_TAG_NAMES = (
+    "system-reminder",
+    "command-name",
+    "command-message",
+    "command-args",
+    "local-command-stdout",
+    "local-command-stderr",
+    "local-command-caveat",
+    "task-notification",
+    "bash-input",
+    "bash-stdout",
+    "bash-stderr",
+    "side-sessions-event",
+    "ide_selection",
+    "ide_opened_file",
+    "ide_diagnostics",
+    "environment_context",
+    "user_instructions",
+    "user_shell_command",
+    "turn_aborted",
+)
 
 # The kinds of turn.
 TURN_PROMPT = "prompt"
@@ -92,10 +125,11 @@ AI = "ai"
 # What `left_out` counts.
 REASONING = "reasoning"
 COPIES = "records copied from another session"
+SUBAGENT_LINES = "subagent lines in the session's own transcript"
 WORDS_NOT_FOUND = "words not found"
 OTHER_STEPS = "other Antigravity steps"
 
-# Rules 5 to 7: what an Antigravity step's `source` and `type` must be.
+# Rules 6 to 8: what an Antigravity step's `source` and `type` must be.
 ANTIGRAVITY_PERSON_SOURCE = "USER_EXPLICIT"
 ANTIGRAVITY_PROMPT_TYPE = "USER_INPUT"
 ANTIGRAVITY_MODEL_SOURCE = "MODEL"
@@ -134,14 +168,26 @@ def words_of_claude_session(transcript: Path) -> SessionWords:
     words = new_session_words(SOURCE_CLAUDE, transcript.stem)
     raw_record = RawRecordPointer(IN_CLAUDE_PROJECTS, PurePosixPath(transcript.name))
     try:
-        read = timeline_claude.read_transcript(transcript, raw_record, in_subagent=False)
+        records = read_numbered_records(transcript)
     except OSError as error:
         words.problems.append(f"The Claude Code transcript {transcript}: {describe_error(error)}.")
         return words
+    # Read as the timeline reads a transcript (timeline_claude.read_transcript),
+    # keeping the human actions, whose prompts hold the words the person typed.
+    parse_result = parse_human_actions(transcript, records)
+    labeled = label_transcript(transcript, records, parse_result)
+    entries_by_line, _ = timeline_claude.entries_by_line_of(records, raw_record, False, parse_result, labeled)
+    prompt_texts: dict[int, str] = {}
+    for action in parse_result.actions:
+        if isinstance(action, (TypedPrompt, QueuedPrompt, WrappedPrompt)):
+            prompt_texts[action.line_number] = action.text
     entries = []
-    for line_entries in read.entries_by_line.values():
-        entries.extend(line_entries)
-    add_transcript_turns(words, entries, {raw_record.path: transcript})
+    for line_number, record in records:
+        if isinstance(record, dict) and record.get("isSidechain") is True:
+            words.left_out[SUBAGENT_LINES] += len(entries_by_line.get(line_number, []))
+            continue
+        entries.extend(entries_by_line.get(line_number, []))
+    add_transcript_turns(words, entries, {raw_record.path: transcript}, prompt_texts)
     return words
 
 
@@ -158,7 +204,7 @@ def words_of_codex_thread(codex_folder: Path, thread_id: str) -> SessionWords:
 
 
 def words_of_antigravity_conversation(application_folder: Path, conversation_id: str) -> SessionWords:
-    """An Antigravity conversation's turns, from `application_folder` (FoundConversation's), by rules 5 to 8."""
+    """An Antigravity conversation's turns, from `application_folder` (FoundConversation's), by rules 6 to 10."""
     words = new_session_words(SOURCE_ANTIGRAVITY, conversation_id)
     gathered: SourceEntries = timeline_preview_antigravity.entries_from_conversation(
         application_folder, conversation_id, OTHER_SOURCE_APPLICATION, IN_GEMINI_FOLDER, PurePosixPath()
@@ -168,15 +214,27 @@ def words_of_antigravity_conversation(application_folder: Path, conversation_id:
         words.problems.append(f"No transcript for this Antigravity conversation was found in {application_folder}.")
     files = files_pointed_at(gathered.entries, application_folder)
     steps = read_pointed_at(gathered.entries, files, words.problems)
-    for entry in in_order(gathered.entries):
+    found: list[tuple[datetime, int, dict[str, Any]]] = []
+    for entry in gathered.entries:
         step = steps.get((entry.raw_record.path, entry.position))
         if step is not None:
-            add_antigravity_turns(words, entry.started_at, step)
+            step_index = step.get("step_index")
+            if not isinstance(step_index, int):
+                step_index = -1
+            found.append((entry.started_at, step_index, step))
+    # Rule 10: steps in the same second are ordered by `step_index`, since a
+    # step read from a chunk and one from the whole transcript have line
+    # numbers that cannot be compared.
+    found.sort(key=lambda found_step: (found_step[0], found_step[1]))
+    for at, _, step in found:
+        add_antigravity_turns(words, at, step)
     return words
 
 
 def new_session_words(app_family: str, session_id: str) -> SessionWords:
-    return SessionWords(app_family, session_id, left_out={REASONING: 0, COPIES: 0, WORDS_NOT_FOUND: 0, OTHER_STEPS: 0})
+    """An empty SessionWords whose `left_out` names every count, at nought, so a reader sees each one."""
+    left_out = {REASONING: 0, COPIES: 0, SUBAGENT_LINES: 0, WORDS_NOT_FOUND: 0, OTHER_STEPS: 0}
+    return SessionWords(app_family, session_id, left_out=left_out)
 
 
 def files_pointed_at(entries: list[TimelineEntry], folder: Path) -> dict[PurePosixPath, Path]:
@@ -198,8 +256,19 @@ def in_order(entries: list[TimelineEntry]) -> list[TimelineEntry]:
     return sorted(entries, key=order)
 
 
-def add_transcript_turns(words: SessionWords, entries: list[TimelineEntry], files: dict[PurePosixPath, Path]) -> None:
-    """Add the turns of a Claude transcript's or Codex rollout's entries, by rules 1 to 4."""
+def add_transcript_turns(
+    words: SessionWords,
+    entries: list[TimelineEntry],
+    files: dict[PurePosixPath, Path],
+    prompt_texts: dict[int, str] | None = None,
+) -> None:
+    """Add the turns of a Claude transcript's or Codex rollout's entries, by rules 1 to 5.
+
+    `prompt_texts`, for a Claude transcript, is the text of each of the
+    person's prompts by line number, as the human actions read it: less the
+    reminders in front of it, and for a queued prompt, from its attachment.
+    A Codex prompt's words are read from its line.
+    """
     chosen: list[tuple[TimelineEntry, str]] = []
     for entry in in_order(entries):
         if entry.label_rule in COPY_LABEL_RULES:
@@ -214,15 +283,20 @@ def add_transcript_turns(words: SessionWords, entries: list[TimelineEntry], file
             chosen.append((entry, TURN_TOOL_CALL))
     wanted = []
     for entry, kind in chosen:
-        if kind != TURN_TOOL_CALL:
+        if kind == TURN_REPLY or (kind == TURN_PROMPT and prompt_texts is None):
             wanted.append(entry)
     records = read_pointed_at(wanted, files, words.problems)
     for entry, kind in chosen:
         if kind == TURN_TOOL_CALL:
             words.turns.append(Turn(entry.started_at, kind, tool=entry.tool))
             continue
-        record = records.get((entry.raw_record.path, entry.position))
-        text = words_of_record(record, entry.source, entry.content_block, whole_message=kind == TURN_PROMPT)
+        if kind == TURN_PROMPT and prompt_texts is not None:
+            text = prompt_texts.get(entry.position or 0)
+        else:
+            record = records.get((entry.raw_record.path, entry.position))
+            text = words_of_record(record, entry.source, entry.content_block, whole_message=kind == TURN_PROMPT)
+        if text is not None and kind == TURN_PROMPT:
+            text = without_harness_spans(text)
         if text is None or text.strip() == "":
             words.left_out[WORDS_NOT_FOUND] += 1
             continue
@@ -230,11 +304,15 @@ def add_transcript_turns(words: SessionWords, entries: list[TimelineEntry], file
 
 
 def add_antigravity_turns(words: SessionWords, at: datetime, step: dict[str, Any]) -> None:
-    """Add one Antigravity step's turns, by rules 5 to 8."""
+    """Add one Antigravity step's turns, by rules 6 to 10."""
     source = step.get("source")
     step_type = step.get("type")
     if source == ANTIGRAVITY_PERSON_SOURCE and step_type == ANTIGRAVITY_PROMPT_TYPE:
-        add_antigravity_words(words, at, TURN_PROMPT, step.get("content"))
+        content = step.get("content")
+        if isinstance(content, str) and content.strip():
+            words.turns.append(Turn(at, TURN_PROMPT, text=content.strip()))
+        else:
+            words.left_out[WORDS_NOT_FOUND] += 1
         return
     if source != ANTIGRAVITY_MODEL_SOURCE or step_type != ANTIGRAVITY_REPLY_TYPE:
         words.left_out[OTHER_STEPS] += 1
@@ -251,11 +329,33 @@ def add_antigravity_turns(words: SessionWords, at: datetime, step: dict[str, Any
                 words.turns.append(Turn(at, TURN_TOOL_CALL, tool=tool_call["name"]))
 
 
-def add_antigravity_words(words: SessionWords, at: datetime, kind: str, content: object) -> None:
-    if isinstance(content, str) and content.strip():
-        words.turns.append(Turn(at, kind, text=content.strip()))
-    else:
-        words.left_out[WORDS_NOT_FOUND] += 1
+def without_harness_spans(text: str) -> str:
+    """`text` with every span the harness wrote taken out (rule 2): `<tag>` to `</tag>`, for each HARNESS_TAG_NAMES.
+
+    A span that never closes is taken out to the end of the text, so what
+    follows an opening tag is never given by mistake.
+    """
+    remainder = text
+    for tag_name in HARNESS_TAG_NAMES:
+        opening = f"<{tag_name}"
+        closing = f"</{tag_name}>"
+        search_from = 0
+        while True:
+            start = remainder.find(opening, search_from)
+            if start == -1:
+                break
+            # The name must end there: `<command-name` is not `<command-names`.
+            after_name = remainder[start + len(opening) : start + len(opening) + 1]
+            if after_name not in (">", " ", ""):
+                search_from = start + 1
+                continue
+            end = remainder.find(closing, start)
+            if end == -1:
+                remainder = remainder[:start]
+            else:
+                remainder = remainder[:start] + remainder[end + len(closing) :]
+            search_from = start
+    return remainder.strip()
 
 
 def read_pointed_at(

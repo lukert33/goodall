@@ -222,3 +222,105 @@ def test_an_antigravity_step_is_read_once_when_a_chunk_holds_it_again(tmp_path: 
 def test_the_readers_rules_carry_a_version() -> None:
     assert isinstance(session_words.SESSION_WORDS_RULES_VERSION, int)
     assert session_words.SESSION_WORDS_RULES_VERSION >= 1
+
+
+# What the harness wrote around or inside a Claude prompt (review of goodall-4ev6.11.5)
+
+
+def user_line(number: int, content: object, **more: object) -> dict[str, object]:
+    line: dict[str, object] = {
+        "type": "user",
+        "uuid": f"u-{number}",
+        "sessionId": SESSION_ID,
+        "timestamp": claude_timestamp(FIRST_AT + timedelta(seconds=number)),
+        "message": {"role": "user", "content": content},
+    }
+    line.update(more)
+    return line
+
+
+def prompts_of_lines(tmp_path: Path, lines: list[dict[str, object]]) -> list[str | None]:
+    words = session_words.words_of_claude_session(write_claude_session(tmp_path / "projects", lines))
+    prompts = []
+    for turn in words.turns:
+        if turn.kind == "prompt":
+            prompts.append(turn.text)
+    return prompts
+
+
+def test_a_reminder_before_or_after_a_prompt_in_one_string_is_never_given(tmp_path: Path) -> None:
+    lines = [
+        user_line(1, "<system-reminder>Made-up harness text.</system-reminder>\nA made-up first prompt."),
+        user_line(2, "A made-up second prompt.\n<system-reminder>Made-up harness text.</system-reminder>"),
+    ]
+
+    assert prompts_of_lines(tmp_path, lines) == ["A made-up first prompt.", "A made-up second prompt."]
+
+
+def test_a_prompt_in_one_block_behind_a_reminder_keeps_its_words(tmp_path: Path) -> None:
+    block = {"type": "text", "text": "<system-reminder>Made-up harness text.</system-reminder>\nA made-up prompt."}
+
+    assert prompts_of_lines(tmp_path, [user_line(1, [block])]) == ["A made-up prompt."]
+
+
+def test_a_commands_output_or_an_ide_selection_beside_a_prompt_is_never_given(tmp_path: Path) -> None:
+    output = {"type": "text", "text": "<local-command-stdout>Made-up command output.</local-command-stdout>"}
+    selection = {"type": "text", "text": "<ide_selection>Made-up file contents.</ide_selection>"}
+    lines = [
+        user_line(1, [{"type": "text", "text": "A made-up first prompt."}, output]),
+        user_line(2, [selection, {"type": "text", "text": "A made-up second prompt."}]),
+    ]
+
+    assert prompts_of_lines(tmp_path, lines) == ["A made-up first prompt.", "A made-up second prompt."]
+
+
+def test_a_prompt_queued_while_the_agent_worked_keeps_its_words(tmp_path: Path) -> None:
+    queued: dict[str, object] = {
+        "type": "attachment",
+        "uuid": "q-1",
+        "sessionId": SESSION_ID,
+        "timestamp": claude_timestamp(FIRST_AT),
+        "attachment": {
+            "type": "queued_command",
+            "commandMode": "prompt",
+            "origin": {"kind": "human"},
+            "prompt": "A made-up queued prompt.",
+        },
+    }
+
+    assert prompts_of_lines(tmp_path, [queued]) == ["A made-up queued prompt."]
+
+
+def test_a_subagents_reply_kept_in_the_sessions_own_transcript_is_never_given(tmp_path: Path) -> None:
+    sidechain = {
+        "type": "assistant",
+        "uuid": "a-1",
+        "sessionId": SESSION_ID,
+        "isSidechain": True,
+        "timestamp": claude_timestamp(FIRST_AT),
+        "message": {"role": "assistant", "model": "example-model", "content": [{"type": "text", "text": "Sub."}]},
+    }
+
+    words = session_words.words_of_claude_session(write_claude_session(tmp_path / "projects", [sidechain]))
+
+    assert words.turns == []
+    assert words.left_out[session_words.SUBAGENT_LINES] == 1
+
+
+def test_harness_spans_are_taken_out_wherever_they_are_and_an_unclosed_one_to_the_end() -> None:
+    text = "Keep <command-names>this</command-names> and <bash-stdout>not this</bash-stdout> but <turn_aborted>to end"
+
+    assert session_words.without_harness_spans(text) == "Keep <command-names>this</command-names> and  but"
+
+
+def test_antigravity_steps_in_the_same_second_are_ordered_by_their_step_index(tmp_path: Path) -> None:
+    first = antigravity_step(0, "USER_EXPLICIT", "USER_INPUT", FIRST_AT, content="First.")
+    second = antigravity_step(1, "MODEL", "PLANNER_RESPONSE", FIRST_AT, content="Second.")
+    # The reply is only in a chunk, on its first line; the prompt is on the whole transcript's second.
+    blank_step = antigravity_step(9, "SYSTEM", "SYSTEM_MESSAGE", FIRST_AT - timedelta(seconds=1))
+    write_lines(logs_folder(tmp_path, CONVERSATION) / "transcript_full.jsonl", [blank_step, first], FIRST_AT)
+    write_lines(logs_folder(tmp_path, CONVERSATION) / "chunks" / "transcript_full" / "0.jsonl", [second], FIRST_AT)
+
+    words = session_words.words_of_antigravity_conversation(tmp_path / ".gemini" / "antigravity", CONVERSATION)
+
+    assert turns_of(words) == [("prompt", "First.", None), ("reply", "Second.", None)]

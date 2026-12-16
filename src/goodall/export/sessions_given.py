@@ -136,7 +136,8 @@ def session_of_line(line: str, line_number: int, record_file: Path) -> SessionGi
         fields = json.loads(line)
     except ValueError:
         return problem
-    if not isinstance(fields, dict) or not isinstance(fields.get("version"), int):
+    # `type(...) is int`, because JSON's `true` reads as a bool, which Python counts as an int.
+    if not isinstance(fields, dict) or type(fields.get("version")) is not int:
         return problem
     version = fields["version"]
     if version > SESSIONS_GIVEN_VERSION:
@@ -159,5 +160,7 @@ def session_of_line(line: str, line_number: int, record_file: Path) -> SessionGi
     try:
         given_at = datetime.fromisoformat(given_at_text)
     except ValueError:
+        return problem
+    if given_at.tzinfo is None:
         return problem
     return SessionGiven(str(app_family), session_id, given_at)
