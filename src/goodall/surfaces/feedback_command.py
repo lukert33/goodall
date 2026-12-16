@@ -29,7 +29,6 @@ def run_feedback(terminal: Terminal, runner: Runner, as_json: bool) -> int:
             terminal.write_json({"url": NEW_ISSUE_ADDRESS, "opened": True})
         else:
             terminal.show_paragraph(f"Opened GitHub's new-issue page for goodall in your browser: {NEW_ISSUE_ADDRESS}")
-            terminal.show_paragraph("Nothing from your record was attached.")
         return exit_codes.SUCCESS
     failure = Failure(
         kind="feedback_page_not_opened",

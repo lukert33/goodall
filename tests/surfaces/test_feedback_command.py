@@ -23,13 +23,13 @@ def run_feedback(runner: FakeRunner, arguments: list[str]) -> tuple[int, str, st
     return exit_code, output.getvalue(), errors.getvalue()
 
 
-def test_feedback_opens_the_new_issue_page_and_says_nothing_was_attached() -> None:
+def test_feedback_opens_the_new_issue_page_and_prints_one_line() -> None:
     runner = FakeRunner()
     runner.answer(["open", NEW_ISSUE_ADDRESS])
     exit_code, output, _errors = run_feedback(runner, [])
     assert exit_code == exit_codes.SUCCESS
     assert [call.arguments for call in runner.calls] == [["open", NEW_ISSUE_ADDRESS]]
-    assert "Nothing from your record was attached" in output
+    assert "attached" not in output
     assert NEW_ISSUE_ADDRESS in output
 
 
