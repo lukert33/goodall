@@ -424,6 +424,50 @@ details are never exported: `tests/export/test_export_scout.py` and
 Scout or metadata export (`docs/export/scout-export.md`,
 `docs/export/metadata-export.md`).
 
+## How a Claude session ends
+
+Observed on 2026-12-16 with Claude Code 2.1.326, in an interactive session
+(not `-p`) driven under tmux, with a hook on each event that logged what
+Claude Code sent (goodall-fs9.9, "Human test: how a Claude session ends,
+and blocked prompts"). The `reason` field of what `SessionEnd`
+receives:
+
+| How the session ended | `SessionEnd` fired? | `reason` |
+| --- | --- | --- |
+| `/exit` | Yes | `prompt_input_exit` |
+| Ctrl-C, pressed twice | Yes | `prompt_input_exit` |
+| Ctrl-D, pressed twice (a second press more than a few seconds later starts over) | Yes | `prompt_input_exit` |
+| The terminal closed (`tmux kill-session` or `tmux kill-pane`, which send SIGHUP) | Yes | `other` |
+| `/clear` | Yes | `clear` |
+
+In every case the `SessionEnd` hook ran to the end and wrote its log line,
+including when the terminal closed. `/clear` does not end the process: the
+`SessionEnd` with reason `clear` is followed at once by a `SessionStart`
+with `source` `clear` and a new session id, and the new session gets a
+transcript file of its own. Sessions started normally have `source`
+`startup`. So a work block may see two Claude session ids from one terminal,
+and the first one's `SessionEnd` does not mean the person stopped working.
+
+### What a refused prompt looks like
+
+When `UserPromptSubmit` exits 2, the terminal shows Claude Code's notice, the
+hook's command, what the hook wrote on standard error, and the prompt:
+
+```
+⏺ UserPromptSubmit operation blocked by hook:
+  [<the hook's command>]: <what the hook wrote on standard error>
+  Original prompt: <the prompt>
+```
+
+The typed text stays in the input box, ready to send again, and Claude is
+never called. The transcript
+(`~/.claude/projects/<project folder>/<session id>.jsonl`) keeps the refused
+prompt only inside that notice: one entry with `"type": "system"`,
+`"subtype": "informational"` and `"level": "warning"`, whose `content` is
+the same text as on screen, prompt included. There is no `"type": "user"`
+entry for it, and the transcript's `last-prompt` entry still names the
+prompt before it.
+
 ## Exit codes Claude Code sees
 
 - `0`: carry on. Every event except `UserPromptSubmit` always exits 0, even
