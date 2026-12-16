@@ -40,11 +40,12 @@ doing, and names two open pull requests that add the same ADR number. `looked`
 tells the factory the owner has looked at a seat it was skipping, and
 `ask-handoff` asks the session the factory started in a seat to hand off.
 `route` makes one pass of the router alone, and `tick` makes one
-whole pass by hand: send back or queue the feedback on pull requests, route,
+whole pass by hand: close the issues of merged pull requests, send back or queue the feedback on pull requests, route,
 settle the agent sessions that have ended, and start each free seat whose
 queue is not empty. `owner-comments` says where each of the owner's comments
-on an open pull request stands (answered, queued, or neither) and changes
-nothing: it is the dry run of what a pass would queue. `next` and `take` are how
+on an open pull request, or one merged in the last few days, stands
+(answered, queued, or neither) and changes nothing: it is the dry run of what a
+pass would queue. `next` and `take` are how
 that seat's session works its queue: `next` shows the queue or says to hand
 off, and `take` makes one issue the session's own. `run` is the loop that `start` puts in a
 tmux session; nobody types it. `review` asks two seats to review a pull
@@ -97,6 +98,7 @@ import factory_feedback
 import factory_history
 import factory_hold
 import factory_log
+import factory_merged
 import factory_owner
 import factory_owner_comments
 import factory_prune
@@ -358,13 +360,15 @@ def run_tick() -> int:
 
 def run_tick_reading_once() -> int:
     retargeted = factory_stacked.retarget_stacked()
+    # Before the send-back, so a merged pull request's issue is closed before anything is sent back on it.
+    caught_up = factory_merged.catch_up_on_merges()
     # Before the router, so an alpha issue is routed in the pass that finds it.
     brought_in = factory_alpha.bring_in_new_issues()
     for line in brought_in.lines:
         print(line)
     sent_back = factory_feedback.send_back_feedback()
     sent_back_unmergeable = factory_unmergeable.send_back_unmergeable()
-    for line in retargeted.lines + sent_back.lines + sent_back_unmergeable.lines:
+    for line in retargeted.lines + caught_up.lines + sent_back.lines + sent_back_unmergeable.lines:
         print(line)
 
     routing = factory_router.route(dry_run=False, limit=0)
@@ -376,6 +380,7 @@ def run_tick_reading_once() -> int:
         passed.changed_beads
         or brought_in.changed_beads
         or retargeted.changed_beads
+        or caught_up.changed_beads
         or sent_back.changed_beads
         or sent_back_unmergeable.changed_beads
     )
@@ -443,10 +448,14 @@ def run_status(parsed: argparse.Namespace) -> int:
 
 
 def run_owner_comments(parsed: argparse.Namespace) -> int:
-    """Where each of the owner's comments on an open pull request stands. Reads GitHub and Beads, writes nothing."""
+    """Where each of the owner's comments on an open or recently merged pull request stands. Reads GitHub and Beads."""
     reading = factory_owner_comments.read_open_pull_requests()
     states: list[factory_owner_comments.OwnerComment] = []
     for pull_request in reading.pull_requests or []:
+        states += factory_owner_comments.states_on(pull_request, reading.owner)
+    merged, merged_warnings, _owner = factory_merged.read_merged_pull_requests()
+    reading.warnings += merged_warnings
+    for pull_request in factory_merged.recently_merged(merged or []):
         states += factory_owner_comments.states_on(pull_request, reading.owner)
     print(
         factory_owner_comments.as_json(reading, states)

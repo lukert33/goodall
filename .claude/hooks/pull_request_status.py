@@ -21,6 +21,11 @@ Who calls it, and when. Claude Code, through `.claude/settings.json`:
   worktrees of this repository: closes merged issues and reports only what
   changed. Most prompts cost one file check and nothing else.
 
+The factory's loop does the same closing every pass, for issues in progress and for open ones
+(an owner's comment sends an issue back to open), through one `gh pr list` for all merged pull
+requests (`tools/factory/factory_merged.py`); it asks this file for the rule, `is_finished`. This
+hook stays for work with no factory running, and covers in-progress issues only.
+
 What it does for each linked issue in progress, by asking `gh pr view`:
 
 - merged into main: `bd close` with the pull request in the reason, then one
@@ -41,8 +46,11 @@ Design decisions a reader would otherwise have to reverse-engineer:
   GitHub being unreachable is said once, so nobody assumes issues were checked.
 - The ten-minute stamp lives in the repository's shared git folder, so every
   worktree's sessions share one schedule instead of each asking GitHub.
-- Standard library only, so it runs without goodall installed.
+- Standard library only, so it runs without goodall installed. `from __future__ import annotations`
+  keeps it loadable by the factory under the Mac's own python3 (3.9), which has no `X | None`.
 """
+
+from __future__ import annotations
 
 import json
 import re
@@ -164,6 +172,8 @@ def linked_issues_in_progress(bd_program: str, folder: Path) -> list[LinkedIssue
         issue_id = issue.get("id")
         if not isinstance(external_ref, str) or not isinstance(issue_id, str):
             continue
+        if is_for_late_comments(issue):
+            continue
         if PULL_REQUEST_URL.match(external_ref.strip()):
             linked.append(
                 LinkedIssue(
@@ -191,9 +201,37 @@ def pull_request_state(gh_program: str, url: str, folder: Path) -> tuple[str, st
     return state, base
 
 
+def is_finished(state: str, base: str) -> bool:
+    """Whether a pull request's work is on main: merged, and into main, not into the branch of a stack.
+
+    This is the one place the rule is written. The factory's pass
+    (`tools/factory/factory_merged.py`) loads this file and asks it too, so the hook and the
+    factory cannot disagree about which issues are done.
+    """
+    return state == "MERGED" and base == MAIN_BRANCH
+
+
+# Metadata key of an issue the factory made for the owner's comments on a pull request that had already
+# merged (`tools/factory/factory_feedback.py`). Its external reference is that merged pull request, so
+# that nothing queues the same comments twice, and the merge must not close it: it is the work that
+# the merge left undone.
+LATE_COMMENTS_KEY = "factory_late_comments_on"
+
+
+def is_for_late_comments(issue: dict[str, object]) -> bool:
+    """Whether the issue was made for comments on a merged pull request, which its link must not close."""
+    metadata = issue.get("metadata")
+    return isinstance(metadata, dict) and bool(metadata.get(LATE_COMMENTS_KEY))
+
+
+def closing_reason(pull_request_url: str, closed_by: str) -> str:
+    """The reason written on a closed issue: the pull request, and who noticed the merge."""
+    return f"Merged into {MAIN_BRANCH} in {pull_request_url} (closed by {closed_by})."
+
+
 def close_issue(bd_program: str, linked_issue: LinkedIssue, folder: Path) -> bool:
     """Close the issue, naming the pull request. True when bd says it worked."""
-    reason = f"Merged into {MAIN_BRANCH} in {linked_issue.pull_request_url} (closed by the pull request status hook)."
+    reason = closing_reason(linked_issue.pull_request_url, "the pull request status hook")
     completed = run([bd_program, "close", linked_issue.issue_id, "--force", "--reason", reason], folder)
     return completed is not None and completed.returncode == 0
 
@@ -224,7 +262,7 @@ def check_pull_requests(bd_program: str, gh_program: str, folder: Path) -> Repor
             report.unchecked.append(linked_issue)
             continue
         state, base = answer
-        if state == "MERGED" and base == MAIN_BRANCH:
+        if is_finished(state, base):
             if close_issue(bd_program, linked_issue, folder):
                 report.closed.append(linked_issue)
             else:
