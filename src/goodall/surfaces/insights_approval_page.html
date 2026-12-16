@@ -1,0 +1,183 @@
+<!doctype html>
+<!--
+The insights approval page (ADR 0048). goodall.surfaces.insights_approval_page
+writes a copy of this file for each request, filling in its marked places:
+the look goodall's pages share (page_style.css and page_masthead.html,
+through goodall.surfaces.pages), the title, the rows of agent apps and of
+projects, the sentence, the page's document (the one-time code, days, apps
+and projects), and the portable part of the script, page_toml.js and
+insights_approval_page.js.
+
+Nothing is listening behind the page and it loads nothing. Its one way out
+is the file that Approve or Cancel hands the browser to save, which the
+waiting command picks up from the Downloads folder. The page keeps nothing
+between requests: no storage, no cookie, and a new one-time code each time.
+The rows and the first sentence are written in Python with their text
+escaped, so a screen reader reads the HTML as it is and
+tests/surfaces/test_insights_approval_page.py can check every box's name
+without a browser.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'">
+<title>goodall: share sessions with an agent</title>
+<style>
+/*GOODALL_PAGE_STYLE*/
+  /* What only this page uses. */
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 4px 20px; }
+  h2 { font-size: 1.2rem; font-weight: 600; margin: 22px 0 8px; }
+  .choices { list-style: none; margin: 0; padding: 0; }
+  .choices li { border-bottom: 1px solid var(--line); }
+  .choices li:last-child { border-bottom: none; }
+  .choices label { display: flex; gap: 12px; align-items: baseline; padding: 11px 0; cursor: pointer; }
+  .choices input { flex: none; accent-color: var(--forest); }
+  .choices .folder { font-family: var(--mono); font-size: .9rem; overflow-wrap: anywhere; }
+  .choices .found { display: block; color: var(--muted); font-size: .875rem; }
+  .ask { font-size: 1.05rem; margin: 22px 0 18px; }
+  .error-line { margin: 22px 0 18px; }
+  .buttons { display: flex; gap: 12px; align-items: center; }
+  .buttons .plain { padding: 11px 20px; }
+</style>
+</head>
+<body>
+<!--GOODALL_MASTHEAD-->
+
+<noscript><div class="noscript"><p>This page needs JavaScript to hand goodall your answer. Turn JavaScript on for local files. Nothing is shared until you approve.</p></div></noscript>
+
+<main class="wrap" id="page">
+  <h1><!--GOODALL_TITLE--></h1>
+
+  <h2>Agent apps</h2>
+  <div class="card">
+    <ul class="choices">
+<!--GOODALL_APP_ROWS-->
+    </ul>
+  </div>
+
+  <h2>Projects</h2>
+  <div class="card">
+    <ul class="choices">
+<!--GOODALL_PROJECT_ROWS-->
+    </ul>
+  </div>
+
+  <p class="ask" id="ask" aria-live="polite"><!--GOODALL_SENTENCE--></p>
+  <p class="error-line" id="nothing-to-share" role="alert" hidden>Tick at least one agent app and one project, or there is nothing to share.</p>
+
+  <div class="buttons">
+    <button type="button" class="finish-button" id="approve">Approve</button>
+    <button type="button" class="plain" id="cancel">Cancel</button>
+  </div>
+</main>
+
+<script type="application/json" id="goodall-insights-approval">GOODALL_INSIGHTS_APPROVAL</script>
+<script>
+/*GOODALL_PORTABLE_PART*/
+</script>
+<script>
+// The page itself: it reads the ticks, calls the portable part above, and
+// hands the browser the file that answers goodall.
+var starting = JSON.parse(document.getElementById("goodall-insights-approval").textContent);
+
+// What the person ticked on each app, kept apart from what is shown: an app left out because a project is
+// unticked comes back as the person had it when the project is ticked again.
+var ownTicks = [];
+for (var appIndex = 0; appIndex < starting.apps.length; appIndex++) {
+  ownTicks.push(true);
+}
+
+function projectTicks() {
+  var ticks = [];
+  var boxes = document.querySelectorAll("input[data-project]");
+  for (var index = 0; index < boxes.length; index++) {
+    ticks.push(boxes[index].checked);
+  }
+  return ticks;
+}
+
+function projectFolders() {
+  var folders = [];
+  for (var index = 0; index < starting.projects.length; index++) {
+    folders.push(starting.projects[index].folder);
+  }
+  return folders;
+}
+
+function show() {
+  var ticks = projectTicks();
+  var boxes = document.querySelectorAll("input[data-app]");
+  for (var index = 0; index < boxes.length; index++) {
+    var app = starting.apps[index];
+    var leftOut = appIsLeftOut(app, ticks);
+    var found = document.getElementById("found-app-" + index);
+    boxes[index].disabled = leftOut;
+    boxes[index].checked = ownTicks[index] && !leftOut;
+    found.textContent = leftOut ? leftOutWords(app) : app.found;
+  }
+  var going = appsThatWillGo(starting.apps, ownTicks, ticks);
+  var names = [];
+  for (var goingIndex = 0; goingIndex < going.length; goingIndex++) {
+    names.push(going[goingIndex].name);
+  }
+  var nothing = names.length === 0;
+  document.getElementById("ask").hidden = nothing;
+  document.getElementById("nothing-to-share").hidden = !nothing;
+  document.getElementById("approve").disabled = nothing;
+  if (!nothing) {
+    document.getElementById("ask").textContent = requestSentence(names, starting.first_day, starting.last_day);
+  }
+}
+
+function answer(outcome) {
+  var sources = [];
+  var folders = [];
+  if (outcome === "approved") {
+    var ticks = projectTicks();
+    var going = appsThatWillGo(starting.apps, ownTicks, ticks);
+    for (var index = 0; index < going.length; index++) {
+      sources.push(going[index].source);
+    }
+    folders = foldersThatWillGo(projectFolders(), ticks);
+  }
+  var text = answerFileText(outcome, sources, folders, starting.one_time_code, starting.file_schema_version);
+  var blob = new Blob([text], { type: "text/plain;charset=utf-8" });
+  var link = document.createElement("a");
+  link.href = URL.createObjectURL(blob);
+  link.download = starting.file_name;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  setTimeout(function () { URL.revokeObjectURL(link.href); }, 60000);
+  var heading = outcome === "approved" ? "Approved" : "Nothing was sent";
+  document.getElementById("page").innerHTML =
+    '<h1 id="done-heading"></h1><p class="muted">You can close this page.</p>';
+  document.getElementById("done-heading").textContent = heading;
+  document.title = "goodall: " + heading.toLowerCase();
+}
+
+document.addEventListener("change", function (event) {
+  var box = event.target;
+  if (box.hasAttribute("data-app")) {
+    ownTicks[parseInt(box.getAttribute("data-app"), 10)] = box.checked;
+  }
+  show();
+});
+
+document.addEventListener("click", function (event) {
+  var button = event.target.closest("button");
+  if (!button) {
+    return;
+  }
+  if (button.id === "approve" && !button.disabled) {
+    answer("approved");
+  } else if (button.id === "cancel") {
+    answer("cancelled");
+  }
+});
+
+show();
+</script>
+</body>
+</html>

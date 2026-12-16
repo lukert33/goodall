@@ -316,6 +316,7 @@ def wait_for_saved_file(
     use_file: Callable[[Path], int | None],
     reminder: Callable[[int], str],
     is_newest: Callable[[], bool] | None = None,
+    limit_seconds: float = WAIT_LIMIT_SECONDS,
 ) -> int | None:
     """Hand each new saved file to `use_file` until one ends the wait; None when the wait runs out.
 
@@ -324,11 +325,13 @@ def wait_for_saved_file(
     or one goodall refused and the person can correct on the page, which is
     still open. `reminder` gives the words for "still waiting", given the
     minutes left. When `is_newest` is given and says False, a newer form
-    has been opened and this wait raises NewerFormOpened.
+    has been opened and this wait raises NewerFormOpened. `limit_seconds`
+    is how long to wait in all; a command that lets the person choose
+    (the insights command's --wait-minutes) passes its own.
     """
     waited_seconds = 0.0
     next_reminder = REMINDER_SECONDS
-    while waited_seconds < WAIT_LIMIT_SECONDS:
+    while waited_seconds < limit_seconds:
         if is_newest is not None and not is_newest():
             raise NewerFormOpened
         for saved_file in watch.new_files():
@@ -337,8 +340,8 @@ def wait_for_saved_file(
                 return exit_code
         pause(POLL_SECONDS)
         waited_seconds += POLL_SECONDS
-        if waited_seconds >= next_reminder and waited_seconds < WAIT_LIMIT_SECONDS:
-            terminal.show_paragraph(reminder(round((WAIT_LIMIT_SECONDS - waited_seconds) / 60)))
+        if waited_seconds >= next_reminder and waited_seconds < limit_seconds:
+            terminal.show_paragraph(reminder(round((limit_seconds - waited_seconds) / 60)))
             next_reminder += REMINDER_SECONDS
     return None
 
