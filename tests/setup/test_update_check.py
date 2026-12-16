@@ -182,3 +182,58 @@ def test_check_offline_shows_the_last_check_time_as_a_person_reads_it(setup: Set
     assert "T12:00" not in out
     assert "+00:00" not in out
     assert "Goodall could not look" in out
+
+
+# The local setting that turns the check off (goodall-oxkk.5).
+
+
+def write_settings_line(setup: Setup, line: str) -> None:
+    setup.config.mkdir(parents=True, exist_ok=True)
+    (setup.config / "local-settings.toml").write_text("schema_version = 1\n" + line + "\n")
+
+
+def test_check_turned_off_in_local_settings_makes_no_request_writes_nothing_and_exits_zero(setup: Setup) -> None:
+    write_settings_line(setup, "check_for_updates = false")
+
+    code, out, err = check(setup)
+
+    assert code == exit_codes.SUCCESS
+    assert setup.runner.calls == []
+    assert sorted(path.name for path in setup.config.iterdir()) == ["local-settings.toml"]
+    assert "check_for_updates" in out
+    assert err == ""
+
+
+def test_check_turned_off_has_its_own_json_outcome(setup: Setup) -> None:
+    write_settings_line(setup, "check_for_updates = false")
+
+    code, out, _ = check(setup, "--json")
+
+    assert code == exit_codes.SUCCESS
+    assert json.loads(out) == {"outcome": "turned_off", "installed_version": "0.1.0"}
+
+
+def test_check_turned_on_in_local_settings_asks(setup: Setup) -> None:
+    write_settings_line(setup, "check_for_updates = true")
+
+    check(setup)
+
+    assert len(setup.ls_remote_calls) == 1
+
+
+def test_check_asks_when_local_settings_say_nothing_about_it_or_cannot_be_read(setup: Setup) -> None:
+    write_settings_line(setup, "this is [not toml")
+
+    check(setup)
+
+    assert len(setup.ls_remote_calls) == 1
+
+
+def test_check_asks_nothing_when_the_setting_is_neither_true_nor_false_and_says_how_to_write_it(setup: Setup) -> None:
+    write_settings_line(setup, 'check_for_updates = "no"')
+
+    code, out, _ = check(setup)
+
+    assert code == exit_codes.SUCCESS
+    assert setup.ls_remote_calls == []
+    assert "check_for_updates = true" in " ".join(out.split())
