@@ -273,6 +273,33 @@ def test_a_sent_back_issue_with_no_attempt_count_leaves_the_first_worktree_alone
     assert workspace.git("branch", "--show-current", folder=first_worktree) == "factory/goodall-aaa"
 
 
+def test_a_leftover_worktree_does_not_count_as_a_failed_attempt(workspace: FactoryWorkspace) -> None:
+    # goodall-r0ts, sent back: numbering the folder past a leftover one must not raise the count of
+    # attempts, or the next owner comment parks an issue whose count was cleared on purpose.
+    workspace.update_issue("goodall-aaa", metadata={"factory_feedback_seen_at": SEEN})
+    first_worktree = workspace.working_directory / ".claude" / "worktrees" / "factory-goodall-aaa"
+    workspace.git("worktree", "add", "-b", "factory/goodall-aaa", str(first_worktree), "origin/main")
+    workspace.add_pull_request_comment(7, NO_VERDICT, LATER)
+    workspace.factory("tick")
+
+    take_it(workspace)
+
+    assert workspace.metadata("goodall-aaa")["factory_attempts"] == "1"
+    assert workspace.metadata("goodall-aaa")["factory_worktree_number"] == "2"
+
+    # The session changes the branch and hands off, and then the owner comments on the pull request.
+    workspace.add_seat_comment("capture", "# Handoff\n\nChanged the branch.")
+    workspace.end_tmux_session("goodall-capture")
+    workspace.add_pull_request_comment(7, "Still wrong.", "2026-12-04T12:00:00Z")
+    # The first pass settles the finished session; the next one sees the comment.
+    workspace.factory("tick")
+    workspace.factory("tick")
+
+    assert "parked" not in workspace.labels("goodall-aaa")
+    assert session_started(workspace)
+    assert workspace.issue("goodall-aaa")["status"] == "open"
+
+
 def test_while_peer_reviews_are_paused_a_sent_back_seat_is_not_told_to_ask_for_reviews(
     workspace: FactoryWorkspace,
 ) -> None:
