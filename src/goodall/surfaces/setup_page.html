@@ -120,6 +120,11 @@ mode (ADR 0021) and a record repo that stays on this Mac (ADR 0023).
   .found-head .count strong { color: var(--ink); font-size: 1.05rem; }
   .found-card.nothing { opacity: .6; }
   .app-0 { --app: #2f6f4f; } .app-1 { --app: #b07a14; } .app-2 { --app: #a8481f; }
+  /* The person's own activity from ActivityWatch: not an agent app, so not one of the app-N colors. */
+  .app-activity { --app: #55606e; }
+  .by-day { margin: 10px 0 0; padding: 0; list-style: none; font-size: .875rem; }
+  .by-day li { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0 5px 26px; color: var(--muted); }
+  .by-day li span:first-child { color: var(--ink); }
   .count { color: var(--muted); font-size: .875rem; white-space: nowrap; }
   .found-row { display: flex; align-items: center; gap: 10px; padding: 9px 0 0; margin-top: 9px; border-top: 1px solid var(--line); }
   /* The folders stand under the box that takes or leaves their whole agent app. */
@@ -142,6 +147,8 @@ mode (ADR 0021) and a record repo that stays on this Mac (ADR 0023).
   .overview-day { flex: 0 0 74px; font-size: .78rem; color: var(--muted); white-space: nowrap; }
   .overview-track { position: relative; flex: 1; height: 38px; margin-bottom: 3px; background: var(--card); border: 1px solid var(--line); border-radius: 6px; cursor: pointer; touch-action: none; }
   .overview.compact .overview-track { height: 17px; margin-bottom: 2px; }
+  .overview.with-activity .overview-track { height: 50px; }
+  .overview-track rect.away { fill: none; stroke: var(--app); stroke-width: 1; vector-effect: non-scaling-stroke; }
   .overview-track svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
   .overview-track rect { fill: var(--app); }
   .overview.searching .overview-track rect { opacity: .22; }

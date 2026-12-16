@@ -91,7 +91,7 @@ from goodall.capture.activitywatch_server import (
     local_get,
     not_answering_failure,
 )
-from goodall.core.eval_config import activitywatch_is_kept_to_work_blocks, activitywatch_is_used
+from goodall.core.eval_config import activitywatch_is_the_persons_own, activitywatch_is_used
 from goodall.core.runner import CommandOutcome
 from goodall.core.terminal import Failure
 from goodall.setup import system_places
@@ -266,7 +266,7 @@ def check_no_browser_watcher(context: CheckContext) -> CheckOutcome:
     """
     if checks_have_nothing_to_ask(context):
         return passed()
-    if activitywatch_is_kept_to_work_blocks(valid_local_settings(context)):
+    if activitywatch_is_the_persons_own(valid_local_settings(context)):
         return passed(note=BROWSER_WATCHER_IN_MIXED_ACCOUNT_MODE_NOTE)
     if context.activitywatch_buckets is None:
         raise RuntimeError(f"{NO_BROWSER_WATCHER} must list {WINDOW_AND_AFK_BUCKETS_EXIST} as a prerequisite.")
@@ -290,7 +290,7 @@ def check_started_at_sign_in(context: CheckContext) -> CheckOutcome:
     """
     if checks_have_nothing_to_ask(context):
         return passed()
-    if activitywatch_is_kept_to_work_blocks(valid_local_settings(context)):
+    if activitywatch_is_the_persons_own(valid_local_settings(context)):
         return passed(note=NOT_STARTED_BY_GOODALL_IN_MIXED_ACCOUNT_MODE_NOTE)
     problems: list[Failure] = []
     if not activitywatch_launch_agent.agent_is_written():

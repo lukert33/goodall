@@ -184,7 +184,53 @@ def made_up_history(home: Path, with_annotations: bool) -> dict[str, object]:
         ]
     else:
         history["notes_and_mistakes"] = []
+    # No ActivityWatch data: goodall holds none from inside a work block, so no screen mentions ActivityWatch.
+    history["activity"] = None
     return history
+
+
+def with_made_up_activity(history: dict[str, object]) -> dict[str, object]:
+    """`history` plus the person's own activity on its most active day: 5 h 10 min at the keyboard, 15 min away.
+
+    The figures are the ones the design proposals drew (Terminal 2 h 25 min, Safari 1 h 20 min, Mail 40 min, and
+    45 min in applications goodall has no name for). The stretches sit across the hours of the day's steps.
+    """
+    day = str(history["most_active_day"])
+    steps: list[dict[str, object]] = []
+    for page_day in history["days"]:  # type: ignore[attr-defined]
+        if page_day["day"] == day:
+            steps = page_day["steps"]
+    seconds_of_day = []
+    for step in steps:
+        hours, minutes, seconds = str(step["time"]).split(":")
+        seconds_of_day.append(int(hours) * 3600 + int(minutes) * 60 + int(seconds))
+    first = (min(seconds_of_day) // 3600) * 3600
+    last = (max(seconds_of_day) // 3600 + 1) * 3600
+    # Eight stretches across the day's hours, the last of them away from the keyboard.
+    width = (last - first) // 8
+    spans = []
+    for index in range(7):
+        spans.append(
+            {
+                "day": day,
+                "from": first + index * width,
+                "to": first + index * width + width - 600,
+                "kind": "application_focus",
+            }
+        )
+    spans.append({"day": day, "from": first + 7 * width, "to": first + 7 * width + 900, "kind": "away_from_keyboard"})
+    held = dict(history)
+    held["activity"] = {
+        "days": [
+            {
+                "day": day,
+                "applications": {"Terminal": 8700, "Safari": 4800, "Mail": 2400, "other_application": 2700},
+                "away_seconds": 900,
+            }
+        ],
+        "spans": spans,
+    }
+    return held
 
 
 # ---------------------------------------------------------------------------------------------------------
@@ -212,7 +258,12 @@ OPEN_HISTORY = "pickPath('history')"
 NEXT = "press('history-next')"
 
 
-def history_wizard_shots(folder: Path, history: dict[str, object], history_with_notes: dict[str, object]) -> list[Shot]:
+def history_wizard_shots(
+    folder: Path,
+    history: dict[str, object],
+    history_with_notes: dict[str, object],
+    history_with_activity: dict[str, object],
+) -> list[Shot]:
     from goodall.surfaces import setup_page
 
     surface = "setup-page"
@@ -220,6 +271,9 @@ def history_wizard_shots(folder: Path, history: dict[str, object], history_with_
     plain = write_setup_page(folder, "wizard", setup_page.StartingAnswers(history=history, account_kind="standard"))
     with_notes = write_setup_page(
         folder, "wizard-notes", setup_page.StartingAnswers(history=history_with_notes, account_kind="standard")
+    )
+    with_activity = write_setup_page(
+        folder, "wizard-activity", setup_page.StartingAnswers(history=history_with_activity, account_kind="standard")
     )
     reading = write_setup_page(
         folder,
@@ -346,12 +400,41 @@ def history_wizard_shots(folder: Path, history: dict[str, object], history_with_
             [*to_found, eval_step("document.querySelector('[data-history-agent-app=\"Codex\"]').click()", 300)],
         ),
         Shot(
+            "setup-wizard-3-on-this-mac-activitywatch",
+            surface,
+            "On this Mac, with ActivityWatch",
+            "Goodall holds the person's own activity from inside work blocks on the days chosen: a card after the agent "
+            "apps, ticked to begin with",
+            reach,
+            with_activity,
+            to_found,
+        ),
+        Shot(
+            "setup-wizard-3-on-this-mac-activitywatch-left-out",
+            surface,
+            "On this Mac, ActivityWatch left out",
+            "Include ActivityWatch unticked: the card stays and says Left out",
+            reach,
+            with_activity,
+            [*to_found, eval_step("document.querySelector('#found-aw').click()", 300)],
+        ),
+        Shot(
             "setup-wizard-4-mark-areas",
             surface,
             "Mark areas of special concern, nothing marked",
             "The steps of the days chosen, with the overview strip",
             reach,
             plain,
+            to_moment,
+            1000,
+        ),
+        Shot(
+            "setup-wizard-4-mark-areas-activitywatch",
+            surface,
+            "Mark areas of special concern, with ActivityWatch",
+            "A lane under the agents' lanes in the overview, and a chip that shows or hides it",
+            reach,
+            with_activity,
             to_moment,
             1000,
         ),
@@ -418,6 +501,39 @@ def history_wizard_shots(folder: Path, history: dict[str, object], history_with_
             reach,
             with_notes,
             to_format,
+        ),
+        Shot(
+            "setup-wizard-5-format-activitywatch",
+            surface,
+            "Choose export format, with ActivityWatch",
+            "A row for the person's own activity, which every format includes",
+            reach,
+            with_activity,
+            to_format,
+        ),
+        Shot(
+            "setup-wizard-6-review-activitywatch",
+            surface,
+            "Review, with ActivityWatch",
+            "The activity in what goes, and its window titles and web addresses in what stays",
+            reach,
+            with_activity,
+            to_review,
+        ),
+        Shot(
+            "setup-wizard-6-review-activitywatch-left-out",
+            surface,
+            "Review, ActivityWatch left out",
+            "ActivityWatch named among what was left out, and nothing of it in what goes",
+            reach,
+            with_activity,
+            [
+                *to_found,
+                eval_step("document.querySelector('#found-aw').click()", 300),
+                eval_step(NEXT),
+                eval_step(NEXT),
+                eval_step(NEXT),
+            ],
         ),
         Shot(
             "setup-wizard-6-review",
@@ -1186,7 +1302,7 @@ def main() -> int:
             {"kind": "mistake", "day": str(history["most_active_day"])},
         ]
         shots = (
-            history_wizard_shots(pages, history, history_with_notes)
+            history_wizard_shots(pages, history, history_with_notes, with_made_up_activity(history))
             + new_record_shots(pages)
             + other_page_shots(pages, workspace)
             + menu_bar_shots(pages, workspace)

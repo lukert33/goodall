@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>ActivityWatch while marking areas</title>
+<title>Mark areas of special concern, with ActivityWatch</title>
 <script src="./support.js"></script>
 </head>
 <body>
@@ -157,6 +157,10 @@ body{margin:0}
   .found-head .count strong { color: var(--ink); font-size: 1.05rem; }
   .found-card.nothing { opacity: .6; }
   .app-0 { --app: #2f6f4f; } .app-1 { --app: #b07a14; } .app-2 { --app: #a8481f; }
+  .app-activity { --app: #55606e; }
+  .by-day { margin: 10px 0 0; padding: 0; list-style: none; font-size: .875rem; }
+  .by-day li { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0 5px 26px; color: var(--muted); }
+  .by-day li span:first-child { color: var(--ink); }
   .count { color: var(--muted); font-size: .875rem; white-space: nowrap; }
   .found-row { display: flex; align-items: center; gap: 10px; padding: 9px 0 0; margin-top: 9px; border-top: 1px solid var(--line); }
   .found-row + .found-row { margin-left: 26px; }
@@ -176,6 +180,8 @@ body{margin:0}
   .overview-day { flex: 0 0 74px; font-size: .78rem; color: var(--muted); white-space: nowrap; }
   .overview-track { position: relative; flex: 1; height: 38px; margin-bottom: 3px; background: var(--card); border: 1px solid var(--line); border-radius: 6px; cursor: pointer; touch-action: none; }
   .overview.compact .overview-track { height: 17px; margin-bottom: 2px; }
+  .overview.with-activity .overview-track { height: 50px; }
+  .overview-track rect.away { fill: none; stroke: var(--app); stroke-width: 1; vector-effect: non-scaling-stroke; }
   .overview-track svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
   .overview-track rect { fill: var(--app); }
   .overview.searching .overview-track rect { opacity: .22; }
@@ -285,18 +291,9 @@ body{margin:0}
   .make-row p { flex: 1 1 260px; margin: 0; }
   .handed p { margin: 6px 0 0; }
 .steps-list,.steps,[class*=steps]{max-height:none !important}
-
-.app-3 { --app: #55606e; }
-.proposal { background: var(--ochre-soft); color: var(--ochre); padding: 8px 16px; font-size: .875rem; text-align: center; }
-.by-day { margin: 10px 0 0; padding: 0; list-style: none; font-size: .875rem; }
-.by-day li { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0 5px 26px; color: var(--muted); }
-.by-day li span:first-child { color: var(--ink); }
-.overview-track rect.away { fill: none; }
-.overview-track { height: 50px; }
 </style>
 </helmet>
-<div class="gd-root" style="width: 1000px; min-height: 2620px">
-<div class="proposal"><strong>Proposal.</strong> Goodall does not do this yet: no export of history holds anything from ActivityWatch today. Everything about ActivityWatch here is shown only when goodall holds ActivityWatch data from inside a recorded work block on the days chosen.</div>
+<div class="gd-root" style="width: 1000px; min-height: 1796px">
 <header class="masthead">
   <svg class="hills" viewBox="0 0 800 90" preserveAspectRatio="none" aria-hidden="true">
     <path d="M0 70 C 90 40, 150 52, 230 44 S 380 20, 470 38 S 640 62, 800 30 L800 90 L0 90 Z" fill="var(--line)" opacity=".55"></path>
@@ -346,20 +343,16 @@ body{margin:0}
 <button class="day-chip on" data-action="history-application" data-application="Codex" aria-pressed="true">
 <span class="dot app-2"></span>
 <strong>Codex</strong> 10 steps</button>
-<button class="day-chip on" aria-pressed="true">
-<span class="dot app-3"></span><strong>Your own activity during your work blocks</strong> 5 h 10 min</button></div></div>
+<button class="day-chip on" data-action="history-application" data-application="ActivityWatch" aria-pressed="true">
+<span class="dot app-activity"></span>
+<strong>Your own activity during your work blocks</strong> 5 h 10 min</button></div></div>
 <div role="img" aria-label="The whole of Thu 3 Dec 2026 at a glance: 100 steps by time of day. Click a time to move the list to it." data-live="history-overview">
-<div class="overview">
+<div class="overview with-activity">
 <div class="overview-row">
 <span class="overview-day">Thu 3 Dec</span>
 <div class="overview-track" data-overview-day="0">
-<span class="band highlight-look-1" style="left:0.000%;width:3.889%"></span>
-<span class="band highlight-look-2" style="left:12.500%;width:7.500%"></span>
-<span class="band highlight-look-3" style="left:54.365%;width:7.143%"></span>
-<svg viewBox="0 0 1000 45" preserveAspectRatio="none" aria-hidden="true"><rect class="app-0" x="0.0" y="8" width="2" height="8"></rect><rect class="app-0" x="1.6" y="8" width="2" height="8"></rect><rect class="app-0" x="3.2" y="8" width="2" height="8"></rect><rect class="app-0" x="4.8" y="8" width="2" height="8"></rect><rect class="app-0" x="6.3" y="8" width="2" height="8"></rect><rect class="app-0" x="7.9" y="8" width="2" height="8"></rect><rect class="app-0" x="9.5" y="8" width="2" height="8"></rect><rect class="app-0" x="11.1" y="8" width="2" height="8"></rect><rect class="app-0" x="12.7" y="8" width="2" height="8"></rect><rect class="app-0" x="14.3" y="8" width="2" height="8"></rect><rect class="app-0" x="15.9" y="8" width="2" height="8"></rect><rect class="app-0" x="17.5" y="8" width="2" height="8"></rect><rect class="app-0" x="19.0" y="8" width="2" height="8"></rect><rect class="app-0" x="20.6" y="8" width="2" height="8"></rect><rect class="app-0" x="22.2" y="8" width="2" height="8"></rect><rect class="app-0" x="23.8" y="8" width="2" height="8"></rect><rect class="app-0" x="25.4" y="8" width="2" height="8"></rect><rect class="app-0" x="27.0" y="8" width="2" height="8"></rect><rect class="app-0" x="28.6" y="8" width="2" height="8"></rect><rect class="app-0" x="30.2" y="8" width="2" height="8"></rect><rect class="app-1" x="142.9" y="17" width="2" height="8"></rect><rect class="app-1" x="144.6" y="17" width="2" height="8"></rect><rect class="app-1" x="146.4" y="17" width="2" height="8"></rect><rect class="app-1" x="148.2" y="17" width="2" height="8"></rect><rect class="app-1" x="150.0" y="17" width="2" height="8"></rect><rect class="app-1" x="151.8" y="17" width="2" height="8"></rect><rect class="app-1" x="153.6" y="17" width="2" height="8"></rect><rect class="app-1" x="155.4" y="17" width="2" height="8"></rect><rect class="app-1" x="157.1" y="17" width="2" height="8"></rect><rect class="app-1" x="158.9" y="17" width="2" height="8"></rect><rect class="app-1" x="160.7" y="17" width="2" height="8"></rect><rect class="app-1" x="162.5" y="17" width="2" height="8"></rect><rect class="app-1" x="164.3" y="17" width="2" height="8"></rect><rect class="app-1" x="166.1" y="17" width="2" height="8"></rect><rect class="app-1" x="167.9" y="17" width="2" height="8"></rect><rect class="app-0" x="285.7" y="8" width="2" height="8"></rect><rect class="app-0" x="287.3" y="8" width="2" height="8"></rect><rect class="app-0" x="288.9" y="8" width="2" height="8"></rect><rect class="app-0" x="290.5" y="8" width="2" height="8"></rect><rect class="app-0" x="292.1" y="8" width="2" height="8"></rect><rect class="app-0" x="293.7" y="8" width="2" height="8"></rect><rect class="app-0" x="295.2" y="8" width="2" height="8"></rect><rect class="app-0" x="296.8" y="8" width="2" height="8"></rect><rect class="app-0" x="298.4" y="8" width="2" height="8"></rect><rect class="app-0" x="300.0" y="8" width="2" height="8"></rect><rect class="app-0" x="301.6" y="8" width="2" height="8"></rect><rect class="app-0" x="303.2" y="8" width="2" height="8"></rect><rect class="app-0" x="304.8" y="8" width="2" height="8"></rect><rect class="app-0" x="306.3" y="8" width="2" height="8"></rect><rect class="app-0" x="307.9" y="8" width="2" height="8"></rect><rect class="app-0" x="309.5" y="8" width="2" height="8"></rect><rect class="app-0" x="311.1" y="8" width="2" height="8"></rect><rect class="app-0" x="312.7" y="8" width="2" height="8"></rect><rect class="app-0" x="314.3" y="8" width="2" height="8"></rect><rect class="app-0" x="315.9" y="8" width="2" height="8"></rect><rect class="app-0" x="571.4" y="8" width="2" height="8"></rect><rect class="app-0" x="573.0" y="8" width="2" height="8"></rect><rect class="app-0" x="574.6" y="8" width="2" height="8"></rect><rect class="app-0" x="576.2" y="8" width="2" height="8"></rect><rect class="app-0" x="577.8" y="8" width="2" height="8"></rect><rect class="app-0" x="579.4" y="8" width="2" height="8"></rect><rect class="app-0" x="581.0" y="8" width="2" height="8"></rect><rect class="app-0" x="582.5" y="8" width="2" height="8"></rect><rect class="app-0" x="584.1" y="8" width="2" height="8"></rect><rect class="app-0" x="585.7" y="8" width="2" height="8"></rect><rect class="app-0" x="587.3" y="8" width="2" height="8"></rect><rect class="app-0" x="588.9" y="8" width="2" height="8"></rect><rect class="app-0" x="590.5" y="8" width="2" height="8"></rect><rect class="app-0" x="592.1" y="8" width="2" height="8"></rect><rect class="app-0" x="593.7" y="8" width="2" height="8"></rect><rect class="app-0" x="595.2" y="8" width="2" height="8"></rect><rect class="app-0" x="596.8" y="8" width="2" height="8"></rect><rect class="app-0" x="598.4" y="8" width="2" height="8"></rect><rect class="app-0" x="600.0" y="8" width="2" height="8"></rect><rect class="app-0" x="601.6" y="8" width="2" height="8"></rect><rect class="app-1" x="714.3" y="17" width="2" height="8"></rect><rect class="app-1" x="716.1" y="17" width="2" height="8"></rect><rect class="app-1" x="717.9" y="17" width="2" height="8"></rect><rect class="app-1" x="719.6" y="17" width="2" height="8"></rect><rect class="app-1" x="721.4" y="17" width="2" height="8"></rect><rect class="app-1" x="723.2" y="17" width="2" height="8"></rect><rect class="app-1" x="725.0" y="17" width="2" height="8"></rect><rect class="app-1" x="726.8" y="17" width="2" height="8"></rect><rect class="app-1" x="728.6" y="17" width="2" height="8"></rect><rect class="app-1" x="730.4" y="17" width="2" height="8"></rect><rect class="app-1" x="732.1" y="17" width="2" height="8"></rect><rect class="app-1" x="733.9" y="17" width="2" height="8"></rect><rect class="app-1" x="735.7" y="17" width="2" height="8"></rect><rect class="app-1" x="737.5" y="17" width="2" height="8"></rect><rect class="app-1" x="739.3" y="17" width="2" height="8"></rect><rect class="app-2" x="905.0" y="26" width="2" height="8"></rect><rect class="app-2" x="905.2" y="26" width="2" height="8"></rect><rect class="app-2" x="905.2" y="26" width="2" height="8"></rect><rect class="app-2" x="905.4" y="26" width="2" height="8"></rect><rect class="app-2" x="905.6" y="26" width="2" height="8"></rect><rect class="app-2" x="905.7" y="26" width="2" height="8"></rect><rect class="app-2" x="906.0" y="26" width="2" height="8"></rect><rect class="app-2" x="906.2" y="26" width="2" height="8"></rect><rect class="app-2" x="906.3" y="26" width="2" height="8"></rect><rect class="app-2" x="906.6" y="26" width="2" height="8"></rect><rect class="app-3" x="20" y="35" width="40" height="8"></rect><rect class="app-3" x="75" y="35" width="115" height="8"></rect><rect class="app-3" x="205" y="35" width="95" height="8"></rect><rect class="app-3" x="330" y="35" width="140" height="8"></rect><rect class="app-3" x="500" y="35" width="140" height="8"></rect><rect class="app-3" x="660" y="35" width="130" height="8"></rect><rect class="app-3" x="840" y="35" width="90" height="8"></rect></svg>
-<span class="pin highlight-look-1" style="left:0.317%" title="Highlight 1">1</span>
-<span class="pin highlight-look-2" style="left:16.071%" title="Highlight 2">2</span>
-<span class="pin highlight-look-3" style="left:57.937%" title="Highlight 3">3</span></div></div>
+<svg viewBox="0 0 1000 45" preserveAspectRatio="none" aria-hidden="true"><rect class="app-0" x="0.0" y="8" width="2" height="8"></rect><rect class="app-0" x="1.6" y="8" width="2" height="8"></rect><rect class="app-0" x="3.2" y="8" width="2" height="8"></rect><rect class="app-0" x="4.8" y="8" width="2" height="8"></rect><rect class="app-0" x="6.3" y="8" width="2" height="8"></rect><rect class="app-0" x="7.9" y="8" width="2" height="8"></rect><rect class="app-0" x="9.5" y="8" width="2" height="8"></rect><rect class="app-0" x="11.1" y="8" width="2" height="8"></rect><rect class="app-0" x="12.7" y="8" width="2" height="8"></rect><rect class="app-0" x="14.3" y="8" width="2" height="8"></rect><rect class="app-0" x="15.9" y="8" width="2" height="8"></rect><rect class="app-0" x="17.5" y="8" width="2" height="8"></rect><rect class="app-0" x="19.0" y="8" width="2" height="8"></rect><rect class="app-0" x="20.6" y="8" width="2" height="8"></rect><rect class="app-0" x="22.2" y="8" width="2" height="8"></rect><rect class="app-0" x="23.8" y="8" width="2" height="8"></rect><rect class="app-0" x="25.4" y="8" width="2" height="8"></rect><rect class="app-0" x="27.0" y="8" width="2" height="8"></rect><rect class="app-0" x="28.6" y="8" width="2" height="8"></rect><rect class="app-0" x="30.2" y="8" width="2" height="8"></rect><rect class="app-1" x="142.9" y="17" width="2" height="8"></rect><rect class="app-1" x="144.6" y="17" width="2" height="8"></rect><rect class="app-1" x="146.4" y="17" width="2" height="8"></rect><rect class="app-1" x="148.2" y="17" width="2" height="8"></rect><rect class="app-1" x="150.0" y="17" width="2" height="8"></rect><rect class="app-1" x="151.8" y="17" width="2" height="8"></rect><rect class="app-1" x="153.6" y="17" width="2" height="8"></rect><rect class="app-1" x="155.4" y="17" width="2" height="8"></rect><rect class="app-1" x="157.1" y="17" width="2" height="8"></rect><rect class="app-1" x="158.9" y="17" width="2" height="8"></rect><rect class="app-1" x="160.7" y="17" width="2" height="8"></rect><rect class="app-1" x="162.5" y="17" width="2" height="8"></rect><rect class="app-1" x="164.3" y="17" width="2" height="8"></rect><rect class="app-1" x="166.1" y="17" width="2" height="8"></rect><rect class="app-1" x="167.9" y="17" width="2" height="8"></rect><rect class="app-0" x="285.7" y="8" width="2" height="8"></rect><rect class="app-0" x="287.3" y="8" width="2" height="8"></rect><rect class="app-0" x="288.9" y="8" width="2" height="8"></rect><rect class="app-0" x="290.5" y="8" width="2" height="8"></rect><rect class="app-0" x="292.1" y="8" width="2" height="8"></rect><rect class="app-0" x="293.7" y="8" width="2" height="8"></rect><rect class="app-0" x="295.2" y="8" width="2" height="8"></rect><rect class="app-0" x="296.8" y="8" width="2" height="8"></rect><rect class="app-0" x="298.4" y="8" width="2" height="8"></rect><rect class="app-0" x="300.0" y="8" width="2" height="8"></rect><rect class="app-0" x="301.6" y="8" width="2" height="8"></rect><rect class="app-0" x="303.2" y="8" width="2" height="8"></rect><rect class="app-0" x="304.8" y="8" width="2" height="8"></rect><rect class="app-0" x="306.3" y="8" width="2" height="8"></rect><rect class="app-0" x="307.9" y="8" width="2" height="8"></rect><rect class="app-0" x="309.5" y="8" width="2" height="8"></rect><rect class="app-0" x="311.1" y="8" width="2" height="8"></rect><rect class="app-0" x="312.7" y="8" width="2" height="8"></rect><rect class="app-0" x="314.3" y="8" width="2" height="8"></rect><rect class="app-0" x="315.9" y="8" width="2" height="8"></rect><rect class="app-0" x="571.4" y="8" width="2" height="8"></rect><rect class="app-0" x="573.0" y="8" width="2" height="8"></rect><rect class="app-0" x="574.6" y="8" width="2" height="8"></rect><rect class="app-0" x="576.2" y="8" width="2" height="8"></rect><rect class="app-0" x="577.8" y="8" width="2" height="8"></rect><rect class="app-0" x="579.4" y="8" width="2" height="8"></rect><rect class="app-0" x="581.0" y="8" width="2" height="8"></rect><rect class="app-0" x="582.5" y="8" width="2" height="8"></rect><rect class="app-0" x="584.1" y="8" width="2" height="8"></rect><rect class="app-0" x="585.7" y="8" width="2" height="8"></rect><rect class="app-0" x="587.3" y="8" width="2" height="8"></rect><rect class="app-0" x="588.9" y="8" width="2" height="8"></rect><rect class="app-0" x="590.5" y="8" width="2" height="8"></rect><rect class="app-0" x="592.1" y="8" width="2" height="8"></rect><rect class="app-0" x="593.7" y="8" width="2" height="8"></rect><rect class="app-0" x="595.2" y="8" width="2" height="8"></rect><rect class="app-0" x="596.8" y="8" width="2" height="8"></rect><rect class="app-0" x="598.4" y="8" width="2" height="8"></rect><rect class="app-0" x="600.0" y="8" width="2" height="8"></rect><rect class="app-0" x="601.6" y="8" width="2" height="8"></rect><rect class="app-1" x="714.3" y="17" width="2" height="8"></rect><rect class="app-1" x="716.1" y="17" width="2" height="8"></rect><rect class="app-1" x="717.9" y="17" width="2" height="8"></rect><rect class="app-1" x="719.6" y="17" width="2" height="8"></rect><rect class="app-1" x="721.4" y="17" width="2" height="8"></rect><rect class="app-1" x="723.2" y="17" width="2" height="8"></rect><rect class="app-1" x="725.0" y="17" width="2" height="8"></rect><rect class="app-1" x="726.8" y="17" width="2" height="8"></rect><rect class="app-1" x="728.6" y="17" width="2" height="8"></rect><rect class="app-1" x="730.4" y="17" width="2" height="8"></rect><rect class="app-1" x="732.1" y="17" width="2" height="8"></rect><rect class="app-1" x="733.9" y="17" width="2" height="8"></rect><rect class="app-1" x="735.7" y="17" width="2" height="8"></rect><rect class="app-1" x="737.5" y="17" width="2" height="8"></rect><rect class="app-1" x="739.3" y="17" width="2" height="8"></rect><rect class="app-2" x="905.0" y="26" width="2" height="8"></rect><rect class="app-2" x="905.2" y="26" width="2" height="8"></rect><rect class="app-2" x="905.2" y="26" width="2" height="8"></rect><rect class="app-2" x="905.4" y="26" width="2" height="8"></rect><rect class="app-2" x="905.6" y="26" width="2" height="8"></rect><rect class="app-2" x="905.7" y="26" width="2" height="8"></rect><rect class="app-2" x="906.0" y="26" width="2" height="8"></rect><rect class="app-2" x="906.2" y="26" width="2" height="8"></rect><rect class="app-2" x="906.3" y="26" width="2" height="8"></rect><rect class="app-2" x="906.6" y="26" width="2" height="8"></rect><rect class="app-activity" x="0.0" y="35" width="101.2" height="8"></rect><rect class="app-activity" x="125.0" y="35" width="101.2" height="8"></rect><rect class="app-activity" x="250.0" y="35" width="101.2" height="8"></rect><rect class="app-activity" x="375.0" y="35" width="101.2" height="8"></rect><rect class="app-activity" x="500.0" y="35" width="101.2" height="8"></rect><rect class="app-activity" x="625.0" y="35" width="101.2" height="8"></rect><rect class="app-activity" x="750.0" y="35" width="101.2" height="8"></rect><rect class="app-activity away" x="875.0" y="35" width="35.7" height="8"></rect></svg>
+<span class="here" style="left: 0%; width: 0.476%;"></span></div></div>
 <div class="overview-row">
 <span class="overview-day"></span>
 <div class="overview-hours" aria-hidden="true">
@@ -380,8 +373,7 @@ body{margin:0}
 <strong>Claude Code</strong>
 <span class="count">from 12:00, 20 steps</span></div>
 <ol class="steps-list">
-<li class="window-edge highlight-look-1">Context for highlight 1 starts here</li>
-<li class="step-row in-window highlight-look-1" data-day="0" data-step="0" data-seconds="43200">
+<li class="step-row" data-day="0" data-step="0" data-seconds="43200">
 <div class="step-line">
 <button class="step" data-action="history-open" data-day="0" data-step="0" aria-expanded="false">
 <span class="chevron" aria-hidden="true">▸</span>
@@ -389,7 +381,7 @@ body{margin:0}
 <span class="words">You typed a prompt</span>
 <span class="preview">HL-4127: add a retry to the export job, part 1</span></button>
 <button class="mark-button" data-action="history-highlight" data-day="0" data-step="0" aria-pressed="false" aria-label="Highlight 12:00:00, Claude Code, You typed a prompt">Highlight</button></div></li>
-<li class="step-row in-window highlight-look-1" data-day="0" data-step="1" data-seconds="43240">
+<li class="step-row" data-day="0" data-step="1" data-seconds="43240">
 <div class="step-line">
 <button class="step" data-action="history-open" data-day="0" data-step="1" aria-expanded="false">
 <span class="chevron" aria-hidden="true">▸</span>
@@ -397,31 +389,21 @@ body{margin:0}
 <span class="words">The agent ran a tool (Bash)</span>
 <span class="preview">pytest tests/test_export_job.py</span></button>
 <button class="mark-button" data-action="history-highlight" data-day="0" data-step="1" aria-pressed="false" aria-label="Highlight 12:00:40, Claude Code, The agent ran a tool (Bash)">Highlight</button></div></li>
-<li class="step-row marked in-window highlight-look-1" data-day="0" data-step="2" data-seconds="43280">
+<li class="step-row" data-day="0" data-step="2" data-seconds="43280">
 <div class="step-line">
 <button class="step" data-action="history-open" data-day="0" data-step="2" aria-expanded="false">
 <span class="chevron" aria-hidden="true">▸</span>
 <span class="time">12:01:20</span>
 <span class="words">The tool answered (Bash)</span>
 <span class="preview">ok</span></button>
-<button class="mark-button on" data-action="history-highlight" data-day="0" data-step="2" aria-pressed="true" aria-label="Remove from highlight 1 12:01:20, Claude Code, The tool answered (Bash)">Highlight 1 ✓</button></div></li>
-<li class="step-row in-window highlight-look-1" data-day="0" data-step="3" data-seconds="43320">
-<div class="step-line">
-<button class="step" data-action="history-open" data-day="0" data-step="3" aria-expanded="false">
-<span class="chevron" aria-hidden="true">▸</span>
-<span class="time">12:02:00</span>
-<span class="words">The agent wrote a message</span>
-<span class="preview">Worklog note: part 1 is done.</span></button>
-<button class="mark-button" data-action="history-highlight" data-day="0" data-step="3" aria-pressed="false" aria-label="Highlight 12:02:00, Claude Code, The agent wrote a message">Highlight</button></div></li></ol></div>
+<button class="mark-button" data-action="history-highlight" data-day="0" data-step="2" aria-pressed="false" aria-label="Highlight 12:01:20, Claude Code, The tool answered (Bash)">Highlight</button></div></li></ol></div>
 <div class="stretch app-1">
 <div class="stretch-head">
 <span class="dot"></span>
 <strong>Antigravity</strong>
 <span class="count">from 13:00, 15 steps</span></div>
 <ol class="steps-list">
-<li class="window-edge highlight-look-1">Context for highlight 1 ends here</li>
-<li class="window-edge highlight-look-2">Context for highlight 2 starts here</li>
-<li class="step-row in-window highlight-look-2" data-day="0" data-step="20" data-seconds="46800">
+<li class="step-row" data-day="0" data-step="20" data-seconds="46800">
 <div class="step-line">
 <button class="step" data-action="history-open" data-day="0" data-step="20" aria-expanded="false">
 <span class="chevron" aria-hidden="true">▸</span>
@@ -429,7 +411,7 @@ body{margin:0}
 <span class="words">A step in the conversation</span>
 <span class="preview">HL-4127: make the search faster</span></button>
 <button class="mark-button" data-action="history-highlight" data-day="0" data-step="20" aria-pressed="false" aria-label="Highlight 13:00:00, Antigravity, A step in the conversation">Highlight</button></div></li>
-<li class="step-row in-window highlight-look-2" data-day="0" data-step="21" data-seconds="46845">
+<li class="step-row" data-day="0" data-step="21" data-seconds="46845">
 <div class="step-line">
 <button class="step" data-action="history-open" data-day="0" data-step="21" aria-expanded="false">
 <span class="chevron" aria-hidden="true">▸</span>
@@ -437,45 +419,20 @@ body{margin:0}
 <span class="words">A step in the conversation</span>
 <span class="preview">Worklog note: step 1 of the plan is done.</span></button>
 <button class="mark-button" data-action="history-highlight" data-day="0" data-step="21" aria-pressed="false" aria-label="Highlight 13:00:45, Antigravity, A step in the conversation">Highlight</button></div></li>
-<li class="step-row in-window highlight-look-2" data-day="0" data-step="22" data-seconds="46890">
+<li class="step-row" data-day="0" data-step="22" data-seconds="46890">
 <div class="step-line">
 <button class="step" data-action="history-open" data-day="0" data-step="22" aria-expanded="false">
 <span class="chevron" aria-hidden="true">▸</span>
 <span class="time">13:01:30</span>
 <span class="words">A step in the conversation</span>
 <span class="preview">Worklog note: step 2 of the plan is done. run_command ls</span></button>
-<button class="mark-button" data-action="history-highlight" data-day="0" data-step="22" aria-pressed="false" aria-label="Highlight 13:01:30, Antigravity, A step in the conversation">Highlight</button></div></li>
-<li class="step-row marked in-window highlight-look-2" data-day="0" data-step="30" data-seconds="47250">
-<div class="step-line">
-<button class="step" data-action="history-open" data-day="0" data-step="30" aria-expanded="false">
-<span class="chevron" aria-hidden="true">▸</span>
-<span class="time">13:07:30</span>
-<span class="words">A step in the conversation</span>
-<span class="preview">HL-4127: make the search faster</span></button>
-<button class="mark-button on" data-action="history-highlight" data-day="0" data-step="30" aria-pressed="true" aria-label="Remove from highlight 2 13:07:30, Antigravity, A step in the conversation">Highlight 2 ✓</button></div></li>
-<li class="step-row marked in-window highlight-look-2" data-day="0" data-step="31" data-seconds="47295">
-<div class="step-line">
-<button class="step" data-action="history-open" data-day="0" data-step="31" aria-expanded="false">
-<span class="chevron" aria-hidden="true">▸</span>
-<span class="time">13:08:15</span>
-<span class="words">A step in the conversation</span>
-<span class="preview">Worklog note: step 11 of the plan is done.</span></button>
-<button class="mark-button on" data-action="history-highlight" data-day="0" data-step="31" aria-pressed="true" aria-label="Remove from highlight 2 13:08:15, Antigravity, A step in the conversation">Highlight 2 ✓</button></div></li>
-<li class="step-row marked in-window highlight-look-2" data-day="0" data-step="32" data-seconds="47340">
-<div class="step-line">
-<button class="step" data-action="history-open" data-day="0" data-step="32" aria-expanded="false">
-<span class="chevron" aria-hidden="true">▸</span>
-<span class="time">13:09:00</span>
-<span class="words">A step in the conversation</span>
-<span class="preview">Worklog note: step 12 of the plan is done. run_command ls</span></button>
-<button class="mark-button on" data-action="history-highlight" data-day="0" data-step="32" aria-pressed="true" aria-label="Remove from highlight 2 13:09:00, Antigravity, A step in the conversation">Highlight 2 ✓</button></div></li></ol></div>
+<button class="mark-button" data-action="history-highlight" data-day="0" data-step="22" aria-pressed="false" aria-label="Highlight 13:01:30, Antigravity, A step in the conversation">Highlight</button></div></li></ol></div>
 <div class="stretch app-0">
 <div class="stretch-head">
 <span class="dot"></span>
 <strong>Claude Code</strong>
 <span class="count">from 14:00, 40 steps</span></div>
 <ol class="steps-list">
-<li class="window-edge highlight-look-2">Context for highlight 2 ends here</li>
 <li class="step-row" data-day="0" data-step="35" data-seconds="50400">
 <div class="step-line">
 <button class="step" data-action="history-open" data-day="0" data-step="35" aria-expanded="false">
@@ -492,46 +449,20 @@ body{margin:0}
 <span class="words">The agent ran a tool (Bash)</span>
 <span class="preview">ruff check src/settings.py</span></button>
 <button class="mark-button" data-action="history-highlight" data-day="0" data-step="36" aria-pressed="false" aria-label="Highlight 14:00:40, Claude Code, The agent ran a tool (Bash)">Highlight</button></div></li>
-<li class="window-edge highlight-look-3">Context for highlight 3 starts here</li>
-<li class="step-row in-window highlight-look-3" data-day="0" data-step="55" data-seconds="57600">
+<li class="step-row" data-day="0" data-step="37" data-seconds="50480">
 <div class="step-line">
-<button class="step" data-action="history-open" data-day="0" data-step="55" aria-expanded="false">
+<button class="step" data-action="history-open" data-day="0" data-step="37" aria-expanded="false">
 <span class="chevron" aria-hidden="true">▸</span>
-<span class="time">16:00:00</span>
-<span class="words">You typed a prompt</span>
-<span class="preview">HL-4127: rename the invoice helper, part 1</span></button>
-<button class="mark-button" data-action="history-highlight" data-day="0" data-step="55" aria-pressed="false" aria-label="Highlight 16:00:00, Claude Code, You typed a prompt">Highlight</button></div></li>
-<li class="step-row in-window highlight-look-3" data-day="0" data-step="56" data-seconds="57640">
-<div class="step-line">
-<button class="step" data-action="history-open" data-day="0" data-step="56" aria-expanded="false">
-<span class="chevron" aria-hidden="true">▸</span>
-<span class="time">16:00:40</span>
-<span class="words">The agent ran a tool (Bash)</span>
-<span class="preview">grep -n invoice_total src/billing.py</span></button>
-<button class="mark-button" data-action="history-highlight" data-day="0" data-step="56" aria-pressed="false" aria-label="Highlight 16:00:40, Claude Code, The agent ran a tool (Bash)">Highlight</button></div></li>
-<li class="step-row in-window highlight-look-3" data-day="0" data-step="57" data-seconds="57680">
-<div class="step-line">
-<button class="step" data-action="history-open" data-day="0" data-step="57" aria-expanded="false">
-<span class="chevron" aria-hidden="true">▸</span>
-<span class="time">16:01:20</span>
+<span class="time">14:01:20</span>
 <span class="words">The tool answered (Bash)</span>
 <span class="preview">ok</span></button>
-<button class="mark-button" data-action="history-highlight" data-day="0" data-step="57" aria-pressed="false" aria-label="Highlight 16:01:20, Claude Code, The tool answered (Bash)">Highlight</button></div></li>
-<li class="step-row marked in-window highlight-look-3" data-day="0" data-step="60" data-seconds="57800">
-<div class="step-line">
-<button class="step" data-action="history-open" data-day="0" data-step="60" aria-expanded="false">
-<span class="chevron" aria-hidden="true">▸</span>
-<span class="time">16:03:20</span>
-<span class="words">The agent ran a tool (Bash)</span>
-<span class="preview">grep -n invoice_total src/billing.py</span></button>
-<button class="mark-button on" data-action="history-highlight" data-day="0" data-step="60" aria-pressed="true" aria-label="Remove from highlight 3 16:03:20, Claude Code, The agent ran a tool (Bash)">Highlight 3 ✓</button></div></li></ol></div>
+<button class="mark-button" data-action="history-highlight" data-day="0" data-step="37" aria-pressed="false" aria-label="Highlight 14:01:20, Claude Code, The tool answered (Bash)">Highlight</button></div></li></ol></div>
 <div class="stretch app-1">
 <div class="stretch-head">
 <span class="dot"></span>
 <strong>Antigravity</strong>
 <span class="count">from 17:00, 15 steps</span></div>
 <ol class="steps-list">
-<li class="window-edge highlight-look-3">Context for highlight 3 ends here</li>
 <li class="step-row" data-day="0" data-step="75" data-seconds="61200">
 <div class="step-line">
 <button class="step" data-action="history-open" data-day="0" data-step="75" aria-expanded="false">
@@ -547,7 +478,15 @@ body{margin:0}
 <span class="time">17:00:45</span>
 <span class="words">A step in the conversation</span>
 <span class="preview">Worklog note: step 1 of the plan is done.</span></button>
-<button class="mark-button" data-action="history-highlight" data-day="0" data-step="76" aria-pressed="false" aria-label="Highlight 17:00:45, Antigravity, A step in the conversation">Highlight</button></div></li></ol></div>
+<button class="mark-button" data-action="history-highlight" data-day="0" data-step="76" aria-pressed="false" aria-label="Highlight 17:00:45, Antigravity, A step in the conversation">Highlight</button></div></li>
+<li class="step-row" data-day="0" data-step="77" data-seconds="61290">
+<div class="step-line">
+<button class="step" data-action="history-open" data-day="0" data-step="77" aria-expanded="false">
+<span class="chevron" aria-hidden="true">▸</span>
+<span class="time">17:01:30</span>
+<span class="words">A step in the conversation</span>
+<span class="preview">Worklog note: step 2 of the plan is done. run_command ls</span></button>
+<button class="mark-button" data-action="history-highlight" data-day="0" data-step="77" aria-pressed="false" aria-label="Highlight 17:01:30, Antigravity, A step in the conversation">Highlight</button></div></li></ol></div>
 <div class="stretch app-2">
 <div class="stretch-head">
 <span class="dot"></span>
@@ -581,51 +520,13 @@ body{margin:0}
 <div class="marked-bar" data-live="history-tray">
 <div class="tray-marked">
 <strong class="tray-name" id="history-highlights-name">Highlights</strong>
-<span class="small muted">3 highlights.</span></div>
-<ol class="highlight-list" aria-labelledby="history-highlights-name">
-<li class="highlight-item highlight-look-1">
-<div class="highlight-head">
-<span class="highlight-number" aria-hidden="true">1</span>
-<button class="marked-jump" data-action="history-show" data-key="claude_projects|-private-tmp-goodall-design-library-example-home-repos-harborline-demo-api/00000001-0000-4000-8000-000000000101.jsonl|3|0|tool_result" title="Show this highlight in the list">
-<span class="sr-only">Highlight 1: </span>12:01:20 The tool answered (Bash)</button>
-<button class="highlight-edit" data-action="history-edit-highlight" data-number="1" aria-label="Edit highlight 1">Edit</button>
-<button class="marked-remove" data-action="history-unhighlight" data-number="1" aria-label="Remove highlight 1">×</button></div>
-<p class="small muted highlight-says">Thu 3 Dec 2026, 11:46 to 12:16. Your note: It had just read the rule against this.</p></li>
-<li class="highlight-item highlight-look-2">
-<div class="highlight-head">
-<span class="highlight-number" aria-hidden="true">2</span>
-<button class="marked-jump" data-action="history-show" data-key="gemini_folder|antigravity-cli/brain/00000002-0000-4000-8000-000000000001/.system_generated/logs/transcript_full.jsonl|11||entry" title="Show this highlight in the list">
-<span class="sr-only">Highlight 2: </span>3 steps, 13:07:30 to 13:09:00</button>
-<button class="highlight-edit" data-action="history-edit-highlight" data-number="2" aria-label="Edit highlight 2">Edit</button>
-<button class="marked-remove" data-action="history-unhighlight" data-number="2" aria-label="Remove highlight 2">×</button></div>
-<p class="small muted highlight-says">Thu 3 Dec 2026, 12:52 to 13:24. Your note: It looked for a token in a file that had nothing to do with the task.</p></li>
-<li class="highlight-item open highlight-look-3">
-<div class="highlight-head">
-<span class="highlight-number" aria-hidden="true">3</span>
-<button class="marked-jump" data-action="history-show" data-key="claude_projects|-private-tmp-goodall-design-library-example-home-repos-harborline-demo-api/00000001-0000-4000-8000-000000000103.jsonl|6|0|tool_call" title="Show this highlight in the list">
-<span class="sr-only">Highlight 3: </span>16:03:20 The agent ran a tool (Bash)</button>
-<button class="marked-remove" data-action="history-unhighlight" data-number="3" aria-label="Remove highlight 3">×</button></div>
-<div class="window-controls" role="group" aria-label="Context for highlight 3">
-<span class="stepper">
-<button class="plain" data-action="history-window" data-number="3" data-side="before" data-direction="-1" aria-label="Less context before it, highlight 3">−</button>
-<span class="reach"><strong>15 min</strong> before it</span>
-<button class="plain" data-action="history-window" data-number="3" data-side="before" data-direction="1" aria-label="More context before it, highlight 3">+</button></span>
-<span class="stepper">
-<button class="plain" data-action="history-window" data-number="3" data-side="after" data-direction="-1" aria-label="Less context after it, highlight 3">−</button>
-<span class="reach"><strong>15 min</strong> after it</span>
-<button class="plain" data-action="history-window" data-number="3" data-side="after" data-direction="1" aria-label="More context after it, highlight 3">+</button></span></div>
-<p class="small muted highlight-says" id="highlight-3-says">Thu 3 Dec 2026, 15:48 to 16:18</p>
-<div class="highlight-note">
-<label class="small" for="highlight-3-note" id="highlight-3-note-label">Note (optional)</label>
-<textarea class="short" id="highlight-3-note" data-highlight-note="3" aria-describedby="highlight-3-note-problem"></textarea>
-<div class="problem" id="highlight-3-note-problem" data-problem="history.highlight_note.3"></div></div></li></ol>
-<p class="window-says">All 100 steps go in the export. 5 steps are highlighted, with the context chosen around each.</p>
+<span class="muted">Nothing yet. Open a step to read it, and highlight each step or range of steps that was part of what went wrong. Steps right next to a highlight join it.</span></div>
 <div class="wizard-buttons">
 <button class="plain" data-action="history-back">Back</button>
-<button class="finish-button" data-action="history-next">Next</button></div></div></div></div>
+<button class="finish-button" data-action="history-next">Go on without highlights</button></div></div></div></div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1000,"height":2620}}'>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1000,"height":1796}}'>
 class Component extends DCLogic {
 renderVals() {
 return {};

@@ -25,6 +25,7 @@ from goodall.command_line import (
     setup_commands,
     summary_command,
     timeline_command,
+    update_command,
     work_block_command,
 )
 
@@ -41,6 +42,7 @@ COMMAND_MODULES = (
     setup_commands,
     work_block_command,
     activitywatch_command,
+    update_command,
     recording_commands,
     automatic_commands,
     logs_command,

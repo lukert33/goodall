@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>ActivityWatch in the export formats</title>
+<title>On this Mac, with ActivityWatch</title>
 <script src="./support.js"></script>
 </head>
 <body>
@@ -157,6 +157,10 @@ body{margin:0}
   .found-head .count strong { color: var(--ink); font-size: 1.05rem; }
   .found-card.nothing { opacity: .6; }
   .app-0 { --app: #2f6f4f; } .app-1 { --app: #b07a14; } .app-2 { --app: #a8481f; }
+  .app-activity { --app: #55606e; }
+  .by-day { margin: 10px 0 0; padding: 0; list-style: none; font-size: .875rem; }
+  .by-day li { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0 5px 26px; color: var(--muted); }
+  .by-day li span:first-child { color: var(--ink); }
   .count { color: var(--muted); font-size: .875rem; white-space: nowrap; }
   .found-row { display: flex; align-items: center; gap: 10px; padding: 9px 0 0; margin-top: 9px; border-top: 1px solid var(--line); }
   .found-row + .found-row { margin-left: 26px; }
@@ -176,6 +180,8 @@ body{margin:0}
   .overview-day { flex: 0 0 74px; font-size: .78rem; color: var(--muted); white-space: nowrap; }
   .overview-track { position: relative; flex: 1; height: 38px; margin-bottom: 3px; background: var(--card); border: 1px solid var(--line); border-radius: 6px; cursor: pointer; touch-action: none; }
   .overview.compact .overview-track { height: 17px; margin-bottom: 2px; }
+  .overview.with-activity .overview-track { height: 50px; }
+  .overview-track rect.away { fill: none; stroke: var(--app); stroke-width: 1; vector-effect: non-scaling-stroke; }
   .overview-track svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
   .overview-track rect { fill: var(--app); }
   .overview.searching .overview-track rect { opacity: .22; }
@@ -285,17 +291,9 @@ body{margin:0}
   .make-row p { flex: 1 1 260px; margin: 0; }
   .handed p { margin: 6px 0 0; }
 .steps-list,.steps,[class*=steps]{max-height:none !important}
-
-.app-3 { --app: #55606e; }
-.proposal { background: var(--ochre-soft); color: var(--ochre); padding: 8px 16px; font-size: .875rem; text-align: center; }
-.by-day { margin: 10px 0 0; padding: 0; list-style: none; font-size: .875rem; }
-.by-day li { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0 5px 26px; color: var(--muted); }
-.by-day li span:first-child { color: var(--ink); }
-.overview-track rect.away { fill: none; }
 </style>
 </helmet>
-<div class="gd-root" style="width: 1000px; min-height: 1360px">
-<div class="proposal"><strong>Proposal.</strong> Goodall does not do this yet: no export of history holds anything from ActivityWatch today. Everything about ActivityWatch here is shown only when goodall holds ActivityWatch data from inside a recorded work block on the days chosen.</div>
+<div class="gd-root" style="width: 1000px; min-height: 1393px">
 <header class="masthead">
   <svg class="hills" viewBox="0 0 800 90" preserveAspectRatio="none" aria-hidden="true">
     <path d="M0 70 C 90 40, 150 52, 230 44 S 380 20, 470 38 S 640 62, 800 30 L800 90 L0 90 Z" fill="var(--line)" opacity=".55"></path>
@@ -322,30 +320,76 @@ body{margin:0}
 <ol class="wizard-steps" aria-label="Steps">
 <li class="done"><span class="num">1</span> Start</li>
 <li class="done"><span class="num">2</span> <button class="step-name" data-action="history-goto" data-screen="happened">What happened</button></li>
-<li class="done"><span class="num">3</span> <button class="step-name" data-action="history-goto" data-screen="found">On this Mac</button></li>
-<li class="done"><span class="num">4</span> <button class="step-name" data-action="history-goto" data-screen="moment">Mark areas of special concern</button></li>
-<li class="now" aria-current="step"><span class="num">5</span> Choose export format</li>
+<li class="now" aria-current="step"><span class="num">3</span> On this Mac</li>
+<li class=""><span class="num">4</span> Mark areas of special concern</li>
+<li class=""><span class="num">5</span> Choose export format</li>
 <li class=""><span class="num">6</span> Review</li>
 <li class=""><span class="num">7</span> Done</li></ol>
-<h1>Choose secure export format</h1>
-<p class="muted lead">Nothing is automatically shared. Goodall will save the secure export to your device.</p>
-<h3 id="history-sharing-question" class="name">How much to share</h3>
-<table class="formats" role="radiogroup" aria-labelledby="history-sharing-question"><thead><tr><td></td><th scope="col" class="on"><label for="sharing-metadata">
-<input type="radio" id="sharing-metadata" name="sharing_level" value="metadata" data-choice="history.sharing_level" checked="{{ true }}">
-<span class="format-name">Metadata with export notes</span></label></th><th scope="col" class=" unavailable"><label for="sharing-redacted-highlights">
-<input type="radio" id="sharing-redacted-highlights" name="sharing_level" value="redacted_highlights" disabled="{{ true }}">
-<span class="format-name">Redacted records of highlighted steps, metadata only for the rest of the selected range.</span>
-<span class="small muted not-built">Not built yet for history.</span></label></th><th scope="col" class=" unavailable"><label for="sharing-redacted">
-<input type="radio" id="sharing-redacted" name="sharing_level" value="redacted" disabled="{{ true }}">
-<span class="format-name">A redacted record</span>
-<span class="small muted not-built">Not built yet for history.</span></label></th></tr></thead><tbody><tr><th scope="row">Times, kinds of step, tools and agent apps, for everything in the days you chose.</th><td class="yes on"><span aria-hidden="true">✓</span><span class="sr-only">Included</span></td><td class="yes  unavailable"><span aria-hidden="true">✓</span><span class="sr-only">Included</span></td><td class="yes  unavailable"><span aria-hidden="true">✓</span><span class="sr-only">Included</span></td></tr><tr><th scope="row">Your own activity from ActivityWatch during your work blocks: which application was in front, and when you were away.</th><td class="yes on"><span aria-hidden="true">✓</span><span class="sr-only">Included</span></td><td class="yes unavailable"><span aria-hidden="true">✓</span><span class="sr-only">Included</span></td><td class="yes unavailable"><span aria-hidden="true">✓</span><span class="sr-only">Included</span></td></tr><tr><th scope="row">What you wrote in this export summary: what happened, what was lost, and each highlight with its context and your note.</th><td class="yes on"><span aria-hidden="true">✓</span><span class="sr-only">Included</span></td><td class="yes  unavailable"><span aria-hidden="true">✓</span><span class="sr-only">Included</span></td><td class="yes  unavailable"><span aria-hidden="true">✓</span><span class="sr-only">Included</span></td></tr><tr><th scope="row">Rich transcripts for only the steps you highlighted, redacted to protect privacy.</th><td class="no on"><span aria-hidden="true">✗</span><span class="sr-only">Not included</span></td><td class="yes  unavailable"><span aria-hidden="true">✓</span><span class="sr-only">Included</span></td><td class="yes  unavailable"><span aria-hidden="true">✓</span><span class="sr-only">Included</span></td></tr><tr><th scope="row">Rich transcripts for all sessions selected, redacted to protect privacy.</th><td class="no on"><span aria-hidden="true">✗</span><span class="sr-only">Not included</span></td><td class="no  unavailable"><span aria-hidden="true">✗</span><span class="sr-only">Not included</span></td><td class="yes  unavailable"><span aria-hidden="true">✓</span><span class="sr-only">Included</span></td></tr></tbody></table>
-<div class="problem" data-problem="history.sharing_level"></div>
+<h1>What’s on this Mac</h1>
+<p class="muted lead">What your agents recorded on Thu 3 Dec 2026. Untick an agent app or a folder to leave it out.</p>
+<div class="found-card">
+<div class="found-head">
+<span class="app-name app-0">Claude Code</span>
+<span class="count"><strong>60</strong> steps</span></div>
+<div class="found-row">
+<input type="checkbox" id="found-0-all" aria-labelledby="found-0-all-name" aria-describedby="found-0-all-help" data-history-agent-app="Claude Code" checked="{{ true }}">
+<label for="found-0-all" id="found-0-all-name">Include Claude Code</label>
+<span class="count" id="found-0-all-help">3 sessions</span></div>
+<div class="found-row">
+<input type="checkbox" id="found-0-0" aria-labelledby="found-0-0-name" aria-describedby="found-0-0-help" data-history-folder="/private/tmp/goodall-design-library-example/home/repos/harborline-demo-api" checked="{{ true }}">
+<label for="found-0-0" id="found-0-0-name"><span class="mono">~/repos/harborline-demo-api</span></label>
+<span class="count" id="found-0-0-help">3 sessions</span></div></div>
+<div class="found-card">
+<div class="found-head">
+<span class="app-name app-1">Antigravity</span>
+<span class="count"><strong>30</strong> steps</span></div>
+<div class="found-row">
+<input type="checkbox" id="found-1-all" aria-labelledby="found-1-all-name" aria-describedby="found-1-all-help" data-history-agent-app="Antigravity" checked="{{ true }}">
+<label for="found-1-all" id="found-1-all-name">Include Antigravity</label>
+<span class="count" id="found-1-all-help">2 conversations</span></div>
+<p class="muted found-note">Antigravity does not arrange sessions in folders, so you can only filter out dates, or leave Antigravity out of this export entirely.</p></div>
+<div class="found-card">
+<div class="found-head">
+<span class="app-name app-2">Codex</span>
+<span class="count"><strong>10</strong> steps</span></div>
+<div class="found-row">
+<input type="checkbox" id="found-2-all" aria-labelledby="found-2-all-name" aria-describedby="found-2-all-help" data-history-agent-app="Codex" checked="{{ true }}">
+<label for="found-2-all" id="found-2-all-name">Include Codex</label>
+<span class="count" id="found-2-all-help">1 thread</span></div>
+<div class="found-row">
+<input type="checkbox" id="found-2-0" aria-labelledby="found-2-0-name" aria-describedby="found-2-0-help" data-history-folder="/private/tmp/goodall-design-library-example/home/repos/harborline-demo-api" checked="{{ true }}">
+<label for="found-2-0" id="found-2-0-name"><span class="mono">~/repos/harborline-demo-api</span></label>
+<span class="count" id="found-2-0-help">1 thread</span></div></div>
+<div class="found-card">
+<div class="found-head">
+<span class="app-name app-activity">ActivityWatch</span>
+<span class="count"><strong>5 h 10 min</strong> at the keyboard</span></div>
+<div class="found-row">
+<input type="checkbox" id="found-aw" aria-labelledby="found-aw-name" aria-describedby="found-aw-help" data-history-activity="" checked="{{ true }}">
+<label for="found-aw" id="found-aw-name">Include ActivityWatch</label>
+<span class="count" id="found-aw-help">3 applications and others</span></div>
+<ul class="by-day">
+<li>
+<span>Terminal</span>
+<span>2 h 25 min</span></li>
+<li>
+<span>Safari</span>
+<span>1 h 20 min</span></li>
+<li>
+<span>Mail</span>
+<span>40 min</span></li>
+<li>
+<span>Other applications</span>
+<span>45 min</span></li></ul>
+<p class="muted found-note">What you were doing yourself during your work blocks: which application was in front and when you were away. Window titles and web addresses stay on this Mac.</p></div>
+<div class="problem" data-problem="history.folders"></div>
+<p class="range-total"><strong>100 steps and 5 h 10 min of your own activity during your work blocks go in the export.</strong> For each step: when it happened, what kind of step it was, and which tool. For your own activity: the application and the times. No prompts, replies, commands or window titles.</p>
 <div class="wizard-buttons">
 <button class="plain" data-action="history-back">Back</button>
 <button class="finish-button" data-action="history-next">Next</button></div></div></div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1000,"height":1360}}'>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1000,"height":1393}}'>
 class Component extends DCLogic {
 renderVals() {
 return {};

@@ -61,7 +61,10 @@ planning them goodall checks that it can find the clone, that `uv` is
 - The goodall in your home folder stays. In the administrator account,
   typing `goodall` may run either one, depending on your PATH; both read
   the same files.
-- **To update goodall later**, run `git pull` in the clone, then
+- **To update goodall later**, run `goodall update` for your own copy: it moves the clone to the newest tagged
+  version and reinstalls, and stops while a work block is open. For the one every account runs (it changes
+  nothing there), an administrator moves the clone to that tag and runs `scripts/install-for-every-account.sh`.
+  By hand: run `git pull` in the clone, then
   `uv tool install --reinstall ./goodall` for your own copy and
   `scripts/install-for-every-account.sh` for the one every account runs.
   The script runs the same commands as below, whether or not goodall is
