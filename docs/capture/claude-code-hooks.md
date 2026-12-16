@@ -116,6 +116,18 @@ A goodall that hangs is stopped after 5 seconds, and the prompt goes
 through; Claude Code's own `timeout` beside each hook, 10 seconds, is a
 second line.
 
+This was tested by hand on 2026-12-16 in Claude Code 2.1.326's command
+line, both with `claude -p` and in a session a person types into, with
+the hooks in a project's settings and stand-ins for goodall (goodall-td0i).
+A missing goodall, one that exits 1, one that hangs and the hooks-off file
+each let the prompt through; the hang added about 5 seconds. A refusal
+(exit 2) stopped the prompt. Claude Code then shows
+`UserPromptSubmit operation blocked by hook:`, the whole command above in
+square brackets, goodall's own words after it, and the prompt. What goodall
+writes to standard error when it lets a prompt through is shown nowhere,
+not even in the detailed transcript (ctrl+o), and does not reach the model.
+The desktop app's Code tab was not tested.
+
 **To turn every goodall hook off at once**, in Claude Code and Antigravity
 alike, without editing any settings, run this in Terminal:
 
