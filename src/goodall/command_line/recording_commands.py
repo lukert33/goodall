@@ -12,7 +12,7 @@ tests/command_line/test_help_golden.py.
 import argparse
 from pathlib import Path
 
-from goodall.attribution.timeline_command import build_timeline_after_work_block
+from goodall.attribution.timeline_command import build_timeline_after_work_block, build_timeline_without_gap_warnings
 from goodall.capture.annotate_command import CORRECTING_THE_RECORD, NoteRequest, run_annotate
 from goodall.capture.keep_recording_command import run_keep_recording
 from goodall.capture.status import run_status
@@ -178,11 +178,11 @@ def run(command_name: str, arguments: argparse.Namespace, context: CommandContex
             runner,
             clock,
             as_json=arguments.json,
-            timeline_builder=build_timeline_after_work_block,
+            timeline_builder=build_timeline_without_gap_warnings,
             until_stopped=arguments.until_stopped,
         )
     if command_name == "check-time-limit":
-        return run_check_time_limit(terminal, runner, clock, timeline_builder=build_timeline_after_work_block)
+        return run_check_time_limit(terminal, runner, clock, timeline_builder=build_timeline_without_gap_warnings)
     if command_name == "icon-state":
         return run_icon_state(terminal, clock, as_json=arguments.json)
     note_request = NoteRequest(text=arguments.text, as_json=arguments.json, text_file=arguments.file, at=arguments.at)

@@ -25,7 +25,7 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -530,7 +530,9 @@ def test_a_problem_the_timeline_builder_reports_is_a_warning_and_stop_still_succ
     run_goodall(eval_account, ["start"])
     eval_account.clock.advance(timedelta(minutes=30))
 
-    def broken_builder(eval_reading: EvalForThisAccount, now: datetime) -> work_block_commands.TimelineOutcome:
+    def broken_builder(
+        eval_reading: EvalForThisAccount, now: datetime, ended_work_block_ids: Collection[str]
+    ) -> work_block_commands.TimelineOutcome:
         failure = Failure(
             kind="timeline_problem",
             what_happened="The timeline could not be built.",

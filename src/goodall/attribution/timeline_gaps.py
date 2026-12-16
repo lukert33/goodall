@@ -1,8 +1,10 @@
 """What `goodall timeline` says about work in a work block that is not in its entries.
 
-Who calls it: goodall.attribution.timeline_command, for the work block it
-shows, ended or still running. It returns warnings, shown below the rows
-and in the `warnings` of `--json`, so the document keeps its shape.
+Who calls it: goodall.attribution.timeline_command, for the work block
+`goodall timeline` shows, ended or still running, and for a work block that
+has just ended, which `goodall stop`, `pause`, `start` and `status` show
+(goodall-ui7k). It returns warnings, shown on standard error and in the
+`warnings` of `--json`, so each document keeps its shape.
 
 A reader of a timeline sees only what goodall recorded. When the person
 spent time in an application that holds agent sessions goodall does not
@@ -50,8 +52,8 @@ class CapturedFrom:
 
     An entry comes from it when its `source` is `source` and its
     `source_application` is one of `source_applications`. `described` names
-    the application for a person, and `not_copied` says what in it goodall
-    does not copy.
+    the application for a person, `not_copied` says why its work may be
+    missing, and `what_to_do_next` what to do about it, or nothing.
     """
 
     application: str
@@ -59,11 +61,16 @@ class CapturedFrom:
     source_applications: tuple[str, ...]
     described: str
     not_copied: str
+    what_to_do_next: str = (
+        f"If you worked there, say what you did in a note with `{ANNOTATE_COMMAND}`, so the record shows it."
+    )
 
 
 # The Claude app's agent sessions are its Code tab's (`claude-desktop`);
 # Claude Code in a terminal is in another window, so its entries do not
-# count. The ChatGPT app carries Codex, whose threads it writes as
+# count. Its words are the project owner's, to use exactly (goodall-ui7k,
+# 2026-12-16): they claim no cause goodall does not know for sure, and end
+# with no next step. The ChatGPT app carries Codex, whose threads it writes as
 # `Codex Desktop`. The Codex app has not been seen writing a thread, so a
 # Codex entry from `Codex Desktop` or from an originator goodall does not
 # list counts for it; `codex exec` and the terminal's `codex` do not.
@@ -73,8 +80,9 @@ CAPTURED_FROM = (
         source=SOURCE_CLAUDE,
         source_applications=("claude_desktop_code_tab",),
         described="the Claude app",
-        not_copied="Goodall copies the agent sessions of the Claude app's Code tab only. "
-        "No conversation from its other tabs, such as Cowork and chat, is copied.",
+        not_copied="This is likely because the active sessions were in the Anthropic cloud, "
+        "and not logging transcripts locally.",
+        what_to_do_next="",
     ),
     CapturedFrom(
         application="ChatGPT",
@@ -122,10 +130,7 @@ def gap_warnings(
                     "of this work block, and no agent session from it is in the timeline."
                 ),
                 why=captured_from.not_copied,
-                what_to_do_next=(
-                    f"If you worked there, say what you did in a note with `{ANNOTATE_COMMAND}`, "
-                    "so the record shows it."
-                ),
+                what_to_do_next=captured_from.what_to_do_next,
             )
         )
     antigravity_in_front = time_in_front_of(entries, ANTIGRAVITY, started_at, shown_until_at)

@@ -87,6 +87,11 @@ class Failure:
     as `pbpaste | goodall annotate`. They are shown one per line and never
     wrapped, because a command split across two lines no longer runs when
     pasted. Most failures have none.
+
+    `what_to_do_next` is empty only for a warning whose words the project
+    owner chose to end with no next step (the Claude app in front with no
+    agent session, goodall.attribution.timeline_gaps). Its "Next" paragraph
+    is then left out; JSON keeps the key, empty.
     """
 
     kind: str
@@ -445,8 +450,9 @@ class Terminal:
     def show_warnings(self, warnings: list[Failure]) -> None:
         """Write problems that did not stop the command to standard error, labeled WARN instead of FAIL.
 
-        A warning has the same three parts as a failure, because it still
-        needs a next step; only the label says the command itself succeeded.
+        A warning has the same parts as a failure, because it still needs a
+        next step (but for the one warning the owner chose to end without
+        one, see `Failure`); only the label says the command itself succeeded.
         """
         for position, warning in enumerate(warnings):
             if position > 0:
@@ -454,12 +460,13 @@ class Terminal:
             self.show_failure(warning, label="WARN", label_color=BOLD_YELLOW)
 
     def show_failure(self, failure: Failure, label: str = "FAIL", label_color: str = BOLD_RED) -> None:
-        """Write a failure to standard error as three labeled paragraphs."""
+        """Write a failure to standard error as labeled paragraphs, with no "Next" when it has no next step."""
         paragraphs = [
             self.labeled_paragraph(label, failure.what_happened, label_color),
             self.labeled_paragraph("Why", failure.why, BOLD),
-            self.labeled_paragraph("Next", failure.what_to_do_next, BOLD),
         ]
+        if failure.what_to_do_next != "":
+            paragraphs.append(self.labeled_paragraph("Next", failure.what_to_do_next, BOLD))
         if failure.commands_to_try:
             paragraphs.append(self.commands_paragraph(failure.commands_to_try, self.error_color))
         self.standard_error.write("\n\n".join(paragraphs) + "\n")
