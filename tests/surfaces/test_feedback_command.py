@@ -57,6 +57,7 @@ def test_feedback_that_cannot_open_the_page_exits_1_and_gives_the_address() -> N
     exit_code, output, errors = run_feedback(runner, [])
     assert exit_code == exit_codes.ERROR
     assert NEW_ISSUE_ADDRESS in errors
+    assert "record" not in errors
     assert output == ""
 
 

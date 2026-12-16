@@ -34,7 +34,7 @@ def run_feedback(terminal: Terminal, runner: Runner, as_json: bool) -> int:
         kind="feedback_page_not_opened",
         what_happened=f"Goodall could not open GitHub's new-issue page in your browser ({problem}).",
         why="Goodall asks macOS to open the address, and macOS did not.",
-        what_to_do_next=f"Open {NEW_ISSUE_ADDRESS} in your browser yourself. Nothing from your record is needed.",
+        what_to_do_next=f"Open {NEW_ISSUE_ADDRESS} in your browser yourself.",
     )
     if as_json:
         terminal.write_json({"url": NEW_ISSUE_ADDRESS, "opened": False, "failures": [failure.as_json()]})
