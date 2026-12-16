@@ -1,12 +1,15 @@
-"""The folder Scout's importer reads: the copied transcripts, less what another transcript keeps.
+"""The folder Scout's importer reads: the copied transcripts, less what another transcript keeps, with notes.
 
 Claude Code sometimes keeps one session's transcript under two project
 folders, `<folder A>/<session id>.jsonl` and `<folder B>/<session id>.jsonl`.
 goodall counts each entry once, in the transcript first by path
 (human-action rule 0b), and goodall.export.scout_additions says which lines
-of the other file that leaves out (`KeptElsewhere`). Scout's `claude_code`
-importer reads files from a folder and nothing else, so for Scout to leave
-the same lines out it has to be given a folder without them.
+of the other file that leaves out (`KeptElsewhere`). And a session whose
+words were given to an agent gets a note in place of those words
+(ADR 0048, goodall.export.scout_given_words, `NotedLines`). Scout's
+`claude_code` importer reads files from a folder and nothing else, so for
+Scout to leave the same lines out, and read the notes, it has to be given
+a folder made that way.
 
 Who calls it: goodall.export.scout_database, just before it runs Scout's
 importer, and it deletes the folder once the importer has read it.
@@ -14,16 +17,19 @@ importer, and it deletes the folder once the importer has read it.
 Design decisions a reader would otherwise reverse-engineer:
 
 - The raw copies are never changed (AGENTS.md invariant 2). When nothing is
-  kept elsewhere, which is the usual case, the importer reads
-  `<log directory>/transcripts` itself and nothing is written. Otherwise a
-  new folder mirrors it: a file the rule leaves whole is a symbolic link to
-  the raw copy, so nothing large is copied; a file with lines left out is
-  written anew with only the others; a file whose every entry is kept
-  elsewhere is not there at all, so Scout makes no transcript of it.
+  kept elsewhere and nothing is noted, which is the usual case, the
+  importer reads `<log directory>/transcripts` itself and nothing is
+  written. Otherwise a new folder mirrors it: a file the export takes whole
+  is a symbolic link to the raw copy, so nothing large is copied; a file
+  with lines left out or noted is written anew, in one pass; a file whose
+  every entry is kept elsewhere is not there at all, so Scout makes no
+  transcript of it.
 - Lines are counted as goodall's parsers count them (`enumerate` over the
-  file's lines from 1, where `\\r`, `\\n` and `\\r\\n` each end a line), and
-  each kept line is copied byte for byte, so the importer reads exactly
-  what the raw copy holds, less the lines left out.
+  file's lines from 1, where `\\r`, `\\n` and `\\r\\n` each end a line).
+  Each line kept and not noted is copied byte for byte; a noted line is
+  the new line goodall.export.scout_given_words made, with the raw line's
+  own ending. So the importer reads exactly what the raw copy holds, less
+  the lines left out, with the notes in place.
 - It imports only the standard library, so it is tested without the
   optional `scout` extra.
 """
@@ -31,19 +37,24 @@ Design decisions a reader would otherwise reverse-engineer:
 from pathlib import Path
 
 from goodall.export.scout_additions import KeptElsewhere
+from goodall.export.scout_given_words import NotedLines
 
 
 def write_import_folder(
-    transcripts_folder: Path, kept_elsewhere: dict[Path, KeptElsewhere], import_folder: Path
+    transcripts_folder: Path,
+    kept_elsewhere: dict[Path, KeptElsewhere],
+    noted: dict[Path, NotedLines],
+    import_folder: Path,
 ) -> Path:
     """Return the folder Scout's importer should read, writing it at `import_folder` when it is needed.
 
-    `kept_elsewhere` comes from `ScoutAdditions.kept_elsewhere`, by path
-    inside `transcripts_folder`. With nothing in it, `transcripts_folder`
+    `kept_elsewhere` comes from `ScoutAdditions.kept_elsewhere` and `noted`
+    from `ScoutAdditions.given_words`, each by path inside
+    `transcripts_folder`. With nothing in either, `transcripts_folder`
     itself is returned and nothing is written. `import_folder` should not
     exist yet; the caller deletes it once the importer is done.
     """
-    if not kept_elsewhere:
+    if not kept_elsewhere and not noted:
         return transcripts_folder
     import_folder.mkdir(parents=True)
     for raw_file in sorted(transcripts_folder.rglob("*")):
@@ -53,18 +64,29 @@ def write_import_folder(
         kept = kept_elsewhere.get(raw_file)
         if kept is not None and kept.whole_file:
             continue
+        noted_lines = noted.get(raw_file)
         given_file.parent.mkdir(parents=True, exist_ok=True)
-        if kept is None:
+        if kept is None and noted_lines is None:
             given_file.symlink_to(raw_file)
         else:
-            given_file.write_bytes(lines_not_left_out(raw_file.read_bytes(), kept))
+            given_file.write_bytes(lines_given_to_the_importer(raw_file.read_bytes(), kept, noted_lines))
     return import_folder
+
+
+def lines_given_to_the_importer(content: bytes, kept: KeptElsewhere | None, noted: NotedLines | None) -> bytes:
+    """The lines of a transcript's content that the export keeps, each as it was unless it is noted."""
+    given_lines = []
+    for line_number, line in enumerate(content.splitlines(keepends=True), start=1):
+        if kept is not None and kept.leaves_out(line_number):
+            continue
+        if noted is not None and line_number in noted.lines:
+            line_ending = line[len(line.rstrip(b"\r\n")) :]
+            given_lines.append(noted.lines[line_number] + line_ending)
+            continue
+        given_lines.append(line)
+    return b"".join(given_lines)
 
 
 def lines_not_left_out(content: bytes, kept: KeptElsewhere) -> bytes:
     """The lines of a transcript's content that the export keeps, each exactly as it was."""
-    kept_lines = []
-    for line_number, line in enumerate(content.splitlines(keepends=True), start=1):
-        if not kept.leaves_out(line_number):
-            kept_lines.append(line)
-    return b"".join(kept_lines)
+    return lines_given_to_the_importer(content, kept, None)

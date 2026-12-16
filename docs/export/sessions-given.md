@@ -6,7 +6,7 @@ Shape version: **1** (`SESSIONS_GIVEN_VERSION` in
 When the insights command gives an agent the words of the sessions a
 person approved (ADR 0048), it adds to this record which sessions they were
 and when. A later Scout export reads it, and puts a note in place of the
-words of any session listed here (Beads goodall-4ev6.11.7). The words
+words of any session listed here that were given. The words
 themselves are read in place by the rules in
 `docs/attribution/session-words-rules.md`; nothing here holds them.
 
@@ -36,4 +36,5 @@ turns each older line into the current shape in memory, one documented step
 per version. A line newer than this goodall reads stops the reader with a
 message to update goodall, because skipping it could let a given session's
 words into an export. A line that cannot be read is reported as a problem,
-and the rest are read.
+and the rest are read. The Scout export stops at any problem, and writes
+nothing (`scout-export.md`, "Words given to an agent").

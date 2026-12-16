@@ -1,4 +1,4 @@
-# The Scout export, version 6
+# The Scout export, version 7
 
 `goodall export scout` builds an Inspect Scout transcript database of one
 eval. It is derived data (ADR 0003): every run deletes the last database
@@ -8,6 +8,10 @@ The mapping below is `EXPORT_RULES_VERSION` in
 Version 2 renamed the metadata keys that name other records to end in `_id`
 or `_ids` (`goodall_work_block` became `goodall_work_block_id`), matching the
 record files, and so did the fields of the records copied into `data`.
+Version 7 puts a note in place of the words of a session that were given
+to an agent at the person's request (ADR 0048), in the transcript and in
+the prompt's human-action event, and counts the blocks it replaced in
+`goodall_given_words_noted` (see "Words given to an agent" below).
 Version 6 carries the factual analysis layers that have been built (see
 "Analysis layers" below): a stamp in `goodall-export.json`, and on each
 Claude Code transcript a count of each layer's rows that point into it.
@@ -130,6 +134,61 @@ metadata are of the session as a whole, each entry once, on every Scout
 transcript of the session. A line with no `sessionId` or `uuid` of its own
 is never matched with another, so a partial copy keeps it.
 
+## Words given to an agent
+
+The insights command (ADR 0048) may give an agent the words of a person's
+sessions after they approve, and keeps a record of which sessions and
+when (`sessions-given.md`). When such a session reaches this export, most
+often because a continued session's transcript begins with a copy of its
+parent's lines, the export puts this note in place of each prompt and
+reply that was given:
+
+> [Left out: these words were given to an agent on December 14, 2026 at the person's request.]
+
+The words are the owner's; the date is the first time the words were
+given after they were written, in UTC like every time in an export.
+
+- **Which words.** Exactly the ones the insights command gives, chosen by
+  the same code (`docs/attribution/session-words-rules.md`): the person's
+  typed, queued and wrapped prompts, a slash command's arguments, and the
+  agent's replies. Reasoning, tool calls and what tools gave back were
+  never given and stay.
+- **Which lines.** A line of a Claude Code transcript whose own
+  `sessionId` names a session in the record, written at or before the
+  last time that session was given. Lines written after it were never
+  given and are exported as usual. A continued session's copy of its
+  parent's lines keeps the parent's `sessionId`, so it is caught though
+  the child was never given. A transcript in which no line names the
+  session its file name says (a renamed file) is matched by its file name
+  too. A subagent's lines (`isSidechain`, and files under
+  `<session>/subagents/`) were never given and are never changed. A line
+  Claude Code wrote with no time was never given either, because the
+  insights command reads none.
+- **Where.** A reply's text block, a queued prompt's prompt, a slash
+  command's arguments (its name stays), and each text block of any other
+  prompt that holds words once what the harness wrote is taken out. Such
+  a block is replaced whole, so a reminder in the same text goes with it.
+  The prompt's human-action info event gets the same note in its
+  `data.text`, or `data.arguments` for a slash command.
+- **Nothing it reads is changed.** As for a session kept under two project
+  folders, Scout's importer reads a folder made for it in the account's
+  temporary folder, where a transcript with noted lines is a new copy,
+  and the raw copies stay as they were.
+- **Both databases.** The note goes in before redaction, so the plain and
+  the redacted database carry it, and redaction keeps it whole
+  (`redaction-rules.md`).
+- **A record that cannot be read stops the export.** A line of a newer
+  shape than this goodall reads, a line that cannot be read, or a file
+  that cannot be opened: the export, plain or redacted, writes nothing,
+  because going on could put given words into it. The message names the
+  file and line, and says to update goodall for a newer line, and
+  otherwise to report it.
+- Only Claude Code transcripts reach this export, so only the record's
+  `claude` sessions apply. A Codex or Antigravity import added later has to
+  honor the record too.
+
+The timeline is unchanged: only the export reads the record.
+
 ## Events goodall adds
 
 Every added event has `goodall_actor_label` and other `goodall_` keys in its
@@ -141,7 +200,7 @@ metadata, and an id that stays the same from one export to the next.
 | Tool call refused (`tool_call_rejection`, `permission_prompt_dismissal`) | `ApprovalEvent`, decision `reject` | `explanation` is what the person typed with the refusal, if anything. |
 | Answer to the agent's question tool (`question_answer`) | `InputEvent`, outcome `accepted` | `input` and `input_ansi` are the answers, one per line. |
 | Interruption | `InterruptEvent`, source `user_cancel` | Inspect has no value for a person pressing Escape; `user_cancel` is the nearest. |
-| Every other human action, including `blocked_prompt` (refused by the prompt gate) | `InfoEvent`, source `goodall.human_action` | `data` holds the action's fields, as in human-action-rules.md. |
+| Every other human action, including `blocked_prompt` (refused by the prompt gate) | `InfoEvent`, source `goodall.human_action` | `data` holds the action's fields, as in human-action-rules.md; a prompt whose words were given to an agent has the note in place of them (see "Words given to an agent"). |
 | Work block | `InfoEvent`, source `goodall.work_block` | At its start; `data.effective_workstream` applies any work block fix. Label `harness`. |
 | Note | `InfoEvent`, source `goodall.note` | At `occurred_at`, the moment it is about. `data` holds the note's fields but not its prose: there is no `body` key, and `goodall_note_prose` in the metadata is `"left_out"` (ADR 0031). Not tied to a Claude session, and not an approval event: it names no tool call. Label `human`. |
 
@@ -173,6 +232,7 @@ filter them with `like`, for example
 | `goodall_contributor_id`, `goodall_contributor_ids` | all | The same, for contributors |
 | `goodall_human_entries`, `goodall_ai_entries`, `goodall_harness_entries`, `goodall_unlabeled_entries` | Claude sessions | Entries of the session's own transcripts by actor label (actor-label-rules.md), each entry once |
 | `goodall_human_actions`, `goodall_human_actions_by_kind`, `goodall_refused_prompts`, `goodall_unfamiliar_entries` | Claude sessions | Human actions from the session and its subagents, each entry once |
+| `goodall_given_words_noted` | Claude sessions | How many blocks of words in the raw copy the transcript was made from have the note in their place, because they were given to an agent; 0 when none. Each part of a session split by /clear carries the whole file's count |
 | `goodall_started_at`, `goodall_ended_at`, `goodall_end_state`, `goodall_claude_session_ids` | work blocks | From the work block record |
 | `goodall_notes` | `goodall` transcripts | How many notes the transcript holds |
 | `goodall_actor_label_rules_version`, `goodall_human_action_rules_version`, `goodall_export_rules_version` | all | The rules that made the values |

@@ -245,7 +245,9 @@ def everything_derived(tmp_path: Path) -> dict[str, Any]:
     build = build_timeline(log_directory, record_repo, BUILT_AT)
     assert build.built, build.problems
     additions = gather_additions(record_repo, log_directory, "goodall-pilot")
-    import_folder = write_import_folder(log_directory / "transcripts", additions.kept_elsewhere, tmp_path / "import")
+    import_folder = write_import_folder(
+        log_directory / "transcripts", additions.kept_elsewhere, additions.given_words, tmp_path / "import"
+    )
 
     derived = {
         "timeline": timeline_tables(build.timeline_file),

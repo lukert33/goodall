@@ -38,6 +38,13 @@ Design decisions a reader would otherwise reverse-engineer:
   exporting without it would leave in what the person asked to have taken
   out. No term list at all is allowed, and the output says where one goes.
 - Nothing redaction found is ever printed: counts only.
+- The record of sessions whose words were given to an agent
+  (goodall.export.sessions_given, ADR 0048) is read before anything is
+  built, and the export puts a note in place of those words. A record that
+  cannot be read whole stops the export, plain or redacted, and nothing is
+  written: going on without it could put words that were given into the
+  export. The record cannot be rebuilt, so the failure never suggests
+  deleting it.
 - Telemetry is not exported yet: Scout's claude_code importer reads
   transcripts only, and goodall's telemetry files have no mapping to Inspect
   events decided. Whatever later maps them drops the attributes that
@@ -101,6 +108,7 @@ from goodall.export.redaction import (
     read_term_list,
 )
 from goodall.export.scout_additions import gather_additions, rules_versions
+from goodall.export.sessions_given import SessionsGivenTooNew, read_sessions_given, sessions_given_file
 
 # Where the database goes unless --output says otherwise, inside the log directory
 # (DEFAULT_EXPORT_FOLDER, in goodall.core.derived_folders).
@@ -243,7 +251,21 @@ def export_scout(output: Path | None, redact: bool = False, incident: Path | Non
         result.failures.append(scout_extra_missing_failure())
         return result
 
-    additions = gather_additions(settings.record_repo.path, log_directory, eval_config_reading.name)
+    try:
+        sessions_given = read_sessions_given(log_directory)
+    except SessionsGivenTooNew as too_new:
+        result.failures.append(sessions_given_too_new_failure(str(too_new)))
+        return result
+    except OSError as reading_error:
+        result.failures.append(sessions_given_unreadable_failure(log_directory, describe_os_error(reading_error)))
+        return result
+    if sessions_given.problems:
+        result.failures.append(sessions_given_unreadable_failure(log_directory, " ".join(sessions_given.problems)))
+        return result
+
+    additions = gather_additions(
+        settings.record_repo.path, log_directory, eval_config_reading.name, sessions_given.sessions
+    )
     result.warnings.extend(additions.warnings)
     built_at = datetime.now(UTC)
     evidence = evidence_header_for(
@@ -585,6 +607,50 @@ def term_list_unreadable_failure(term_list: Path) -> Failure:
             f"can read it. Then run {REDACT_COMMAND} again."
         ),
     )
+
+
+def sessions_given_too_new_failure(problem: str) -> Failure:
+    """The failure for a record of sessions given that this goodall is too old to read."""
+    return Failure(
+        kind="sessions_given_too_new",
+        what_happened=(
+            "goodall did not export, because it could not read the record of sessions whose words were given to "
+            f"an agent: {problem} Nothing was exported."
+        ),
+        why=(
+            "The export puts a note in place of words that were given to an agent at your request. Without "
+            "reading every line of that record, goodall cannot tell which words those are."
+        ),
+        what_to_do_next="Update goodall, then run goodall export scout again.",
+    )
+
+
+def sessions_given_unreadable_failure(log_directory: Path, problem: str) -> Failure:
+    """The failure for a record of sessions given that cannot be read whole."""
+    return Failure(
+        kind="sessions_given_unreadable",
+        what_happened=(
+            "goodall did not export, because it could not read the record of sessions whose words were given to "
+            f"an agent: {problem} Nothing was exported."
+        ),
+        why=(
+            "The export puts a note in place of words that were given to an agent at your request. Without "
+            "reading every line of that record, goodall cannot tell which words those are."
+        ),
+        what_to_do_next=(
+            f"Leave {sessions_given_file(log_directory)} as it is: goodall cannot rebuild it. If it cannot be "
+            "opened, make sure this macOS user account can read it and run goodall export scout again. "
+            "Otherwise, report it to whoever looks after goodall, naming the file and line above."
+        ),
+    )
+
+
+def describe_os_error(reading_error: OSError) -> str:
+    """Why a file could not be read, in words, for a failure's message."""
+    reason = reading_error.strerror or type(reading_error).__name__
+    if reading_error.filename is not None:
+        return f"{reading_error.filename}: {reason}."
+    return f"{reason}."
 
 
 def database_not_written_failure(database: Path, folder_error: OSError) -> Failure:
