@@ -94,6 +94,8 @@ select = ["E", "F", "I", "B", "UP", "TID251"]
 # The pull request check for the owner's strategy briefs: also repository
 # tooling, run by the workflow with nothing installed.
 ".github/scripts/human_maintained_commits.py" = ["TID251"]
+# The release workflow's tagging step: same reason.
+".github/scripts/tag_release.py" = ["TID251"]
 # The seat command and the hook that runs it (ADR 0032): repository tooling
 # for the agents that build goodall, run with nothing installed.
 "tools/seat.py" = ["TID251"]
