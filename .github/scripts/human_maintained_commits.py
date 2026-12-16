@@ -25,6 +25,12 @@ Design decisions a reader would otherwise have to reverse-engineer:
   or this rule needs to learn whose trailer it is reading.
 - Only the pull request's own commits are judged. Commits already on the
   base branch were accepted when they merged.
+- A merge commit whose copy of the folder is identical to one of its parents
+  changed nothing: it only took in what that parent already had. When a
+  branch merges main after the owner edited a brief, git lists that merge
+  once main moves on, and its trailer would fail a pull request that never
+  touched the folder. A merge whose copy differs from every parent is a real
+  edit made inside the merge, and is still judged.
 - Standard library only, and it calls `subprocess` directly. This file is
   repository tooling, not part of the `goodall` package, so the package's
   runner gateway (AGENTS.md invariant 9) does not apply to it.
@@ -52,6 +58,29 @@ def run_git(arguments: list[str]) -> tuple[bool, str]:
     return True, completed.stdout
 
 
+def folder_id(commit: str) -> str | None:
+    """Return the id git gives the folder's contents at a commit, or None if absent."""
+    succeeded, output = run_git(["rev-parse", "--verify", "--quiet", f"{commit}:{PROTECTED_FOLDER}"])
+    if not succeeded:
+        return None
+    return output.strip()
+
+
+def merge_only_took_in_a_parent(commit_id: str) -> bool:
+    """True when a merge commit's folder is identical to that of one of its parents."""
+    succeeded, output = run_git(["rev-list", "--parents", "-n", "1", commit_id])
+    if not succeeded:
+        return False
+    parents = output.split()[1:]
+    if len(parents) < 2:
+        return False
+    merged_folder = folder_id(commit_id)
+    for parent in parents:
+        if folder_id(parent) == merged_folder:
+            return True
+    return False
+
+
 def main(arguments: list[str]) -> int:
     if len(arguments) != 2:
         print("Usage: human_maintained_commits.py <base> <head>", file=sys.stderr)
@@ -70,6 +99,8 @@ def main(arguments: list[str]) -> int:
 
     offending_commits: list[str] = []
     for commit_id in output.split():
+        if merge_only_took_in_a_parent(commit_id):
+            continue
         succeeded, message = run_git(["show", "--no-patch", "--format=%B", commit_id])
         if not succeeded:
             print(f"Could not read commit {commit_id}: {message}\nRun the check again.", file=sys.stderr)
