@@ -64,6 +64,12 @@ those labels, not here.
    left out without a count: tool results, bookkeeping lines, and what the
    person did that has no words of its own.
 
+Rules 1, 1a, 3, 4 and the counts of rule 5 choose what is given in one
+place (`chosen_turns`). The Scout export makes its choice through the same
+function when it puts a note in place of words that were given
+(`docs/export/scout-export.md`), so what these rules give and what the
+export leaves out are always the same words.
+
 A Claude session is read from its own transcript only. Its subagents'
 transcripts are not read, and nor are their lines in its own: their
 prompts were written by the main agent, and what they found reaches it as

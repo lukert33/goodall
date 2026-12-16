@@ -61,10 +61,16 @@ Design decisions a reader would otherwise reverse-engineer:
   file keeps of it is in `ScoutAdditions.kept_elsewhere`, so that
   goodall.export.scout_import_folder can leave the same lines out of what
   Scout's importer reads, and goodall's counts and Scout's transcripts agree.
+- A session whose words were given to an agent (ADR 0048) gets a note in
+  place of those words (goodall.export.scout_given_words). The noted lines
+  are in `ScoutAdditions.given_words`, for the folder Scout's importer
+  reads, and the same note goes in the info event of each human action
+  whose prompt was given, whose `data` would otherwise hold the prompt's
+  words, read from the raw copy.
 """
 
 import hashlib
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field, fields, is_dataclass
 from datetime import UTC, datetime
 from pathlib import Path, PurePath
@@ -92,15 +98,18 @@ from goodall.attribution.human_activity import (
     category_of,
     merge_repeated_interruptions,
 )
+from goodall.attribution.session_words import PERSONS_PROMPT_KINDS, SLASH_COMMAND
 from goodall.capture import records
 from goodall.capture.claude_family import TRANSCRIPTS_FOLDER_NAME
 from goodall.core.terminal import Failure
 from goodall.export.analysis_layer_reading import AnalysisLayersReading, read_analysis_layers
+from goodall.export.scout_given_words import NotedLines, noted_transcripts
+from goodall.export.sessions_given import SessionGiven
 
 # Raise this whenever the mapping below changes (which record becomes which
 # event, or which metadata key means what), so a database says which mapping
 # made it.
-EXPORT_RULES_VERSION = "6"
+EXPORT_RULES_VERSION = "7"
 
 # What `goodall_note_prose` says on every note's event: its prose is not in
 # the export (ADR 0031). A redaction policy may later add other values.
@@ -120,6 +129,25 @@ HUMAN_APPROVER = "human"
 PERSON_INTERRUPTED = "user_cancel"
 
 EventType = Literal["approval", "info", "input", "interrupt"]
+
+# The human actions whose words session words gives (its rules 1 and 1a),
+# and the fields of their `data` that hold those words: a prompt's text, a
+# slash command's arguments. A given one's words are replaced by the note.
+NOTED_ACTION_KINDS = (*PERSONS_PROMPT_KINDS, SLASH_COMMAND)
+NOTED_ACTION_FIELDS = ("text", "arguments")
+
+
+class TranscriptUnreadable(Exception):
+    """A copied transcript could not be read, so the export cannot be built from all of them.
+
+    `reading_error` is the OSError that stopped the reading; its filename
+    names the transcript. Raised by gather_additions, and turned into a
+    failure by goodall.export.scout_export.
+    """
+
+    def __init__(self, reading_error: OSError) -> None:
+        super().__init__(str(reading_error))
+        self.reading_error = reading_error
 
 
 @dataclass(frozen=True)
@@ -193,6 +221,8 @@ class ScoutAdditions:
     `kept_elsewhere` names, by path, each copied transcript holding entries
     that a transcript first by path keeps, and which lines those are; a
     transcript with none is not in it.
+    `given_words` names, by path, each copied transcript with lines that
+    get the note in place of words given to an agent, and those lines.
     `analysis_layers` are the factual analysis layers the export carries,
     and the ones it leaves out (goodall.export.analysis_layer_reading).
     `warnings` name every record or transcript that could not be read; the
@@ -205,6 +235,7 @@ class ScoutAdditions:
     record_counts: dict[str, int]
     rules_versions: dict[str, str]
     kept_elsewhere: dict[Path, KeptElsewhere] = field(default_factory=dict)
+    given_words: dict[Path, NotedLines] = field(default_factory=dict)
     analysis_layers: AnalysisLayersReading = field(default_factory=AnalysisLayersReading)
     warnings: list[Failure] = field(default_factory=list)
 
@@ -218,14 +249,22 @@ def rules_versions() -> dict[str, str]:
     }
 
 
-def gather_additions(record_repo: Path, log_directory: Path, eval_name: str) -> ScoutAdditions:
+def gather_additions(
+    record_repo: Path, log_directory: Path, eval_name: str, sessions_given: Sequence[SessionGiven] = ()
+) -> ScoutAdditions:
     """Read goodall's records and derive human actions and labels, for the Scout export.
 
     This is the module's entry point. It reads the record repo's record
     folders, the transcript files under `<log directory>/transcripts` and
     the analysis layers' databases in `analyses/`; nothing else in the
     log directory, so earlier copies in `superseded-transcripts/` never
-    count twice. It writes nothing.
+    count twice. `sessions_given` is the record of sessions whose words
+    were given to an agent (goodall.export.sessions_given), which the
+    caller reads and refuses to go on without. It writes nothing.
+
+    Raises TranscriptUnreadable when a copied transcript cannot be read:
+    going on without it would export a session in part, and could carry
+    words that were given to an agent.
     """
     warnings: list[Failure] = []
     work_blocks = read_records(record_repo, records.WORK_BLOCKS_FOLDER, "*.json", records.parse_work_block_record)
@@ -250,10 +289,14 @@ def gather_additions(record_repo: Path, log_directory: Path, eval_name: str) -> 
     transcripts_folder = log_directory / TRANSCRIPTS_FOLDER_NAME
     session_files_by_id: dict[str, list[Path]] = {}
     parse_results: dict[Path, ParseResult] = {}
-    for session_file in main_session_files(transcripts_folder):
-        session_files_by_id.setdefault(session_file.stem, []).append(session_file)
-        for transcript_file in [session_file, *subagent_files(session_file)]:
-            parse_results[transcript_file] = parse_human_actions(transcript_file)
+    try:
+        for session_file in main_session_files(transcripts_folder):
+            session_files_by_id.setdefault(session_file.stem, []).append(session_file)
+            for transcript_file in [session_file, *subagent_files(session_file)]:
+                parse_results[transcript_file] = parse_human_actions(transcript_file)
+        given_words = noted_transcripts(transcripts_folder, sessions_given)
+    except OSError as reading_error:
+        raise TranscriptUnreadable(reading_error) from reading_error
     kept_elsewhere = entries_kept_elsewhere(parse_results)
 
     claude_sessions: dict[str, ClaudeSessionAdditions] = {}
@@ -261,7 +304,7 @@ def gather_additions(record_repo: Path, log_directory: Path, eval_name: str) -> 
         sessions_work_blocks = work_blocks_by_session.get(session_id, [])
         claude_sessions[session_id] = session_additions(
             session_id,
-            SessionTranscripts(session_files, parse_results, kept_elsewhere),
+            SessionTranscripts(session_files, parse_results, kept_elsewhere, given_words),
             log_directory,
             eval_name,
             sessions_work_blocks,
@@ -300,6 +343,7 @@ def gather_additions(record_repo: Path, log_directory: Path, eval_name: str) -> 
         },
         rules_versions=versions,
         kept_elsewhere=kept_elsewhere,
+        given_words=given_words,
         analysis_layers=analysis_layers,
         warnings=warnings,
     )
@@ -423,18 +467,33 @@ def entries_kept_elsewhere(parse_results: dict[Path, ParseResult]) -> dict[Path,
 class SessionTranscripts:
     """One Claude session's own transcript files, one per project folder that keeps it, and what was read from them.
 
-    `parse_results` and `kept_elsewhere` cover every transcript the export
-    reads, by path; `session_files` are this session's own.
+    `parse_results`, `kept_elsewhere` and `given_words` cover every
+    transcript the export reads, by path; `session_files` are this
+    session's own.
     """
 
     session_files: list[Path]
     parse_results: dict[Path, ParseResult]
     kept_elsewhere: dict[Path, KeptElsewhere]
+    given_words: dict[Path, NotedLines] = field(default_factory=dict)
 
     def leaves_out(self, transcript_file: Path, line_number: int) -> bool:
         """Whether a line of one of the transcripts is counted in another transcript instead."""
         kept = self.kept_elsewhere.get(transcript_file)
         return kept is not None and kept.leaves_out(line_number)
+
+    def note_for(self, action: HumanAction) -> str | None:
+        """The note in place of a prompt's words, from the line the action was read from; None when not given."""
+        if action.kind not in NOTED_ACTION_KINDS:
+            return None
+        transcript_file = getattr(action, "transcript_path", None)
+        line_number = getattr(action, "line_number", None)
+        if not isinstance(transcript_file, Path) or not isinstance(line_number, int):
+            return None
+        noted = self.given_words.get(transcript_file)
+        if noted is None:
+            return None
+        return noted.noted_prompts.get(line_number)
 
 
 def session_additions(
@@ -473,7 +532,7 @@ def session_additions(
     actions_by_kind: dict[str, int] = {}
     refused_prompts = 0
     for action in actions:
-        human_action_events.append(event_for_human_action(action, log_directory))
+        human_action_events.append(event_for_human_action(action, log_directory, transcripts.note_for(action)))
         actions_by_kind[action.kind] = actions_by_kind.get(action.kind, 0) + 1
         if action.kind == "blocked_prompt":
             refused_prompts += 1
@@ -571,13 +630,15 @@ def add_once(values: list[str], value: str) -> None:
 # ---------------------------------------------------------------------------
 
 
-def event_for_human_action(action: HumanAction, log_directory: Path) -> AddedEvent:
+def event_for_human_action(action: HumanAction, log_directory: Path, note: str | None = None) -> AddedEvent:
     """Describe one human action as the Inspect event it most nearly is.
 
     Approvals and refusals of a tool call are approval events, an answer to
     the agent's question is an input event, an interruption is an interrupt
     event, and every other kind is an info event carrying the action's own
-    fields.
+    fields. `note` is the note in place of the prompt's words when they
+    were given to an agent (goodall.export.scout_given_words); it then
+    takes the place of the words in the event's `data` too.
     """
     place = place_of(action, log_directory)
     metadata = {
@@ -630,11 +691,16 @@ def event_for_human_action(action: HumanAction, log_directory: Path) -> AddedEve
             },
             metadata=metadata,
         )
+    data = plain_fields(action)
+    if note is not None and action.kind in NOTED_ACTION_KINDS:
+        for field_name in NOTED_ACTION_FIELDS:
+            if isinstance(data.get(field_name), str):
+                data[field_name] = note
     return AddedEvent(
         event_type="info",
         uuid=uuid,
         timestamp=timestamp,
-        fields={"source": "goodall.human_action", "data": plain_fields(action)},
+        fields={"source": "goodall.human_action", "data": data},
         metadata=metadata,
     )
 

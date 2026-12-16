@@ -58,6 +58,15 @@ Design decisions a reader would otherwise reverse-engineer:
   out different is one where a term matched a whole timestamp under such
   a key in free-form metadata and in no event's timestamp, which then
   kept that timestamp.
+- The note a Scout export puts in place of words given to an agent
+  (goodall.export.scout_given_words, ADR 0048) is kept whole, before any
+  rule runs. Its words are goodall's and a date, and a term that is one of
+  them ("agent") would otherwise turn it into a note that no longer says
+  what was left out, or a term with digits would take its year. The
+  policy's version stays 0, as it did for timestamps above: no export
+  held the note before it was kept, so the only export that can come out
+  different is one where a person's own text was, character for
+  character, such a note, which holds nothing of theirs but a date.
 - Standard library only, and it reuses the checks goodall already has:
   the key formats and the random-token guess in goodall.core.quoting, and
   the email pattern in goodall.capture.records.
@@ -73,6 +82,7 @@ from pathlib import Path
 from typing import Any
 
 from goodall.core.quoting import KEY_FORMATS, TOKEN_CHARACTERS_RUN, looks_like_a_random_token
+from goodall.export.scout_given_words import NOTE_PATTERN
 
 # The version of the rules in this file, stamped on every redacted export.
 REDACTION_POLICY_VERSION = "0"
@@ -144,6 +154,11 @@ def plain(text: str) -> Piece:
 
 def placeholder(text: str) -> Piece:
     return Piece(text, is_placeholder=True)
+
+
+def keep_whole(match: re.Match[str]) -> Replacement:
+    """Keep what `match` found as it is, out of every later rule's reach: a placeholder of itself, never counted."""
+    return Replacement(match.start(), match.end(), [placeholder(match.group(0))])
 
 
 # ---------------------------------------------------------------------------
@@ -463,6 +478,8 @@ class Redactor:
         then left out.
         """
         pieces = [plain(text)]
+        # The note in place of words given to an agent is kept whole, so no rule sees it.
+        pieces = replace_in_plain_pieces(pieces, NOTE_PATTERN, keep_whole)
         # RULES_IN_ORDER. See the module docstring for why the order matters.
         pieces = replace_in_plain_pieces(pieces, URL_PATTERN, self.replace_url)
         pieces = replace_in_plain_pieces(pieces, GIT_REMOTE_PATTERN, self.replace_git_remote)

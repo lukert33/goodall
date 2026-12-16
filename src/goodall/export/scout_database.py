@@ -22,7 +22,11 @@ Design decisions a reader would otherwise reverse-engineer:
   account's own temporary folder (mode 700 on macOS), never in or beside
   the export: a process killed before deleting it leaves the text where only
   this account can read it, not beside an export the person may share, and
-  beside a redacted export as unredacted text. Given no path the importer
+  beside a redacted export as unredacted text. The same folder is made
+  when a session whose words were given to an agent reaches the export:
+  its copy there holds a note in place of those words (ADR 0048,
+  goodall.export.scout_given_words), before redaction, so the plain and
+  the redacted database both carry it. Given no path the importer
   would read the person's own Claude Code folder
   in their home folder. `superseded-transcripts/` sits beside it and is
   never read (ADR 0015).
@@ -90,6 +94,10 @@ REDACTION_POLICY_VERSION_KEY = "goodall_redaction_policy_version"
 # deleted before the database is written.
 IMPORT_FOLDER_NAME = "goodall-import-transcripts"
 
+# The metadata key that counts the blocks of words in a transcript's raw
+# copy that the note took the place of, because they were given to an agent.
+GIVEN_WORDS_NOTED_KEY = "goodall_given_words_noted"
+
 # The time given to an event when neither it nor its transcript has one.
 NO_TIME = datetime.fromtimestamp(0, UTC)
 
@@ -130,7 +138,9 @@ async def build_database_async(
     if transcripts_folder.is_dir():
         with tempfile.TemporaryDirectory(prefix="goodall-scout-import-") as staging_parent:
             staging_folder = Path(staging_parent).resolve() / IMPORT_FOLDER_NAME
-            import_folder = write_import_folder(transcripts_folder, additions.kept_elsewhere, staging_folder)
+            import_folder = write_import_folder(
+                transcripts_folder, additions.kept_elsewhere, additions.given_words, staging_folder
+            )
             async for transcript in claude_code(path=str(import_folder)):
                 imported.append(transcript)
         scout_transcripts = as_made_from_raw_copies(imported, import_folder, transcripts_folder)
@@ -138,11 +148,16 @@ async def build_database_async(
         scout_transcripts = []
 
     placed_events = place_session_events(scout_transcripts, additions.claude_sessions.values())
+    noted_blocks_by_raw_path: dict[str, int] = {}
+    for raw_file, noted in additions.given_words.items():
+        noted_blocks_by_raw_path[raw_file.relative_to(transcripts_folder.parent).as_posix()] = noted.noted_blocks
     finished: list[Transcript] = []
     for transcript in scout_transcripts:
         events_to_add = placed_events.get(transcript.transcript_id, [])
-        layer_counts = additions.analysis_layers.counts_for(raw_path_of(transcript, transcripts_folder.parent))
-        finished.append(with_goodall_additions(transcript, additions, events_to_add, layer_counts, summary))
+        raw_path = raw_path_of(transcript, transcripts_folder.parent)
+        file_counts = additions.analysis_layers.counts_for(raw_path)
+        file_counts[GIVEN_WORDS_NOTED_KEY] = noted_blocks_by_raw_path.get(raw_path, 0)
+        finished.append(with_goodall_additions(transcript, additions, events_to_add, file_counts, summary))
         summary.claude_code_transcripts += 1
 
     unplaced_by_work_block, unplaced_outside = unplaced_session_events(scout_transcripts, additions)
@@ -456,10 +471,10 @@ def with_goodall_additions(
 
     goodall's metadata describes the whole Claude session, so every part of
     a session split by /clear carries the same values; with several merged
-    sessions, the first one's. `layer_counts` are the analysis layers'
-    counts for the raw copy the transcript was made from
-    (goodall.export.analysis_layer_reading), so every part of one file
-    carries that file's counts too.
+    sessions, the first one's. `layer_counts` are the counts for the raw
+    copy the transcript was made from: the analysis layers'
+    (goodall.export.analysis_layer_reading) and the blocks the note took
+    the place of, so every part of one file carries that file's counts too.
     """
     metadata = dict(transcript.metadata)
     for session_id in sessions_of(transcript):

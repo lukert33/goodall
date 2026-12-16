@@ -124,6 +124,16 @@ timestamp, is redacted as usual. The cost: a term that is a year or a
 date does not reach the times of the events, and a free-form metadata
 field with one of those names keeps a whole timestamp in it.
 
+The note an export puts in place of words that were given to an agent
+(`scout-export.md`, "Words given to an agent") is kept whole, wherever it
+is: "[Left out: these words were given to an agent on December 14, 2026
+at the person's request.]" with any date. Its words are goodall's and a
+date, and a term that is one of them, such as "agent" or a year, would
+otherwise change it into a note that no longer says what it stands for.
+The text around it is redacted as usual. The cost: a person's own text
+that is exactly such a note keeps its date. The version stays 0, as it
+did when timestamps were kept: no export held the note before.
+
 If a redaction still makes a transcript Inspect refuses,
 the export stops, writes nothing, and says to look in the term list.
 

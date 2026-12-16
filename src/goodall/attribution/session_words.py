@@ -3,7 +3,11 @@
 Who calls it: the insights command (ADR 0048, Beads goodall-4ev6.11.8),
 which the analysis seat builds. It hands the agent that asked the words of
 the sessions the person approved, after redaction. This module only reads;
-what is handed over, and the size limit, are the command's.
+what is handed over, and the size limit, are the command's. The Scout
+export (goodall.export.scout_given_words) asks it which parts of a Claude
+transcript's lines are given (given_parts_of_claude_transcript), to put a
+note in their place when a given session reaches an export: one chooser,
+`chosen_turns`, decides for both, so they cannot drift apart.
 
 What it gives, as `SessionWords`, for one Claude session, Codex thread or
 Antigravity conversation: turns in the order they were written, each a
@@ -46,7 +50,7 @@ Decisions a reader would otherwise reverse-engineer:
 Standard library only.
 """
 
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -78,6 +82,7 @@ from goodall.attribution.timeline_entries import (
     TimelineEntry,
 )
 from goodall.attribution.transcript_lines import (
+    NumberedRecord,
     numbered_lines,
     numbered_lines_of_byte_lines,
     read_numbered_records,
@@ -176,14 +181,89 @@ class SessionWords:
 def words_of_claude_session(transcript: Path) -> SessionWords:
     """A Claude session's turns, from its own transcript (FoundSession.transcript), its subagents' not read."""
     words = new_session_words(SOURCE_CLAUDE, transcript.stem)
-    raw_record = RawRecordPointer(IN_CLAUDE_PROJECTS, PurePosixPath(transcript.name))
     try:
         records = read_numbered_records(transcript)
     except OSError as error:
         words.problems.append(f"The Claude Code transcript {transcript}: {describe_error(error)}.")
         return words
-    # Read as the timeline reads a transcript (timeline_claude.read_transcript),
-    # keeping the human actions, whose prompts hold the words the person typed.
+    reading = read_claude_transcript(transcript, records)
+    words.left_out[SUBAGENT_LINES] += reading.subagent_entries
+    add_transcript_turns(words, reading.entries, {PurePosixPath(transcript.name): transcript}, reading.prompt_texts)
+    return words
+
+
+@dataclass(frozen=True)
+class GivenPart:
+    """One part of a Claude transcript's line whose words are given: a person's prompt, or one block of a reply.
+
+    `turn_kind` is TURN_PROMPT or TURN_REPLY, and `entry_kind` the
+    timeline entry's kind (`typed_prompt`, `queued_prompt`,
+    `wrapped_prompt`, `slash_command` or `message_text`), which says where
+    on the line the words are: a queued prompt's in its attachment, a slash
+    command's in its arguments, any other prompt's in the line's message,
+    and a reply's in its own content block, `content_block`. A prompt has
+    no `content_block`, because its words are the whole message's less what
+    the harness wrote (rule 2).
+    """
+
+    line_number: int
+    turn_kind: str
+    entry_kind: str
+    content_block: int | None
+
+
+def given_parts_of_claude_transcript(transcript: Path, records: Sequence[NumberedRecord]) -> list[GivenPart]:
+    """The parts of each line whose words words_of_claude_session gives, in line order, tool calls left out.
+
+    Who calls it: the Scout export (goodall.export.scout_given_words),
+    which puts a note in place of words that were given to an agent. It
+    makes the same choice as words_of_claude_session, through the same
+    `chosen_turns`, so the two can never drift apart. `records` are the
+    transcript's, already read; `transcript` is read for nothing but its
+    name, which says whose session it is, so a caller may hand the records
+    of one session under that session's name. A part is listed even when
+    its words turn out empty after rule 2; the caller decides what that
+    leaves to change.
+    """
+    reading = read_claude_transcript(transcript, records)
+    left_out = new_session_words(SOURCE_CLAUDE, transcript.stem).left_out
+    parts = []
+    for entry, kind in chosen_turns(reading.entries, reading.prompt_texts, left_out):
+        if kind == TURN_TOOL_CALL or entry.position is None:
+            continue
+        content_block = None
+        if kind == TURN_REPLY:
+            content_block = entry.content_block
+        parts.append(GivenPart(entry.position, kind, entry.kind, content_block))
+
+    def line_order(part: GivenPart) -> tuple[int, int]:
+        return (part.line_number, part.content_block if part.content_block is not None else -1)
+
+    return sorted(parts, key=line_order)
+
+
+@dataclass
+class ClaudeTranscriptReading:
+    """A Claude transcript's timeline entries, its subagent lines' left out and counted, and its prompts' words.
+
+    `prompt_texts` is the text of each of the person's prompts by line
+    number, as add_transcript_turns takes it.
+    """
+
+    entries: list[TimelineEntry]
+    subagent_entries: int
+    prompt_texts: dict[int, str]
+
+
+def read_claude_transcript(transcript: Path, records: Sequence[NumberedRecord]) -> ClaudeTranscriptReading:
+    """Read a Claude transcript's records as the timeline reads them (timeline_claude.read_transcript).
+
+    The human actions are kept, because their prompts hold the words the
+    person typed. A subagent's lines kept in the session's own transcript
+    (`isSidechain`) give no entries here: their prompts were written by the
+    main agent, not the person.
+    """
+    raw_record = RawRecordPointer(IN_CLAUDE_PROJECTS, PurePosixPath(transcript.name))
     parse_result = parse_human_actions(transcript, records)
     labeled = label_transcript(transcript, records, parse_result)
     entries_by_line, _ = timeline_claude.entries_by_line_of(records, raw_record, False, parse_result, labeled)
@@ -196,13 +276,13 @@ def words_of_claude_session(transcript: Path) -> SessionWords:
             if slash_command_text is not None:
                 prompt_texts[action.line_number] = slash_command_text
     entries = []
+    subagent_entries = 0
     for line_number, record in records:
         if isinstance(record, dict) and record.get("isSidechain") is True:
-            words.left_out[SUBAGENT_LINES] += len(entries_by_line.get(line_number, []))
+            subagent_entries += len(entries_by_line.get(line_number, []))
             continue
         entries.extend(entries_by_line.get(line_number, []))
-    add_transcript_turns(words, entries, {raw_record.path: transcript}, prompt_texts)
-    return words
+    return ClaudeTranscriptReading(entries, subagent_entries, prompt_texts)
 
 
 def words_of_codex_thread(codex_folder: Path, thread_id: str) -> SessionWords:
@@ -284,20 +364,7 @@ def add_transcript_turns(
     for a slash command with arguments, its name and arguments. A Codex
     prompt's words are read from its line.
     """
-    chosen: list[tuple[TimelineEntry, str]] = []
-    for entry in in_order(entries):
-        if entry.label_rule in COPY_LABEL_RULES:
-            words.left_out[COPIES] += 1
-        elif entry.kind == KIND_THINKING:
-            words.left_out[REASONING] += 1
-        elif entry.kind in PERSONS_PROMPT_KINDS and entry.actor == HUMAN:
-            chosen.append((entry, TURN_PROMPT))
-        elif entry.kind == SLASH_COMMAND and entry.actor == HUMAN and is_slash_command_with_words(entry, prompt_texts):
-            chosen.append((entry, TURN_PROMPT))
-        elif entry.kind == KIND_MESSAGE_TEXT and entry.actor == AI:
-            chosen.append((entry, TURN_REPLY))
-        elif entry.kind == KIND_TOOL_CALL and entry.actor == AI:
-            chosen.append((entry, TURN_TOOL_CALL))
+    chosen = chosen_turns(entries, prompt_texts, words.left_out)
     wanted = []
     for entry, kind in chosen:
         if kind == TURN_REPLY or (kind == TURN_PROMPT and prompt_texts is None):
@@ -318,6 +385,34 @@ def add_transcript_turns(
             words.left_out[WORDS_NOT_FOUND] += 1
             continue
         words.turns.append(Turn(entry.started_at, kind, text=text.strip()))
+
+
+def chosen_turns(
+    entries: list[TimelineEntry], prompt_texts: dict[int, str] | None, left_out: dict[str, int]
+) -> list[tuple[TimelineEntry, str]]:
+    """Which entries are given, and as which kind of turn, in the order written: rules 1, 1a, 3 and 4.
+
+    The one place this choice is made. add_transcript_turns reads the words
+    of what it chooses, and the Scout export puts a note in place of them
+    (given_parts_of_claude_transcript), so the two always agree. Copies and
+    reasoning are counted in `left_out` (rule 5); everything else not
+    chosen is left out without a count.
+    """
+    chosen: list[tuple[TimelineEntry, str]] = []
+    for entry in in_order(entries):
+        if entry.label_rule in COPY_LABEL_RULES:
+            left_out[COPIES] += 1
+        elif entry.kind == KIND_THINKING:
+            left_out[REASONING] += 1
+        elif entry.kind in PERSONS_PROMPT_KINDS and entry.actor == HUMAN:
+            chosen.append((entry, TURN_PROMPT))
+        elif entry.kind == SLASH_COMMAND and entry.actor == HUMAN and is_slash_command_with_words(entry, prompt_texts):
+            chosen.append((entry, TURN_PROMPT))
+        elif entry.kind == KIND_MESSAGE_TEXT and entry.actor == AI:
+            chosen.append((entry, TURN_REPLY))
+        elif entry.kind == KIND_TOOL_CALL and entry.actor == AI:
+            chosen.append((entry, TURN_TOOL_CALL))
+    return chosen
 
 
 def words_of_slash_command(slash_command: SlashCommand) -> str | None:
