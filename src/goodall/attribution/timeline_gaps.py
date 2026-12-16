@@ -33,6 +33,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from goodall.attribution.timeline_entries import SOURCE_CLAUDE, SOURCE_CODEX, TimelineEntry
+from goodall.core.durations import describe_time
 from goodall.core.terminal import Failure
 
 # The ActivityWatch kind for an application in front (goodall.attribution.activitywatch,
@@ -196,32 +197,6 @@ def has_entry_from(entries: list[TimelineEntry], captured_from: CapturedFrom) ->
         if entry.source == captured_from.source and entry.source_application in captured_from.source_applications:
             return True
     return False
-
-
-def describe_time(duration: timedelta) -> str:
-    """A length of time for a warning sentence: `24 minutes`, `1 hour and 5 minutes`.
-
-    The units are written out because the warning is a sentence. The owner,
-    2026-12-16: in sentences, write out "minutes" and "hours", and keep
-    abbreviations such as "24 min" for labels, like a timeline row. Seconds
-    are dropped: anything under a minute is `under a minute`.
-    """
-    if duration < timedelta(minutes=1):
-        return "under a minute"
-    total_minutes = int(duration.total_seconds() // 60)
-    hours, minutes = divmod(total_minutes, 60)
-    if hours == 0:
-        return counted(minutes, "minute")
-    if minutes == 0:
-        return counted(hours, "hour")
-    return f"{counted(hours, 'hour')} and {counted(minutes, 'minute')}"
-
-
-def counted(count: int, unit: str) -> str:
-    """A count with its unit, made plural unless the count is one: `1 hour`, `5 minutes`."""
-    if count == 1:
-        return f"1 {unit}"
-    return f"{count} {unit}s"
 
 
 def capitalized(text: str) -> str:

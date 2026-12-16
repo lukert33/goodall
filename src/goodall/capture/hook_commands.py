@@ -53,6 +53,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from goodall.capture.work_blocks import IDLE_LIMIT
+from goodall.core.durations import describe_time
 from goodall.core.local_settings import RelativeConfigDirectoryError, find_local_settings_location
 from goodall.core.terminal import Failure
 
@@ -216,7 +217,7 @@ def hooks_off_warning() -> Failure:
     IDLE_LIMIT passes, which is why the person is told.
     """
     switch = hooks_off_file_as_written()
-    idle_hours = int(IDLE_LIMIT.total_seconds() // 3600)
+    idle_limit = describe_time(IDLE_LIMIT)
     return Failure(
         kind="goodall_hooks_turned_off",
         what_happened=(
@@ -225,7 +226,7 @@ def hooks_off_warning() -> Failure:
         ),
         why=(
             f"The file {switch} turns them off; it is the switch for when goodall itself is not working. Agent "
-            f"sessions are still copied when a work block ends, but a work block with no activity for {idle_hours} h "
+            f"sessions are still copied when a work block ends, but a work block with no activity for {idle_limit} "
             "ends by itself, at the last activity goodall noted."
         ),
         what_to_do_next="To turn the hooks back on, delete the file. Run this in Terminal:",
