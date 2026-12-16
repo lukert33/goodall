@@ -163,7 +163,12 @@ given after they were written, in UTC like every time in an export.
   too. A subagent's lines (`isSidechain`, and files under
   `<session>/subagents/`) were never given and are never changed. A line
   Claude Code wrote with no time was never given either, because the
-  insights command reads none.
+  insights command reads none. Claude Code also keeps a prompt's words
+  in `queue-operation` lines (a prompt as it is queued) and a
+  `last-prompt` line (the session's last prompt). These get no note and
+  need none: Scout's importer reads only user, assistant and system
+  lines, and the export folder holds only the database, so neither
+  reaches an export. A test fails if either of those stops being true.
 - **Where.** A reply's text block, a queued prompt's prompt, a slash
   command's arguments (its name stays), and each text block of any other
   prompt that holds words once what the harness wrote is taken out. Such
