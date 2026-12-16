@@ -349,3 +349,55 @@ def test_a_copied_transcript_that_cannot_be_read_stops_the_export_and_says_what_
     assert "Nothing was exported" in message
     assert str(unreadable) in message
     assert "make sure this macOS user account can read it" in message
+
+
+def every_file_exported(log_directory: Path) -> str:
+    """Every file under the log directory's `exports/`, as one text, so words in any of them are found."""
+    everything = ""
+    for written in sorted((log_directory / "exports").rglob("*")):
+        if written.is_file():
+            everything += written.read_bytes().decode("utf-8", errors="replace")
+    return everything
+
+
+@needs_scout
+def test_a_given_prompt_kept_in_last_prompt_and_queue_operation_lines_never_reaches_either_export(
+    pretend_eval: PretendEval,
+) -> None:
+    # Claude Code also keeps a prompt's words in two lines the note does
+    # not touch: `queue-operation` (a prompt as it is queued) and
+    # `last-prompt` (the session's last prompt). Neither leaves the Mac
+    # today, because Scout's importer reads only user, assistant and system
+    # lines and the export folder holds only the database. This test fails
+    # if either of those stops being true (goodall-egqs).
+    record_sessions_given(pretend_eval.log_directory, [("claude", WORKING_SESSION)], GIVEN_AT)
+    working_path = pretend_eval.log_directory / "transcripts" / PROJECT_FOLDER / f"{WORKING_SESSION}.jsonl"
+    bookkeeping_lines = [
+        {
+            "type": "queue-operation",
+            "operation": "enqueue",
+            "timestamp": "2026-11-16T09:31:20.000Z",
+            "sessionId": WORKING_SESSION,
+            "content": "A made-up queued prompt about the example.",
+        },
+        {"type": "last-prompt", "lastPrompt": "A made-up last prompt about the example.", "sessionId": WORKING_SESSION},
+    ]
+    with working_path.open("a", encoding="utf-8") as transcript:
+        for line in bookkeeping_lines:
+            transcript.write(json.dumps(line) + "\n")
+    raw_before = raw_copies(pretend_eval.log_directory)
+
+    plain_run = run_goodall(["export", "scout"])
+    redacted_run = run_goodall(["export", "scout", "--redact"])
+
+    assert plain_run.exit_code == exit_codes.SUCCESS, plain_run.standard_error
+    assert redacted_run.exit_code == exit_codes.SUCCESS, redacted_run.standard_error
+    exports = pretend_eval.log_directory / "exports"
+    everything = every_file_exported(pretend_eval.log_directory)
+    everything += everything_in_the_database(exports / "scout")
+    everything += everything_in_the_database(exports / "scout-redacted")
+    assert "A made-up queued prompt about the example." not in everything
+    assert "A made-up last prompt about the example." not in everything
+    # The check can see words: what came after the handover is there.
+    assert "Stopped as asked." in everything
+    assert raw_copies(pretend_eval.log_directory) == raw_before
