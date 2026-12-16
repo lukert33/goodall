@@ -56,13 +56,13 @@ from goodall.capture import work_blocks
 from goodall.capture.work_block_commands import (
     Clock,
     TimelineBuilder,
-    describe_duration,
     describe_moment,
     find_eval_for_work_blocks,
     settle,
     show_settling,
 )
 from goodall.core import exit_codes
+from goodall.core.durations import describe_time
 from goodall.core.runner import Runner
 from goodall.core.terminal import Terminal
 from goodall.surfaces import notifications
@@ -102,7 +102,7 @@ def run_check_time_limit(
     assert marker.record.time_limit_minutes is not None
     notification = notifications.time_limit_near(
         marker.record.workstream,
-        describe_duration(timedelta(minutes=marker.record.time_limit_minutes)),
+        describe_time(timedelta(minutes=marker.record.time_limit_minutes)),
         describe_moment(deadline),
     )
     warning = notifications.show(runner, notification)

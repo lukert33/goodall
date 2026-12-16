@@ -412,7 +412,7 @@ def test_a_work_block_goodall_closes_after_it_was_left_idle_shows_one_notificati
     assert status.notifications() == [
         [
             "Recording stopped",
-            "On research. Nothing happened for more than 3 h, so goodall stopped recording at the last activity, "
+            "On research. Nothing happened for more than 3 hours, so goodall stopped recording at the last activity, "
             "Mon 16 Nov 2026, 17:02 GMT.",
         ]
     ]
@@ -443,7 +443,7 @@ def test_a_background_stop_that_finds_the_work_block_already_idle_shows_one_noti
 
     assert stop.exit_code == exit_codes.SUCCESS, stop.standard_error
     [notification] = stop.notifications()
-    assert "Nothing happened for more than 3 h" in notification[1]
+    assert "Nothing happened for more than 3 hours" in notification[1]
 
 
 def test_a_work_block_goodall_closes_because_its_marker_is_damaged_shows_one_notification(account: Account) -> None:

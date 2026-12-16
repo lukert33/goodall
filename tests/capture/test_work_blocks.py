@@ -408,6 +408,8 @@ def test_stop_ends_the_work_block_cleanly_and_records_it_with_its_claude_session
     assert stop.standard_error == ""
     assert "Stopped your work block on research" in stop.everything_printed
     assert "Mon 16 Nov 2026, 11:35 GMT" in stop.everything_printed
+    # A sentence writes its units out; "2 h 5 min" is for labels (the owner, 2026-12-16).
+    assert "(2 hours and 5 minutes)" in stop.everything_printed
     [record] = eval_account.work_block_records()
     assert record["contributor_id"] == "ada-lovelace"
     assert record["workstream"] == "research"
@@ -2406,7 +2408,7 @@ def test_a_work_block_still_worked_in_at_its_time_limit_is_ended_at_its_deadline
 
     status = run_goodall(eval_account, ["status"])
 
-    assert "reached its time limit of 2 h" in status.everything_printed
+    assert "reached its time limit of 2 hours" in status.everything_printed
     assert "could not show a notification that recording stopped" in status.everything_printed
     [record] = eval_account.work_block_records()
     assert record["end_state"] == "timed_out"
@@ -2504,7 +2506,7 @@ def test_stop_after_the_deadline_says_the_work_block_reached_its_time_limit(eval
     stop = run_goodall(eval_account, ["stop"])
 
     assert stop.exit_code == exit_codes.SUCCESS, stop.everything_printed
-    assert "reached its time limit of 1 h" in stop.everything_printed
+    assert "reached its time limit of 1 hour" in stop.everything_printed
     [record] = eval_account.work_block_records()
     assert record["end_state"] == "timed_out"
 
@@ -2624,7 +2626,7 @@ def test_start_warns_while_the_hooks_off_file_exists_and_still_starts(eval_accou
     warning = " ".join(start.standard_error.split())
     assert warning.startswith("WARN Goodall's hooks are turned off, so goodall is not checking your prompts")
     assert "Agent sessions are still copied when a work block ends" in warning
-    assert "with no activity for 3 h ends by itself" in warning
+    assert "with no activity for 3 hours ends by itself" in warning
     assert "rm ~/goodall-config/hooks-off" in warning
 
 

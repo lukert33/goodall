@@ -206,7 +206,7 @@ def test_past_its_deadline_the_work_block_is_ended_and_recorded_on_the_next_poll
     assert check.notifications() == [
         [
             "Recording stopped",
-            "On research. The work block reached its time limit of 1 h, so goodall stopped recording at "
+            "On research. The work block reached its time limit of 1 hour, so goodall stopped recording at "
             "Mon 16 Nov 2026, 10:30 GMT. Start a new work block to keep recording.",
         ]
     ]
@@ -234,7 +234,7 @@ def test_a_work_block_left_idle_is_ended_and_recorded_on_the_next_poll_not_at_th
     assert check.notifications() == [
         [
             "Recording stopped",
-            "On research. Nothing happened for more than 3 h, so goodall stopped recording at the last activity, "
+            "On research. Nothing happened for more than 3 hours, so goodall stopped recording at the last activity, "
             "Mon 16 Nov 2026, 17:02 GMT.",
         ]
     ]
@@ -275,7 +275,7 @@ def test_five_minutes_before_the_deadline_the_poll_warns_once(account: Account) 
     assert first.notifications() == [
         [
             "Recording stops soon",
-            "On research. The work block reaches its time limit of 1 h at Mon 16 Nov 2026, 10:30 GMT, and goodall "
+            "On research. The work block reaches its time limit of 1 hour at Mon 16 Nov 2026, 10:30 GMT, and goodall "
             "stops recording then. To keep recording past it, choose Keep recording, or run goodall keep-recording.",
             "keep-recording",
         ]
@@ -417,6 +417,7 @@ def test_keep_recording_says_when_recording_now_stops_and_how_to_stop_sooner(acc
 
     assert kept.exit_code == exit_codes.SUCCESS, kept.everything_printed
     assert "Mon 16 Nov 2026, 11:30 GMT" in kept.everything_printed
+    assert "its time limit of 1 hour added again" in kept.everything_printed
     assert "goodall stop" in kept.everything_printed
     assert kept.notifications() == []
 
@@ -671,7 +672,7 @@ def test_until_stopped_says_recording_goes_on_until_the_person_stops_and_that_id
     assert kept.exit_code == exit_codes.SUCCESS, kept.everything_printed
     assert "until you stop it" in kept.everything_printed
     assert "goodall stop" in kept.everything_printed
-    assert "3 h" in kept.everything_printed
+    assert "no activity for 3 hours still ends by itself" in kept.everything_printed
 
 
 def test_until_stopped_run_twice_notes_it_once_and_still_succeeds(account: Account) -> None:

@@ -110,17 +110,6 @@ def test_a_moment_in_front_or_one_with_no_duration_is_under_a_minute() -> None:
     assert "for under a minute of" in kinds_and_words([focus("Claude", 0, 0.5)])[0][1]
 
 
-def test_a_time_in_a_warning_sentence_is_written_out_in_words() -> None:
-    # The owner, 2026-12-16: in sentences, write out "minutes" and "hours";
-    # abbreviations are for labels, such as a timeline row's "(10 min)".
-    assert timeline_gaps.describe_time(timedelta(minutes=1)) == "1 minute"
-    assert timeline_gaps.describe_time(timedelta(minutes=24, seconds=50)) == "24 minutes"
-    assert timeline_gaps.describe_time(timedelta(hours=1)) == "1 hour"
-    assert timeline_gaps.describe_time(timedelta(hours=2)) == "2 hours"
-    assert timeline_gaps.describe_time(timedelta(hours=1, minutes=1)) == "1 hour and 1 minute"
-    assert timeline_gaps.describe_time(timedelta(hours=2, minutes=5)) == "2 hours and 5 minutes"
-
-
 def test_an_application_never_in_front_is_not_named() -> None:
     assert kinds_and_words([focus("Safari", 0, 30)]) == []
 

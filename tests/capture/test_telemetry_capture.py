@@ -10,7 +10,8 @@ import json
 from datetime import UTC, datetime
 from pathlib import Path
 
-from goodall.capture import telemetry_capture, telemetry_receiver
+from goodall.capture import telemetry_capture, telemetry_receiver, telemetry_receivers
+from goodall.core.runner import BackgroundOutcome, BackgroundStart, Command
 
 WORK_BLOCK_ID = "20261116T093000Z-ada-lovelace-7f3a9c2e"
 MORNING = datetime(2026, 11, 16, 9, 30, tzinfo=UTC)
@@ -101,3 +102,10 @@ def test_what_a_work_block_record_says_about_telemetry(tmp_path: Path) -> None:
     # And the receiver was down for part of it.
     telemetry_capture.note_receiver_down(tmp_path, WORK_BLOCK_ID, MORNING, telemetry_capture.NOT_RUNNING)
     assert telemetry_capture.telemetry_outcome(tmp_path, WORK_BLOCK_ID) == "incomplete"
+
+
+def test_a_receiver_that_never_said_it_was_listening_is_described_with_seconds_written_out() -> None:
+    command = Command(["python3", "-m", "goodall.capture.telemetry_receiver"], timeout_seconds=5)
+    start = BackgroundStart(command=command, outcome=BackgroundOutcome.TIMED_OUT)
+
+    assert telemetry_receivers.describe_start_problem(start) == "it did not say it was listening within 5 seconds"

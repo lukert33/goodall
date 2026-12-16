@@ -62,7 +62,6 @@ from goodall.capture import work_blocks
 from goodall.capture.work_block_commands import (
     Clock,
     TimelineBuilder,
-    describe_duration,
     describe_moment,
     describe_workstream,
     find_eval_for_work_blocks,
@@ -70,6 +69,7 @@ from goodall.capture.work_block_commands import (
 )
 from goodall.core import exit_codes
 from goodall.core.caller import was_started_by_claude_code
+from goodall.core.durations import describe_time
 from goodall.core.runner import Runner
 from goodall.core.terminal import Failure, Terminal
 
@@ -77,7 +77,7 @@ from goodall.core.terminal import Failure, Terminal
 KEEP_RECORDING_COMMAND = "goodall keep-recording"
 
 # What still ends a work block with no deadline.
-IDLE_SENTENCE = f"A work block with no activity for {describe_duration(work_blocks.IDLE_LIMIT)} still ends by itself."
+IDLE_SENTENCE = f"A work block with no activity for {describe_time(work_blocks.IDLE_LIMIT)} still ends by itself."
 
 
 @dataclass
@@ -202,7 +202,7 @@ def keep_recording(
         # The line was written but does not count: it does not read back as
         # a moment after the work block started (the Mac's clock set back, say).
         return KeepRecordingResult(exit_codes.ERROR, work_block=extended, failures=[not_counted_failure(extended)])
-    time_limit = describe_duration(timedelta(minutes=marker.record.time_limit_minutes))
+    time_limit = describe_time(timedelta(minutes=marker.record.time_limit_minutes))
     assert extended.deadline is not None
     return KeepRecordingResult(
         exit_codes.SUCCESS,
