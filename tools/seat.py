@@ -810,8 +810,9 @@ def session_start(session: str, seat_key: str, worktree: Path) -> str:
 
     Four cases: the session was launched as a seat; it already holds one
     (Claude Code starts a session again after a compaction); it held one,
-    ended without handing off and has now been resumed; or it holds none
-    yet and must take one when the first prompt arrives.
+    ended without handing off and has now been resumed; or it was started
+    without `GOODALL_SEAT` and holds none, which makes it a consulting
+    session (ADR 0042) and is told so in place of being told to take a seat.
     """
     if seat_key:
         return wake(seat_key, session, worktree)
@@ -830,18 +831,21 @@ def session_start(session: str, seat_key: str, worktree: Path) -> str:
             )
 
     return (
-        "Every agent session that works on goodall holds one seat (ADR 0032). This one holds none yet.\n\n"
+        "This session is consulting (ADR 0040): it was started without `GOODALL_SEAT`, so it holds no seat "
+        "(ADR 0042). The seats are:\n\n"
         + "\n".join(roster_lines(seats))
-        + "\n\nTake a seat only when you are about to change the repository: edit a file, commit, or take an "
-        "issue. Running `factory.py` or `seat.py` for the owner, or answering a question, takes no seat, and "
-        "neither does a `/factory` command: the owner uses sessions as an interface to those commands, and a "
-        "session that takes a seat for them can keep it while idle and block the factory's own session. If "
-        "this session already holds a seat only because of such a command, hand it off.\n\n"
-        "When you are about to change the repository, take the seat whose charter covers it: run "
-        f"`{COMMAND} wake <key> --session {session}`, say in the first line of your reply which seat you took, "
-        "and work from what the command prints. If the person names a seat, take that one. If no charter "
-        "covers the request, take foundations and say that a charter may need amending. If the seat is held, "
-        "tell the person and take no other. A subagent takes no seat."
+        + "\n\nA consulting session reads files, runs read-only commands, reports on the work, discusses with the "
+        "owner, and files Beads issues. It makes no commits, opens no pull requests, writes no handoff note and "
+        "changes no issue's assignee or status for a seat. Its first duty is keeping Beads current: update the "
+        "issues the conversation changes and file the ones it turns up. Label each issue it files "
+        "`seat:<key>` for the seat whose charter covers it and `filed-by-consulting`, and leave the assignee "
+        "empty. Where it comments on a seat's issue, the comment begins with the line `**Consulting session:**`.\n\n"
+        f"To load a seat's context without taking the seat, run `{COMMAND} read <key>`. Running `factory.py` or "
+        "`seat.py` for the owner, answering a question, and a `/factory` command are all consulting work.\n\n"
+        "Do not take a seat, and do not run `wake`, unless the owner tells you to take a named one. The owner "
+        "opens an implementing session by starting it with `GOODALL_SEAT=<key>` set; if they tell you here to "
+        f"implement, say so and take the seat they name with `{COMMAND} wake <key> --session {session}`. "
+        "A session the owner started as the coordinator (ADR 0045) holds no seat either. A subagent takes no seat."
     )
 
 
