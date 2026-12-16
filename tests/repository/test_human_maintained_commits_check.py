@@ -184,3 +184,30 @@ def test_a_brief_edit_made_inside_a_merge_commit_fails(tmp_path: Path) -> None:
 
     assert result.returncode == 1
     assert merge_id[:12] in result.stderr
+
+
+def test_a_merge_that_keeps_the_old_text_over_the_owners_edit_fails(tmp_path: Path) -> None:
+    """`git merge -s ours` takes main in without taking its edit. The merge's
+    copy of the folder equals its first parent's, so no commit is listed, yet
+    merging the pull request would put the old text back."""
+    repository = Repository(tmp_path)
+    repository.commit_file("docs/surfaces/setup-page.md", "text\n", f"Describe the setup page\n\n{AI_TRAILER}")
+    owner_edits_main(repository, "the owner's new version\n")
+    repository.git("merge", "--quiet", "-s", "ours", "-m", f"Merge main\n\n{AI_TRAILER}", "main")
+
+    result = repository.run_check()
+
+    assert result.returncode == 1
+    assert BRIEF in result.stderr
+
+
+def test_an_owner_edit_made_on_the_branch_in_a_commit_of_their_own_passes(tmp_path: Path) -> None:
+    repository = Repository(tmp_path)
+    repository.commit_file("docs/surfaces/setup-page.md", "text\n", f"Describe the setup page\n\n{AI_TRAILER}")
+    repository.commit_file(BRIEF, "the owner's new version\n", "Sharpen the brief")
+    owner_edits_main(repository, "another owner edit\n")
+    repository.git("merge", "--quiet", "-X", "ours", "-m", "Merge main", "main")
+
+    result = repository.run_check()
+
+    assert result.returncode == 0, result.stderr
